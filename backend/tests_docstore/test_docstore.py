@@ -1,0 +1,240 @@
+"""
+docstore behaves like MongoDB for every pattern TradeAPP's backend uses.
+
+Run: `npm run test:backend` (starts a local Postgres and points DATABASE_URL at a test database).
+Each expected value below is MongoDB's documented behaviour, not whatever docstore happens to do.
+"""
+import asyncio
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from bson import ObjectId
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from docstore import AsyncIOMotorClient
+
+URL = os.environ.get("DATABASE_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+
+
+def run(coro_fn):
+    """Each test gets its own database (= Postgres schema), dropped afterwards."""
+    async def wrapper():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        try:
+            await coro_fn(db)
+        finally:
+            pool = await client._pool.get()
+            async with pool.acquire() as c:
+                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+    asyncio.run(wrapper())
+
+
+def test_insert_adds_id_and_preserves_field_order():
+    async def t(db):
+        doc = {"id": "u1", "name": "Dave", "role": "dealer"}
+        res = await db.users.insert_one(doc)
+        assert isinstance(doc["_id"], ObjectId) and res.inserted_id == doc["_id"]
+        got = await db.users.find_one({"id": "u1"})
+        assert list(got) == ["_id", "id", "name", "role"]  # _id first, rest in insertion order
+        assert await db.users.find_one({"id": "u1"}, {"_id": 0}) == {"id": "u1", "name": "Dave", "role": "dealer"}
+    run(t)
+
+
+def test_query_operators():
+    async def t(db):
+        await db.s.insert_many([
+            {"id": "a", "status": "pending", "tags": ["x", "y"], "deal": {"done": True}, "price": 100, "flag": True},
+            {"id": "b", "status": "priced", "tags": ["y"], "deal": {"done": False}, "price": 250.5, "dealership_id": None},
+            {"id": "c", "status": "draft", "items": [{"sku": "k1"}, {"sku": "k2"}], "price": "n/a", "flag": 1},
+        ])
+        ids = lambda docs: sorted(d["id"] for d in docs)
+        f = lambda q: db.s.find(q, {"_id": 0}).to_list(None)
+        assert ids(await f({"tags": "x"})) == ["a"]                      # equality matches array elements
+        assert ids(await f({"items.sku": "k2"})) == ["c"]                # dotted path through array of docs
+        assert ids(await f({"deal.done": True})) == ["a"]
+        assert ids(await f({"dealership_id": None})) == ["a", "b", "c"]  # null matches missing
+        assert ids(await f({"dealership_id": {"$in": [None, ""]}})) == ["a", "b", "c"]
+        assert ids(await f({"dealership_id": {"$exists": True}})) == ["b"]
+        assert ids(await f({"status": {"$ne": "draft"}})) == ["a", "b"]
+        assert ids(await f({"status": {"$nin": ["draft", "priced"]}})) == ["a"]
+        assert ids(await f({"price": {"$gte": 100}})) == ["a", "b"]      # "n/a" is a string: not comparable
+        assert ids(await f({"price": {"$gt": 100, "$lt": 300}})) == ["b"]
+        assert ids(await f({"flag": True})) == ["a"]                     # true never equals 1
+        assert ids(await f({"status": {"$regex": "^PRI", "$options": "i"}})) == ["b"]
+        assert ids(await f({"$or": [{"id": "a"}, {"price": {"$gt": 200}}]})) == ["a", "b"]  # mixed push-down
+        assert ids(await f({"$and": [{"tags": "y"}, {"status": {"$in": ["priced", "draft"]}}]})) == ["b"]
+        assert ids(await f({"id": {"$in": ["a", "c"]}, "status": {"$ne": "x"}})) == ["a", "c"]
+    run(t)
+
+
+def test_updates_counts_and_upserts():
+    async def t(db):
+        await db.users.insert_one({"id": "u1", "wallet": {"balance": 10}})
+        r = await db.users.update_one({"id": "u1"}, {"$set": {"wallet.limit": 5, "profile.city": "CPT"}, "$inc": {"wallet.balance": 2.5, "visits": 1}})
+        assert (r.matched_count, r.modified_count, r.upserted_id) == (1, 1, None)
+        u = await db.users.find_one({"id": "u1"}, {"_id": 0})
+        assert u == {"id": "u1", "wallet": {"balance": 12.5, "limit": 5}, "profile": {"city": "CPT"}, "visits": 1}
+        r = await db.users.update_one({"id": "u1"}, {"$set": {"visits": 1}})  # no change
+        assert (r.matched_count, r.modified_count) == (1, 0)
+        await db.users.update_one({"id": "u1"}, {"$unset": {"profile": ""}, "$push": {"log": {"$each": ["a", "b"]}}})
+        assert await db.users.find_one({"id": "u1"}, {"_id": 0, "log": 1, "profile": 1}) == {"log": ["a", "b"]}
+        r = await db.users.update_one({"id": "nobody"}, {"$set": {"x": 1}})
+        assert (r.matched_count, r.modified_count) == (0, 0)
+        r = await db.settings.update_one({"_id": "catalogue", "scope": "global"}, {"$set": {"v": 1}, "$setOnInsert": {"created": True}}, upsert=True)
+        assert r.upserted_id == "catalogue" and r.matched_count == 0
+        r = await db.settings.update_one({"_id": "catalogue"}, {"$set": {"v": 2}, "$setOnInsert": {"created": "again"}}, upsert=True)
+        assert r.upserted_id is None and r.modified_count == 1
+        assert await db.settings.find_one({"_id": "catalogue"}) == {"_id": "catalogue", "scope": "global", "v": 2, "created": True}
+        await db.m.insert_many([{"k": 1, "n": 0}, {"k": 1, "n": 0}, {"k": 2, "n": 0}])
+        r = await db.m.update_many({"k": 1}, {"$inc": {"n": 1}})
+        assert (r.matched_count, r.modified_count) == (2, 2)
+        assert (await db.m.delete_many({"k": 1})).deleted_count == 2
+        assert (await db.m.delete_one({"k": 99})).deleted_count == 0
+        assert await db.m.count_documents({}) == 1
+    run(t)
+
+
+def test_counter_is_atomic_under_concurrency():
+    """next_submission_reference() relies on this: 25 parallel requests must get 25 different numbers."""
+    async def t(db):
+        async def bump():
+            r = await db.counters.find_one_and_update({"_id": "submission_ref"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
+            return r["seq"]
+        seqs = await asyncio.gather(*[bump() for _ in range(25)])
+        assert sorted(seqs) == list(range(1, 26))
+        before = await db.counters.find_one_and_update({"_id": "submission_ref"}, {"$inc": {"seq": 1}}, return_document=ReturnDocument.BEFORE)
+        assert before["seq"] == 25
+    run(t)
+
+
+def test_sort_skip_limit_and_cursor_iteration():
+    async def t(db):
+        await db.s.insert_many([
+            {"id": "a", "created_at": "2026-01-03", "rank": 2},
+            {"id": "b", "created_at": "2026-01-01", "rank": 1},
+            {"id": "c", "created_at": "2026-01-02", "rank": 2},
+            {"id": "d", "rank": 1},  # missing created_at sorts first ascending (as null)
+        ])
+        got = await db.s.find({}, {"_id": 0, "id": 1}).sort("created_at", -1).to_list(2)
+        assert [d["id"] for d in got] == ["a", "c"]
+        got = await db.s.find({}, {"_id": 0}).sort([("rank", 1), ("created_at", -1)]).skip(1).limit(2).to_list(None)
+        assert [d["id"] for d in got] == ["d", "a"]
+        assert [d["id"] async for d in db.s.find({}).sort("created_at", 1)] == ["d", "b", "c", "a"]
+        latest = await db.s.find_one({"rank": 2}, sort=[("created_at", -1)])
+        assert latest["id"] == "a"
+    run(t)
+
+
+def test_distinct_and_the_codebases_aggregations():
+    async def t(db):
+        await db.vehicle_specs.insert_many([
+            {"make": "BMW", "model": "X5"}, {"make": "BMW", "model": "X3"}, {"make": "BMW", "model": "X5"},
+            {"make": "Audi", "model": "A4"}, {"make": "Audi"},
+        ])
+        assert sorted(await db.vehicle_specs.distinct("make")) == ["Audi", "BMW"]
+        assert sorted(await db.vehicle_specs.distinct("model", {"make": "BMW"})) == ["X3", "X5"]
+        # server.py admin_get_makes_catalogue
+        pairs = await db.vehicle_specs.aggregate([
+            {"$group": {"_id": {"make": "$make", "model": "$model"}}},
+            {"$sort": {"_id.make": 1, "_id.model": 1}},
+        ]).to_list(50000)
+        assert [p["_id"] for p in pairs] == [{"make": "Audi"}, {"make": "Audi", "model": "A4"},
+                                            {"make": "BMW", "model": "X3"}, {"make": "BMW", "model": "X5"}]
+        # server.py cover_offers highest/count per submission
+        await db.cover_offers.insert_many([
+            {"submission_id": "s1", "price_zar": 100}, {"submission_id": "s1", "price_zar": 300},
+            {"submission_id": "s2", "price_zar": None}, {"submission_id": "s3", "price_zar": 50},
+        ])
+        rows = [r async for r in db.cover_offers.aggregate([
+            {"$match": {"submission_id": {"$in": ["s1", "s2"]}}},
+            {"$group": {"_id": "$submission_id", "max_price": {"$max": "$price_zar"}, "count": {"$sum": 1}}},
+        ])]
+        assert sorted(rows, key=lambda r: r["_id"]) == [{"_id": "s1", "max_price": 300, "count": 2},
+                                                         {"_id": "s2", "max_price": None, "count": 1}]
+        # routes/partner_api.py usage summary
+        await db.partner_api_calls.insert_many([
+            {"client_id": "p", "started_at": "2026-11-02", "status_code": 200, "cost_billed_zar": 12.0, "served_from_cache": True},
+            {"client_id": "p", "started_at": "2026-11-03", "status_code": 502, "cost_billed_zar": 0},
+            {"client_id": "p", "started_at": "2026-10-30", "status_code": 200, "cost_billed_zar": 99},
+        ])
+        agg = await db.partner_api_calls.aggregate([
+            {"$match": {"client_id": "p", "started_at": {"$gte": "2026-11-01"}}},
+            {"$group": {"_id": None,
+                        "successful_lookups": {"$sum": {"$cond": [{"$eq": ["$status_code", 200]}, 1, 0]}},
+                        "failed_lookups": {"$sum": {"$cond": [{"$ne": ["$status_code", 200]}, 1, 0]}},
+                        "served_from_cache": {"$sum": {"$cond": [{"$eq": ["$served_from_cache", True]}, 1, 0]}},
+                        "amount_zar": {"$sum": "$cost_billed_zar"}}},
+        ]).to_list(None)
+        assert agg == [{"_id": None, "successful_lookups": 1, "failed_lookups": 1, "served_from_cache": 1, "amount_zar": 12.0}]
+        # submissions per make/model excluding drafts
+        await db.submissions.insert_many([{"make": "BMW", "model": "X5", "status": "pending"}, {"make": "BMW", "model": "X5", "status": "draft"}])
+        assert await db.submissions.aggregate([
+            {"$match": {"status": {"$ne": "draft"}}},
+            {"$group": {"_id": {"make": "$make", "model": "$model"}, "n": {"$sum": 1}}},
+        ]).to_list(None) == [{"_id": {"make": "BMW", "model": "X5"}, "n": 1}]
+    run(t)
+
+
+def test_unique_partial_sparse_indexes_raise_duplicate_key():
+    async def t(db):
+        await db.public_submissions.create_index("reference", unique=True)
+        await db.public_submissions.insert_one({"reference": "PV-1"})
+        with pytest.raises(DuplicateKeyError):
+            await db.public_submissions.insert_one({"reference": "PV-1"})
+        # server.py reward_ledger: unique sub_id only among type=earn with a string sub_id
+        await db.reward_ledger.create_index([("sub_id", 1)], unique=True,
+                                            partialFilterExpression={"type": "earn", "sub_id": {"$type": "string"}}, name="uniq_earn_sub_id")
+        await db.reward_ledger.insert_one({"type": "earn", "sub_id": "s1"})
+        await db.reward_ledger.insert_one({"type": "redeem", "sub_id": "s1"})  # other types are free
+        with pytest.raises(DuplicateKeyError):
+            await db.reward_ledger.insert_one({"type": "earn", "sub_id": "s1"})
+        with pytest.raises(DuplicateKeyError):  # also enforced on update
+            r = await db.reward_ledger.insert_one({"type": "earn", "sub_id": "s2"})
+            await db.reward_ledger.update_one({"_id": r.inserted_id}, {"$set": {"sub_id": "s1"}})
+        await db.users.create_index([("referral_code", 1)], unique=True, sparse=True, name="uniq_referral_code")
+        await db.users.insert_many([{"id": "admin1"}, {"id": "admin2"}])  # no code: allowed twice
+        await db.users.insert_one({"id": "d1", "referral_code": "ABC"})
+        with pytest.raises(DuplicateKeyError):
+            await db.users.insert_one({"id": "d2", "referral_code": "ABC"})
+        await db.users.insert_one({"_id": "fixed"})
+        with pytest.raises(DuplicateKeyError):  # duplicate _id
+            await db.users.insert_one({"_id": "fixed"})
+    run(t)
+
+
+def test_ttl_index_expires_old_documents():
+    async def t(db):
+        await db.public_valuation_ratelimit.create_index("at", expireAfterSeconds=3600)
+        now = datetime.now(timezone.utc)
+        await db.public_valuation_ratelimit.insert_many([{"ip": "old", "at": now - timedelta(hours=2)}, {"ip": "new", "at": now}])
+        coll = db.public_valuation_ratelimit
+        coll._last_purge = 0  # Mongo's TTL monitor runs every 60s; force a pass now
+        assert [d["ip"] for d in await coll.find({}).to_list(None)] == ["new"]
+    run(t)
+
+
+def test_datetimes_round_trip_like_motor():
+    async def t(db):
+        aware = datetime(2026, 11, 29, 18, 33, 24, 892_345, tzinfo=timezone(timedelta(hours=2)))
+        await db.e.insert_one({"id": "x", "at": aware})
+        got = (await db.e.find_one({"id": "x"}))["at"]
+        assert got == datetime(2026, 11, 29, 16, 33, 24, 892_000) and got.tzinfo is None  # UTC, naive, ms precision
+        assert await db.e.count_documents({"at": {"$gte": aware - timedelta(seconds=1)}}) == 1
+        assert await db.e.count_documents({"at": {"$gte": "2026-01-01"}}) == 0  # date vs string never compare
+    run(t)
+
+
+def test_odd_values_survive():
+    async def t(db):
+        oid = ObjectId()
+        await db.e.insert_one({"_id": oid, "note": "nul\x00byte", "big": 2**40, "f": 0.1, "nested": [{"a": [1, {"b": None}]}]})
+        got = await db.e.find_one({"_id": oid})
+        assert got == {"_id": oid, "note": "nul\x00byte", "big": 2**40, "f": 0.1, "nested": [{"a": [1, {"b": None}]}]}
+        assert await db.e.find_one(oid) == got
+    run(t)

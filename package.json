@@ -1,38 +1,20 @@
 {
   "name": "tradeapp",
-  "version": "0.1.0",
+  "version": "1.0.7",
   "private": true,
+  "description": "TradeAPP: runs locally with one command (Postgres + FastAPI backend + Expo web app)",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "prisma generate && next build",
-    "start": "next start",
-    "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --test \"src/**/*.test.ts\"",
-    "postinstall": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "dev": "node scripts/dev.mjs",
+    "build:web": "node scripts/dev.mjs build-web",
+    "start": "node scripts/dev.mjs start",
+    "db": "node scripts/dev.mjs db",
+    "import-data": "node scripts/dev.mjs import",
+    "test:backend": "node scripts/dev.mjs test"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
-    "@prisma/client": "^6.19.3",
-    "next": "16.3.4",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@tailwindcss/postcss": "^4",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^9",
-    "eslint-config-next": "16.3.4",
-    "prisma": "^6.19.3",
-    "tailwindcss": "^4",
-    "typescript": "^5"
+    "embedded-postgres": "18.7.0-beta.19"
   }
 }

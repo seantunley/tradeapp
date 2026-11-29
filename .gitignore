@@ -1,42 +1,62 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# --- Secrets: never commit ---
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+.web-build-env
+*.p8
+*.pem
+*.p12
+*.keystore
+*token.json*
+*credentials.json*
+google-services.json
+GoogleService-Info.plist
+mobile/credentials/
+memory/test_credentials.md
 
-# dependencies
-/node_modules
-/.pnp
-.pnp.*
+# --- Customer data: never commit ---
+db-export/
+memory/deleted_dealers_backup.json
+*.dump
+dump.rdb
+
+# --- Local runtime ---
+.data/
+backend/logs/
+backend/uploads/
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# --- Node / Expo ---
+node_modules/
+mobile/.expo/
+mobile/.metro-cache/
+mobile/.metro-cache-native/
+mobile/dist/
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
+# --- Archives ---
+*.zip
+*.tar
+*.tar.gz
+*.tgz
 
-# next.js
-/.next/
-/out/
-
-# production
-/build
-
-# misc
+# --- OS / editors ---
 .DS_Store
-*.pem
-
-# debug
+Thumbs.db
+.idea/
+.vscode/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-.pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
-.env*
-!.env.example
-
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
