@@ -652,13 +652,11 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         ],
     }
     if scope_query:
-        # Merge caller scope in without stomping on our $or. Any
-        # caller-side $or is combined via $and so both sets of
-        # disjunctions must hold.
-        extra_or = scope_query.pop("$or", None)
-        if extra_or is not None:
-            query["$and"] = [{"$or": query.pop("$or")}, {"$or": extra_or}]
-        query.update(scope_query)
+        # AND the caller's scope with ours as two separate conditions. The previous version merged
+        # them with dict.update(), so a caller "$and" (every dealer request) overwrote our
+        # "deal.done is null" condition and the sweep reset recorded deals (Done/Sold, prices) to
+        # "No Deal" on every dealer stats load.
+        query = {"$and": [query, scope_query]}
 
     update = {
         "$set": {
