@@ -11,6 +11,8 @@ piling up duplicates.
 """
 
 from __future__ import annotations
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 
 import asyncio
 import base64
@@ -27,7 +29,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 from dotenv import load_dotenv
 load_dotenv(BACKEND_DIR / ".env")
 
-from motor.motor_asyncio import AsyncIOMotorClient  # noqa: E402
+from docstore import AsyncIOMotorClient  # Postgres  # noqa: E402
 from server import upload_image_to_cloudinary  # noqa: E402
 
 
@@ -48,10 +50,10 @@ def _to_data_url(path: Path) -> str:
 
 
 async def main() -> None:
-    mongo_url = os.environ.get("MONGO_URL")
+    mongo_url = os.environ.get("DATABASE_URL")
     db_name = os.environ.get("DB_NAME") or os.environ.get("MONGO_DB_NAME") or "fourbuy"
     if not mongo_url:
-        raise SystemExit("MONGO_URL not set in backend/.env")
+        raise SystemExit("DATABASE_URL not set in backend/.env")
 
     if not COVER_PATH.exists() or not PROFILE_PATH.exists():
         raise SystemExit(

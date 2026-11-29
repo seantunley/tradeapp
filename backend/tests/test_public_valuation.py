@@ -12,6 +12,8 @@ Covers:
   - Turnstile (400 when token missing on happy-path attempt)
   - Reference format & monotonic increase
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 import os
 import time
 import uuid
@@ -91,14 +93,14 @@ def _submit(payload, ip=None, expect=200):
 def _cleanup_db():
     """Clear collections BEFORE the session so reference starts at 1
     and rate limits are fresh. Also reset counter."""
-    from motor.motor_asyncio import AsyncIOMotorClient
+    from docstore import AsyncIOMotorClient  # Postgres
     from dotenv import load_dotenv
     import asyncio
 
     load_dotenv("/app/backend/.env")
 
     async def clear():
-        c = AsyncIOMotorClient(os.getenv("MONGO_URL"))
+        c = AsyncIOMotorClient(os.getenv("DATABASE_URL"))
         db = c[os.getenv("DB_NAME")]
         await db.public_valuation_ratelimit.delete_many({})
         await db.public_submissions.delete_many({})

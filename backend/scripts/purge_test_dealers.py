@@ -10,6 +10,8 @@ reward/redemption/report_order artefacts EXCEPT for:
 Before deleting anything we snapshot the affected docs to
 `/app/memory/deleted_dealers_backup.json` so the operation is reversible.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 import asyncio
 import json
 import os
@@ -18,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
-from motor.motor_asyncio import AsyncIOMotorClient
+from docstore import AsyncIOMotorClient  # Postgres
 
 load_dotenv()
 
@@ -35,7 +37,7 @@ def _default(o):
 
 
 async def main() -> int:
-    client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+    client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ.get("DB_NAME", "fourbuy")]
 
     # --- Figure out which dealership IDs to KEEP ---

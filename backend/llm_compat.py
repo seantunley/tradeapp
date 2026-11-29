@@ -6,17 +6,13 @@ providers directly with your own API keys.
     GEMINI_API_KEY  -> with_model("gemini", ...)   used for licence-disc photo reading (gemini-2.5-flash)
 
 The `api_key` argument callers pass is ignored; keys come from the environment.
-`llm_enabled()` is what server.py uses to decide whether AI features are switched on.
+server.py switches each feature on by the key of the provider it uses (OPENAI_ENABLED / GEMINI_ENABLED).
 """
 from __future__ import annotations
 
 import base64
 import os
 from dataclasses import dataclass, field
-
-
-def llm_enabled() -> bool:
-    return bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
 
 
 @dataclass

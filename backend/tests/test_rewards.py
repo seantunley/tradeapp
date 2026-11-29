@@ -10,6 +10,8 @@ Covers:
 - POST /api/admin/reward-redemptions/{id}/fulfill (and double-fulfill guard)
 - POST /api/admin/reward-redemptions/{id}/reject (points refunded)
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 import os
 import uuid
 import base64
@@ -18,10 +20,10 @@ from pathlib import Path
 
 import pytest
 import requests
-from motor.motor_asyncio import AsyncIOMotorClient
+from docstore import AsyncIOMotorClient  # Postgres
 import asyncio
 
-# Load /app/backend/.env before reading MONGO_URL/DB_NAME so that direct
+# Load /app/backend/.env before reading DATABASE_URL/DB_NAME so that direct
 # mongo helpers hit the SAME database as the FastAPI server. Without this,
 # pytest inherits only shell env and DB_NAME falls back to a wrong default,
 # so seeded ledger rows never show up via /rewards/me.
@@ -37,7 +39,7 @@ API = f"{BASE_URL}/api"
 ADMIN_EMAIL = "admin@fourbuy.co.za"
 ADMIN_PASSWORD = os.environ.get("TRADEAPP_TEST_ADMIN_PASSWORD", "")
 
-MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 DB_NAME = os.environ.get("DB_NAME", "autopricepro_db")
 
 # Registration is INVITATION-ONLY as of the SA ID / referral rollout — new
@@ -167,7 +169,7 @@ def _run_async(coro):
 
 
 async def _mongo():
-    client = AsyncIOMotorClient(MONGO_URL)
+    client = AsyncIOMotorClient(DATABASE_URL)
     return client, client[DB_NAME]
 
 

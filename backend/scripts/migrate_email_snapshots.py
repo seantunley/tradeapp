@@ -1,15 +1,17 @@
 """Migrate dealer/user email snapshots from @fourbuy.co.za → @tradeapp.co.za
 inside submissions + drafts. Idempotent — safe to re-run."""
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 import asyncio
 import os
-from motor.motor_asyncio import AsyncIOMotorClient
+from docstore import AsyncIOMotorClient  # Postgres
 from dotenv import load_dotenv
 
 load_dotenv("/app/backend/.env")
 
 
 async def main() -> None:
-    client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+    client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ["DB_NAME"]]
 
     collections = ["submissions", "drafts"]

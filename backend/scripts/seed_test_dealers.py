@@ -15,6 +15,8 @@ downstream code (auth, dealership enrichment, /api/auth/me) sees the
 same doc structure.
 """
 from __future__ import annotations
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 
 import asyncio
 import os
@@ -26,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import bcrypt
-from motor.motor_asyncio import AsyncIOMotorClient
+from docstore import AsyncIOMotorClient  # Postgres
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -94,7 +96,7 @@ DEALERS = [
 
 
 async def main() -> None:
-    mongo_url = os.environ["MONGO_URL"]
+    mongo_url = os.environ["DATABASE_URL"]
     db_name = os.environ["DB_NAME"]
     client = AsyncIOMotorClient(mongo_url)
     db = client[db_name]

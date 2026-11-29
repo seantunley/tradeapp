@@ -4,20 +4,22 @@ will get swept by the auto-expiry logic on the next
 test in iteration_50 so the amber chip shows up. Cleanup uses the
 same reference prefix.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 import asyncio
 import os
 import uuid
 import sys
 from datetime import datetime, timedelta, timezone
 
-from motor.motor_asyncio import AsyncIOMotorClient
+from docstore import AsyncIOMotorClient  # Postgres
 from dotenv import load_dotenv
 
 load_dotenv("/app/backend/.env")
 
 
 async def seed():
-    client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+    client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ["DB_NAME"]]
     dealer = await db.users.find_one({"email": "dave@fourbuy.co.za"}, {"_id": 0})
     if not dealer:
@@ -55,7 +57,7 @@ async def seed():
 
 
 async def cleanup():
-    client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+    client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ["DB_NAME"]]
     r = await db.submissions.delete_many({"reference": {"$regex": "^TEST-EXP-"}})
     print(f"DELETED={r.deleted_count}")

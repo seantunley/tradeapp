@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, EmailStr
 from typing import Any, List, Optional, Literal, Dict
 from datetime import datetime, timezone, timedelta
 
-from llm_compat import LlmChat, UserMessage, llm_enabled  # OpenAI / Google Gemini, your own keys
+from llm_compat import LlmChat, UserMessage  # OpenAI / Google Gemini, your own keys
 
 # ---- Service-layer imports ----
 # These live in the top-of-file imports (rather than mid-file, near the
@@ -71,9 +71,10 @@ if not ADMIN_PASSWORD:
         "backend/.env (dev) or the deployment env panel (prod) before starting the API."
     )
 
-# Gates the AI features. Truthy when OPENAI_API_KEY or GEMINI_API_KEY is set (see llm_compat.py);
-# passed to LlmChat as api_key for signature compatibility, never sent anywhere.
-AI_ENABLED = "direct" if llm_enabled() else ""
+# Each AI feature is switched on by the key of the provider it actually uses (see llm_compat.py):
+# OpenAI for market analysis, tyre estimate, insights and ad copy; Gemini for licence-disc reading.
+OPENAI_ENABLED = bool(os.environ.get("OPENAI_API_KEY"))
+GEMINI_ENABLED = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
 
 # ============ Cloudinary (image hosting) ============
 # Photos are uploaded to Cloudinary server-side; MongoDB stores only the
@@ -1611,6 +1612,18 @@ async def register_push(body: RegisterPushBody, current: dict = Depends(get_curr
     return {"status": "registered"}
 
 
+class UnregisterPushBody(BaseModel):
+    device_token: str = Field(..., min_length=1, max_length=4096)
+
+
+@api_router.post("/unregister-push")
+async def unregister_push(body: UnregisterPushBody, current: dict = Depends(get_current_user)):
+    """Called on logout: stop sending this account's notifications to this device.
+    Only removes the token if it is registered to the caller, so nobody can unsubscribe someone else."""
+    res = await db.push_tokens.delete_one({"device_token": body.device_token, "user_id": current["id"]})
+    return {"status": "unregistered" if res.deleted_count else "not_registered"}
+
+
 @api_router.get("/notifications/preferences")
 async def get_notification_preferences(current: dict = Depends(get_current_user)):
     """Return the caller's per-type push notification preferences.
@@ -2259,7 +2272,7 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                     "Return JSON ONLY. Nothing else."
                 )
                 chat = LlmChat(
-                    api_key=AI_ENABLED,
+                    api_key=None,
                     session_id=f"license-disk-ocr-{uuid.uuid4()}",
                     system_message=system_prompt,
                 ).with_model("gemini", "gemini-2.5-flash")
@@ -2330,7 +2343,7 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
         and locals().get("img_bytes")
         and parsed
         and not parsed.get("registerNumber")
-        and AI_ENABLED
+        and GEMINI_ENABLED
     ):
         try:
             import json as _json
@@ -2343,7 +2356,7 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
             img_b64 = _b64.b64encode(img_bytes).decode("ascii")
             chat = (
                 _LlmChat(
-                    api_key=AI_ENABLED,
+                    api_key=None,
                     session_id="disc-register-" + str(uuid.uuid4())[:8],
                     system_message=(
                         "You read South African vehicle licence discs. "
@@ -8916,7 +8929,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         raise HTTPException(404, "Submission not found")
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
-    if not AI_ENABLED:
+    if not OPENAI_ENABLED:
         raise HTTPException(500, "LLM key not configured")
 
     # Look up delivered report orders so the prompt can factor in
@@ -8985,7 +8998,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
 
     try:
         chat = LlmChat(
-            api_key=AI_ENABLED,
+            api_key=None,
             session_id=f"market-{sub_id}",
             system_message=system_prompt,
         ).with_model("openai", "gpt-5.2")
@@ -9044,7 +9057,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     if current["role"] != "admin":
         if sub.get("dealer_id") != current.get("id"):
             raise HTTPException(403, "Not authorized")
-    if not AI_ENABLED:
+    if not OPENAI_ENABLED:
         raise HTTPException(500, "LLM key not configured")
 
     system_prompt = (
@@ -9082,7 +9095,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
 
     try:
         chat = LlmChat(
-            api_key=AI_ENABLED,
+            api_key=None,
             session_id=f"tyre-{sub_id}",
             system_message=system_prompt,
         ).with_model("openai", "gpt-5.2")
@@ -9127,7 +9140,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     if current["role"] != "admin":
         if sub.get("dealer_id") != current.get("id"):
             raise HTTPException(403, "Not authorized")
-    if not AI_ENABLED:
+    if not OPENAI_ENABLED:
         raise HTTPException(500, "LLM key not configured")
 
     system_prompt = (
@@ -9161,7 +9174,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
 
     try:
         chat = LlmChat(
-            api_key=AI_ENABLED,
+            api_key=None,
             session_id=f"insights-{sub_id}",
             system_message=system_prompt,
         ).with_model("openai", "gpt-5.2")
@@ -9214,7 +9227,7 @@ async def submission_ad_blurb(
     if current["role"] != "admin":
         if sub.get("dealer_id") != current.get("id"):
             raise HTTPException(403, "Not authorized")
-    if not AI_ENABLED:
+    if not OPENAI_ENABLED:
         raise HTTPException(500, "LLM key not configured")
 
     # Return cached if fresh & caller didn't force refresh.
@@ -9455,7 +9468,7 @@ async def submission_ad_blurb(
 
     try:
         chat = LlmChat(
-            api_key=AI_ENABLED,
+            api_key=None,
             session_id=f"ad-blurb-{sub_id}",
             system_message=system_prompt,
         ).with_model("openai", "gpt-5.2")

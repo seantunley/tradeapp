@@ -31,6 +31,7 @@ import json
 import os
 import re
 import time
+import weakref
 import zlib
 from collections import deque
 from decimal import Decimal
@@ -74,9 +75,13 @@ def _key(v: Any) -> str:
     return "j:" + json_util.dumps(v, json_options=_STORE, sort_keys=True)
 
 
+_NUL_ESCAPE = re.compile(r"(?<!\\)((?:\\\\)*)\\u0000")
+
+
 def _jsonb_text(raw: str) -> str:
-    # Postgres jsonb rejects NUL; the exact text (with NUL) is kept in `raw`.
-    return raw.replace("\\u0000", "")
+    # Postgres jsonb rejects the NUL escape \u0000; the exact text (with NUL) is kept in `raw`.
+    # Only strip real escapes (preceded by an even number of backslashes), never a literal "\\u0000" in user text.
+    return _NUL_ESCAPE.sub(r"\1", raw)
 
 
 # ----------------------------------------------------------------------------- comparisons
@@ -384,7 +389,9 @@ def _containment_forms(parts: list[str], value: Any) -> list[Any]:
 
 
 def _pushable_scalar(v: Any) -> bool:
-    return isinstance(v, (str, bool)) or (isinstance(v, (int, float)) and not isinstance(v, bool) and v == v)
+    if isinstance(v, str):
+        return "\x00" not in v  # jsonb can't hold NUL; such values are matched in Python instead
+    return isinstance(v, bool) or (isinstance(v, (int, float)) and v == v)
 
 
 class _Where:
@@ -805,9 +812,16 @@ def _aggregate(docs: list[dict], pipeline: list[dict]) -> list[dict]:
         elif name == "$project":
             computed = {k: v for k, v in arg.items() if not (v in (0, 1, True, False))}
             plain = {k: v for k, v in arg.items() if k not in computed}
+            included = {k: 1 for k, v in plain.items() if k != "_id" and v}
+            keep_id = bool(plain.get("_id", 1))
             nxt = []
             for d in docs:
-                nd = _project(d, plain) if plain else (d if not computed else ({"_id": d.get("_id")} if "_id" in d else {}))
+                if computed or included:  # inclusion mode: only listed + computed fields (and _id unless excluded)
+                    nd = _project(d, {**included, "_id": 1}) if included else ({"_id": d["_id"]} if "_id" in d else {})
+                    if not keep_id:
+                        nd.pop("_id", None)
+                else:  # exclusion mode
+                    nd = _project(d, plain)
                 for k, e in computed.items():
                     v = _expr(e, d)
                     if v is not _MISSING:
@@ -826,26 +840,34 @@ class _Pool:
 
     def __init__(self, url: str):
         self.url = url
-        self._pools: dict[int, asyncpg.Pool] = {}
-        self._locks: dict[int, asyncio.Lock] = {}
+        # Keyed by the loop object itself (weakly): id(loop) can be reused by a later loop after the
+        # first is garbage-collected, which would hand out a pool bound to a dead loop.
+        self._pools: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncpg.Pool]" = weakref.WeakKeyDictionary()
+        self._locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
 
     async def get(self) -> asyncpg.Pool:
         loop = asyncio.get_running_loop()
-        lid = id(loop)
-        pool = self._pools.get(lid)
+        pool = self._pools.get(loop)
         if pool is not None and not pool.is_closing():
             return pool
-        lock = self._locks.setdefault(lid, asyncio.Lock())
+        lock = self._locks.setdefault(loop, asyncio.Lock())
         async with lock:
-            pool = self._pools.get(lid)
+            pool = self._pools.get(loop)
             if pool is None or pool.is_closing():
                 pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")))
-                self._pools[lid] = pool
+                self._pools[loop] = pool
         return pool
 
     async def close(self):
-        for p in list(self._pools.values()):
-            await p.close()
+        current = asyncio.get_running_loop()
+        for loop, p in list(self._pools.items()):
+            if loop is current:
+                await p.close()
+            else:
+                try:  # a pool from a finished loop can't be awaited from this one; drop its sockets
+                    p.terminate()
+                except Exception:
+                    pass
         self._pools.clear()
 
 
@@ -1088,20 +1110,41 @@ class Collection:
         except asyncpg.exceptions.UniqueViolationError as e:
             raise _to_raise(e) from None
 
+    async def _lock_targets(self, conn, filter, many: bool, sort=None) -> list[tuple[str, dict]]:
+        """Find the rows a write will touch WITHOUT locking, then lock only those rows and re-check them.
+
+        Locking every candidate row (SELECT ... FOR UPDATE over whatever the SQL push-down can't exclude)
+        would lock whole tables for filters that aren't pushed down. Re-checking under the lock keeps
+        the write correct if a row changed between the read and the lock.
+        """
+        for _ in range(5):
+            rows = await self._select(filter, conn=conn)
+            if sort and rows:
+                order = _sorted([d for _, d in rows], _norm_sort(sort))
+                by_id = {id(d): (k, d) for k, d in rows}
+                rows = [by_id[id(d)] for d in order]
+            targets = rows if many else rows[:1]
+            if not targets:
+                return []
+            keys = [k for k, _ in targets]
+            locked = await conn.fetch(f"SELECT _id, raw FROM {self._tbl} WHERE _id = ANY($1::text[]) ORDER BY seq FOR UPDATE", keys)
+            fresh = {r["_id"]: _load(r["raw"]) for r in locked}
+            still = [(k, fresh[k]) for k in keys if k in fresh and _match(fresh[k], filter)]
+            if many or still:
+                return still
+            # The single target changed or vanished between read and lock: look again.
+        return []
+
     async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, return_doc=None, projection=None):
-        """Shared engine for update_one / update_many / find_one_and_update. Row-locks candidates."""
+        """Shared engine for update_one / update_many / find_one_and_update. Locks only the target rows."""
         pool = await self._conn_pool()
         async with pool.acquire() as conn:
             async with conn.transaction():
-                rows = await self._select(filter, conn=conn, for_update=True)
+                rows = await self._lock_targets(conn, filter, many, sort)
                 if not rows and upsert:
                     # Serialise concurrent upserts on this collection, then re-check.
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl + ":upsert")
-                    rows = await self._select(filter, conn=conn, for_update=True)
-                if sort and rows:
-                    order = _sorted([d for _, d in rows], _norm_sort(sort))
-                    by_id = {id(d): (k, d) for k, d in rows}
-                    rows = [by_id[id(d)] for d in order]
+                    rows = await self._lock_targets(conn, filter, many, sort)
                 if not rows:
                     if not upsert:
                         return UpdateResult({"n": 0, "nModified": 0}, True), None, None
@@ -1145,12 +1188,7 @@ class Collection:
         pool = await self._conn_pool()
         async with pool.acquire() as conn:
             async with conn.transaction():
-                rows = await self._select(filter, conn=conn, for_update=True)
-                if sort and rows:
-                    order = _sorted([d for _, d in rows], _norm_sort(sort))
-                    by_id = {id(d): (k, d) for k, d in rows}
-                    rows = [by_id[id(d)] for d in order]
-                rows = rows if many else rows[:1]
+                rows = await self._lock_targets(conn, filter, many, sort)
                 if rows:
                     await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
                 return rows

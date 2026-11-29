@@ -32,6 +32,8 @@ Usage
     python3 /app/backend/scripts/backfill_tu_values.py --reference TA-000040
 """
 
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 import argparse
 import asyncio
 import os
@@ -43,9 +45,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # Lazily grab the motor client — standalone to avoid the server.py
 # import side-effects (which would open an unneeded Kredo client,
 # scheduler, etc.) when we only need Mongo.
-from motor.motor_asyncio import AsyncIOMotorClient  # noqa: E402
+from docstore import AsyncIOMotorClient  # Postgres  # noqa: E402
 
-MONGO_URL = os.environ["MONGO_URL"]
+DATABASE_URL = os.environ["DATABASE_URL"]
 DB_NAME = os.environ["DB_NAME"]
 
 
@@ -96,7 +98,7 @@ async def main() -> int:
                              "(e.g. TA-000040) for targeted testing.")
     args = parser.parse_args()
 
-    client = AsyncIOMotorClient(MONGO_URL)
+    client = AsyncIOMotorClient(DATABASE_URL)
     db = client[DB_NAME]
 
     query = _build_query(args.reference)

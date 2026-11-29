@@ -92,6 +92,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    // Detach this device from the account first (needs the session), so a shared phone stops
+    // receiving the previous user's notifications. Never blocks logout if it fails.
+    if (Platform.OS !== "web") {
+      try {
+        const { status } = await Notifications.getPermissionsAsync();
+        if (status === "granted") {
+          const tokenResp = await Notifications.getDevicePushTokenAsync();
+          await apiFetch("/api/unregister-push", {
+            method: "POST",
+            body: JSON.stringify({ device_token: tokenResp.data }),
+          });
+        }
+      } catch (e) {
+        console.log("Push unregister skipped:", e);
+      }
+    }
     await storage.secureRemove(TOKEN_KEY);
     setUser(null);
   };

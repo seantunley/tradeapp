@@ -230,6 +230,60 @@ def test_datetimes_round_trip_like_motor():
     run(t)
 
 
+def test_nul_and_backslash_text_round_trip_and_filter():
+    """Review fixes: NUL in a filter must not 500; a literal backslash-u0000 in text must survive untouched."""
+    async def t(db):
+        literal = "note \\u0000 and \\\\u0000b"  # backslashes as typed by a user, no real NUL
+        await db.e.insert_one({"id": "lit", "note": literal})
+        assert (await db.e.find_one({"id": "lit"}))["note"] == literal
+        assert await db.e.find_one({"note": literal}) is not None          # pushed-down equality still finds it
+        assert await db.e.find_one({"reference": "TA-1\x00"}) is None       # NUL in a filter: no match, no error
+        await db.e.insert_one({"id": "nul", "reference": "TA-1\x00"})
+        assert (await db.e.find_one({"reference": "TA-1\x00"}))["id"] == "nul"
+    run(t)
+
+
+def test_project_exclude_id_with_computed_fields():
+    async def t(db):
+        await db.p.insert_many([{"price": 10, "make": "BMW"}, {"price": 5, "make": "VW"}])
+        rows = await db.p.aggregate([{"$project": {"_id": 0, "total": "$price"}}]).to_list(None)
+        assert rows == [{"total": 10}, {"total": 5}]
+        rows = await db.p.aggregate([{"$project": {"make": 1, "total": "$price"}}]).to_list(None)
+        assert [sorted(r) for r in rows] == [["_id", "make", "total"]] * 2
+    run(t)
+
+
+def test_update_locks_only_target_rows():
+    """A write on one row must not block a concurrent write on a different row of the same collection."""
+    async def t(db):
+        await db.q.insert_many([{"id": "a", "status": "pending", "n": 0}, {"id": "b", "status": "pending", "n": 0}])
+        pool = await db.client._pool.get()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                # Hold a write lock on row "a" the way update_one now does...
+                await db.q._lock_targets(conn, {"id": "a"}, many=False)
+                # ...and a non-pushed-down update of row "b" must still complete promptly.
+                await asyncio.wait_for(db.q.update_one({"status": {"$regex": "^pend"}, "id": "b"}, {"$inc": {"n": 1}}), 5)
+        assert (await db.q.find_one({"id": "b"}))["n"] == 1
+    run(t)
+
+
+def test_pool_is_per_loop_object():
+    """Scripts call asyncio.run() repeatedly with one client; each run must get a working pool."""
+    client = AsyncIOMotorClient(URL)
+    db = client[f"t_{uuid.uuid4().hex[:10]}"]
+    for _ in range(3):
+        asyncio.run(db.r.insert_one({"x": 1}))
+    async def cleanup():
+        pool = await client._pool.get()
+        async with pool.acquire() as c:
+            n = await c.fetchval(f'SELECT count(*) FROM "{db._schema}"."r"')
+            await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+        await client._pool.close()
+        return n
+    assert asyncio.run(cleanup()) == 3
+
+
 def test_odd_values_survive():
     async def t(db):
         oid = ObjectId()

@@ -17,6 +17,8 @@ Focus:
          upstream unavailable — both accepted per spec
 """
 from __future__ import annotations
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 
 import os
 import uuid
@@ -259,14 +261,14 @@ class TestMarketValues:
         sub_id = sub["id"]
 
         # Blank the vehicle fields directly in Mongo
-        from motor.motor_asyncio import AsyncIOMotorClient
+        from docstore import AsyncIOMotorClient  # Postgres
         from dotenv import load_dotenv
         import asyncio
 
         load_dotenv("/app/backend/.env")
 
         async def blank_vehicle():
-            c = AsyncIOMotorClient(os.getenv("MONGO_URL"))
+            c = AsyncIOMotorClient(os.getenv("DATABASE_URL"))
             db = c[os.getenv("DB_NAME")]
             await db.public_submissions.update_one(
                 {"id": sub_id},

@@ -37,7 +37,15 @@ env.PLAYWRIGHT_BROWSERS_PATH ||= join(root, ".data", "pw-browsers");
 let pg;
 
 async function startPostgres() {
-  if (backendEnv.DATABASE_URL || env.DATABASE_URL) {
+  if (mode === "test") {
+    // Tests create and drop schemas: never point them at DATABASE_URL (which may be production).
+    // Use TEST_DATABASE_URL if given, otherwise the throwaway embedded database below.
+    if (env.TEST_DATABASE_URL) {
+      env.DATABASE_URL = env.TEST_DATABASE_URL;
+      return;
+    }
+    delete env.DATABASE_URL;
+  } else if (backendEnv.DATABASE_URL || env.DATABASE_URL) {
     env.DATABASE_URL ||= backendEnv.DATABASE_URL;
     return;
   }

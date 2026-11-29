@@ -32,6 +32,8 @@ created_at to 45 days ago and clears any deal.done to guarantee the
 sweep should pick it up. All TEST_ submissions are hard-deleted on
 teardown so we do not pollute the reporting screens.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[1]))  # backend/ for docstore
 import os
 import uuid
 import asyncio
@@ -66,11 +68,11 @@ def _login(session, email, password):
 
 
 async def _mongo_client():
-    from motor.motor_asyncio import AsyncIOMotorClient
+    from docstore import AsyncIOMotorClient  # Postgres
     # Backend env variables — same as the server itself
     from dotenv import load_dotenv
     load_dotenv("/app/backend/.env")
-    mongo_url = os.environ["MONGO_URL"]
+    mongo_url = os.environ["DATABASE_URL"]
     db_name = os.environ["DB_NAME"]
     client = AsyncIOMotorClient(mongo_url)
     return client, client[db_name]
