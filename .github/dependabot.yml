@@ -1,0 +1,88 @@
+version: 2
+
+# Security advisories open PRs immediately (repo setting "Dependabot security updates" is on).
+# Routine bumps are grouped into ONE weekly PR per ecosystem so they get reviewed, not muted.
+# Majors of packages that must move together arrive as one PR per family, never half a family.
+updates:
+  # ---- Backend (FastAPI) ----
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Africa/Johannesburg
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      fastapi-stack:          # starlette is pinned by fastapi; pydantic-core by pydantic
+        patterns: ["fastapi", "starlette", "pydantic", "pydantic-core", "pydantic_core"]
+        update-types: [major]
+      google:
+        patterns: ["google-*", "googleapis-*", "grpcio*", "protobuf", "proto-plus"]
+        update-types: [major]
+      aws:
+        patterns: ["boto3", "botocore", "s3transfer"]
+        update-types: [major]
+    ignore:
+      # docstore.py relies on bson / pymongo result classes; a major is a deliberate, tested upgrade.
+      - dependency-name: pymongo
+        update-types: [version-update:semver-major]
+    labels: [dependencies, backend]
+    commit-message:
+      prefix: "chore(deps)"
+
+  # ---- Mobile + web app (Expo) ----
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Africa/Johannesburg
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Expo SDK upgrades move expo, expo-*, react-native and react together, and need a device
+      # build to verify. Done by hand with `npx expo install --fix`; security advisories still arrive.
+      - dependency-name: "expo"
+        update-types: [version-update:semver-major]
+      - dependency-name: "expo-*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "@expo/*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "react-native"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react"
+        update-types: [version-update:semver-major]
+      - dependency-name: "react-dom"
+        update-types: [version-update:semver-major]
+    labels: [dependencies, mobile]
+    commit-message:
+      prefix: "chore(deps)"
+
+  # ---- Local runner (embedded Postgres) ----
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      all:
+        patterns: ["*"]
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(ci)"

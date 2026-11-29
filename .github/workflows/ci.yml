@@ -1,0 +1,107 @@
+name: CI
+
+# Required checks for merging into main (enforced by the branch ruleset): backend, mobile, secrets.
+# The audit job reports known-vulnerable dependencies but does not block yet: 148 advisories were inherited
+# (security audit H-13). Make it blocking once those upgrades land.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tradeapp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test
+      DB_NAME: tradeapp_ci
+      JWT_SECRET: ci-only-not-a-real-secret-ci-only-not-a-real-secret-0000000000
+      ADMIN_PASSWORD: ci-only-admin-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Python 3.11 and dependencies
+        working-directory: backend
+        run: |
+          uv venv .venv --python 3.11
+          uv pip install --python .venv -r requirements.txt
+      - name: Compile
+        working-directory: backend
+        run: .venv/bin/python -m compileall -q .
+      - name: Import the app (catches missing modules and config errors)
+        working-directory: backend
+        run: .venv/bin/python -c "import server; print('routes:', len(server.app.routes))"
+      - name: Postgres layer tests
+        working-directory: backend
+        run: .venv/bin/python -m pytest -q tests_docstore
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: mobile/yarn.lock
+      - run: yarn install --frozen-lockfile
+      # Ratchets: the inherited code has type and lint errors (.github/quality-baseline.json).
+      # A change may reduce them but never add new ones. Lower the baseline as they are fixed.
+      - name: Type check (ratchet)
+        run: |
+          max=$(jq .typescript_errors ../.github/quality-baseline.json)
+          n=$(npx tsc --noEmit -p tsconfig.json | grep -c "error TS" || true)
+          echo "TypeScript errors: $n (allowed: $max)"
+          test "$n" -le "$max"
+      - name: Lint (ratchet)
+        run: |
+          max=$(jq .eslint_errors ../.github/quality-baseline.json)
+          n=$(npx eslint . -f json | jq '[.[].errorCount] | add')
+          echo "ESLint errors: $n (allowed: $max)"
+          test "$n" -le "$max"
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history: a secret "removed" later is still in the objects
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Python dependencies (pip-audit)
+        run: uvx pip-audit -r backend/requirements.txt --no-deps --disable-pip --progress-spinner off
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Mobile dependencies (yarn audit)
+        working-directory: mobile
+        run: npx --yes yarn@1.22.22 audit --groups dependencies --level high
