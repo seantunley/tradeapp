@@ -11,6 +11,7 @@ type Snapshot = {
   services: { id: string; status: string }[];
   incidents: { severity: string; service: string; message: string }[];
   deployment: { version: string | null; region: string | null };
+  jobs: {id:string; status:string}[];
   modules: Record<string, { requests: number; errors: number }>;
   shared_status: string;
   shared: { instances: { id: string; observed_at: string; stale: boolean }[]; incidents: { id: string; service: string; severity: string; message: string; acknowledged_at: string | null; resolved_at: string | null; notified_at?: string | null; last_attempt?: string | null }[] } | null;
@@ -103,6 +104,9 @@ export default function Operations() {
     {data?.incidents.map(item => <Text key={item.service} style={{ color: "#fca5a5" }}>{item.severity} · {item.message}</Text>)}
     <Text style={{ color: "#fff", fontSize: 22 }}>Application modules · local instance</Text>
     {Object.entries(data?.modules ?? {}).map(([name, counts]) => <Text key={name} style={{ color: counts.errors ? "#fca5a5" : "#cbd5e1" }}>{name} · {counts.requests} requests · {counts.errors} errors</Text>)}
+    <Text style={{ color: "#fff", fontSize: 22 }}>Background task health</Text>
+    <Text style={{ color: "#94a3b8" }}>Task presence only; execution success requires job instrumentation.</Text>
+    {data?.jobs?.map(job => <Text key={job.id} style={{ color: job.status === "failed" ? "#fca5a5" : "#cbd5e1" }}>{job.id} · {job.status}</Text>)}
     <Text style={{ color: "#fff", fontSize: 22 }}>Shared infrastructure telemetry</Text>
     <Text style={{ color: "#cbd5e1" }}>Store: {data?.shared_status ?? "Unknown"}</Text>
     {data?.shared?.instances.map(instance => <Text key={instance.id} style={{ color: instance.stale ? "#fbbf24" : "#cbd5e1" }}>{instance.id.slice(0, 8)} · {instance.stale ? "Stale" : "Reporting"} · {instance.observed_at}</Text>)}
