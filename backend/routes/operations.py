@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Response, HTTPException
 from core.operations_store import store
 from core.operations_registry import provider_health
+from core.operations_deployments import deployments
 from pydantic import BaseModel, Field
 from core.auth import require_admin
 from core.db import client
@@ -185,3 +186,9 @@ async def close_retired(body: RetiredClosure, current: dict = Depends(require_ad
     if not changed:
         raise HTTPException(409, "Incident is not open or instance is still registered")
     return {"closed": True}
+
+
+@router.get("/deployments")
+async def deployment_history(response: Response, _admin: dict = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await deployments()
