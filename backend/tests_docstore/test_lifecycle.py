@@ -189,3 +189,18 @@ def test_production_public_form_fails_closed_without_turnstile(monkeypatch):
         return (await api.post("/api/public/valuation", json=lead)).status_code
 
     assert run(monkeypatch, scenario) == 503
+
+def test_vin_reports_ordered_by_an_admin_are_free(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
+        await db.users.update_one({"id": "adm"}, {"$set": {"dealership_id": "DA"}})   # an admin linked to a dealership
+        body = {"make": "Porsche", "vin": "WP0ZZZ99ZTS392124", "report_type": "porsche_vin"}
+        admin_order = (await api.post("/api/vin-reports/order", headers=auth(tokens["admin"]), json=body)).json()["order"]
+        dealer_order = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=body)).json()["order"]
+        mirrors = {m["vin_report_order_id"]: m for m in await db.report_orders.find({}, {"_id": 0}).to_list(None)}
+        return admin_order, dealer_order, mirrors
+
+    admin_order, dealer_order, mirrors = run(monkeypatch, scenario)
+    assert admin_order["status"] == "completed" and admin_order["billing_charge_cents"] == 0 and admin_order["free_for_admin"]
+    assert dealer_order["billing_charge_cents"] == 2000 and dealer_order["billed"] is True
+    assert mirrors[admin_order["id"]]["billed"] is False and mirrors[dealer_order["id"]]["billed"] is True

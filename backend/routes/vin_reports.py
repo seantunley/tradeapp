@@ -29,6 +29,7 @@ import asyncio
 import uuid
 from typing import Any, Optional
 
+import docstore
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -274,6 +275,10 @@ async def order_vin_report(
         "status": "pending",
         "cost_zar": 0,          # only set to the tier price on success
         "billed": False,
+        # Reports ordered by an admin are free to the dealership (client decision). Decided and stored now, so
+        # the synchronous result and a later vendor callback charge the same way.
+        "free_for_admin": current.get("role") == "admin",
+        "list_price_zar": entry["cost_zar"],
         "ordered_at": now,
         "ordered_by_name": current.get("name") or current.get("email"),
         "result_data": None,
@@ -454,66 +459,58 @@ async def order_vin_report(
         # (billed=false, cost_zar=0), so the caller is never charged.
         raise HTTPException(404, err_msg)
 
-    # Success — bill the caller and persist the payload.
-    billed = int(entry["cost_zar"] or 0) > 0
+    # Success: record the result and the charge, and the billing mirror row, in one transaction.
+    price_zar = 0 if base_row["free_for_admin"] else (entry["cost_zar"] or 0)
+    billing_charge_cents = int(round(float(price_zar) * 100))
+    billed = billing_charge_cents > 0
     completed_at = now_utc()
-    # Stamp `billing_charge_cents` so the billing wallet debits this
-    # amount when it recomputes. Aug 2026 wallet-based billing.
-    billing_charge_cents = int(round(float(entry["cost_zar"] or 0) * 100))
-    await db.vin_report_orders.update_one(
-        {"id": order_id},
-        {"$set": {
-            "status": "completed",
-            "cost_zar": entry["cost_zar"],
-            "billing_charge_cents": billing_charge_cents,
-            "billed": billed,
-            "result_data": result,
-            "completed_at": completed_at,
-        }},
-    )
-    if dealer_id and billing_charge_cents:
+    async with docstore.transaction(db):
+        await db.vin_report_orders.update_one(
+            {"id": order_id, "status": "pending"},
+            {"$set": {
+                "status": "completed",
+                "cost_zar": price_zar,
+                "billing_charge_cents": billing_charge_cents,
+                "billed": billed,
+                "result_data": result,
+                "completed_at": completed_at,
+            }},
+        )
+        # Mirror into report_orders, read by the dealer and admin billing views. Idempotent on the order id.
+        if dealer_id:
+            await db.report_orders.update_one(
+                {"vin_report_order_id": order_id},
+                {"$setOnInsert": {
+                    "id": order_id,
+                    "vin_report_order_id": order_id,   # link back for audit
+                    "submission_id": None,
+                    "dealer_id": current["id"],
+                    "dealership_id": dealer_id,
+                    "vin": vin,
+                    "make": make,
+                    "type": f"vin_reports.{entry['id']}",
+                    "name": entry["label"],
+                    "cost_zar": price_zar,
+                    "status": "delivered",
+                    "ordered_at": completed_at,
+                    "ordered_by": current["id"],
+                    "ordered_by_name": current.get("name") or current.get("email"),
+                    "delivered_at": completed_at,
+                    "note": "Standalone VIN Report — no submission attached." + (" Ordered by an admin: free." if not billed else ""),
+                    "billed": billed,
+                }},
+                upsert=True,
+            )
+    if dealer_id and billing_charge_cents:  # after commit; the wallet is derived, so a failure is caught up later
         try:
             from routes.billing import _recompute_wallet as _bill_recompute
             await _bill_recompute(dealer_id)
-        except Exception as e:
-            logger.warning("VIN report wallet debit stamp failed (non-blocking): %s", e)
-
-    # Mirror the completed order into `db.report_orders` — the canonical
-    # billing collection queried by BOTH the dealer's `/api/billing/my`
-    # and admin's `/api/admin/billing` endpoints. Without this mirror
-    # row the charge would silently disappear from every invoice /
-    # monthly tally. `submission_id` is deliberately null (this is a
-    # standalone VIN order, not tied to a valuation) — the billing
-    # renderer already handles that case cleanly. Idempotent on the
-    # vin_report_orders `id` so a retry never double-bills.
-    if dealer_id:
-        await db.report_orders.update_one(
-            {"vin_report_order_id": order_id},
-            {"$setOnInsert": {
-                "id": order_id,
-                "vin_report_order_id": order_id,   # link back for audit
-                "submission_id": None,
-                "dealer_id": current["id"],
-                "dealership_id": dealer_id,
-                "vin": vin,
-                "make": make,
-                "type": f"vin_reports.{entry['id']}",
-                "name": entry["label"],
-                "cost_zar": entry["cost_zar"],
-                "status": "delivered",
-                "ordered_at": completed_at,
-                "ordered_by": current["id"],
-                "ordered_by_name": current.get("name") or current.get("email"),
-                "delivered_at": completed_at,
-                "note": "Standalone VIN Report — no submission attached.",
-                "billed": billed,
-            }},
-            upsert=True,
-        )
+        except Exception:
+            logger.warning("VIN report: wallet recompute after charge failed; recomputed on next read", exc_info=True)
 
     logger.info(
         "vin_reports: order %s completed — %s / %s / %s (R%s, billed=%s)",
-        order_id, entry["id"], make, vin, entry["cost_zar"], billed,
+        order_id, entry["id"], make, vin, price_zar, billed,
     )
 
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})

@@ -94,3 +94,36 @@ def test_second_callback_never_demotes_or_refunds(monkeypatch):
     first, last = run(monkeypatch, scenario)
     assert last["status"] == "completed" and last["billing_charge_cents"] == 10000 and last["billed"] is True
     assert last["completed_at"] == first["completed_at"]  # the charge stays in its invoice month
+
+
+def test_unmatched_callbacks_are_quarantined_never_matched_by_vin(monkeypatch):
+    async def scenario(db, callback):
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))   # the only order for this VIN
+        no_guid = await callback(vin=VIN, download_url="https://k/ok.pdf", status="completed")
+        wrong_guid = await callback(vin=VIN, client_guid="guid-x", download_url="https://k/ok.pdf", status="completed")
+        a = await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+        q = await db.cartrust_unmatched_callbacks.find({}, {"_id": 0}).to_list(None)
+        return no_guid, wrong_guid, a, q
+
+    no_guid, wrong_guid, a, q = run(monkeypatch, scenario)
+    assert no_guid["quarantined"] and wrong_guid["quarantined"]
+    assert a["status"] == "pending"                                      # not given someone's report by VIN
+    assert sorted(x["reason"] for x in q) == ["no client_guid", "no order with this client_guid"]
+
+
+def test_completion_is_set_once_and_charged_once(monkeypatch):
+    async def scenario(db, callback):
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        await callback(client_guid="guid-a", download_url="https://k/ok.pdf", status="completed")
+        first = await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+        late_fail = await callback(client_guid="guid-a", status="failed")
+        await callback(client_guid="guid-a", download_url="https://k/ok2.pdf", status="completed")
+        after = await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+        charges = await db.report_orders.count_documents({"vin_report_order_id": "A"})
+        return first, late_fail, after, charges
+
+    first, late_fail, after, charges = run(monkeypatch, scenario)
+    assert late_fail.get("ignored") and after["status"] == "completed"   # a failure never undoes a delivered report
+    assert after["completed_at"] == first["completed_at"] and after["billing_charge_cents"] == 10000
+    assert after["result_data"]["pdf_url"] == "https://k/ok2.pdf"       # the ownership update refreshes the content
+    assert charges == 1                                                  # one billing row, however many callbacks
