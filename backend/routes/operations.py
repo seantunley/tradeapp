@@ -1,4 +1,4 @@
-"""Read-only, instance-scoped operations foundation. No schema changes."""
+"""Operations telemetry, read-only diagnostics and audited incident acknowledgement."""
 import asyncio
 import os
 import time
@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Response, HTTPException
 from core.operations_store import store
+from core.operations_registry import provider_health
 from pydantic import BaseModel, Field
 from core.auth import require_admin
 from core.db import client
@@ -16,6 +17,7 @@ _samples = deque(maxlen=2000)
 _probe_lock = asyncio.Lock()
 _probe_cache = None
 _size_cache = None
+_stats_cache = None
 
 def observe(status: int, elapsed_ms: float, module: str = 'other'):
     _samples.append((time.monotonic(), status, elapsed_ms, module))
@@ -28,7 +30,7 @@ def request_metrics():
             "scope": "local instance; bounded last 60 seconds"}
 
 async def database_probe():
-    global _probe_cache, _size_cache
+    global _probe_cache, _size_cache, _stats_cache
     async with _probe_lock:
         if _probe_cache and time.monotonic() - _probe_cache[0] < 5:
             return _probe_cache[1]
@@ -45,7 +47,15 @@ async def database_probe():
                             _size_cache = (time.monotonic(), size)
                         except Exception:
                             _size_cache = None
-                result = {"status": "healthy", "latency_ms": latency,
+                    if _stats_cache is None or time.monotonic() - _stats_cache[0] >= 60:
+                        try:
+                            stats = await conn.fetchrow("""SELECT numbackends, xact_commit, xact_rollback, deadlocks,
+                                blks_read, blks_hit, temp_bytes FROM pg_stat_database
+                                WHERE datname=current_database()""", timeout=0.5)
+                            _stats_cache = (time.monotonic(), dict(stats)) if stats else None
+                        except Exception:
+                            _stats_cache = None
+                result = {"stats": _stats_cache[1] if _stats_cache else None, "status": "healthy", "latency_ms": latency,
                           "size_bytes": _size_cache[1] if _size_cache else None,
                           "pool_size": pool.get_size(), "pool_idle": pool.get_idle_size(),
                           "pool_max": pool.get_max_size()}
@@ -65,6 +75,10 @@ async def collect():
         db = {**db, "status": "degraded"}
     if api["errors"]:
         incidents.append({"severity": "P2", "service": "api", "message": "Server errors observed in local sample window"})
+    providers = await provider_health()
+    for service in providers:
+        if service["status"] == "failed":
+            incidents.append({"severity": "P2", "service": service["id"], "message": "Configured service probe failed"})
     modules = {}
     for at, status, ms, module in _samples:
         if time.monotonic() - at <= 60:
@@ -74,11 +88,7 @@ async def collect():
     return {"modules": modules, "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents,
             "services": [{"id": "api", "status": "degraded" if api["errors"] else "unknown" if not api["requests"] else "healthy"},
-                         {"id": "database", "status": db["status"]},
-                         {"id": "replication", "status": "unknown"},
-                         {"id": "secondary_host", "status": "unknown"},
-                         {"id": "external_monitor", "status": "unknown"},
-                         {"id": "background_jobs", "status": "unknown"}],
+                         {"id": "database", "status": db["status"]}] + providers,
             "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"), "region": os.getenv("VERCEL_REGION")},
             "controls": {"mode": "read_only"}}
 
@@ -133,3 +143,12 @@ async def acknowledge(body: Acknowledgement, current: dict = Depends(require_adm
 async def live(response: Response):
     response.headers["Cache-Control"] = "no-store"
     return {"status": "alive"}
+
+
+@router.get("/ready", include_in_schema=False)
+async def ready(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    result = await database_probe()
+    healthy = result["status"] == "healthy"
+    response.status_code = 200 if healthy else 503
+    return {"status": "database_reachable" if healthy else "unavailable"}
