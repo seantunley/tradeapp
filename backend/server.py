@@ -320,15 +320,15 @@ async def seed_data():
     except Exception:
         logger.exception("Could not schedule Playwright chromium bootstrap")
 
-    # One invoice per dealership per period, enforced by the database (must exist before the scheduler runs).
-    try:
-        from routes.billing import ensure_billing_indexes
-        await ensure_billing_indexes()
-    except Exception:
-        logger.exception("Could not create the billing indexes")
-    # Uniqueness the code assumes (ids, emails, references). Failures are logged, not fatal.
+    # Every uniqueness rule money and points depend on (one invoice per period, one charge per order, ...).
+    # Required: without them double charges become possible, so the server does not start serving (R32-7).
     from unique_indexes import ensure_unique_indexes
-    await ensure_unique_indexes(db)
+    failed = await ensure_unique_indexes(db)
+    if failed:
+        raise RuntimeError(
+            "Refusing to start: required unique indexes could not be built: " + ", ".join(failed)
+            + ". Remove the duplicates (scripts/find_duplicates.py, scripts/fix_duplicate_references.py) and restart."
+        )
 
     # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
     try:

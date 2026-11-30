@@ -909,15 +909,10 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
 async def ensure_billing_indexes() -> None:
     """Uniqueness the billing code relies on, enforced by the database. Called at startup.
     One invoice per dealership per period; one order per report type per submission."""
-    await _db.dealer_invoices.create_index([("dealership_id", 1), ("period_start", 1)], unique=True, name="uniq_invoice_period")
-    # One cover per agent per car: a double tap can't place (and charge) two (RTE-10).
-    await _db.cover_offers.create_index([("submission_id", 1), ("agent_user_id", 1)], unique=True, name="uniq_cover_per_agent",
-                                        partialFilterExpression={"submission_id": {"$type": "string"}})
-    for report_type in ("bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin"):
-        await _db.report_orders.create_index(
-            [("submission_id", 1)], unique=True, name=f"uniq_report_{report_type}",
-            partialFilterExpression={"type": report_type, "submission_id": {"$type": "string"}},
-        )
+    from unique_indexes import ensure_unique_indexes
+    failed = await ensure_unique_indexes(_db)
+    if failed:
+        raise RuntimeError(f"Required unique indexes missing: {', '.join(failed)}")
 
 
 async def run_monthly_invoice_batch(year: Optional[int] = None, month: Optional[int] = None) -> dict:

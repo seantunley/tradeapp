@@ -1,8 +1,11 @@
-"""Values the application looks records up by and assumes are unique, enforced by the database.
+"""Every uniqueness rule the application relies on, enforced by the database, in one place.
 
-Every collection's app-level `id` (the internal `_id` is the only real key, but the code finds records by
-`id` everywhere), plus emails and human references. Partial on string values, so legacy documents without
-the field don't block the index. Run scripts/find_duplicates.py first if an index fails to build.
+Every collection's app-level `id` (the code finds records by `id` everywhere), emails and human references,
+plus the money and points rules: one invoice per dealership per period, one cover per agent per car, one order
+per report type per car, one reward per submission. Partial on string values, so legacy documents without the
+field don't block an index. These are required: start-up refuses to complete if one can't be built (see
+server.seed_data), because without them double charges and duplicate invoices become possible. Fix existing
+duplicates with scripts/find_duplicates.py and scripts/fix_duplicate_references.py.
 """
 import logging
 
@@ -23,17 +26,28 @@ UNIQUE_FIELDS = [
 ]
 
 
+_STRING = {"$type": "string"}
+# (collection, keys, name, partial filter or None for sparse)
+UNIQUE_RULES = [
+    ("dealer_invoices", [("dealership_id", 1), ("period_start", 1)], "uniq_invoice_period", None),
+    ("cover_offers", [("submission_id", 1), ("agent_user_id", 1)], "uniq_cover_per_agent", {"submission_id": _STRING}),
+    *(("report_orders", [("submission_id", 1)], f"uniq_report_{t}", {"type": t, "submission_id": _STRING})
+      for t in ("bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin")),
+    ("reward_ledger", [("sub_id", 1)], "uniq_earn_sub_id", {"type": "earn", "sub_id": _STRING}),
+    ("reward_ledger", [("sub_id", 1)], "uniq_referral_earn_sub_id", {"type": "referral_earn", "sub_id": _STRING}),
+    ("users", [("referral_code", 1)], "uniq_referral_code", "sparse"),
+]
+
+
 async def ensure_unique_indexes(db) -> list[str]:
-    """Create the indexes; returns the ones that could not be built (existing duplicates), which are
-    logged as errors rather than stopping the app from starting."""
+    """Create every required index; returns the ones that could not be built (usually existing duplicates)."""
     failed = []
-    for coll, field in UNIQUE_FIELDS:
+    specs = [(coll, [(field, 1)], f"uniq_{field}", {field: _STRING}) for coll, field in UNIQUE_FIELDS] + UNIQUE_RULES
+    for coll, keys, name, partial in specs:
+        extra = {"sparse": True} if partial == "sparse" else {"partialFilterExpression": partial} if partial else {}
         try:
-            await db[coll].create_index(
-                [(field, 1)], unique=True, name=f"uniq_{field}",
-                partialFilterExpression={field: {"$type": "string"}},
-            )
+            await db[coll].create_index(keys, unique=True, name=name, **extra)
         except Exception as e:
-            failed.append(f"{coll}.{field}")
-            logger.error("Unique index on %s.%s not created (run scripts/find_duplicates.py): %s", coll, field, e)
+            failed.append(f"{coll}.{name}")
+            logger.error("Required unique index %s on %s not created: %s", name, coll, e)
     return failed

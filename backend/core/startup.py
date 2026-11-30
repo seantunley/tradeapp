@@ -66,29 +66,7 @@ async def _seed_and_migrate():
     # Every legacy dealer user gets its own single-user Dealership. New signups
     # already create their own on register. This is safe to run every startup
     # because it only touches users/subs that don't yet have `dealership_id`.
-    # -------- Reward ledger indexes (2026-07) --------
-    # Partial unique index guards against concurrent duplicate awards for the
-    # same submission (belt-and-braces on top of the app-level idempotency
-    # check inside `award_reward_point_for_submission`).
-    try:
-        await db.reward_ledger.create_index(
-            [("sub_id", 1)],
-            unique=True,
-            partialFilterExpression={"type": "earn", "sub_id": {"$type": "string"}},
-            name="uniq_earn_sub_id",
-        )
-    except Exception as e:
-        logger.warning("reward_ledger index create failed (non-blocking): %s", e)
-    # Referral-earn idempotency — one bonus point per submission per referrer.
-    try:
-        await db.reward_ledger.create_index(
-            [("sub_id", 1)],
-            unique=True,
-            partialFilterExpression={"type": "referral_earn", "sub_id": {"$type": "string"}},
-            name="uniq_referral_earn_sub_id",
-        )
-    except Exception as e:
-        logger.warning("reward_ledger referral index create failed (non-blocking): %s", e)
+    # Reward and referral-code uniqueness: see unique_indexes.py (required at start-up).
 
     # -------- Public valuation indexes (2026-06) --------
     try:
@@ -96,17 +74,6 @@ async def _seed_and_migrate():
         await _ensure_public_val_indexes(db)
     except Exception as e:
         logger.warning("public_valuation index bootstrap failed (non-blocking): %s", e)
-    # Lifetime referral codes must be unique per dealer. Sparse so
-    # admins / legacy users without a code don't fight the index.
-    try:
-        await db.users.create_index(
-            [("referral_code", 1)],
-            unique=True,
-            sparse=True,
-            name="uniq_referral_code",
-        )
-    except Exception as e:
-        logger.warning("users referral_code index create failed (non-blocking): %s", e)
     async for u in db.users.find({"role": "dealer", "dealership_id": {"$in": [None, ""]}}, {"_id": 0}):
         await _ensure_dealership_for_user(u)
     # Back-fill submissions that pre-date the dealership_id field.
