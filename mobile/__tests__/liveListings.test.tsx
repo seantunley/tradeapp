@@ -12,6 +12,8 @@ jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 
 const row = (variant: string, price: number, km: number, colour: string | null, exact: boolean) => ({
   year: 2019, variant, price, mileage_km: km, colour, location: "Durban", url: `https://x/${variant}/${price}`, exact,
+  photo: `https://img/${price}.jpg`, transmission: "Automatic", fuel: "Petrol", body: "Sedan", seller: "A Motors",
+  note: exact ? "Good deal" : null,
 });
 const summary = (count: number, min: number, max: number, colours: { colour: string; count: number }[]) => ({
   count, price: { min, max, avg: (min + max) / 2, median: (min + max) / 2 },
@@ -29,7 +31,9 @@ const { LiveListingsResults } = require("@/src/components/vehicle/LiveListingsRe
 const props = { make: "TOYOTA", model: "COROLLA (E210)", derivative: "1.8 Prestige CVT", year: 2019, colors: {} };
 
 describe("live listings results", () => {
-  beforeEach(() => mockApiFetch.mockReset());
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+  });
 
   test("searches the site with its own names and summarises the same derivative first", async () => {
     mockApiFetch.mockResolvedValue(OK);
@@ -42,6 +46,11 @@ describe("live listings results", () => {
     });
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // same derivative only
     expect(screen.getByText("White (1)")).toBeTruthy();
+    expect(screen.getByText("2019 Toyota Corolla 1.8 Prestige")).toBeTruthy(); // the card: title, specs, seller, note
+    expect(screen.getByText("83 115 km")).toBeTruthy();
+    expect(screen.getByText("Automatic")).toBeTruthy();
+    expect(screen.getByText("A Motors · Durban")).toBeTruthy();
+    expect(screen.getByText("Good deal")).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId("live-listings-scope-all"));
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(3);

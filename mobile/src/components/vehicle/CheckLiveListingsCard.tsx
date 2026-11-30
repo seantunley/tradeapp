@@ -16,24 +16,23 @@
 // -----------------------------------------------------------------------------
 import React from "react";
 import { View, Text, Image, Platform, StyleSheet } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius } from "@/src/theme";
 import type { LiveListingsBrand } from "@/src/components/vehicle/modals/LiveListingsModal";
 
 const AUTOTRADER_APPICON = require("@/assets/brands/autotrader_appicon.png");
 const WEBUYCARS_APPICON = require("@/assets/brands/webuycars_appicon.png");
+const CARSCOZA_APPICON = require("@/assets/brands/carscoza_appicon.png");
 
 export type CheckLiveListingsCardProps = {
   onOpen: (brand: LiveListingsBrand) => void;
   colors: any;
 };
 
-// Cars.co.za has no bundled app icon: a plain rounded mark with a car glyph stands in.
-const TILES: { site: LiveListingsBrand; label: string; icon?: number }[] = [
+const TILES: { site: LiveListingsBrand; label: string; icon: number }[] = [
   { site: "autotrader", label: "AutoTrader", icon: AUTOTRADER_APPICON },
   { site: "webuycars", label: "WeBuyCars", icon: WEBUYCARS_APPICON },
-  { site: "carscoza", label: "Cars.co.za" },
+  { site: "carscoza", label: "Cars.co.za", icon: CARSCOZA_APPICON },
 ];
 
 export function CheckLiveListingsCard({ onOpen, colors }: CheckLiveListingsCardProps) {
@@ -54,13 +53,7 @@ export function CheckLiveListingsCard({ onOpen, colors }: CheckLiveListingsCardP
             accessibilityLabel={`Compare ${t.label} listings`}
           >
             <View style={styles.iconShadowWrap}>
-              {t.icon ? (
-                <Image source={t.icon} style={styles.appIcon} resizeMode="cover" />
-              ) : (
-                <View style={[styles.appIcon, styles.plainIcon]}>
-                  <Ionicons name="car-sport" size={28} color="#FFFFFF" />
-                </View>
-              )}
+              <Image source={t.icon} style={styles.appIcon} resizeMode="cover" />
             </View>
             <Text style={styles.brandLabel} numberOfLines={1}>{t.label}</Text>
           </TouchableOpacity>
@@ -140,11 +133,6 @@ const makeStyles = (colors: any) =>
       width: APP_ICON_SIZE,
       height: APP_ICON_SIZE,
       borderRadius: APP_ICON_RADIUS,
-    },
-    plainIcon: {
-      backgroundColor: "#1F6FEB",
-      alignItems: "center",
-      justifyContent: "center",
     },
     brandLabel: {
       color: colors.text,

@@ -49,10 +49,17 @@ def _slug(label: str) -> str:
     return re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9-]", "", re.sub(r"[\s/\\]+", "-", label.strip().lower()))).strip("-")
 
 
-def _listing(*, year, variant, price, mileage, colour, location, url) -> dict:
+def _text(v) -> str | None:
+    return str(v).strip() or None if v else None
+
+
+def _listing(*, year, variant, price, mileage, colour, location, url, photo=None, transmission=None, fuel=None,
+             body=None, seller=None, note=None) -> dict:
     return {"year": _digits(year), "variant": (variant or "").strip(), "price": _digits(price),
             "mileage_km": _digits(mileage), "colour": (colour or "").strip().title() or None,
-            "location": (location or "").strip() or None, "url": url}
+            "location": _text(location), "url": url, "photo": photo if str(photo or "").startswith("https://") else None,
+            "transmission": _text(transmission), "fuel": _text(fuel), "body": _text(body), "seller": _text(seller),
+            "note": _text(note)}
 
 
 # ---- AutoTrader: search page with the results embedded as the React view's JSON props ----
@@ -75,10 +82,16 @@ def parse_autotrader(html: str) -> tuple[list[dict], int, int]:
         # resultType 2 = advert tiles; a listing outside listingIds is an empty placeholder (no year, price or variant)
         if r.get("resultType") != 1 or (ids and r.get("listingId") not in ids):
             continue
-        km = next((t["text"] for t in r.get("summaryIcons") or [] if "km" in t.get("text", "")), None)
+        icons = r.get("summaryIcons") or []
+        icon = lambda key: next((t.get("text") for t in icons if key in (t.get("url") or "")), None)  # noqa: E731
+        km = next((t["text"] for t in icons if "km" in t.get("text", "")), None)
+        fuel = next((t.get("text") for t in icons if t.get("text") in ("Petrol", "Diesel", "Hybrid", "Electric")), None)
         out.append(_listing(year=r.get("registrationYear"), variant=r.get("variant"), price=r.get("price"),
                             mileage=km, colour=None, location=r.get("dealerCityName"),
-                            url="https://www.autotrader.co.za" + (r.get("canonicalUrl") or "")))
+                            url="https://www.autotrader.co.za" + (r.get("canonicalUrl") or ""),
+                            photo=f"{r['imageUrl']}/Fit420x315" if r.get("imageUrl") else None,
+                            transmission=icon("transmission"), fuel=fuel, seller=r.get("dealerName"),
+                            note="Certified pre-owned" if r.get("isCertifiedUsedCar") else None))
     return out, int(res.get("resultCount") or len(out)), int(res.get("pageCount") or 1)
 
 
@@ -107,10 +120,16 @@ def webuycars_url(make: str, model: str, year: int) -> str:
 def parse_webuycars(data: dict) -> tuple[list[dict], int]:
     if not isinstance(data, dict) or "data" not in data:
         raise SiteUnavailable("WeBuyCars search returned an unexpected shape")
+    def photo(v):
+        imgs = v.get("Images") if isinstance(v.get("Images"), dict) else {}
+        return next(iter(imgs.get("feed") or imgs.get("other") or imgs.get("external") or []), None)
+
     out = [_listing(year=v.get("Year"), variant=v.get("Variant"), price=v.get("Price"), mileage=v.get("Mileage"),
                     colour=v.get("Colour"), location=v.get("Province"),
                     url="https://www.webuycars.co.za/car-for-sale/"
-                        + "/".join(quote(str(v.get(k) or ""), safe="") for k in ("Make", "Model", "StockNumber")))
+                        + "/".join(quote(str(v.get(k) or ""), safe="") for k in ("Make", "Model", "StockNumber")),
+                    photo=photo(v), transmission=v.get("Gearbox"), fuel=v.get("FuelType"), body=v.get("BodyType"),
+                    seller="WeBuyCars", note=v.get("Condition"))
            for v in data["data"]]
     total = data.get("total")
     return out, int(total.get("value") if isinstance(total, dict) else total or len(out))
@@ -145,9 +164,17 @@ def parse_carscoza(html: str) -> tuple[list[dict], int]:
     out = []
     for x in res.get("data") or []:              # meta.featured_listings are adverts (any year): skipped
         a = x.get("attributes") or {}
+        img = a.get("image") or {}
+        photo = (f"https://img-ik.cars.co.za/{img['path']}/{img['name']}{img.get('extension', '.jpg')}"
+                 f"?v={img.get('version', '')}&tr=w-420,f-auto,q-70") if img.get("path") and img.get("name") else None
+        tags = ", ".join(t for tag in a.get("vehicle_tags") or [] for t in str(tag).split(",") if t.strip())
         out.append(_listing(year=a.get("year"), variant=a.get("variant"), price=a.get("price"),
                             mileage=a.get("mileage"), colour=a.get("colour"),
-                            location=a.get("agent_locality") or a.get("province"), url=a.get("website_url")))
+                            location=a.get("agent_locality") or a.get("province"), url=a.get("website_url"),
+                            photo=photo, transmission=a.get("transmission"), fuel=a.get("fuel_type"),
+                            body=a.get("body_type"),
+                            seller=a.get("agent_name") if a.get("seller_type") == "agent" else "Private seller",
+                            note=tags.capitalize() or None))
     return out, int((res.get("meta") or {}).get("total") or len(out))
 
 

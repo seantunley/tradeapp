@@ -3,11 +3,11 @@
 // and summarised (LiveListingsResults). One site tab at a time; the backend caches each search for 30 minutes.
 // -----------------------------------------------------------------------------
 import React, { useMemo } from "react";
-import { View, Text, Modal, Dimensions, ScrollView, StyleSheet } from "react-native";
+import { View, Text, Modal, ScrollView, StyleSheet, Image, useWindowDimensions } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { LiveListingsResults } from "@/src/components/vehicle/LiveListingsResults";
-import type { ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { spacing, radius } from "@/src/theme";
 
 export type LiveListingsBrand = ListingsSite;
@@ -40,8 +40,10 @@ export type LiveListingsModalProps = {
 export function LiveListingsModal({
   visible, brand, onBrandChange, onClose, colors, make, model, derivative, year, yearFrom,
 }: LiveListingsModalProps) {
-  const styles = useMemo(() => makeStyles(colors), [colors]);
-  const maxBodyHeight = Math.round(Dimensions.get("window").height * 0.72);
+  const { width, height } = useWindowDimensions();
+  const wide = width >= 900;
+  const styles = useMemo(() => makeStyles(colors, wide), [colors, wide]);
+  const maxBodyHeight = Math.round(height * (wide ? 0.8 : 0.78));
   const tab = TABS.find((t) => t.site === brand) ?? TABS[0];
 
   return (
@@ -54,10 +56,14 @@ export function LiveListingsModal({
                 <TouchableOpacity
                   key={t.site}
                   testID={`live-listings-tab-${t.site}`}
-                  style={[styles.brandTab, brand === t.site && styles.brandTabActive]}
+                  style={[styles.brandTab, brand === t.site && styles.brandTabActive,
+                    brand === t.site && { borderBottomColor: SITE_META[t.site].accent }]}
                   onPress={() => onBrandChange(t.site)}
                   activeOpacity={0.85}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: brand === t.site }}
                 >
+                  <Image source={SITE_META[t.site].logo} style={styles.tabLogo} resizeMode="contain" />
                   <Text numberOfLines={1} style={[styles.brandTabTxt, brand === t.site && styles.brandTabTxtActive]}>
                     {t.label}
                   </Text>
@@ -78,7 +84,7 @@ export function LiveListingsModal({
           <ScrollView style={{ maxHeight: maxBodyHeight }} contentContainerStyle={styles.bodyContent}>
             {visible ? (
               <LiveListingsResults site={brand} make={make} model={model} derivative={derivative}
-                year={year ?? yearFrom} colors={colors} />
+                year={year ?? yearFrom} colors={colors} wide={wide} />
             ) : null}
             <View style={styles.advisory} testID="live-listings-advisory">
               <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} style={{ marginTop: 1 }} />
@@ -95,7 +101,7 @@ export function LiveListingsModal({
 
 export default LiveListingsModal;
 
-const makeStyles = (colors: any) =>
+const makeStyles = (colors: any, wide: boolean) =>
   StyleSheet.create({
     backdrop: {
       flex: 1,
@@ -106,8 +112,8 @@ const makeStyles = (colors: any) =>
     },
     sheet: {
       width: "100%",
-      maxWidth: 640,
-      maxHeight: "85%",
+      maxWidth: wide ? 980 : 720,
+      maxHeight: "94%",
       borderRadius: radius.lg,
       backgroundColor: colors.paper,
       borderWidth: 1,
@@ -131,18 +137,27 @@ const makeStyles = (colors: any) =>
     },
     brandTab: {
       flex: 1,
-      paddingVertical: 10,
-      paddingHorizontal: 10,
+      flexDirection: "row",
+      gap: 8,
+      paddingVertical: wide ? 12 : 9,
+      paddingHorizontal: 8,
       borderRadius: radius.md,
       borderWidth: 1,
+      borderBottomWidth: 3,
       borderColor: colors.border,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.paper,
     },
     brandTabActive: {
-      backgroundColor: colors.primary + "22",
+      backgroundColor: colors.primary + "14",
       borderColor: colors.primary,
+    },
+    tabLogo: {
+      width: wide ? 26 : 20,
+      height: wide ? 26 : 20,
+      borderRadius: 5,
+      backgroundColor: "#FFFFFF",
     },
     brandTabTxt: {
       color: colors.textSecondary,

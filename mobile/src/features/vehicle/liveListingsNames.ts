@@ -31,3 +31,10 @@ export function siteNames(
   const model = guessModel(at ? guessAtModel : guessWbcModel, make, model0, clean(rawDerivative)) || titleCase(model0);
   return { make, model };
 }
+
+/** Each site's label, logo and brand accent, for the listings tabs, tiles and headers. */
+export const SITE_META: Record<ListingsSite, { label: string; logo: number; accent: string }> = {
+  autotrader: { label: "AutoTrader", logo: require("@/assets/brands/autotrader.png"), accent: "#0A84E3" },
+  webuycars: { label: "WeBuyCars", logo: require("@/assets/brands/webuycars.png"), accent: "#F7931E" },
+  carscoza: { label: "Cars.co.za", logo: require("@/assets/brands/carscoza_appicon.png"), accent: "#D7262E" },
+};
