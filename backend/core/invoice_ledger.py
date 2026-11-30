@@ -53,14 +53,19 @@ async def already_invoiced(db, lines: list[dict]) -> set[str]:
     return billed
 
 
-def allocation_rows(invoice: dict, lines: list[dict], now: str) -> list[dict]:
+def allocation_rows(invoice: dict, lines: list[dict], now: str, indexes: list[int] | None = None) -> list[dict]:
+    """One allocation per line, recording which line of the invoice billed the charge (`indexes`, by default the
+    lines' positions), so a charge billed twice on one invoice can be told apart from a restarted run (#37 RR-33)."""
     return [{"id": charge_key(li), "charge_key": charge_key(li), "charge_type": li.get("type"),
              "source_id": li.get("source_id"), "invoice_id": invoice["id"], "invoice_reference": invoice["reference"],
-             "dealership_id": invoice["dealership_id"], "period_start": invoice["period_start"], "allocated_at": now}
-            for li in lines]
+             "dealership_id": invoice["dealership_id"], "period_start": invoice["period_start"], "allocated_at": now,
+             "line_index": indexes[i] if indexes else i}
+            for i, li in enumerate(lines)]
 
 
 FINDINGS = "invoice_ledger_findings"
+APPROVALS = "invoice_ledger_approvals"
+APPROVAL_KINDS = ("adjustment", "not_a_charge")
 LEDGER_LOCK = "invoice-ledger:reconcile"
 # Each kind of charge: where it lives and the time that decides its invoice month (as billing._invoice_line_items).
 SOURCES = {"submission": ("submissions", "created_at"), "vin_report": ("vin_report_orders", "completed_at"),
@@ -106,6 +111,7 @@ async def backfill(db, now: str) -> int:
         return 0
     made, doubled, unresolved = 0, [], []
     async for inv in db.dealer_invoices.find({}, {"_id": 0}).sort("generated_at", 1):
+        seen: set[str] = set()  # charges an earlier line of this invoice already billed
         for n, li in enumerate(inv.get("line_items") or []):
             base = {"invoice_id": inv["id"], "invoice_reference": inv.get("reference"),
                     "dealership_id": inv.get("dealership_id"), "line_index": n, "billed_cents": billed_cents(inv, li),
@@ -116,14 +122,20 @@ async def backfill(db, now: str) -> int:
                 unresolved.append(f"{inv.get('reference')}: {base['description']}")
                 await _record(db, {"id": f"line:{inv['id']}:{n}", "kind": "unresolved", **base})
                 continue
-            row = allocation_rows(inv, [li], now)[0]
+            row = allocation_rows(inv, [li], now, [n])[0]
+            repeated = row["charge_key"] in seen
+            seen.add(row["charge_key"])
             try:
                 await db[ALLOCATIONS].insert_one(row)
                 made += 1
             except DuplicateKeyError:
-                held = await db[ALLOCATIONS].find_one({"charge_key": row["charge_key"]},
-                                                      {"_id": 0, "invoice_id": 1, "invoice_reference": 1}) or {}
-                if held.get("invoice_id") != inv["id"]:
+                held = await db[ALLOCATIONS].find_one({"charge_key": row["charge_key"]}, {
+                    "_id": 0, "invoice_id": 1, "invoice_reference": 1, "line_index": 1}) or {}
+                # Restart work only if this very line made it (allocations made before line indexes were recorded:
+                # the first line of this invoice billing that charge); another line, even on the same invoice, bills
+                # it a second time (#37 RR-33).
+                restart = held.get("invoice_id") == inv["id"] and not repeated and held.get("line_index", n) == n
+                if not restart:
                     doubled.append(f"{row['charge_key']} on {held.get('invoice_reference')} and {inv.get('reference')}")
                     await _record(db, {"id": f"dup:{row['charge_key']}:{inv['id']}", "kind": "doubled",
                                        "charge_key": row["charge_key"], "kept_on": held.get("invoice_reference"), **base})
@@ -151,7 +163,28 @@ async def ledger_status(db) -> dict:
     status = await db.migrations.find_one({"_id": BACKFILL_MARKER}, {"_id": 0}) or {"reconciled": True,
                                                                                       "note": "no backfill needed"}
     status["findings"] = await db[FINDINGS].find({}, {"_id": 0}).sort("id", 1).to_list(None)
+    status["approvals"] = await db[APPROVALS].find({}).sort("at", 1).to_list(None)
     return status
+
+
+async def approve(db, finding_id: str, *, kind: str, document_reference: str, note: str, by: str, now: str) -> dict:
+    """A finance approval for one finding, recorded once and never edited (#37 RR-33): that the line's charge differs
+    from it for an approved reason (`adjustment`), or that the line bills no tracked charge (`not_a_charge`), with
+    the document it rests on. A resolution can rely on it only if someone else resolves: one person can't both
+    approve and apply an exception. Such resolutions are labelled manual, never verified."""
+    if kind not in APPROVAL_KINDS:
+        raise Unverified(f"An approval is one of: {', '.join(APPROVAL_KINDS)}.")
+    if len(document_reference.strip()) < 5 or len(note.strip()) < 10:
+        raise Unverified("An approval needs the document it rests on and a note of what it approves.")
+    if not await db[FINDINGS].find_one({"id": finding_id}, {"_id": 1}):
+        raise Unverified("No such finding.")
+    doc = {"_id": f"approval:{finding_id}:{kind}", "finding_id": finding_id, "kind": kind,
+           "document_reference": document_reference.strip(), "note": note.strip(), "by": by, "at": now}
+    try:
+        await db[APPROVALS].insert_one(doc)
+    except DuplicateKeyError:
+        raise Unverified("This finding already has that approval; approvals are not changed.") from None
+    return doc
 
 
 class Unverified(ValueError):
@@ -165,8 +198,14 @@ async def _refund_left(db, refund: dict, finding_id: str) -> int:
     return int(refund.get("amount_cents") or 0) - used
 
 
-def _documented(how: dict, field: str) -> bool:
-    return len(str(how.get(field) or "").strip()) >= 5
+async def _approval(db, f: dict, kind: str, how: dict) -> None:
+    """The finance approval this resolution relies on must exist for this finding and kind, and be someone else's."""
+    a = await db[APPROVALS].find_one({"_id": f"approval:{f['id']}:{kind}"})
+    if not a:
+        raise Unverified(f"This needs a finance approval ({kind}) for the finding, recorded with "
+                         f"POST /api/admin/billing/ledger/findings/{f['id']}/approvals.")
+    if a.get("by") == how.get("by"):
+        raise Unverified("The approval must be someone else's: one person can't approve and apply an exception.")
 
 
 async def _verify_allocation(db, f: dict, how: dict, recheck: bool) -> None:
@@ -191,9 +230,11 @@ async def _verify_allocation(db, f: dict, how: dict, recheck: bool) -> None:
         ("amount", int(charge["billing_charge_cents"]) == int(f.get("amount_cents") or -1)),
         ("month", _sast_month(charge.get(when)) == f.get("period")),
         ("kind", f.get("line_type") in (None, ctype))) if not ok]
-    if mismatch and not _documented(how, "adjustment_reference"):
-        raise Unverified(f"The charge doesn't match the line ({', '.join(mismatch)}). Give the reference of the "
-                         "approved adjustment (adjustment_reference) if it is still the right charge.")
+    if mismatch:
+        try:
+            await _approval(db, f, "adjustment", how)
+        except Unverified as e:
+            raise Unverified(f"The charge doesn't match the line ({', '.join(mismatch)}). {e}") from None
 
 
 async def _verify(db, f: dict, how: dict, recheck: bool = False) -> None:
@@ -203,8 +244,7 @@ async def _verify(db, f: dict, how: dict, recheck: bool = False) -> None:
     if f["kind"] == "unresolved" and kind == "allocated":
         await _verify_allocation(db, f, how, recheck)
     elif f["kind"] == "unresolved" and kind == "not_a_charge":
-        if not _documented(how, "evidence_reference"):  # an assertion alone isn't enough
-            raise Unverified("Give the document that shows this line bills no tracked charge (evidence_reference).")
+        await _approval(db, f, "not_a_charge", how)  # an assertion alone isn't enough
     elif f["kind"] == "doubled" and kind == "credited":
         refund = await db.deposit_refunds.find_one({"id": how.get("refund_id"), "dealership_id": f["dealership_id"]},
                                                    {"_id": 0, "id": 1, "amount_cents": 1, "recorded_at": 1})
@@ -231,12 +271,18 @@ async def resolve(db, finding_id: str, how: dict, *, by: str, now: str) -> dict:
             raise Unverified("No such finding.")
         if f.get("resolution"):
             raise Unverified("This finding is already resolved.")
+        how = {**how, "by": by, "at": now}
         await _verify(db, f, how)
+        approved = await db[APPROVALS].count_documents({"finding_id": finding_id})
+        # What the resolution rests on: the records alone, or a manual finance approval (#37 RR-33).
+        how["basis"] = "manual approval" if (how["resolution"] == "not_a_charge" or (
+            how["resolution"] == "allocated" and approved)) else "records"
         if how["resolution"] == "allocated":
             inv = await db.dealer_invoices.find_one({"id": f["invoice_id"]}, {"_id": 0})
             ctype, _, source = how["charge_key"].partition(":")
-            await db[ALLOCATIONS].insert_one(allocation_rows(inv, [{"type": ctype, "source_id": source}], now)[0])
-        await db[FINDINGS].update_one({"id": finding_id}, {"$set": {"resolution": {**how, "by": by, "at": now}}})
+            await db[ALLOCATIONS].insert_one(allocation_rows(inv, [{"type": ctype, "source_id": source}], now,
+                                                             [f["line_index"]])[0])
+        await db[FINDINGS].update_one({"id": finding_id}, {"$set": {"resolution": how}})
     return await db[FINDINGS].find_one({"id": finding_id}, {"_id": 0})
 
 

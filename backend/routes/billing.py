@@ -1065,10 +1065,23 @@ class LedgerFindingResolution(BaseModel):
     reference: str = Field(..., min_length=5, max_length=500)
     charge_key: Optional[str] = Field(None, max_length=200)
     refund_id: Optional[str] = Field(None, max_length=100)
-    # The document behind a not_a_charge resolution, and the approved adjustment that lets an allocation differ from
-    # the line in amount, month or kind (#37 RR-30).
-    evidence_reference: Optional[str] = Field(None, max_length=300)
-    adjustment_reference: Optional[str] = Field(None, max_length=300)
+
+
+class LedgerApprovalBody(BaseModel):
+    """A finance approval (#37 RR-33): `adjustment` lets an allocation differ from its line; `not_a_charge` confirms a
+    line bills no tracked charge. Recorded once, never edited; someone else must apply it."""
+    kind: Literal["adjustment", "not_a_charge"]
+    document_reference: str = Field(..., min_length=5, max_length=300)
+    note: str = Field(..., min_length=10, max_length=1000)
+
+
+@router.post("/admin/billing/ledger/findings/{finding_id}/approvals")
+async def admin_ledger_approve(finding_id: str, body: LedgerApprovalBody, current: dict = Depends(_dep_require_admin)):
+    try:
+        return await invoice_ledger.approve(_db, finding_id, kind=body.kind, document_reference=body.document_reference,
+                                            note=body.note, by=current["id"], now=_now_utc())
+    except invoice_ledger.Unverified as e:
+        raise HTTPException(409, str(e))
 
 
 @router.post("/admin/billing/ledger/findings/{finding_id}/resolve")

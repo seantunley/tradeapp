@@ -163,9 +163,12 @@ def test_ledger_backfill_is_restart_safe_and_pauses_invoicing_until_reconciled(m
         out["note only"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
         await db.deposit_refunds.insert_one({"id": "ref1", "dealership_id": "D1", "amount_cents": 1, "recorded_at": "2026-12-02"})
         for f in (await invoice_ledger.ledger_status(db))["findings"]:
-            how = ({"resolution": "credited", "refund_id": "ref1", "reference": "Refunded INV-B line"} if f["kind"] == "doubled"
-                   else {"resolution": "not_a_charge", "reference": "Agreed set-up fee",
-                         "evidence_reference": "E-mail from accounts, 2026-09-01"})
+            if f["kind"] == "doubled":
+                how = {"resolution": "credited", "refund_id": "ref1", "reference": "Refunded INV-B line"}
+            else:
+                await invoice_ledger.approve(db, f["id"], kind="not_a_charge", document_reference="E-mail 2026-09-01",
+                                             note="Agreed set-up fee, not a tracked charge", by="fin", now="t")
+                how = {"resolution": "not_a_charge", "reference": "Agreed set-up fee"}
             await invoice_ledger.resolve(db, f["id"], how, by="adm", now="t")
         out["confirm"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
         out["again"] = await invoice_ledger.mark_reconciled(db, by="adm", note="again", now="t")
@@ -451,10 +454,14 @@ def test_ledger_resolutions_must_match_the_charge_and_are_serialised(monkeypatch
         out = {"alias": await attempt(line[3], resolution="allocated", charge_key="report:c1"),
                "cover": await attempt(line[3], resolution="allocated", charge_key="cover_fee:c1"),
                "mismatch": await attempt(line[2], resolution="allocated", charge_key="submission:s4"),
-               "adjusted": await attempt(line[2], resolution="allocated", charge_key="submission:s4",
-                                         adjustment_reference="Credit memo CM-12"),
-               "no evidence": await attempt(line[4], resolution="not_a_charge"),
-               "evidence": await attempt(line[4], resolution="not_a_charge", evidence_reference="Signed quote Q-7")}
+               "no evidence": await attempt(line[4], resolution="not_a_charge")}
+        await invoice_ledger.approve(db, line[2], kind="adjustment", document_reference="Credit memo CM-12",
+                                     note="Fee reduced by agreement", by="fin", now="t")
+        await invoice_ledger.approve(db, line[4], kind="not_a_charge", document_reference="Signed quote Q-7",
+                                     note="Set-up fee, not a tracked charge", by="adm", now="t")
+        out["adjusted"] = await attempt(line[2], resolution="allocated", charge_key="submission:s4")
+        out["self-approved"] = await attempt(line[4], resolution="not_a_charge")      # approved and applied by adm
+        out["basis"] = (await db.invoice_ledger_findings.find_one({"id": line[2]}))["resolution"]["basis"]
         out["same charge"] = sorted(await asyncio.gather(
             attempt(line[0], resolution="allocated", charge_key="submission:s1"),
             attempt(line[1], resolution="allocated", charge_key="submission:s1")))
@@ -470,8 +477,9 @@ def test_ledger_resolutions_must_match_the_charge_and_are_serialised(monkeypatch
 
     out = run_with_db(monkeypatch, scenario)
     assert "is a cover_fee charge" in out["alias"] and out["cover"] == "ok"
-    assert "doesn't match the line (amount, month)" in out["mismatch"] and out["adjusted"] == "ok"
-    assert "evidence_reference" in out["no evidence"] and out["evidence"] == "ok"
+    assert "doesn't match the line (amount, month)" in out["mismatch"] and "finance approval" in out["mismatch"]
+    assert out["adjusted"] == "ok" and out["basis"] == "manual approval"          # never labelled verified
+    assert "finance approval" in out["no evidence"] and "someone else" in out["self-approved"]
     assert out["same charge"].count("ok") == 1 and any("already" in r for r in out["same charge"])   # one claim wins
     assert "before this finding" in out["old refund"]
     assert out["same refund"].count("ok") == 1 and any("does not cover" in r for r in out["same refund"])
@@ -514,3 +522,24 @@ def test_a_missed_or_failed_full_sweep_runs_on_the_next_day(monkeypatch):
     assert feb3["full"] is True and feb3["failed"] == 0 and "old-gap-2" in billed
     assert feb4["full"] is False
     assert any("no usable id" in m for m in feb2["malformed"]) and any("orphan" in m for m in feb2["malformed"])
+
+
+def test_backfill_reports_a_charge_billed_twice_on_one_invoice_and_restarts_cleanly(monkeypatch):
+    """#37 RR-33: a charge on two lines of the same invoice is a doubled finding, not restart work; a restarted
+    backfill (its marker not yet written) still doesn't misreport the lines it already allocated."""
+    from core import invoice_ledger
+
+    async def scenario(billing, db):
+        await seed(db)
+        line = {"type": "submission", "source_id": "s2", "amount_cents": 5000, "vat_inclusive": True}
+        await db.dealer_invoices.insert_one({"id": "A", "reference": "INV-A", "dealership_id": "D1", "period_start": "2026-11-01",
+                                             "generated_at": "2026-12-01", "line_items": [line, {**line, "source_id": "s1"}, line]})
+        # An earlier run was interrupted after allocating line 0 (s2) and line 1 (s1).
+        inv = await db.dealer_invoices.find_one({"id": "A"}, {"_id": 0})
+        await db.invoice_allocations.insert_many(invoice_ledger.allocation_rows(inv, inv["line_items"][:2], "t"))
+        await invoice_ledger.backfill(db, "2026-12-01T00:00:00+00:00")
+        return await invoice_ledger.ledger_status(db)
+
+    status = run_with_db(monkeypatch, scenario)
+    assert status["doubled"] == ["submission:s2 on INV-A and INV-A"]            # line 2 repeats line 0's charge
+    assert [f["line_index"] for f in status["findings"]] == [2]                 # lines 0 and 1 were restart work
