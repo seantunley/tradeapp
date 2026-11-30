@@ -23,6 +23,7 @@ crediting, etc.) — this module late-imports them.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -166,12 +167,32 @@ async def rewards_me(current: dict = Depends(get_current_user)):
     }
 
 
+REDEEM_LEASE_SECONDS = 30
+
+
 @router.post("/rewards/redeem")
 async def rewards_redeem(payload: RedeemRequest, current: dict = Depends(get_current_user)):
     """Dealer submits a voucher redemption. Points are debited immediately
     (prevents double-redemption) — refunded if the admin later rejects."""
     if current.get("role") != "dealer":
         raise HTTPException(400, "Only dealer users can redeem")
+    # One redemption at a time per user: a short lease on the user record, so two taps can't both
+    # pass the balance check and spend the same points. The lease expires on its own if we crash.
+    now = datetime.now(timezone.utc)
+    lease = (now + timedelta(seconds=REDEEM_LEASE_SECONDS)).isoformat()
+    got = await db.users.update_one(
+        {"id": current["id"], "$or": [{"reward_redeem_lease": {"$exists": False}}, {"reward_redeem_lease": {"$lt": now.isoformat()}}]},
+        {"$set": {"reward_redeem_lease": lease}},
+    )
+    if got.matched_count == 0:
+        raise HTTPException(409, "A redemption is already being processed. Please wait a moment.")
+    try:
+        return await _redeem(payload, current)
+    finally:
+        await db.users.update_one({"id": current["id"], "reward_redeem_lease": lease}, {"$unset": {"reward_redeem_lease": ""}})
+
+
+async def _redeem(payload: RedeemRequest, current: dict) -> dict:
     balance = await get_user_reward_balance(current["id"])
     if balance < REWARD_POINTS_PER_VOUCHER:
         raise HTTPException(400, f"Not enough points — you have {balance} of {REWARD_POINTS_PER_VOUCHER} required")
@@ -274,8 +295,8 @@ async def admin_fulfill_redemption(
     code = (payload.voucher_code or "").strip()
     if not code:
         raise HTTPException(400, "voucher_code is required")
-    await db.reward_redemptions.update_one(
-        {"id": redemption_id},
+    res = await db.reward_redemptions.update_one(
+        {"id": redemption_id, "status": "pending"},
         {"$set": {
             "status": "fulfilled",
             "voucher_code": code,
@@ -284,6 +305,8 @@ async def admin_fulfill_redemption(
             "actioned_at": now_utc(),
         }},
     )
+    if res.matched_count == 0:
+        raise HTTPException(409, "This redemption was actioned by someone else a moment ago.")
     # Also log to the ledger for full auditability (no delta — informational).
     await db.reward_ledger.insert_one({
         "id": str(uuid.uuid4()),
@@ -321,8 +344,8 @@ async def admin_reject_redemption(
     if r.get("status") != "pending":
         raise HTTPException(400, f"Cannot reject a {r.get('status')} redemption")
     reason = (payload.admin_note or "").strip() or "Rejected by admin"
-    await db.reward_redemptions.update_one(
-        {"id": redemption_id},
+    res = await db.reward_redemptions.update_one(
+        {"id": redemption_id, "status": "pending"},
         {"$set": {
             "status": "rejected",
             "admin_note": reason,
@@ -330,6 +353,8 @@ async def admin_reject_redemption(
             "actioned_at": now_utc(),
         }},
     )
+    if res.matched_count == 0:
+        raise HTTPException(409, "This redemption was actioned by someone else a moment ago.")
     await refund_points(
         r["user_id"], r.get("points_cost") or REWARD_POINTS_PER_VOUCHER, redemption_id,
         f"Refund · {reason}",
