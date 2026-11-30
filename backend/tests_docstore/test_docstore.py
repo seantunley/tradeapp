@@ -357,31 +357,47 @@ def test_catalogue_checked_at_startup(monkeypatch, tmp_path):
         async def models():
             return sorted(r["model"] for r in await db.vehicle_specs.find({"spec_source": "kredo"}).to_list(None))
 
+        async def status():
+            return (await startup.catalogue_status())["verified"]
+
+        async def marker():
+            return await db.catalogue_versions.find_one({"_id": "vehicle_specs"}, {"_id": 0})
+
         # 1. Legacy load equal to the bundled file, no marker: adopted and verified.
         await db.vehicle_specs.insert_many([{**r, "id": f"x{i}", "spec_source": "kredo"} for i, r in enumerate(bundled)])
         await startup.verify_catalogue()
-        assert startup.CATALOGUE_STATE["verified"] is True
-        assert (await db.catalogue_versions.find_one({"_id": "vehicle_specs"}))["rows"] == 3
+        assert await status() is True and (await marker())["rows"] == 3
 
         # 2. Rows lost behind the marker's back: repaired from the bundled file, which the marker recorded.
         await db.vehicle_specs.delete_many({"model": "Golf"})
         await startup.verify_catalogue()
-        assert startup.CATALOGUE_STATE["verified"] is True and await models() == ["Golf", "Polo", "X5"]
+        assert await status() is True and await models() == ["Golf", "Polo", "X5"]
 
         # 3. Legacy partial load, no marker, differing from the bundled file: left untouched, flagged, and still
-        #    flagged on the next start.
+        #    flagged on the next start; no trusted digest is invented for it.
         await db.catalogue_versions.delete_many({})
         await db.vehicle_specs.delete_many({"model": {"$in": ["Golf", "X5"]}})
         await startup.verify_catalogue()
-        assert startup.CATALOGUE_STATE["verified"] is False and await models() == ["Polo"]
-        startup.CATALOGUE_STATE.update(verified=None)
         await startup.verify_catalogue()
-        assert startup.CATALOGUE_STATE["verified"] is False
+        m = await marker()
+        assert await status() is False and await models() == ["Polo"]
+        assert m["observed_rows"] == 1 and "digest" not in m
 
-        # 4. An admin reload clears the flag.
+        # 4. An admin reload clears the flag and the observation.
         await vehicles._replace_kredo_specs([dict(r) for r in bundled])
         await startup.verify_catalogue()
-        assert startup.CATALOGUE_STATE["verified"] is True
+        m = await marker()
+        assert await status() is True and "observed_digest" not in m
+
+        # 5. #37 RR-14: a trusted load, then content that matches neither it nor the bundled file. The check flags it
+        #    but keeps the trusted record (rows, digest, source) as it was.
+        trusted = await marker()
+        monkeypatch.setattr(startup, "_read_kredo_specs", lambda: [{"make": "Other", "model": "File"}])
+        await db.vehicle_specs.delete_many({"model": "X5"})
+        await startup.verify_catalogue()
+        m = await marker()
+        assert await status() is False and m["observed_rows"] == 2
+        assert (m["rows"], m["digest"], m["source"]) == (trusted["rows"], trusted["digest"], trusted["source"])
     run(t)
 
 def test_nul_in_filters_finds_nothing_instead_of_failing():
