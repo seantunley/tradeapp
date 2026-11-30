@@ -252,7 +252,7 @@ _init_billing(
 app.include_router(billing_router)
 
 
-from routes.operations import router as operations_router, observe as observe_operations, collector_loop
+from routes.operations import router as operations_router, observe as observe_operations, collector_loop, register_job
 api_router.include_router(operations_router)
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
@@ -329,7 +329,9 @@ async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
-    _BACKGROUND_TASKS.add(asyncio.create_task(trash.retention_loop(db), name="trash-retention"))
+    trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
+    _BACKGROUND_TASKS.add(trash_task)
+    register_job("trash_retention", trash_task)
     # Ensure Playwright chromium browser is installed for the JLR OSH scraper.
     # This runs as a background task so it never blocks startup — if the
     # browser is already present the check is instant, otherwise the
@@ -362,7 +364,9 @@ async def seed_data():
 
     # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
     try:
-        _BACKGROUND_TASKS.add(_start_billing_scheduler())
+        billing_task = _start_billing_scheduler()
+        _BACKGROUND_TASKS.add(billing_task)
+        register_job("billing_scheduler", billing_task)
     except Exception:
         logger.exception("Could not start monthly invoice scheduler")
 
