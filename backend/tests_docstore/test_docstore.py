@@ -214,7 +214,7 @@ def test_ttl_index_expires_old_documents():
         now = datetime.now(timezone.utc)
         await db.public_valuation_ratelimit.insert_many([{"ip": "old", "at": now - timedelta(hours=2)}, {"ip": "new", "at": now}])
         coll = db.public_valuation_ratelimit
-        coll._last_purge = 0  # Mongo's TTL monitor runs every 60s; force a pass now
+        coll._last_purge = float("-inf")  # Mongo's TTL monitor runs every 60s; force a pass now
         assert [d["ip"] for d in await coll.find({}).to_list(None)] == ["new"]
     run(t)
 

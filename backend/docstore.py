@@ -1016,7 +1016,7 @@ class Collection:
         self._tbl = f"{_ident(database._schema)}.{_ident(_table_name(name))}"
         self._ready = False
         self._ttl: list[tuple[str, int]] = database._ttl.setdefault(name, [])
-        self._last_purge = 0.0
+        self._last_purge = float("-inf")  # monotonic() counts from boot: 0 would skip purges on a fresh machine
 
     @property
     def full_name(self) -> str:
