@@ -5,7 +5,7 @@ import type { Snapshot } from "../../../app/operations";
 
 type Point = {instance:string; at:string; database_ms:number|null; api_p95_ms:number|null};
 type Deployment = {status:string;items:{id:string;state:string;target:string;created_at_ms:number|null}[]};
-type Props = {data:Snapshot|null; offline:boolean; history:Point[]; deployments:Deployment|null; busy:boolean; actionMessage:string; onBack:()=>void; onRefresh:()=>void; onAction:(kind:"acknowledge"|"close-retired",id:string,reason?:string)=>Promise<void>};
+export type Props = {data:Snapshot|null; offline:boolean; history:Point[]; deployments:Deployment|null; busy:boolean; actionMessage:string; onBack:()=>void; onRefresh:()=>void; onAction:(kind:"acknowledge"|"close-retired",id:string,reason?:string)=>Promise<void>};
 type Icon = React.ComponentProps<typeof Ionicons>["name"];
 const C={bg:"#0b111c",panel:"#111c2c",line:"#253449",text:"#ecf3fb",muted:"#9cacc1",blue:"#68b6ff",green:"#48d9a0",amber:"#f5bb65",red:"#ff7586"};
 const NAV:{name:string;icon:Icon;detail:string}[]=[
@@ -36,7 +36,7 @@ function Chart({history}:{history:Point[]}){
   const instances=useMemo(()=>Array.from(new Set(history.map(p=>p.instance))),[history]);
   const active=instances.includes(instance)?instance:instances[0];
   const rows=useMemo(()=>history.filter(p=>p.instance===active&&Number.isFinite(Date.parse(p.at))).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)),[history,active]);
-  const end=rows.length?Math.max(Date.parse(rows[rows.length-1].at),Date.now()):0;
+  const end=rows.length?Date.parse(rows[rows.length-1].at):0;
   const start=end-windowMin*60000;
   const visible=rows.filter(p=>Date.parse(p.at)>=start);
   const max=Math.max(1,...visible.map(p=>p[metric]??0));
