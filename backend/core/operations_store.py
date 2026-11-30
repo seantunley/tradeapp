@@ -13,14 +13,15 @@ INSTANCE = uuid.uuid4().hex
 class OperationsStore:
     def __init__(self):
         self.pool = None
+        self._connect_lock = asyncio.Lock()
 
     async def connect(self):
-        if self.pool is None:
-            dsn = os.getenv("OPS_DATABASE_URL")
-            if not dsn:
-                return False
-            self.pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2,
-                                                  timeout=3, command_timeout=3)
+        if not os.getenv("OPS_DATABASE_URL"):
+            return False
+        async with self._connect_lock:
+            if self.pool is None:
+                self.pool = await asyncpg.create_pool(os.environ["OPS_DATABASE_URL"], min_size=1, max_size=2,
+                                                      timeout=3, command_timeout=3)
         return True
 
     async def close(self):
@@ -61,6 +62,17 @@ class OperationsStore:
                     """UPDATE ops.incidents SET resolved_at=now() WHERE instance=$1
                     AND service=ANY($2::text[]) AND NOT(service=ANY($3::text[])) AND resolved_at IS NULL""",
                     INSTANCE, healthy, list(active))
+                # Stale heartbeats become incidents; never mark missing instances healthy.
+                await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
+                    SELECT instance||':heartbeat',instance,'heartbeat','P2','Instance heartbeat stale',now(),now()
+                    FROM ops.snapshots WHERE observed_at < now()-interval '20 seconds'
+                    ON CONFLICT(id) DO UPDATE SET last_seen=now(),
+                    opened_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.opened_at ELSE now() END,
+                    acknowledged_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.acknowledged_at ELSE NULL END,
+                    notified_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.notified_at ELSE NULL END,
+                    resolved_at=NULL""")
+                await conn.execute("""UPDATE ops.incidents SET resolved_at=now()
+                    WHERE instance=$1 AND service='heartbeat' AND resolved_at IS NULL""", INSTANCE)
                 await conn.execute("DELETE FROM ops.snapshots WHERE observed_at < now()-interval '7 days'")
                 await conn.execute("DELETE FROM ops.incidents WHERE resolved_at < now()-interval '90 days'")
 
