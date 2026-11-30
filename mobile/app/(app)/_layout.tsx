@@ -236,6 +236,7 @@ export default function AppLayout() {
         <Tabs.Screen name="cover/[id]" options={{ href: null }} />
         <Tabs.Screen name="kredo-test" options={{ href: null }} />
         <Tabs.Screen name="suppliers" options={{ href: null }} />
+        <Tabs.Screen name="governance" options={{ href: null }} />
         <Tabs.Screen name="vin-reports/index" options={{ href: null }} />
         <Tabs.Screen name="vin-reports/new" options={{ href: null }} />
         <Tabs.Screen name="partner-api" options={{ href: null }} />

@@ -517,6 +517,8 @@ export default function HomeScreen() {
         // cockpit's "Partner API" tile — just wrapped for mobile
         // chrome. Admin-only.
         { key: "partner-api", label: "Partner API", hint: "Kredo resellers · keys · IPs · usage", icon: "git-network", to: "/(app)/partner-api", tint: "#14B8A6" },
+        // Data Governance — audit trail, system log and trash (restore deleted records). Admin-only.
+        { key: "governance", label: "Data Governance", hint: "Audit log · system log · trash", icon: "shield-half-outline", to: "/(app)/governance", tint: "#F59E0B" },
       ]
     : [
         // ============ TOP ROW (dealer home) ============

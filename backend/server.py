@@ -4,6 +4,8 @@ from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
 from pymongo.errors import DuplicateKeyError
+import governance
+import trash
 import os
 import re
 import asyncio
@@ -753,6 +755,7 @@ def verify_password(pw: str, hashed: str) -> bool:
     try:
         return bcrypt.checkpw(pw.encode(), hashed.encode())
     except Exception:
+        logger.warning("verify_password: handled failure, continuing with: return False", exc_info=True)
         return False
 
 
@@ -784,6 +787,7 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
     # a tombstoned user.
     if user.get("deleted_at"):
         raise HTTPException(401, "Account has been deleted")
+    governance.set_actor(user)
     return user
 
 
@@ -802,6 +806,7 @@ async def _resolve_user_from_token(token: str) -> dict:
     user = await db.users.find_one({"id": decoded["sub"]}, {"_id": 0, "password_hash": 0})
     if not user:
         raise HTTPException(401, "User not found")
+    governance.set_actor(user)
     return user
 
 
@@ -2238,6 +2243,7 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                     pil_img.save(buf, format="JPEG", quality=85)
                     img_bytes_small = buf.getvalue()
                 except Exception:
+                    logger.warning("decode_license_disk: handled failure, continuing with: img_bytes_small = img_bytes", exc_info=True)
                     img_bytes_small = img_bytes  # Best effort
 
                 b64_small = base64.b64encode(img_bytes_small).decode("ascii")
@@ -2633,7 +2639,8 @@ async def resubmit_submission(
     if stock_item_id:
         # Delete the (non-sold — checked above) stock item so it no
         # longer clutters the dealer's active Stock report.
-        await db.stock_items.delete_one({"id": stock_item_id})
+        await trash.move_to_trash(db, "stock_items", {"id": stock_item_id}, label=f"Stock item {stock_item_id}",
+                                  reason=f"Vehicle re-submitted as {new_ref}")
         retract_unset.update({
             "stock_item_id": "",
             "stock_number": "",
@@ -2930,6 +2937,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
                         float(sum((r.get("amount_zar") or 0) for r in items)), 2
                     )
                 except Exception:
+                    logger.warning("get_my_submissions: handled failure, continuing with: recon_total = None", exc_info=True)
                     recon_total = None
         s["recon_total_zar"] = recon_total if recon_total else None
         s["condition_mechanical"] = s.get("mechanical_condition")
@@ -3249,11 +3257,11 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
 
 @api_router.delete("/drafts/{draft_id}")
 async def delete_draft(draft_id: str, current: dict = Depends(get_current_user)):
-    res = await db.submission_drafts.delete_one(
-        {"id": draft_id, "dealer_id": current["id"]}
-    )
-    if res.deleted_count == 0:
+    draft = await db.submission_drafts.find_one({"id": draft_id, "dealer_id": current["id"]}, {"_id": 0, "label": 1})
+    if not draft:
         raise HTTPException(404, "Draft not found")
+    await trash.move_to_trash(db, "submission_drafts", {"id": draft_id, "dealer_id": current["id"]},
+                              label=f"Draft {draft.get('label') or draft_id}", reason="Discarded by the dealer")
     return {"status": "deleted"}
 
 
@@ -4234,12 +4242,23 @@ async def admin_decline(
 
 @api_router.delete("/admin/submissions/{sub_id}")
 async def admin_delete_submission(sub_id: str, current: dict = Depends(require_admin)):
-    result = await db.submissions.delete_one({"id": sub_id})
-    if result.deleted_count == 0:
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reference": 1, "year": 1, "make_name": 1, "model_name": 1})
+    if not sub:
         raise HTTPException(404, "Submission not found")
-    # Cascade: remove report orders tied to this submission so billing stays consistent.
-    await db.report_orders.delete_many({"submission_id": sub_id})
-    return {"status": "deleted"}
+    # The submission and everything that belongs to it move to the trash together, so a restore brings
+    # back its report orders, cover offers, stock record and reward points as they were.
+    entry = await trash.move_to_trash(
+        db, "submissions", {"id": sub_id},
+        label=f"Submission {sub.get('reference')} · {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}",
+        reason="Deleted by an admin",
+        related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
+                 ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
+                 ("reward_ledger", {"sub_id": sub_id})],
+    )
+    if entry and entry.get("dealership_id"):
+        from routes.billing import _recompute_wallet as _bill_recompute
+        await _bill_recompute(entry["dealership_id"])  # its charges leave the wallet with it
+    return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
 @api_router.get("/admin/submissions/{sub_id}/vin-history")
@@ -4827,6 +4846,7 @@ def _compute_service_gap(sub: dict) -> dict:
                     else f"{y}y {rem}m ago"
                 )
         except Exception:
+            logger.warning("_compute_service_gap: handled failure, continuing with: pass", exc_info=True)
             pass
     lsm = sub.get("last_service_mileage")
     cur = sub.get("mileage")
@@ -5046,6 +5066,7 @@ async def _build_valuation_pdf(
         try:
             _make_emblem = RLImage(_make_icon_path, width=8 * mm, height=8 * mm, mask="auto")
         except Exception:
+            logger.warning("_build_valuation_pdf: handled failure, continuing with: _make_emblem = None", exc_info=True)
             _make_emblem = None
     else:
         _make_emblem = None
@@ -5523,6 +5544,7 @@ async def _build_valuation_pdf(
                 submitter_user = u
                 submitter_dinfo = u.get("dealer_info") or {}
         except Exception:
+            logger.warning("_build_valuation_pdf: handled failure, continuing with: pass", exc_info=True)
             pass
     submitter_first = submitter_dinfo.get("first_name") or ""
     submitter_last = submitter_dinfo.get("last_name") or ""
@@ -5547,6 +5569,7 @@ async def _build_valuation_pdf(
                 {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1},
             ) or {}
         except Exception:
+            logger.warning("_build_valuation_pdf: handled failure, continuing with: dship = {}", exc_info=True)
             dship = {}
     dship_name = dship.get("name") or sub.get("company_name") or ""
     dship_addr = dship.get("address") or ""
@@ -6528,6 +6551,7 @@ async def _build_valuation_pdf(
             import json as _pdf_json
             ct_data = _pdf_json.loads(ct_json_raw)
         except Exception:
+            logger.warning("_build_valuation_pdf: handled failure, continuing with: ct_data = None", exc_info=True)
             ct_data = None
     elif isinstance(ct_json_raw, dict):
         ct_data = ct_json_raw
@@ -8665,6 +8689,7 @@ def _market_analysis_context(sub: dict) -> str:
                 deviation = f"average (~{int(per_year):,} km/yr)"
             lines.append(f"- Mileage vs SA average: {deviation}")
     except Exception:
+        logger.warning("_market_analysis_context: handled failure, continuing with: pass", exc_info=True)
         pass
     lines.append(f"- Colour: {sub.get('colour')}")
 
@@ -8759,6 +8784,7 @@ def _market_analysis_context(sub: dict) -> str:
             import json as _json_std
             ct_data = _json_std.loads(ct_json_raw)
         except Exception:
+            logger.warning("_market_analysis_context: handled failure, continuing with: ct_data = None", exc_info=True)
             ct_data = None
     elif isinstance(ct_json_raw, dict):
         ct_data = ct_json_raw
@@ -8930,6 +8956,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         ).to_list(50)
         sub["report_orders_snapshot"] = report_orders_list
     except Exception:
+        logger.warning("market_analysis: handled failure, continuing with: sub['report_orders_snapshot'] = []", exc_info=True)
         sub["report_orders_snapshot"] = []
 
     system_prompt = (
@@ -9004,6 +9031,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     try:
         analysis = json.loads(text)
     except Exception:
+        logger.warning("market_analysis: handled failure, continuing with: analysis = {'raw': text, 'disclaimer': 'Analysis returned in", exc_info=True)
         analysis = {"raw": text, "disclaimer": "Analysis returned in non-JSON format"}
 
     # ---- Server-side enforcement of the 15% margin ----------------------
@@ -9019,6 +9047,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
             analysis["margin_pct"] = 15
     except Exception:
         # Non-fatal — keep whatever GPT returned.
+        logger.warning("market_analysis: handled failure, continuing with: pass", exc_info=True)
         pass
 
     payload = {
@@ -9100,6 +9129,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     try:
         estimate = json.loads(text)
     except Exception:
+        logger.warning("tyre_estimate: handled failure, continuing with: estimate = {'raw': text, 'disclaimer': 'Estimate returned in", exc_info=True)
         estimate = {"raw": text, "disclaimer": "Estimate returned in non-JSON format"}
 
     payload = {
@@ -9179,6 +9209,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     try:
         insights = json.loads(text)
     except Exception:
+        logger.warning("vehicle_insights: handled failure, continuing with: insights = {'raw': text, 'disclaimer': 'Insights returned in", exc_info=True)
         insights = {"raw": text, "disclaimer": "Insights returned in non-JSON format"}
 
     payload = {
@@ -9410,11 +9441,13 @@ async def submission_ad_blurb(
         try:
             brief_lines.append(f"Target sell price: R {int(price_hint):,}")
         except Exception:
+            logger.warning("submission_ad_blurb: handled failure, continuing with: pass", exc_info=True)
             pass
     elif retail:
         try:
             brief_lines.append(f"Kredo retail estimate: R {int(retail):,}")
         except Exception:
+            logger.warning("submission_ad_blurb: handled failure, continuing with: pass", exc_info=True)
             pass
 
     brief = "\n".join(brief_lines)
@@ -9475,6 +9508,7 @@ async def submission_ad_blurb(
     except Exception:
         # Fallback — return the raw text so the UI can at least show
         # something even if the LLM broke JSON. Not fatal.
+        logger.warning("submission_ad_blurb: handled failure, continuing with: parsed = {'headline': '', 'highlights': [], 'facebook': text", exc_info=True)
         parsed = {
             "headline": "",
             "highlights": [],
@@ -9918,8 +9952,9 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
             409,
             f"Dealer has {sub_count} submission(s). Archive them instead to preserve billing history.",
         )
-    await db.users.delete_one({"id": dealer_id})
-    return {"status": "deleted", "hard_delete": True}
+    entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
+                                      reason="Removed by an admin")
+    return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
 @api_router.post("/admin/dealers/{dealer_id}/archive")
@@ -10547,7 +10582,12 @@ app.include_router(billing_router)
 
 
 app.include_router(api_router)
+from routes.governance import router as governance_router  # noqa: E402
+app.include_router(governance_router)
 
+# Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
+# and even an error response carries the CORS headers the browser needs to read it.
+app.add_middleware(governance.GovernanceMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -10595,6 +10635,10 @@ _BACKGROUND_TASKS: set = set()
 
 @app.on_event("startup")
 async def seed_data():
+    # Audit trail and system log first, so everything startup does is recorded.
+    governance._system_actor.set("startup")
+    _BACKGROUND_TASKS.update(await governance.start(db))
+    _BACKGROUND_TASKS.add(asyncio.create_task(trash.retention_loop(db), name="trash-retention"))
     # Ensure Playwright chromium browser is installed for the JLR OSH scraper.
     # This runs as a background task so it never blocks startup — if the
     # browser is already present the check is instant, otherwise the
@@ -10860,6 +10904,7 @@ async def seed_data():
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    await governance.flush()
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)

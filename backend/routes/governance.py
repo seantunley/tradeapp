@@ -1,0 +1,150 @@
+"""Admin API for data governance: the audit trail, the system log and the trash.
+
+    GET  /api/admin/audit                              newest first; filter by collection, entity, actor, event, date
+    GET  /api/admin/audit/{collection}/{entity_id}     the full history of one record
+    GET  /api/admin/system-logs                        newest first; filter by level, scope, text
+    GET  /api/admin/trash                              deleted records, newest first
+    GET  /api/admin/trash/{id}                         one entry, with a preview of what it holds
+    POST /api/admin/trash/{id}/restore                 put it back
+    POST /api/admin/trash/{id}/purge                   delete permanently (reason required)
+
+The lists are paged in SQL (newest first by insertion order, `before` = the `seq` of the last row seen), so
+they stay fast however large the trail grows.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+import docstore
+import governance
+import trash
+from server import db, require_admin
+
+router = APIRouter(prefix="/api", tags=["governance"])
+
+
+async def _page(collection: str, equals: dict, *, since: Optional[str], until: Optional[str], text: Optional[str],
+                text_fields: tuple, before: Optional[int], limit: int, time_field: str, drop: tuple = ()) -> dict:
+    coll = db[collection]
+    pool = await coll._conn_pool()
+    where, args = [], []
+    for field, value in equals.items():
+        if value not in (None, ""):
+            args.append(str(value))
+            where.append(f"doc->>'{field}' = ${len(args)}")
+    if since:
+        args.append(since)
+        where.append(f"doc->>'{time_field}' >= ${len(args)}")
+    if until:
+        args.append(until)
+        where.append(f"doc->>'{time_field}' < ${len(args)}")
+    if text:
+        args.append(f"%{text}%")
+        where.append("(" + " OR ".join(f"doc->>'{f}' ILIKE ${len(args)}" for f in text_fields) + ")")
+    if before:
+        args.append(before)
+        where.append(f"seq < ${len(args)}")
+    args.append(limit)
+    sql = (f"SELECT seq, raw FROM {coll._tbl}" + (" WHERE " + " AND ".join(where) if where else "")
+           + f" ORDER BY seq DESC LIMIT ${len(args)}")
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(sql, *args)
+    items = []
+    for r in rows:
+        d = docstore._load(r["raw"])
+        d.pop("_id", None)
+        for k in drop:
+            d.pop(k, None)
+        d["seq"] = r["seq"]
+        items.append(d)
+    return {"items": items, "next_before": items[-1]["seq"] if len(items) == limit else None}
+
+
+@router.get("/admin/audit")
+async def admin_audit(
+    collection: Optional[str] = None, entity_id: Optional[str] = None, actor_id: Optional[str] = None,
+    event: Optional[str] = None, dealership_id: Optional[str] = None, request_id: Optional[str] = None,
+    since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None,
+    before: Optional[int] = None, limit: int = Query(100, ge=1, le=500),
+    current: dict = Depends(require_admin),
+):
+    return await _page(governance.AUDIT_COLLECTION,
+                       {"collection": collection, "entity_id": entity_id, "actor_id": actor_id, "event": event,
+                        "dealership_id": dealership_id, "request_id": request_id},
+                       since=since, until=until, text=q, text_fields=("summary", "actor_name", "actor_email", "path", "entity_id"),
+                       before=before, limit=limit, time_field="at")
+
+
+@router.get("/admin/audit/{collection}/{entity_id}")
+async def admin_record_history(collection: str, entity_id: str, before: Optional[int] = None,
+                               limit: int = Query(200, ge=1, le=500), current: dict = Depends(require_admin)):
+    return await _page(governance.AUDIT_COLLECTION, {"collection": collection, "entity_id": entity_id},
+                       since=None, until=None, text=None, text_fields=(), before=before, limit=limit, time_field="at")
+
+
+@router.get("/admin/system-logs")
+async def admin_system_logs(
+    level: Optional[str] = None, scope: Optional[str] = None, request_id: Optional[str] = None,
+    since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None,
+    before: Optional[int] = None, limit: int = Query(100, ge=1, le=500),
+    current: dict = Depends(require_admin),
+):
+    return await _page(governance.SYSTEM_LOG_COLLECTION, {"level": level and level.upper(), "scope": scope, "request_id": request_id},
+                       since=since, until=until, text=q, text_fields=("message", "scope", "where"),
+                       before=before, limit=limit, time_field="at")
+
+
+@router.get("/admin/trash")
+async def admin_trash(collection: Optional[str] = None, dealership_id: Optional[str] = None, q: Optional[str] = None,
+                      before: Optional[int] = None, limit: int = Query(100, ge=1, le=500),
+                      current: dict = Depends(require_admin)):
+    page = await _page(trash.TRASH, {"collection": collection, "dealership_id": dealership_id},
+                       since=None, until=None, text=q, text_fields=("label", "reason", "entity_id"),
+                       before=before, limit=limit, time_field="deleted_at", drop=("bundle",))
+    page["retention_days"] = trash.TRASH_RETENTION_DAYS
+    return page
+
+
+@router.get("/admin/trash/{trash_id}")
+async def admin_trash_entry(trash_id: str, current: dict = Depends(require_admin)):
+    entry = await db[trash.TRASH].find_one({"id": trash_id}, {"_id": 0})
+    if not entry:
+        raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
+    preview = [{"collection": p["collection"], "documents": governance.sanitize([{k: v for k, v in d.items() if k != "_id"}
+                                                                                for d in p["documents"][:20]])}
+               for p in entry.pop("bundle")]
+    return {**entry, "preview": preview}
+
+
+@router.post("/admin/trash/{trash_id}/restore")
+async def admin_trash_restore(trash_id: str, current: dict = Depends(require_admin)):
+    try:
+        restored = await trash.restore(db, trash_id)
+    except trash.RestoreConflict as e:
+        raise HTTPException(409, str(e))
+    if not restored:
+        raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
+    await _after_change(restored)
+    return {"restored": restored}
+
+
+class PurgeBody(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
+@router.post("/admin/trash/{trash_id}/purge")
+async def admin_trash_purge(trash_id: str, body: PurgeBody, current: dict = Depends(require_admin)):
+    purged = await trash.purge(db, trash_id, body.reason.strip())
+    if not purged:
+        raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
+    return {"purged": purged}
+
+
+async def _after_change(entry: dict) -> None:
+    """Records that carry charges change the dealership's wallet when they leave or return."""
+    if entry.get("dealership_id") and set(entry.get("counts", {})) & {"submissions", "report_orders", "vin_report_orders"}:
+        from routes.billing import _recompute_wallet
+        await _recompute_wallet(entry["dealership_id"])

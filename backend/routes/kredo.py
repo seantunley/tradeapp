@@ -19,6 +19,7 @@ to `services/kredo_client.py`.
 
 from __future__ import annotations
 
+import logging
 import asyncio
 import base64 as _base64
 import hashlib as _hashlib
@@ -66,6 +67,7 @@ from server import (
 )
 import cloudinary
 import cloudinary.uploader
+
 
 # Relative to this repo (was the container path /app/backend/logs).
 _LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
@@ -437,8 +439,10 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
     except ValueError as e:
         mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc()}
     except KredoAPIError as e:
+        logger.warning("_run_market_values_fetch: handled failure, continuing with: mv = {'status': 'error', 'error': str(e)[:240], 'fetched_at'", exc_info=True)
         mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc()}
     except Exception as e:  # noqa: BLE001
+        logger.warning("_run_market_values_fetch: handled failure, continuing with: mv = {'status': 'error', 'error': f'Unexpected market-value ", exc_info=True)
         mv = {
             "status": "error",
             "error": f"Unexpected market-value lookup error: {e}"[:240],
@@ -1598,6 +1602,7 @@ def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
                     continue
             text = "\n".join(text_parts)
     except Exception:
+        logger.warning("_pdf_has_ownership_rows: handled failure, continuing with: return False", exc_info=True)
         return False
     if not text:
         return False
@@ -1859,6 +1864,7 @@ def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
                     continue
             text = "\n".join(text_parts)
     except Exception:
+        logger.warning("_pdf_extract_ownership_summary: handled failure, continuing with: return result", exc_info=True)
         return result
     if not text:
         return result
@@ -1933,6 +1939,7 @@ def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
         try:
             result["count"] = int(m.group(1))
         except Exception:
+            logger.warning("_pdf_extract_ownership_summary: handled failure, continuing with: pass", exc_info=True)
             pass
 
     m = re.search(

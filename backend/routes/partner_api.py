@@ -23,6 +23,7 @@ Design:
 
 from __future__ import annotations
 
+import logging
 import hashlib
 import secrets
 import uuid
@@ -36,6 +37,7 @@ from pydantic import BaseModel, Field
 from services.outvin_client import fetch_outvin_spec, is_outvin_supported_make
 
 from server import db, get_current_user, now_utc, logger
+
 
 router = APIRouter()
 
@@ -83,6 +85,8 @@ async def _resolve_partner_client(
         if client_ip and client_ip not in allow:
             logger.warning("partner_api: IP %s not on allowlist for client %s", client_ip, client.get("name"))
             raise HTTPException(403, "IP address not on this API key's allowlist.")
+    import governance
+    governance.set_actor({"id": client.get("id"), "name": client.get("name"), "role": "partner"}, actor_type="partner")
     return client
 
 
@@ -182,6 +186,7 @@ async def partner_vin_lookup(
                     "completed_at": now_utc(),
                 })
             except Exception:  # pragma: no cover
+                logger.warning("partner_vin_lookup: handled failure, continuing with: pass", exc_info=True)
                 pass
             raise HTTPException(
                 429,

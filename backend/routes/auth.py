@@ -82,8 +82,11 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
 
 @router.post("/auth/login")
 async def login(payload: LoginRequest):
+    import governance
     user = await db.users.find_one({"email": payload.email.lower()})
     if not user or not verify_password(payload.password, user["password_hash"]):
+        await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
+                                entity_id=(user or {}).get("id"), details={"email": payload.email.lower(), "known_account": bool(user)})
         raise HTTPException(401, "Invalid email or password")
     # Soft-deleted accounts (self-service deletion, 30-day tombstone)
     # cannot log in — the sensitive Auth path fails ambiguously so we
@@ -103,6 +106,9 @@ async def login(payload: LoginRequest):
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
     token = sign_token(user["id"], user["email"], user["role"])
+    governance.set_actor(user)
+    await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
+                            dealership_id=user.get("dealership_id"))
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None
@@ -607,22 +613,16 @@ async def delete_my_account(
                 "You are the last remaining user on this dealership. "
                 "Please contact TradeAPP support to close the dealership account.",
             )
-    now = datetime.now(timezone.utc).isoformat()
-    purge_after = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
-    await db.users.update_one(
-        {"id": fresh["id"]},
-        {"$set": {
-            "deleted_at": now,
-            "purge_after": purge_after,
-            "deleted_reason": (payload.reason or "").strip() or None,
-            "active": False,  # extra safety belt so any legacy code that
-                              # checks .active also sees the account as off.
-        }},
-    )
-    logger.info("User %s soft-deleted (purge_after=%s)", fresh.get("email"), purge_after)
+    # The account moves to the trash: it stops working at once (it no longer exists for sign-in or
+    # tokens) and TradeAPP can restore it from Data Governance → Trash.
+    import trash
+    reason = (payload.reason or "").strip()
+    await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
+                              reason="Deleted by the user" + (f": {reason}" if reason else ""))
+    logger.info("User %s deleted their account (moved to trash)", fresh.get("id"))
     return {
         "deleted": True,
-        "purge_after": purge_after,
+        "purge_after": None,
         "message": (
             "Your account has been deactivated. "
             "TradeAPP retains your dealership records for legal and auditing purposes."

@@ -1380,6 +1380,8 @@ async def _monthly_scheduler_loop() -> None:
     dealerships that failed are retried. Safe on several instances at once: invoice creation is idempotent
     per dealership and period (unique index), so the marker only saves repeated work."""
     logger.info("Monthly invoice scheduler started")
+    import governance
+    governance._system_actor.set("billing-scheduler")
     while True:
         try:
             year, month = _prior_month_sast()

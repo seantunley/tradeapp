@@ -1,0 +1,152 @@
+"""Data governance: every change is audited in the same transaction, failures reach the system log, and
+deleted records go to the trash and come back intact."""
+import asyncio
+import logging
+import os
+import uuid
+
+import httpx
+import pytest
+
+URL = os.environ.get("DATABASE_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+
+
+def run(monkeypatch, scenario):
+    os.environ.setdefault("JWT_SECRET", "test-only")
+    os.environ.setdefault("ADMIN_PASSWORD", "test-only")
+    os.environ.setdefault("DB_NAME", "unused")
+    import server
+    import docstore
+    import governance
+    from routes import governance as gov_routes
+    from docstore import AsyncIOMotorClient
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        for mod in (server, gov_routes):
+            monkeypatch.setattr(mod, "db", db)
+        tasks = await governance.start(db)
+        try:
+            return await scenario(db, governance)
+        finally:
+            for t in tasks:
+                t.cancel()
+            docstore.AUDIT_HOOK = None
+            logging.getLogger().removeHandler(governance._handler)
+            pool = await client._pool.get()
+            async with pool.acquire() as c:
+                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+
+    return asyncio.run(go())
+
+
+def test_changes_are_audited_with_actor_and_redaction(monkeypatch):
+    async def scenario(db, governance):
+        ctx = {"request_id": "req-1", "method": "POST", "path": "/api/x", "ip": "1.2.3.4", "user_agent": "t", "actor": None}
+        token = governance._request.set(ctx)
+        governance.set_actor({"id": "admin-1", "email": "admin@example.com", "role": "admin"})
+        try:
+            await db.users.insert_one({"id": "u1", "email": "d@example.com", "password_hash": "secret-hash"})
+            await db.users.update_one({"id": "u1"}, {"$set": {"phone": "0821234567", "updated_at": "now"}})
+            await db.users.update_one({"id": "u1"}, {"$set": {"updated_at": "later"}})  # bookkeeping only
+            await db.users.delete_one({"id": "u1"})
+            await db.makes.insert_many([{"id": f"m{i}"} for i in range(60)])  # bulk
+        finally:
+            governance._request.reset(token)
+        return await db.audit_events.find({}, {"_id": 0}).sort("at", 1).to_list(None)
+
+    events = run(monkeypatch, scenario)
+    assert [e["event"] for e in events] == ["users.insert", "users.update", "users.delete", "makes.bulk_insert"]
+    ins, upd, dele, bulk = events
+    assert ins["actor_id"] == "admin-1" and ins["request_id"] == "req-1" and ins["ip"] == "1.2.3.4"
+    assert ins["document"]["password_hash"] == "[REDACTED]"
+    assert upd["changed_fields"] == ["phone"] and upd["changes"]["phone"] == [None, "0821234567"]
+    assert dele["document"]["email"] == "d@example.com"
+    assert bulk["count"] == 60
+
+
+def test_a_change_is_not_committed_without_its_audit_entry(monkeypatch):
+    async def scenario(db, governance):
+        import docstore
+        from bson import ObjectId
+        same = ObjectId()
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", lambda *a: [{"_id": same}, {"_id": same}])  # second insert fails
+        with pytest.raises(Exception):
+            await db.dealerships.insert_one({"id": "d1"})
+        return await db.dealerships.count_documents({}), await db.audit_events.count_documents({})
+
+    assert run(monkeypatch, scenario) == (0, 0)
+
+
+def test_failures_reach_the_system_log_redacted(monkeypatch):
+    async def scenario(db, governance):
+        try:
+            raise RuntimeError("vendor down")
+        except RuntimeError:
+            logging.getLogger("kredo").warning("lookup failed for dealer d@example.com on 0821234567", exc_info=True)
+        await asyncio.sleep(0.1)
+        await governance.flush()
+        return await db.system_logs.find({}, {"_id": 0}).to_list(None)
+
+    logs = run(monkeypatch, scenario)
+    assert len(logs) == 1
+    assert logs[0]["level"] == "WARNING" and logs[0]["scope"] == "kredo"
+    assert "d***@example.com" in logs[0]["message"] and "0821234567" not in logs[0]["message"]
+    assert "RuntimeError: vendor down" in logs[0]["stack"]
+
+
+def test_trash_moves_related_records_and_restores_them_exactly(monkeypatch):
+    async def scenario(db, governance):
+        import trash
+        await db.submissions.insert_one({"id": "s1", "reference": "TA-1", "dealership_id": "D1", "billing_charge_cents": 5000})
+        await db.report_orders.insert_many([{"id": "r1", "submission_id": "s1"}, {"id": "r2", "submission_id": "other"}])
+        before = await db.submissions.find_one({"id": "s1"})
+        entry = await trash.move_to_trash(db, "submissions", {"id": "s1"}, label="Submission TA-1", reason="test",
+                                          related=[("report_orders", {"submission_id": "s1"})])
+        gone = (await db.submissions.count_documents({}), await db.report_orders.count_documents({}))
+        await db.submissions.insert_one({"id": "s1-clash", "reference": "TA-1b", "_id": before["_id"]})
+        with pytest.raises(trash.RestoreConflict):
+            await trash.restore(db, entry["id"])
+        await db.submissions.delete_one({"id": "s1-clash"})
+        await trash.restore(db, entry["id"])
+        after = await db.submissions.find_one({"id": "s1"})
+        events = [e["event"] async for e in db.audit_events.find({"op": "event"}, {"event": 1})]
+        return entry, gone, before, after, await db.report_orders.count_documents({}), await db.trash.count_documents({}), events
+
+    entry, gone, before, after, reports, left, events = run(monkeypatch, scenario)
+    assert entry["counts"] == {"submissions": 1, "report_orders": 1}
+    assert gone == (0, 1)  # the other submission's report order stayed
+    assert after == before  # same document, same internal id
+    assert reports == 2 and left == 0
+    assert events == ["trash.moved", "trash.restored"]
+
+
+def test_requests_get_an_id_and_unhandled_errors_are_logged(monkeypatch):
+    async def scenario(db, governance):
+        import server
+        from fastapi import APIRouter
+
+        r = APIRouter()
+
+        @r.post("/api/_test_boom")
+        async def boom():
+            raise RuntimeError("kaboom")
+
+        server.app.include_router(r)
+        api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, raise_app_exceptions=False), base_url="http://t")
+        res = await api.post("/api/_test_boom")
+        await api.aclose()
+        await asyncio.sleep(0.1)
+        await governance.flush()
+        logs = await db.system_logs.find({}, {"_id": 0}).to_list(None)
+        audit = await db.audit_events.find({"event": "api.request"}, {"_id": 0}).to_list(None)
+        return res, logs, audit
+
+    res, logs, audit = run(monkeypatch, scenario)
+    rid = res.headers["x-request-id"]
+    assert res.status_code == 500 and rid in res.json()["detail"]
+    assert any(l["request_id"] == rid and "kaboom" in (l["stack"] or "") for l in logs)
+    assert audit and audit[0]["details"]["status"] == 500 and audit[0]["request_id"] == rid

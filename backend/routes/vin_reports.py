@@ -25,6 +25,7 @@ lightweight flow.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from io import BytesIO
 from typing import Any, Optional
@@ -55,6 +56,7 @@ from server import db, get_current_user, get_user_flexible, now_utc, logger, req
 # so the shape stored on the order matches what the app already knows
 # how to render.
 from routes.kredo import _normalise_vin_history
+
 
 router = APIRouter()
 
@@ -140,6 +142,7 @@ def _available_for_make(make: str) -> list[dict[str, Any]]:
         try:
             supported = bool(r["supports"](make))
         except Exception:
+            logger.warning("_available_for_make: handled failure, continuing with: supported = False", exc_info=True)
             supported = False
         if supported:
             out.append({
@@ -359,6 +362,7 @@ async def order_vin_report(
         else:
             raise RuntimeError(f"Report dispatcher missing for {entry['id']}")
     except KredoAPIError as e:
+        logger.warning("order_vin_report: handled failure, continuing with: error = f'Kredo error: {e}'", exc_info=True)
         error = f"Kredo error: {e}"
     except HTTPException as e:
         # 4xx from client-side validation (missing plate, bad mileage,

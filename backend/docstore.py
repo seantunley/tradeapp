@@ -952,6 +952,14 @@ class AggCursor(Cursor):
         return _aggregate(docs, self._pipeline[1:] if flt is not None else self._pipeline)
 
 
+# ----------------------------------------------------------------------------- audit hook
+
+# Set by governance.start(): fn(collection_name, op, [(before, after), ...]) -> list of audit documents.
+# Every insert, update and delete calls it and stores what it returns in AUDIT_COLLECTION on the same
+# connection, inside the same transaction as the change: a change can't commit without its audit entry.
+AUDIT_HOOK = None
+AUDIT_COLLECTION = "audit_events"
+
 # ----------------------------------------------------------------------------- collection
 
 class Collection:
@@ -987,6 +995,10 @@ class Collection:
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
             self._ready = True
+        if AUDIT_HOOK is not None and self.name != AUDIT_COLLECTION:
+            audit = self.database[AUDIT_COLLECTION]
+            if not audit._ready:  # create the audit table before a write needs it inside a transaction
+                await audit._conn_pool()
         if self._ttl and time.monotonic() - self._last_purge > 60:
             self._last_purge = time.monotonic()
             async with pool.acquire() as conn:
@@ -1066,12 +1078,23 @@ class Collection:
         except asyncpg.exceptions.UniqueViolationError as e:
             raise _to_raise(e) from None
 
+    async def _record(self, conn, op: str, pairs: list) -> None:
+        """Store the audit entries for a write, on the write's own connection and transaction."""
+        if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
+            return
+        audit = self.database[AUDIT_COLLECTION]
+        for entry in AUDIT_HOOK(self.name, op, pairs):
+            entry.setdefault("_id", ObjectId())
+            await audit._insert(conn, entry)
+
     async def insert_one(self, document, **_ignored):
         if "_id" not in document:
             document["_id"] = ObjectId()
         pool = await self._conn_pool()
         async with pool.acquire() as conn:
-            await self._insert(conn, document)
+            async with conn.transaction():
+                await self._insert(conn, document)
+                await self._record(conn, "insert", [(None, document)])
         return InsertOneResult(document["_id"], True)
 
     async def insert_many(self, documents, ordered=True, **_ignored):
@@ -1080,27 +1103,33 @@ class Collection:
             if "_id" not in d:
                 d["_id"] = ObjectId()
         pool = await self._conn_pool()
+        first_err = None
         async with pool.acquire() as conn:
             rows = []
             for d in documents:
                 raw = _dump(d)
                 rows.append((_key(d["_id"]), raw, _jsonb_text(raw)))
-            try:
-                await conn.executemany(f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)", rows)
-            except asyncpg.exceptions.UniqueViolationError:
-                if ordered:
-                    # Mongo's ordered insert keeps the docs before the duplicate; match that.
-                    for d in documents:
-                        await self._insert(conn, d)
-                else:
-                    first_err = None
+            async with conn.transaction():
+                try:
+                    async with conn.transaction():  # savepoint: a duplicate falls back to one-by-one
+                        await conn.executemany(f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)", rows)
+                    inserted = documents
+                except asyncpg.exceptions.UniqueViolationError:
+                    # Mongo semantics: ordered keeps the docs before the first duplicate and stops;
+                    # unordered inserts every other doc and then reports the first duplicate.
+                    inserted = []
                     for d in documents:
                         try:
-                            await self._insert(conn, d)
+                            async with conn.transaction():
+                                await self._insert(conn, d)
+                            inserted.append(d)
                         except DuplicateKeyError as e:
                             first_err = first_err or e
-                    if first_err:
-                        raise first_err
+                            if ordered:
+                                break
+                await self._record(conn, "insert", [(None, d) for d in inserted])
+        if first_err:
+            raise first_err
         return InsertManyResult([d["_id"] for d in documents], True)
 
     async def _write(self, conn, key: str, doc: dict):
@@ -1152,9 +1181,11 @@ class Collection:
                     if "_id" not in new:
                         new = {"_id": ObjectId(), **new}
                     await self._insert(conn, new)
+                    await self._record(conn, "insert", [(None, new)])
                     return UpdateResult({"n": 1, "nModified": 0, "upserted": new["_id"]}, True), None, new
                 modified = 0
                 before = after = None
+                changed = []
                 for key, doc in (rows if many else rows[:1]):
                     new = _apply_update(doc, update, is_insert=False)
                     if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
@@ -1162,7 +1193,9 @@ class Collection:
                     if _dump(new) != _dump(doc):
                         await self._write(conn, key, new)
                         modified += 1
+                        changed.append((doc, new))
                     before, after = doc, new
+                await self._record(conn, "update", changed)
                 return UpdateResult({"n": len(rows) if many else 1, "nModified": modified}, True), before, after
 
     async def update_one(self, filter, update, upsert=False, **_ignored):
@@ -1191,6 +1224,7 @@ class Collection:
                 rows = await self._lock_targets(conn, filter, many, sort)
                 if rows:
                     await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
+                    await self._record(conn, "delete", [(d, None) for _, d in rows])
                 return rows
 
     async def delete_one(self, filter, **_ignored):

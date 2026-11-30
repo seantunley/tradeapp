@@ -274,6 +274,7 @@ async def fetch_bimmer_spec(
     try:
         data = r.json()
     except Exception as e:  # noqa: BLE001
+        logger.warning("fetch_bimmer_spec: handled failure, continuing with: return {'status': 'error', 'error': f'Bimmervin returned inv", exc_info=True)
         return {"status": "error", "error": f"Bimmervin returned invalid JSON: {e}"}
 
     # The API's own status field: "success" | "select_vehicle" | "error"

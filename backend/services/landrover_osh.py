@@ -440,6 +440,7 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                         try:
                             await page.wait_for_load_state("networkidle", timeout=10000)
                         except Exception:
+                            logger.warning("fetch_landrover_osh: handled failure, continuing with: pass", exc_info=True)
                             pass
                         sh_html = await page.content()
                         # Re-parse with the service-history HTML — it
@@ -472,6 +473,7 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                 try:
                     await browser.close()
                 except Exception:
+                    logger.warning("fetch_landrover_osh: handled failure, continuing with: pass", exc_info=True)
                     pass
     except Exception as exc:
         logger.exception("JLR OSH scrape failed unexpectedly")

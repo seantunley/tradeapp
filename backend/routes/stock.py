@@ -448,7 +448,9 @@ async def untransfer_from_stock(
         )
 
     if stock:
-        await db.stock_items.delete_one({"id": stock_id})
+        import trash
+        await trash.move_to_trash(db, "stock_items", {"id": stock_id},
+                                  label=f"Stock item {stock.get('stock_number') or stock_id}", reason="Un-transferred from stock")
     await db.submissions.update_one(
         {"id": sid},
         {

@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from server import (
+    logger,
     db,
     get_current_user,
     require_admin,
@@ -219,6 +220,7 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
                         {"agent_user_id": current["id"], "submission_id": sid}
                     )
                 except Exception:
+                    logger.warning("list_cover_submissions: handled failure, continuing with: pass", exc_info=True)
                     pass
             continue
         s["my_cover"] = None
