@@ -183,57 +183,37 @@ async def _recompute_wallet_unlocked(dealership_id: str) -> dict:
     return totals
 
 
-async def _ledger_totals(dealership_id: str) -> dict:
-    """The wallet derived from the primary ledgers, without storing it.
+def _ledger_reads(dealership_id: str) -> list[tuple[str, dict]]:
+    """What the wallet is derived from: payments in; usage (submission fees, VIN reports, reports on a submission)
+    and deposit refunds out."""
+    return [
+        ("dealer_payments", {"dealership_id": dealership_id}),
+        ("submissions", {"dealership_id": dealership_id, "retracted": {"$ne": True}, "billing_charge_cents": {"$exists": True}}),
+        ("vin_report_orders", {"dealership_id": dealership_id, "billing_charge_cents": {"$exists": True}}),
+        ("report_orders", {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}}),
+        ("deposit_refunds", {"dealership_id": dealership_id}),
+    ]
 
-    Returns a dict with:
-      total_credits_cents  — sum of paid deposits + invoice-payment allocations
-      total_debits_cents   — sum of usage (submission fees + VIN report fees)
-                             + refunds
-      balance_cents        — credits - debits
-    """
-    # Credits: deposit payments + invoice payments (any recorded incoming money)
+
+def _ledger_sums(payments, subs, vins, reports, refunds) -> dict:
     # Payments recorded before 2026-11-30 have no wallet_credit_cents and keep crediting their full amount.
-    payments_cursor = _db.dealer_payments.find({"dealership_id": dealership_id}, {"_id": 0, "amount_cents": 1, "wallet_credit_cents": 1})
-    total_payments = 0
-    async for p in payments_cursor:
-        total_payments += int(p.get("wallet_credit_cents", p.get("amount_cents")) or 0)
-
-    # Debits (usage): every billable submission + every paid VIN report order
-    total_usage = 0
-    subs_cursor = _db.submissions.find(
-        {"dealership_id": dealership_id, "retracted": {"$ne": True}, "billing_charge_cents": {"$exists": True}},
-        {"_id": 0, "billing_charge_cents": 1},
-    )
-    async for s in subs_cursor:
-        total_usage += int(s.get("billing_charge_cents") or 0)
-    vin_cursor = _db.vin_report_orders.find(
-        {"dealership_id": dealership_id, "billing_charge_cents": {"$exists": True}},
-        {"_id": 0, "billing_charge_cents": 1},
-    )
-    async for v in vin_cursor:
-        total_usage += int(v.get("billing_charge_cents") or 0)
-    # Reports ordered on a submission (factory options, JLR history, VIN decodes)
-    async for r in _db.report_orders.find(
-        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}}, {"_id": 0, "billing_charge_cents": 1}
-    ):
-        total_usage += int(r.get("billing_charge_cents") or 0)
-
-    # Debits (refunds): deposit refunds are money leaving the wallet
-    refunds_cursor = _db.deposit_refunds.find({"dealership_id": dealership_id}, {"_id": 0, "amount_cents": 1})
-    total_refunds = 0
-    async for r in refunds_cursor:
-        total_refunds += int(r.get("amount_cents") or 0)
-
+    total_payments = sum(int(p.get("wallet_credit_cents", p.get("amount_cents")) or 0) for p in payments)
+    total_usage = sum(int(d.get("billing_charge_cents") or 0) for d in (*subs, *vins, *reports))
+    total_refunds = sum(int(r.get("amount_cents") or 0) for r in refunds)
     total_debits = total_usage + total_refunds
-    balance_cents = total_payments - total_debits
     return {
         "total_credits_cents": total_payments,
         "total_debits_cents": total_debits,
         "usage_cents": total_usage,
         "refunds_cents": total_refunds,
-        "balance_cents": balance_cents,
+        "balance_cents": total_payments - total_debits,
     }
+
+
+async def _ledger_totals(dealership_id: str) -> dict:
+    """The wallet derived from the primary ledgers, without storing it: total_credits_cents (payments),
+    total_debits_cents (usage + refunds), usage_cents, refunds_cents and balance_cents (credits - debits)."""
+    return _ledger_sums(*await docstore.read_together(_db, _ledger_reads(dealership_id)))
 
 
 # How long a purchase counts as in flight (#37 RR-16): a synchronous vendor call answers within minutes, so a claim
@@ -249,26 +229,39 @@ def _in_flight_cutoffs() -> tuple[str, str]:
             (now - timedelta(days=IN_FLIGHT_CARTRUST_DAYS)).isoformat())
 
 
+def _in_flight_reads(dealership_id: str) -> list[tuple[str, dict]]:
+    sync_cut, _ = _in_flight_cutoffs()
+    return [
+        ("vin_report_orders", {"dealership_id": dealership_id, "status": {"$in": ["pending", "processing"]},
+                               "free_for_admin": {"$ne": True}}),
+        ("report_orders", {"dealership_id": dealership_id, "status": "processing", "expected_cost_cents": {"$gt": 0},
+                           "ordered_at": {"$gte": sync_cut}}),
+    ]
+
+
+def _in_flight_sum(vins, reports) -> int:
+    sync_cut, cartrust_cut = _in_flight_cutoffs()
+    total = 0
+    for v in vins:
+        cut = cartrust_cut if v.get("report_type") == "kredo_cartrust" else sync_cut
+        if str(v.get("ordered_at") or "") >= cut:
+            total += int(round(float(v.get("list_price_zar") or 0) * 100))
+    return total + sum(int(r.get("expected_cost_cents") or 0) for r in reports)
+
+
 async def _in_flight_cents(dealership_id: str) -> int:
     """Purchases already under way but not charged yet (a report being fetched, a VIN order awaiting its vendor):
     counted against the balance so they can't all pass the check before any of them is charged. Only recent ones:
     an order past its limit is released by release_stale_in_flight() and never blocks spending indefinitely."""
-    sync_cut, cartrust_cut = _in_flight_cutoffs()
-    total = 0
-    async for v in _db.vin_report_orders.find(
-        {"dealership_id": dealership_id, "status": {"$in": ["pending", "processing"]}, "free_for_admin": {"$ne": True}},
-        {"_id": 0, "list_price_zar": 1, "report_type": 1, "ordered_at": 1},
-    ):
-        cut = cartrust_cut if v.get("report_type") == "kredo_cartrust" else sync_cut
-        if str(v.get("ordered_at") or "") >= cut:
-            total += int(round(float(v.get("list_price_zar") or 0) * 100))
-    async for r in _db.report_orders.find(
-        {"dealership_id": dealership_id, "status": "processing", "expected_cost_cents": {"$gt": 0},
-         "ordered_at": {"$gte": sync_cut}},
-        {"_id": 0, "expected_cost_cents": 1},
-    ):
-        total += int(r.get("expected_cost_cents") or 0)
-    return total
+    return _in_flight_sum(*await docstore.read_together(_db, _in_flight_reads(dealership_id)))
+
+
+async def _spendable_cents(dealership_id: str) -> int:
+    """The ledger balance minus purchases in flight, read in one statement on the caller's connection: a vendor
+    completion committing meanwhile is counted exactly once (#37 RR-16), and no second connection is needed while
+    spend_guard holds one, so purchases can't deadlock the pool (#37 RR-22)."""
+    docs = await docstore.read_together(_db, _ledger_reads(dealership_id) + _in_flight_reads(dealership_id))
+    return _ledger_sums(*docs[:5])["balance_cents"] - _in_flight_sum(*docs[5:])
 
 
 async def release_stale_in_flight() -> int:
@@ -324,15 +317,16 @@ async def assert_dealership_active(dealership_id: str, feature: str = "this feat
     # Credit-terms dealerships bypass the wallet-depleted guard.
     if bool(d.get("pay_in_arrears")):
         return
-    # The ledgers and the purchases in flight are read as of one instant: a vendor completion committing in between
-    # can't be missed or counted twice (#37 RR-16). A completion changes the order and adds its charge together.
-    async with docstore.snapshot(_db):
-        balance_cents = (await _ledger_totals(dealership_id))["balance_cents"] - await _in_flight_cents(dealership_id)
-    if balance_cents <= 0:
+    if await _spendable_cents(dealership_id) <= 0:
         raise HTTPException(
             402,
             f"Your dealership's deposit balance has been depleted. Please contact TradeAPP accounts to top up before using {feature}.",
         )
+
+
+# Read or written inside a guarded purchase: the wallet ledgers, plus what the purchase paths insert.
+SPEND_COLLECTIONS = ("dealerships", "dealer_payments", "submissions", "vin_report_orders", "report_orders",
+                     "deposit_refunds", "cover_offers")
 
 
 @contextlib.asynccontextmanager
@@ -344,6 +338,7 @@ async def spend_guard(dealership_id: Optional[str], feature: str):
     if not dealership_id:
         yield
         return
+    await docstore.prepare(_db, SPEND_COLLECTIONS)  # before the transaction takes its connection (#37 RR-22)
     async with docstore.transaction(_db):
         await docstore.lock("wallet-spend:" + dealership_id)
         await assert_dealership_active(dealership_id, feature)

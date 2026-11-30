@@ -2,7 +2,6 @@
 VAT-exclusive; each charge is invoiced once, in the SAST month it was charged; invoice payments never turn VAT
 into wallet credit and can't exceed the balance due."""
 import asyncio
-import contextvars
 import os
 import uuid
 
@@ -175,11 +174,12 @@ def test_ledger_backfill_is_restart_safe_and_pauses_invoicing_until_reconciled(m
     assert out["invoice"] is not None                                              # invoicing resumes
 
 
-def test_wallet_check_reads_one_snapshot_and_in_flight_orders_expire(monkeypatch):
-    """#37 RR-16: a vendor completion committing between the two reads can't be missed; stale in-flight orders are
-    released uncharged (sync after an hour, CarTrust after 7 days); an unknown dealership fails closed."""
+def test_wallet_check_reads_once_and_in_flight_orders_expire(monkeypatch):
+    """#37 RR-16 and RR-22: the balance and the purchases in flight come from one statement (one snapshot, so a
+    vendor completion committing meanwhile is counted exactly once); stale in-flight orders are released uncharged
+    (sync after an hour, CarTrust after 7 days); an unknown dealership fails closed."""
     from datetime import datetime, timedelta, timezone
-    from docstore import AsyncIOMotorClient
+    import docstore
 
     async def scenario(billing, db):
         now = datetime.now(timezone.utc)
@@ -188,27 +188,27 @@ def test_wallet_check_reads_one_snapshot_and_in_flight_orders_expire(monkeypatch
         await db.dealer_payments.insert_one({"id": "p9", "dealership_id": "D9", "amount_cents": 2000, "wallet_credit_cents": 2000})
         await db.vin_report_orders.insert_one({"id": "vo", "dealership_id": "D9", "status": "pending", "list_price_zar": 20,
                                                "report_type": "carvertical", "ordered_at": ago(minutes=1)})
-        other = AsyncIOMotorClient(URL)[db.name]          # the vendor completion, on its own connection
-        real = billing._ledger_totals
+        reads, real = [], docstore.read_together
 
-        async def complete():
-            await other.vin_report_orders.update_one({"id": "vo"}, {"$set": {
-                "status": "completed", "billing_charge_cents": 2000, "completed_at": now.isoformat()}})
-
-        async def completion_lands_in_between(did):
-            totals = await real(did)
-            # Another request (its own task and context, its own connection) commits the completion right now.
-            await asyncio.get_running_loop().create_task(complete(), context=contextvars.Context())
-            return totals
-        monkeypatch.setattr(billing, "_ledger_totals", completion_lands_in_between)
+        async def counted(db_, parts):
+            reads.append([name for name, _ in parts])
+            return await real(db_, parts)
+        monkeypatch.setattr(docstore, "read_together", counted)
         out = {}
         try:
-            await billing.assert_dealership_active("D9", "reports")
-            out["race"] = "allowed"
+            await billing.assert_dealership_active("D9", "reports")   # R20 credit, R20 in flight: nothing left
+            out["in_flight"] = "allowed"
         except HTTPException as e:
-            out["race"] = e.status_code
-        monkeypatch.setattr(billing, "_ledger_totals", real)
-        await other.client._pool.close()
+            out["in_flight"] = e.status_code
+        await db.vin_report_orders.update_one({"id": "vo"}, {"$set": {        # the vendor completes: charged, not in flight
+            "status": "completed", "billing_charge_cents": 2000, "completed_at": now.isoformat()}})
+        try:
+            await billing.assert_dealership_active("D9", "reports")
+            out["completed"] = "allowed"
+        except HTTPException as e:
+            out["completed"] = e.status_code
+        out["reads"] = reads
+        monkeypatch.setattr(docstore, "read_together", real)
         try:
             await billing.assert_dealership_active("nope", "reports")
         except HTTPException as e:
@@ -228,7 +228,8 @@ def test_wallet_check_reads_one_snapshot_and_in_flight_orders_expire(monkeypatch
         return out
 
     out = run_with_db(monkeypatch, scenario)
-    assert out["race"] == 402            # the completion is seen once: R20 credit, R20 charged, nothing left
+    assert out["in_flight"] == 402 and out["completed"] == 402         # counted once either side of the completion
+    assert len(out["reads"]) == 2 and len(out["reads"][0]) == 7         # one statement per check, all seven parts
     assert out["missing"] == 403
     assert out["in_flight_before"] == 2000 + 10000                       # sync-new and ct-new only
     assert out["released"] == 3
@@ -261,3 +262,24 @@ def test_payments_credit_wallet_without_vat_and_cannot_overpay(monkeypatch):
     assert wallet["total_credits_cents"] == 27500 + 50000
     # Usage: s1, s2 and s4 (retracted s3 excluded) + the VIN report
     assert wallet["usage_cents"] == 15000 + 17500
+
+
+def test_guarded_purchases_never_deadlock_the_pool(monkeypatch):
+    """#37 RR-22: a guarded purchase needs one connection, so it completes with a pool of one, and many at once
+    (more than the pool holds, same dealership and others) all finish rather than waiting on each other forever."""
+    monkeypatch.setenv("DB_POOL_SIZE", "1")
+
+    async def scenario(billing, db):
+        await db.dealerships.insert_many([{"id": f"D{i}", "name": f"Dealer {i}"} for i in range(3)])
+        await db.dealer_payments.insert_many([{"id": f"p{i}", "dealership_id": f"D{i}", "amount_cents": 100000,
+                                               "wallet_credit_cents": 100000} for i in range(3)])
+
+        async def buy(n, dealership):
+            async with billing.spend_guard(dealership, "reports"):
+                await db.report_orders.insert_one({"id": f"r{n}", "dealership_id": dealership, "type": "t",
+                                                   "billing_charge_cents": 1000, "status": "delivered"})
+        await asyncio.wait_for(buy(0, "D0"), 15)                               # pool of one: no second connection
+        await asyncio.wait_for(asyncio.gather(*(buy(n, f"D{n % 3}") for n in range(1, 9))), 30)
+        return await db.report_orders.count_documents({})
+
+    assert run_with_db(monkeypatch, scenario) == 9
