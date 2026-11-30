@@ -243,6 +243,8 @@ async def _writer() -> None:
         except Exception as e:  # the database itself is failing: the console is the last place left
             print(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({e})", file=sys.stderr)
             log.debug("system log write failed")
+        finally:
+            _handler.queue.task_done()
 
 
 async def _prune() -> None:
@@ -280,10 +282,13 @@ async def start(db) -> list[asyncio.Task]:
 
 
 async def flush(timeout: float = 5.0) -> None:
-    """Wait until queued system log entries are written (shutdown, tests)."""
-    end = time.monotonic() + timeout
-    while _handler.queue is not None and not _handler.queue.empty() and time.monotonic() < end:
-        await asyncio.sleep(0.02)
+    """Wait until queued system log entries are written, including one being written right now (shutdown, tests)."""
+    if _handler.queue is None:
+        return
+    try:
+        await asyncio.wait_for(_handler.queue.join(), timeout)
+    except asyncio.TimeoutError:
+        print(f"[system-log] {_handler.queue.qsize()} entries still unwritten at flush", file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------- request middleware

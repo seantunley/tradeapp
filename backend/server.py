@@ -2699,8 +2699,8 @@ async def _build_submission_doc(
     # Upload photos to Cloudinary (server-side). Old submissions with base64
     # in the DB are left untouched. New submissions store the returned https
     # secure URL instead of the huge base64 payload.
-    photos_uploaded = upload_photos_dict_to_cloudinary(payload.photos, sub_id)
-    license_disk_uploaded = upload_image_to_cloudinary(
+    photos_uploaded = await asyncio.to_thread(upload_photos_dict_to_cloudinary, payload.photos, sub_id)
+    license_disk_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
         payload.license_disk_data,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk",
@@ -2708,7 +2708,7 @@ async def _build_submission_doc(
     # Physical licence-disc photograph (camera capture or gallery upload).
     # Kept alongside the decoded PDF-417 blob so admins can visually
     # verify the disc if the decode ever looks off.
-    license_disk_photo_uploaded = upload_image_to_cloudinary(
+    license_disk_photo_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
         payload.license_disk_photo,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk_photo",
@@ -2733,7 +2733,7 @@ async def _build_submission_doc(
         uploaded_photos: list[str] = []
         for pidx, ph in enumerate(raw_photos[:5]):
             if _looks_like_base64_image(ph):
-                url = upload_image_to_cloudinary(
+                url = await asyncio.to_thread(upload_image_to_cloudinary, 
                     ph, folder=recon_folder,
                     public_id=f"item_{idx}_photo_{pidx}",
                 )
@@ -3192,9 +3192,9 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     draft_id = payload.id or str(uuid.uuid4())
     data = dict(payload.data or {})
     if isinstance(data.get("photos"), dict):
-        data["photos"] = upload_photos_dict_to_cloudinary(data["photos"], draft_id) or {}
+        data["photos"] = await asyncio.to_thread(upload_photos_dict_to_cloudinary, data["photos"], draft_id) or {}
     if _looks_like_base64_image(data.get("license_disk_data")):
-        data["license_disk_data"] = upload_image_to_cloudinary(
+        data["license_disk_data"] = await asyncio.to_thread(upload_image_to_cloudinary, 
             data["license_disk_data"],
             folder=f"fourbuy/submissions/{draft_id}",
             public_id="license_disk",
@@ -3211,7 +3211,7 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             clean = dict(item)
             photo_val = clean.get("photo")
             if _looks_like_base64_image(photo_val):
-                clean["photo"] = upload_image_to_cloudinary(
+                clean["photo"] = await asyncio.to_thread(upload_image_to_cloudinary, 
                     photo_val, folder=recon_folder, public_id=f"item_{idx}",
                 )
             new_items.append(clean)
@@ -4001,13 +4001,14 @@ async def admin_upload_flatfile(
         # the worker.
         raise HTTPException(413, "Flat-file is unexpectedly large (>60 MB).")
 
+    # Parsing a 12-18 MB workbook takes seconds of CPU: done on a worker thread so other requests keep flowing.
     try:
-        wb = _openpyxl.load_workbook(_BytesIO(payload), read_only=True, data_only=True)
+        wb = await asyncio.to_thread(_openpyxl.load_workbook, _BytesIO(payload), read_only=True, data_only=True)
     except Exception as e:
         raise HTTPException(400, f"Could not read the workbook — is it a valid Kredo flat-file? ({e})")
 
     try:
-        rows, stats = convert_workbook_to_specs(wb)
+        rows, stats = await asyncio.to_thread(convert_workbook_to_specs, wb)
     except ValueError as e:
         raise HTTPException(400, f"Flat-file is missing required columns: {e}")
     except Exception as e:
@@ -6790,7 +6791,7 @@ async def _build_valuation_pdf(
                 f"Page {self._pageNumber} of {total_pages}",
             )
 
-    doc.build(story, canvasmaker=NumberedCanvas)
+    await asyncio.to_thread(doc.build, story, canvasmaker=NumberedCanvas)  # ReportLab layout is CPU-bound
     pdf_bytes = buf.getvalue()
 
     # ---- (Removed) Kredo CarTrust PDF page-append ----------------------
@@ -7071,7 +7072,7 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
         small,
     ))
 
-    doc.build(story)
+    await asyncio.to_thread(doc.build, story)  # ReportLab layout is CPU-bound
     return buf.getvalue()
 
 
@@ -7614,7 +7615,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
         small,
     ))
 
-    doc.build(story)
+    await asyncio.to_thread(doc.build, story)  # ReportLab layout is CPU-bound
     return buf.getvalue()
 
 
@@ -7896,12 +7897,12 @@ async def attach_license_disk(
 
     # Upload the raw disc payload + photo to Cloudinary (folder-scoped
     # to the submission so admin can reconcile later).
-    disk_uploaded = upload_image_to_cloudinary(
+    disk_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
         payload.license_disk_data,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk",
     )
-    disk_photo_uploaded = upload_image_to_cloudinary(
+    disk_photo_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
         payload.license_disk_photo,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk_photo",
@@ -8322,7 +8323,7 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
         muted,
     ))
 
-    doc.build(story)
+    await asyncio.to_thread(doc.build, story)  # ReportLab layout is CPU-bound
     return buf.getvalue()
 
 
@@ -8427,7 +8428,7 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
 
     # Fire-and-forget cache write — never block the dealer's download.
     try:
-        secure_url = upload_pdf_bytes_to_cloudinary(
+        secure_url = await asyncio.to_thread(upload_pdf_bytes_to_cloudinary, 
             pdf_bytes,
             folder="fourbuy/pdf-cache/valuations",
             public_id=f"valuation_{sub['id']}",
@@ -9703,7 +9704,7 @@ async def admin_add_user_to_dealership(
     user_doc = {
         "id": user_id,
         "email": payload.email.lower(),
-        "password_hash": hash_password(payload.password),
+        "password_hash": await asyncio.to_thread(hash_password, payload.password),
         "role": "dealer",
         "active": payload.active,
         "archived_at": None,
@@ -9870,7 +9871,7 @@ async def admin_reset_dealer_password(
         raise HTTPException(404, "Dealer not found")
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"password_hash": hash_password(payload.new_password)}},
+        {"$set": {"password_hash": await asyncio.to_thread(hash_password, payload.new_password)}},
     )
     return {"status": "password_reset"}
 
@@ -9908,14 +9909,14 @@ async def admin_upload_dealer_photos(
         if not payload.profile_pic:
             updates["profile_pic"] = None
         else:
-            updates["profile_pic"] = upload_image_to_cloudinary(
+            updates["profile_pic"] = await asyncio.to_thread(upload_image_to_cloudinary, 
                 payload.profile_pic, folder=folder, public_id="profile_pic",
             )
     if payload.cover_photo is not None:
         if not payload.cover_photo:
             updates["cover_photo"] = None
         else:
-            updates["cover_photo"] = upload_image_to_cloudinary(
+            updates["cover_photo"] = await asyncio.to_thread(upload_image_to_cloudinary, 
                 payload.cover_photo, folder=folder, public_id="cover_photo",
             )
     if not updates:
@@ -10068,7 +10069,7 @@ async def my_dealership_invoice_details_pdf(
     if not d:
         raise HTTPException(404, "Dealership not found.")
 
-    pdf_bytes = _build_dealership_invoice_details_pdf(d)
+    pdf_bytes = await asyncio.to_thread(_build_dealership_invoice_details_pdf, d)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -10671,7 +10672,7 @@ async def seed_data():
         admin_doc = {
             "id": str(uuid.uuid4()),
             "email": ADMIN_EMAIL.lower(),
-            "password_hash": hash_password(ADMIN_PASSWORD),
+            "password_hash": await asyncio.to_thread(hash_password, ADMIN_PASSWORD),
             "role": "admin",
             "dealer_info": {"first_name": "TradeAPP", "last_name": "Admin", "phone": ""},
             "company_info": {"company_name": "TradeAPP", "company_address": ""},

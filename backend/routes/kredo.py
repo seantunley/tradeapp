@@ -1089,7 +1089,7 @@ async def kredo_cartrust_status(
                     try:
                         import base64 as _b64
                         pdf_bytes = _b64.b64decode(pdf_b64)
-                        if _pdf_has_ownership_rows(pdf_bytes):
+                        if await asyncio.to_thread(_pdf_has_ownership_rows, pdf_bytes):
                             derived = "populated"
                     except Exception:
                         logger.exception("cartrust status: PDF ownership scan failed")
@@ -1116,7 +1116,7 @@ async def kredo_cartrust_status(
                             try:
                                 import base64 as _b64
                                 pdf_bytes = _b64.b64decode(pdf_b64)
-                                pdf_summary = _pdf_extract_ownership_summary(pdf_bytes)
+                                pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, pdf_bytes)
                                 if summary.get("count") is None and pdf_summary.get("count"):
                                     summary["count"] = pdf_summary["count"]
                                 if summary.get("last_change") is None and pdf_summary.get("last_change"):
@@ -1154,7 +1154,7 @@ async def kredo_cartrust_status(
                     try:
                         import base64 as _b64
                         pdf_bytes = _b64.b64decode(pdf_b64)
-                        pdf_summary = _pdf_extract_ownership_summary(pdf_bytes)
+                        pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, pdf_bytes)
                         if legacy_summary.get("count") is None and pdf_summary.get("count"):
                             legacy_summary["count"] = pdf_summary["count"]
                         if legacy_summary.get("last_change") is None and pdf_summary.get("last_change"):
@@ -1477,7 +1477,7 @@ async def kredo_cartrust_callback(request: Request):
         )
         if needs_pdf and fetched and fetched.get("pdf_b64"):
             try:
-                pdf_summary = _pdf_extract_ownership_summary(
+                pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, 
                     _base64.b64decode(fetched["pdf_b64"])
                 )
                 if summary.get("count") is None and pdf_summary.get("count"):

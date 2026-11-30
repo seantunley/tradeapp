@@ -24,6 +24,7 @@ lightweight flow.
 """
 
 from __future__ import annotations
+import asyncio
 
 import logging
 import uuid
@@ -972,7 +973,7 @@ async def get_order_pdf(
         raise HTTPException(500, "CarTrust PDF is not available on this order.")
 
     try:
-        pdf_bytes = _build_vin_report_pdf(row)
+        pdf_bytes = await asyncio.to_thread(_build_vin_report_pdf, row)
     except Exception as e:  # pragma: no cover
         logger.exception("vin_reports: PDF build failed")
         raise HTTPException(500, f"Failed to build PDF: {e}")

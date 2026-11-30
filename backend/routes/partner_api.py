@@ -22,6 +22,7 @@ Design:
 """
 
 from __future__ import annotations
+import asyncio
 
 import logging
 import hashlib
@@ -740,7 +741,7 @@ def _build_partner_api_docs_pdf() -> bytes:
 async def partner_api_docs_pdf():
     """Public — anyone with the URL can download the integration guide."""
     try:
-        pdf_bytes = _build_partner_api_docs_pdf()
+        pdf_bytes = await asyncio.to_thread(_build_partner_api_docs_pdf)
     except Exception as e:  # pragma: no cover
         logger.exception("partner_api docs PDF build failed")
         raise HTTPException(500, f"Failed to build PDF: {e}")

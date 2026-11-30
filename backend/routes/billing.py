@@ -709,7 +709,7 @@ async def _stream_invoice_pdf_response(invoice_id: str, dealership_id: str) -> R
     if not inv:
         raise HTTPException(404, "Invoice not found")
     company = await _get_company_settings()
-    pdf = _build_invoice_pdf(inv, d, company)
+    pdf = await asyncio.to_thread(_build_invoice_pdf, inv, d, company)
     filename = f"invoice_{inv['reference']}_{inv['period_label'].replace(' ', '_')}.pdf"
     return Response(
         content=pdf,

@@ -22,6 +22,7 @@ forgot-password rate-limit path before shipping.
 """
 
 from __future__ import annotations
+import asyncio
 
 import os
 import re
@@ -84,7 +85,7 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
 async def login(payload: LoginRequest):
     import governance
     user = await db.users.find_one({"email": payload.email.lower()})
-    if not user or not verify_password(payload.password, user["password_hash"]):
+    if not user or not await asyncio.to_thread(verify_password, payload.password, user["password_hash"]):
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
                                 entity_id=(user or {}).get("id"), details={"email": payload.email.lower(), "known_account": bool(user)})
         raise HTTPException(401, "Invalid email or password")
@@ -417,7 +418,7 @@ async def reset_password(payload: ResetPasswordRequest):
     if consumed.modified_count != 1:
         raise HTTPException(400, "This reset link has already been used. Please request a new one.")
 
-    new_hash = hash_password(new_password)
+    new_hash = await asyncio.to_thread(hash_password, new_password)
     await db.users.update_one(
         {"id": user_id},
         {"$set": {
@@ -582,7 +583,7 @@ async def delete_my_account(
     fresh = await db.users.find_one({"id": current["id"]})
     if not fresh:
         raise HTTPException(404, "User not found")
-    if not verify_password(payload.password, fresh["password_hash"]):
+    if not await asyncio.to_thread(verify_password, payload.password, fresh["password_hash"]):
         raise HTTPException(401, "Password does not match — please re-enter it and try again.")
     if fresh.get("role") == "admin":
         raise HTTPException(
