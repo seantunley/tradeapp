@@ -1,0 +1,269 @@
+"""Mongo query matching in Python, and the SQL that narrows candidate rows (always a superset)."""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import re
+from decimal import Decimal
+from typing import Any
+
+from bson import ObjectId
+from bson.decimal128 import Decimal128
+
+from .values import _cmp, _eq, _is_num, _key, _values
+
+
+# ----------------------------------------------------------------------------- query matching
+
+_TYPE_ALIASES = {
+    "double": lambda v: isinstance(v, float), "string": lambda v: isinstance(v, str),
+    "object": lambda v: isinstance(v, dict), "array": lambda v: isinstance(v, list),
+    "objectId": lambda v: isinstance(v, ObjectId), "bool": lambda v: isinstance(v, bool),
+    "date": lambda v: isinstance(v, _dt.datetime), "null": lambda v: v is None,
+    "int": lambda v: isinstance(v, int) and not isinstance(v, bool) and -2**31 <= v < 2**31,
+    "long": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "decimal": lambda v: isinstance(v, (Decimal, Decimal128)), "number": _is_num,
+    "regex": lambda v: isinstance(v, re.Pattern),
+}
+_TYPE_CODES = {1: "double", 2: "string", 3: "object", 4: "array", 7: "objectId", 8: "bool", 9: "date",
+               10: "null", 11: "regex", 16: "int", 18: "long", 19: "decimal"}
+
+
+def _regex(pattern: Any, options: str = "") -> re.Pattern:
+    if isinstance(pattern, re.Pattern):
+        return pattern if not options else re.compile(pattern.pattern, pattern.flags | _re_flags(options))
+    if hasattr(pattern, "try_compile"):  # bson.regex.Regex
+        return pattern.try_compile()
+    return re.compile(pattern, _re_flags(options))
+
+
+def _re_flags(options: str) -> int:
+    f = 0
+    for c in options or "":
+        f |= {"i": re.I, "m": re.M, "s": re.S, "x": re.X}.get(c, 0)
+    return f
+
+
+def _expand(values: list) -> list:
+    """Values plus the elements of any array values (how Mongo compares against arrays)."""
+    out = []
+    for v in values:
+        out.append(v)
+        if isinstance(v, list):
+            out.extend(v)
+    return out
+
+
+def _eq_match(values: list, target: Any) -> bool:
+    if isinstance(target, re.Pattern) or hasattr(target, "try_compile"):
+        rx = _regex(target)
+        return any(isinstance(v, str) and rx.search(v) for v in _expand(values))
+    if target is None and not values:
+        return True
+    return any(_eq(v, target) for v in _expand(values))
+
+
+def _op_match(values: list, op: str, arg: Any, spec: dict) -> bool:
+    if op == "$eq":
+        return _eq_match(values, arg)
+    if op == "$ne":
+        return not _eq_match(values, arg)
+    if op == "$in":
+        return any(_eq_match(values, a) for a in arg)
+    if op == "$nin":
+        return not any(_eq_match(values, a) for a in arg)
+    if op in ("$gt", "$gte", "$lt", "$lte"):
+        cands = _expand(values) if values else ([None] if arg is None else [])
+        for v in cands:
+            c = _cmp(v, arg)
+            if c is None:
+                continue
+            if (op == "$gt" and c > 0) or (op == "$gte" and c >= 0) or (op == "$lt" and c < 0) or (op == "$lte" and c <= 0):
+                return True
+        return False
+    if op == "$exists":
+        return bool(values) == bool(arg)
+    if op == "$regex":
+        rx = _regex(arg, spec.get("$options", ""))
+        return any(isinstance(v, str) and rx.search(v) for v in _expand(values))
+    if op == "$options":
+        return True  # consumed by $regex
+    if op == "$type":
+        names = arg if isinstance(arg, list) else [arg]
+        checks = [_TYPE_ALIASES[_TYPE_CODES.get(n, n) if isinstance(n, int) else n] for n in names]
+        return any(chk(v) for v in values for chk in checks)
+    if op == "$size":
+        return any(isinstance(v, list) and len(v) == arg for v in values)
+    if op == "$all":
+        return all(_eq_match(values, a) for a in arg)
+    if op == "$elemMatch":
+        for v in values:
+            if isinstance(v, list):
+                for el in v:
+                    if _is_ops(arg):
+                        if _field_match([el], arg):
+                            return True
+                    elif isinstance(el, dict) and _match(el, arg):
+                        return True
+        return False
+    if op == "$not":
+        if isinstance(arg, dict):
+            return not _field_match(values, arg)
+        return not _op_match(values, "$regex", arg, {})
+    raise NotImplementedError(f"docstore: query operator {op} is not supported")
+
+
+def _is_ops(spec: Any) -> bool:
+    return isinstance(spec, dict) and bool(spec) and all(isinstance(k, str) and k.startswith("$") for k in spec)
+
+
+def _field_match(values: list, spec: Any) -> bool:
+    if _is_ops(spec):
+        return all(_op_match(values, op, arg, spec) for op, arg in spec.items())
+    return _eq_match(values, spec)
+
+
+def _match(doc: dict, flt: dict | None) -> bool:
+    if not flt:
+        return True
+    for key, spec in flt.items():
+        if key == "$and":
+            if not all(_match(doc, f) for f in spec):
+                return False
+        elif key == "$or":
+            if not any(_match(doc, f) for f in spec):
+                return False
+        elif key == "$nor":
+            if any(_match(doc, f) for f in spec):
+                return False
+        elif key == "$comment":
+            continue
+        elif key.startswith("$"):
+            raise NotImplementedError(f"docstore: top-level operator {key} is not supported")
+        elif not _field_match(_values(doc, key.split(".")), spec):
+            return False
+    return True
+
+
+# ----------------------------------------------------------------------------- SQL push-down
+# Produces a WHERE clause that is a SUPERSET of the true matches (Python re-checks every row).
+
+def _containment_forms(parts: list[str], value: Any) -> list[Any]:
+    """jsonb shapes a doc may contain for parts=value under Mongo array-traversal rules."""
+    if not parts:
+        return [value, [value]]
+    forms = []
+    for inner in _containment_forms(parts[1:], value):
+        forms.append({parts[0]: inner})
+        forms.append({parts[0]: [inner]})
+    return forms
+
+
+def _pushable_scalar(v: Any) -> bool:
+    if isinstance(v, str):
+        return "\x00" not in v  # jsonb can't hold NUL; such values are matched in Python instead
+    return isinstance(v, bool) or (isinstance(v, (int, float)) and v == v)
+
+
+_RANGE_SQL = {"$gt": ">", "$gte": ">=", "$lt": "<", "$lte": "<="}
+
+
+class _Where:
+    """Translate the parts of a filter SQL can narrow on. The SQL result is always a SUPERSET of the matches
+    (rows are re-checked with _match in Python); `exact` stays True only while every clause was translated
+    with exactly Mongo's meaning, so the SQL alone can be trusted (used for count(*))."""
+
+    def __init__(self):
+        self.args: list[Any] = []
+        self.exact = True
+
+    def arg(self, v: Any) -> str:
+        self.args.append(v)
+        return f"${len(self.args)}"
+
+    def field_eq(self, key: str, value: Any) -> str | None:
+        if key == "_id":
+            if isinstance(value, (str, ObjectId)) or (isinstance(value, int) and not isinstance(value, bool)):
+                return f"_id = {self.arg(_key(value))}"
+            self.exact = False
+            return None
+        parts = key.split(".")
+        if any(p.isdigit() or p.startswith("$") for p in parts) or len(parts) > 3 or not _pushable_scalar(value):
+            self.exact = False
+            return None
+        if len(parts) > 1:
+            self.exact = False  # dotted paths through arrays: trust the Python re-check, not the SQL
+        forms = _containment_forms(parts, value)
+        return "(" + " OR ".join(f"doc @> {self.arg(json.dumps(f))}::jsonb" for f in forms) + ")"
+
+    def field_range(self, key: str, op: str, value: Any) -> str | None:
+        """$gt/$gte/$lt/$lte on a string (ISO dates) or number. Mongo only compares like with like, so the
+        SQL constrains rows whose value has that JSON type and lets every other row (missing, arrays,
+        other types) through to the Python re-check. Strings compare byte-wise (COLLATE "C"), as Mongo does."""
+        parts = key.split(".")
+        if key == "_id" or any(p.isdigit() or p.startswith("$") for p in parts) or len(parts) > 3:
+            return None
+        if isinstance(value, str) and "\x00" not in value:
+            typ = "string"
+        elif isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+            typ = "number"
+        else:
+            return None
+        path = f"{self.arg(parts)}::text[]"  # the path is a parameter too: field names never enter the SQL text
+        expr = f"(doc #>> {path}) COLLATE \"C\"" if typ == "string" else f"(doc #>> {path})::numeric"
+        return (f"(jsonb_typeof(doc #> {path}) IS DISTINCT FROM '{typ}' OR "
+                f"CASE WHEN jsonb_typeof(doc #> {path}) = '{typ}' THEN {expr} {_RANGE_SQL[op]} {self.arg(value)} END)")
+
+    def field(self, key: str, spec: Any) -> str | None:
+        if not _is_ops(spec):
+            return self.field_eq(key, spec)
+        clauses = []
+        for op, arg in spec.items():
+            mark = len(self.args)
+            if op == "$eq":
+                c = self.field_eq(key, arg)
+            elif op == "$in" and isinstance(arg, (list, tuple)) and arg and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
+                if key == "_id":
+                    c = f"_id = ANY({self.arg([_key(a) for a in arg])}::text[])"
+                else:
+                    subs = [self.field_eq(key, a) for a in arg]
+                    c = None if any(s is None for s in subs) else "(" + " OR ".join(subs) + ")"
+            elif op in _RANGE_SQL:
+                c = self.field_range(key, op, arg)
+                self.exact = False  # type-gated superset: rows of other types are left to the re-check
+            else:
+                c = None
+            if c is None:
+                self.exact = False
+            if c:
+                clauses.append(c)
+            else:
+                del self.args[mark:]  # drop parameters of a clause we didn't use
+        return " AND ".join(clauses) if clauses else None
+
+    def filter(self, flt: dict | None) -> str | None:
+        if not flt:
+            return None
+        clauses = []
+        for key, spec in flt.items():
+            if key == "$and":
+                subs = [self.filter(f) for f in spec]
+                clauses += [s for s in subs if s]
+            elif key == "$or":
+                mark = len(self.args)
+                subs = [self.filter(f) for f in spec]
+                if subs and all(subs):
+                    clauses.append("(" + " OR ".join(subs) + ")")
+                else:
+                    self.exact = False
+                    del self.args[mark:]  # one branch can't be narrowed, so the OR can't be either
+            elif key.startswith("$"):
+                self.exact = False
+                continue
+            else:
+                c = self.field(key, spec)
+                if c:
+                    clauses.append(c)
+                else:
+                    self.exact = False
+        return " AND ".join(clauses) if clauses else None

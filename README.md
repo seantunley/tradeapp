@@ -8,9 +8,13 @@ One codebase serves iOS, Android and the web.
 
 ```
 backend/            FastAPI API (Python 3.11) on PostgreSQL
-  server.py         most endpoints; routes/ holds the extracted modules
-  docstore.py       PostgreSQL storage behind the document-style data API the code uses
-  tests_docstore/   tests for the storage layer
+  server.py         configuration, database client, app, middleware, router registration, start-up
+  routes/           the endpoints, one module per area (submissions, billing, cover, admin, ...)
+  core/             shared building blocks (auth, storage, notifications, deals, start-up migrations)
+  services/         vendor clients and larger domain helpers
+  pdf_valuation/    the valuation PDF, one module per section; pdf_documents/ holds the other PDFs
+  docstore/         PostgreSQL storage behind the document-style data API the code uses
+  tests_docstore/   backend tests (in-process, against a throwaway PostgreSQL schema)
 mobile/             Expo Router app (React Native + React Native Web)
 scripts/dev.mjs     local runner (embedded Postgres + API + web app)
 docs/               privacy policy source

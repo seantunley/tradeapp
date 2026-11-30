@@ -49,7 +49,7 @@ jobs:
       - name: Undefined names (catches a missing import before it fails at runtime)
         working-directory: backend
         run: |
-          out=$(uvx pyflakes==3.4.0 server.py governance.py trash.py docstore.py unique_indexes.py pdf_valuation pdf_documents models core routes services | grep "undefined name" || true)
+          out=$(uvx pyflakes==3.4.0 server.py governance.py trash.py docstore unique_indexes.py pdf_valuation pdf_documents models core routes services | grep "undefined name" || true)
           echo "$out"
           test -z "$out"
       - name: Import the app (catches missing modules and config errors)
