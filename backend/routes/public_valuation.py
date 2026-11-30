@@ -172,12 +172,9 @@ def _normalise_phone(raw: str) -> str:
 
 
 def _client_ip(request: Request) -> str:
-    """Real client IP (respects ingress X-Forwarded-For)."""
-    xff = request.headers.get("x-forwarded-for", "")
-    if xff:
-        # left-most IP is the original client per Cloudflare / ingress conventions
-        return xff.split(",")[0].strip()
-    return (request.client.host if request.client else "unknown") or "unknown"
+    """The caller's address as our proxy saw it (a caller-supplied X-Forwarded-For can't dodge the limits)."""
+    import governance
+    return governance.request_ip(request) or "unknown"
 
 
 async def _verify_turnstile(
@@ -362,7 +359,7 @@ async def submit_public_valuation(
 
     phone = _normalise_phone(payload.seller.phone)
     if not phone or len(phone) < 8:
-        logger.warning("public_valuation REJECT bad-phone ip=%s raw=%s", ip, payload.seller.phone)
+        logger.warning("public_valuation REJECT bad-phone ip=%s length=%d", ip, len(payload.seller.phone or ""))
         raise HTTPException(400, "A valid mobile number is required.")
 
     try:

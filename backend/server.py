@@ -1958,10 +1958,8 @@ async def admin_get_makes_catalogue(current: dict = Depends(get_current_user)):
 
     # 2) Live submission counts (grouped by make → model). Useful UX
     # signal: "hiding this make will remove 34 submissions from dealer
-    # dropdowns, though existing ones still open fine". We just count
-    # non-draft submissions.
+    # dropdowns, though existing ones still open fine".
     sub_pipe = [
-        {"$match": {"status": {"$ne": "draft"}}},
         {"$group": {"_id": {"make": "$make", "model": "$model"}, "n": {"$sum": 1}}},
     ]
     sub_counts = await db.submissions.aggregate(sub_pipe).to_list(50000)
@@ -3158,7 +3156,6 @@ async def recent_submissions_ticker(
     dealer_cursor = (
         db.submissions.find(
             {
-                "status": {"$ne": "draft"},
                 "retracted": {"$ne": True},
             },
             {
@@ -4399,7 +4396,6 @@ async def admin_submission_vin_history(
         {
             "vin": vin_regex,
             "id": {"$ne": sub_id},
-            "status": {"$ne": "draft"},
         },
         projection,
     ).sort("created_at", -1)

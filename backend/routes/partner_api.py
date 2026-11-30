@@ -28,6 +28,8 @@ import logging
 import hashlib
 import secrets
 import uuid
+
+import governance
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -79,14 +81,11 @@ async def _resolve_partner_client(
     # Optional IP allowlist — reject if set and caller isn't listed.
     allow = client.get("ip_allowlist") or []
     if allow and request is not None:
-        # Best-effort IP resolution — prefer X-Forwarded-For (ingress in
-        # a Kubernetes cluster like ours), fall back to socket address.
-        xff = request.headers.get("x-forwarded-for") or ""
-        client_ip = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "")
-        if client_ip and client_ip not in allow:
-            logger.warning("partner_api: IP %s not on allowlist for client %s", client_ip, client.get("name"))
+        # The address our proxy saw: a caller-supplied X-Forwarded-For must not satisfy the allowlist.
+        client_ip = governance.request_ip(request)
+        if client_ip not in allow:  # an unknown address fails closed
+            logger.warning("partner_api: IP %s not on allowlist for client %s", client_ip or "unknown", client.get("name"))
             raise HTTPException(403, "IP address not on this API key's allowlist.")
-    import governance
     governance.set_actor({"id": client.get("id"), "name": client.get("name"), "role": "partner"}, actor_type="partner")
     return client
 
@@ -188,7 +187,7 @@ async def partner_vin_lookup(
                     "outvin_hit": False,
                     "cost_billed_zar": 0,
                     "error": f"Rate limit exceeded ({limit_per_min}/min)",
-                    "ip": (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else ""),
+                    "ip": governance.request_ip(request),
                     "started_at": started_at,
                     "completed_at": now_utc(),
                 })
@@ -297,7 +296,7 @@ async def partner_vin_lookup(
                 "outvin_hit": outvin_hit,
                 "cost_billed_zar": cost if billed else 0,
                 "error": error,
-                "ip": (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else ""),
+                "ip": governance.request_ip(request),
                 "started_at": started_at,
                 "completed_at": now_utc(),
             })

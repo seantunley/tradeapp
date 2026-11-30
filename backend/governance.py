@@ -36,6 +36,22 @@ AUDIT_COLLECTION = docstore.AUDIT_COLLECTION
 SYSTEM_LOG_COLLECTION = "system_logs"
 TRASH_COLLECTION = "trash"
 SYSTEM_LOG_RETENTION_DAYS = int(os.environ.get("SYSTEM_LOG_RETENTION_DAYS", "90"))
+# Proxies in front of the backend that append to X-Forwarded-For (Railway's edge: 1). 0 ignores the header.
+TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "1"))
+
+
+def client_ip(headers, peer: str) -> str:
+    """The caller's address. X-Forwarded-For grows left to right and the caller controls everything before
+    our proxies' entries, so the left-most value is whatever an attacker sends: it must never feed a rate
+    limit or an allowlist. Take the entry our nearest trusted proxy added instead."""
+    hops = [h.strip() for h in (headers.get("x-forwarded-for") or "").split(",") if h.strip()]
+    if TRUSTED_PROXY_HOPS and len(hops) >= TRUSTED_PROXY_HOPS:
+        return hops[-TRUSTED_PROXY_HOPS]
+    return peer or ""
+
+
+def request_ip(request) -> str:
+    return client_ip(request.headers, request.client.host if request.client else "")
 
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.
@@ -308,11 +324,10 @@ class GovernanceMiddleware:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        forwarded = headers.get("x-forwarded-for", "").split(",")[0].strip()
         ctx = {
             "request_id": headers.get("x-request-id") or uuid.uuid4().hex[:16],
             "method": scope["method"], "path": scope["path"],
-            "ip": forwarded or (scope.get("client") or ["?"])[0], "user_agent": headers.get("user-agent", "")[:300],
+            "ip": client_ip(headers, (scope.get("client") or ["?"])[0]), "user_agent": headers.get("user-agent", "")[:300],
             "actor": None,
         }
         token = _request.set(ctx)

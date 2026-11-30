@@ -316,8 +316,6 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "Submission not found")
     if sub.get("dealership_id") == current.get("dealership_id"):
         raise HTTPException(403, "You cannot cover your own stock.")
-    if sub.get("status") == "draft":
-        raise HTTPException(404, "Draft submissions cannot be covered.")
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(
