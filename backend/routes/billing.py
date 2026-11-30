@@ -977,7 +977,10 @@ async def _invoice_line_items(dealership_id: str, start: datetime, end: datetime
                       "charged_at": r.get("delivered_at"), "reference": None, "date": _local_date(r.get("delivered_at")),
                       "description": f"{r.get('name', 'Report')} · {r.get('vin', '')}".strip(),
                       "amount_cents": int(r["billing_charge_cents"]), "vat_inclusive": bool(r.get("vat_inclusive"))})
-    return lines
+    # A charge whose date only sorts like one (2026-02-30, 2026-11-XX) isn't invoiced: reconciliation registers it for
+    # an admin to correct (#37 RR-37). Charges the app writes always carry a real timestamp (now_utc()).
+    from routes.billing_reconcile import valid_charge_date
+    return [li for li in lines if valid_charge_date(li.get("charged_at"))]
 
 
 async def month_summary(dealership_id: str, year: int, month: int) -> dict:

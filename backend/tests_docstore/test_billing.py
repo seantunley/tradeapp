@@ -667,3 +667,34 @@ def test_every_unbillable_charge_is_registered_and_only_a_complete_sweep_clears(
     assert jan["open_exceptions"] == 153                       # 150 without an id, 3 without a usable date
     assert feb["open_exceptions"] == 103 and still == 103 and cleared == 50
     assert fixed_billed == 50                                  # once repaired, invoiced
+
+
+def test_impossible_dates_are_caught_and_entries_close_only_after_a_direct_recheck(monkeypatch):
+    """#37 RR-37: a charge date that sorts inside a month but isn't a real timestamp is registered and left off the
+    invoice; a register entry the run didn't cover (a future date that has aged into the current month, id still
+    missing) is re-checked directly and stays open; once fixed it closes."""
+    from datetime import datetime, timezone
+
+    async def scenario(billing, db):
+        await db.dealerships.insert_one({"id": "D1", "name": "A"})
+        await db.dealer_invoices.insert_one({"id": "first", "dealership_id": "D0", "period_start": "2026-01-01",
+                                             "supplement": 0, "line_items": []})
+        await db.submissions.insert_many([
+            {"id": "feb30", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-02-30T12:00:00+00:00"},
+            {"id": "xx", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-XX"},
+            {"id": "good", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-02-27T12:00:00+00:00"},
+            {"id": 9, "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2027-01-15T10:00:00+00:00"}])
+        jan10 = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 10, tzinfo=timezone.utc))
+        billed = {a["source_id"] for a in await db.invoice_allocations.find({}, {"_id": 0}).to_list(None)}
+        # 20 January: the future date is now in the current month (no full scan covers it), its id still missing.
+        jan20 = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 20, tzinfo=timezone.utc), full=True)
+        open_jan20 = sorted(e["reason"] for e in await db.billing_exceptions.find({"open": True}).to_list(None))
+        await db.submissions.update_one({"id": 9}, {"$set": {"id": "fixed9"}})
+        await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 21, tzinfo=timezone.utc))      # a daily run
+        open_after = await db.billing_exceptions.count_documents({"open": True})
+        return jan10, billed, jan20, open_jan20, open_after
+
+    jan10, billed, jan20, open_jan20, open_after = run_with_db(monkeypatch, scenario)
+    assert jan10["open_exceptions"] == 3 and billed == {"good"}         # feb30 and xx not invoiced, 9 future-dated
+    assert jan20["open_exceptions"] == 3 and "a charge with no usable id" in open_jan20   # not falsely closed
+    assert open_after == 2                                              # fixed: re-checked directly and closed

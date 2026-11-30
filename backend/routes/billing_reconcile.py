@@ -35,22 +35,39 @@ def _kind(coll: str, doc: dict) -> str:
     return "cover_fee" if doc.get("type") == "cover_offer" else "report"
 
 
+def valid_charge_date(v) -> bool:
+    """A real timestamp (not just text that sorts like one: 2026-02-30 or 2026-11-XX fail), from 2000 on (#37 RR-37)."""
+    if not isinstance(v, str):
+        return False
+    try:
+        return datetime.fromisoformat(v.replace("Z", "+00:00")).year >= 2000
+    except ValueError:
+        return False
+
+
+def _entry(coll: str, d: dict, reason: str) -> dict:
+    """A register entry, with what it takes to look the record up again and re-check it directly."""
+    if isinstance(d.get("id"), str):
+        return {"key": f"{coll}:{d['id']}", "coll": coll, "lookup": {"id": d["id"]}, "reason": reason}
+    return {"key": f"{coll}:_id:{d.get('_id')}", "coll": coll, "lookup": {"_id": d.get("_id")}, "reason": reason}
+
+
 async def _uninvoiced(b, start: datetime, end: datetime, malformed: list, known: set) -> AsyncIterator[str]:
     """The dealership of each charge in [start, end) that no invoice has billed, read a page at a time. A charge
-    the pages can't key or bill (no string id, no dealership, or a dealership that doesn't exist) is added to
-    `malformed` as (key, reason), never silently skipped (#37 RR-31, RR-34)."""
+    the pages can't key, date or bill (no string id, a charge date that isn't a real timestamp, no dealership, or a
+    dealership that doesn't exist) is added to `malformed`, never silently skipped (#37 RR-31, RR-34, RR-37)."""
     window = {"$gte": b._utc_iso(start), "$lt": b._utc_iso(end)}
     for coll, field, extra in CHARGES:
         base = {"billing_charge_cents": {"$gt": 0}, field: window, **extra}
         # Every one, never a truncated sample (#37 RR-36): only the internal id is read, and such rows are rare.
         async for d in b._db[coll].find({**base, "id": {"$not": {"$type": "string"}}}, {"_id": 1}):
-            malformed.append((f"{coll}:_id:{d.get('_id')}", "a charge with no usable id"))
+            malformed.append(_entry(coll, d, "a charge with no usable id"))
         last = None
         while True:
             # Keyset on id: order within the month doesn't matter, and one sort key lets docstore sort in SQL on the
             # month's date-index range (#37 RR-27).
             flt = {**base, "id": {"$type": "string", **({"$gt": last} if last is not None else {})}}
-            page = await b._db[coll].find(flt, {"_id": 0, "id": 1, "dealership_id": 1, "type": 1}).sort(
+            page = await b._db[coll].find(flt, {"_id": 0, "id": 1, "dealership_id": 1, "type": 1, field: 1}).sort(
                 "id", 1).limit(PAGE).to_list(PAGE)
             lines = [{"type": _kind(coll, d), "source_id": d.get("id")} for d in page]
             billed = await invoice_ledger.already_invoiced(b._db, lines)
@@ -58,11 +75,13 @@ async def _uninvoiced(b, start: datetime, end: datetime, malformed: list, known:
                 if invoice_ledger.charge_key(li) in billed:
                     continue
                 did = d.get("dealership_id")
-                if isinstance(did, str) and did in known:
+                if not valid_charge_date(d.get(field)):  # sorts inside the month but isn't a real date (#37 RR-37)
+                    malformed.append(_entry(coll, d, f"a charge with no usable charge date ({field}: {d.get(field)!r})"))
+                elif isinstance(did, str) and did in known:
                     yield did
                 else:
-                    malformed.append((f"{coll}:{d['id']}", f"an uninvoiced charge for dealership {did!r}, which doesn't exist"
-                                      if did else "an uninvoiced charge with no dealership"))
+                    malformed.append(_entry(coll, d, f"an uninvoiced charge for dealership {did!r}, which doesn't exist"
+                                            if did else "an uninvoiced charge with no dealership"))
             if len(page) < PAGE:
                 break
             last = page[-1].get("id")
@@ -76,8 +95,29 @@ async def _undated(b, malformed: list, now: datetime) -> None:
     for coll, field, extra in CHARGES:
         for cond in ({"$not": {"$type": "string"}}, {"$type": "string", "$lt": "2000-01-01"}, {"$type": "string", "$gt": future}):
             async for d in b._db[coll].find({"billing_charge_cents": {"$gt": 0}, field: cond, **extra}, {"_id": 1, "id": 1, field: 1}):
-                key = f"{coll}:{d['id']}" if isinstance(d.get("id"), str) else f"{coll}:_id:{d.get('_id')}"
-                malformed.append((key, f"a charge with no usable charge date ({field}: {d.get(field)!r})"))
+                malformed.append(_entry(coll, d, f"a charge with no usable charge date ({field}: {d.get(field)!r})"))
+
+
+async def _problem(b, coll: str, doc: dict | None, known: set, now: datetime) -> str | None:
+    """Why this record still can't be invoiced, checked directly, or None if it no longer is a problem: fixed, no
+    longer a charge, or invoiced (#37 RR-37)."""
+    field, extra = next((f, x) for c, f, x in CHARGES if c == coll)
+    try:
+        if not doc or int(doc.get("billing_charge_cents") or 0) <= 0 or (extra and doc.get("retracted") is True):
+            return None
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(doc.get("id"), str):
+        return "a charge with no usable id"
+    v = doc.get(field)
+    if not valid_charge_date(v) or v > b._utc_iso(now + timedelta(days=1)):
+        return f"a charge with no usable charge date ({field}: {v!r})"
+    if await invoice_ledger.already_invoiced(b._db, [{"type": _kind(coll, doc), "source_id": doc["id"]}]):
+        return None
+    did = doc.get("dealership_id")
+    if not (isinstance(did, str) and did in known):
+        return f"an uninvoiced charge for dealership {did!r}, which doesn't exist" if did else "an uninvoiced charge with no dealership"
+    return None
 
 
 def _month_start(t: datetime, tz) -> datetime:
@@ -124,21 +164,27 @@ async def reconcile_uninvoiced_charges(now: Optional[datetime] = None, full: Opt
                 logger.exception("Reconciling uninvoiced charges for %s (%s-%02d) failed", did, month.year, month.month)
         month = _month_start(month + timedelta(days=32), b.SAST)
     exceptions = cursor.get("exceptions", 0)
-    covered = False  # whether this run saw every charge, the only basis for closing register entries (#37 RR-36)
     if full:
         exceptions = 0
         async for _ in _uninvoiced(b, datetime(2000, 1, 1, tzinfo=b.SAST), began, malformed, known):
             exceptions += 1
         await _undated(b, malformed, now)
-        covered = True  # every month from 2000 to the last completed one, plus every charge outside those windows
     # The register keeps each problem charge until a full sweep no longer finds it; a daily run, which sees only
     # recent months, adds to it but never clears it (#37 RR-34).
-    for key, reason in malformed:
-        await b._db[EXCEPTIONS].update_one({"_id": key}, {"$set": {"reason": reason, "last_seen": started, "open": True},
-                                                          "$setOnInsert": {"first_seen": started}}, upsert=True)
-    if covered:
-        await b._db[EXCEPTIONS].update_many({"open": True, "last_seen": {"$lt": started}},
-                                            {"$set": {"open": False, "cleared_at": started}})
+    for m in malformed:
+        await b._db[EXCEPTIONS].update_one({"_id": m["key"]}, {
+            "$set": {"reason": m["reason"], "coll": m["coll"], "lookup": m["lookup"], "last_seen": started, "open": True},
+            "$setOnInsert": {"first_seen": started}}, upsert=True)
+    # An entry this run didn't see is closed only after its record is re-checked directly: a scan that didn't
+    # cover it (the current month, a daily run's range) proves nothing about it (#37 RR-37).
+    async for e in b._db[EXCEPTIONS].find({"open": True, "last_seen": {"$lt": started}}):
+        if not e.get("coll") or not e.get("lookup"):
+            continue  # nothing to re-check it with: left open for an admin
+        reason = await _problem(b, e["coll"], await b._db[e["coll"]].find_one(e["lookup"], {"_id": 0}), known, now)
+        if reason:
+            await b._db[EXCEPTIONS].update_one({"_id": e["_id"]}, {"$set": {"reason": reason, "last_checked": started}})
+        else:
+            await b._db[EXCEPTIONS].update_one({"_id": e["_id"]}, {"$set": {"open": False, "cleared_at": started}})
     open_count = await b._db[EXCEPTIONS].count_documents({"open": True})
     done = {"clean_before": (first_open or end).isoformat(), "exceptions": exceptions, "full": full,
             "open_exceptions": open_count, "at": started}
@@ -155,5 +201,5 @@ async def reconcile_uninvoiced_charges(now: Optional[datetime] = None, full: Opt
                        "automatically. Invoice their month from the admin billing page if they should be billed.",
                        exceptions, began.date().isoformat())
     return {"generated": generated, "failed": failed, "exceptions": exceptions, "full": full,
-            "malformed": [f"{k}: {r}" for k, r in malformed], "open_exceptions": open_count,
+            "malformed": [f"{m['key']}: {m['reason']}" for m in malformed], "open_exceptions": open_count,
             "from": scan_from.date().isoformat(), "to": end.date().isoformat()}
