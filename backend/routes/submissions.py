@@ -91,8 +91,10 @@ async def create_submission(
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
+    from routes.billing import spend_guard
     try:
-        await db.submissions.insert_one(doc)
+        async with spend_guard(dealership_for_billing, "new submissions"):  # checked again, then charged, as one step
+            await db.submissions.insert_one(doc)
     except DuplicateKeyError:
         if not idempotency_key:
             raise
@@ -235,7 +237,9 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # Aug 2026: every re-submit is a fresh R50 charge (same rule as
     # a brand-new submission).
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
-    await db.submissions.insert_one(doc)
+    from routes.billing import spend_guard
+    async with spend_guard(dealership_for_billing, "Edit & Re-submit"):  # checked again, then charged, as one step
+        await db.submissions.insert_one(doc)
 
     # Backfill `original_ref` on the retracted record so subsequent
     # -vN lookups (see `next_version_reference`) can find the whole

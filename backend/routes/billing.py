@@ -28,6 +28,7 @@ the cached number directly.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import json
 import logging
@@ -167,7 +168,23 @@ async def _recompute_wallet(dealership_id: str) -> dict:
 
 
 async def _recompute_wallet_unlocked(dealership_id: str) -> dict:
-    """Recompute wallet balance for a dealership from primary ledgers.
+    """Recompute the wallet from the primary ledgers and store it on the dealership for cheap reads."""
+    totals = await _ledger_totals(dealership_id)
+    await _db.dealerships.update_one(
+        {"id": dealership_id},
+        {"$set": {
+            "wallet_credits_cents": totals["total_credits_cents"],
+            "wallet_usage_cents": totals["usage_cents"],
+            "wallet_refunds_cents": totals["refunds_cents"],
+            "wallet_balance_cents": totals["balance_cents"],
+            "wallet_updated_at": _now_utc(),
+        }},
+    )
+    return totals
+
+
+async def _ledger_totals(dealership_id: str) -> dict:
+    """The wallet derived from the primary ledgers, without storing it.
 
     Returns a dict with:
       total_credits_cents  — sum of paid deposits + invoice-payment allocations
@@ -210,17 +227,6 @@ async def _recompute_wallet_unlocked(dealership_id: str) -> dict:
 
     total_debits = total_usage + total_refunds
     balance_cents = total_payments - total_debits
-
-    await _db.dealerships.update_one(
-        {"id": dealership_id},
-        {"$set": {
-            "wallet_credits_cents": total_payments,
-            "wallet_usage_cents": total_usage,
-            "wallet_refunds_cents": total_refunds,
-            "wallet_balance_cents": balance_cents,
-            "wallet_updated_at": _now_utc(),
-        }},
-    )
     return {
         "total_credits_cents": total_payments,
         "total_debits_cents": total_debits,
@@ -228,6 +234,23 @@ async def _recompute_wallet_unlocked(dealership_id: str) -> dict:
         "refunds_cents": total_refunds,
         "balance_cents": balance_cents,
     }
+
+
+async def _in_flight_cents(dealership_id: str) -> int:
+    """Purchases already under way but not charged yet (a report being fetched, a VIN order awaiting its vendor):
+    counted against the balance so they can't all pass the check before any of them is charged."""
+    total = 0
+    async for v in _db.vin_report_orders.find(
+        {"dealership_id": dealership_id, "status": {"$in": ["pending", "processing"]}, "free_for_admin": {"$ne": True}},
+        {"_id": 0, "list_price_zar": 1},
+    ):
+        total += int(round(float(v.get("list_price_zar") or 0) * 100))
+    async for r in _db.report_orders.find(
+        {"dealership_id": dealership_id, "status": "processing", "expected_cost_cents": {"$gt": 0}},
+        {"_id": 0, "expected_cost_cents": 1},
+    ):
+        total += int(r.get("expected_cost_cents") or 0)
+    return total
 
 
 async def assert_dealership_active(dealership_id: str, feature: str = "this feature") -> None:
@@ -239,28 +262,41 @@ async def assert_dealership_active(dealership_id: str, feature: str = "this feat
 
     Dealerships flagged `pay_in_arrears=True` are exempt — they operate
     on credit terms and are billed in arrears via the monthly invoice.
+
+    The balance comes fresh from the ledgers, minus purchases in flight, never from the cached figure on the
+    dealership: a charge whose cache refresh failed can't leave spending open (#37 RR-4). Policy (as built,
+    awaiting the client's confirmation): spending is allowed while the balance is above zero, so the last
+    purchase may take it below zero by one charge.
     """
     if not dealership_id:
         return
-    d = await _db.dealerships.find_one(
-        {"id": dealership_id},
-        {"_id": 0, "wallet_balance_cents": 1, "pay_in_arrears": 1},
-    )
-    if not d:
+    d = await _db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "id": 1, "pay_in_arrears": 1})
+    if not d:  # (projecting `id` keeps a found dealership non-empty when it has no pay_in_arrears field)
         return
     # Credit-terms dealerships bypass the wallet-depleted guard.
     if bool(d.get("pay_in_arrears")):
         return
-    balance_cents = int(d.get("wallet_balance_cents") or 0)
-    # Recompute lazily if we've never computed the wallet yet.
-    if "wallet_balance_cents" not in d:
-        w = await _recompute_wallet(dealership_id)
-        balance_cents = w["balance_cents"]
+    balance_cents = (await _ledger_totals(dealership_id))["balance_cents"] - await _in_flight_cents(dealership_id)
     if balance_cents <= 0:
         raise HTTPException(
             402,
             f"Your dealership's deposit balance has been depleted. Please contact TradeAPP accounts to top up before using {feature}.",
         )
+
+
+@contextlib.asynccontextmanager
+async def spend_guard(dealership_id: Optional[str], feature: str):
+    """One purchase per dealership at a time (#37 RR-4). Inside the block the balance is checked fresh, under a
+    lock held until the block's transaction commits, and the caller writes its charge (or its in-flight order) in
+    the block. A second purchase waits, then sees the first one, so simultaneous purchases can't all pass a check
+    made before any of them was charged."""
+    if not dealership_id:
+        yield
+        return
+    async with docstore.transaction(_db):
+        await docstore.lock("wallet-spend:" + dealership_id)
+        await assert_dealership_active(dealership_id, feature)
+        yield
 
 
 # ---------------------------------------------------------------------------

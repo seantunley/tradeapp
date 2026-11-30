@@ -161,11 +161,15 @@ async def order_submission_report(
     # Claim the order before calling the vendor: the unique (submission_id, type) index rejects a second
     # tap, so a report is never fetched or charged twice. The claim is removed if the lookup fails.
     order_id = str(uuid.uuid4())
+    from routes.billing import spend_guard
     try:
-        await db.report_orders.insert_one({
-            "id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
-            "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],
-        })
+        # The claim counts against the wallet while the lookup runs (#37 RR-4), checked and written as one step.
+        async with spend_guard(dealership_id, "reports"):
+            await db.report_orders.insert_one({
+                "id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
+                "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],
+                "expected_cost_cents": int(round(float(catalog["cost_zar"]) * 100)),
+            })
     except DuplicateKeyError:
         raise HTTPException(409, "This report has already been ordered for this submission")
 

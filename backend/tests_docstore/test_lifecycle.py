@@ -20,6 +20,7 @@ def test_submission_lifecycle_and_admin_pricing(monkeypatch):
         a, admin = auth(tokens["a"]), auth(tokens["admin"])
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                          "company_info": {"company_name": "A Motors"}}})
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})  # credit terms: no deposit needed
         r = {"unaccepted": (await api.post("/api/submissions", headers=a, json=CAR)).status_code}
         first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**CAR, "billing_accepted": True})
         again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**CAR, "billing_accepted": True})
@@ -56,8 +57,8 @@ def test_cover_offer_gating_and_billing(monkeypatch):
         r = {"not an agent": (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).status_code}
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         await db.users.update_one({"id": "ub"}, {"$set": {"is_cover_agent": True}})
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})  # credit terms: no deposit needed
-        r["own stock"] = (await api.post("/api/submissions/sub-b/covers", headers=auth(tokens["b"]), json={"price_zar": 1})).status_code
+        await db.dealerships.update_many({"id": {"$in": ["DA", "DB"]}}, {"$set": {"pay_in_arrears": True}})  # credit terms
+        r["own stock"] =(await api.post("/api/submissions/sub-b/covers", headers=auth(tokens["b"]), json={"price_zar": 1})).status_code
         r["zero"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 0})).status_code
         r["first"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).json()
         r["update"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 92000})).json()
@@ -309,6 +310,51 @@ def test_payment_keys_are_required_bound_to_the_payment_and_safe_under_races(mon
     assert out["email"] == "no_accounts_contact"         # the response says what happened to the e-mail (RR-15)
     assert out["legacy_same"] is True and out["legacy_other"] == 409
     assert out["payments"] == 3                          # k1, k3 and the legacy one
+
+
+def test_wallet_check_is_fresh_counts_in_flight_and_serialises_purchases(monkeypatch):
+    """#37 RR-4: the purchase check reads the ledgers (never the cached balance), counts orders still in flight,
+    and holds a per-dealership lock until the charge is written."""
+    import asyncio
+    from routes import billing
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        submit = lambda key: api.post("/api/submissions", headers={**a, "Idempotency-Key": key},  # noqa: E731
+                                      json={**CAR, "billing_accepted": True})
+        await db.dealer_payments.insert_one({"id": "dep", "dealership_id": "DA", "amount_cents": 5000,
+                                             "wallet_credit_cents": 5000, "is_deposit": True})
+        out = {}
+        # A cached balance that says "plenty" while the ledgers say otherwise (e.g. a charge committed and its cache
+        # refresh failed): the ledgers decide.
+        await db.submissions.insert_one({"id": "charged", "dealership_id": "DA", "billing_charge_cents": 5000,
+                                         "created_at": "2026-11-30T08:00:00+00:00"})
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"wallet_balance_cents": 999999}})
+        out["stale_cache"] = (await submit("k-stale")).status_code
+        await db.submissions.delete_one({"id": "charged"})
+
+        # A VIN order still in flight counts against the balance.
+        await db.vin_report_orders.insert_one({"id": "vo", "dealership_id": "DA", "status": "pending", "list_price_zar": 50})
+        out["in_flight"] = (await submit("k-flight")).status_code
+        await db.vin_report_orders.update_one({"id": "vo"}, {"$set": {"status": "failed"}})
+
+        # Two purchases at once with exactly one charge's worth of credit, forced to overlap inside the check.
+        real = billing.assert_dealership_active
+
+        async def slow_check(*args, **kw):
+            await real(*args, **kw)
+            await asyncio.sleep(0.3)
+        monkeypatch.setattr(billing, "assert_dealership_active", slow_check)
+        both = await asyncio.gather(submit("k1"), submit("k2"))
+        out["concurrent"] = sorted(r.status_code for r in both)
+        out["charges"] = await db.submissions.count_documents({"dealership_id": "DA", "billing_charge_cents": {"$gt": 0}})
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["stale_cache"] == 402 and out["in_flight"] == 402
+    assert out["concurrent"] == [200, 402] and out["charges"] == 1
 
 
 def test_refunds_are_recorded_once_per_key(monkeypatch):
