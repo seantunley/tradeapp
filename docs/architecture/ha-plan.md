@@ -53,7 +53,7 @@ and PR #38.
 
 ### 1.2 Live blocker register: #37 (HA-R9, HA-R16)
 
-**PR #32 is on HOLD.** Nothing below is closed until the reviewer closes it; this plan treats none of it as
+**PR #32 is accepted for integration, not production; release gates remain.** Nothing below is closed until the reviewer closes it; this plan treats none of it as
 resolved. Status as of the latest review (6117523568, at `8d3f4eb`/`99607e3`: **remediation accepted for integration**; release gates remain) and the fixes pushed since (head `156a0be`).
 
 | Finding | Reviewer's status | Fix (commit) | Bearing on the HA PRs |
