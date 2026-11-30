@@ -236,21 +236,69 @@ async def _ledger_totals(dealership_id: str) -> dict:
     }
 
 
+# How long a purchase counts as in flight (#37 RR-16): a synchronous vendor call answers within minutes, so a claim
+# older than this was cut off (e.g. the server stopped) and is released uncharged; a CarTrust order waits for the
+# vendor's callback, which can take days.
+IN_FLIGHT_SYNC_MINUTES = 60
+IN_FLIGHT_CARTRUST_DAYS = 7
+
+
+def _in_flight_cutoffs() -> tuple[str, str]:
+    now = datetime.now(timezone.utc)
+    return ((now - timedelta(minutes=IN_FLIGHT_SYNC_MINUTES)).isoformat(),
+            (now - timedelta(days=IN_FLIGHT_CARTRUST_DAYS)).isoformat())
+
+
 async def _in_flight_cents(dealership_id: str) -> int:
     """Purchases already under way but not charged yet (a report being fetched, a VIN order awaiting its vendor):
-    counted against the balance so they can't all pass the check before any of them is charged."""
+    counted against the balance so they can't all pass the check before any of them is charged. Only recent ones:
+    an order past its limit is released by release_stale_in_flight() and never blocks spending indefinitely."""
+    sync_cut, cartrust_cut = _in_flight_cutoffs()
     total = 0
     async for v in _db.vin_report_orders.find(
         {"dealership_id": dealership_id, "status": {"$in": ["pending", "processing"]}, "free_for_admin": {"$ne": True}},
-        {"_id": 0, "list_price_zar": 1},
+        {"_id": 0, "list_price_zar": 1, "report_type": 1, "ordered_at": 1},
     ):
-        total += int(round(float(v.get("list_price_zar") or 0) * 100))
+        cut = cartrust_cut if v.get("report_type") == "kredo_cartrust" else sync_cut
+        if str(v.get("ordered_at") or "") >= cut:
+            total += int(round(float(v.get("list_price_zar") or 0) * 100))
     async for r in _db.report_orders.find(
-        {"dealership_id": dealership_id, "status": "processing", "expected_cost_cents": {"$gt": 0}},
+        {"dealership_id": dealership_id, "status": "processing", "expected_cost_cents": {"$gt": 0},
+         "ordered_at": {"$gte": sync_cut}},
         {"_id": 0, "expected_cost_cents": 1},
     ):
         total += int(r.get("expected_cost_cents") or 0)
     return total
+
+
+async def release_stale_in_flight() -> int:
+    """Release purchases cut off before their vendor answered (run by the scheduler), never charging them. A
+    synchronous report or VIN order still in flight after IN_FLIGHT_SYNC_MINUTES is marked failed (VIN) or moved to
+    the trash (reports), as a failed lookup would be. A CarTrust order with no callback after IN_FLIGHT_CARTRUST_DAYS
+    is marked expired and reported for an admin; a callback arriving later still completes it."""
+    import trash
+    sync_cut, cartrust_cut = _in_flight_cutoffs()
+    released = 0
+    async for v in _db.vin_report_orders.find({"status": {"$in": ["pending", "processing"]}},
+                                              {"_id": 0, "id": 1, "report_type": 1, "ordered_at": 1, "vin": 1}):
+        cartrust = v.get("report_type") == "kredo_cartrust"
+        if str(v.get("ordered_at") or "") >= (cartrust_cut if cartrust else sync_cut):
+            continue
+        status, error = (("expired", "No callback from the vendor; not charged. Check with the vendor.") if cartrust
+                         else ("failed", "Interrupted before the vendor answered; not charged."))
+        res = await _db.vin_report_orders.update_one({"id": v["id"], "status": {"$in": ["pending", "processing"]}},
+                                                     {"$set": {"status": status, "error": error}})
+        if res.modified_count:
+            released += 1
+            (logger.error if cartrust else logger.warning)("VIN order %s (%s) released: %s", v["id"], v.get("vin"), error)
+    async for r in _db.report_orders.find({"status": "processing", "ordered_at": {"$lt": sync_cut}},
+                                          {"_id": 0, "id": 1, "type": 1, "submission_id": 1, "dealership_id": 1}):
+        if await trash.move_to_trash(_db, "report_orders", {"id": r["id"], "status": "processing"},
+                                     label=f"Interrupted {r.get('type')} order on {r.get('submission_id')}",
+                                     reason="Interrupted before the vendor answered; not charged.",
+                                     dealership_id=r.get("dealership_id")):
+            released += 1
+    return released
 
 
 async def assert_dealership_active(dealership_id: str, feature: str = "this feature") -> None:
@@ -271,12 +319,15 @@ async def assert_dealership_active(dealership_id: str, feature: str = "this feat
     if not dealership_id:
         return
     d = await _db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "id": 1, "pay_in_arrears": 1})
-    if not d:  # (projecting `id` keeps a found dealership non-empty when it has no pay_in_arrears field)
-        return
+    if not d:  # a billable purchase for a dealership that doesn't exist fails closed (#37 RR-16)
+        raise HTTPException(403, "Your dealership could not be found. Please contact TradeAPP.")
     # Credit-terms dealerships bypass the wallet-depleted guard.
     if bool(d.get("pay_in_arrears")):
         return
-    balance_cents = (await _ledger_totals(dealership_id))["balance_cents"] - await _in_flight_cents(dealership_id)
+    # The ledgers and the purchases in flight are read as of one instant: a vendor completion committing in between
+    # can't be missed or counted twice (#37 RR-16). A completion changes the order and adds its charge together.
+    async with docstore.snapshot(_db):
+        balance_cents = (await _ledger_totals(dealership_id))["balance_cents"] - await _in_flight_cents(dealership_id)
     if balance_cents <= 0:
         raise HTTPException(
             402,
@@ -1605,6 +1656,7 @@ async def _monthly_scheduler_loop() -> None:
                     {"_id": day_key}, {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
                     upsert=True)
             await retry_failed_invoice_emails()
+            await release_stale_in_flight()  # purchases cut off before their vendor answered: released, not charged
         except _billing_asyncio.CancelledError:
             raise
         except Exception:

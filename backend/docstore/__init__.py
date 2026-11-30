@@ -155,6 +155,22 @@ async def transaction(db: "Database"):
                 _TX_CONN.reset(token)
 
 
+@contextlib.asynccontextmanager
+async def snapshot(db: "Database"):
+    """Read several collections as of one instant: every read inside the block uses one read-only, repeatable-read
+    transaction on its own connection, started when the block is entered (so after any lock the caller already
+    holds was granted). Writes made inside the block would fail; the caller's own transaction resumes after it."""
+    pool = await db.client._pool.get()
+    await db._ensure_schema(pool)
+    async with pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            token = _TX_CONN.set(conn)
+            try:
+                yield
+            finally:
+                _TX_CONN.reset(token)
+
+
 # ----------------------------------------------------------------------------- cursors
 
 class Cursor:

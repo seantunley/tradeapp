@@ -2,6 +2,7 @@
 VAT-exclusive; each charge is invoiced once, in the SAST month it was charged; invoice payments never turn VAT
 into wallet credit and can't exceed the balance due."""
 import asyncio
+import contextvars
 import os
 import uuid
 
@@ -121,6 +122,68 @@ def test_a_charge_is_never_billed_twice_and_late_charges_are_reconciled(monkeypa
     assert by_period[("2026-10-01", 0)] == ["s4"]                  # a month the batch never ran for is caught too
     assert first["generated"] == 3 and second["generated"] == 0
     assert dec is None
+
+
+def test_wallet_check_reads_one_snapshot_and_in_flight_orders_expire(monkeypatch):
+    """#37 RR-16: a vendor completion committing between the two reads can't be missed; stale in-flight orders are
+    released uncharged (sync after an hour, CarTrust after 7 days); an unknown dealership fails closed."""
+    from datetime import datetime, timedelta, timezone
+    from docstore import AsyncIOMotorClient
+
+    async def scenario(billing, db):
+        now = datetime.now(timezone.utc)
+        ago = lambda **kw: (now - timedelta(**kw)).isoformat()  # noqa: E731
+        await db.dealerships.insert_one({"id": "D9", "name": "Race Motors"})
+        await db.dealer_payments.insert_one({"id": "p9", "dealership_id": "D9", "amount_cents": 2000, "wallet_credit_cents": 2000})
+        await db.vin_report_orders.insert_one({"id": "vo", "dealership_id": "D9", "status": "pending", "list_price_zar": 20,
+                                               "report_type": "carvertical", "ordered_at": ago(minutes=1)})
+        other = AsyncIOMotorClient(URL)[db.name]          # the vendor completion, on its own connection
+        real = billing._ledger_totals
+
+        async def complete():
+            await other.vin_report_orders.update_one({"id": "vo"}, {"$set": {
+                "status": "completed", "billing_charge_cents": 2000, "completed_at": now.isoformat()}})
+
+        async def completion_lands_in_between(did):
+            totals = await real(did)
+            # Another request (its own task and context, its own connection) commits the completion right now.
+            await asyncio.get_running_loop().create_task(complete(), context=contextvars.Context())
+            return totals
+        monkeypatch.setattr(billing, "_ledger_totals", completion_lands_in_between)
+        out = {}
+        try:
+            await billing.assert_dealership_active("D9", "reports")
+            out["race"] = "allowed"
+        except HTTPException as e:
+            out["race"] = e.status_code
+        monkeypatch.setattr(billing, "_ledger_totals", real)
+        await other.client._pool.close()
+        try:
+            await billing.assert_dealership_active("nope", "reports")
+        except HTTPException as e:
+            out["missing"] = e.status_code
+
+        await db.vin_report_orders.insert_many([
+            {"id": "sync-old", "dealership_id": "D9", "status": "pending", "list_price_zar": 20, "report_type": "carvertical", "ordered_at": ago(hours=2)},
+            {"id": "sync-new", "dealership_id": "D9", "status": "pending", "list_price_zar": 20, "report_type": "carvertical", "ordered_at": ago(minutes=5)},
+            {"id": "ct-old", "dealership_id": "D9", "status": "pending", "list_price_zar": 100, "report_type": "kredo_cartrust", "ordered_at": ago(days=8)},
+            {"id": "ct-new", "dealership_id": "D9", "status": "pending", "list_price_zar": 100, "report_type": "kredo_cartrust", "ordered_at": ago(days=1)}])
+        await db.report_orders.insert_one({"id": "ro-old", "dealership_id": "D9", "status": "processing", "type": "bmw_options",
+                                           "submission_id": "s", "expected_cost_cents": 5000, "ordered_at": ago(hours=2)})
+        out["in_flight_before"] = await billing._in_flight_cents("D9")          # stale ones already ignored
+        out["released"] = await billing.release_stale_in_flight()
+        out["statuses"] = {v["id"]: v["status"] for v in await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)}
+        out["report_left"] = await db.report_orders.count_documents({"id": "ro-old"})
+        return out
+
+    out = run_with_db(monkeypatch, scenario)
+    assert out["race"] == 402            # the completion is seen once: R20 credit, R20 charged, nothing left
+    assert out["missing"] == 403
+    assert out["in_flight_before"] == 2000 + 10000                       # sync-new and ct-new only
+    assert out["released"] == 3
+    assert out["statuses"] == {"vo": "completed", "sync-old": "failed", "sync-new": "pending",
+                               "ct-old": "expired", "ct-new": "pending"}
+    assert out["report_left"] == 0                                       # moved to the trash, uncharged
 
 
 def test_payments_credit_wallet_without_vat_and_cannot_overpay(monkeypatch):
