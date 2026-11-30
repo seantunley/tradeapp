@@ -19,9 +19,16 @@ from core.util import now_utc
 
 router = APIRouter()
 
-RELEASED = ("expired",)  # released uncharged by release_stale_in_flight()
 LATE_HELD = "late_held"
 HELD_NOTE = "Delivered after the order had expired. On hold for TradeAPP accounts; not charged."
+
+
+def reservation_counted(order: dict) -> bool:
+    """Whether the order is still counted against the wallet (billing._in_flight_cents): in flight and within
+    its time limit. Read from the locked row at the moment of completion, never from an earlier status (RR-29)."""
+    from routes import billing
+    _, cartrust_cut = billing._in_flight_cutoffs()
+    return order.get("status") in ("pending", "processing") and str(order.get("ordered_at") or "") >= cartrust_cut
 
 
 async def may_charge_late(dealership_id: str | None) -> bool:
@@ -76,7 +83,10 @@ async def resolve_held(order_id: str, body: ResolveBody, current: dict = Depends
     now = now_utc()
     charge = body.action == "charge"
     fee = cartrust.CARTRUST_VIN_FEE_ZAR if charge else 0
+    held = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0, "dealership_id": 1}) or {}
     async with docstore.transaction(db):
+        if charge and held.get("dealership_id"):  # serialised with purchases, wallet lock first as everywhere (RR-29)
+            await docstore.lock("wallet-spend:" + held["dealership_id"])
         order = await db.vin_report_orders.find_one_and_update(
             {"id": order_id, "status": LATE_HELD},
             {"$set": {"status": "completed", "completed_at": now, "cost_zar": fee, "billing_charge_cents": fee * 100,

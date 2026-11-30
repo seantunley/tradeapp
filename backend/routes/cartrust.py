@@ -420,13 +420,14 @@ async def kredo_cartrust_callback(request: Request):
                 }},
             )).matched_count
         if vin_order_id:
+            error = payload.get("error") or payload.get("message") or "Kredo reported failure"
+            # An order already released stays released (expired): the failure is recorded beside it (RR-29).
             changed += (await db.vin_report_orders.update_one(
-                order_open,
-                {"$set": {
-                    "status": "failed",
-                    "error": payload.get("error") or payload.get("message") or "Kredo reported failure",
-                    "completed_at": now,
-                }},
+                {"id": vin_order_id, "status": "expired"}, {"$set": {"vendor_error": error, "vendor_failed_at": now}},
+            )).matched_count
+            changed += (await db.vin_report_orders.update_one(
+                {**order_open, "status": {"$nin": ["completed", "late_held", "expired"]}},
+                {"$set": {"status": "failed", "error": error, "completed_at": now}},
             )).matched_count
         if not changed:
             logger.warning("cartrust_callback: failure for a completed report ignored (sub=%s order=%s)", sub_id, vin_order_id)
@@ -529,11 +530,19 @@ async def kredo_cartrust_callback(request: Request):
             }
             if ownership_status == "populated" and "reports.kredo_cartrust.ownership_summary" in set_updates:
                 result_data["ownership_summary"] = set_updates["reports.kredo_cartrust.ownership_summary"]
-            order_row = await db.vin_report_orders.find_one({"id": vin_order_id}, {"_id": 0})
+            # The wallet lock first, then the order row, the same order as every other path (RR-29); the dealership
+            # never changes, so it can be read before locking. Then the decision is made on the locked, current row.
+            owner = await db.vin_report_orders.find_one({"id": vin_order_id}, {"_id": 0, "dealership_id": 1}) or {}
+            if owner.get("dealership_id"):
+                await docstore.lock("wallet-spend:" + owner["dealership_id"])
+            order_row = next(iter(await db.vin_report_orders.find_locked({"id": vin_order_id})), None)
             cost_zar = 0 if (order_row or {}).get("free_for_admin") else CARTRUST_VIN_FEE_ZAR
-            # Released uncharged before this arrived: the dealer may have spent that money since, so it is charged
-            # only if a new purchase would be allowed now, under the wallet lock; otherwise held for an admin (RR-23).
-            held = (completed_ok and cost_zar > 0 and (order_row or {}).get("status") in late_reports.RELEASED
+            # A reservation no longer counted against the wallet (released, failed, or past its time limit before the
+            # sweep reached it): the dealer may have spent that money, so the report is charged only if a new
+            # purchase would be allowed now, otherwise held for an admin (RR-23, RR-29).
+            held = (completed_ok and cost_zar > 0 and order_row is not None
+                    and order_row.get("status") not in ("completed", late_reports.LATE_HELD)
+                    and not late_reports.reservation_counted(order_row)
                     and not await late_reports.may_charge_late(order_row.get("dealership_id")))
             once = {  # status, charge and charge date are set once, on first completion
                 "status": late_reports.LATE_HELD if held else ("completed" if completed_ok else "failed"),

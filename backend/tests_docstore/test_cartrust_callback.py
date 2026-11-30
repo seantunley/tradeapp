@@ -53,9 +53,11 @@ def run(monkeypatch, scenario):
 VIN = "WVWZZZ1KZAW000001"
 
 
-def order(oid, dealership, guid, status="pending"):
+def order(oid, dealership, guid, status="pending", age_days=0):
+    from datetime import datetime, timedelta, timezone
     return {"id": oid, "report_type": "kredo_cartrust", "vin": VIN, "dealership_id": dealership,
-            "kredo_client_guid": guid, "status": status}
+            "kredo_client_guid": guid, "status": status,
+            "ordered_at": (datetime.now(timezone.utc) - timedelta(days=age_days)).isoformat()}
 
 
 def test_matched_by_client_guid_not_by_vin(monkeypatch):
@@ -219,3 +221,55 @@ def test_late_report_after_release_is_reauthorised_or_held(monkeypatch):
     assert charge == {"status": "completed", "charged": True} and after["C"]["billing_charge_cents"] == 10000
     assert twice == 409
     assert charges == {"B", "C"}                                             # billing rows only for what was charged
+
+
+
+def test_late_completion_is_decided_on_the_locked_current_reservation(monkeypatch):
+    """#37 RR-29: whether a completion needs re-authorising is decided on the locked row, by whether the reservation
+    is still counted against the wallet, not by an earlier status: a failure then a success, an order past its
+    time limit that the sweep hasn't marked yet, and a failure on an expired order (which stays expired). The
+    admin's charge waits for the dealership's wallet lock."""
+    import asyncio
+    import contextvars
+    import docstore
+    from routes import late_reports
+
+    async def scenario(db, callback):
+        await db.dealerships.insert_many([{"id": "D1", "name": "Spent"}, {"id": "D2", "name": "Funded"}])
+        await db.dealer_payments.insert_many([{"id": "p1", "dealership_id": "D1", "amount_cents": 10000, "wallet_credit_cents": 10000},
+                                              {"id": "p2", "dealership_id": "D2", "amount_cents": 50000, "wallet_credit_cents": 50000}])
+        await db.vin_report_orders.insert_many([
+            order("F", "D1", "g-f"),                         # valid when ordered; the vendor first reports a failure
+            order("T", "D1", "g-t", age_days=8),             # past the 7-day limit, not yet swept: no longer counted
+            order("E", "D1", "g-e", "expired"),              # released; a failure then a success arrive
+            order("V", "D2", "g-v", age_days=1)])            # still counted: completes and is charged as reserved
+        await callback(client_guid="g-f", status="failed")
+        await db.report_orders.insert_one({"id": "spend", "dealership_id": "D1", "billing_charge_cents": 10000, "status": "delivered"})
+        await callback(client_guid="g-e", status="failed")
+        after_fail = (await db.vin_report_orders.find_one({"id": "E"}, {"_id": 0}))
+        for guid in ("g-f", "g-t", "g-e", "g-v"):
+            await callback(client_guid=guid, download_url="https://k/ok.pdf", status="completed")
+        rows = {o["id"]: o for o in await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)}
+
+        # An admin charging a held report waits while a purchase holds the dealership's wallet lock.
+        order_of_events = []
+
+        async def purchase_holding_the_lock():
+            async with docstore.transaction(db):
+                await docstore.lock("wallet-spend:D1")
+                order_of_events.append("purchase has the lock")
+                await asyncio.sleep(0.5)
+                order_of_events.append("purchase commits")
+        holder = asyncio.get_running_loop().create_task(purchase_holding_the_lock(), context=contextvars.Context())
+        await asyncio.sleep(0.1)
+        await late_reports.resolve_held("F", late_reports.ResolveBody(action="charge", note="Agreed"), current={"id": "adm"})
+        order_of_events.append("admin charge done")
+        await holder
+        return after_fail, rows, order_of_events
+
+    after_fail, rows, events = run(monkeypatch, scenario)
+    assert after_fail["status"] == "expired" and after_fail["vendor_error"]       # a failure keeps it released
+    for oid in ("F", "T", "E"):                                                    # not counted any more, D1 spent
+        assert rows[oid]["status"] == "late_held" and rows[oid]["billing_charge_cents"] == 0, oid
+    assert rows["V"]["status"] == "completed" and rows["V"]["billing_charge_cents"] == 10000
+    assert events == ["purchase has the lock", "purchase commits", "admin charge done"]
