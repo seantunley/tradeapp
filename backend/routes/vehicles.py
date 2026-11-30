@@ -430,6 +430,15 @@ async def admin_upload_flatfile(
     }
 
 
+@router.get("/admin/vehicle-specs/status")
+async def admin_vehicle_specs_status(current: dict = Depends(require_admin)):
+    """Whether the loaded catalogue is the one last loaded completely (shared by every server; #37 RR-20). While
+    it is not, picking a vehicle from the catalogue is refused (manual entry still works) and start-up logs an
+    error to the system log."""
+    from core.startup import catalogue_status
+    return await catalogue_status()
+
+
 @router.post("/admin/vehicle-specs/reseed")
 async def admin_vehicle_specs_reseed(current: dict = Depends(require_admin)):
     """Explicit, admin-only reseed of the `vehicle_specs` collection

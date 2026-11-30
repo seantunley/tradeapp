@@ -382,6 +382,32 @@ def test_resubmit_is_charged_under_the_wallet_check(monkeypatch):
     assert first == 200 and second == 402 and charged == 1    # the R50 credit covers one re-submit, then it stops
 
 
+def test_unverified_catalogue_gates_only_catalogue_picked_submissions(monkeypatch):
+    """#37 RR-20: while the shared marker says unverified, a vehicle picked from the catalogue is refused (manual
+    entry still works); a reload by any server lifts it at once."""
+    async def scenario(api, tokens, db):
+        from routes import vehicles
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
+        await db.catalogue_versions.insert_one({"_id": "vehicle_specs", "rows": 2, "digest": "x", "verified": False})
+        picked = {**CAR, "manual_entry": False, "billing_accepted": True}
+        out = {"status_before": (await api.get("/api/admin/vehicle-specs/status", headers=admin)).json()["verified"],
+               "picked": (await api.post("/api/submissions", headers={**a, "Idempotency-Key": "c1"}, json=picked)).status_code,
+               "manual": (await api.post("/api/submissions", headers={**a, "Idempotency-Key": "c2"},
+                                         json={**CAR, "billing_accepted": True})).status_code}
+        monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
+        await vehicles._replace_kredo_specs([{"make": "VW", "model": "Polo"}])      # another server reloads it
+        out["status_after"] = (await api.get("/api/admin/vehicle-specs/status", headers=admin)).json()["verified"]
+        out["picked_after"] = (await api.post("/api/submissions", headers={**a, "Idempotency-Key": "c3"}, json=picked)).status_code
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["status_before"] is False and out["picked"] == 503 and out["manual"] == 200
+    assert out["status_after"] is True and out["picked_after"] == 200
+
+
 def test_refunds_are_recorded_once_per_key(monkeypatch):
     """#37 RR-10: deposit refunds carry a required key bound to the refund, like payments."""
     import asyncio

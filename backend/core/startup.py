@@ -48,6 +48,18 @@ async def catalogue_status() -> dict:
             "reason": m.get("unverified_reason") or (None if m else "no catalogue has been loaded completely")}
 
 
+async def require_verified_catalogue(feature: str) -> None:
+    """Gate a write that takes data from the catalogue (#37 RR-20): refused while the catalogue is flagged
+    unverified, so wrong or missing catalogue data can't be stored. Reads the shared marker each time, so a reload
+    on any server lifts it everywhere at once. Only an explicit verified=false gates: a database without a marker
+    (the development mock catalogue) is not."""
+    m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0, "verified": 1}) or {}
+    if m.get("verified") is False:
+        from fastapi import HTTPException
+        raise HTTPException(503, f"{feature} is unavailable while the vehicle catalogue is being verified. Use manual "
+                                 "entry instead, or try again later.")
+
+
 async def verify_catalogue() -> None:
     """Check the loaded Kredo catalogue against its version marker (row count and content digest), at start-up.
 

@@ -77,6 +77,9 @@ async def create_submission(
         # NOTE: windscreen is no longer a required condition field. If the
         # windscreen is damaged the dealer records it as a reconditioning
         # line item ("Windscreen" category) instead.
+    if not payload.manual_entry:  # the vehicle comes from the catalogue: only while it is verified (#37 RR-20)
+        from core.startup import require_verified_catalogue
+        await require_verified_catalogue("Picking a vehicle from the catalogue")
     total_recon = sum((r.get("amount_zar", 0) or 0) for r in payload.reconditioning_items)
     sub_id = str(uuid.uuid4())
     reference = await next_reference_number()
@@ -197,6 +200,9 @@ async def resubmit_submission(
                 raise HTTPException(400, f"{name.title()} condition must be 1-10")
         if not payload.service_history:
             raise HTTPException(400, "Service history is required")
+    if not payload.manual_entry:  # the vehicle comes from the catalogue: only while it is verified (#37 RR-20)
+        from core.startup import require_verified_catalogue
+        await require_verified_catalogue("Picking a vehicle from the catalogue")
 
     new_id = str(uuid.uuid4())
     base_ref = original.get("original_ref") or (original.get("reference") or "").split("-v")[0]
