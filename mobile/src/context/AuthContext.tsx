@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
-import { apiFetch, TOKEN_KEY } from "@/src/api";
+import { apiFetch, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
 
 export type User = {
   id: string;
@@ -56,16 +56,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    try {
-      const data = await apiFetch("/api/auth/me");
-      setUser(data.user);
-      registerForPush();
-    } catch {
-      await storage.secureRemove(TOKEN_KEY);
-    } finally {
-      setLoading(false);
+    // Only a rejected session (401) signs the user out. A network blip, timeout or server restart
+    // is retried, and the saved session is kept so the next launch can try again.
+    for (const waitMs of [0, 1500, 4000]) {
+      if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
+      try {
+        const data = await apiFetch("/api/auth/me");
+        setUser(data.user);
+        registerForPush();
+        break;
+      } catch (e: any) {
+        if (e?.status === 401) {
+          await storage.secureRemove(TOKEN_KEY);
+          break;
+        }
+      }
     }
+    setLoading(false);
   }, [registerForPush]);
+
+  useEffect(() => {
+    // Session expired or revoked while the app is open: drop it and return to the login screen.
+    setUnauthorizedHandler(() => {
+      storage.secureRemove(TOKEN_KEY);
+      setUser(null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   useEffect(() => {
     bootstrap();

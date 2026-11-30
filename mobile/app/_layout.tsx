@@ -71,6 +71,28 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
   }
 }
 
+// -----------------------------------------------------------------------------
+// Web: react-native-web's Alert.alert does nothing, so every error, success and
+// confirmation shown with it was invisible in the browser (179 call sites). Map it
+// to the browser's own dialogs once, here: one button -> window.alert, two or more ->
+// window.confirm, running the chosen button's onPress. With 3+ buttons the last
+// non-cancel button is the "OK" choice.
+// -----------------------------------------------------------------------------
+if (Platform.OS === "web" && typeof window !== "undefined") {
+  Alert.alert = (title, message, buttons) => {
+    const text = [title, message].filter(Boolean).join("\n\n");
+    const list = buttons ?? [];
+    if (list.length < 2) {
+      window.alert(text);
+      list[0]?.onPress?.();
+      return;
+    }
+    const cancel = list.find((b) => b.style === "cancel") ?? list[0];
+    const ok = [...list].reverse().find((b) => b !== cancel) ?? list[list.length - 1];
+    (window.confirm(text) ? ok : cancel).onPress?.();
+  };
+}
+
 // Push notification: foreground handler (module scope)
 if (Platform.OS !== "web") {
   Notifications.setNotificationHandler({
