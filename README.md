@@ -45,9 +45,12 @@ npm run dev                                   # Postgres + API (localhost:8001) 
 Other commands: `npm run db` (Postgres only), `npm run import-data` (load a JSON export), `npm run test:backend`,
 `npm run build:web`, `npm start` (production layout: one server for API and web app).
 
-Test accounts come from the data you import; credentials are never stored in this repository. The API tests in
-`backend/tests` read them from `TRADEAPP_TEST_ADMIN_PASSWORD`, `TRADEAPP_TEST_DAVE_PASSWORD`,
-`TRADEAPP_TEST_MINITEST_PASSWORD` and `TRADEAPP_TEST_DEALER_PASSWORD`.
+Backend tests live in `backend/tests_docstore`: they run the real app in-process against a throwaway PostgreSQL
+schema (no running server, test accounts or vendor calls) and run in CI on every pull request.
+
+Test accounts come from the data you import; credentials are never stored in this repository. The seeding and
+media-kit scripts read them from `TRADEAPP_TEST_ADMIN_PASSWORD`, `TRADEAPP_TEST_DAVE_PASSWORD` and
+`TRADEAPP_TEST_DEALER_PASSWORD`.
 
 ## Versioning and releases
 

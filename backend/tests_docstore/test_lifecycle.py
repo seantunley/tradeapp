@@ -1,0 +1,142 @@
+"""Scenarios ported from the retired backend/tests suite (ARCH-4), run in-process through the real app:
+the submission lifecycle and admin pricing, cover-offer gating and billing, and the public valuation
+state machine with its rate limits."""
+import pytest
+
+from test_api_core import URL, auth, run
+
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+CAR = {"make": "VW", "fuel_type": "Petrol", "year_of_production": 2020, "transmission": "Manual", "model": "Polo",
+       "derivative": "1.0 TSI", "year_registered": 2020, "manual_entry": True, "colour": "White", "photos": {},
+       "mileage": 50000, "unseen": True}
+
+
+def test_submission_lifecycle_and_admin_pricing(monkeypatch):
+    async def scenario(api, tokens, db):
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        r = {"unaccepted": (await api.post("/api/submissions", headers=a, json=CAR)).status_code}
+        first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**CAR, "billing_accepted": True})
+        again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**CAR, "billing_accepted": True})
+        sid = first.json()["id"]
+        r.update(first=first.status_code, again=again.json(), sid=sid, count=await db.submissions.count_documents({"dealer_id": "ua"}),
+                 charge=(await db.submissions.find_one({"id": sid}))["billing_charge_cents"])
+        r["dealer prices"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=a, json={"price": 1})).status_code
+        r["offer"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 100000})).status_code
+        r["reprice no reason"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 95000})).status_code
+        r["reprice"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin,
+                                       json={"price": 95000, "change_comment": "Market moved"})).status_code
+        r["decline priced"] = (await api.post(f"/api/admin/submissions/{sid}/decline", headers=admin)).status_code
+        r["owner view"] = (await api.get(f"/api/submissions/{sid}", headers=a)).json()
+        r["other dealer"] = (await api.get(f"/api/submissions/{sid}", headers=auth(tokens["b"]))).status_code
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["unaccepted"] == 400                                        # the R50 must be accepted per submission
+    assert r["first"] == 200 and r["again"]["duplicate"] is True and r["again"]["id"] == r["sid"]
+    assert r["count"] == 1 and r["charge"] == 5000                       # one submission, charged once
+    assert r["dealer prices"] == 403 and r["offer"] == 200
+    assert r["reprice no reason"] == 400 and r["reprice"] == 200         # a changed price needs a reason
+    assert r["decline priced"] == 400
+    sub = r["owner view"].get("submission", r["owner view"])
+    assert sub["status"] == "priced" and sub["price"] == 95000
+    assert [h["new_price"] for h in sub["price_history"]] == [100000, 95000]
+    assert r["other dealer"] in (403, 404)
+
+
+def test_cover_offer_gating_and_billing(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal": {"purchase_price_zar": 1}, "admin_pricing": {"x": 1}}})
+        r = {"not an agent": (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).status_code}
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_cover_agent": True}})
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})  # credit terms: no deposit needed
+        r["own stock"] = (await api.post("/api/submissions/sub-b/covers", headers=auth(tokens["b"]), json={"price_zar": 1})).status_code
+        r["zero"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 0})).status_code
+        r["first"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).json()
+        r["update"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 92000})).json()
+        r["fees"] = await db.report_orders.find({"type": "cover_offer"}, {"_id": 0}).to_list(10)
+        r["agent view"] = (await api.get("/api/cover/submissions/sub-b", headers=a)).json()["submission"]
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": False, "wallet_balance_cents": 0}})
+        r["depleted"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 93000})).status_code
+        await db.users.update_one({"id": "ua"}, {"$set": {"active": False}})
+        r["suspended"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 93000})).status_code
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["not an agent"] == 403 and r["own stock"] == 403 and r["zero"] == 400
+    assert r["first"]["billed_zar"] == 10 and r["update"]["billed_zar"] == 0
+    assert r["update"]["cover"]["price_zar"] == 92000 and r["update"]["cover"]["history"][0]["price_zar"] == 90000
+    assert len(r["fees"]) == 1 and r["fees"][0]["billing_charge_cents"] == 1000 and r["fees"][0]["vat_inclusive"] is True
+    assert "deal" not in r["agent view"] and "admin_pricing" not in r["agent view"]   # agents price without anchoring
+    assert r["depleted"] == 402 and r["suspended"] in (401, 403)
+
+
+def test_public_valuation_state_machine_and_rate_limits(monkeypatch):
+    import server
+    from routes import public_valuation as pv
+    monkeypatch.setattr(pv, "TURNSTILE_SECRET", "")
+    sent = []
+
+    async def fake_send_email(to, subject, html):
+        sent.append(to)
+        return True
+    monkeypatch.setattr(server, "send_email", fake_send_email)
+
+    def lead(phone, **seller):
+        return {"seller": {"full_name": "Thandi M", "phone": phone, "email": "seller@example.com", "consent_accepted": True, **seller},
+                "vehicle": {"year": 2019, "make": "Toyota", "model": "Corolla", "mileage": 80000},
+                "condition": {"overall": "Good", "service_history": "Full"},
+                "photos": {s: PNG for s in ("front", "rear", "left", "right", "interior", "dash")}}
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        r = {"no consent": (await api.post("/api/public/valuation", json=lead("0821111111", consent_accepted=False))).status_code,
+             "no photos": (await api.post("/api/public/valuation", json={**lead("0821111111"), "photos": {}})).status_code}
+        # One caller rotating a spoofed X-Forwarded-For: the proxy's own entry (right-most) is what counts.
+        codes = [(await api.post("/api/public/valuation", json=lead(f"08200000{i:02d}"),
+                                 headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.7"})).status_code for i in range(4)]
+        r["spoofed ip"] = codes
+        # The same phone from different addresses is limited too.
+        r["phone"] = [(await api.post("/api/public/valuation", json=lead("0839999999"),
+                                      headers={"X-Forwarded-For": f"198.51.100.{i}"})).status_code for i in range(4)]
+        ref = (await db.public_submissions.find_one({"seller.phone": "+27839999999"}))["reference"]
+        r["pdf before price"] = (await api.get(f"/api/public/valuation/{ref}/pdf?t=x")).status_code
+        r["deliver before price"] = (await api.post(f"/api/admin/public-submissions/{ref}/deliver", headers=admin,
+                                                    json={"whatsapp_message": "Your valuation: {{pdf_url}}"})).status_code
+        r["dealer prices"] = (await api.post(f"/api/admin/public-submissions/{ref}/price", headers=auth(tokens["a"]), json={"price": 1})).status_code
+        r["price"] = (await api.post(f"/api/admin/public-submissions/{ref}/price", headers=admin, json={"price": 150000})).status_code
+        d = (await api.post(f"/api/admin/public-submissions/{ref}/deliver", headers=admin,
+                            json={"whatsapp_message": "Your valuation: {{pdf_url}}"})).json()
+        token = d["pdf_url"].split("t=")[1]
+        r["deliver"] = d
+        r["pdf bad token"] = (await api.get(f"/api/public/valuation/{ref}/pdf?t=wrong")).status_code
+        pdf = await api.get(f"/api/public/valuation/{ref}/pdf?t={token}")
+        r["pdf"] = (pdf.status_code, pdf.content[:5])
+        r["delete delivered"] = (await api.delete(f"/api/admin/public-submissions/{ref}", headers=admin)).status_code
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["no consent"] == 400 and r["no photos"] == 400
+    assert r["spoofed ip"] == [200, 200, 200, 429]
+    assert r["phone"] == [200, 200, 200, 429]
+    assert r["pdf before price"] == 400 and r["deliver before price"] == 400
+    assert r["dealer prices"] == 403 and r["price"] == 200
+    assert r["deliver"]["delivered"] is True and r["deliver"]["email_sent"] is True and sent == ["seller@example.com"]
+    assert r["pdf bad token"] == 403 and r["pdf"] == (200, b"%PDF-")
+    assert r["delete delivered"] == 409                                  # the delivery ledger is locked
+
+
+def test_client_ip_ignores_caller_supplied_addresses(monkeypatch):
+    import governance
+    h = {"x-forwarded-for": "6.6.6.6, 203.0.113.7"}
+    assert governance.client_ip(h, "10.1.1.1") == "203.0.113.7"          # the entry our proxy added
+    assert governance.client_ip({}, "10.1.1.1") == "10.1.1.1"
+    monkeypatch.setattr(governance, "TRUSTED_PROXY_HOPS", 0)
+    assert governance.client_ip(h, "10.1.1.1") == "10.1.1.1"             # no proxy: the header is ignored
+    monkeypatch.setattr(governance, "TRUSTED_PROXY_HOPS", 2)
+    assert governance.client_ip(h, "10.1.1.1") == "6.6.6.6"

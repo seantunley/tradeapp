@@ -11,7 +11,7 @@ def test_env_example_matches_the_code():
     used = set()
     for d, _, files in os.walk(ROOT):
         rel = os.path.relpath(d, ROOT).split(os.sep)[0]
-        if rel in (".venv", "tests_docstore", "tests", "__pycache__"):
+        if rel in (".venv", "tests_docstore", "__pycache__"):
             continue
         for f in files:
             if f.endswith(".py"):
