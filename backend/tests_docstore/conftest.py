@@ -1,5 +1,8 @@
 """Shared test helpers."""
+import os
 import sys
+
+os.environ.setdefault("APP_ENV", "test")  # tests are not production (see core.config)
 
 
 def use_test_db(monkeypatch, db):

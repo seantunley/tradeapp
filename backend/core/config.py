@@ -26,6 +26,20 @@ if not os.environ.get("CORS_ALLOWED_ORIGINS"):
         if _sidecar_value:
             os.environ["CORS_ALLOWED_ORIGINS"] = _sidecar_value
 
+# Production unless told otherwise, so a forgotten setting can never switch a safety check off. Local runs
+# (npm run dev / test) set APP_ENV=development or test.
+APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
+IS_PRODUCTION = APP_ENV == "production"
+_bypasses = [name for name, on in (
+    ("TURNSTILE_TEST_BYPASS_TOKEN", bool(os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN", "").strip())),
+    ("KREDO_CARTRUST_SKIP_HMAC", os.environ.get("KREDO_CARTRUST_SKIP_HMAC", "").strip().lower() in ("1", "true", "yes")),
+) if on]
+if IS_PRODUCTION and _bypasses:
+    raise RuntimeError(
+        f"Refusing to start in production with test bypasses enabled: {', '.join(_bypasses)}. Unset them "
+        "(or set APP_ENV=development for a local run)."
+    )
+
 DATABASE_URL = os.environ['DATABASE_URL']  # postgresql://...
 DB_NAME = os.environ['DB_NAME']
 # JWT signing secret MUST come from the environment — no fallback,

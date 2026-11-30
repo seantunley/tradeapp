@@ -32,6 +32,8 @@ function readEnv(file) {
 
 const backendEnv = readEnv(join(root, "backend", ".env"));
 const env = { ...process.env };
+// Local runs are not production: test bypasses from backend/.env are allowed here (never in production).
+if (mode === "dev" || mode === "test") env.APP_ENV ||= mode === "test" ? "test" : "development";
 // Headless Chromium for the backend's Playwright features (the code's default is /pw-browsers).
 env.PLAYWRIGHT_BROWSERS_PATH ||= join(root, ".data", "pw-browsers");
 let pg;

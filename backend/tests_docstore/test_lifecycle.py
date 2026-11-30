@@ -1,6 +1,8 @@
 """Scenarios ported from the retired backend/tests suite (ARCH-4), run in-process through the real app:
 the submission lifecycle and admin pricing, cover-offer gating and billing, and the public valuation
 state machine with its rate limits."""
+import os
+
 import pytest
 
 from test_api_core import URL, auth, run
@@ -159,3 +161,31 @@ def test_client_ip_ignores_caller_supplied_addresses(monkeypatch):
     assert governance.client_ip(h, "10.1.1.1") == "10.1.1.1"             # no proxy: the header is ignored
     monkeypatch.setattr(governance, "TRUSTED_PROXY_HOPS", 2)
     assert governance.client_ip(h, "10.1.1.1") == "6.6.6.6"
+
+
+def test_production_refuses_test_bypasses():
+    import subprocess
+    import sys
+    env = {**os.environ, "APP_ENV": "production", "TURNSTILE_TEST_BYPASS_TOKEN": "x", "DATABASE_URL": "postgresql://u",
+           "DB_NAME": "x", "JWT_SECRET": "x", "ADMIN_PASSWORD": "x"}
+    r = subprocess.run([sys.executable, "-c", "import core.config"], env=env, capture_output=True, text=True,
+                       cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert r.returncode != 0 and "Refusing to start in production" in r.stderr
+    r2 = subprocess.run([sys.executable, "-c", "import core.config"], env={**env, "APP_ENV": "development"},
+                        capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert r2.returncode == 0, r2.stderr
+
+
+def test_production_public_form_fails_closed_without_turnstile(monkeypatch):
+    from routes import public_valuation as pv
+    monkeypatch.setattr(pv, "TURNSTILE_SECRET", "")
+    monkeypatch.setattr(pv, "IS_PRODUCTION", True)
+
+    async def scenario(api, tokens, db):
+        lead = {"seller": {"full_name": "Thandi M", "phone": "0821234567", "email": "s@example.com", "consent_accepted": True},
+                "vehicle": {"year": 2019, "make": "Toyota", "model": "Corolla", "mileage": 80000},
+                "condition": {"overall": "Good", "service_history": "Full"},
+                "photos": {s: PNG for s in ("front", "rear", "left", "right", "interior", "dash")}}
+        return (await api.post("/api/public/valuation", json=lead)).status_code
+
+    assert run(monkeypatch, scenario) == 503

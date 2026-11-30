@@ -46,6 +46,8 @@ from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+
+from core.config import IS_PRODUCTION
 from pydantic import BaseModel, EmailStr, Field
 
 logger = logging.getLogger("public_valuation")
@@ -189,13 +191,16 @@ async def _verify_turnstile(
       with a warning log so local dev is unblocked.
     """
     if not TURNSTILE_SECRET:
-        logger.warning("Turnstile secret is not set — allowing (dev only)")
+        if IS_PRODUCTION:  # fail closed: an unconfigured check must not wave everyone through
+            logger.error("TURNSTILE_SECRET is not set in production: public form refused")
+            raise HTTPException(503, "This form is temporarily unavailable. Please try again later.")
+        logger.warning("Turnstile secret is not set — allowing (development only)")
         return
     # Test bypass — only takes effect when the operator explicitly sets
     # TURNSTILE_TEST_BYPASS_TOKEN. Lets CI/integration tests drive the
     # happy path without solving a real browser challenge.
     bypass = os.getenv("TURNSTILE_TEST_BYPASS_TOKEN", "").strip()
-    if bypass and token and hmac.compare_digest(token, bypass):
+    if bypass and token and not IS_PRODUCTION and hmac.compare_digest(token, bypass):
         logger.info("Turnstile bypass token accepted (CI/test only)")
         return
     if not token or not isinstance(token, str) or len(token) == 0 or len(token) > 2048:

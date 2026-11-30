@@ -19,7 +19,7 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
 from core.auth import get_current_user, get_user_flexible
-from core.config import CLOUDINARY_ENABLED, logger
+from core.config import IS_PRODUCTION, CLOUDINARY_ENABLED, logger
 from core.db import db
 from core.util import now_utc
 from core.vin import clean_vin
@@ -229,7 +229,7 @@ def _verify_cartrust_signature(
     While ``KREDO_CARTRUST_SKIP_HMAC=1`` is set, verification is bypassed
     entirely — "learn mode" for first-time callback activation.
     """
-    if os.environ.get("KREDO_CARTRUST_SKIP_HMAC") == "1":
+    if os.environ.get("KREDO_CARTRUST_SKIP_HMAC") == "1" and not IS_PRODUCTION:  # never in production
         logger.warning(
             "cartrust_callback: HMAC verification BYPASSED via KREDO_CARTRUST_SKIP_HMAC=1"
         )
