@@ -491,24 +491,24 @@ class DealerPaymentCreate(BaseModel):
     is_deposit: bool = False
 
 
-class _PaidTotalMoved(Exception):
-    """The invoice's paid total changed between reading and updating it."""
-
-
-def _payment_fingerprint(dealership_id: str, amount_cents: int, payload: "DealerPaymentCreate") -> str:
+def _payment_fingerprint(dealership_id, amount_cents, invoice_id, is_deposit, payment_date, bank_reference) -> str:
     """What makes two payment requests the same payment (free-text notes left out)."""
     import hashlib
-    parts = [dealership_id, amount_cents, payload.invoice_id, bool(payload.is_deposit), payload.payment_date,
-             (payload.bank_reference or "").strip()]
+    parts = [dealership_id, int(amount_cents), invoice_id, bool(is_deposit), payment_date, (bank_reference or "").strip()]
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
 
 
 async def _prior_payment(key: str, fingerprint: str) -> Optional[dict]:
     """The payment already recorded with this key, or None. The key used for different details (another
-    dealership, amount, invoice, date or reference) is refused rather than answered with an unrelated payment."""
+    dealership, amount, invoice, date or reference) is refused rather than answered with an unrelated payment.
+    A payment stored before fingerprints existed is compared by its stored details (#37 RR-12)."""
     prior = await _db.dealer_payments.find_one({"idempotency_key": key}, {"_id": 0})
-    if prior and prior.get("idempotency_fingerprint", fingerprint) != fingerprint:
-        raise HTTPException(409, "This Idempotency-Key was already used for a different payment.")
+    if prior:
+        stored = prior.get("idempotency_fingerprint") or _payment_fingerprint(
+            prior.get("dealership_id"), prior.get("amount_cents") or 0, prior.get("invoice_id"), prior.get("is_deposit"),
+            prior.get("payment_date"), prior.get("bank_reference"))
+        if stored != fingerprint:
+            raise HTTPException(409, "This Idempotency-Key was already used for a different payment.")
     return prior
 
 
@@ -546,13 +546,40 @@ async def admin_record_payment(
     # different details is refused.
     if not idempotency_key:
         raise HTTPException(400, "An Idempotency-Key header is required, so a retried request can't record the payment twice.")
-    fingerprint = _payment_fingerprint(dealership_id, amount_cents, payload)
-    prior = await _prior_payment(idempotency_key, fingerprint)
-    if prior:
-        return {"payment": prior, "duplicate": True}
+    fingerprint = _payment_fingerprint(dealership_id, amount_cents, payload.invoice_id, payload.is_deposit,
+                                       payload.payment_date, payload.bank_reference)
+    # One transaction, holding a lock on the key: an identical request waits for this one to commit and then
+    # finds the payment recorded, instead of racing it into the overpayment check or the paid-total check.
+    async with docstore.transaction(_db):
+        await docstore.lock("dealer-payment:" + idempotency_key)
+        prior = await _prior_payment(idempotency_key, fingerprint)
+        if prior:
+            return {"payment": prior, "duplicate": True}
+        doc, invoice_after = await _record_payment(dealership_id, payload, amount_cents, current, idempotency_key, fingerprint)
+    await _recompute_wallet(dealership_id)
 
-    # If the payment is allocated to an invoice, load & validate it
-    # up front so we can bail out cleanly on a bad id.
+    # Every payment against an invoice re-sends the invoice, so the dealer sees the running balance. The response
+    # says what really happened to that e-mail (#37 RR-15).
+    invoice_email = "not_applicable"
+    if invoice_after:
+        to_addr = (d.get("accounts_contact") or {}).get("email")
+        if not (to_addr and _send_email):
+            invoice_email = "no_accounts_contact" if not to_addr else "email_not_configured"
+        else:
+            company = invoice_after.get("issuer") or await _get_company_settings()
+            subject = (
+                f"Payment received — Invoice {invoice_after['reference']} "
+                f"({'settled' if invoice_after['status'] == 'paid' else 'balance updated'}) — {company.get('trading_name', '')}"
+            )
+            sent = await _email_invoice(invoice_after, invoice_after.get("customer") or d, company, to_addr, subject)
+            invoice_email = "sent" if sent else "failed"
+    doc.pop("_id", None)
+    return {"payment": doc, "invoice_email": invoice_email}
+
+
+async def _record_payment(dealership_id: str, payload: "DealerPaymentCreate", amount_cents: int, current: dict,
+                          key: str, fingerprint: str) -> tuple[dict, Optional[dict]]:
+    """Inside the caller's transaction: allocate the payment to its invoice (if any) and store it."""
     invoice_doc: Optional[dict] = None
     if payload.invoice_id:
         invoice_doc = await _db.dealer_invoices.find_one(
@@ -603,43 +630,16 @@ async def admin_record_payment(
         "recorded_at": _now_utc(),
         "recorded_by": current["id"],
     }
-    doc["idempotency_key"] = idempotency_key
+    doc["idempotency_key"] = key
     doc["idempotency_fingerprint"] = fingerprint
-    # The invoice's paid total and the payment are one ledger entry: they commit together or not at all.
-    try:
-        async with docstore.transaction(_db):
-            if invoice_doc:
-                res = await _db.dealer_invoices.update_one(
-                    {"id": payload.invoice_id, "total_paid_cents": invoice_doc.get("total_paid_cents")}, {"$set": set_fields})
-                if res.matched_count == 0:
-                    raise _PaidTotalMoved()
-            await _db.dealer_payments.insert_one(doc)
-    except (DuplicateKeyError, _PaidTotalMoved) as e:
-        # The same request may have raced in and won (it moved the paid total, or took the key): return it.
-        prior = await _prior_payment(idempotency_key, fingerprint)
-        if prior:
-            return {"payment": prior, "duplicate": True}
-        if isinstance(e, _PaidTotalMoved):
-            raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.") from None
-        raise
-    await _recompute_wallet(dealership_id)
-
-    # Auto re-email invoice on payment (per business rule Aug 2026):
-    # every payment against an invoice — whether it fully settles it
-    # or only partially settles it — triggers an updated invoice
-    # email so the dealer sees the running balance.
-    if invoice_after and _send_email:
-        to_addr = (d.get("accounts_contact") or {}).get("email")
-        if to_addr:
-            company = invoice_after.get("issuer") or await _get_company_settings()
-            subject = (
-                f"Payment received — Invoice {invoice_after['reference']} "
-                f"({'settled' if invoice_after['status'] == 'paid' else 'balance updated'}) — {company.get('trading_name', '')}"
-            )
-            await _email_invoice(invoice_after, invoice_after.get("customer") or d, company, to_addr, subject)
-
-    doc.pop("_id", None)
-    return {"payment": doc}
+    # The invoice's paid total and the payment are one ledger entry, in the caller's transaction.
+    if invoice_doc:
+        res = await _db.dealer_invoices.update_one(
+            {"id": payload.invoice_id, "total_paid_cents": invoice_doc.get("total_paid_cents")}, {"$set": set_fields})
+        if res.matched_count == 0:  # a different payment changed it a moment ago (the same one waits on the key)
+            raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.")
+    await _db.dealer_payments.insert_one(doc)
+    return doc, invoice_after
 
 
 # ---------------------------------------------------------------------------

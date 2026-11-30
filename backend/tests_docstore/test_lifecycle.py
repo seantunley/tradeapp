@@ -257,17 +257,28 @@ def test_payment_keys_are_required_bound_to_the_payment_and_safe_under_races(mon
         out["other_amount"] = (await pay("DA", 20, "k1")).status_code                      # key reused, new details
         out["other_dealership"] = (await pay("DB", 10, "k1", invoice=None)).status_code
 
-        # The paid total moved because the identical request won between our check and our update: the winner is
-        # returned, not a 409.
-        real, calls = billing._prior_payment, {"n": 0}
+        # RR-12: two identical requests settling the whole remaining balance, forced to overlap (each pauses inside
+        # the recording step). The second must get the recorded payment, not "more than the balance due" or a 409.
+        real = billing._record_payment
 
-        async def first_check_misses(key, fp):
-            calls["n"] += 1
-            return None if calls["n"] == 1 else await real(key, fp)
-        winner = (await pay("DA", 5, "k2")).json()["payment"]
-        monkeypatch.setattr(billing, "_prior_payment", first_check_misses)
-        raced = await pay("DA", 5, "k2")
-        out["raced"] = (raced.status_code, raced.json().get("payment", {}).get("id") == winner["id"])
+        async def slow_record(*a, **k):
+            await asyncio.sleep(0.3)
+            return await real(*a, **k)
+        monkeypatch.setattr(billing, "_record_payment", slow_record)
+        final = await asyncio.gather(pay("DA", 90, "k3"), pay("DA", 90, "k3"))
+        monkeypatch.setattr(billing, "_record_payment", real)
+        out["final"] = sorted(r.status_code for r in final)
+        out["final_same"] = len({r.json()["payment"]["id"] for r in final}) == 1
+        out["email"] = final[0].json().get("invoice_email") or final[1].json().get("invoice_email")
+
+        # A payment stored before fingerprints existed only matches its own details.
+        await db.dealer_payments.insert_one({"id": "old", "dealership_id": "DA", "amount_cents": 500, "invoice_id": None,
+                                             "is_deposit": True, "payment_date": "2026-11-30", "bank_reference": "EFT-1",
+                                             "idempotency_key": "legacy"})
+        out["legacy_same"] = (await pay("DA", 5, "legacy", invoice=None)).json().get("duplicate")
+        out["legacy_other"] = (await pay("DA", 6, "legacy", invoice=None)).status_code
+        inv = await db.dealer_invoices.find_one({"id": "inv1"}, {"_id": 0})
+        out["invoice"] = (inv["total_paid_cents"], inv["status"])
         out["payments"] = await db.dealer_payments.count_documents({})
         return out
 
@@ -275,7 +286,10 @@ def test_payment_keys_are_required_bound_to_the_payment_and_safe_under_races(mon
     assert out["no_key"] == 400
     assert out["simultaneous"] == [200, 200] and out["same_payment"] and out["lost_response_retry"] is True
     assert out["other_amount"] == 409 and out["other_dealership"] == 409
-    assert out["raced"] == (200, True) and out["payments"] == 2
+    assert out["final"] == [200, 200] and out["final_same"] and out["invoice"] == (10000, "paid")
+    assert out["email"] == "no_accounts_contact"         # the response says what happened to the e-mail (RR-15)
+    assert out["legacy_same"] is True and out["legacy_other"] == 409
+    assert out["payments"] == 3                          # k1, k3 and the legacy one
 
 
 def test_cover_and_its_fee_commit_together(monkeypatch):

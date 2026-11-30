@@ -23,6 +23,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch, openAuthedPdf } from "@/src/api";
+import { storage } from "@/src/utils/storage";
 import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };
@@ -581,6 +582,32 @@ function useForm<T extends Record<string, any>>(initial: T) {
   return { values, setValues, set, busy, setBusy };
 }
 
+type PendingPayment = {
+  key: string;
+  body: { amount_zar: number; payment_date: string; bank_reference: string; notes?: string; invoice_id?: string; is_deposit?: boolean };
+};
+
+const newPaymentKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+function samePayment(a: PendingPayment["body"], b: PendingPayment["body"]) {
+  const k = (x: PendingPayment["body"]) =>
+    JSON.stringify([x.amount_zar, x.payment_date, x.bank_reference.trim(), x.invoice_id || null, !!x.is_deposit]);
+  return k(a) === k(b);
+}
+
+/** What actually happened, from the server's answer (#37 RR-15). */
+function paymentOutcome(res: any, allocation: "invoice" | "deposit") {
+  if (res?.duplicate) return "This payment was already recorded; nothing was added.";
+  if (allocation === "deposit") return "Deposit top-up applied to the wallet.";
+  const email: Record<string, string> = {
+    sent: "The invoice was updated and e-mailed to the dealer's accounts contact.",
+    failed: "The invoice was updated, but the e-mail to the dealer failed. It is retried automatically.",
+    no_accounts_contact: "The invoice was updated. The dealership has no accounts e-mail, so nothing was sent.",
+    email_not_configured: "The invoice was updated. E-mail is not configured, so nothing was sent.",
+  };
+  return email[res?.invoice_email] || "The invoice was updated.";
+}
+
 function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors, styles }: any) {
   // "invoice" allocation is the default because in the new billing
   // model an admin is almost always recording a payment against a
@@ -592,20 +619,39 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
     allocation: (outstanding.length > 0 ? "invoice" : "deposit") as "invoice" | "deposit",
     invoice_id: outstanding[0]?.id || "",
   });
-  // One key per opening of the form: a retry after a timeout or double tap is the same payment, and the
-  // server refuses the key for different details (#37 RR-3).
+  // Every attempt carries an idempotency key; the server records a payment once per key and refuses the key for
+  // different details (#37 RR-3). When an attempt ends without a definite answer (network error, server error),
+  // its key and details are kept on the device, and offered again the next time the form opens, even after an
+  // app restart, so resending can't record the payment twice (#37 RR-12).
+  const pendingStore = `billing.pending_payment.${dealership?.id}`;
   const payKey = useRef("");
+  const pending = useRef<PendingPayment | null>(null);
   useEffect(() => {
-    if (open) {
-      payKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-      const first = outstanding[0]?.id || "";
-      setValues({
-        amount_zar: "", payment_date: new Date().toISOString().slice(0, 10),
-        bank_reference: "", notes: "",
-        allocation: first ? "invoice" : "deposit",
-        invoice_id: first,
-      });
-    }
+    if (!open) return;
+    payKey.current = newPaymentKey();
+    pending.current = null;
+    const first = outstanding[0]?.id || "";
+    setValues({
+      amount_zar: "", payment_date: new Date().toISOString().slice(0, 10),
+      bank_reference: "", notes: "",
+      allocation: first ? "invoice" : "deposit",
+      invoice_id: first,
+    });
+    storage.getItem<string>(pendingStore, "").then((raw) => {
+      if (!raw) return;
+      try {
+        const p = JSON.parse(raw) as PendingPayment;
+        pending.current = p;
+        setValues({
+          amount_zar: String(p.body.amount_zar), payment_date: p.body.payment_date, bank_reference: p.body.bank_reference,
+          notes: p.body.notes || "", allocation: p.body.invoice_id ? "invoice" : "deposit", invoice_id: p.body.invoice_id || "",
+        });
+        Alert.alert("Payment not confirmed",
+          "A previous attempt to record this payment didn't get an answer from the server. Save it again to finish: it won't be recorded twice.");
+      } catch {
+        storage.removeItem(pendingStore);
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const save = async () => {
@@ -617,27 +663,33 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
       return;
     }
     setBusy(true);
+    const body: PendingPayment["body"] = {
+      amount_zar: amt,
+      payment_date: values.payment_date,
+      bank_reference: values.bank_reference,
+      notes: values.notes,
+      ...(values.allocation === "invoice" ? { invoice_id: values.invoice_id } : { is_deposit: true }),
+    };
+    // The same payment (as the server compares it: notes don't count) reuses the unconfirmed attempt's key.
+    const key = pending.current && samePayment(pending.current.body, body) ? pending.current.key : payKey.current;
     try {
-      const body: any = {
-        amount_zar: amt,
-        payment_date: values.payment_date,
-        bank_reference: values.bank_reference,
-        notes: values.notes,
-      };
-      if (values.allocation === "invoice") body.invoice_id = values.invoice_id;
-      else body.is_deposit = true;
-      await apiFetch(`/api/admin/dealerships/${dealership.id}/payments`, {
-        method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": payKey.current },
+      const res = await apiFetch(`/api/admin/dealerships/${dealership.id}/payments`, {
+        method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key },
       });
+      await storage.removeItem(pendingStore);
       onSaved(); onClose();
-      Alert.alert(
-        "Payment recorded",
-        values.allocation === "invoice"
-          ? "The invoice has been updated and the dealer emailed an updated statement."
-          : "Deposit top-up applied to the wallet.",
-      );
-    } catch (e: any) { Alert.alert("Failed", e?.message || ""); }
-    finally { setBusy(false); }
+      Alert.alert("Payment recorded", paymentOutcome(res, values.allocation));
+    } catch (e: any) {
+      if (!e?.status || e.status >= 500) {  // no definite answer: keep the attempt so it can be finished safely
+        await storage.setItem(pendingStore, JSON.stringify({ key, body }));
+        Alert.alert("Not confirmed",
+          "The server didn't confirm this payment. Save again (now or later): it won't be recorded twice.");
+      } else {
+        await storage.removeItem(pendingStore);
+        pending.current = null;
+        Alert.alert("Failed", e?.message || "");
+      }
+    } finally { setBusy(false); }
   };
   return (
     <MinimalModal open={open} onClose={onClose} title="Record Payment (received EFT)" styles={styles}>
