@@ -203,8 +203,9 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
 
 async def record(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
                  dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None) -> None:
-    """A business event that isn't a single data change (an export, a login, a trash restore). Never raises:
-    a failure is logged as an ERROR, so it lands in the system log and the console."""
+    """A business event that isn't a single data change (an export, a login, a trash restore). Outside a
+    transaction it never raises: a failure is logged as an ERROR (system log and console). Inside
+    docstore.transaction() the event is part of the change, so a failure raises and rolls the change back."""
     db = db if db is not None else _db
     if db is None:
         return

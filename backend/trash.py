@@ -11,7 +11,7 @@ if TRASH_RETENTION_DAYS is set above 0, until they are older than that. The defa
 indefinitely.
 
 Not routed through the trash, by design: housekeeping rows (device push tokens, rate-limit windows,
-counters, an in-flight report claim that failed), state toggles that are reversed by toggling again
+counters), state toggles that are reversed by toggling again
 (a cover decline), and the Kredo vehicle catalogue reload, which replaces vendor reference data from the
 bundled file. Those writes are still on the audit trail.
 """
