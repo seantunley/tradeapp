@@ -1,8 +1,6 @@
 """Ownership history from CarTrust results: whether the vendor PDF or JSON has owner rows, the ownership status and the owner timeline."""
 from __future__ import annotations
 
-import logging
-
 import json as _json
 import re
 from datetime import datetime
@@ -14,8 +12,6 @@ from core.config import logger
 # ---------------------------------------------------------------------------
 # Ownership-status helpers
 # ---------------------------------------------------------------------------
-logger = logging.getLogger(__name__)
-
 
 _OWNERSHIP_KEYS = (
     "OwnerID", "OwnerInitials", "OwnerSurname", "OwnerNationality",

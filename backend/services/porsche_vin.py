@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Optional
+from core.vin import clean_vin
 
 # ---------------------------------------------------------------------------
 # Static lookup tables
@@ -243,7 +244,7 @@ def decode_porsche_vin(vin: str) -> dict[str, Any]:
     On failure (``status == "error"``) only ``status`` and ``error``
     are guaranteed.
     """
-    raw = (vin or "").strip().upper()
+    raw = clean_vin(vin)
     # Users occasionally paste "WPO..." instead of "WP0..." — the
     # letter O is disallowed by the modern VIN standard so we quietly
     # rewrite it in the third position where Porsche always uses 0.

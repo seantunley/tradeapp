@@ -42,6 +42,7 @@ from core.auth import require_admin
 from core.config import logger
 from core.db import db
 from core.util import now_utc
+from core.vin import clean_vin
 
 
 router = APIRouter()
@@ -146,7 +147,7 @@ async def partner_vin_lookup(
       500 — internal error (NOT billed)
       502 — upstream vendor error (NOT billed)
     """
-    vin = (vin or "").strip().upper()
+    vin = clean_vin(vin)
     if len(vin) < 11 or len(vin) > 25:
         raise HTTPException(400, "Please provide a valid VIN (11–25 chars).")
 

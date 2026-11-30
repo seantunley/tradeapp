@@ -14,6 +14,7 @@ from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
 from core.util import now_utc
+from core.vin import clean_vin
 
 router = APIRouter()
 
@@ -117,7 +118,7 @@ async def kredo_vin_history(
     if is_admin:
         payload.cache_only = True
         payload.refresh = False
-    vin = (payload.vin or "").strip().upper()
+    vin = clean_vin(payload.vin)
     if not vin:
         raise HTTPException(400, "vin is required")
 

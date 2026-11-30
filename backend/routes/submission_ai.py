@@ -15,6 +15,7 @@ from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.util import now_utc
 from services.market_analysis_context import _market_analysis_context
+from core.vin import clean_vin
 
 router = APIRouter()
 
@@ -517,7 +518,7 @@ async def submission_ad_blurb(
 
     vin_report_feats = []
     oem_report_type = None
-    sub_vin = (sub.get("vin") or "").strip().upper()
+    sub_vin = clean_vin(sub.get("vin"))
     if sub_vin and len(sub_vin) >= 11 and sub_vin != "TBC":
         try:
             latest_report = await db.vin_report_orders.find_one(

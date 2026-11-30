@@ -16,6 +16,7 @@ from core.db import db
 from core.dealerships import _can_access_submission
 from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
+from core.vin import clean_vin
 
 router = APIRouter()
 
@@ -180,7 +181,7 @@ async def fetch_tu_values(
         except (TypeError, ValueError):
             manufacture_year = 0
     else:
-        vin = (payload.vin or "").strip().upper()
+        vin = clean_vin(payload.vin)
         reg = (payload.reg or "").strip().upper()
         mileage = int(payload.mileage or 0)
         manufacture_year = int(payload.manufacture_year or 0)

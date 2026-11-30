@@ -16,6 +16,7 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push, send_push_gated
 from core.storage import _valid_front_photo
 from core.util import is_billable, now_utc
+from core.vin import clean_vin
 
 router = APIRouter()
 
@@ -123,7 +124,7 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
     if not sub:
         raise HTTPException(404, "Submission not found")
 
-    vin = (sub.get("vin") or "").strip().upper()
+    vin = clean_vin(sub.get("vin"))
     if len(vin) != 17:
         raise HTTPException(400, "Submission has no valid 17-character VIN yet.")
 
@@ -421,7 +422,7 @@ async def admin_submission_vin_history(
     current_sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not current_sub:
         raise HTTPException(404, "Submission not found")
-    vin = (current_sub.get("vin") or "").strip().upper()
+    vin = clean_vin(current_sub.get("vin"))
     if not vin or len(vin) < 5:
         return {"vin": None, "matches": []}
 

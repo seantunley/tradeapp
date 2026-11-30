@@ -19,6 +19,7 @@ from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
 from core.storage import upload_image_to_cloudinary
+from core.vin import clean_vin
 
 router = APIRouter()
 
@@ -344,13 +345,13 @@ async def attach_license_disk(
         if not (owner_dship and owner_dship == my_dship) and sub.get("dealer_id") != current.get("id"):
             raise HTTPException(403, "Only the submitting dealership can attach a licence disc.")
 
-    existing_vin = (sub.get("vin") or "").strip().upper()
+    existing_vin = clean_vin(sub.get("vin"))
     if existing_vin and existing_vin != "TBC":
         raise HTTPException(400, "This submission already has a VIN captured; nothing to attach.")
 
     # Extract VIN + engine number from the scanned barcode string.
     parsed = _parse_license_disk_string(payload.license_disk_data or "")
-    new_vin = (parsed.get("vin") or "").strip().upper() or "TBC"
+    new_vin = clean_vin(parsed.get("vin")) or "TBC"
     new_engine = (parsed.get("engineNo") or parsed.get("engine_number") or "").strip().upper() or (sub.get("engine_number") or "TBC")
 
     if new_vin == "TBC":

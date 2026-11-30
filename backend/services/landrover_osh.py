@@ -33,6 +33,7 @@ import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from core.vin import clean_vin
 
 logger = logging.getLogger("fourbuy.landrover_osh")
 
@@ -323,7 +324,7 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
             "error": f"Service history lookup is temporarily unavailable ({exc.__class__.__name__}). Please try again shortly.",
         }
 
-    vin = (vin or "").strip().upper()
+    vin = clean_vin(vin)
     if len(vin) != 17:
         return {"status": "error", "error": "VIN must be 17 characters."}
 

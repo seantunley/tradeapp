@@ -239,7 +239,7 @@ async def order_vin_report(
     if current.get("role") == "dealer" and current.get("dealership_id"):
         await _assert_active_billing(current["dealership_id"], feature="VIN reports")
     make = payload.make.strip()
-    vin = (payload.vin or "").strip().upper()
+    vin = clean_vin(payload.vin)
     if len(vin) < 6:
         raise HTTPException(400, "Please enter a valid VIN.")
     entry = _catalog_entry(payload.report_type)
@@ -562,6 +562,7 @@ async def get_order(
 # ---------------------------------------------------------------------------
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
+from core.vin import clean_vin
 
 
 @router.get("/vin-reports/{order_id}/pdf")

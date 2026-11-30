@@ -22,6 +22,7 @@ from core.auth import get_current_user, get_user_flexible
 from core.config import CLOUDINARY_ENABLED, logger
 from core.db import db
 from core.util import now_utc
+from core.vin import clean_vin
 
 router = APIRouter()
 
@@ -72,7 +73,7 @@ async def kredo_cartrust_order(
     if sub.get("dealership_id") != current.get("dealership_id"):
         raise HTTPException(403, "You cannot order a report for another dealership")
 
-    vin = (sub.get("vin") or "").strip().upper()
+    vin = clean_vin(sub.get("vin"))
     if not vin or vin == "TBC":
         raise HTTPException(400, "Submission does not have a valid VIN")
 
@@ -352,7 +353,7 @@ async def kredo_cartrust_callback(request: Request):
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
     # We tolerate different top-level keys defensively.
-    vin = (payload.get("vin") or "").strip().upper()
+    vin = clean_vin(payload.get("vin"))
     download_url = (
         payload.get("download_url")
         or payload.get("downloadUrl")

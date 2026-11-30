@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Optional
+from core.vin import clean_vin
 
 # ---------------------------------------------------------------------------
 # Static lookup tables
@@ -237,7 +238,7 @@ def decode_ferrari_vin(vin: str) -> dict[str, Any]:
     returns a dict with a ``status`` field so callers can branch on
     success without exception handling.
     """
-    raw = (vin or "").strip().upper()
+    raw = clean_vin(vin)
     if not _VALID_VIN_CHARS.match(raw):
         return {
             "status": "error",
