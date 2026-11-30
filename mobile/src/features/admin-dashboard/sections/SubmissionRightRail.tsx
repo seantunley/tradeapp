@@ -26,7 +26,7 @@ export function SubmissionRightRail({ screen }: { screen: WebAdminDashboardVM })
                   {/* TU Values */}
                   <TuValuesCard
                     testIdPrefix="admin-market-values"
-                    vin={(selected as any).vin}
+                    vin={selected.vin}
                     licenseNumber={(selected as any).license_number}
                     onRefresh={() => { /* read-only admin surface */ }}
                     state={
@@ -42,8 +42,8 @@ export function SubmissionRightRail({ screen }: { screen: WebAdminDashboardVM })
                     snapshot={{
                       mmCode:
                         selected.market_values?.mm_code ??
-                        (selected as any)?.tu_values_mm_code ??
-                        (selected as any)?.mm_code ??
+                        selected?.tu_values_mm_code ??
+                        selected?.mm_code ??
                         null,
                       newListPriceZar: selected.market_values?.new_list_price_zar ?? null,
                       tradeZar: selected.market_values?.trade_price_zar ?? null,

@@ -148,8 +148,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
           body: JSON.stringify({ new_password: pw }),
         });
         const msg = `New password for ${dealer.email}:\n\n${pw}\n\nShare this securely with the dealer.`;
-        if (Platform.OS === "web" && typeof (globalThis as any).alert === "function") {
-          (globalThis as any).alert(msg);
+        if (Platform.OS === "web" && typeof globalThis.alert === "function") {
+          globalThis.alert(msg);
         } else {
           Alert.alert("Password reset", msg);
         }
@@ -160,8 +160,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
       }
     };
 
-    if (Platform.OS === "web" && typeof (globalThis as any).prompt === "function") {
-      const pw = (globalThis as any).prompt(
+    if (Platform.OS === "web" && typeof globalThis.prompt === "function") {
+      const pw = globalThis.prompt(
         `Enter a new password for ${dealer.email} (min 6 chars):`,
         ""
       );

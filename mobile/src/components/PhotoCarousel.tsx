@@ -54,9 +54,9 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    (globalThis as any).window?.addEventListener("keydown", handler);
+    globalThis.window?.addEventListener("keydown", handler);
     return () => {
-      (globalThis as any).window?.removeEventListener("keydown", handler);
+      globalThis.window?.removeEventListener("keydown", handler);
     };
   }, [visible, onClose]);
 

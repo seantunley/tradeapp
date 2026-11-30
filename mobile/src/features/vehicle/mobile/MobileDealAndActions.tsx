@@ -44,7 +44,7 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
             routes are untouched but no longer called from the app. */}
         {!isCoverMode && (isAdmin || isOwningDealer) ? (
           (() => {
-            const canEdit = isAdmin || (isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent));
+            const canEdit = isAdmin || (isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent));
             return (
               <DealOutcomeCard
                 dealDone={effectiveDealDone}
@@ -54,8 +54,8 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
                 downloadingRecon={downloadingRecon}
                 onDownloadReconPdf={handleDownloadReconditioningPdf}
                 supplierAssignmentSummary={{
-                  total: (sub as any)?.reconditioning_items?.length || 0,
-                  assigned: ((sub as any)?.reconditioning_items || []).filter(
+                  total: sub?.reconditioning_items?.length || 0,
+                  assigned: (sub?.reconditioning_items || []).filter(
                     (r: any) => r?.supplier?.id,
                   ).length,
                 }}

@@ -63,7 +63,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // state choices and the numeric fields into the local form state so
   // the UI reflects persisted values on load.
   useEffect(() => {
-    const d = (sub as any)?.deal as DealInfo | null | undefined;
+    const d = sub?.deal as DealInfo | null | undefined;
     setDealDoneChoice(
       d?.done === true ? "yes" : d?.done === false ? "no" : "pending",
     );
@@ -100,12 +100,12 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         : ""
     );
   }, [
-    (sub as any)?.deal?.done,
-    (sub as any)?.deal?.sold,
-    (sub as any)?.deal?.purchase_price_zar,
-    (sub as any)?.deal?.recon_cost_zar,
-    (sub as any)?.deal?.sale_price_zar,
-    (sub as any)?.deal?.dealer_offer_zar,
+    sub?.deal?.done,
+    sub?.deal?.sold,
+    sub?.deal?.purchase_price_zar,
+    sub?.deal?.recon_cost_zar,
+    sub?.deal?.sale_price_zar,
+    sub?.deal?.dealer_offer_zar,
   ]);
   const parseMoneyInput = (raw: string): number | null => {
     // Accept "R 450 000", "450,000", "450000.50" — strips spaces, commas
@@ -142,7 +142,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         );
       } catch (e: any) {
         if (Platform.OS === "web") {
-          (globalThis as any).alert?.(e?.message || "Failed to update deal.");
+          globalThis.alert?.(e?.message || "Failed to update deal.");
         } else {
           Alert.alert("Update failed", e?.message || "Please try again.");
         }
@@ -175,7 +175,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
       } catch (e: any) {
         setDealDoneOptimistic(undefined);
         if (Platform.OS === "web") {
-          (globalThis as any).alert?.(e?.message || "Couldn't update deal outcome.");
+          globalThis.alert?.(e?.message || "Couldn't update deal outcome.");
         } else {
           Alert.alert("Update failed", e?.message || "Please try again.");
         }
@@ -204,7 +204,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const choiceToApi = (c: OutcomeChoice): boolean | null =>
     c === "yes" ? true : c === "no" ? false : null;
   const dealFinancialsDirty = useMemo(() => {
-    const d = (sub as any)?.deal as DealInfo | null | undefined;
+    const d = sub?.deal as DealInfo | null | undefined;
     const persistedDone = d?.done === true ? "yes" : d?.done === false ? "no" : "pending";
     const persistedSold = d?.sold === true ? "yes" : d?.sold === false ? "no" : "pending";
     const cur = {
@@ -236,7 +236,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
     // sense).
     if (dealSoldChoice === "yes" && dealDoneChoice !== "yes") {
       if (Platform.OS === "web") {
-        (globalThis as any).alert?.(
+        globalThis.alert?.(
           "Mark the purchase as done before recording a sale.",
         );
       } else {
@@ -290,7 +290,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         const token = await storage.secureGet<string>(TOKEN_KEY, "");
         const base =
           process.env.EXPO_PUBLIC_BACKEND_URL ||
-          (globalThis as any).location?.origin ||
+          globalThis.location?.origin ||
           "";
         const res = await fetch(`${base}${url}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -298,7 +298,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         if (!res.ok) throw new Error(`Download failed (${res.status})`);
         const blob = await res.blob();
         const objectUrl = URL.createObjectURL(blob);
-        const a = (globalThis as any).document?.createElement("a");
+        const a = globalThis.document?.createElement("a");
         if (a) {
           a.href = objectUrl;
           a.download = `profit_analysis_${sub.reference || sub.id}.pdf`;
@@ -348,7 +348,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
       }
     } catch (e: any) {
       if (Platform.OS === "web") {
-        (globalThis as any).alert?.(e?.message || "Failed to download PDF.");
+        globalThis.alert?.(e?.message || "Failed to download PDF.");
       } else {
         Alert.alert("Download failed", e?.message || "Please try again.");
       }

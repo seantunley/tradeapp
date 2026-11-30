@@ -155,7 +155,7 @@ export default function AdminPartnerApiScreen() {
 
   const rotate = useCallback(async (client: PartnerClient) => {
     const confirmed = Platform.OS === "web"
-      ? (globalThis as any).confirm?.(`Rotate ${client.name}'s API key? The old key stops working immediately.`)
+      ? globalThis.confirm?.(`Rotate ${client.name}'s API key? The old key stops working immediately.`)
       : await new Promise<boolean>((resolve) => Alert.alert(
           "Rotate API key?",
           `${client.name}'s old key will stop working immediately. Continue?`,
@@ -176,7 +176,7 @@ export default function AdminPartnerApiScreen() {
 
   const revoke = useCallback(async (client: PartnerClient) => {
     const confirmed = Platform.OS === "web"
-      ? (globalThis as any).confirm?.(`Revoke ${client.name}'s access? They will get HTTP 401 on every call.`)
+      ? globalThis.confirm?.(`Revoke ${client.name}'s access? They will get HTTP 401 on every call.`)
       : await new Promise<boolean>((resolve) => Alert.alert(
           "Revoke access?",
           `${client.name} will lose API access. Continue?`,

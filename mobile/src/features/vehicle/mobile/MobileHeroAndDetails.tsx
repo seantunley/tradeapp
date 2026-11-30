@@ -178,14 +178,14 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
               // Native hero M&M chip. Same priority as the web-desktop
               // chip (stored → TU fallback, "FREETEXT" sentinel ignored).
               // Chip is omitted entirely when no code resolves.
-              const stored = (sub as any).mm_code;
+              const stored = sub.mm_code;
               let code: string | null = null;
               if (stored && String(stored).toUpperCase() !== "FREETEXT") {
                 const t = String(stored).trim();
                 if (t) code = t;
               }
               if (!code) {
-                const tu = (sub as any).tu_values_mm_code;
+                const tu = sub.tu_values_mm_code;
                 if (tu) {
                   const t = String(tu).trim();
                   if (t) code = t;

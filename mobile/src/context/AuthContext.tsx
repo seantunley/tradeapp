@@ -19,6 +19,8 @@ export type User = {
   profile_pic?: string | null;
   cover_photo?: string | null;
   dealership_id?: string | null;
+  referral_code?: string | null;
+  referred_by?: string | null;
   dealership?: { id: string; name: string; address?: string; active?: boolean } | null;
 };
 

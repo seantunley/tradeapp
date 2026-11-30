@@ -25,7 +25,7 @@ export default function SuppliersScreen() {
   const { width: winW } = useWindowDimensions();
   const isWide = Platform.OS === "web" && winW >= 900;
   const styles = useMemo(() => makeStyles(colors, isWide), [colors, isWide]);
-  const canEdit = !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent) && user?.role !== "admin";
+  const canEdit = !!(user?.is_manager ?? user?.is_pricing_agent) && user?.role !== "admin";
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>

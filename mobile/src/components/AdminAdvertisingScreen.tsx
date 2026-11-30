@@ -374,7 +374,7 @@ function SlotEditorModal({
     try {
       if (Platform.OS === "web") {
         // Web: use a hidden <input type="file"> so we can hard-limit accepted formats.
-        const input: any = (globalThis as any).document.createElement("input");
+        const input: any = globalThis.document.createElement("input");
         input.type = "file";
         input.accept = "image/jpeg,image/png,image/webp";
         const file: File | null = await new Promise((resolve) => {

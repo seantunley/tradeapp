@@ -84,7 +84,7 @@ export default function VehicleDetail() {
                     const blob = await res.blob();
                     if (Platform.OS === "web") {
                       const dl = URL.createObjectURL(blob);
-                      const a = (globalThis as any).document?.createElement?.("a");
+                      const a = globalThis.document?.createElement?.("a");
                       if (a) {
                         a.href = dl;
                         a.download = `valuation_${id}_expired.pdf`;

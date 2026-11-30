@@ -62,7 +62,7 @@ export function useHomeScreen() {
       }
       const dealership =
         user?.dealership?.name ||
-        (user as any)?.company_info?.company_name ||
+        user?.company_info?.company_name ||
         "—";
       const userName =
         user?.name ||
@@ -89,10 +89,10 @@ export function useHomeScreen() {
         `Your account is currently suspended, so you can't ${tileLabel === "Get Cover" ? "submit new valuations" : "place covers"} right now.\n\n` +
         `Please contact the TradeAPP administrator to resolve this.`;
       if (Platform.OS === "web") {
-        const ok = (globalThis as any).confirm?.(
+        const ok = globalThis.confirm?.(
           `${message}\n\nOpen WhatsApp to message admin now?`
         );
-        if (ok) (globalThis as any).open?.(waUrl, "_blank");
+        if (ok) globalThis.open?.(waUrl, "_blank");
         return;
       }
       Alert.alert(

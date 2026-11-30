@@ -135,7 +135,7 @@ export default function AdminPublicLeadsScreen() {
     const label = `${row.reference} — ${row.vehicle.year} ${row.vehicle.make} ${row.vehicle.model}`;
     const proceed = await new Promise<boolean>((resolve) => {
       if (Platform.OS === "web") {
-        const w = (globalThis as any).window;
+        const w = globalThis.window;
         resolve(w && typeof w.confirm === "function" ? w.confirm(`Delete this lead?\n\n${label}\n\nThe lead will move to the Deleted silo. Delivered leads can never be deleted.`) : true);
       } else {
         Alert.alert(

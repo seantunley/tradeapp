@@ -164,8 +164,8 @@ export function useDealersData() {
     }, [load, showArchived])
   );
   const showError = (msg: string) => {
-    if (Platform.OS === "web" && typeof (globalThis as any).alert === "function") {
-      (globalThis as any).alert(msg);
+    if (Platform.OS === "web" && typeof globalThis.alert === "function") {
+      globalThis.alert(msg);
       return;
     }
     Alert.alert("Error", msg);
@@ -179,8 +179,8 @@ export function useDealersData() {
     okLabel: string,
     onOk: () => void | Promise<void>
   ) => {
-    if (Platform.OS === "web" && typeof (globalThis as any).confirm === "function") {
-      const ok = (globalThis as any).confirm(`${title}\n\n${message}`);
+    if (Platform.OS === "web" && typeof globalThis.confirm === "function") {
+      const ok = globalThis.confirm(`${title}\n\n${message}`);
       if (ok) onOk();
       return;
     }

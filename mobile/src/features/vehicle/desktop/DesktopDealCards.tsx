@@ -113,7 +113,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                   (() => {
                     const canEdit =
                       isAdmin ||
-                      (isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent));
+                      (isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent));
                     return (
                       <DealOutcomeCard
                         dealDone={effectiveDealDone}
@@ -126,9 +126,9 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                         onDownloadReconPdf={handleDownloadReconditioningPdf}
                         supplierAssignmentSummary={{
                           total:
-                            (sub as any)?.reconditioning_items?.length || 0,
+                            sub?.reconditioning_items?.length || 0,
                           assigned: (
-                            (sub as any)?.reconditioning_items || []
+                            sub?.reconditioning_items || []
                           ).filter((r: any) => r?.supplier?.id).length,
                         }}
                         onAssignSuppliers={

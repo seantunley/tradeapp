@@ -264,14 +264,14 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
         // react-native Alert.alert is a no-op on react-native-web (empty
         // function in react-native-web/dist/exports/Alert) — fall back to
         // the browser's native alert so dealers actually see feedback.
-        (globalThis as any).alert?.(msg);
+        globalThis.alert?.(msg);
       } else {
         Alert.alert("CarTrust ordered", msg);
       }
     } catch (e: any) {
       const errMsg = e?.message || "Could not place the order.";
       if (Platform.OS === "web") {
-        (globalThis as any).alert?.(`CarTrust order failed\n\n${errMsg}`);
+        globalThis.alert?.(`CarTrust order failed\n\n${errMsg}`);
       } else {
         Alert.alert("CarTrust order failed", errMsg);
       }

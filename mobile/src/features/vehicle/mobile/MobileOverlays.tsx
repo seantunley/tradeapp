@@ -244,7 +244,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
         visible={assignSuppliersOpen}
         onClose={() => setAssignSuppliersOpen(false)}
         submissionId={sub?.id || ""}
-        reconItems={((sub as any)?.reconditioning_items || []).map(
+        reconItems={(sub?.reconditioning_items || []).map(
           (r: any, i: number) => ({
             index: i,
             category: r?.category,

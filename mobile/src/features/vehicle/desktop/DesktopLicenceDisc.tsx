@@ -26,9 +26,9 @@ export function DesktopLicenceDisc({ view }: { view: VehicleDetailView }) {
               const decoded = sub.license_disk_data
                 ? decodeLicenseDisk(sub.license_disk_data)
                 : null;
-              const topPlate = ((sub as any).license_number || "") as string;
+              const topPlate = (sub.license_number || "") as string;
               const topVin = (sub.vin || "") as string;
-              const topEngine = ((sub as any).engine_number || "") as string;
+              const topEngine = (sub.engine_number || "") as string;
               const topColour = (sub.colour || "") as string;
               const pick = (
                 ...vals: Array<string | undefined | null>
@@ -108,10 +108,10 @@ export function DesktopLicenceDisc({ view }: { view: VehicleDetailView }) {
                 const s = (v ?? "").toString().trim();
                 return !s || s.toUpperCase() === "TBC";
               };
-              const vinEmpty = _isEmpty((sub as any).vin);
-              const engineEmpty = _isEmpty((sub as any).engine_number);
+              const vinEmpty = _isEmpty(sub.vin);
+              const engineEmpty = _isEmpty(sub.engine_number);
               const plateEmpty = _isEmpty(
-                (sub as any).license_number ||
+                sub.license_number ||
                   (stored?.licenseNumber ?? "") ||
                   (stored?.licenceNo ?? ""),
               );

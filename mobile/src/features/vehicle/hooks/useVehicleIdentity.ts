@@ -29,10 +29,10 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
     // No cache yet and VIN is present — fire the fetch once, with
     // auto-retry enabled. Manual Refresh calls remain single-shot
     // because they're already a user-initiated retry.
-    if (sub && (sub as any).vin && String((sub as any).vin).toUpperCase() !== "TBC") {
+    if (sub && sub.vin && String(sub.vin).toUpperCase() !== "TBC") {
       if (tuValues.kind === "idle") fetchTuValues({ autoRetry: true });
     }
-  }, [sub?.id, (sub as any)?.tu_values_fetched_at, (sub as any)?.vin, _tuFromSub, fetchTuValues]);
+  }, [sub?.id, sub?.tu_values_fetched_at, sub?.vin, _tuFromSub, fetchTuValues]);
  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Manual identity edit (Phase 2 web-desktop only) ───────────────
@@ -63,7 +63,7 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // the backend will actually accept.
   const canEditIdentity =
     !!user &&
-    ((user as any).role === "admin" || !!isOwningDealer);
+    (user.role === "admin" || !!isOwningDealer);
   const _normIdentityInput = (v: string): string =>
     v.replace(/\s+/g, "").toUpperCase();
   // Field-specific minimum-length / shape rules. Returned as a boolean
@@ -138,7 +138,7 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   const bimmerSpec: any = (sub as any)?.bimmer_spec ?? null;
   const [bimmerLoading, setBimmerLoading] = useState(false);
   const isBimmerSupported = useMemo(() => {
-    const mk = (sub?.make_name || (sub as any)?.make || "").toString().toUpperCase();
+    const mk = (sub?.make_name || sub?.make || "").toString().toUpperCase();
     // BMW factory options via Bimmervin — currently sold for BMW and MINI
     // only. Backend catalog is the source of truth (via supported_makes),
     // this frontend gate mirrors it so we don't render the row prematurely
@@ -150,20 +150,20 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // with the (non-existent for Porsche) Outvin row. Backend catalog is
   // the source of truth via `supported_makes: ["Porsche"]`.
   const isPorscheSupported = useMemo(() => {
-    const mk = (sub?.make_name || (sub as any)?.make || "").toString().toUpperCase();
+    const mk = (sub?.make_name || sub?.make || "").toString().toUpperCase();
     return mk === "PORSCHE";
   }, [sub?.make_name]);
   // Ferrari VIN Decode — same rule-based pattern as Porsche, gated
   // to Ferrari-tagged submissions.
   const isFerrariSupported = useMemo(() => {
-    const mk = (sub?.make_name || (sub as any)?.make || "").toString().toUpperCase();
+    const mk = (sub?.make_name || sub?.make || "").toString().toUpperCase();
     return mk === "FERRARI";
   }, [sub?.make_name]);
   // JLR OSH service-history report — offered on Land Rover / Range Rover
   // / Jaguar submissions. Mirrors the backend catalog's `supported_makes`
   // list so admins never see the row on non-JLR vehicles.
   const isLandroverSupported = useMemo(() => {
-    const mk = (sub?.make_name || (sub as any)?.make || "").toString().toUpperCase();
+    const mk = (sub?.make_name || sub?.make || "").toString().toUpperCase();
     return ["LAND ROVER", "LAND-ROVER", "LANDROVER", "RANGE ROVER", "RANGE-ROVER", "JAGUAR"].includes(mk);
   }, [sub?.make_name]);
   // Mercedes factory-options report (mbtools.com) — offered on any
@@ -171,7 +171,7 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // Smart). Mirrors backend `is_mb_supported_make()`; broad substring
   // match keeps us robust to typos like "Mercedes Benz" vs "Mercedes-Benz".
   const isMbSupported = useMemo(() => {
-    const mk = (sub?.make_name || (sub as any)?.make || "").toString().toUpperCase();
+    const mk = (sub?.make_name || sub?.make || "").toString().toUpperCase();
     if (!mk) return false;
     return (
       mk.includes("MERCEDES") ||
@@ -187,7 +187,7 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // insensitive so "Alfa Romeo" / "ALFA" / "Land Rover" / "LANDROVER"
   // all resolve correctly.
   const isOutvinSupported = useMemo(() => {
-    const raw = (sub?.make_name || (sub as any)?.make || "").toString();
+    const raw = (sub?.make_name || sub?.make || "").toString();
     if (!raw) return false;
     const norm = raw.toUpperCase().replace(/[\s\-_]+/g, "");
     const OUTVIN_MAKES = new Set([
@@ -207,7 +207,7 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // label is ALSO "BMW Factory Options", so without the suffix a
   // dealer sees two identical-looking rows.
   const outvinReportLabel = useMemo(() => {
-    const raw = (sub?.make_name || (sub as any)?.make || "").toString().trim();
+    const raw = (sub?.make_name || sub?.make || "").toString().trim();
     if (!raw) return "Factory Options (OEM Datacard)";
     return `${raw} Factory Options (OEM Datacard)`;
   }, [sub?.make_name]);

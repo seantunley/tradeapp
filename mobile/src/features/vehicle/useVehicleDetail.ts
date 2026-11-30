@@ -35,7 +35,7 @@ export function deriveVehicleDetailView(vm: VehicleDetailVM & { sub: NonNullable
   // same frame as the user's tap, even before the PATCH /deal round-
   // trip returns. When no override is active we fall through to the
   // server-persisted value on `sub.deal.done`.
-  const rawDealDone = (sub as any)?.deal?.done;
+  const rawDealDone = sub?.deal?.done;
 
   const effectiveDealDone: boolean | null =
     dealDoneOptimistic !== undefined
@@ -45,16 +45,16 @@ export function deriveVehicleDetailView(vm: VehicleDetailVM & { sub: NonNullable
         : rawDealDone === false
           ? false
           : null;
-    const dealerOfferAmount = (sub as any)?.deal?.dealer_offer_zar as
+    const dealerOfferAmount = sub?.deal?.dealer_offer_zar as
     | number
     | null
     | undefined;
-  const dealerOfferAt = (sub as any)?.deal?.dealer_offer_at as
+  const dealerOfferAt = sub?.deal?.dealer_offer_at as
     | string
     | null
     | undefined;
   const canEditDealerOffer =
-    !isAdmin && isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent);
+    !isAdmin && isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent);
   const parsedDealerOffer = parseMoneyInput(dealOfferInput);
   const dealerOfferDirty =
     parsedDealerOffer !== null &&

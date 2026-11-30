@@ -225,8 +225,8 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
                 bypass it. Backend endpoints untouched. */}
             <TuValuesCard
               testIdPrefix="web-market-values"
-              vin={(sub as any)?.vin}
-              licenseNumber={(sub as any)?.license_number}
+              vin={sub?.vin}
+              licenseNumber={sub?.license_number}
               onRefresh={() => fetchTuValues()}
               state={tuValues.kind as any}
               error={tuValues.kind === "error" ? tuValues.message : null}
@@ -236,34 +236,34 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
                     ? tuValues.mmCode ?? null
                     : tuValues.kind === "catalogued_no_values"
                     ? tuValues.mmCode
-                    : ((sub as any)?.tu_values_mm_code ?? null) ||
-                      ((sub as any)?.mm_code && String((sub as any).mm_code).toUpperCase() !== "FREETEXT"
-                        ? String((sub as any).mm_code)
+                    : (sub?.tu_values_mm_code ?? null) ||
+                      (sub?.mm_code && String(sub.mm_code).toUpperCase() !== "FREETEXT"
+                        ? String(sub.mm_code)
                         : null),
                 newListPriceZar:
                   tuValues.kind === "catalogued_no_values"
                     ? tuValues.listPrice
-                    : typeof (sub as any)?.tu_values_list_price === "number"
-                    ? (sub as any).tu_values_list_price
+                    : typeof sub?.tu_values_list_price === "number"
+                    ? sub.tu_values_list_price
                     : null,
                 tradeZar:
                   tuValues.kind === "ok"
                     ? tuValues.trade
-                    : typeof (sub as any)?.tu_values_trade === "number"
-                    ? (sub as any).tu_values_trade
+                    : typeof sub?.tu_values_trade === "number"
+                    ? sub.tu_values_trade
                     : null,
                 retailZar:
                   tuValues.kind === "ok"
                     ? tuValues.retail
-                    : typeof (sub as any)?.tu_values_retail === "number"
-                    ? (sub as any).tu_values_retail
+                    : typeof sub?.tu_values_retail === "number"
+                    ? sub.tu_values_retail
                     : null,
                 fetchedAt:
                   tuValues.kind === "ok" ||
                   tuValues.kind === "not_in_catalogue" ||
                   tuValues.kind === "catalogued_no_values"
                     ? tuValues.fetchedAt
-                    : (sub as any)?.tu_values_fetched_at ?? null,
+                    : sub?.tu_values_fetched_at ?? null,
                 resultCode:
                   tuValues.kind === "not_in_catalogue" ? tuValues.resultCode : null,
               }}
@@ -379,7 +379,7 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
           visible={assignSuppliersOpen}
           onClose={() => setAssignSuppliersOpen(false)}
           submissionId={sub?.id || ""}
-          reconItems={((sub as any)?.reconditioning_items || []).map(
+          reconItems={(sub?.reconditioning_items || []).map(
             (r: any, i: number) => ({
               index: i,
               category: r?.category,

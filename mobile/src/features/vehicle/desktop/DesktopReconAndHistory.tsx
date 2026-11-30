@@ -31,8 +31,8 @@ export function DesktopReconAndHistory({ view }: { view: VehicleDetailView }) {
   return (
     <>
       {!sub.unseen &&
-            Array.isArray((sub as any).reconditioning_items) &&
-            ((sub as any).reconditioning_items?.length ?? 0) > 0 ? (
+            Array.isArray(sub.reconditioning_items) &&
+            (sub.reconditioning_items?.length ?? 0) > 0 ? (
               <View
                 style={webStyles.card}
                 testID="web-vehicle-reconditioning"
@@ -51,7 +51,7 @@ export function DesktopReconAndHistory({ view }: { view: VehicleDetailView }) {
                   </View>
                 </View>
                 <View style={styles.detailsList}>
-                  {((sub as any).reconditioning_items || []).map(
+                  {(sub.reconditioning_items || []).map(
                     (r: any, i: number) => {
                       const photos: string[] =
                         Array.isArray(r?.photos) && r.photos.length > 0
@@ -101,8 +101,8 @@ export function DesktopReconAndHistory({ view }: { view: VehicleDetailView }) {
                     <Text style={styles.reconTotalValue}>
                       R{" "}
                       {(
-                        (sub as any).reconditioning_total_zar ??
-                        ((sub as any).reconditioning_items || []).reduce(
+                        sub.reconditioning_total_zar ??
+                        (sub.reconditioning_items || []).reduce(
                           (s: number, x: any) =>
                             s + (Number(x?.amount_zar) || 0),
                           0,

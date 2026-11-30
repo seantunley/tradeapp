@@ -173,11 +173,11 @@ export function useProfile() {
   // Referral code is auto-generated for every dealer at account creation
   // (and lazily on /auth/me for accounts that pre-date the feature). It's
   // a lifetime code — the same one for the entire duration of the account.
-  const referralCode: string | null = (user as any)?.referral_code ?? null;
+  const referralCode: string | null = user?.referral_code ?? null;
   // Backend enriches /auth/me with `referred_by` for dealers that were
   // signed up via another dealer's referral link. Payload shape:
   //   { name: string, dealership?: string|null, code?: string|null }
-  const referredBy = (user as any)?.referred_by as
+  const referredBy = user?.referred_by as
     | { name: string; dealership?: string | null; code?: string | null }
     | null
     | undefined;
@@ -213,13 +213,13 @@ export function useProfile() {
       if (Platform.OS === "web") {
         try {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const nav: any = (globalThis as any).navigator;
+          const nav: any = globalThis.navigator;
           if (nav?.share) {
             await nav.share({ title: "TradeAPP", text: message, url });
           } else if (nav?.clipboard?.writeText) {
             await nav.clipboard.writeText(message);
             // eslint-disable-next-line no-alert
-            (globalThis as any).alert?.("Referral message copied to clipboard.");
+            globalThis.alert?.("Referral message copied to clipboard.");
           }
         } catch {
           /* user cancelled — no-op */

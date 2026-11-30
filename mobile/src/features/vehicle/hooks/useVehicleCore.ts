@@ -63,9 +63,9 @@ export function useVehicleCore() {
     user?.role === "dealer" &&
     sub &&
     (
-      (((sub as any).dealership_id) && ((user as any).dealership_id) &&
-        ((sub as any).dealership_id === (user as any).dealership_id)) ||
-      ((sub as any).dealer_id && (sub as any).dealer_id === user?.id)
+      ((sub.dealership_id) && (user.dealership_id) &&
+        (sub.dealership_id === user.dealership_id)) ||
+      (sub.dealer_id && sub.dealer_id === user?.id)
     )
   );
   // Change 18 — Only managerial users (is_pricing_agent) on the owning
@@ -75,7 +75,7 @@ export function useVehicleCore() {
   // guard here, so the pre-Change-18 UX was: button spins, maybe fails
   // silently, dealer wonders why. Now we intercept client-side and show
   // a clear "contact your manager" alert BEFORE firing the API call.
-  const canOrderReports = isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent);
+  const canOrderReports = isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent);
   // Cross-platform alert — `Alert.alert` doesn't render on RN Web, so
   // fall back to the browser's native `window.alert` there. Native
   // iOS/Android use the normal RN Alert with the single OK button.

@@ -145,9 +145,9 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
         {/* ---------- 1. My Offer ---------- */}
         {!isCoverMode && (isAdmin || isOwningDealer) ? (
           (() => {
-            const deal = (sub as any).deal as DealInfo | null | undefined;
+            const deal = sub.deal as DealInfo | null | undefined;
             const canEditOffer =
-              !isAdmin && isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent);
+              !isAdmin && isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent);
             return (
               <DealerOfferCard
                 deal={deal}
@@ -196,8 +196,8 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
             lock-pill / status-note slots. Backend endpoint untouched. */}
         <TuValuesCard
           testIdPrefix="market-values"
-          vin={(sub as any)?.vin}
-          licenseNumber={(sub as any)?.license_number}
+          vin={sub?.vin}
+          licenseNumber={sub?.license_number}
           onRefresh={refreshMarketValues}
           state={
             marketValues?.status === "ok"

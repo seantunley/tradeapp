@@ -314,7 +314,7 @@ export default function VinReportsNewScreen() {
       setCtPlate("");
       setCtMileage("");
       if (Platform.OS === "web") {
-        (globalThis as any).alert?.(notice);
+        globalThis.alert?.(notice);
       } else {
         Alert.alert(isPending ? "Order placed" : "Report ready", notice);
       }
@@ -343,7 +343,7 @@ export default function VinReportsNewScreen() {
         ? `${raw}\n\nYou have NOT been billed — we only charge on a successful report.`
         : `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`;
       if (Platform.OS === "web") {
-        (globalThis as any).alert?.(`${title}\n\n${detail}`);
+        globalThis.alert?.(`${title}\n\n${detail}`);
       } else {
         Alert.alert(title, detail);
       }
