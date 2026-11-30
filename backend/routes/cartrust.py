@@ -312,6 +312,14 @@ async def _fetch_and_host_cartrust_pdf(
     return result
 
 
+def _content_refresh(fields: dict, ownership_status: str, prefix: str) -> dict:
+    """The content a later callback may write to an already completed report. Ownership can be added, never
+    taken away: an empty or unreadable ownership section doesn't replace the stored one."""
+    if ownership_status == "populated":
+        return fields
+    return {k: v for k, v in fields.items() if not k.startswith(prefix + "ownership_")}
+
+
 @router.post("/kredo/cartrust/callback")
 async def kredo_cartrust_callback(request: Request):
     """Webhook receiver for Kredo CarTrust PDF completions.
@@ -498,8 +506,11 @@ async def kredo_cartrust_callback(request: Request):
     async with docstore.transaction(db):  # state, content and the billing row commit together or not at all
         if sub_id:
             first = await db.submissions.update_one(sub_open, {"$set": {**set_updates, **first_completion}})
-            if not first.matched_count:  # completed already (maybe a moment ago): content only, never the status
-                await db.submissions.update_one({"id": sub_id}, {"$set": set_updates})
+            if not first.matched_count and fetched:
+                # Completed already, maybe a moment ago by another callback: refresh the content only from a
+                # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
+                await db.submissions.update_one(
+                    {"id": sub_id}, {"$set": _content_refresh(set_updates, ownership_status, "reports.kredo_cartrust.")})
 
         if vin_order_id:
             completed_ok = bool(fetched)
@@ -527,7 +538,8 @@ async def kredo_cartrust_callback(request: Request):
             first = await db.vin_report_orders.update_one(order_open, {"$set": {"result_data": result_data, **once}})
             if not first.matched_count:
                 if completed_ok:  # e.g. the ownership update: refresh the report, keep status and charge as they were
-                    await db.vin_report_orders.update_one({"id": vin_order_id}, {"$set": {"result_data": result_data}})
+                    await db.vin_report_orders.update_one({"id": vin_order_id}, {"$set": _content_refresh(
+                        {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data.")})
             elif completed_ok and cost_zar > 0 and order_row and order_row.get("dealership_id"):
                 # The billing row, in the same transaction as the completion. Idempotent via vin_report_order_id.
                 await db.report_orders.update_one(

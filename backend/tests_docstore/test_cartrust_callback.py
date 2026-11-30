@@ -111,6 +111,51 @@ def test_unmatched_callbacks_are_quarantined_never_matched_by_vin(monkeypatch):
     assert sorted(x["reason"] for x in q) == ["no client_guid", "no order with this client_guid"]
 
 
+OWNERS = {"cartrust_json": {"ownership": {"OwnerSurname": "SMITH", "PreviousOwnerDate": "2024-01-02"}}}
+NO_OWNERS = {"cartrust_json": {"ownership": {"OwnerSurname": "No Record Found"}}}
+
+
+def test_failed_fetch_racing_a_completion_never_overwrites_it(monkeypatch):
+    """#37 RR-5: callback A sees the report open, then callback B completes it while A's PDF fetch fails."""
+    from routes import cartrust
+
+    async def scenario(db, callback):
+        await db.submissions.insert_one({"id": "S1", "reports": {"kredo_cartrust": {"status": "requested",
+                                                                                    "ack": {"client_guid": "g1"}}}})
+
+        async def fetch_while_b_completes(_ref, url):
+            await db.submissions.update_one({"id": "S1"}, {"$set": {  # B finishes first, with a verified PDF
+                "reports.kredo_cartrust.status": "completed", "reports.kredo_cartrust.pdf_url": "https://k/b.pdf",
+                "reports.kredo_cartrust.fetch_error": None, "reports.kredo_cartrust.ownership_status": "populated",
+                "reports.kredo_cartrust.ownership_summary": {"count": 2}}})
+            raise RuntimeError("download failed")
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fetch_while_b_completes)
+        await callback(client_guid="g1", download_url="https://k/a.pdf", status="completed", **NO_OWNERS)
+        return (await db.submissions.find_one({"id": "S1"}, {"_id": 0}))["reports"]["kredo_cartrust"]
+
+    report = run(monkeypatch, scenario)
+    assert report["status"] == "completed" and report["pdf_url"] == "https://k/b.pdf"
+    assert report["fetch_error"] is None and report["ownership_status"] == "populated"
+    assert report["ownership_summary"] == {"count": 2}
+
+
+def test_later_callback_never_removes_ownership(monkeypatch):
+    async def scenario(db, callback):
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        await db.submissions.insert_one({"id": "S1", "reports": {"kredo_cartrust": {"status": "requested",
+                                                                                    "ack": {"client_guid": "g1"}}}})
+        for guid in ("guid-a", "g1"):
+            await callback(client_guid=guid, download_url="https://k/ok.pdf", status="completed", **OWNERS)
+            await callback(client_guid=guid, download_url="https://k/ok2.pdf", status="completed", **NO_OWNERS)
+        a = await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+        s = (await db.submissions.find_one({"id": "S1"}, {"_id": 0}))["reports"]["kredo_cartrust"]
+        return a, s
+
+    a, s = run(monkeypatch, scenario)
+    assert a["result_data"]["pdf_url"] == "https://k/ok2.pdf" and a["result_data"]["ownership_status"] == "populated"
+    assert s["pdf_url"] == "https://k/ok2.pdf" and s["ownership_status"] == "populated"
+
+
 def test_completion_is_set_once_and_charged_once(monkeypatch):
     async def scenario(db, callback):
         await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
