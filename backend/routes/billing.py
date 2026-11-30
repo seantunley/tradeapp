@@ -27,23 +27,28 @@ the cached number directly.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import io
+import json
 import logging
 import os
 import re
 import uuid
 from datetime import datetime, timezone, timedelta, date
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, EmailStr
+import docstore
+from core import invoice_ledger
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, EmailStr, Field
 
 from docstore import AsyncIOMotorDatabase
+from xml.sax.saxutils import escape as _xml_escape
 from reportlab.lib import colors as _rlcolors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.pdfgen import canvas as _rlcanvas
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak,
 )
@@ -109,11 +114,16 @@ router = APIRouter(prefix="/api", tags=["billing"])
 # and return rand as decimal (float) so the frontend can render as-is.
 # ---------------------------------------------------------------------------
 def zar_to_cents(v: Any) -> int:
+    """Rand to integer cents with exact decimal rounding (half up). Floats rounded R0.285 to 28c, and NaN or
+    infinity crashed with a 500 (RTE-19..28)."""
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
     try:
-        f = float(v)
-    except (TypeError, ValueError):
+        d = Decimal(str(v).strip())
+    except (InvalidOperation, ValueError):
+        raise HTTPException(400, "Invalid amount") from None
+    if not d.is_finite():
         raise HTTPException(400, "Invalid amount")
-    return int(round(f * 100))
+    return int((d * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def cents_to_zar(c: Any) -> float:
@@ -144,61 +154,146 @@ async def _next_ref(counter_key: str, prefix: str) -> str:
 # for cheap reads.
 # ---------------------------------------------------------------------------
 async def _recompute_wallet(dealership_id: str) -> dict:
-    """Recompute wallet balance for a dealership from primary ledgers.
+    """Recompute and store the wallet, one recompute per dealership at a time (RTE-16): two recomputes running
+    side by side could each read before the other's change and the slower one stored a stale balance. Under
+    the lock each recompute sees every change committed before it, so the last stored value is right.
 
-    Returns a dict with:
-      total_credits_cents  — sum of paid deposits + invoice-payment allocations
-      total_debits_cents   — sum of usage (submission fees + VIN report fees)
-                             + refunds
-      balance_cents        — credits - debits
-    """
-    # Credits: deposit payments + invoice payments (any recorded incoming money)
-    payments_cursor = _db.dealer_payments.find({"dealership_id": dealership_id}, {"_id": 0, "amount_cents": 1})
-    total_payments = 0
-    async for p in payments_cursor:
-        total_payments += int(p.get("amount_cents") or 0)
+    One transaction on one connection (#37 RR-28): the lock is transaction-scoped (safe behind a transaction-mode
+    pooler) and the reads and the write use the lock's own connection, so a full pool can't deadlock it. Tables
+    are prepared before the transaction takes its connection.
+    ponytail: still sums the dealership's full history each time; keep a running ledger if that gets slow."""
+    await docstore.prepare(_db, SPEND_COLLECTIONS)
+    async with docstore.transaction(_db):
+        await docstore.lock("wallet:" + dealership_id)
+        return await _recompute_wallet_unlocked(dealership_id)
 
-    # Debits (usage): every billable submission + every paid VIN report order
-    total_usage = 0
-    subs_cursor = _db.submissions.find(
-        {"dealership_id": dealership_id, "retracted": {"$ne": True}, "billing_charge_cents": {"$exists": True}},
-        {"_id": 0, "billing_charge_cents": 1},
-    )
-    async for s in subs_cursor:
-        total_usage += int(s.get("billing_charge_cents") or 0)
-    vin_cursor = _db.vin_report_orders.find(
-        {"dealership_id": dealership_id, "billing_charge_cents": {"$exists": True}},
-        {"_id": 0, "billing_charge_cents": 1},
-    )
-    async for v in vin_cursor:
-        total_usage += int(v.get("billing_charge_cents") or 0)
 
-    # Debits (refunds): deposit refunds are money leaving the wallet
-    refunds_cursor = _db.deposit_refunds.find({"dealership_id": dealership_id}, {"_id": 0, "amount_cents": 1})
-    total_refunds = 0
-    async for r in refunds_cursor:
-        total_refunds += int(r.get("amount_cents") or 0)
-
-    total_debits = total_usage + total_refunds
-    balance_cents = total_payments - total_debits
-
+async def _recompute_wallet_unlocked(dealership_id: str) -> dict:
+    """Recompute the wallet from the primary ledgers and store it on the dealership for cheap reads."""
+    totals = await _ledger_totals(dealership_id)
     await _db.dealerships.update_one(
         {"id": dealership_id},
         {"$set": {
-            "wallet_credits_cents": total_payments,
-            "wallet_usage_cents": total_usage,
-            "wallet_refunds_cents": total_refunds,
-            "wallet_balance_cents": balance_cents,
+            "wallet_credits_cents": totals["total_credits_cents"],
+            "wallet_usage_cents": totals["usage_cents"],
+            "wallet_refunds_cents": totals["refunds_cents"],
+            "wallet_balance_cents": totals["balance_cents"],
             "wallet_updated_at": _now_utc(),
         }},
     )
+    return totals
+
+
+def _ledger_reads(dealership_id: str) -> list[tuple[str, dict]]:
+    """What the wallet is derived from: payments in; usage (submission fees, VIN reports, reports on a submission)
+    and deposit refunds out."""
+    return [
+        ("dealer_payments", {"dealership_id": dealership_id}),
+        ("submissions", {"dealership_id": dealership_id, "retracted": {"$ne": True}, "billing_charge_cents": {"$exists": True}}),
+        ("vin_report_orders", {"dealership_id": dealership_id, "billing_charge_cents": {"$exists": True}}),
+        ("report_orders", {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}}),
+        ("deposit_refunds", {"dealership_id": dealership_id}),
+    ]
+
+
+def _ledger_sums(payments, subs, vins, reports, refunds) -> dict:
+    # Payments recorded before 2026-11-30 have no wallet_credit_cents and keep crediting their full amount.
+    total_payments = sum(int(p.get("wallet_credit_cents", p.get("amount_cents")) or 0) for p in payments)
+    total_usage = sum(int(d.get("billing_charge_cents") or 0) for d in (*subs, *vins, *reports))
+    total_refunds = sum(int(r.get("amount_cents") or 0) for r in refunds)
+    total_debits = total_usage + total_refunds
     return {
         "total_credits_cents": total_payments,
         "total_debits_cents": total_debits,
         "usage_cents": total_usage,
         "refunds_cents": total_refunds,
-        "balance_cents": balance_cents,
+        "balance_cents": total_payments - total_debits,
     }
+
+
+async def _ledger_totals(dealership_id: str) -> dict:
+    """The wallet derived from the primary ledgers, without storing it: total_credits_cents (payments),
+    total_debits_cents (usage + refunds), usage_cents, refunds_cents and balance_cents (credits - debits)."""
+    return _ledger_sums(*await docstore.read_together(_db, _ledger_reads(dealership_id)))
+
+
+# How long a purchase counts as in flight (#37 RR-16): a synchronous vendor call answers within minutes, so a claim
+# older than this was cut off (e.g. the server stopped) and is released uncharged; a CarTrust order waits for the
+# vendor's callback, which can take days.
+IN_FLIGHT_SYNC_MINUTES = 60
+IN_FLIGHT_CARTRUST_DAYS = 7
+
+
+def _in_flight_cutoffs() -> tuple[str, str]:
+    now = datetime.now(timezone.utc)
+    return ((now - timedelta(minutes=IN_FLIGHT_SYNC_MINUTES)).isoformat(),
+            (now - timedelta(days=IN_FLIGHT_CARTRUST_DAYS)).isoformat())
+
+
+def _in_flight_reads(dealership_id: str) -> list[tuple[str, dict]]:
+    sync_cut, _ = _in_flight_cutoffs()
+    return [
+        ("vin_report_orders", {"dealership_id": dealership_id, "status": {"$in": ["pending", "processing"]},
+                               "free_for_admin": {"$ne": True}}),
+        ("report_orders", {"dealership_id": dealership_id, "status": "processing", "expected_cost_cents": {"$gt": 0},
+                           "ordered_at": {"$gte": sync_cut}}),
+    ]
+
+
+def _in_flight_sum(vins, reports) -> int:
+    sync_cut, cartrust_cut = _in_flight_cutoffs()
+    total = 0
+    for v in vins:
+        cut = cartrust_cut if v.get("report_type") == "kredo_cartrust" else sync_cut
+        if str(v.get("ordered_at") or "") >= cut:
+            total += int(round(float(v.get("list_price_zar") or 0) * 100))
+    return total + sum(int(r.get("expected_cost_cents") or 0) for r in reports)
+
+
+async def _in_flight_cents(dealership_id: str) -> int:
+    """Purchases already under way but not charged yet (a report being fetched, a VIN order awaiting its vendor):
+    counted against the balance so they can't all pass the check before any of them is charged. Only recent ones:
+    an order past its limit is released by release_stale_in_flight() and never blocks spending indefinitely."""
+    return _in_flight_sum(*await docstore.read_together(_db, _in_flight_reads(dealership_id)))
+
+
+async def _spendable_cents(dealership_id: str) -> int:
+    """The ledger balance minus purchases in flight, read in one statement on the caller's connection: a vendor
+    completion committing meanwhile is counted exactly once (#37 RR-16), and no second connection is needed while
+    spend_guard holds one, so purchases can't deadlock the pool (#37 RR-22)."""
+    docs = await docstore.read_together(_db, _ledger_reads(dealership_id) + _in_flight_reads(dealership_id))
+    return _ledger_sums(*docs[:5])["balance_cents"] - _in_flight_sum(*docs[5:])
+
+
+async def release_stale_in_flight() -> int:
+    """Release purchases cut off before their vendor answered (run by the scheduler), never charging them. A
+    synchronous report or VIN order still in flight after IN_FLIGHT_SYNC_MINUTES is marked failed (VIN) or moved to
+    the trash (reports), as a failed lookup would be. A CarTrust order with no callback after IN_FLIGHT_CARTRUST_DAYS
+    is marked expired and reported for an admin. A completion arriving after release never charges blindly: a
+    synchronous one is refused, and a late CarTrust report is re-authorised or held (routes/late_reports.py, RR-23)."""
+    import trash
+    sync_cut, cartrust_cut = _in_flight_cutoffs()
+    released = 0
+    async for v in _db.vin_report_orders.find({"status": {"$in": ["pending", "processing"]}},
+                                              {"_id": 0, "id": 1, "report_type": 1, "ordered_at": 1, "vin": 1}):
+        cartrust = v.get("report_type") == "kredo_cartrust"
+        if str(v.get("ordered_at") or "") >= (cartrust_cut if cartrust else sync_cut):
+            continue
+        status, error = (("expired", "No callback from the vendor; not charged. Check with the vendor.") if cartrust
+                         else ("failed", "Interrupted before the vendor answered; not charged."))
+        res = await _db.vin_report_orders.update_one({"id": v["id"], "status": {"$in": ["pending", "processing"]}},
+                                                     {"$set": {"status": status, "error": error}})
+        if res.modified_count:
+            released += 1
+            (logger.error if cartrust else logger.warning)("VIN order %s (%s) released: %s", v["id"], v.get("vin"), error)
+    async for r in _db.report_orders.find({"status": "processing", "ordered_at": {"$lt": sync_cut}},
+                                          {"_id": 0, "id": 1, "type": 1, "submission_id": 1, "dealership_id": 1}):
+        if await trash.move_to_trash(_db, "report_orders", {"id": r["id"], "status": "processing"},
+                                     label=f"Interrupted {r.get('type')} order on {r.get('submission_id')}",
+                                     reason="Interrupted before the vendor answered; not charged.",
+                                     dealership_id=r.get("dealership_id")):
+            released += 1
+    return released
 
 
 async def assert_dealership_active(dealership_id: str, feature: str = "this feature") -> None:
@@ -210,28 +305,50 @@ async def assert_dealership_active(dealership_id: str, feature: str = "this feat
 
     Dealerships flagged `pay_in_arrears=True` are exempt — they operate
     on credit terms and are billed in arrears via the monthly invoice.
+
+    The balance comes fresh from the ledgers, minus purchases in flight, never from the cached figure on the
+    dealership: a charge whose cache refresh failed can't leave spending open (#37 RR-4). Policy (as built,
+    awaiting the client's confirmation): spending is allowed while the balance is above zero, so the last
+    purchase may take it below zero by one charge.
     """
     if not dealership_id:
         return
-    d = await _db.dealerships.find_one(
-        {"id": dealership_id},
-        {"_id": 0, "wallet_balance_cents": 1, "pay_in_arrears": 1},
-    )
-    if not d:
-        return
+    d = await _db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "id": 1, "pay_in_arrears": 1})
+    if not d:  # a billable purchase for a dealership that doesn't exist fails closed (#37 RR-16)
+        raise HTTPException(403, "Your dealership could not be found. Please contact TradeAPP.")
     # Credit-terms dealerships bypass the wallet-depleted guard.
     if bool(d.get("pay_in_arrears")):
         return
-    balance_cents = int(d.get("wallet_balance_cents") or 0)
-    # Recompute lazily if we've never computed the wallet yet.
-    if "wallet_balance_cents" not in d:
-        w = await _recompute_wallet(dealership_id)
-        balance_cents = w["balance_cents"]
-    if balance_cents <= 0:
+    if await _spendable_cents(dealership_id) <= 0:
         raise HTTPException(
             402,
             f"Your dealership's deposit balance has been depleted. Please contact TradeAPP accounts to top up before using {feature}.",
         )
+
+
+# Read or written inside a guarded purchase: the wallet ledgers, plus what the purchase paths insert.
+SPEND_COLLECTIONS = ("dealerships", "dealer_payments", "submissions", "vin_report_orders", "report_orders",
+                     "deposit_refunds", "cover_offers")
+# Everything a money transaction touches (payments, refunds, invoices): created before the transaction starts, since
+# a collection's first use in a process takes a connection of its own (#37 RR-28).
+MONEY_COLLECTIONS = SPEND_COLLECTIONS + ("counters", "dealer_invoices", "invoice_allocations", "invoice_ledger_findings",
+                                         "migrations")
+
+
+@contextlib.asynccontextmanager
+async def spend_guard(dealership_id: Optional[str], feature: str):
+    """One purchase per dealership at a time (#37 RR-4). Inside the block the balance is checked fresh, under a
+    lock held until the block's transaction commits, and the caller writes its charge (or its in-flight order) in
+    the block. A second purchase waits, then sees the first one, so simultaneous purchases can't all pass a check
+    made before any of them was charged."""
+    if not dealership_id:
+        yield
+        return
+    await docstore.prepare(_db, SPEND_COLLECTIONS)  # before the transaction takes its connection (#37 RR-22)
+    async with docstore.transaction(_db):
+        await docstore.lock("wallet-spend:" + dealership_id)
+        await assert_dealership_active(dealership_id, feature)
+        yield
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +380,7 @@ async def _get_company_settings() -> dict:
         "bank_account_number": doc.get("bank_account_number") or "",
         "bank_branch_code": doc.get("bank_branch_code") or "",
         "bank_swift": doc.get("bank_swift") or "",
-        "vat_rate_percent": float(doc.get("vat_rate_percent") or 15.0),
+        "vat_rate_percent": 15.0 if doc.get("vat_rate_percent") is None else float(doc["vat_rate_percent"]),
     }
 
 
@@ -403,10 +520,7 @@ def _pdf_footer(story: list, company: dict) -> None:
     story.append(Paragraph("<br/>".join([l for l in bank_lines if l]), small))
 
 
-def _totals_table(subtotal_cents: int, vat_percent: float) -> tuple[Table, int, int, int]:
-    subtotal = subtotal_cents
-    vat = int(round(subtotal * (vat_percent / 100.0)))
-    total = subtotal + vat
+def _totals_table(subtotal: int, vat: int, total: int, vat_percent: float) -> Table:
     rows = [
         ["Subtotal", _rand(subtotal)],
         [f"VAT ({vat_percent:.0f}%)", _rand(vat)],
@@ -422,7 +536,7 @@ def _totals_table(subtotal_cents: int, vat_percent: float) -> tuple[Table, int, 
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("LINEBELOW", (0, 0), (-1, -2), 0.4, _rlcolors.HexColor("#E5E7EB")),
     ]))
-    return t, subtotal, vat, total
+    return t
 
 
 def _render_pdf(doc_title: str, story_body: list, company: dict, dealership: dict) -> bytes:
@@ -465,11 +579,42 @@ class DealerPaymentCreate(BaseModel):
     is_deposit: bool = False
 
 
+def _fingerprint(*parts) -> str:
+    """What makes two money requests the same one (free-text notes are never part of it)."""
+    import hashlib
+    return hashlib.sha256(json.dumps(list(parts), default=str).encode()).hexdigest()
+
+
+def _payment_fingerprint(dealership_id, amount_cents, invoice_id, is_deposit, payment_date, bank_reference) -> str:
+    return _fingerprint(dealership_id, int(amount_cents), invoice_id, bool(is_deposit), payment_date, (bank_reference or "").strip())
+
+
+def _refund_fingerprint(dealership_id, amount_cents, refund_date, bank_reference) -> str:
+    return _fingerprint("refund", dealership_id, int(amount_cents), refund_date, (bank_reference or "").strip())
+
+
+async def _prior_by_key(coll, key: str, fingerprint: str, stored_fingerprint) -> Optional[dict]:
+    """The record already made with this key, or None. The key used for different details (another dealership,
+    amount, invoice, date or reference) is refused rather than answered with an unrelated record. A record stored
+    before fingerprints existed is compared by its stored details (#37 RR-12)."""
+    prior = await coll.find_one({"idempotency_key": key}, {"_id": 0})
+    if prior and (prior.get("idempotency_fingerprint") or stored_fingerprint(prior)) != fingerprint:
+        raise HTTPException(409, "This Idempotency-Key was already used for a different request.")
+    return prior
+
+
+async def _prior_payment(key: str, fingerprint: str) -> Optional[dict]:
+    return await _prior_by_key(_db.dealer_payments, key, fingerprint, lambda p: _payment_fingerprint(
+        p.get("dealership_id"), p.get("amount_cents") or 0, p.get("invoice_id"), p.get("is_deposit"),
+        p.get("payment_date"), p.get("bank_reference")))
+
+
 @router.post("/admin/dealerships/{dealership_id}/payments")
 async def admin_record_payment(
     dealership_id: str,
     payload: DealerPaymentCreate,
     current: dict = Depends(_dep_require_admin),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
 ):
     """Record that money has been received. Strict allocation is
     required — the admin must pick either an invoice this payment
@@ -493,9 +638,46 @@ async def admin_record_payment(
     amount_cents = zar_to_cents(payload.amount_zar)
     if amount_cents <= 0:
         raise HTTPException(400, "Amount must be > 0")
+    # Money must never be recorded twice by a retry (#37 RR-3): every payment carries a key, bound to the
+    # dealership and the payment's details. A repeat returns the payment already recorded; the same key with
+    # different details is refused.
+    if not idempotency_key:
+        raise HTTPException(400, "An Idempotency-Key header is required, so a retried request can't record the payment twice.")
+    fingerprint = _payment_fingerprint(dealership_id, amount_cents, payload.invoice_id, payload.is_deposit,
+                                       payload.payment_date, payload.bank_reference)
+    # One transaction, holding a lock on the key: an identical request waits for this one to commit and then
+    # finds the payment recorded, instead of racing it into the overpayment check or the paid-total check.
+    await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
+    async with docstore.transaction(_db):
+        await docstore.lock("dealer-payment:" + idempotency_key)
+        prior = await _prior_payment(idempotency_key, fingerprint)
+        if prior:
+            return {"payment": prior, "duplicate": True}
+        doc, invoice_after = await _record_payment(dealership_id, payload, amount_cents, current, idempotency_key, fingerprint)
+    await _recompute_wallet(dealership_id)
 
-    # If the payment is allocated to an invoice, load & validate it
-    # up front so we can bail out cleanly on a bad id.
+    # Every payment against an invoice re-sends the invoice, so the dealer sees the running balance. The response
+    # says what really happened to that e-mail (#37 RR-15).
+    invoice_email = "not_applicable"
+    if invoice_after:
+        to_addr = (d.get("accounts_contact") or {}).get("email")
+        if not (to_addr and _send_email):
+            invoice_email = "no_accounts_contact" if not to_addr else "email_not_configured"
+        else:
+            company = invoice_after.get("issuer") or await _get_company_settings()
+            subject = (
+                f"Payment received — Invoice {invoice_after['reference']} "
+                f"({'settled' if invoice_after['status'] == 'paid' else 'balance updated'}) — {company.get('trading_name', '')}"
+            )
+            sent = await _email_invoice(invoice_after, invoice_after.get("customer") or d, company, to_addr, subject)
+            invoice_email = "sent" if sent else "failed"
+    doc.pop("_id", None)
+    return {"payment": doc, "invoice_email": invoice_email}
+
+
+async def _record_payment(dealership_id: str, payload: "DealerPaymentCreate", amount_cents: int, current: dict,
+                          key: str, fingerprint: str) -> tuple[dict, Optional[dict]]:
+    """Inside the caller's transaction: allocate the payment to its invoice (if any) and store it."""
     invoice_doc: Optional[dict] = None
     if payload.invoice_id:
         invoice_doc = await _db.dealer_invoices.find_one(
@@ -504,6 +686,33 @@ async def admin_record_payment(
         )
         if not invoice_doc:
             raise HTTPException(404, "Invoice not found for this dealership.")
+
+    # Allocate to the invoice first, as a compare-and-set on the paid total, so two payments recorded at
+    # the same moment can't overwrite each other, and an invoice can't be paid beyond what it's owed.
+    invoice_after: Optional[dict] = None
+    wallet_credit_cents = amount_cents
+    set_fields: dict = {}
+    if invoice_doc:
+        paid = int(invoice_doc.get("total_paid_cents") or 0)
+        total = int(invoice_doc.get("total_cents") or 0)
+        due = total - paid
+        if amount_cents > due:
+            raise HTTPException(
+                400,
+                f"This payment ({_rand(amount_cents)}) is more than the balance due on {invoice_doc['reference']} "
+                f"({_rand(max(due, 0))}). Record the balance against the invoice and the excess as a deposit top-up.",
+            )
+        new_paid = paid + amount_cents
+        status = "paid" if new_paid >= total else "partial"
+        set_fields = {"total_paid_cents": new_paid, "status": status, "paid_at": _now_utc() if status == "paid" else None}
+        invoice_after = {**invoice_doc, **set_fields}
+        # Only the part of the invoice that was drawn from the wallet goes back onto it; VAT added on top
+        # of VAT-exclusive lines is owed to SARS, not free usage. Older invoices: the subtotal was the debit.
+        # Allocated cumulatively: each payment credits the rounded share at its new paid total minus the share
+        # already credited, so partial payments always add up to exactly the original debit (no cent drift).
+        wallet_debit = int(invoice_doc.get("wallet_debit_cents", invoice_doc.get("subtotal_cents") or 0))
+        share = (lambda p: int(round(p * wallet_debit / total)) if total else 0)
+        wallet_credit_cents = share(new_paid) - share(paid)
 
     doc = {
         "id": str(uuid.uuid4()),
@@ -515,56 +724,20 @@ async def admin_record_payment(
         "notes": (payload.notes or "").strip(),
         "invoice_id": payload.invoice_id,
         "is_deposit": bool(payload.is_deposit),
+        "wallet_credit_cents": wallet_credit_cents,
         "recorded_at": _now_utc(),
         "recorded_by": current["id"],
     }
-    await _db.dealer_payments.insert_one(doc)
-
-    # Update the invoice's status/paid total if allocated to an invoice.
-    invoice_after: Optional[dict] = None
+    doc["idempotency_key"] = key
+    doc["idempotency_fingerprint"] = fingerprint
+    # The invoice's paid total and the payment are one ledger entry, in the caller's transaction.
     if invoice_doc:
-        new_paid = int(invoice_doc.get("total_paid_cents") or 0) + amount_cents
-        status = "paid" if new_paid >= int(invoice_doc.get("total_cents") or 0) else "partial"
-        set_fields: dict = {
-            "total_paid_cents": new_paid,
-            "status": status,
-            "paid_at": _now_utc() if status == "paid" else None,
-        }
-        await _db.dealer_invoices.update_one(
-            {"id": payload.invoice_id},
-            {"$set": set_fields},
-        )
-        invoice_after = {**invoice_doc, **set_fields}
-
-    await _recompute_wallet(dealership_id)
-
-    # Auto re-email invoice on payment (per business rule Aug 2026):
-    # every payment against an invoice — whether it fully settles it
-    # or only partially settles it — triggers an updated invoice
-    # email so the dealer sees the running balance.
-    if invoice_after and _send_email:
-        to_addr = (d.get("accounts_contact") or {}).get("email")
-        if to_addr:
-            try:
-                company = await _get_company_settings()
-                subject = (
-                    f"Payment received — Invoice {invoice_after['reference']} "
-                    f"({'settled' if invoice_after['status'] == 'paid' else 'balance updated'}) — {company['trading_name']}"
-                )
-                await _send_email(
-                    to=to_addr,
-                    subject=subject,
-                    html=_invoice_email_html(invoice_after, d, company, invoice_after.get("pdf_url")),
-                )
-                await _db.dealer_invoices.update_one(
-                    {"id": invoice_after["id"]},
-                    {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}},
-                )
-            except Exception as e:
-                logger.warning("Auto re-email invoice on payment failed: %s", e)
-
-    doc.pop("_id", None)
-    return {"payment": doc}
+        res = await _db.dealer_invoices.update_one(
+            {"id": payload.invoice_id, "total_paid_cents": invoice_doc.get("total_paid_cents")}, {"$set": set_fields})
+        if res.matched_count == 0:  # a different payment changed it a moment ago (the same one waits on the key)
+            raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.")
+    await _db.dealer_payments.insert_one(doc)
+    return doc, invoice_after
 
 
 # ---------------------------------------------------------------------------
@@ -582,26 +755,41 @@ async def admin_record_deposit_refund(
     dealership_id: str,
     payload: DepositRefundCreate,
     current: dict = Depends(_dep_require_admin),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
 ):
+    """Record money paid back to a dealer. Like payments, every refund carries an idempotency key bound to its
+    details, so a retried request never records it twice (#37 RR-10)."""
     d = await _db.dealerships.find_one({"id": dealership_id})
     if not d:
         raise HTTPException(404, "Dealership not found")
     amount_cents = zar_to_cents(payload.amount_zar)
     if amount_cents <= 0:
         raise HTTPException(400, "Amount must be > 0")
-    doc = {
-        "id": str(uuid.uuid4()),
-        "reference": await _next_ref("ref_seq", "REF"),
-        "dealership_id": dealership_id,
-        "amount_cents": amount_cents,
-        "amount_zar": cents_to_zar(amount_cents),
-        "refund_date": payload.refund_date,
-        "bank_reference": (payload.bank_reference or "").strip(),
-        "notes": (payload.notes or "").strip(),
-        "recorded_at": _now_utc(),
-        "recorded_by": current["id"],
-    }
-    await _db.deposit_refunds.insert_one(doc)
+    if not idempotency_key:
+        raise HTTPException(400, "An Idempotency-Key header is required, so a retried request can't record the refund twice.")
+    fingerprint = _refund_fingerprint(dealership_id, amount_cents, payload.refund_date, payload.bank_reference)
+    await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
+    async with docstore.transaction(_db):
+        await docstore.lock("deposit-refund:" + idempotency_key)
+        prior = await _prior_by_key(_db.deposit_refunds, idempotency_key, fingerprint, lambda p: _refund_fingerprint(
+            p.get("dealership_id"), p.get("amount_cents") or 0, p.get("refund_date"), p.get("bank_reference")))
+        if prior:
+            return {"refund": prior, "duplicate": True}
+        doc = {
+            "id": str(uuid.uuid4()),
+            "reference": await _next_ref("ref_seq", "REF"),
+            "dealership_id": dealership_id,
+            "amount_cents": amount_cents,
+            "amount_zar": cents_to_zar(amount_cents),
+            "refund_date": payload.refund_date,
+            "bank_reference": (payload.bank_reference or "").strip(),
+            "notes": (payload.notes or "").strip(),
+            "recorded_at": _now_utc(),
+            "recorded_by": current["id"],
+            "idempotency_key": idempotency_key,
+            "idempotency_fingerprint": fingerprint,
+        }
+        await _db.deposit_refunds.insert_one(doc)
     await _recompute_wallet(dealership_id)
     doc.pop("_id", None)
     return {"refund": doc}
@@ -622,113 +810,20 @@ async def admin_generate_monthly_invoice(
     payload: InvoiceGenerateBody,
     current: dict = Depends(_dep_require_admin),
 ):
-    d = await _db.dealerships.find_one({"id": dealership_id})
-    if not d:
+    if not await _db.dealerships.find_one({"id": dealership_id}, {"_id": 1}):
         raise HTTPException(404, "Dealership not found")
     if payload.month < 1 or payload.month > 12:
         raise HTTPException(400, "Invalid month")
-    start = datetime(payload.year, payload.month, 1, tzinfo=timezone.utc)
-    if payload.month == 12:
-        end = datetime(payload.year + 1, 1, 1, tzinfo=timezone.utc)
-    else:
-        end = datetime(payload.year, payload.month + 1, 1, tzinfo=timezone.utc)
-
-    # Collect billable line items in the calendar month.
-    line_items: list[dict] = []
-    subtotal_cents = 0
-
-    # Submissions billed in that month (priced_at inside window)
-    subs_cursor = _db.submissions.find(
-        {
-            "dealership_id": dealership_id,
-            "retracted": {"$ne": True},
-            "billing_charge_cents": {"$gt": 0},
-            "priced_at": {"$gte": start.isoformat(), "$lt": end.isoformat()},
-        },
-        {"_id": 0, "reference": 1, "billing_charge_cents": 1, "make_name": 1, "model_name": 1, "year": 1, "priced_at": 1},
-    ).sort("priced_at", 1)
-    async for s in subs_cursor:
-        desc = f"{s.get('reference', '')} · {s.get('year', '')} {s.get('make_name', '')} {s.get('model_name', '')}"
-        line_items.append({
-            "type": "submission",
-            "reference": s.get("reference"),
-            "date": (s.get("priced_at") or "").split("T")[0],
-            "description": desc.strip(),
-            "amount_cents": int(s.get("billing_charge_cents") or 0),
-        })
-        subtotal_cents += int(s.get("billing_charge_cents") or 0)
-
-    # VIN report orders
-    vin_cursor = _db.vin_report_orders.find(
-        {
-            "dealership_id": dealership_id,
-            "billing_charge_cents": {"$gt": 0},
-            "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()},
-        },
-        {"_id": 0, "reference": 1, "report_type": 1, "vin": 1, "billing_charge_cents": 1, "created_at": 1},
-    ).sort("created_at", 1)
-    async for v in vin_cursor:
-        desc = f"VIN report ({v.get('report_type', '')}) · {v.get('vin', '')}"
-        line_items.append({
-            "type": "vin_report",
-            "reference": v.get("reference"),
-            "date": (v.get("created_at") or "").split("T")[0],
-            "description": desc.strip(),
-            "amount_cents": int(v.get("billing_charge_cents") or 0),
-        })
-        subtotal_cents += int(v.get("billing_charge_cents") or 0)
-
-    if subtotal_cents <= 0:
-        raise HTTPException(409, f"No billable activity in {start.strftime('%B %Y')}.")
-
-    company = await _get_company_settings()
-    vat_percent = float(company.get("vat_rate_percent") or 15.0)
-    vat_cents = int(round(subtotal_cents * (vat_percent / 100.0)))
-    total_cents = subtotal_cents + vat_cents
-
-    reference = await _next_ref("inv_seq", "INV")
-    doc = {
-        "id": str(uuid.uuid4()),
-        "reference": reference,
-        "dealership_id": dealership_id,
-        "period_start": start.date().isoformat(),
-        "period_end": (end - timedelta(days=1)).date().isoformat(),
-        "period_label": start.strftime("%B %Y"),
-        "line_items": line_items,
-        "subtotal_cents": subtotal_cents,
-        "vat_cents": vat_cents,
-        "vat_rate_percent": vat_percent,
-        "total_cents": total_cents,
-        "total_paid_cents": 0,
-        "status": "outstanding",
-        "generated_at": _now_utc(),
-        "generated_by": current["id"],
-    }
-    pdf_bytes = _build_invoice_pdf(doc, d, company)
-    # Cloudinary blocks raw PDFs by default (401 deny), so we skip
-    # the upload and rely on the streaming endpoint
-    # `/api/admin/dealerships/{id}/invoices/{id}.pdf` for in-app
-    # viewing. The PDF bytes are regenerated on demand from the
-    # persisted line items — cheap and always in sync with the
-    # current company branding.
-    await _db.dealer_invoices.insert_one(doc)
-
-    to_addr = payload.email_to or ((d.get("accounts_contact") or {}).get("email"))
-    if to_addr and _send_email:
-        try:
-            await _send_email(
-                to=to_addr,
-                subject=f"Invoice {reference} — {doc['period_label']} — {company['trading_name']}",
-                html=_invoice_email_html(doc, d, company, None),
-            )
-            await _db.dealer_invoices.update_one(
-                {"id": doc["id"]},
-                {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}},
-            )
-            doc["emailed_to"] = to_addr
-        except Exception as e:
-            logger.warning("Invoice email failed: %s", e)
-    doc.pop("_id", None)
+    label = datetime(payload.year, payload.month, 1).strftime("%B %Y")
+    period_start = _period_bounds(payload.year, payload.month)[0].date().isoformat()
+    already = await _db.dealer_invoices.find_one({"dealership_id": dealership_id, "period_start": period_start}, {"_id": 1})
+    # An invoiced period gets a supplementary invoice only for charges that arrived after it was issued.
+    try:
+        doc = await _create_invoice(dealership_id, payload.year, payload.month, current["id"], email_to=payload.email_to)
+    except BillingPaused as e:
+        raise HTTPException(409, str(e)) from None
+    if not doc:
+        raise HTTPException(409, f"{label} is fully invoiced: no new charges since." if already else f"No billable activity in {label}.")
     return {"invoice": doc}
 
 
@@ -755,18 +850,10 @@ async def admin_resend_invoice_email(
     if not _send_email:
         raise HTTPException(500, "Email transport is not configured.")
     company = await _get_company_settings()
-    try:
-        await _send_email(
-            to=to_addr,
-            subject=f"Invoice {inv['reference']} — {inv['period_label']} — {company['trading_name']}",
-            html=_invoice_email_html(inv, d, company, inv.get("pdf_url")),
-        )
-    except Exception as e:
-        raise HTTPException(502, f"Email send failed: {e}")
-    await _db.dealer_invoices.update_one(
-        {"id": invoice_id},
-        {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}},
-    )
+    issuer = inv.get("issuer") or company
+    if not await _email_invoice(inv, inv.get("customer") or d, issuer, to_addr,
+                                f"Invoice {inv['reference']} — {inv['period_label']} — {issuer.get('trading_name', '')}"):
+        raise HTTPException(502, "The e-mail could not be sent. It is recorded as failed and will be retried.")
     logger.info("Admin %s re-sent invoice %s to %s", current.get("email"), inv["reference"], to_addr)
     return {"emailed_to": to_addr, "emailed_at": _now_utc()}
 
@@ -789,8 +876,8 @@ async def _stream_invoice_pdf_response(invoice_id: str, dealership_id: str) -> R
     inv = await _db.dealer_invoices.find_one({"id": invoice_id, "dealership_id": dealership_id}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")
-    company = await _get_company_settings()
-    pdf = _build_invoice_pdf(inv, d, company)
+    company = inv.get("issuer") or await _get_company_settings()  # as issued; older invoices: current details
+    pdf = await asyncio.to_thread(_build_invoice_pdf, inv, inv.get("customer") or d, company)
     filename = f"invoice_{inv['reference']}_{inv['period_label'].replace(' ', '_')}.pdf"
     return Response(
         content=pdf,
@@ -821,109 +908,365 @@ async def dealer_invoice_pdf(
     return await _stream_invoice_pdf_response(invoice_id, dealership_id)
 
 
-async def _generate_invoice_for_dealer(dealership_id: str, year: int, month: int, current_user_id: str) -> Optional[dict]:
-    """Internal helper — creates the invoice doc + PDF + email in the
-    same way the admin endpoint does. Returns None when there is no
-    billable activity in the period (safe for the scheduler to call
-    for every dealership without spamming empty invoices). Extracted
-    so the monthly cron can reuse the exact same code path.
-    """
+# South Africa has no daylight saving: billing months run 00:00 SAST on the 1st to 00:00 SAST on the next 1st.
+SAST = timezone(timedelta(hours=2), "SAST")
+
+
+def _period_bounds(year: int, month: int) -> tuple[datetime, datetime]:
+    start = datetime(year, month, 1, tzinfo=SAST)
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=SAST)
+    return start, end
+
+
+def _utc_iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def _local_date(iso: Optional[str]) -> str:
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(SAST).date().isoformat()
+    except ValueError:
+        return str(iso or "")[:10]
+
+
+def _vat_rate(company: dict) -> float:
+    rate = company.get("vat_rate_percent")
+    return 15.0 if rate is None else float(rate)
+
+
+def _invoice_totals(line_items: list[dict], vat_percent: float) -> dict:
+    """Submission fees are priced VAT-inclusive (R50 incl. VAT); VIN reports are VAT-exclusive.
+    The wallet is debited each line's stored amount, so `wallet_debit_cents` is the most an
+    invoice payment may credit back to the wallet (VAT never becomes free usage)."""
+    incl = sum(li["amount_cents"] for li in line_items if li.get("vat_inclusive"))
+    excl = sum(li["amount_cents"] for li in line_items if not li.get("vat_inclusive"))
+    vat_on_excl = int(round(excl * vat_percent / 100))
+    vat = int(round(incl * vat_percent / (100 + vat_percent))) + vat_on_excl
+    total = incl + excl + vat_on_excl
+    return {"subtotal_cents": total - vat, "vat_cents": vat, "total_cents": total, "wallet_debit_cents": incl + excl}
+
+
+async def _invoice_line_items(dealership_id: str, start: datetime, end: datetime) -> list[dict]:
+    """Every charge falls in exactly one period, by the immutable time it was charged:
+    submissions when created (every submission is charged on creation), VIN reports when completed."""
+    window = {"$gte": _utc_iso(start), "$lt": _utc_iso(end)}
+    lines: list[dict] = []
+    async for s in _db.submissions.find(
+        {"dealership_id": dealership_id, "retracted": {"$ne": True}, "billing_charge_cents": {"$gt": 0}, "created_at": window},
+        {"_id": 0, "id": 1, "reference": 1, "billing_charge_cents": 1, "make_name": 1, "model_name": 1, "year": 1, "created_at": 1},
+    ).sort("created_at", 1):
+        desc = f"{s.get('reference', '')} · {s.get('year', '')} {s.get('make_name', '')} {s.get('model_name', '')}"
+        lines.append({"type": "submission", "source_id": s.get("id"), "charged_at": s.get("created_at"),
+                      "reference": s.get("reference"), "date": _local_date(s.get("created_at")),
+                      "description": desc.strip(), "amount_cents": int(s["billing_charge_cents"]), "vat_inclusive": True})
+    async for v in _db.vin_report_orders.find(
+        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}, "completed_at": window},
+        {"_id": 0, "id": 1, "reference": 1, "report_type": 1, "vin": 1, "billing_charge_cents": 1, "completed_at": 1},
+    ).sort("completed_at", 1):
+        lines.append({"type": "vin_report", "source_id": v.get("id"), "charged_at": v.get("completed_at"),
+                      "reference": v.get("reference"), "date": _local_date(v.get("completed_at")),
+                      "description": f"VIN report ({v.get('report_type', '')}) · {v.get('vin', '')}".strip(),
+                      "amount_cents": int(v["billing_charge_cents"]), "vat_inclusive": False})
+    async for r in _db.report_orders.find(
+        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}, "delivered_at": window},
+        {"_id": 0, "id": 1, "submission_id": 1, "name": 1, "vin": 1, "billing_charge_cents": 1, "delivered_at": 1,
+         "type": 1, "vat_inclusive": 1},
+    ).sort("delivered_at", 1):
+        lines.append({"type": "cover_fee" if r.get("type") == "cover_offer" else "report", "source_id": r.get("id"),
+                      "submission_id": r.get("submission_id"),
+                      "charged_at": r.get("delivered_at"), "reference": None, "date": _local_date(r.get("delivered_at")),
+                      "description": f"{r.get('name', 'Report')} · {r.get('vin', '')}".strip(),
+                      "amount_cents": int(r["billing_charge_cents"]), "vat_inclusive": bool(r.get("vat_inclusive"))})
+    # A charge whose date only sorts like one (2026-02-30, 2026-11-XX) isn't invoiced: reconciliation registers it for
+    # an admin to correct (#37 RR-37). Charges the app writes always carry a real timestamp (now_utc()).
+    from routes.billing_reconcile import valid_charge_date
+    return [li for li in lines if valid_charge_date(li.get("charged_at"))]
+
+
+async def month_summary(dealership_id: str, year: int, month: int) -> dict:
+    """What a dealership is charged for one month, built from exactly the lines its invoice will carry.
+    Amounts are VAT-inclusive (submission fees as charged; VAT-exclusive reports grossed up)."""
+    start, end = _period_bounds(year, month)
+    lines = await _invoice_line_items(dealership_id, start, end)
+    totals = _invoice_totals(lines, _vat_rate(await _get_company_settings()))
+    subs = [li for li in lines if li["type"] == "submission"]
+    reports = [li for li in lines if li["type"] != "submission"]
+    sub_cents = sum(li["amount_cents"] for li in subs)
+    return {
+        "submission_count": len(subs),
+        "submission_amount_zar": cents_to_zar(sub_cents),
+        "report_count": len(reports),
+        "report_amount_zar": cents_to_zar(totals["total_cents"] - sub_cents),
+        "vat_zar": cents_to_zar(totals["vat_cents"]),
+        "amount_zar": cents_to_zar(totals["total_cents"]),
+        "items": [{"id": li["source_id"], "reference": li["reference"], "vehicle": li["description"].split(" · ", 1)[-1],
+                   "created_at": li["charged_at"], "fee_zar": cents_to_zar(li["amount_cents"]), "billable": True} for li in subs],
+        "report_items": [{"type": li["type"], "name": li["description"].split(" · ", 1)[0],
+                          "vin": li["description"].split(" · ", 1)[-1], "cost_zar": cents_to_zar(li["amount_cents"]),
+                          "status": "delivered", "ordered_at": li["charged_at"], "submission_id": li.get("submission_id")}
+                         for li in reports],
+    }
+
+
+async def _email_invoice(inv: dict, dealership: dict, company: dict, to_addr: str, subject: str) -> bool:
+    """Send an invoice e-mail and record what really happened: emailed_at only on success; otherwise
+    email_status "failed" with the error, retried by the scheduler (R32-13)."""
+    error = None
+    try:
+        ok = bool(_send_email and await _send_email(to=to_addr, subject=subject,
+                                                    html=_invoice_email_html(inv, dealership, company, inv.get("pdf_url"))))
+        if not ok:
+            error = "the mail service did not accept the message" if _send_email else "e-mail is not configured"
+    except Exception as e:
+        ok, error = False, f"{type(e).__name__}: {e}"[:300]
+    now = _now_utc()
+    fields = {"email_status": "sent" if ok else "failed", "email_attempted_at": now, "email_error": error,
+              "email_subject": subject, "email_pending_to": None if ok else to_addr}
+    if ok:
+        fields.update({"emailed_to": to_addr, "emailed_at": now})
+    else:
+        logger.error("Invoice %s e-mail to %s failed: %s", inv.get("reference"), to_addr, error)
+    await _db.dealer_invoices.update_one({"id": inv["id"]}, {"$set": fields, "$inc": {"email_attempts": 1}})
+    return ok
+
+
+async def retry_failed_invoice_emails(max_attempts: int = 5) -> int:
+    """Re-send invoice e-mails that failed (run by the scheduler). Returns how many were sent this time."""
+    sent = 0
+    company = await _get_company_settings()
+    async for inv in _db.dealer_invoices.find({"email_status": "failed", "email_attempts": {"$lt": max_attempts}}, {"_id": 0}):
+        d = await _db.dealerships.find_one({"id": inv["dealership_id"]}, {"_id": 0}) or {}
+        to_addr = inv.get("email_pending_to") or (d.get("accounts_contact") or {}).get("email")
+        if to_addr and await _email_invoice(inv, inv.get("customer") or d, inv.get("issuer") or company, to_addr,
+                                            inv.get("email_subject") or f"Invoice {inv['reference']}"):
+            sent += 1
+    return sent
+
+
+_CUSTOMER_FIELDS = ("id", "name", "address", "company_reg_no", "vat_no", "accounts_contact")
+
+
+class BillingPaused(Exception):
+    """Invoicing is paused until an admin reconciles the invoice ledger."""
+
+
+class LedgerReconciledBody(BaseModel):
+    note: str = Field(..., min_length=5, max_length=2000)
+
+
+@router.get("/admin/billing/ledger")
+async def admin_ledger_status(current: dict = Depends(_dep_require_admin)):
+    """The invoice-ledger backfill's findings: charges on more than one invoice, lines without a charge identity."""
+    return await invoice_ledger.ledger_status(_db)
+
+
+class LedgerFindingResolution(BaseModel):
+    """allocated: the line billed this charge (charge_key, e.g. "submission:<id>"), now allocated to that invoice.
+    not_a_charge: the line bills no tracked charge (an agreed manual fee). credited: a doubled charge was refunded
+    (refund_id of a deposit refund to the dealership covering the duplicated amount)."""
+    resolution: Literal["allocated", "not_a_charge", "credited"]
+    reference: str = Field(..., min_length=5, max_length=500)
+    charge_key: Optional[str] = Field(None, max_length=200)
+    refund_id: Optional[str] = Field(None, max_length=100)
+
+
+class LedgerApprovalBody(BaseModel):
+    """A finance approval (#37 RR-33): `adjustment` lets an allocation differ from its line; `not_a_charge` confirms a
+    line bills no tracked charge. Recorded once, never edited; someone else must apply it."""
+    kind: Literal["adjustment", "not_a_charge"]
+    document_reference: str = Field(..., min_length=5, max_length=300)
+    note: str = Field(..., min_length=10, max_length=1000)
+    # Exactly what is approved (#37 RR-35): the amount in cents, and for an adjustment the charge it accepts.
+    amount_cents: int = Field(..., ge=0)
+    charge_key: Optional[str] = Field(None, max_length=200)
+
+
+@router.get("/admin/billing/reconcile-exceptions")
+async def admin_reconcile_exceptions(current: dict = Depends(_dep_require_admin)):
+    """Charges reconciliation can't invoice (no usable id, or no existing dealership), kept until a full sweep no
+    longer finds them (#37 RR-34)."""
+    from routes.billing_reconcile import EXCEPTIONS
+    return {"open": await _db[EXCEPTIONS].find({"open": True}).sort("first_seen", 1).to_list(500)}
+
+
+class FinanceApproverBody(BaseModel):
+    approver: bool
+
+
+@router.put("/admin/billing/finance-approvers/{user_id}")
+async def admin_set_finance_approver(user_id: str, body: FinanceApproverBody, current: dict = Depends(_dep_require_admin)):
+    """Designate or remove a finance approver for ledger exceptions (#37 RR-35, RR-38). Only an owner whose user id
+    is in the deployment's BILLING_OWNER_USER_IDS may do it (not any admin, and not by e-mail, which an admin could
+    edit: RR-40), never for themselves, and every change is kept in an append-only record (finance_approver_changes)
+    besides the audit trail."""
+    from core.config import BILLING_OWNER_USER_IDS
+    if not BILLING_OWNER_USER_IDS:
+        raise HTTPException(403, "No billing owner is configured, so finance approvers can't be designated yet.")
+    if current["id"] not in BILLING_OWNER_USER_IDS:
+        raise HTTPException(403, "Only a billing owner can designate finance approvers.")
+    if user_id == current["id"]:
+        raise HTTPException(403, "An owner can't designate themselves; another owner must.")
+    now = _now_utc()
+    await docstore.prepare(_db, ("users", "finance_approver_changes"))
+    async with docstore.transaction(_db):
+        res = await _db.users.update_one({"id": user_id}, {"$set": {"finance_approver": body.approver,
+                                                                    "finance_approver_set_by": current["id"],
+                                                                    "finance_approver_set_at": now}})
+        if not res.matched_count:
+            raise HTTPException(404, "User not found")
+        await _db.finance_approver_changes.insert_one({"id": str(uuid.uuid4()), "user_id": user_id,
+                                                      "approver": body.approver, "by": current["id"],
+                                                      "by_email": current.get("email"), "at": now})
+    return {"user_id": user_id, "finance_approver": body.approver}
+
+
+@router.post("/admin/billing/ledger/findings/{finding_id}/approvals")
+async def admin_ledger_approve(finding_id: str, body: LedgerApprovalBody, current: dict = Depends(_dep_require_admin)):
+    try:
+        return await invoice_ledger.approve(_db, finding_id, kind=body.kind, document_reference=body.document_reference,
+                                            note=body.note, by=current["id"], now=_now_utc(),
+                                            charge_key=body.charge_key, amount_cents=body.amount_cents)
+    except invoice_ledger.Unverified as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/admin/billing/ledger/findings/{finding_id}/resolve")
+async def admin_ledger_resolve(finding_id: str, body: LedgerFindingResolution, current: dict = Depends(_dep_require_admin)):
+    """Resolve one ledger finding, checked against the records first (#37 RR-24)."""
+    try:
+        return await invoice_ledger.resolve(_db, finding_id, body.model_dump(exclude_none=True), by=current["id"], now=_now_utc())
+    except invoice_ledger.Unverified as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/admin/billing/ledger/reconciled")
+async def admin_ledger_reconciled(body: LedgerReconciledBody, current: dict = Depends(_dep_require_admin)):
+    """Let invoicing run again, once every finding is resolved and still verifies (#37 RR-24)."""
+    outstanding = await invoice_ledger.mark_reconciled(_db, by=current["id"], note=body.note, now=_now_utc())
+    if outstanding:
+        raise HTTPException(409, {"message": "The ledger is not reconciled yet.", "outstanding": outstanding})
+    return {"status": "reconciled"}
+
+
+async def _create_invoice(dealership_id: str, year: int, month: int, generated_by: str, email_to: Optional[str] = None) -> Optional[dict]:
+    """Create, store and email one dealership's invoice for one month. Returns None when the period is
+    already invoiced or has no billable activity. Shared by the admin endpoint and the monthly scheduler."""
     d = await _db.dealerships.find_one({"id": dealership_id})
     if not d:
         return None
-    start = datetime(year, month, 1, tzinfo=timezone.utc)
-    end = datetime(year + (1 if month == 12 else 0), 1 if month == 12 else month + 1, 1, tzinfo=timezone.utc)
-    # Skip if we've already generated an invoice for this period.
-    existing = await _db.dealer_invoices.find_one({
-        "dealership_id": dealership_id,
-        "period_start": start.date().isoformat(),
-    })
-    if existing:
-        return None
-    line_items: list[dict] = []
-    subtotal_cents = 0
-    async for s in _db.submissions.find(
-        {"dealership_id": dealership_id, "retracted": {"$ne": True},
-         "billing_charge_cents": {"$gt": 0},
-         "priced_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}},
-        {"_id": 0, "reference": 1, "billing_charge_cents": 1, "make_name": 1, "model_name": 1, "year": 1, "priced_at": 1},
-    ).sort("priced_at", 1):
-        desc = f"{s.get('reference', '')} · {s.get('year', '')} {s.get('make_name', '')} {s.get('model_name', '')}"
-        line_items.append({"type": "submission", "reference": s.get("reference"),
-                           "date": (s.get("priced_at") or "").split("T")[0],
-                           "description": desc.strip(),
-                           "amount_cents": int(s.get("billing_charge_cents") or 0)})
-        subtotal_cents += int(s.get("billing_charge_cents") or 0)
-    async for v in _db.vin_report_orders.find(
-        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0},
-         "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}},
-        {"_id": 0, "reference": 1, "report_type": 1, "vin": 1, "billing_charge_cents": 1, "created_at": 1},
-    ).sort("created_at", 1):
-        line_items.append({"type": "vin_report", "reference": v.get("reference"),
-                           "date": (v.get("created_at") or "").split("T")[0],
-                           "description": f"VIN report ({v.get('report_type', '')}) · {v.get('vin', '')}".strip(),
-                           "amount_cents": int(v.get("billing_charge_cents") or 0)})
-        subtotal_cents += int(v.get("billing_charge_cents") or 0)
-    if subtotal_cents <= 0:
-        return None
+    paused = await invoice_ledger.billing_paused(_db)
+    if paused:  # an unreconciled ledger must not produce more invoices (#37 RR-18)
+        raise BillingPaused(paused)
+    start, end = _period_bounds(year, month)
+    period_start = start.date().isoformat()
     company = await _get_company_settings()
-    vat_percent = float(company.get("vat_rate_percent") or 15.0)
-    vat_cents = int(round(subtotal_cents * (vat_percent / 100.0)))
-    total_cents = subtotal_cents + vat_cents
-    reference = await _next_ref("inv_seq", "INV")
-    doc = {
-        "id": str(uuid.uuid4()), "reference": reference, "dealership_id": dealership_id,
-        "period_start": start.date().isoformat(),
-        "period_end": (end - timedelta(days=1)).date().isoformat(),
-        "period_label": start.strftime("%B %Y"),
-        "line_items": line_items,
-        "subtotal_cents": subtotal_cents, "vat_cents": vat_cents,
-        "vat_rate_percent": vat_percent, "total_cents": total_cents,
-        "total_paid_cents": 0, "status": "outstanding",
-        "generated_at": _now_utc(), "generated_by": current_user_id,
-    }
-    # PDF is regenerated on demand via the streaming endpoint; skip
-    # Cloudinary (raw PDFs are 401-blocked by default policy).
-    await _db.dealer_invoices.insert_one(doc)
-    to_addr = (d.get("accounts_contact") or {}).get("email")
-    if to_addr and _send_email:
-        try:
-            await _send_email(
-                to=to_addr,
-                subject=f"Invoice {reference} — {doc['period_label']} — {company['trading_name']}",
-                html=_invoice_email_html(doc, d, company, None),
-            )
-            await _db.dealer_invoices.update_one({"id": doc["id"]},
-                {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}})
-            doc["emailed_to"] = to_addr
-        except Exception as e:
-            logger.warning("Invoice email failed: %s", e)
+    vat_percent = _vat_rate(company)
+    # One run per dealership and period at a time, in one transaction (#37 RR-2): the charges are read, the ones no
+    # invoice has billed yet are kept, and the invoice, its number and one allocation per charge commit together.
+    # A concurrent run waits and then finds nothing left to bill, so no charge is billed twice and no invoice number
+    # is used up by a run that doesn't issue an invoice.
+    await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
+    async with docstore.transaction(_db):
+        await docstore.lock(f"invoice:{dealership_id}:{period_start}")
+        line_items = await _invoice_line_items(dealership_id, start, end)
+        billed = await invoice_ledger.already_invoiced(_db, line_items)
+        # A period already invoiced gets a supplementary invoice for the charges that reached it later (R32-13).
+        line_items = [li for li in line_items if invoice_ledger.charge_key(li) not in billed]
+        if not line_items:
+            return None
+        issued = await _db.dealer_invoices.find({"dealership_id": dealership_id, "period_start": period_start},
+                                                {"_id": 0, "supplement": 1}).to_list(None)
+        supplement = max((inv.get("supplement") or 0 for inv in issued), default=-1) + 1
+        now = _now_utc()
+        doc = {
+            "id": str(uuid.uuid4()),
+            "reference": await _next_ref("inv_seq", "INV"),
+            "dealership_id": dealership_id,
+            "period_start": period_start,
+            "period_end": (end - timedelta(days=1)).date().isoformat(),
+            "period_label": start.strftime("%B %Y") + (f" (supplementary {supplement})" if supplement else ""),
+            "supplement": supplement,
+            # The legal details as they were when it was issued: later edits to the company settings or the
+            # dealership don't change an issued tax invoice (R32-13).
+            "issuer": {k: v for k, v in company.items() if k != "_id"},
+            "customer": {k: d.get(k) for k in _CUSTOMER_FIELDS if k in d},
+            "line_items": line_items,
+            **_invoice_totals(line_items, vat_percent),
+            "vat_rate_percent": vat_percent,
+            "total_paid_cents": 0,
+            "status": "outstanding",
+            "generated_at": now,
+            "generated_by": generated_by,
+        }
+        # The PDF is rendered on demand from the stored line items (Cloudinary blocks raw PDFs).
+        await _db.dealer_invoices.insert_one(doc)
+        await _db[invoice_ledger.ALLOCATIONS].insert_many(invoice_ledger.allocation_rows(doc, line_items, now))
+    to_addr = email_to or (d.get("accounts_contact") or {}).get("email")
+    if to_addr and await _email_invoice(doc, doc["customer"], doc["issuer"], to_addr,
+                                        f"Invoice {doc['reference']} — {doc['period_label']} — {company['trading_name']}"):
+        doc["emailed_to"] = to_addr
+    doc.pop("_id", None)
     return doc
 
 
-async def run_monthly_invoice_batch() -> dict:
-    """Called by the scheduler on the 1st of each month at 09:00 SAST.
-    Generates invoices for every dealership for the PRIOR calendar
-    month. Idempotent: `_generate_invoice_for_dealer` skips
-    dealerships that already have an invoice for the target period.
-    Also safely callable ad-hoc via `POST /admin/billing/run-monthly-batch`.
-    """
-    now = datetime.now(timezone.utc)
-    # Prior month
-    year, month = (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
+async def ensure_billing_indexes() -> None:
+    """Uniqueness the billing code relies on, enforced by the database. Called at startup.
+    One invoice per dealership per period; one order per report type per submission."""
+    from unique_indexes import ensure_unique_indexes
+    failed = await ensure_unique_indexes(_db)
+    if failed:
+        raise RuntimeError(f"Required unique indexes missing: {', '.join(failed)}")
+
+
+async def run_monthly_invoice_batch(year: Optional[int] = None, month: Optional[int] = None) -> dict:
+    """Generate invoices for every dealership for one month (default: the prior calendar month, SAST).
+    Idempotent: `_create_invoice` skips dealerships already invoiced for the period. Run by the scheduler
+    and callable ad hoc via `POST /admin/billing/run-monthly-batch`."""
+    if year is None or month is None:
+        year, month = _prior_month_sast()
+    paused = await invoice_ledger.billing_paused(_db)
+    if paused:  # logged once; not marked complete, so it runs once the ledger is reconciled
+        logger.error("Monthly invoice batch (%s-%02d) not run: %s", year, month, paused)
+        return {"generated": 0, "skipped": 0, "failed": 1, "paused": paused, "year": year, "month": month}
     generated = 0
     skipped = 0
+    failed = 0
     async for d in _db.dealerships.find({}, {"_id": 0, "id": 1}):
         try:
-            res = await _generate_invoice_for_dealer(d["id"], year, month, current_user_id="system:cron")
+            res = await _create_invoice(d["id"], year, month, "system:cron")
             if res:
                 generated += 1
             else:
                 skipped += 1
-        except Exception as e:
-            logger.warning("Monthly invoice for %s failed: %s", d["id"], e)
-    logger.info("Monthly invoice batch: %s generated, %s skipped (period=%s-%02d)", generated, skipped, year, month)
-    return {"generated": generated, "skipped": skipped, "year": year, "month": month}
+        except Exception:
+            failed += 1
+            logger.exception("Monthly invoice for %s failed", d["id"])
+    logger.info("Monthly invoice batch: %s generated, %s skipped, %s failed (period=%s-%02d)", generated, skipped, failed, year, month)
+    return {"generated": generated, "skipped": skipped, "failed": failed, "year": year, "month": month}
+
+
+def _sast_month(iso: Optional[str]) -> Optional[tuple[int, int]]:
+    try:
+        t = datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(SAST)
+        return t.year, t.month
+    except ValueError:
+        return None
+
+
+async def _invoicing_began() -> Optional[datetime]:
+    """The first month any invoice was issued for. Charges before it predate invoicing (e.g. imported history) and
+    are never invoiced automatically; they are reported instead."""
+    first = await _db.dealer_invoices.find({}, {"_id": 0, "period_start": 1}).sort("period_start", 1).limit(1).to_list(1)
+    if not first:
+        return None
+    d = date.fromisoformat(first[0]["period_start"])
+    return datetime(d.year, d.month, 1, tzinfo=SAST)
+
+
+async def reconcile_uninvoiced_charges(now: Optional[datetime] = None, full: Optional[bool] = None) -> dict:
+    """Invoice every charge no invoice has billed yet, in bounded pages (routes/billing_reconcile.py)."""
+    from routes.billing_reconcile import reconcile_uninvoiced_charges as run
+    return await run(now=now, full=full)
 
 
 @router.post("/admin/billing/run-monthly-batch")
@@ -953,7 +1296,8 @@ def _build_invoice_pdf(invoice: dict, dealership: dict, company: dict) -> bytes:
     # Line items
     rows = [["#", "Date", "Description", "Amount"]]
     for i, li in enumerate(invoice["line_items"], 1):
-        rows.append([str(i), li["date"], Paragraph(li["description"], styles["BodyText"]), _rand(li["amount_cents"])])
+        desc = _xml_escape(li["description"]) + (" <i>(incl. VAT)</i>" if li.get("vat_inclusive") else "")
+        rows.append([str(i), li["date"], Paragraph(desc, styles["BodyText"]), _rand(li["amount_cents"])])
     items = Table(rows, colWidths=[10 * mm, 22 * mm, 118 * mm, 30 * mm], repeatRows=1)
     items.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), _rlcolors.HexColor("#0F172A")),
@@ -971,7 +1315,8 @@ def _build_invoice_pdf(invoice: dict, dealership: dict, company: dict) -> bytes:
     ]))
     body.append(items)
     body.append(Spacer(1, 8))
-    totals, _, _, _ = _totals_table(invoice["subtotal_cents"], invoice.get("vat_rate_percent", 15.0))
+    # Render the stored figures: older invoices added VAT on top, newer ones extract it from VAT-inclusive fees.
+    totals = _totals_table(invoice["subtotal_cents"], invoice["vat_cents"], invoice["total_cents"], invoice.get("vat_rate_percent", 15.0))
     body.append(totals)
     body.append(Spacer(1, 12))
     body.append(Paragraph(
@@ -1000,7 +1345,9 @@ def _invoice_email_html(invoice: dict, dealership: dict, company: dict, pdf_url:
   <h2 style="margin:0 0 10px;">Invoice {invoice['reference']}</h2>
   <p>Hello {contact_name},</p>
   <p>Please find your invoice for the period <b>{invoice['period_label']}</b> below.</p>
-  <p><b>Total due:</b> {_rand(invoice['total_cents'])}<br/>
+  <p><b>Invoice total:</b> {_rand(invoice['total_cents'])}<br/>
+     <b>Paid to date:</b> {_rand(invoice.get('total_paid_cents') or 0)}<br/>
+     <b>Balance due:</b> {_rand(max(0, invoice['total_cents'] - (invoice.get('total_paid_cents') or 0)))}<br/>
      <b>Reference to use:</b> {invoice['reference']}</p>
   {link}
   <p>Thanks,<br/>{company['trading_name']}<br/>Accounts</p>
@@ -1029,23 +1376,29 @@ async def admin_statement_pdf(
 
     events: list[tuple[str, str, str, int]] = []  # (iso_ts, kind, description, delta_cents)
     for pay in payments:
-        if pay.get("invoice_id"):
+        # The amount the wallet was credited (VAT on VAT-exclusive lines isn't wallet credit).
+        credit = int(pay.get("wallet_credit_cents", pay.get("amount_cents")) or 0)
+        if pay.get("kind") == "cover_fee":  # legacy: cover fees were once stored as negative payments
+            kind, desc = "Cover fee", pay.get("notes") or "Cover placed"
+        elif pay.get("invoice_id"):
             kind = "Payment (invoice)"
             desc = f"Payment received · ref {pay.get('bank_reference', '')} (against invoice)"
         else:
             kind = "Deposit top-up"
             desc = f"Deposit top-up · ref {pay.get('bank_reference', '')}"
-        events.append((pay.get("recorded_at") or "", kind, desc, +int(pay["amount_cents"])))
+        events.append((pay.get("recorded_at") or "", kind, desc, credit))
     for inv in invoices:
         events.append((inv.get("generated_at") or "", "Invoice raised", f"{inv['reference']} · {inv['period_label']}", 0))
     for rf in refunds:
         events.append((rf.get("recorded_at") or "", "Deposit refund", rf.get("reference", ""), -int(rf["amount_cents"])))
 
-    # Also, unbilled usage as an aggregated line so the balance ties up.
+    # Every charge on its own date (RTE-15: usage used to be one undated lump at today's date, so the running
+    # balance was wrong at every earlier date). Same lines and amounts the wallet and invoices use.
+    all_time = await _invoice_line_items(dealership_id, datetime(2000, 1, 1, tzinfo=SAST), datetime(2100, 1, 1, tzinfo=SAST))
+    kinds = {"submission": "Submission fee", "vin_report": "VIN report", "report": "Vehicle report", "cover_fee": "Cover fee"}
+    for li in all_time:
+        events.append((li.get("charged_at") or "", kinds.get(li["type"], "Charge"), li["description"], -int(li["amount_cents"])))
     wallet = await _recompute_wallet(dealership_id)
-    usage_cents = wallet["usage_cents"]
-    if usage_cents:
-        events.append((_now_utc(), "Cumulative usage debits", "Submissions + VIN report fees", -usage_cents))
 
     events.sort(key=lambda e: e[0])
     running = 0
@@ -1071,9 +1424,11 @@ async def admin_statement_pdf(
         f"<b>Wallet balance as at {date.today().isoformat()}: {_rand(wallet['balance_cents'])}</b>",
         styles["BodyText"],
     )]
-    pdf = _render_pdf("STATEMENT OF ACCOUNT", body, company, d)
+    pdf = await asyncio.to_thread(_render_pdf, "STATEMENT OF ACCOUNT", body, company, d)
+    # Header values must be latin-1: a name like "Société" crashed the download with a 500 (RTE-15).
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", d.get("name") or "dealership").strip("_") or "dealership"
     return Response(content=pdf, media_type="application/pdf", headers={
-        "Content-Disposition": f"inline; filename=statement_{d['name'].replace(' ','_')}_{date.today().isoformat()}.pdf",
+        "Content-Disposition": f"inline; filename=statement_{safe}_{date.today().isoformat()}.pdf",
     })
 
 
@@ -1372,40 +1727,46 @@ __all__ = [
 import asyncio as _billing_asyncio  # avoid clashes with server.py imports
 
 
+def _prior_month_sast(now: Optional[datetime] = None) -> tuple[int, int]:
+    now = (now or datetime.now(timezone.utc)).astimezone(SAST)
+    return (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
+
+
 async def _monthly_scheduler_loop() -> None:
-    """Long-running task. Cancelled cleanly on FastAPI shutdown."""
+    """Long-running task, cancelled on shutdown. Every 15 minutes it checks whether last month's batch has
+    completed and runs it if not, so a server that was down on the 1st catches up when it comes back, and
+    dealerships that failed are retried. Safe on several instances at once: invoice creation is idempotent
+    per dealership and period (unique index), so the marker only saves repeated work."""
     logger.info("Monthly invoice scheduler started")
+    import governance
+    governance._system_actor.set("billing-scheduler")
     while True:
         try:
-            now = datetime.now(timezone.utc)
-            # Only actually invoice on the 1st of the month. Prior
-            # month runs are stored under a `year-month` sentinel so
-            # a same-day restart doesn't fire the batch twice.
-            if now.day == 1:
-                prev_year, prev_month = (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
-                sentinel_key = f"monthly_invoice:{prev_year:04d}-{prev_month:02d}"
-                already = await _db.billing_scheduler.find_one({"_id": sentinel_key})
-                if not already:
-                    logger.info("Monthly invoice batch triggered by scheduler (period=%s-%02d)", prev_year, prev_month)
-                    try:
-                        result = await run_monthly_invoice_batch()
-                        await _db.billing_scheduler.update_one(
-                            {"_id": sentinel_key},
-                            {"$set": {"ran_at": _now_utc(), "result": result}},
-                            upsert=True,
-                        )
-                    except Exception as e:
-                        logger.exception("Monthly invoice batch failed: %s", e)
+            year, month = _prior_month_sast()
+            key = f"monthly_invoice:{year:04d}-{month:02d}"
+            marker = await _db.billing_scheduler.find_one({"_id": key}) or {}
+            if not marker.get("completed", "ran_at" in marker):  # markers written before 2026-11-30 mean it ran
+                logger.info("Monthly invoice batch triggered by scheduler (period=%s-%02d)", year, month)
+                result = await run_monthly_invoice_batch(year, month)
+                await _db.billing_scheduler.update_one(
+                    {"_id": key},
+                    {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
+                    upsert=True,
+                )
+            # Daily, after the monthly batch: charges that reached an already invoiced month, however late (RR-1).
+            day_key = f"reconcile:{datetime.now(SAST).date().isoformat()}"
+            if not (await _db.billing_scheduler.find_one({"_id": day_key}) or {}).get("completed"):
+                result = await reconcile_uninvoiced_charges()
+                await _db.billing_scheduler.update_one(
+                    {"_id": day_key}, {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
+                    upsert=True)
+            await retry_failed_invoice_emails()
+            await release_stale_in_flight()  # purchases cut off before their vendor answered: released, not charged
         except _billing_asyncio.CancelledError:
             raise
-        except Exception as e:
-            # Never let a bad iteration kill the loop.
-            logger.warning("Monthly scheduler iteration errored: %s", e)
-        # Sleep 15 minutes between polls. Cheap and reliable.
-        try:
-            await _billing_asyncio.sleep(15 * 60)
-        except _billing_asyncio.CancelledError:
-            raise
+        except Exception:
+            logger.exception("Monthly scheduler iteration errored")  # never let a bad iteration kill the loop
+        await _billing_asyncio.sleep(15 * 60)
 
 
 def start_monthly_invoice_scheduler() -> _billing_asyncio.Task:

@@ -22,10 +22,13 @@ Design:
 """
 
 from __future__ import annotations
+import asyncio
 
 import hashlib
 import secrets
 import uuid
+
+import governance
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -33,9 +36,14 @@ from fastapi import APIRouter, Depends, HTTPException, Header, Request, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from services.outvin_client import fetch_outvin_spec, is_outvin_supported_make
+from services.outvin_client import fetch_outvin_spec
 
-from server import db, get_current_user, now_utc, logger
+from core.auth import require_admin
+from core.config import logger
+from core.db import db
+from core.util import now_utc
+from core.vin import clean_vin
+
 
 router = APIRouter()
 
@@ -76,13 +84,12 @@ async def _resolve_partner_client(
     # Optional IP allowlist — reject if set and caller isn't listed.
     allow = client.get("ip_allowlist") or []
     if allow and request is not None:
-        # Best-effort IP resolution — prefer X-Forwarded-For (ingress in
-        # a Kubernetes cluster like ours), fall back to socket address.
-        xff = request.headers.get("x-forwarded-for") or ""
-        client_ip = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "")
-        if client_ip and client_ip not in allow:
-            logger.warning("partner_api: IP %s not on allowlist for client %s", client_ip, client.get("name"))
+        # The address our proxy saw: a caller-supplied X-Forwarded-For must not satisfy the allowlist.
+        client_ip = governance.request_ip(request)
+        if client_ip not in allow:  # an unknown address fails closed
+            logger.warning("partner_api: IP %s not on allowlist for client %s", client_ip or "unknown", client.get("name"))
             raise HTTPException(403, "IP address not on this API key's allowlist.")
+    governance.set_actor({"id": client.get("id"), "name": client.get("name"), "role": "partner"}, actor_type="partner")
     return client
 
 
@@ -140,7 +147,7 @@ async def partner_vin_lookup(
       500 — internal error (NOT billed)
       502 — upstream vendor error (NOT billed)
     """
-    vin = (vin or "").strip().upper()
+    vin = clean_vin(vin)
     if len(vin) < 11 or len(vin) > 25:
         raise HTTPException(400, "Please provide a valid VIN (11–25 chars).")
 
@@ -156,12 +163,18 @@ async def partner_vin_lookup(
     # -----------------------------------------------------------------
     limit_per_min = int(client.get("rate_limit_per_min") or 30)
     if limit_per_min > 0:
-        window_start_iso = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
-        recent = await db.partner_api_calls.count_documents({
+        # Reserve a slot first, then count (RTE-17): counting before recording let a burst of simultaneous
+        # requests all see room under the limit. A rejected request gives its slot back, so throttled calls
+        # don't extend the lock-out. Slots expire on their own (TTL index on `at`).
+        now_dt = datetime.now(timezone.utc)
+        await db.partner_api_rate.create_index("at", expireAfterSeconds=120)
+        await db.partner_api_rate.insert_one({"id": call_id, "client_id": client["id"], "at": now_dt})
+        recent = await db.partner_api_rate.count_documents({
             "client_id": client["id"],
-            "started_at": {"$gte": window_start_iso},
+            "at": {"$gte": now_dt - timedelta(seconds=60)},
         })
-        if recent >= limit_per_min:
+        if recent > limit_per_min:
+            await db.partner_api_rate.delete_one({"id": call_id})
             # Log the throttle so the admin can see them in the usage
             # audit trail. cost_billed_zar stays 0 — rejected calls are
             # never billed.
@@ -177,11 +190,12 @@ async def partner_vin_lookup(
                     "outvin_hit": False,
                     "cost_billed_zar": 0,
                     "error": f"Rate limit exceeded ({limit_per_min}/min)",
-                    "ip": (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else ""),
+                    "ip": governance.request_ip(request),
                     "started_at": started_at,
                     "completed_at": now_utc(),
                 })
             except Exception:  # pragma: no cover
+                logger.warning("partner_vin_lookup: handled failure, continuing with: pass", exc_info=True)
                 pass
             raise HTTPException(
                 429,
@@ -285,7 +299,7 @@ async def partner_vin_lookup(
                 "outvin_hit": outvin_hit,
                 "cost_billed_zar": cost if billed else 0,
                 "error": error,
-                "ip": (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else ""),
+                "ip": governance.request_ip(request),
                 "started_at": started_at,
                 "completed_at": now_utc(),
             })
@@ -338,10 +352,8 @@ class PartnerClientCreate(BaseModel):
 @router.post("/admin/partner-clients")
 async def admin_create_partner_client(
     payload: PartnerClientCreate,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     raw_key = "fbp_" + secrets.token_urlsafe(32)
     client_id = str(uuid.uuid4())
     doc = {
@@ -371,9 +383,7 @@ async def admin_create_partner_client(
 
 
 @router.get("/admin/partner-clients")
-async def admin_list_partner_clients(current: dict = Depends(get_current_user)):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
+async def admin_list_partner_clients(current: dict = Depends(require_admin)):
     rows = [
         r async for r in db.partner_api_clients.find(
             {}, {"_id": 0, "api_key_hash": 0}
@@ -385,10 +395,8 @@ async def admin_list_partner_clients(current: dict = Depends(get_current_user)):
 @router.post("/admin/partner-clients/{client_id}/rotate-key")
 async def admin_rotate_partner_key(
     client_id: str,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     client = await db.partner_api_clients.find_one({"id": client_id})
     if not client:
         raise HTTPException(404, "Client not found")
@@ -411,10 +419,8 @@ async def admin_rotate_partner_key(
 @router.post("/admin/partner-clients/{client_id}/revoke")
 async def admin_revoke_partner_client(
     client_id: str,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     r = await db.partner_api_clients.update_one(
         {"id": client_id},
         {"$set": {"active": False, "revoked_at": now_utc()}},
@@ -439,10 +445,8 @@ class PartnerClientUpdate(BaseModel):
 async def admin_update_partner_client(
     client_id: str,
     payload: PartnerClientUpdate,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     updates = {k: v for k, v in payload.dict(exclude_none=True).items()}
     if not updates:
         raise HTTPException(400, "No fields to update.")
@@ -458,31 +462,27 @@ async def admin_update_partner_client(
 async def admin_partner_usage(
     client_id: str,
     month: Optional[str] = Query(None, description="YYYY-MM. Defaults to current month."),
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
     """Monthly usage summary for a specific partner client — feeds the
     admin's invoicing workflow."""
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     client = await db.partner_api_clients.find_one({"id": client_id})
     if not client:
         raise HTTPException(404, "Client not found")
     if month:
         try:
             y, m = month.split("-")
-            start = datetime(int(y), int(m), 1, tzinfo=timezone.utc)
+            y, m = int(y), int(m)
         except Exception:
             raise HTTPException(400, "month must be YYYY-MM")
     else:
-        now = datetime.now(timezone.utc)
-        start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
-    # end = 1st of next month
-    end_m = start.month + 1
-    end_y = start.year
-    if end_m > 12:
-        end_m = 1
-        end_y += 1
-    end = datetime(end_y, end_m, 1, tzinfo=timezone.utc)
+        from routes.billing import SAST
+        local = datetime.now(SAST)
+        y, m = local.year, local.month
+    # The month runs 00:00 SAST on the 1st to the next 1st, like invoices (RTE-18).
+    from routes.billing import _period_bounds
+    start, end = _period_bounds(y, m)
+    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
     q = {"client_id": client_id, "started_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
     pipeline = [
@@ -735,7 +735,7 @@ def _build_partner_api_docs_pdf() -> bytes:
 async def partner_api_docs_pdf():
     """Public — anyone with the URL can download the integration guide."""
     try:
-        pdf_bytes = _build_partner_api_docs_pdf()
+        pdf_bytes = await asyncio.to_thread(_build_partner_api_docs_pdf)
     except Exception as e:  # pragma: no cover
         logger.exception("partner_api docs PDF build failed")
         raise HTTPException(500, f"Failed to build PDF: {e}")

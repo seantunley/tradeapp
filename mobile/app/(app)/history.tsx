@@ -270,7 +270,7 @@ export default function HistoryScreen() {
             <Text style={styles.priceText}>{formatZAR(item.price)}</Text>
           ) : item.status === "declined" ? (
             <Text style={[styles.priceText, { color: colors.textSecondary, fontSize: 12 }]}>
-              Not charged
+              No offer
             </Text>
           ) : null}
         </View>
@@ -347,7 +347,7 @@ export default function HistoryScreen() {
             returnKeyType="search"
           />
           {q.length > 0 ? (
-            <TouchableOpacity onPress={() => setQ("")} testID="history-clear">
+            <TouchableOpacity onPress={() => setQ("")} testID="history-clear" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close-circle" size={16} color={colors.textDisabled} />
             </TouchableOpacity>
           ) : null}

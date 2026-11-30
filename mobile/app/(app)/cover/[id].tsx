@@ -24,7 +24,7 @@ export default function CoverDetailRedirect() {
     router.replace({ pathname: "/vehicle/[id]", params: { id, cover: "1" } });
   }, [id, router]);
   return (
-    <View style={[styles.center, { backgroundColor: colors.background }]}>
+    <View style={[styles.center, { backgroundColor: colors.bg }]}>
       <ActivityIndicator color={colors.primary} />
     </View>
   );

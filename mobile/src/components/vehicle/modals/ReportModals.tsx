@@ -61,10 +61,10 @@ export function ConfirmReportModal({
           </View>
           <Text style={styles.reportModalReport}>{report?.name}</Text>
           <Text style={styles.reportModalPrice}>
-            R{report?.cost_zar?.toFixed(0) ?? "0"}
+            R{report?.cost_zar?.toFixed(0) ?? "0"} excl. VAT
           </Text>
           <Text style={styles.reportModalBody}>
-            By continuing, you accept the charge of R{report?.cost_zar?.toFixed(0) ?? "0"}.
+            By continuing, you accept the charge of R{report?.cost_zar?.toFixed(0) ?? "0"} plus VAT.
             This amount will be added to your next TradeAPP invoice alongside the R50 valuation fee.
           </Text>
           <Text style={styles.reportModalBodySmall}>
@@ -146,7 +146,7 @@ export function ViewReportModal({
                 VIN {report?.vin} · Delivered {(report?.delivered_at || report?.ordered_at || "").slice(0, 10)}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} testID="close-report-viewer">
+            <TouchableOpacity onPress={onClose} testID="close-report-viewer" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={26} color={colors.text} />
             </TouchableOpacity>
           </View>

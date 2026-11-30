@@ -22,6 +22,7 @@ forgot-password rate-limit path before shipping.
 """
 
 from __future__ import annotations
+import asyncio
 
 import os
 import re
@@ -29,26 +30,21 @@ import secrets as _pw_secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-import httpx
 import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from server import (
-    db,
-    get_current_user,
-    verify_password,
-    hash_password,
-    sign_token,
-    _get_user_dealership_id,
-    allocate_unique_code,
-    logger,
-    JWT_SECRET,
-    RegisterRequest,
-)
+from core.auth import (DOWNLOAD_GRANT_SECONDS, get_current_user, hash_password, is_cover_agent, is_manager, sign_download_grant,
+                       sign_token, verify_password)
+from core.config import logger, JWT_SECRET
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.util import agreement_is_current
+from models.registration import RegisterRequest
+from services.referral import allocate_unique_code
 
 
 router = APIRouter()
@@ -81,8 +77,11 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
 
 @router.post("/auth/login")
 async def login(payload: LoginRequest):
+    import governance
     user = await db.users.find_one({"email": payload.email.lower()})
-    if not user or not verify_password(payload.password, user["password_hash"]):
+    if not user or not await asyncio.to_thread(verify_password, payload.password, user.get("password_hash")):
+        await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
+                                entity_id=(user or {}).get("id"), details={"email": payload.email.lower(), "known_account": bool(user)})
         raise HTTPException(401, "Invalid email or password")
     # Soft-deleted accounts (self-service deletion, 30-day tombstone)
     # cannot log in — the sensitive Auth path fails ambiguously so we
@@ -102,6 +101,9 @@ async def login(payload: LoginRequest):
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
     token = sign_token(user["id"], user["email"], user["role"])
+    governance.set_actor(user)
+    await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
+                            dealership_id=user.get("dealership_id"))
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None
@@ -151,7 +153,8 @@ async def login(payload: LoginRequest):
             "role": user["role"],
             "active": user.get("active", True),
             "archived_at": user.get("archived_at"),
-            "agreement_accepted_at": user.get("agreement_accepted_at"),
+            # Only an acceptance of the current terms counts; otherwise the app asks again.
+            "agreement_accepted_at": user.get("agreement_accepted_at") if agreement_is_current(user.get("agreement_accepted_at")) else None,
             "dealer_info": user.get("dealer_info"),
             "company_info": user.get("company_info"),
             "profile_pic": user.get("profile_pic"),
@@ -159,7 +162,9 @@ async def login(payload: LoginRequest):
             "dealership_id": dealership_id,
             "referral_code": referral_code,
             "referred_by": referred_by_payload,
-            "is_pricing_agent": bool(user.get("is_pricing_agent")),
+            "is_manager": is_manager(user),
+            "is_cover_agent": is_cover_agent(user),
+            "is_pricing_agent": is_manager(user) or is_cover_agent(user),  # older app builds
         },
     }
 
@@ -409,13 +414,11 @@ async def reset_password(payload: ResetPasswordRequest):
     if consumed.modified_count != 1:
         raise HTTPException(400, "This reset link has already been used. Please request a new one.")
 
-    new_hash = hash_password(new_password)
+    new_hash = await asyncio.to_thread(hash_password, new_password)
     await db.users.update_one(
         {"id": user_id},
         {"$set": {
             "password_hash": new_hash,
-            # Legacy field kept in sync (some older code still reads it).
-            "password_hashed": new_hash,
             # Reset lockout state so a locked account can log in again
             # immediately after a successful reset.
             "failed_login_count": 0,
@@ -427,10 +430,25 @@ async def reset_password(payload: ResetPasswordRequest):
     return {"status": "ok", "message": "Password updated. You can now sign in."}
 
 
+class DownloadGrantRequest(BaseModel):
+    path: str = Field(min_length=6, max_length=300)
+
+
+@router.post("/auth/download-grant")
+async def download_grant(payload: DownloadGrantRequest, current: dict = Depends(get_current_user)):
+    """A five-minute link token for one document path, for opening it outside the app (in-app browser, file
+    download). The endpoint itself still checks the user may see that document."""
+    if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
+        raise HTTPException(400, "Invalid path")
+    return {"token": sign_download_grant(current["id"], payload.path), "expires_in": DOWNLOAD_GRANT_SECONDS}
+
+
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
     # Include billing-related fields that the client uses to gate flows.
     current["active"] = current.get("active", True)
+    if not agreement_is_current(current.get("agreement_accepted_at")):
+        current["agreement_accepted_at"] = None  # accepted the old fee terms: the app asks again
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.
@@ -474,7 +492,9 @@ async def me(current: dict = Depends(get_current_user)):
                     "dealership": rb_dship_name,
                     "code": current.get("referred_by_code") or referrer.get("referral_code"),
                 }
-    current["is_pricing_agent"] = bool(current.get("is_pricing_agent"))
+    current["is_manager"] = is_manager(current)
+    current["is_cover_agent"] = is_cover_agent(current)
+    current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
     return {"user": current}
 
 
@@ -572,7 +592,7 @@ async def delete_my_account(
     fresh = await db.users.find_one({"id": current["id"]})
     if not fresh:
         raise HTTPException(404, "User not found")
-    if not verify_password(payload.password, fresh["password_hash"]):
+    if not await asyncio.to_thread(verify_password, payload.password, fresh.get("password_hash")):
         raise HTTPException(401, "Password does not match — please re-enter it and try again.")
     if fresh.get("role") == "admin":
         raise HTTPException(
@@ -603,22 +623,16 @@ async def delete_my_account(
                 "You are the last remaining user on this dealership. "
                 "Please contact TradeAPP support to close the dealership account.",
             )
-    now = datetime.now(timezone.utc).isoformat()
-    purge_after = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
-    await db.users.update_one(
-        {"id": fresh["id"]},
-        {"$set": {
-            "deleted_at": now,
-            "purge_after": purge_after,
-            "deleted_reason": (payload.reason or "").strip() or None,
-            "active": False,  # extra safety belt so any legacy code that
-                              # checks .active also sees the account as off.
-        }},
-    )
-    logger.info("User %s soft-deleted (purge_after=%s)", fresh.get("email"), purge_after)
+    # The account moves to the trash: it stops working at once (it no longer exists for sign-in or
+    # tokens) and TradeAPP can restore it from Data Governance → Trash.
+    import trash
+    reason = (payload.reason or "").strip()
+    await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
+                              reason="Deleted by the user" + (f": {reason}" if reason else ""))
+    logger.info("User %s deleted their account (moved to trash)", fresh.get("id"))
     return {
         "deleted": True,
-        "purge_after": purge_after,
+        "purge_after": None,
         "message": (
             "Your account has been deactivated. "
             "TradeAPP retains your dealership records for legal and auditing purposes."

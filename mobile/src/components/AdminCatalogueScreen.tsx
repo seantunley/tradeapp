@@ -41,7 +41,7 @@ type CataloguePayload = {
 // This screen is only imported from WebAdminDashboard (no native route),
 // but uses the C2 Platform.OS === "web" COCKPIT_PALETTE ternary idiom for
 // codebase consistency. COCKPIT_PALETTE adds a `surface` key (not on the
-// Palette type) because this file reads colors.surface for several
+// Palette type) because this file reads colors.card for several
 // backgrounds (search box, bulk CTAs, make cards, chips).
 const COCKPIT_PALETTE: any = {
   bg: "#151515",
@@ -268,7 +268,7 @@ export default function AdminCatalogueScreen() {
             autoCapitalize="none"
           />
           {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch("")} hitSlop={8}>
+            <TouchableOpacity onPress={() => setSearch("")} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
@@ -458,7 +458,7 @@ const makeStyles = (colors: Palette) =>
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: radius.sm,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.card,
       borderWidth: 1,
       borderColor: colors.border,
     },
@@ -480,7 +480,7 @@ const makeStyles = (colors: Palette) =>
       paddingHorizontal: 10,
       paddingVertical: Platform.OS === "web" ? 8 : 6,
       borderRadius: radius.sm,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.card,
       borderWidth: 1,
       borderColor: colors.border,
     },
@@ -498,14 +498,14 @@ const makeStyles = (colors: Palette) =>
       paddingVertical: 6,
       borderRadius: radius.sm,
       borderWidth: 1,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.card,
     },
     bulkBtnText: { fontSize: 11, fontWeight: "800" },
     makeCard: {
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: radius.sm,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.card,
       marginBottom: 8,
     },
     makeRow: {

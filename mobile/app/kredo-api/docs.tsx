@@ -142,7 +142,7 @@ export default function PartnerApiDocsScreen() {
           <Text style={s.codeText}>GET /api/partner/v1/usage/current-month</Text>
         </View>
         <Text style={s.p}>
-          Returns your calling account's usage in the current calendar
+          Returns your calling account&apos;s usage in the current calendar
           month so you can reconcile against your invoice.
         </Text>
         <View style={s.code}>
@@ -162,7 +162,7 @@ export default function PartnerApiDocsScreen() {
           Every VIN lookup is cached forever on our side (factory build
           data does not change for a given VIN). Repeat lookups for the
           same VIN return the same payload with{" "}
-          <Text style={s.mono}>"cached": true</Text> and are still billed —
+          <Text style={s.mono}>{'"cached": true'}</Text> and are still billed —
           this is the value of the reseller service.
         </Text>
 

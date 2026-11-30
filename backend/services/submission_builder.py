@@ -1,0 +1,299 @@
+"""Turns a validated submission form into the stored submission document (photo uploads, catalogue codes, references)."""
+from __future__ import annotations
+
+import asyncio
+from typing import Optional
+
+from models.submission import VehicleSubmission
+
+from core.config import logger
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.storage import _looks_like_base64_image, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
+from core.util import now_utc
+
+
+async def next_version_reference(base_ref: str) -> str:
+    """Return the next `-vN` reference for a chain of re-submitted
+    valuations (Aug 2026 Edit & Re-submit feature).
+
+    The original submission keeps its bare `FB-000156` reference. Each
+    subsequent edit-and-resubmit gets `FB-000156-v2`, `-v3`, `-v4`, …
+    We resolve the next number by looking at every submission whose
+    `original_ref` matches the base — that includes the base record itself
+    (which we tag with `original_ref` on retract so the query is symmetric).
+    """
+    highest = 1
+    cursor = db.submissions.find(
+        {"$or": [
+            {"original_ref": base_ref},
+            {"reference": base_ref},
+            {"reference": {"$regex": f"^{base_ref}-v[0-9]+$"}},
+        ]},
+        {"_id": 0, "reference": 1, "version": 1},
+    )
+    async for doc in cursor:
+        v = doc.get("version")
+        if isinstance(v, int) and v > highest:
+            highest = v
+        ref = doc.get("reference") or ""
+        if ref.startswith(base_ref + "-v"):
+            try:
+                n = int(ref.rsplit("-v", 1)[1])
+                if n > highest:
+                    highest = n
+            except (ValueError, IndexError):
+                pass
+    return f"{base_ref}-v{highest + 1}"
+
+
+# ============ Submissions ============
+async def _resolve_catalogue_mm_code(
+    make: Optional[str],
+    model: Optional[str],
+    derivative: Optional[str],
+    year_of_production: Optional[int],
+) -> Optional[str]:
+    """Look up the authoritative M&M code for a catalogue submission.
+
+    Reads the existing `vehicle_specs` collection (seeded from the
+    Kredo flatfile). Falls back to a derivative-only match when the
+    year row is missing (same derivative name shares one mm_code
+    across years). Returns None on any miss so the submit path can
+    still create the submission; downstream UI treats a null mm_code
+    gracefully.
+    """
+    if not (make and model and derivative):
+        return None
+    try:
+        q: dict = {"make": make, "model": model, "derivative": derivative}
+        if year_of_production is not None:
+            q["year_of_production"] = year_of_production
+        row = await db.vehicle_specs.find_one(q, {"_id": 0, "mm_code": 1})
+        if not row and year_of_production is not None:
+            # Year-row miss (e.g. registered year outside flatfile range) —
+            # try derivative-only; mm_code is stable across years.
+            row = await db.vehicle_specs.find_one(
+                {"make": make, "model": model, "derivative": derivative},
+                {"_id": 0, "mm_code": 1},
+            )
+        if row and row.get("mm_code"):
+            return str(row["mm_code"]).strip() or None
+    except Exception as exc:  # pragma: no cover — defensive
+        logger.warning("mm_code catalogue lookup failed: %s", exc)
+    return None
+
+
+async def _build_submission_doc(
+    payload: "VehicleSubmission",
+    current: dict,
+    *,
+    sub_id: str,
+    reference: str,
+    total_recon: Optional[float] = None,
+) -> dict:
+    """Convert a validated VehicleSubmission + user into the full mongo
+    document for the `submissions` collection.
+
+    Shared by `POST /submissions` (new submission) and
+    `POST /submissions/{id}/resubmit` (Edit & Re-submit — retracts the
+    original and creates a `-vN` version with the edited data). Handles
+    all Cloudinary uploads (main photos, licence disc, recon photos) —
+    existing HTTPS URLs are passed through untouched, so re-submits
+    don't re-upload the previous images.
+
+    Caller is responsible for inserting the returned doc into MongoDB
+    and, for re-submits, appending the retract/version metadata.
+    """
+    if total_recon is None:
+        total_recon = sum((r.get("amount_zar", 0) or 0) for r in payload.reconditioning_items)
+    # Upload photos to Cloudinary (server-side). Old submissions with base64
+    # in the DB are left untouched. New submissions store the returned https
+    # secure URL instead of the huge base64 payload.
+    photos_uploaded = await asyncio.to_thread(upload_photos_dict_to_cloudinary, payload.photos, sub_id)
+    license_disk_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
+        payload.license_disk_data,
+        folder=f"fourbuy/submissions/{sub_id}",
+        public_id="license_disk",
+    )
+    # Physical licence-disc photograph (camera capture or gallery upload).
+    # Kept alongside the decoded PDF-417 blob so admins can visually
+    # verify the disc if the decode ever looks off.
+    license_disk_photo_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
+        payload.license_disk_photo,
+        folder=f"fourbuy/submissions/{sub_id}",
+        public_id="license_disk_photo",
+    )
+    # Reconditioning items may carry EITHER a legacy single `photo` (old
+    # clients) OR a `photos` list of up to 5 base64 data URLs (new clients).
+    # We upload every base64 photo to Cloudinary and normalise storage so
+    # downstream code (mobile, web admin, PDF) can just read `photos`.
+    recon_folder = f"fourbuy/submissions/{sub_id}/recon"
+    recon_items_uploaded: list[dict] = []
+    for idx, item in enumerate(payload.reconditioning_items or []):
+        clean = dict(item)
+
+        # Collect every candidate photo — the new `photos` list first,
+        # falling back to the legacy single `photo` slot.
+        raw_photos: list = []
+        if isinstance(clean.get("photos"), list):
+            raw_photos.extend([p for p in clean["photos"] if p])
+        if clean.get("photo"):
+            raw_photos.append(clean["photo"])
+
+        uploaded_photos: list[str] = []
+        for pidx, ph in enumerate(raw_photos[:5]):
+            if _looks_like_base64_image(ph):
+                url = await asyncio.to_thread(upload_image_to_cloudinary, 
+                    ph, folder=recon_folder,
+                    public_id=f"item_{idx}_photo_{pidx}",
+                )
+                if url:
+                    uploaded_photos.append(url)
+            elif isinstance(ph, str) and ph.startswith("http"):
+                uploaded_photos.append(ph)
+
+        clean["photos"] = uploaded_photos
+        # Keep legacy `photo` field pointing at the first image so any
+        # unmigrated read-side code (older mobile/web build) still sees a
+        # thumbnail.
+        clean["photo"] = uploaded_photos[0] if uploaded_photos else None
+
+        # If a category was supplied, mirror it into `label` for
+        # backwards compatibility with the existing PDF / admin views
+        # that render `label`. The frontend also allows a custom `note`
+        # if the dealer wants to add detail (e.g. "left front tyre").
+        cat = clean.get("category")
+        if cat and not clean.get("label"):
+            clean["label"] = cat
+        elif cat and clean.get("label") and clean["label"] != cat:
+            # keep both — label was set explicitly, category is separate.
+            pass
+
+        recon_items_uploaded.append(clean)
+    dealership_id = await _get_user_dealership_id(current)
+    dealer_first = current["dealer_info"].get("first_name", "")
+    dealer_last = current["dealer_info"].get("last_name", "")
+    submitted_by_job_title = current["dealer_info"].get("job_title") or None
+    doc = {
+        "id": sub_id,
+        "reference": reference,
+        # `dealer_id` historically = the submitting user's id. It now doubles
+        # as `submitted_by_user_id` while `dealership_id` is the new
+        # aggregate for multi-user dealerships.
+        "dealer_id": current["id"],
+        "dealership_id": dealership_id,
+        "submitted_by_user_id": current["id"],
+        "submitted_by_name": (dealer_first + " " + dealer_last).strip(),
+        "submitted_by_job_title": submitted_by_job_title,
+        "submitted_at": now_utc(),
+        "dealer_email": current["email"],
+        "dealer_name": f"{dealer_first} {dealer_last}",
+        "dealer_first_name": dealer_first,
+        "dealer_phone": current["dealer_info"].get("phone", ""),
+        "company_name": current["company_info"]["company_name"],
+        # Vehicle spec (progressive filter)
+        "make_name": payload.make,
+        "model_name": payload.model,
+        "derivative_name": payload.derivative,
+        "fuel_type": payload.fuel_type,
+        "year_of_production": payload.year_of_production,
+        "transmission": payload.transmission,
+        "year": payload.year_registered,  # keep legacy alias
+        "year_registered": payload.year_registered,
+        # Kredo manufacture-range context so admins can see the discrepancy
+        # on the pricing screen without recomputing.
+        "variant_manufacture_range": payload.variant_manufacture_range,
+        "registered_after_discontinued": bool(payload.registered_after_discontinued),
+        # Free-text / classic-vehicle path. When true, the dealer
+        # bypassed the wheel-picker for a vehicle not in the M&M
+        # catalogue (e.g. pre-1990 exotics). We stamp a sentinel
+        # `FREETEXT` M&M code so downstream code paths that expect a
+        # non-null `mm_code` don't crash, and mark the submission so
+        # the pricing pipeline skips Kredo variant lookups.
+        #
+        # Catalogue path: resolve the authoritative mm_code from the
+        # seeded `vehicle_specs` collection by (make, model, derivative,
+        # year_of_production). Strictly populating the existing field
+        # — no schema change. Falls back to None if the lookup misses
+        # (e.g. flatfile gap) so legacy coercion still applies.
+        "manual_entry": bool(payload.manual_entry),
+        # Live Submissions Ticker discriminator — true iff the dealer
+        # entered via the "Cover" entry point, false for the standard
+        # Trade/Valuation path. Used only by
+        # /api/dealer/recent-submissions-ticker to label each entry.
+        "seeking_cover": bool(payload.seeking_cover),
+        "mm_code": (
+            "FREETEXT" if payload.manual_entry
+            else await _resolve_catalogue_mm_code(
+                payload.make,
+                payload.model,
+                payload.derivative,
+                payload.year_of_production,
+            )
+        ),
+        # Identity
+        "vin": payload.vin or "TBC",
+        "engine_number": payload.engine_number or "TBC",
+        "colour": payload.colour,
+        "license_disk_data": license_disk_uploaded,
+        "license_disk_photo": license_disk_photo_uploaded,
+        # Loud UI flag — set when the dealer is requesting a desktop
+        # valuation without physically inspecting the vehicle. Downstream
+        # renderers (PDF, admin dashboard, dealer detail, list views)
+        # display a "Vehicle Unseen, Subject to View & Less to Spend"
+        # banner and hide condition/recon-derived numbers.
+        "unseen": bool(payload.unseen),
+        # Condition — 4 weighted pillars form the overall condition score:
+        #   Mechanical 30% · Cosmetic 25% · Interior 25% · History 20%.
+        # exterior/tyre kept for legacy compatibility with older submissions.
+        "mechanical_condition": payload.mechanical_condition,
+        "cosmetic_condition": payload.cosmetic_condition,
+        "interior_condition": payload.interior_condition,
+        "history_condition": payload.history_condition,
+        "exterior_condition": payload.exterior_condition,
+        "tyre_condition": payload.tyre_condition,
+        "windscreen_condition": payload.windscreen_condition,
+        # Legacy analytics alias — rounded weighted score.
+        "condition": round(
+            payload.mechanical_condition * 0.30
+            + payload.cosmetic_condition * 0.25
+            + payload.interior_condition * 0.25
+            + payload.history_condition * 0.20
+        ),
+        # Service history
+        "service_history": payload.service_history,
+        "last_service_date": payload.last_service_date or "TBC",
+        "last_service_mileage": payload.last_service_mileage,  # None → treated as TBC
+        # Damage
+        "paint_evidence": payload.paint_evidence,
+        "paint_quality": payload.paint_quality if payload.paint_evidence else None,
+        "accident_damage": payload.accident_damage,
+        "accident_damage_types": payload.accident_damage_types if payload.accident_damage else [],
+        "rim_size": payload.rim_size,
+        # Reconditioning
+        "reconditioning_items": recon_items_uploaded,
+        "reconditioning_total_zar": round(float(total_recon), 2),
+        # Warranty & Maintenance Plan (dealer-declared at valuation).
+        # Legacy `factory_warranty` bool is mirrored from
+        # `factory_warranty_status == "active"` so any downstream code
+        # that still reads the bool keeps working.
+        "factory_warranty_status": payload.factory_warranty_status,
+        "maintenance_plan_status": payload.maintenance_plan_status,
+        "service_plan_status": payload.service_plan_status,
+        "factory_warranty": (payload.factory_warranty_status == "active"),
+        # Photos & mileage
+        "mileage": payload.mileage,
+        "photos": photos_uploaded,
+        "status": "pending",
+        "price": None,
+        "price_notes": None,
+        "priced_at": None,
+        "market_analysis": None,
+        "market_analysis_at": None,
+        "tyre_estimate": None,
+        "tyre_estimate_at": None,
+        "billing_accepted_at": now_utc(),
+        "created_at": now_utc(),
+    }
+    return doc

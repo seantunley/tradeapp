@@ -84,13 +84,11 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from server import (
-    db,
-    get_current_user,
-    now_utc,
-    _get_user_dealership_id,
-    _sanitise_deal_int,
-)
+from core.auth import is_manager, is_cover_agent, get_current_user
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.deals import _sanitise_deal_int
+from core.util import now_utc
 
 
 router = APIRouter()
@@ -184,7 +182,7 @@ def _days_since(iso_ts: Optional[str]) -> Optional[int]:
             dt = dt.replace(tzinfo=timezone.utc)
         delta = datetime.now(timezone.utc) - dt
         return max(0, int(delta.total_seconds() // 86400))
-    except Exception:
+    except (AttributeError, TypeError, ValueError):  # not an ISO timestamp
         return None
 
 
@@ -279,7 +277,7 @@ async def _can_write_stock(current: dict, item: dict) -> bool:
     """
     if current.get("role") == "admin":
         return True
-    if not current.get("is_pricing_agent"):
+    if not is_manager(current):
         return False
     my_dship = await _get_user_dealership_id(current)
     return (item.get("dealership_id") and item.get("dealership_id") == my_dship) or \
@@ -314,7 +312,7 @@ async def transfer_to_stock(
 
     # Caller must be managerial on this dealership (or admin).
     if current.get("role") != "admin":
-        if not current.get("is_pricing_agent"):
+        if not is_manager(current):
             raise HTTPException(403, "Only managerial users can transfer vehicles to stock.")
         my_dship = await _get_user_dealership_id(current)
         owner = sub.get("dealership_id")
@@ -390,7 +388,12 @@ async def transfer_to_stock(
         "created_at": now_iso,
         "updated_at": now_iso,
     }
-    await db.stock_items.insert_one(doc)
+    try:
+        await db.stock_items.insert_one(doc)
+    except Exception as e:  # unique (submission_id): a double click lost the race (RTE-14)
+        if "duplicate" not in str(e).lower():
+            raise
+        raise HTTPException(409, "This vehicle is already in the stock list.")
 
     # Flag the submission so the vehicle-detail screen shows the badge
     # and locks the My Offer price.
@@ -434,7 +437,7 @@ async def untransfer_from_stock(
 
     # Managerial-only.
     if current.get("role") != "admin":
-        if not current.get("is_pricing_agent"):
+        if not is_manager(current):
             raise HTTPException(403, "Only managerial users can un-transfer stock.")
         my_dship = await _get_user_dealership_id(current)
         owner = sub.get("dealership_id")
@@ -448,7 +451,9 @@ async def untransfer_from_stock(
         )
 
     if stock:
-        await db.stock_items.delete_one({"id": stock_id})
+        import trash
+        await trash.move_to_trash(db, "stock_items", {"id": stock_id},
+                                  label=f"Stock item {stock.get('stock_number') or stock_id}", reason="Un-transferred from stock")
     await db.submissions.update_one(
         {"id": sid},
         {
@@ -617,7 +622,12 @@ async def mark_sold(
     if len(sold_at_val) == 10 and sold_at_val.count("-") == 2:
         sold_at_val = f"{sold_at_val}T00:00:00+00:00"
 
-    days_to_sell = _days_since(item.get("created_at"))
+    # Days from stocking to the sale date entered (a backdated sale used to count to today, RTE-19..28).
+    try:
+        days_to_sell = max(0, (datetime.fromisoformat(sold_at_val.replace("Z", "+00:00"))
+                                - datetime.fromisoformat(str(item.get("created_at")).replace("Z", "+00:00"))).days)
+    except (TypeError, ValueError):
+        days_to_sell = _days_since(item.get("created_at"))
     update = {
         "sold": True,
         "sold_at": sold_at_val,

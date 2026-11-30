@@ -323,7 +323,7 @@ export default function RewardsScreen() {
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Redeem R{data.voucher_value_zar} {data.voucher_provider}</Text>
-              <TouchableOpacity onPress={() => setRedeemOpen(false)}>
+              <TouchableOpacity onPress={() => setRedeemOpen(false)} accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>

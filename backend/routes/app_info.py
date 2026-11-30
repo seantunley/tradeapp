@@ -1,0 +1,32 @@
+"""Version and app configuration: the running version and the minimum app version installed apps must have."""
+from __future__ import annotations
+
+import os
+
+from fastapi import APIRouter
+
+router = APIRouter()
+
+
+# ============ Health (real) ============
+@router.get("/")
+async def root():
+    from app_version import APP_VERSION
+    commit = os.environ.get("RAILWAY_GIT_COMMIT_SHA") or os.environ.get("GIT_COMMIT") or ""
+    return {"message": "TradeAPP API", "status": "ok", "version": APP_VERSION, "commit": commit[:12]}
+
+
+@router.get("/app-config")
+async def app_config():
+    """Public. Lets installed apps check whether they are still supported.
+
+    Raise MIN_APP_VERSION (env) to force every older iOS/Android build to update, e.g. after a security fix or a
+    breaking API change. The web app always loads the latest build, so it never needs this.
+    """
+    from app_version import APP_VERSION
+    return {
+        "latest_version": APP_VERSION,
+        "min_app_version": os.environ.get("MIN_APP_VERSION", "0.0.0"),
+        "ios_store_url": os.environ.get("IOS_STORE_URL", "https://apps.apple.com/app/id6826128497"),
+        "android_store_url": os.environ.get("ANDROID_STORE_URL", ""),
+    }

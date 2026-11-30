@@ -155,7 +155,7 @@ export default function EditDealershipDetailsModal({
         <Pressable style={styles.modalCard} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Edit Dealership Details</Text>
-            <TouchableOpacity testID="edit-dealership-modal-close" onPress={onClose}>
+            <TouchableOpacity testID="edit-dealership-modal-close" onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={18} color={colors.text} />
             </TouchableOpacity>
           </View>

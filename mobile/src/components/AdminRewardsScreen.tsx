@@ -248,7 +248,7 @@ export default function AdminRewardsScreen() {
           : `https://wa.me/?text=${text}`;
         try {
           if (Platform.OS === "web") {
-            (globalThis as any).open?.(waUrl, "_blank");
+            globalThis.open?.(waUrl, "_blank");
           } else {
             const supported = await Linking.canOpenURL(waUrl);
             if (supported) await Linking.openURL(waUrl);

@@ -1,0 +1,189 @@
+
+
+export type ReconItem = {
+  label: string;
+  category?: string | null;
+  amount_zar: number;
+  photo?: string | null;
+  photos?: string[];
+};
+
+export type Submission = {
+  id: string;
+  reference?: string;
+  dealer_name?: string;
+  submitted_by_name?: string | null;
+  submitted_by_job_title?: string | null;
+  submitted_at?: string | null;
+  dealership_id?: string | null;
+  company_name?: string;
+  make_name: string;
+  model_name: string;
+  derivative_name: string;
+  year: number;
+  mileage: number;
+  colour: string;
+  condition: number;
+  status: "pending" | "priced" | "declined";
+  bucket?: "incoming" | "priced" | "archived";
+  price: number | null;
+  priced_at?: string | null;
+  created_at: string;
+  factory_warranty?: boolean;
+  factory_warranty_status?: "active" | "expired" | null;
+  maintenance_plan_status?: "active" | "expired" | null;
+  accident_damage?: boolean;
+  front_photo?: string | null;
+  unseen?: boolean;
+  // M&M catalogue code — stored at submit time; TU fallback.
+  mm_code?: string | null;
+  tu_values_mm_code?: string | null;
+};
+
+export type SubmissionFull = Submission & {
+  submitter_profile_pic?: string | null;
+  submitter_cover_photo?: string | null;
+  photos?: Record<string, string>;
+  dealer_email?: string;
+  dealer_phone?: string;
+  dealer_first_name?: string;
+  license_disk_data?: string;
+  price_notes?: string | null;
+  fuel_type?: string;
+  year_of_production?: number;
+  transmission?: string;
+  year_registered?: number;
+  variant_manufacture_range?: { min?: number; max?: number } | null;
+  // Legacy fields
+  exterior_condition?: number;
+  tyre_condition?: number;
+  // Four condition pillars
+  mechanical_condition?: number;
+  cosmetic_condition?: number;
+  interior_condition?: number;
+  history_condition?: number;
+  windscreen_condition?: string;
+  service_history?: string;
+  last_service_date?: string;
+  last_service_mileage?: number | null;
+  paint_evidence?: boolean;
+  paint_quality?: string | null;
+  accident_damage_types?: string[];
+  reconditioning_items?: ReconItem[];
+  reconditioning_total_zar?: number;
+  vin?: string;
+  engine_number?: string;
+  rim_size?: number | null;
+  market_analysis?: {
+    analysis: {
+      estimated_market_range_zar?: { low: number; high: number; typical: number };
+      trade_price_estimate_zar?: number;
+      retail_price_estimate_zar?: number;
+      listings_summary?: string;
+      key_factors?: string[];
+      confidence?: string;
+      disclaimer?: string;
+    };
+    generated_at: string;
+  } | null;
+  tyre_estimate?: {
+    estimate: {
+      tyre_spec?: string;
+      per_tyre_range_zar?: { low: number; high: number; typical: number };
+      set_of_four_zar?: { low: number; high: number; typical: number };
+      fitment_and_balance_zar?: number;
+      total_replacement_estimate_zar?: number;
+      recommended_brands?: string[];
+      notes?: string;
+      confidence?: string;
+      disclaimer?: string;
+      raw?: string;
+    };
+    generated_at: string;
+  } | null;
+
+  // Kredo cached vehicle-values snapshot (locked at valuation).
+  market_values?: {
+    status?: "ok" | "loading" | "error";
+    new_list_price_zar?: number | null;
+    retail_price_zar?: number | null;
+    trade_price_zar?: number | null;
+    mm_code?: string | null;
+    fetched_at?: string | null;
+    error?: string | null;
+  } | null;
+
+  // Bimmervin cached factory-order snapshot (BMW/MINI/Rolls/ALPINA only).
+  bimmer_spec?: {
+    status?: "ok" | "error";
+    vin?: string;
+    series?: string | null;
+    type_key?: string | null;
+    colour_code?: string | null;
+    fabric_code?: string | null;
+    build_date?: string | null;
+    options?: { code: string; kind: string; description?: string | null }[];
+    captured_at?: string | null;
+    error?: string | null;
+  } | null;
+
+  // Ordered VIN-linked reports (Lightstone / CarVertical / CarTrust).
+  report_orders?: {
+    id: string;
+    type: string;
+    name?: string;
+    status?: string;
+    ordered_at?: string;
+    completed_at?: string | null;
+    cost_zar?: number | null;
+    pdf_url?: string | null;
+  }[];
+
+  // Cached Kredo VIN history (accident / claim history).
+  kredo_vin_history?: {
+    status?: "ok" | "error" | "loading";
+    fetched_at?: string | null;
+    data?: any;
+    error?: string | null;
+  } | null;
+
+  // Full offer history — every price change with timestamp + notes.
+  // Field names match the backend `price_history[]` schema.
+  price_history?: {
+    id?: string;
+    action?: "offer" | "update";
+    previous_price?: number | null;
+    new_price: number;
+    previous_notes?: string | null;
+    new_notes?: string | null;
+    comment?: string | null;
+    admin_id?: string | null;
+    admin_name?: string | null;
+    at?: string;
+  }[];
+  // Dealer-private deal tracking. Admin sees this READ-ONLY. Pricing
+  // agents never see it (backend strips it upstream).
+  deal?: {
+    done?: boolean | null;
+    purchased_at?: string | null;
+    purchase_price_zar?: number | null;
+    sold?: boolean | null;
+    sold_at?: string | null;
+    recon_cost_zar?: number | null;
+    sale_price_zar?: number | null;
+    updated_at?: string | null;
+    updated_by_name?: string | null;
+  } | null;
+  deal_profit?: {
+    purchase_price_zar: number | null;
+    recon_cost_zar: number | null;
+    sale_price_zar: number | null;
+    cost_basis_zar: number | null;
+    profit_zar: number | null;
+    margin_pct: number | null;
+  } | null;
+};
+
+export type Bucket = "incoming" | "priced" | "archived";
+
+export type CockpitView = "home" | "submissions" | "dealers" | "billing" | "rewards" | "ads" | "catalogue" | "partner-api";

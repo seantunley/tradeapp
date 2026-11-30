@@ -308,7 +308,7 @@ const makeStyles = (colors: Palette, layout: "desktop" | "tablet" | "phone") => 
       resizeMode: "cover",
     },
     heroOverlay: {
-      ...StyleSheet.absoluteFillObject,
+      ...StyleSheet.absoluteFill,
       backgroundColor: isPhone ? "rgba(0,0,0,0.55)" : "rgba(0,0,0,0.45)",
     },
     heroContent: {

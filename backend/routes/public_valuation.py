@@ -41,12 +41,13 @@ import logging
 import os
 import re
 import secrets
-import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+
+from core.config import IS_PRODUCTION
 from pydantic import BaseModel, EmailStr, Field
 
 logger = logging.getLogger("public_valuation")
@@ -66,11 +67,14 @@ TURNSTILE_EXPECTED_HOSTNAMES = {
 # Expected action registered on the widget (matches data-action on the frontend widget).
 TURNSTILE_ACTION_PUBLIC_VALUATION = "public_valuation"
 
-PUBLIC_PDF_SECRET = (
-    os.getenv("PUBLIC_PDF_SECRET")
-    or os.getenv("SECRET_KEY")
-    or "dev-only-secret-change-me"
-).encode()
+# Signs the public valuation PDF links. Production requires a real secret: with the well-known fallback anyone
+# could forge a link to any lead's PDF (#37 RR-11). Setting or changing it invalidates every link issued before.
+_DEV_PDF_SECRET = "dev-only-secret-change-me"
+_pdf_secret = os.getenv("PUBLIC_PDF_SECRET") or os.getenv("SECRET_KEY") or ""
+if IS_PRODUCTION and (len(_pdf_secret) < 32 or _pdf_secret == _DEV_PDF_SECRET):
+    raise RuntimeError("PUBLIC_PDF_SECRET (or SECRET_KEY) must be a random value of at least 32 characters in "
+                       "production: it signs the public valuation PDF links.")
+PUBLIC_PDF_SECRET = (_pdf_secret or _DEV_PDF_SECRET).encode()
 
 # Rate-limit windows (per user request: 3/day per IP).
 RL_IP_PER_DAY = 3
@@ -172,12 +176,9 @@ def _normalise_phone(raw: str) -> str:
 
 
 def _client_ip(request: Request) -> str:
-    """Real client IP (respects ingress X-Forwarded-For)."""
-    xff = request.headers.get("x-forwarded-for", "")
-    if xff:
-        # left-most IP is the original client per Cloudflare / ingress conventions
-        return xff.split(",")[0].strip()
-    return (request.client.host if request.client else "unknown") or "unknown"
+    """The caller's address as our proxy saw it (a caller-supplied X-Forwarded-For can't dodge the limits)."""
+    import governance
+    return governance.request_ip(request) or "unknown"
 
 
 async def _verify_turnstile(
@@ -193,13 +194,16 @@ async def _verify_turnstile(
       with a warning log so local dev is unblocked.
     """
     if not TURNSTILE_SECRET:
-        logger.warning("Turnstile secret is not set — allowing (dev only)")
+        if IS_PRODUCTION:  # fail closed: an unconfigured check must not wave everyone through
+            logger.error("TURNSTILE_SECRET is not set in production: public form refused")
+            raise HTTPException(503, "This form is temporarily unavailable. Please try again later.")
+        logger.warning("Turnstile secret is not set — allowing (development only)")
         return
     # Test bypass — only takes effect when the operator explicitly sets
     # TURNSTILE_TEST_BYPASS_TOKEN. Lets CI/integration tests drive the
     # happy path without solving a real browser challenge.
     bypass = os.getenv("TURNSTILE_TEST_BYPASS_TOKEN", "").strip()
-    if bypass and token and hmac.compare_digest(token, bypass):
+    if bypass and token and not IS_PRODUCTION and hmac.compare_digest(token, bypass):
         logger.info("Turnstile bypass token accepted (CI/test only)")
         return
     if not token or not isinstance(token, str) or len(token) == 0 or len(token) > 2048:
@@ -313,7 +317,9 @@ async def public_decode_disk(payload: dict, request: Request):
     and a light per-IP rate limit (20/day) so bots can't burn through the
     LLM OCR budget.
     """
-    from server import db, decode_license_disk, LicenseDiskDecodeRequest
+    from core.db import db
+    from core.licence_disc_parser import LicenseDiskDecodeRequest
+    from routes.licence_disc import decode_license_disk
 
     ip = _client_ip(request)
     # Standalone rate-limit bucket for OCR calls (separate from submissions).
@@ -339,7 +345,7 @@ async def submit_public_valuation(
     payload: PublicSubmissionCreate,
     request: Request,
 ):
-    from server import db  # late import to avoid circular
+    from core.db import db
 
     ip = _client_ip(request)
     ua = (request.headers.get("user-agent", "") or "")[:120]
@@ -362,7 +368,7 @@ async def submit_public_valuation(
 
     phone = _normalise_phone(payload.seller.phone)
     if not phone or len(phone) < 8:
-        logger.warning("public_valuation REJECT bad-phone ip=%s raw=%s", ip, payload.seller.phone)
+        logger.warning("public_valuation REJECT bad-phone ip=%s length=%d", ip, len(payload.seller.phone or ""))
         raise HTTPException(400, "A valid mobile number is required.")
 
     try:
@@ -415,7 +421,8 @@ async def submit_public_valuation(
 @router.get("/public/valuation/{reference}/pdf")
 async def public_valuation_pdf(reference: str, t: str = ""):
     """Tokenised, expiring PDF download used inside WhatsApp messages."""
-    from server import db, _build_valuation_pdf  # late import
+    from core.db import db
+    from pdf_valuation import _build_valuation_pdf
 
     sub = await db.public_submissions.find_one({"reference": reference}, {"_id": 0})
     if not sub:
@@ -475,22 +482,21 @@ async def _require_admin(request: Request) -> dict:
     # Fake FastAPI dependency injection: extract bearer manually.
     auth = request.headers.get("authorization", "")
     token = auth.replace("Bearer ", "").strip() if auth.lower().startswith("bearer ") else ""
-    if not token:
-        # Try query fallback (used by inline PDF views).
-        token = request.query_params.get("access_token", "") or ""
-    if not token:
+    from core.auth import _user_from_token
+    if token:
+        user = await _user_from_token(token)
+    elif request.query_params.get("access_token"):  # inline PDF views: a download grant for this path only
+        user = await _user_from_token(request.query_params["access_token"], url_path=request.url.path)
+    else:
         raise HTTPException(401, "Not authenticated")
-    from server import _resolve_user_from_token  # late import
-    user = await _resolve_user_from_token(token)
     if not user or user.get("role") != "admin":
         raise HTTPException(403, "Admin only")
     return user
 
 
 @router.get("/admin/public-submissions")
-async def admin_list_public(request: Request, bucket: str = "pending"):
-    _ = await _require_admin(request)
-    from server import db
+async def admin_list_public(admin_user: dict = Depends(_require_admin), bucket: str = "pending"):
+    from core.db import db
     filt: dict = {}
     # Every silo except "deleted" hides soft-deleted rows so admins don't
     # see the same lead twice. We use `deleted_at` as the soft-delete
@@ -540,9 +546,8 @@ async def admin_list_public(request: Request, bucket: str = "pending"):
 
 
 @router.get("/admin/public-submissions/{sub_id}")
-async def admin_get_public(sub_id: str, request: Request):
-    _ = await _require_admin(request)
-    from server import db
+async def admin_get_public(sub_id: str, admin_user: dict = Depends(_require_admin)):
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -552,9 +557,8 @@ async def admin_get_public(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/price")
-async def admin_price_public(sub_id: str, payload: PriceIn, request: Request):
-    _ = await _require_admin(request)
-    from server import db
+async def admin_price_public(sub_id: str, payload: PriceIn, admin_user: dict = Depends(_require_admin)):
+    from core.db import db
     now = datetime.now(timezone.utc).isoformat()
     # RE-pricing an already-delivered lead resets it back to a fresh
     # "priced" state so the admin can deliver again. This is what moves
@@ -583,7 +587,7 @@ async def admin_price_public(sub_id: str, payload: PriceIn, request: Request):
 
 
 @router.delete("/admin/public-submissions/{sub_id}")
-async def admin_delete_public(sub_id: str, request: Request):
+async def admin_delete_public(sub_id: str, admin_user: dict = Depends(_require_admin)):
     """Soft-delete a Pending or Priced public lead into the Deleted silo.
 
     Business rules:
@@ -599,8 +603,7 @@ async def admin_delete_public(sub_id: str, request: Request):
 
     Response mirrors the price/deliver endpoints for consistency.
     """
-    admin_user = await _require_admin(request)
-    from server import db
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -629,13 +632,12 @@ async def admin_delete_public(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/restore")
-async def admin_restore_public(sub_id: str, request: Request):
+async def admin_restore_public(sub_id: str, admin_user: dict = Depends(_require_admin)):
     """Restore a soft-deleted lead back to its previous silo (Pending or
     Priced). Clears the `deleted_*` markers. If the lead was priced
     before deletion its price + priced_at are preserved so it lands
     back in the Priced silo automatically."""
-    _ = await _require_admin(request)
-    from server import db
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -651,7 +653,7 @@ async def admin_restore_public(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/market-values")
-async def admin_public_market_values(sub_id: str, request: Request):
+async def admin_public_market_values(sub_id: str, admin_user: dict = Depends(_require_admin)):
     """Fetch Kredo Trade + Retail values for a public submission.
 
     Reuses the dealer flow's `_resolve_kredo_identifiers` helper so we
@@ -659,8 +661,7 @@ async def admin_public_market_values(sub_id: str, request: Request):
     2019 ON` rather than the user's `3 Series`). Always returns 200
     with a status envelope — ingress rewrites 5xx responses to HTML so
     we can't rely on the client seeing the raw detail."""
-    _ = await _require_admin(request)
-    from server import db
+    from core.db import db
     from services.kredo_client import get_kredo_client, KredoAPIError
     from routes.kredo import _resolve_kredo_identifiers, _parse_kredo_value
 
@@ -733,9 +734,10 @@ async def admin_public_market_values(sub_id: str, request: Request):
             "fetched_at": now_iso,
         }
     except KredoAPIError as e:
+        logger.warning("admin_public_market_values: handled failure, continuing with: market_values = {'status': 'error', 'error': f'Kredo says: {", exc_info=True)
         market_values = {
             "status": "error",
-            "error": f"Kredo says: {e}",
+            "error": f"Market guide error: {e}",
             "fetched_at": now_iso,
         }
     except Exception as e:  # pragma: no cover
@@ -754,9 +756,8 @@ async def admin_public_market_values(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/deliver")
-async def admin_deliver_public(sub_id: str, payload: DeliverIn, request: Request):
-    admin_user = await _require_admin(request)
-    from server import db
+async def admin_deliver_public(sub_id: str, payload: DeliverIn, admin_user: dict = Depends(_require_admin)):
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -782,21 +783,38 @@ async def admin_deliver_public(sub_id: str, payload: DeliverIn, request: Request
         updates["delivered_whatsapp_at"] = now
         updates["last_whatsapp_message"] = wa_body
 
+    email_sent = None
     if "email" in payload.channels:
-        # Best-effort — the Resend email hook exists in
-        # server.py (`send_email_with_attachment` if available). We just
-        # log the intent here for the MVP; the frontend can also open a
-        # mailto: fallback.
-        updates["delivered_email_at"] = now
-        updates["last_email_subject"] = payload.email_subject or f"Your TradeAPP valuation for {sub['reference']}"
+        # Actually send it (RTE-13: this used to record the email as delivered without sending anything).
+        # Only a successful send is recorded as delivered; a failure is logged and reported to the admin.
+        from html import escape as _html_escape
+        from core.util import send_email
+        subject = payload.email_subject or f"Your TradeAPP valuation for {sub['reference']}"
+        body_text = (payload.email_body or "").replace("{{pdf_url}}", pdf_url)
+        if pdf_url not in body_text:
+            body_text += f"\n\nYour valuation: {pdf_url}"
+        html_body = "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px\">" + \
+            _html_escape(body_text).replace("\n", "<br/>") + "</div>"
+        to_addr = (sub.get("seller") or {}).get("email")
+        email_sent = bool(to_addr) and await send_email(to=to_addr, subject=subject, html=html_body)
+        updates["last_email_subject"] = subject
         updates["last_email_body"] = payload.email_body
+        if email_sent:
+            updates["delivered_email_at"] = now
+            updates["last_email_error"] = None
+        else:
+            updates["last_email_error"] = "No email address on the lead" if not to_addr else "Email could not be sent (see System Log)"
+            logger.error("Public valuation %s: valuation email not sent (%s)", sub["reference"], updates["last_email_error"])
 
-    await db.public_submissions.update_one(
-        {"id": sub["id"]}, {"$set": updates}
-    )
+    if updates:
+        await db.public_submissions.update_one(
+            {"id": sub["id"]}, {"$set": updates}
+        )
 
     return {
-        "delivered": True,
+        "email_sent": email_sent,
+        "email_error": updates.get("last_email_error"),
+        "delivered": bool(updates.get("delivered_whatsapp_at") or updates.get("delivered_email_at")),
         "pdf_url": pdf_url,
         "wa_number": sub["seller"]["phone"].lstrip("+"),
         "email": sub["seller"]["email"],

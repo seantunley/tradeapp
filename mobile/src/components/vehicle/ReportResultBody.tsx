@@ -13,7 +13,7 @@ import { View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import { useThemeColors } from "@/src/theme/ThemeContext";
-import { makeStyles } from "@/src/styles/vehicleDetailStyles";
+import { makeStyles } from "@/src/styles/vehicleDetail";
 
 /**
  * Renders a structured report result payload. Handles arbitrary keys by

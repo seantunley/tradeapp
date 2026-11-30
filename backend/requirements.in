@@ -1,0 +1,33 @@
+# Direct runtime dependencies of the backend (ARCH-10). requirements.txt is the locked, complete set generated
+# from this file; never edit it by hand:
+#     uv pip compile requirements.in -o requirements.txt --python-version 3.11
+# Development and test tools live in requirements-dev.in / requirements-dev.txt.
+asyncpg==0.31.0          # PostgreSQL driver (docstore)
+pymongo==4.18.3          # bson / ObjectId and error types only (no MongoDB connection)
+fastapi>=0.120
+starlette>=1.3.1
+uvicorn>=0.38
+pydantic==2.13.4
+email-validator==2.3.0   # pydantic EmailStr
+python-multipart==0.0.32 # file uploads
+python-dotenv==1.2.2
+PyJWT==2.15.0
+bcrypt==4.1.3
+httpx==0.28.1
+h2==4.4.1                # HTTP/2 for Apple push (APNs)
+openai==1.99.9
+google-genai==2.11.0
+cloudinary==1.45.0
+reportlab==5.0.0
+pillow==13.0.0
+pdfplumber==0.11.10
+openpyxl==3.1.5
+zxing-cpp==3.1.0         # licence-disc barcodes
+playwright==1.61.0       # JLR service-history scraper
+
+# Security floors for transitive dependencies (pip-audit findings, PR #32 review R32-14).
+certifi>=2026.10.18
+cryptography>=50.0.0
+dnspython>=2.9.2
+pyasn1>=0.6.5
+urllib3>=2.8.0

@@ -1,8 +1,8 @@
 name: CI
 
-# Required checks for merging into main (enforced by the branch ruleset): backend, mobile, secrets.
-# The audit job reports known-vulnerable dependencies but does not block yet: 148 advisories were inherited
-# (security audit H-13). Make it blocking once those upgrades land.
+# Required checks for merging into main (enforced by the branch ruleset): backend, mobile, secrets,
+# audit-python, audit-mobile. The audits block on any high/critical advisory that is not an accepted,
+# unexpired exception in .github/audit-exceptions.json (PR #32 review, R32-14).
 
 on:
   pull_request:
@@ -35,6 +35,8 @@ jobs:
       DB_NAME: tradeapp_ci
       JWT_SECRET: ci-only-not-a-real-secret-ci-only-not-a-real-secret-0000000000
       ADMIN_PASSWORD: ci-only-admin-password
+      # Production (the default APP_ENV) requires a real PDF-link secret (#37 RR-11); a CI-only value stands in.
+      PUBLIC_PDF_SECRET: ci-only-not-a-real-pdf-link-secret-0000000000
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -42,10 +44,16 @@ jobs:
         working-directory: backend
         run: |
           uv venv .venv --python 3.11
-          uv pip install --python .venv -r requirements.txt
+          uv pip install --python .venv -r requirements-dev.txt  # runtime lock + test tools
       - name: Compile
         working-directory: backend
         run: .venv/bin/python -m compileall -q .
+      - name: Undefined names (catches a missing import before it fails at runtime)
+        working-directory: backend
+        run: |
+          out=$(uvx pyflakes==3.4.0 server.py governance.py trash.py docstore unique_indexes.py query_indexes.py pdf_valuation pdf_documents models core routes services | grep "undefined name" || true)
+          echo "$out"
+          test -z "$out"
       - name: Import the app (catches missing modules and config errors)
         working-directory: backend
         run: .venv/bin/python -c "import server; print('routes:', len(server.app.routes))"
@@ -74,6 +82,8 @@ jobs:
           n=$(npx tsc --noEmit -p tsconfig.json | grep -c "error TS" || true)
           echo "TypeScript errors: $n (allowed: $max)"
           test "$n" -le "$max"
+      - name: Screen smoke tests
+        run: npx jest --ci
       - name: Lint (ratchet)
         run: |
           max=$(jq .eslint_errors ../.github/quality-baseline.json)
@@ -92,17 +102,23 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
-  audit:
+  audit-python:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Python dependencies (pip-audit)
-        run: uvx pip-audit -r backend/requirements.txt --no-deps --disable-pip --progress-spinner off
+      - name: Python dependencies (pip-audit, blocking except accepted, unexpired exceptions)
+        run: |
+          ignores=$(jq -r --arg today "$(date -u +%F)" '.python[] | select(.expires >= $today) | "--ignore-vuln " + .id' .github/audit-exceptions.json)
+          uvx pip-audit -r backend/requirements.txt --no-deps --disable-pip --progress-spinner off $ignores
+
+  audit-mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Mobile dependencies (yarn audit)
+      - name: Mobile dependencies (yarn audit, blocking on high/critical without an accepted exception)
         working-directory: mobile
-        run: npx --yes yarn@1.22.22 audit --groups dependencies --level high
+        run: node ../.github/scripts/yarn-audit-gate.mjs

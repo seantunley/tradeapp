@@ -58,7 +58,7 @@ export function PriceModal({
             <Text style={styles.modalTitle}>
               {isUpdate ? "Update Price" : "Offer Price"}
             </Text>
-            <TouchableOpacity testID="price-modal-close" onPress={onClose}>
+            <TouchableOpacity testID="price-modal-close" onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.text} />
             </TouchableOpacity>
           </View>
@@ -185,12 +185,11 @@ export function DeclineModal({
           </Text>
           <View style={styles.declineQuote}>
             <Text style={styles.declineQuoteText}>
-              &ldquo;We unfortunately are not able to make an offer on this vehicle,
-              you will not be charged for the valuation.&rdquo;
+              &ldquo;We unfortunately are not able to make an offer on this vehicle.&rdquo;
             </Text>
           </View>
           <Text style={styles.reportModalBodySmall}>
-            The dealer will not be charged the R50 valuation fee for this submission.
+            The R50 submission fee still applies: every submission is charged when it is made.
           </Text>
 
           <Text style={styles.label}>Internal note (optional — not shown to dealer)</Text>

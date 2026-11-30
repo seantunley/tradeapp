@@ -33,6 +33,7 @@ import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from core.vin import clean_vin
 
 logger = logging.getLogger("fourbuy.landrover_osh")
 
@@ -284,8 +285,29 @@ def parse_osh_home_page(html: str, vin: str) -> dict:
 # -----------------------------------------------------------------------------
 # Scraper
 # -----------------------------------------------------------------------------
-async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
-                              timeout_sec: int = 60) -> dict:
+# At most two Chromium scrapes at a time: each is a full browser, and unlimited parallel launches can exhaust
+# the server's memory (RPT-11).
+_SCRAPE_SLOTS = asyncio.Semaphore(2)
+_TOTAL_TIMEOUT_SEC = 90
+
+
+async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa", timeout_sec: int = 60) -> dict:
+    """Bounded wrapper: a free browser slot and the whole lookup (including any browser self-install) must
+    finish within _TOTAL_TIMEOUT_SEC, otherwise the dealer gets a clear error and is not charged (RPT-11:
+    a slow JLR site used to hold the request for ~170 s)."""
+    async def _run() -> dict:
+        async with _SCRAPE_SLOTS:
+            return await _fetch_landrover_osh(vin, country_label=country_label, timeout_sec=timeout_sec)
+    try:
+        return await asyncio.wait_for(_run(), timeout=_TOTAL_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        logger.warning("JLR service-history lookup timed out after %ss for vin=%s", _TOTAL_TIMEOUT_SEC, (vin or "")[:3] + "...")
+        return {"status": "error",
+                "error": "JLR's service-history site took too long to respond. Please try again in a few minutes."}
+
+
+async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
+                               timeout_sec: int = 60) -> dict:
     """Fetch service history for a Land Rover / Range Rover / Jaguar VIN.
 
     ``country_label`` is the visible-text label used to click the country
@@ -302,7 +324,7 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
             "error": f"Service history lookup is temporarily unavailable ({exc.__class__.__name__}). Please try again shortly.",
         }
 
-    vin = (vin or "").strip().upper()
+    vin = clean_vin(vin)
     if len(vin) != 17:
         return {"status": "error", "error": "VIN must be 17 characters."}
 
@@ -388,8 +410,8 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                         re.compile(r"osh\.landrover\.com/home", re.I),
                         timeout=timeout_sec * 1000,
                     )
-                except Exception:
-                    pass
+                except Exception as e:  # falls back to the network-idle wait below
+                    logger.info("landrover_osh: did not reach /home in time (%s); continuing", type(e).__name__)
 
                 # Outstanding Alerts are loaded lazily via AJAX after the main
                 # page renders. Give the network a chance to settle so we
@@ -397,16 +419,18 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                 # when wait_for_url above didn't hit /home for some reason.
                 try:
                     await page.wait_for_load_state("networkidle", timeout=15000)
-                except Exception:
-                    pass
+                except Exception as e:  # the page is still read as it is
+                    logger.info("landrover_osh: network did not go idle (%s); reading the page as it is", type(e).__name__)
 
                 result_url = page.url
                 if "/home" not in result_url:
                     # Common failure: server 5xx or the VIN is unknown to JLR SA.
                     body_txt = (await page.inner_text("body"))[:300]
+                    # Vendor internals (URL, page body) go to the log, not to the dealer (RPT-17..24).
+                    logger.warning("JLR OSH no result page (URL=%s) body=%r", result_url, body_txt)
                     return {
                         "status": "error",
-                        "error": f"JLR OSH did not return a result page (URL={result_url}). Body: {body_txt!r}",
+                        "error": "JLR's service-history site didn't return a result for this VIN. Please try again later.",
                     }
 
                 html = await page.content()
@@ -440,6 +464,7 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                         try:
                             await page.wait_for_load_state("networkidle", timeout=10000)
                         except Exception:
+                            logger.warning("fetch_landrover_osh: handled failure, continuing with: pass", exc_info=True)
                             pass
                         sh_html = await page.content()
                         # Re-parse with the service-history HTML — it
@@ -472,6 +497,7 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                 try:
                     await browser.close()
                 except Exception:
+                    logger.warning("fetch_landrover_osh: handled failure, continuing with: pass", exc_info=True)
                     pass
     except Exception as exc:
         logger.exception("JLR OSH scrape failed unexpectedly")

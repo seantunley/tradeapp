@@ -13,6 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 
 LogBox.ignoreAllLogs(true);
@@ -69,6 +70,33 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
       else if (isFatal) throw error;
     });
   }
+}
+
+// -----------------------------------------------------------------------------
+// Web: react-native-web's Alert.alert does nothing, so every error, success and
+// confirmation shown with it was invisible in the browser (179 call sites). Map it
+// to the browser's own dialogs once, here: one button -> window.alert, two or more ->
+// window.confirm, running the chosen button's onPress. With 3+ buttons the last
+// non-cancel button is the "OK" choice.
+// -----------------------------------------------------------------------------
+if (Platform.OS === "web" && typeof window !== "undefined") {
+  Alert.alert = (title, message, buttons) => {
+    const text = [title, message].filter(Boolean).join("\n\n");
+    const list = buttons ?? [];
+    if (list.length < 2) {
+      window.alert(text);
+      list[0]?.onPress?.();
+      return;
+    }
+    const cancel = list.find((b) => b.style === "cancel") ?? list[0];
+    const ok = [...list].reverse().find((b) => b !== cancel) ?? list[list.length - 1];
+    (window.confirm(text) ? ok : cancel).onPress?.();
+  };
+}
+
+// Debug logging stays out of production builds (APP-14); warnings and errors are kept.
+if (!__DEV__) {
+  console.log = () => {};
 }
 
 // Push notification: foreground handler (module scope)
@@ -149,29 +177,23 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (Platform.OS === "web") return;
-    const tapSub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = (response.notification.request.content.data as any) || {};
-      const url = data.deeplink || data.action_url;
-      if (!url) return;
-      if (typeof url === "string" && url.startsWith("http")) {
-        Linking.openURL(url);
-      } else {
-        router.push(url as any);
+    // A notification carries only an event id. Its details come from the server with the current session, so a
+    // notification delivered late, or to a phone now signed in as someone else, opens nothing (#37 RR-7).
+    const openNotification = async (response: Notifications.NotificationResponse | null) => {
+      const data = (response?.notification.request.content.data as any) || {};
+      if (!data.event_id) return;
+      try {
+        const ev = await apiFetch(`/api/push/events/${encodeURIComponent(String(data.event_id))}`);
+        const url = ev?.action_url;
+        if (typeof url !== "string" || !url) return;
+        if (url.startsWith("http")) Linking.openURL(url);
+        else router.push(url as any);
+      } catch {
+        // not for the account signed in now, or no longer available: nothing to open
       }
-    });
-
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (!response) return;
-      const data = (response.notification.request.content.data as any) || {};
-      const url = data.deeplink || data.action_url;
-      if (url) {
-        if (typeof url === "string" && url.startsWith("http")) {
-          Linking.openURL(url);
-        } else {
-          router.push(url as any);
-        }
-      }
-    });
+    };
+    const tapSub = Notifications.addNotificationResponseReceivedListener(openNotification);
+    Notifications.getLastNotificationResponseAsync().then(openNotification);
 
     // Denied-permission weekly nudge — when the user has denied push
     // permission and can no longer be re-prompted (`canAskAgain === false`),

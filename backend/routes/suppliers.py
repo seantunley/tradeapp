@@ -35,13 +35,10 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from server import (
-    db,
-    get_current_user,
-    now_utc,
-    _get_user_dealership_id,
-    _can_access_submission,
-)
+from core.auth import is_manager, is_cover_agent, get_current_user
+from core.db import db
+from core.dealerships import _get_user_dealership_id, _can_access_submission
+from core.util import now_utc
 
 
 router = APIRouter()
@@ -67,7 +64,7 @@ def _require_managerial(current: dict) -> None:
     manage on a dealer's behalf when supporting them."""
     if current.get("role") == "admin":
         return
-    if not current.get("is_pricing_agent"):
+    if not is_manager(current):
         raise HTTPException(
             403,
             "Managerial access required. Ask your dealership admin to enable it on your profile.",
@@ -245,7 +242,7 @@ async def assign_recon_supplier(
         if not supplier:
             raise HTTPException(404, "Supplier not found for this dealership")
         # Snapshot the essential fields so the PDF is stable over time.
-        recon[index]["supplier"] = {
+        snapshot = {
             "id": supplier["id"],
             "name": supplier.get("name") or "",
             "contact_name": supplier.get("contact_name") or None,
@@ -253,11 +250,13 @@ async def assign_recon_supplier(
             "assigned_at": now_utc(),
             "assigned_by": current.get("id"),
         }
+        update = {"$set": {f"reconditioning_items.{index}.supplier": snapshot}}
+        recon[index]["supplier"] = snapshot
     else:
+        update = {"$unset": {f"reconditioning_items.{index}.supplier": ""}}
         recon[index].pop("supplier", None)
 
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"reconditioning_items": recon}},
-    )
+    # Change only this line's supplier: writing back the whole list lost a concurrent edit to any other
+    # line (RTE-19..28).
+    await db.submissions.update_one({"id": sub_id}, update)
     return {"ok": True, "item": recon[index]}

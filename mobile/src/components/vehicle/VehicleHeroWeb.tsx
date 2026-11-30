@@ -47,12 +47,12 @@ export default function VehicleHeroWeb({ submission: sub }: Props) {
   // is ignored; falls back to sub.tu_values_mm_code. Omit entirely if
   // neither resolves. Mirrors previous hero logic exactly.
   const mmCode = (() => {
-    const stored = (sub as any).mm_code;
+    const stored = sub.mm_code;
     if (stored && String(stored).toUpperCase() !== "FREETEXT") {
       const t = String(stored).trim();
       if (t) return t;
     }
-    const tu = (sub as any).tu_values_mm_code;
+    const tu = sub.tu_values_mm_code;
     if (tu) {
       const t = String(tu).trim();
       if (t) return t;

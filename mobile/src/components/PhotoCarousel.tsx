@@ -54,9 +54,9 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    (globalThis as any).window?.addEventListener("keydown", handler);
+    globalThis.window?.addEventListener("keydown", handler);
     return () => {
-      (globalThis as any).window?.removeEventListener("keydown", handler);
+      globalThis.window?.removeEventListener("keydown", handler);
     };
   }, [visible, onClose]);
 
@@ -147,14 +147,14 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
               style={[styles.arrow, styles.arrowLeft]}
               onPress={() => goTo(index - 1)}
               testID="photo-carousel-prev"
-            >
+             accessibilityRole="button" accessibilityLabel="Back">
               <Ionicons name="chevron-back" size={32} color="#fff" />
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.arrow, styles.arrowRight]}
               onPress={() => goTo(index + 1)}
               testID="photo-carousel-next"
-            >
+             accessibilityRole="button" accessibilityLabel="Next">
               <Ionicons name="chevron-forward" size={32} color="#fff" />
             </TouchableOpacity>
           </>

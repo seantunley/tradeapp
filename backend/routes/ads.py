@@ -28,7 +28,9 @@ from pydantic import BaseModel, Field
 # imported, `server.py` has already executed everything above its
 # `include_router(...)` call, so `db`, `require_admin`, etc. all exist
 # on the partially-initialised `server` module.
-from server import db, require_admin, get_current_user, parse_iso
+from core.auth import require_admin, get_current_user
+from core.db import db
+from core.util import parse_iso
 
 
 router = APIRouter()
@@ -252,7 +254,9 @@ async def admin_clear_ad(slot_number: int, current: dict = Depends(require_admin
     pre-paid placement; the slot simply drops out of the home rotation."""
     if slot_number < 1 or slot_number > AD_SLOT_COUNT:
         raise HTTPException(400, f"slot_number must be 1..{AD_SLOT_COUNT}")
-    await db.advertising_slots.delete_one({"slot_number": slot_number})
+    import trash
+    await trash.move_to_trash(db, "advertising_slots", {"slot_number": slot_number},
+                              label=f"Advertising slot {slot_number}", reason="Cleared by an admin")
     return {"ok": True, "slot_number": slot_number}
 
 

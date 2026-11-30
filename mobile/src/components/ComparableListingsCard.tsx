@@ -444,7 +444,7 @@ export default function ComparableListingsCard(props: Props) {
                   autoCapitalize="none"
                 />
                 {search ? (
-                  <TouchableOpacity onPress={() => setSearch("")} accessibilityRole="button">
+                  <TouchableOpacity onPress={() => setSearch("")} accessibilityRole="button" accessibilityLabel="Close">
                     <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
                   </TouchableOpacity>
                 ) : null}
@@ -617,7 +617,7 @@ function makeStyles(colors: Palette) {
       overflow: "hidden",
     },
     headerLogoImg: { width: "100%", height: "100%" },
-    title: { ...fonts.h1, color: colors.text, fontSize: 15, fontWeight: "800" as any },
+    title: { fontFamily: fonts.heading, color: colors.text, fontSize: 15, fontWeight: "800" as any },
     subtitle: {
       color: colors.textSecondary,
       fontSize: 11,

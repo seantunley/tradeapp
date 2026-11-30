@@ -51,7 +51,7 @@ def _to_data_url(path: Path) -> str:
 
 async def main() -> None:
     mongo_url = os.environ.get("DATABASE_URL")
-    db_name = os.environ.get("DB_NAME") or os.environ.get("MONGO_DB_NAME") or "fourbuy"
+    db_name = os.environ.get("DB_NAME") or "fourbuy"
     if not mongo_url:
         raise SystemExit("DATABASE_URL not set in backend/.env")
 

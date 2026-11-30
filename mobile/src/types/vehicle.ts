@@ -142,6 +142,7 @@ export type MarketAnalysisPayload = {
  *  Agents. */
 export type Submission = {
   id: string;
+  unseen?: boolean; // submitted without inspecting the vehicle
   reference?: string;
   dealer_id: string;
   dealership_id?: string | null;
@@ -215,6 +216,15 @@ export type Submission = {
    *  payload). */
   deal?: DealInfo | null;
   deal_profit?: DealProfit | null;
+  /** Catalogue and market-value fields stamped by the backend. */
+  make?: string;
+  mm_code?: string | null;
+  license_number?: string | null;
+  tu_values_mm_code?: string | null;
+  tu_values_trade?: number | null;
+  tu_values_retail?: number | null;
+  tu_values_list_price?: number | null;
+  tu_values_fetched_at?: string | null;
 };
 
 /** Photo slot ordering matches the submit flow. Feb 2027: added

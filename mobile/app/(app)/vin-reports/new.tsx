@@ -12,7 +12,8 @@
  * The pattern deliberately mirrors the existing /submit scan flow so
  * dealers already familiar with the app feel right at home.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { confirmAsync } from "@/src/utils/vehicle-detail";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Alert, Modal } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -27,7 +28,7 @@ import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY } from "../scan";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
-import { apiFetch, TOKEN_KEY } from "@/src/api";
+import { apiFetch, TOKEN_KEY, grantedUrl } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 
 type ReportEntry = {
@@ -91,7 +92,7 @@ export default function VinReportsNewScreen() {
         }
         setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       } else {
-        const url = `${backend}${path}?access_token=${encodeURIComponent(token || "")}`;
+        const url = await grantedUrl(path);
         if (mode === "view") {
           await WebBrowser.openBrowserAsync(url, {
             dismissButtonStyle: "close",
@@ -248,7 +249,11 @@ export default function VinReportsNewScreen() {
     router.push({ pathname: "/(app)/scan", params: { returnPath: "vinReports" } } as any);
   };
 
+  // One order at a time: a ref is set synchronously, so a fast second tap can't start another (APP-3).
+  const orderingRef = useRef(false);
+
   const orderReport = async (entry: ReportEntry) => {
+    if (orderingRef.current) return;
     if (!vin || vin.trim().length < 6) {
       Alert.alert("VIN required", "Please enter or scan a valid VIN before ordering a report.");
       return;
@@ -267,6 +272,17 @@ export default function VinReportsNewScreen() {
         return;
       }
     }
+    // Confirm the cost before anything is charged (APP-3: one tap used to order and bill immediately).
+    const cost = entry.cost_zar || 0;
+    if (cost > 0) {
+      const ok = await confirmAsync(
+        `Order ${entry.label}?`,
+        `R${cost} excl. VAT will be charged when the report is delivered. You are not charged if the provider has no data.`,
+        "Order report",
+      );
+      if (!ok) return;
+    }
+    orderingRef.current = true;
     setOrdering(entry.id);
     try {
       const r = await apiFetch("/api/vin-reports/order", {
@@ -285,11 +301,10 @@ export default function VinReportsNewScreen() {
       });
       const orderId = r?.order?.id;
       const isPending = !!r?.async_pending;
-      const cost = entry.cost_zar || 0;
       const notice = isPending
         ? "CarTrust order placed — Kredo delivers this report asynchronously (usually within 1–2 minutes). You will be billed only when the report lands."
         : cost > 0
-        ? `Report ready — you were billed R${cost}.`
+        ? `Report ready — you were billed R${cost} excl. VAT.`
         : "Report ready — no charge for this report.";
       // Clear the form so a fresh order can be placed immediately.
       setSelectedMake("");
@@ -299,7 +314,7 @@ export default function VinReportsNewScreen() {
       setCtPlate("");
       setCtMileage("");
       if (Platform.OS === "web") {
-        (globalThis as any).alert?.(notice);
+        globalThis.alert?.(notice);
       } else {
         Alert.alert(isPending ? "Order placed" : "Report ready", notice);
       }
@@ -316,17 +331,24 @@ export default function VinReportsNewScreen() {
       //     highlight that they weren't billed (the backend only bills
       //     on `status: completed`, never on failure).
       const raw = String(e?.message || e || "");
-      const isNoData = /404|no data|not found/i.test(raw);
+      const status: number | undefined = e?.status;
+      const isNoData = status === 404 || /no data|not found/i.test(raw);
       const title = isNoData ? "No report available" : "Report couldn't be ordered";
+      // Only promise "not billed" when the server answered with a refusal (4xx). A timeout or network error
+      // means we don't know whether the order went through, so say that instead (APP-3).
+      const knownNotBilled = typeof status === "number" && status >= 400 && status < 500;
       const detail = isNoData
         ? "The vendor has no record for this VIN. You have NOT been billed for this attempt — please double-check the VIN and try again."
-        : `${raw}\n\nYou have NOT been billed — we only charge on a successful report.`;
+        : knownNotBilled
+        ? `${raw}\n\nYou have NOT been billed — we only charge on a successful report.`
+        : `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`;
       if (Platform.OS === "web") {
-        (globalThis as any).alert?.(`${title}\n\n${detail}`);
+        globalThis.alert?.(`${title}\n\n${detail}`);
       } else {
         Alert.alert(title, detail);
       }
     } finally {
+      orderingRef.current = false;
       setOrdering(null);
     }
   };
@@ -367,7 +389,7 @@ export default function VinReportsNewScreen() {
                 </View>
                 <View style={styles.kvRow}>
                   <Text style={styles.kvLabel}>Cost</Text>
-                  <Text style={styles.kvValue}>{viewOrder.cost_zar ? `R${viewOrder.cost_zar}` : "Free"}</Text>
+                  <Text style={styles.kvValue}>{viewOrder.cost_zar ? `R${viewOrder.cost_zar} excl. VAT` : "Free"}</Text>
                 </View>
               </View>
 
@@ -537,7 +559,7 @@ export default function VinReportsNewScreen() {
                 <View style={{ alignItems: "flex-end", gap: 6, marginLeft: 8 }}>
                   <View style={[styles.costChip, { borderColor: colors.primary + "77", backgroundColor: colors.primary + "18" }]}>
                     <Text style={[styles.costChipTxt, { color: colors.primary }]}>
-                      {r.cost_zar > 0 ? `R${r.cost_zar}` : "FREE"}
+                      {r.cost_zar > 0 ? `R${r.cost_zar} excl. VAT` : "FREE"}
                     </Text>
                   </View>
                   {ordering === r.id ? (
@@ -604,7 +626,7 @@ export default function VinReportsNewScreen() {
       <Modal visible={makePickerOpen} animationType="slide" transparent={false}>
         <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: Platform.OS === "ios" ? insets.top : 0 }}>
           <View style={styles.pickerHead}>
-            <TouchableOpacity onPress={() => setMakePickerOpen(false)} style={styles.pickerCloseBtn}>
+            <TouchableOpacity onPress={() => setMakePickerOpen(false)} style={styles.pickerCloseBtn} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={24} color={colors.text} />
             </TouchableOpacity>
             <Text style={styles.pickerTitle}>Choose a make</Text>

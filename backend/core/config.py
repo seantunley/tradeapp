@@ -1,0 +1,120 @@
+"""Configuration read from the environment at start-up (fails fast when a required secret is missing), shared
+constants, and the application logger. Moved out of server.py (ARCH-5) so modules can use it without importing
+the app."""
+import logging
+import os
+from pathlib import Path
+
+import cloudinary
+import cloudinary.uploader  # noqa: F401  (used through `cloudinary.uploader` by core.storage)
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parents[1]  # backend/
+load_dotenv(ROOT_DIR / '.env')
+
+# Phase 4.4 (2026-10-06): mirror the mobile `.web-build-env` sidecar
+# pattern for CORS. If `CORS_ALLOWED_ORIGINS` is missing from the env
+# (e.g. a pod init clobbered `/app/backend/.env`), fall back to the
+# comma-separated list stored in `/app/backend/.cors-origins`. The
+# CORSMiddleware (added at the bottom of this file) still reads from
+# `os.environ["CORS_ALLOWED_ORIGINS"]`, so we only need to re-populate
+# that variable here.
+if not os.environ.get("CORS_ALLOWED_ORIGINS"):
+    _cors_sidecar = ROOT_DIR / ".cors-origins"
+    if _cors_sidecar.exists():
+        _sidecar_value = _cors_sidecar.read_text().strip()
+        if _sidecar_value:
+            os.environ["CORS_ALLOWED_ORIGINS"] = _sidecar_value
+
+# Production unless told otherwise, so a forgotten setting can never switch a safety check off. Local runs
+# (npm run dev / test) set APP_ENV=development or test.
+APP_ENVS = ("production", "development", "test")
+APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
+if APP_ENV not in APP_ENVS:  # a typo ("prod", "production ") must not quietly switch production checks off
+    raise RuntimeError(f"APP_ENV must be one of {', '.join(APP_ENVS)}, not {APP_ENV!r}.")
+IS_PRODUCTION = APP_ENV == "production"
+_bypasses = [name for name, on in (
+    ("TURNSTILE_TEST_BYPASS_TOKEN", bool(os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN", "").strip())),
+    ("KREDO_CARTRUST_SKIP_HMAC", os.environ.get("KREDO_CARTRUST_SKIP_HMAC", "").strip().lower() in ("1", "true", "yes")),
+) if on]
+if IS_PRODUCTION and _bypasses:
+    raise RuntimeError(
+        f"Refusing to start in production with test bypasses enabled: {', '.join(_bypasses)}. Unset them "
+        "(or set APP_ENV=development for a local run)."
+    )
+
+DATABASE_URL = os.environ['DATABASE_URL']  # postgresql://...
+DB_NAME = os.environ['DB_NAME']
+# JWT signing secret MUST come from the environment — no fallback,
+# because a predictable "dev_secret" default in production would
+# undermine every session token. Local dev provides this via backend/.env.
+JWT_SECRET = os.environ.get('JWT_SECRET')
+if not JWT_SECRET:
+    raise RuntimeError(
+        "JWT_SECRET environment variable is required. Set a long random "
+        "string in backend/.env (dev) or the deployment env panel (prod)."
+    )
+JWT_EXPIRES_IN = int(os.environ.get('JWT_EXPIRES_IN', '604800'))
+ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
+# The initial admin password MUST be provided via the environment. We do
+# NOT fall back to a hardcoded default so production boots fail-fast if
+# the operator forgets to set it (vs silently seeding a well-known
+# admin credential). Local dev provides this via backend/.env.
+ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
+if not ADMIN_PASSWORD:
+    raise RuntimeError(
+        "ADMIN_PASSWORD environment variable is required. Set it in "
+        "backend/.env (dev) or the deployment env panel (prod) before starting the API."
+    )
+
+
+# ============ Cloudinary (image hosting) ============
+# Photos are uploaded to Cloudinary server-side; MongoDB stores only the
+# returned secure HTTPS URL. Legacy base64 photos from prior submissions are
+# left untouched (Option B) — the helper is a no-op for anything that is
+# already an https URL.
+
+CLOUDINARY_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME", "")
+CLOUDINARY_API_KEY = os.environ.get("CLOUDINARY_API_KEY", "")
+CLOUDINARY_API_SECRET = os.environ.get("CLOUDINARY_API_SECRET", "")
+CLOUDINARY_ENABLED = bool(
+    CLOUDINARY_CLOUD_NAME and CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET
+)
+if CLOUDINARY_ENABLED:
+    cloudinary.config(
+        cloud_name=CLOUDINARY_CLOUD_NAME,
+        api_key=CLOUDINARY_API_KEY,
+        api_secret=CLOUDINARY_API_SECRET,
+        secure=True,
+    )
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("server")  # the name every log line has always carried
+
+# ============ Helpers ============
+# How many days after a submission is CREATED before it archives (moves
+# to read-only history + PDF gets a red "SUBMISSION EXPIRED" banner).
+# The clock runs from `created_at` (raw submission date) not `priced_at`,
+# so a dealer always has the same predictable window to record an
+# outcome regardless of how quickly TradeAPP priced the car.
+ARCHIVE_AFTER_DAYS = 30
+BILLING_FEE_ZAR = 50.0
+# The owners who may designate finance approvers (#37 RR-38, RR-40): user ids, which never change (an e-mail can be
+# edited by an admin), from deployment configuration that can't be changed in the app.
+BILLING_OWNER_USER_IDS = {i.strip() for i in os.environ.get("BILLING_OWNER_USER_IDS", "").split(",") if i.strip()}
+# The fee terms changed on this date (R50 incl. VAT on every submission, no 24-hour waiver). An acceptance
+# recorded before it was of the old terms, so the dealer is asked to accept the current ones again.
+AGREEMENT_TERMS_FROM = "2026-11-30T00:00:00+00:00"
+
+
+# ============ TradeAPP Rewards ============
+# 1 point per submission that becomes billable. 50 points redeems for a
+# R500 Takealot voucher. Points are per USER (not per dealership).
+REWARD_POINT_LABEL = "TradeAPP Rewards"
+REWARD_POINTS_PER_VOUCHER = 50
+REWARD_VOUCHER_VALUE_ZAR = 500
+REWARD_VOUCHER_PROVIDER = "Takealot"
+
+# The Kredo vehicle catalogue shipped with the backend, gzip-compressed (ARCH-12: 8.5 MB as plain JSON; the raw
+# 22 MB vendor workbook it is generated from now lives in data/, outside the deployed backend).
+KREDO_SPECS_PATH = ROOT_DIR / "vehicle_specs_kredo.json.gz"

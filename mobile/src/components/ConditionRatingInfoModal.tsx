@@ -125,7 +125,7 @@ export default function ConditionRatingInfoModal({ visible, onClose }: Props) {
                 How the overall score is weighted across four pillars.
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} testID="condition-info-close" style={styles.closeBtn}>
+            <TouchableOpacity onPress={onClose} testID="condition-info-close" style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.text} />
             </TouchableOpacity>
           </View>

@@ -28,12 +28,15 @@ type VinReportOrder = {
   vin?: string;
   report_type?: string;
   report_label?: string;
-  status?: "pending" | "completed" | "failed";
+  status?: "pending" | "completed" | "failed" | "expired" | "late_held";
   cost_zar?: number;
   ordered_at?: string;
   ordered_by_name?: string;
   error?: string | null;
 };
+
+// A report delivered after its order expired, waiting for TradeAPP accounts (not charged meanwhile).
+const STATUS_LABEL: Record<string, string> = { late_held: "ON HOLD" };
 
 const REPORT_TYPE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   vin_history: "shield-checkmark",
@@ -111,11 +114,11 @@ export default function VinReportsScreen() {
         <View style={{ alignItems: "flex-end", gap: 4 }}>
           <View style={[styles.statusChip, { backgroundColor: statusColour + "22", borderColor: statusColour + "77" }]}>
             <Text style={[styles.statusChipTxt, { color: statusColour }]}>
-              {(o.status || "").toUpperCase()}
+              {STATUS_LABEL[o.status || ""] || (o.status || "").toUpperCase()}
             </Text>
           </View>
           <Text style={styles.costTxt}>
-            {o.cost_zar ? `R${o.cost_zar}` : "Free"}
+            {o.status === "late_held" ? "Not charged" : o.cost_zar ? `R${o.cost_zar} excl. VAT` : "Free"}
           </Text>
         </View>
       </TouchableOpacity>

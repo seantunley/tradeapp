@@ -214,7 +214,7 @@ def test_ttl_index_expires_old_documents():
         now = datetime.now(timezone.utc)
         await db.public_valuation_ratelimit.insert_many([{"ip": "old", "at": now - timedelta(hours=2)}, {"ip": "new", "at": now}])
         coll = db.public_valuation_ratelimit
-        coll._last_purge = 0  # Mongo's TTL monitor runs every 60s; force a pass now
+        coll._last_purge = float("-inf")  # Mongo's TTL monitor runs every 60s; force a pass now
         assert [d["ip"] for d in await coll.find({}).to_list(None)] == ["new"]
     run(t)
 
@@ -291,4 +291,120 @@ def test_odd_values_survive():
         got = await db.e.find_one({"_id": oid})
         assert got == {"_id": oid, "note": "nul\x00byte", "big": 2**40, "f": 0.1, "nested": [{"a": [1, {"b": None}]}]}
         assert await db.e.find_one(oid) == got
+    run(t)
+
+
+def test_transaction_commits_or_rolls_back_everything(monkeypatch):
+    import docstore
+
+    def hook(collection, op, pairs):
+        return [{"collection": collection, "op": op} for _ in pairs]
+    monkeypatch.setattr(docstore, "AUDIT_HOOK", hook)
+
+    async def t(db):
+        async with docstore.transaction(db):
+            await db.invoices.insert_one({"id": "i1", "paid": True})
+            await db.payments.insert_one({"id": "p1", "invoice": "i1"})
+        with pytest.raises(RuntimeError):
+            async with docstore.transaction(db):
+                await db.invoices.update_one({"id": "i1"}, {"$set": {"paid": False}})
+                await db.payments.insert_one({"id": "p2", "invoice": "i1"})
+                raise RuntimeError("crash between writes")
+        async with docstore.transaction(db):
+            await db.payments.insert_one({"id": "p3"})
+            with pytest.raises(DuplicateKeyError):
+                async with docstore.transaction(db):  # nested = savepoint: only this part is undone
+                    await db.payments.insert_one({"id": "p4"})
+                    await db.payments.insert_one({"_id": (await db.payments.find_one({"id": "p3"}))["_id"]})
+        assert (await db.invoices.find_one({"id": "i1"}))["paid"] is True          # rolled back
+        assert sorted(d["id"] for d in await db.payments.find({}).to_list(None)) == ["p1", "p3"]
+        ops = await db[docstore.AUDIT_COLLECTION].find({}).to_list(None)
+        assert [o["op"] for o in ops].count("update") == 0                       # its audit entry rolled back too
+    run(t)
+
+def test_catalogue_reload_is_all_or_nothing(monkeypatch):
+    async def t(db):
+        import routes.vehicles as vehicles
+        monkeypatch.setattr(vehicles, "db", db)
+        monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
+        await vehicles._replace_kredo_specs([{"make": "VW", "model": "Polo"}, {"make": "VW", "model": "Golf"}])
+        real = type(db.vehicle_specs).delete_many
+
+        async def boom(self, *a, **k):
+            raise RuntimeError("crash after inserting the new rows")
+        monkeypatch.setattr(type(db.vehicle_specs), "delete_many", boom)
+        with pytest.raises(RuntimeError):
+            await vehicles._replace_kredo_specs([{"make": "BMW", "model": "X5"}])
+        monkeypatch.setattr(type(db.vehicle_specs), "delete_many", real)
+        models = sorted(r["model"] for r in await db.vehicle_specs.find({}).to_list(None))
+        marker = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+        assert models == ["Golf", "Polo"]          # the failed reload left the old catalogue whole, no duplicates
+        assert marker["rows"] == 2 and len(marker["digest"]) == 64
+    run(t)
+
+def test_catalogue_checked_at_startup(monkeypatch, tmp_path):
+    """#37 RR-9: a partial or unknown catalogue is never silently served as complete."""
+    async def t(db):
+        import core.startup as startup
+        import routes.vehicles as vehicles
+        bundled = [{"make": "VW", "model": "Polo"}, {"make": "VW", "model": "Golf"}, {"make": "BMW", "model": "X5"}]
+        monkeypatch.setattr(vehicles, "db", db)
+        monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
+        monkeypatch.setattr(startup, "db", db)
+        monkeypatch.setattr(startup, "KREDO_SPECS_PATH", tmp_path)  # exists
+        monkeypatch.setattr(startup, "_read_kredo_specs", lambda: [dict(r) for r in bundled])
+
+        async def models():
+            return sorted(r["model"] for r in await db.vehicle_specs.find({"spec_source": "kredo"}).to_list(None))
+
+        async def status():
+            return (await startup.catalogue_status())["verified"]
+
+        async def marker():
+            return await db.catalogue_versions.find_one({"_id": "vehicle_specs"}, {"_id": 0})
+
+        # 1. Legacy load equal to the bundled file, no marker: adopted and verified.
+        await db.vehicle_specs.insert_many([{**r, "id": f"x{i}", "spec_source": "kredo"} for i, r in enumerate(bundled)])
+        await startup.verify_catalogue()
+        assert await status() is True and (await marker())["rows"] == 3
+
+        # 2. Rows lost behind the marker's back: repaired from the bundled file, which the marker recorded.
+        await db.vehicle_specs.delete_many({"model": "Golf"})
+        await startup.verify_catalogue()
+        assert await status() is True and await models() == ["Golf", "Polo", "X5"]
+
+        # 3. Legacy partial load, no marker, differing from the bundled file: left untouched, flagged, and still
+        #    flagged on the next start; no trusted digest is invented for it.
+        await db.catalogue_versions.delete_many({})
+        await db.vehicle_specs.delete_many({"model": {"$in": ["Golf", "X5"]}})
+        await startup.verify_catalogue()
+        await startup.verify_catalogue()
+        m = await marker()
+        assert await status() is False and await models() == ["Polo"]
+        assert m["observed_rows"] == 1 and "digest" not in m
+
+        # 4. An admin reload clears the flag and the observation.
+        await vehicles._replace_kredo_specs([dict(r) for r in bundled])
+        await startup.verify_catalogue()
+        m = await marker()
+        assert await status() is True and "observed_digest" not in m
+
+        # 5. #37 RR-14: a trusted load, then content that matches neither it nor the bundled file. The check flags it
+        #    but keeps the trusted record (rows, digest, source) as it was.
+        trusted = await marker()
+        monkeypatch.setattr(startup, "_read_kredo_specs", lambda: [{"make": "Other", "model": "File"}])
+        await db.vehicle_specs.delete_many({"model": "X5"})
+        await startup.verify_catalogue()
+        m = await marker()
+        assert await status() is False and m["observed_rows"] == 2
+        assert (m["rows"], m["digest"], m["source"]) == (trusted["rows"], trusted["digest"], trusted["source"])
+    run(t)
+
+def test_nul_in_filters_finds_nothing_instead_of_failing():
+    async def t(db):
+        await db.things.insert_one({"_id": "a", "reference": "TA-1"})
+        assert await db.things.find_one({"reference": "TA-1\x00"}) is None
+        assert await db.things.find_one({"_id": "a\x00"}) is None
+        assert await db.things.find_one({"_id": {"$in": ["a\x00", "a"]}}) is not None
+        assert await db.things.count_documents({"reference": {"$in": ["x\x00"]}}) == 0
     run(t)

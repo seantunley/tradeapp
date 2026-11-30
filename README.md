@@ -8,9 +8,13 @@ One codebase serves iOS, Android and the web.
 
 ```
 backend/            FastAPI API (Python 3.11) on PostgreSQL
-  server.py         most endpoints; routes/ holds the extracted modules
-  docstore.py       PostgreSQL storage behind the document-style data API the code uses
-  tests_docstore/   tests for the storage layer
+  server.py         configuration, database client, app, middleware, router registration, start-up
+  routes/           the endpoints, one module per area (submissions, billing, cover, admin, ...)
+  core/             shared building blocks (auth, storage, notifications, deals, start-up migrations)
+  services/         vendor clients and larger domain helpers
+  pdf_valuation/    the valuation PDF, one module per section; pdf_documents/ holds the other PDFs
+  docstore/         PostgreSQL storage behind the document-style data API the code uses
+  tests_docstore/   backend tests (in-process, against a throwaway PostgreSQL schema)
 mobile/             Expo Router app (React Native + React Native Web)
 scripts/dev.mjs     local runner (embedded Postgres + API + web app)
 docs/               privacy policy source
@@ -36,7 +40,7 @@ Prerequisites: Node 22+, [uv](https://docs.astral.sh/uv/), Yarn 1 (via `npx yarn
 
 ```bash
 npm install                                   # local Postgres runner
-cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements.txt && cd ..
+cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements-dev.txt && cd ..
 cd mobile && npx yarn@1.22.22 install && cd ..
 cp backend/.env.example backend/.env          # then fill in the values (never commit .env)
 npm run dev                                   # Postgres + API (localhost:8001) + web app (localhost:3000)
@@ -45,9 +49,26 @@ npm run dev                                   # Postgres + API (localhost:8001) 
 Other commands: `npm run db` (Postgres only), `npm run import-data` (load a JSON export), `npm run test:backend`,
 `npm run build:web`, `npm start` (production layout: one server for API and web app).
 
-Test accounts come from the data you import; credentials are never stored in this repository. The API tests in
-`backend/tests` read them from `TRADEAPP_TEST_ADMIN_PASSWORD`, `TRADEAPP_TEST_DAVE_PASSWORD`,
-`TRADEAPP_TEST_MINITEST_PASSWORD` and `TRADEAPP_TEST_DEALER_PASSWORD`.
+Backend tests live in `backend/tests_docstore`: they run the real app in-process against a throwaway PostgreSQL
+schema (no running server, test accounts or vendor calls) and run in CI on every pull request.
+
+Test accounts come from the data you import; credentials are never stored in this repository. The seeding and
+media-kit scripts read them from `TRADEAPP_TEST_ADMIN_PASSWORD`, `TRADEAPP_TEST_DAVE_PASSWORD` and
+`TRADEAPP_TEST_DEALER_PASSWORD`.
+
+## Data conventions
+
+- **Ownership.** `dealership_id` is the owning dealership. Every access check, report and billing total
+  uses it. On submissions and drafts, `dealer_id` is the user who created the record: older rows only have
+  `dealer_id`, so read the submitter as `submitted_by_user_id or dealer_id`. Per-person records (rewards,
+  push tokens, password resets) use `user_id`. Cover offers use `agent_user_id` and `agent_dealership_id`.
+- **Timestamps.** UTC ISO 8601 strings from `now_utc()` (`2026-11-30T09:15:00.123456+00:00`). They compare
+  correctly as text. Pure dates (`payment_date`, `period_start`, `last_service_date`) are `YYYY-MM-DD`.
+  Some imported rows end in `Z`; this only affects ordering within the same second.
+- **Money.** Billing stores integer cents (`*_cents`); other features store rands (`*_zar`). Convert with
+  `zar_to_cents()`. Don't mix the two in one calculation.
+- **Passwords.** Only `password_hash` (bcrypt). The legacy `password_hashed` copy is merged and removed at
+  start-up.
 
 ## Versioning and releases
 

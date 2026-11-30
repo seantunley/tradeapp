@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Re-import Kredo flatfile from customer-provided Excel into
-`/app/backend/vehicle_specs_kredo.json`.
+`backend/vehicle_specs_kredo.json.gz`.
 
 Compared to the previous conversion this preserves the M&M code (`MMCode`)
 per variant so we can display it on the vehicle detail Market Values card
@@ -36,8 +36,8 @@ from pathlib import Path
 
 import openpyxl
 
-INPUT = Path("/app/backend/kredo_flatfile_202607.xlsx")
-OUTPUT = Path("/app/backend/vehicle_specs_kredo.json")
+INPUT = Path(__file__).resolve().parents[2] / "data" / "kredo_flatfile_202607.xlsx"
+OUTPUT = Path(__file__).resolve().parents[1] / "vehicle_specs_kredo.json.gz"
 
 # Skip anything older than this many years — keeps the picker useful
 # and drops obsolete entries dealers rarely appraise.
@@ -225,7 +225,9 @@ def main() -> int:
         print("MISSING HEADERS:", e)
         return 2
 
-    OUTPUT.write_text(json.dumps(out, ensure_ascii=False))
+    import gzip
+    with gzip.open(OUTPUT, "wt", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
     print(f"scanned rows: {stats['total_rows_scanned']}")
     print(f"kept variants: {stats['kept_variants']}")
     from collections import Counter

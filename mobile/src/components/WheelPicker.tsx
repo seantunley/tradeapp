@@ -61,7 +61,7 @@ export default function WheelPicker<T extends string | number>({
       if (Platform.OS === "web") {
         try {
           webScrollRef.current?.scrollTo?.({ y: snapIndex * ITEM_HEIGHT, animated: false });
-        } catch {}
+        } catch (e) { console.warn("Ignored error:", e); }
       } else {
         scrollRef.current?.scrollTo({ y: snapIndex * ITEM_HEIGHT, animated: false });
       }
@@ -101,7 +101,7 @@ export default function WheelPicker<T extends string | number>({
     if (Platform.OS === "web") {
       try {
         webScrollRef.current?.scrollTo?.({ y: i * ITEM_HEIGHT, animated: true });
-      } catch {}
+      } catch (e) { console.warn("Ignored error:", e); }
     } else {
       scrollRef.current?.scrollTo({ y: i * ITEM_HEIGHT, animated: true });
     }

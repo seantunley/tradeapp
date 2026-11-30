@@ -121,7 +121,7 @@ export default function AssignSuppliersModal({
                 are managed on your Profile screen.
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} testID="assign-suppliers-close">
+            <TouchableOpacity onPress={onClose} testID="assign-suppliers-close" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>

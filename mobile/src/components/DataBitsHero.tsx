@@ -190,7 +190,7 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   chipsLayer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   logoLayer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },

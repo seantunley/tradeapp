@@ -161,7 +161,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
               <Text style={styles.title}>DEALER PHOTOS</Text>
               <Text style={styles.subtitle} numberOfLines={1}>{dealer?.name ?? ""}</Text>
             </View>
-            <TouchableOpacity onPress={onClose} testID="dealer-photos-close">
+            <TouchableOpacity onPress={onClose} testID="dealer-photos-close" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.text} />
             </TouchableOpacity>
           </View>

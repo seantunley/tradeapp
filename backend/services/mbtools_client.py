@@ -99,8 +99,13 @@ async def _fetch_raw(vin: str) -> dict[str, Any]:
         )
     url = f"{MBTOOLS_API_BASE}/vehicle/{vin}"
     params = {"language": "en", "apiKey": MBTOOLS_API_KEY}
-    async with httpx.AsyncClient(timeout=30.0) as http:
-        r = await http.get(url, params=params)
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as http:
+            r = await http.get(url, params=params)
+    except httpx.HTTPError as e:
+        # The request URL carries the API key as a query parameter, and httpx errors can quote the URL:
+        # report the error type only, never the URL (RPT-17..24).
+        raise RuntimeError(f"mbtools network error ({type(e).__name__})") from None
     if r.status_code == 401 or r.status_code == 403:
         raise RuntimeError(
             f"mbtools auth error {r.status_code} — check MBTOOLS_API_KEY. "

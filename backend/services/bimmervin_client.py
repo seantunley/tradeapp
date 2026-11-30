@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
+from core.vin import clean_vin
 
 logger = logging.getLogger("fourbuy.bimmervin")
 
@@ -233,7 +234,7 @@ async def fetch_bimmer_spec(
     Passing the sandbox VIN ``WBA00000000000000`` is FREE (counts toward
     the sandbox quota, not billed credits).
     """
-    vin = (vin or "").strip().upper()
+    vin = clean_vin(vin)
     if len(vin) not in (7, 17):
         return {"status": "error", "error": "VIN must be 7 or 17 characters."}
 
@@ -274,6 +275,7 @@ async def fetch_bimmer_spec(
     try:
         data = r.json()
     except Exception as e:  # noqa: BLE001
+        logger.warning("fetch_bimmer_spec: handled failure, continuing with: return {'status': 'error', 'error': f'Bimmervin returned inv", exc_info=True)
         return {"status": "error", "error": f"Bimmervin returned invalid JSON: {e}"}
 
     # The API's own status field: "success" | "select_vehicle" | "error"

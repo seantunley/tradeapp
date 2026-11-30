@@ -1,0 +1,23 @@
+"""What every section of the valuation PDF works from: the submission, its reports and offers, and the story
+(the list of flowables) the sections append to in page order."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+from .images import PdfImages
+
+
+@dataclass
+class PdfContext:
+    sub: dict
+    reports: list
+    expired: bool
+    cover_offers: Optional[list]
+    images: PdfImages
+    story: list = field(default_factory=list)
+
+    @property
+    def unseen(self) -> bool:
+        """The dealer has not inspected the car: condition, service and reconditioning blocks are left out."""
+        return bool(self.sub.get("unseen"))

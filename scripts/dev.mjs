@@ -32,6 +32,8 @@ function readEnv(file) {
 
 const backendEnv = readEnv(join(root, "backend", ".env"));
 const env = { ...process.env };
+// Local runs are not production: test bypasses from backend/.env are allowed here (never in production).
+if (mode === "dev" || mode === "test") env.APP_ENV ||= mode === "test" ? "test" : "development";
 // Headless Chromium for the backend's Playwright features (the code's default is /pw-browsers).
 env.PLAYWRIGHT_BROWSERS_PATH ||= join(root, ".data", "pw-browsers");
 let pg;
@@ -63,6 +65,8 @@ async function startPostgres() {
     if (!String(e?.message ?? e).includes("already exists")) throw e;
   });
   env.DATABASE_URL = `postgresql://postgres:postgres@127.0.0.1:${port}/${dbName}`;
+  // The throwaway local database is never production (a configured DATABASE_URL is, unless .env says otherwise).
+  if (mode === "import") env.APP_ENV ||= "development";
   console.log(`[db] PostgreSQL on 127.0.0.1:${port} (data in .data/pg)`);
 }
 
@@ -83,7 +87,7 @@ process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
 if (!existsSync(python)) {
-  console.error("backend/.venv is missing. Create it first:\n  cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements.txt");
+  console.error("backend/.venv is missing. Create it first:\n  cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements-dev.txt");
   process.exit(1);
 }
 
