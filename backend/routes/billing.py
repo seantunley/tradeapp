@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import logging
 import os
 import re
@@ -490,6 +491,27 @@ class DealerPaymentCreate(BaseModel):
     is_deposit: bool = False
 
 
+class _PaidTotalMoved(Exception):
+    """The invoice's paid total changed between reading and updating it."""
+
+
+def _payment_fingerprint(dealership_id: str, amount_cents: int, payload: "DealerPaymentCreate") -> str:
+    """What makes two payment requests the same payment (free-text notes left out)."""
+    import hashlib
+    parts = [dealership_id, amount_cents, payload.invoice_id, bool(payload.is_deposit), payload.payment_date,
+             (payload.bank_reference or "").strip()]
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
+
+
+async def _prior_payment(key: str, fingerprint: str) -> Optional[dict]:
+    """The payment already recorded with this key, or None. The key used for different details (another
+    dealership, amount, invoice, date or reference) is refused rather than answered with an unrelated payment."""
+    prior = await _db.dealer_payments.find_one({"idempotency_key": key}, {"_id": 0})
+    if prior and prior.get("idempotency_fingerprint", fingerprint) != fingerprint:
+        raise HTTPException(409, "This Idempotency-Key was already used for a different payment.")
+    return prior
+
+
 @router.post("/admin/dealerships/{dealership_id}/payments")
 async def admin_record_payment(
     dealership_id: str,
@@ -519,11 +541,15 @@ async def admin_record_payment(
     amount_cents = zar_to_cents(payload.amount_zar)
     if amount_cents <= 0:
         raise HTTPException(400, "Amount must be > 0")
-    # A repeated submission (double click, retry after a timeout) returns the payment already recorded.
-    if idempotency_key:
-        prior = await _db.dealer_payments.find_one({"idempotency_key": idempotency_key}, {"_id": 0})
-        if prior:
-            return {"payment": prior, "duplicate": True}
+    # Money must never be recorded twice by a retry (#37 RR-3): every payment carries a key, bound to the
+    # dealership and the payment's details. A repeat returns the payment already recorded; the same key with
+    # different details is refused.
+    if not idempotency_key:
+        raise HTTPException(400, "An Idempotency-Key header is required, so a retried request can't record the payment twice.")
+    fingerprint = _payment_fingerprint(dealership_id, amount_cents, payload)
+    prior = await _prior_payment(idempotency_key, fingerprint)
+    if prior:
+        return {"payment": prior, "duplicate": True}
 
     # If the payment is allocated to an invoice, load & validate it
     # up front so we can bail out cleanly on a bad id.
@@ -577,8 +603,8 @@ async def admin_record_payment(
         "recorded_at": _now_utc(),
         "recorded_by": current["id"],
     }
-    if idempotency_key:
-        doc["idempotency_key"] = idempotency_key
+    doc["idempotency_key"] = idempotency_key
+    doc["idempotency_fingerprint"] = fingerprint
     # The invoice's paid total and the payment are one ledger entry: they commit together or not at all.
     try:
         async with docstore.transaction(_db):
@@ -586,11 +612,16 @@ async def admin_record_payment(
                 res = await _db.dealer_invoices.update_one(
                     {"id": payload.invoice_id, "total_paid_cents": invoice_doc.get("total_paid_cents")}, {"$set": set_fields})
                 if res.matched_count == 0:
-                    raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.")
+                    raise _PaidTotalMoved()
             await _db.dealer_payments.insert_one(doc)
-    except DuplicateKeyError:  # the same submission raced in: return the one that won
-        prior = await _db.dealer_payments.find_one({"idempotency_key": idempotency_key}, {"_id": 0})
-        return {"payment": prior, "duplicate": True}
+    except (DuplicateKeyError, _PaidTotalMoved) as e:
+        # The same request may have raced in and won (it moved the paid total, or took the key): return it.
+        prior = await _prior_payment(idempotency_key, fingerprint)
+        if prior:
+            return {"payment": prior, "duplicate": True}
+        if isinstance(e, _PaidTotalMoved):
+            raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.") from None
+        raise
     await _recompute_wallet(dealership_id)
 
     # Auto re-email invoice on payment (per business rule Aug 2026):

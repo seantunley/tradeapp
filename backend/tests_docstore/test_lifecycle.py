@@ -230,6 +230,54 @@ def test_invoice_payments_are_idempotent_and_credit_exactly_the_debit(monkeypatc
     assert inv["total_paid_cents"] == 1000 and inv["status"] == "paid"
     assert sum(p["wallet_credit_cents"] for p in payments) == 870      # exactly the debit, no rounding drift
 
+def test_payment_keys_are_required_bound_to_the_payment_and_safe_under_races(monkeypatch):
+    """#37 RR-3."""
+    import asyncio
+    from routes import billing
+
+    async def scenario(api, tokens, db):
+        from unique_indexes import ensure_unique_indexes
+        assert await ensure_unique_indexes(db) == []       # as in production, which won't start without them
+        await db.dealer_invoices.insert_one({"id": "inv1", "dealership_id": "DA", "reference": "INV-000001",
+                                             "total_cents": 10000, "subtotal_cents": 8700, "wallet_debit_cents": 8700,
+                                             "total_paid_cents": 0, "status": "issued"})
+        admin = auth(tokens["admin"])
+
+        def pay(dealership, zar, key=None, invoice="inv1"):
+            body = {"amount_zar": zar, "payment_date": "2026-11-30", "bank_reference": "EFT-1"}
+            body.update({"invoice_id": invoice} if invoice else {"is_deposit": True})
+            headers = {**admin, **({"Idempotency-Key": key} if key else {})}
+            return api.post(f"/api/admin/dealerships/{dealership}/payments", headers=headers, json=body)
+
+        out = {"no_key": (await pay("DA", 10)).status_code}
+        same = await asyncio.gather(pay("DA", 10, "k1"), pay("DA", 10, "k1"))             # simultaneous retries
+        out["simultaneous"] = sorted(r.status_code for r in same)
+        out["same_payment"] = len({r.json()["payment"]["id"] for r in same}) == 1
+        out["lost_response_retry"] = (await pay("DA", 10, "k1")).json().get("duplicate")
+        out["other_amount"] = (await pay("DA", 20, "k1")).status_code                      # key reused, new details
+        out["other_dealership"] = (await pay("DB", 10, "k1", invoice=None)).status_code
+
+        # The paid total moved because the identical request won between our check and our update: the winner is
+        # returned, not a 409.
+        real, calls = billing._prior_payment, {"n": 0}
+
+        async def first_check_misses(key, fp):
+            calls["n"] += 1
+            return None if calls["n"] == 1 else await real(key, fp)
+        winner = (await pay("DA", 5, "k2")).json()["payment"]
+        monkeypatch.setattr(billing, "_prior_payment", first_check_misses)
+        raced = await pay("DA", 5, "k2")
+        out["raced"] = (raced.status_code, raced.json().get("payment", {}).get("id") == winner["id"])
+        out["payments"] = await db.dealer_payments.count_documents({})
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["no_key"] == 400
+    assert out["simultaneous"] == [200, 200] and out["same_payment"] and out["lost_response_retry"] is True
+    assert out["other_amount"] == 409 and out["other_dealership"] == 409
+    assert out["raced"] == (200, True) and out["payments"] == 2
+
+
 def test_cover_and_its_fee_commit_together(monkeypatch):
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})

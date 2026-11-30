@@ -87,9 +87,10 @@ def test_payments_credit_wallet_without_vat_and_cannot_overpay(monkeypatch):
     async def scenario(billing, db):
         await seed(db)
         inv = await billing._create_invoice("D1", 2026, 11, "admin")
+        keys = iter(range(100))
         pay = lambda zar, **kw: billing.admin_record_payment(  # noqa: E731
             "D1", billing.DealerPaymentCreate(amount_zar=zar, payment_date="2026-12-05", bank_reference="EFT", **kw), current={"id": "admin"},
-            idempotency_key=None)
+            idempotency_key=f"k{next(keys)}")  # every payment carries its own key (#37 RR-3)
         with pytest.raises(HTTPException) as over:
             await pay(inv["total_cents"] / 100 + 1, invoice_id=inv["id"])
         await pay(100, invoice_id=inv["id"])

@@ -13,7 +13,7 @@
  * confirmation modal so the admin can never accidentally raise a
  * DEP-NNNNNN or send an invoice.
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput,
   Modal, Pressable, Platform, Linking, Alert,
@@ -592,8 +592,12 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
     allocation: (outstanding.length > 0 ? "invoice" : "deposit") as "invoice" | "deposit",
     invoice_id: outstanding[0]?.id || "",
   });
+  // One key per opening of the form: a retry after a timeout or double tap is the same payment, and the
+  // server refuses the key for different details (#37 RR-3).
+  const payKey = useRef("");
   useEffect(() => {
     if (open) {
+      payKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
       const first = outstanding[0]?.id || "";
       setValues({
         amount_zar: "", payment_date: new Date().toISOString().slice(0, 10),
@@ -623,7 +627,7 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
       if (values.allocation === "invoice") body.invoice_id = values.invoice_id;
       else body.is_deposit = true;
       await apiFetch(`/api/admin/dealerships/${dealership.id}/payments`, {
-        method: "POST", body: JSON.stringify(body),
+        method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": payKey.current },
       });
       onSaved(); onClose();
       Alert.alert(
