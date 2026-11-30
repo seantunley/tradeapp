@@ -27,6 +27,7 @@ import { resolvePhoto, confirmAsync } from "@/src/utils/vehicle-detail";
 import { WEB_BADGE_TEAL } from "@/src/features/vehicle/webBadgeColours";
 import { webStyles } from "@/src/features/vehicle/webStyles";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 import { DesktopVinReports } from "@/src/features/vehicle/desktop/DesktopVinReports";
 import { DesktopDealCards } from "@/src/features/vehicle/desktop/DesktopDealCards";
 import { DesktopOfferCard } from "@/src/features/vehicle/desktop/DesktopOfferCard";
@@ -50,7 +51,6 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
     styles,
     fetchTuValues,
     tuValues,
-    formatMoneyString,
     setLiveListingsBrand,
     setLiveListingsOpen,
     setAssignSuppliersOpen,

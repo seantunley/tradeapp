@@ -10,6 +10,7 @@ import LiveListingsModal from "@/src/components/vehicle/modals/LiveListingsModal
 import { formatZAR } from "@/src/utils/format";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 
 /** Cover placement bar and the screen's modals (phone). */
 export function MobileOverlays({ view }: { view: VehicleDetailView }) {
@@ -24,7 +25,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     setConditionInfoOpen,
     setLiveListingsBrand,
     setLiveListingsOpen,
-    formatMoneyString,
     orderingReportType,
     setViewingReport,
     setConfirmReport,

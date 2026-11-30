@@ -3,6 +3,7 @@ import { View, Text, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { formatZAR } from "@/src/utils/format";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 
 /** Admin tools and vendor report notes (phone). */
 export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
@@ -11,7 +12,6 @@ export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
     colors,
     sub,
     isAdmin,
-    formatMoneyString,
     setPriceInput,
     setNotesInput,
     setChangeCommentInput,

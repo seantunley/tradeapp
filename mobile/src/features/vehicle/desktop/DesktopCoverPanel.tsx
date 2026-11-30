@@ -6,6 +6,7 @@ import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { WEB_BADGE_TEAL } from "@/src/features/vehicle/webBadgeColours";
 import { webStyles } from "@/src/features/vehicle/webStyles";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 
 /** Cover mode panel, or pricing for admins (desktop). */
 export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
@@ -18,7 +19,6 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
     coverMeta,
     coverPriceInput,
     setCoverPriceInput,
-    formatMoneyString,
     placingCover,
     decliningCover,
     setPlacingCover,
