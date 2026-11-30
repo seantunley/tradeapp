@@ -29,7 +29,7 @@ import asyncio
 import uuid
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -568,7 +568,6 @@ from core.vin import clean_vin
 @router.get("/vin-reports/{order_id}/pdf")
 async def get_order_pdf(
     order_id: str,
-    access_token: Optional[str] = Query(None, description="JWT via URL for direct WebBrowser opens."),
     current: dict = Depends(get_user_flexible),
 ):
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})

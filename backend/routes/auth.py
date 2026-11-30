@@ -32,12 +32,13 @@ from typing import Optional
 
 import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from core.auth import is_manager, is_cover_agent, get_current_user, verify_password, hash_password, sign_token
+from core.auth import (DOWNLOAD_GRANT_SECONDS, get_current_user, hash_password, is_cover_agent, is_manager, sign_download_grant,
+                       sign_token, verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -427,6 +428,19 @@ async def reset_password(payload: ResetPasswordRequest):
     )
 
     return {"status": "ok", "message": "Password updated. You can now sign in."}
+
+
+class DownloadGrantRequest(BaseModel):
+    path: str = Field(min_length=6, max_length=300)
+
+
+@router.post("/auth/download-grant")
+async def download_grant(payload: DownloadGrantRequest, current: dict = Depends(get_current_user)):
+    """A five-minute link token for one document path, for opening it outside the app (in-app browser, file
+    download). The endpoint itself still checks the user may see that document."""
+    if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
+        raise HTTPException(400, "Invalid path")
+    return {"token": sign_download_grant(current["id"], payload.path), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
 @router.get("/auth/me")

@@ -4,7 +4,7 @@ import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { apiFetch } from "@/src/api";
+import { apiFetch, grantedUrl } from "@/src/api";
 import { storage } from "@/src/utils/storage";
 import { TOKEN_KEY } from "@/src/api";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
@@ -49,9 +49,8 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       // On native we hand the URL DIRECTLY to expo-web-browser so iOS
       // opens the PDF inline in Safari View Controller (full scroll +
       // zoom + built-in share) instead of the share sheet. To keep the
-      // endpoint authenticated we pass the JWT as `?access_token=` — the
-      // backend's `get_user_flexible` dependency accepts either the
-      // Bearer header (used by fetch()) or this query-string token.
+      // endpoint authenticated the link carries a five-minute download grant for this one path (grantedUrl),
+      // never the sign-in token: `get_user_flexible` accepts the Bearer header or such a grant.
       //
       // IMPORTANT: tokens are stored via `storage.secureSet` (Keychain /
       // SecureStore); reading with `getItem` (AsyncStorage) returns null
@@ -81,9 +80,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       } else {
         // Native: use the authenticated https URL directly — Safari
         // View Controller / Chrome Custom Tab render PDFs inline.
-        const authedUrl = `${base}/api/kredo/cartrust/pdf/${sub.id}?t=${ts}${
-          token ? `&access_token=${encodeURIComponent(token)}` : ""
-        }`;
+        const authedUrl = await grantedUrl(`/api/kredo/cartrust/pdf/${sub.id}`, `t=${ts}`);
         await WebBrowser.openBrowserAsync(authedUrl, {
           // Prefer a modal-style in-app viewer with a Done button.
           presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,

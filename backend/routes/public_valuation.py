@@ -474,13 +474,13 @@ async def _require_admin(request: Request) -> dict:
     # Fake FastAPI dependency injection: extract bearer manually.
     auth = request.headers.get("authorization", "")
     token = auth.replace("Bearer ", "").strip() if auth.lower().startswith("bearer ") else ""
-    if not token:
-        # Try query fallback (used by inline PDF views).
-        token = request.query_params.get("access_token", "") or ""
-    if not token:
+    from core.auth import _user_from_token
+    if token:
+        user = await _user_from_token(token)
+    elif request.query_params.get("access_token"):  # inline PDF views: a download grant for this path only
+        user = await _user_from_token(request.query_params["access_token"], url_path=request.url.path)
+    else:
         raise HTTPException(401, "Not authenticated")
-    from core.auth import _resolve_user_from_token
-    user = await _resolve_user_from_token(token)
     if not user or user.get("role") != "admin":
         raise HTTPException(403, "Admin only")
     return user

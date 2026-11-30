@@ -210,3 +210,28 @@ def test_pdf_builders_return_pdfs(monkeypatch):
     assert invoice_pdf[:5] == b"%PDF-"
     assert streamed.status_code == 200 and streamed.content[:5] == b"%PDF-"  # through the endpoint, not just the builder
     assert valuation.status_code in (200, 302) and (valuation.status_code == 302 or valuation.content[:5] == b"%PDF-")
+
+
+def test_document_links_use_short_lived_grants_and_refuse_deleted_accounts(monkeypatch):
+    async def scenario(api, tokens, db):
+        path = "/api/submissions/sub-b/valuation.pdf"
+        b = auth(tokens["b"])
+        grant = (await api.post("/api/auth/download-grant", headers=b, json={"path": path})).json()["token"]
+        other = (await api.post("/api/auth/download-grant", headers=b, json={"path": "/api/submissions/x/valuation.pdf"})).json()["token"]
+        r = {
+            "session token in URL": (await api.get(f"{path}?access_token={tokens['b']}")).status_code,
+            "grant for this path": (await api.get(f"{path}?access_token={grant}")).status_code,
+            "grant for another path": (await api.get(f"{path}?access_token={other}")).status_code,
+            "grant as a header": (await api.get(path, headers=auth(grant))).status_code,
+            "bad grant path": (await api.post("/api/auth/download-grant", headers=b, json={"path": "/etc/passwd"})).status_code,
+        }
+        await db.users.update_one({"id": "ub"}, {"$set": {"deleted_at": "2026-11-30T12:00:00+00:00"}})
+        r["deleted: header"] = (await api.get(path, headers=b)).status_code
+        r["deleted: grant"] = (await api.get(f"{path}?access_token={grant}")).status_code
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["session token in URL"] == 401 and r["grant for another path"] == 401 and r["grant as a header"] == 401
+    assert r["grant for this path"] in (200, 302)
+    assert r["bad grant path"] == 400
+    assert r["deleted: header"] == 401 and r["deleted: grant"] == 401

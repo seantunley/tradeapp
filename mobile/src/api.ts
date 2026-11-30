@@ -48,6 +48,15 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
  * Example: `buildAssetUrl("/api/admin/dealerships/xyz/statement.pdf")`
  * → `"https://api.example.com/api/admin/dealerships/xyz/statement.pdf"`
  */
+/** A URL for a signed-in document that opens outside the app (in-app browser, file download), which can't send
+ *  the sign-in header. It carries a five-minute grant for this one path, never the sign-in token itself. */
+export async function grantedUrl(path: string, query = ""): Promise<string> {
+  const [bare, own] = path.split("?");
+  const { token } = await apiFetch("/api/auth/download-grant", { method: "POST", body: JSON.stringify({ path: bare }) });
+  const params = [own, query, `access_token=${encodeURIComponent(token)}`].filter(Boolean).join("&");
+  return `${BASE_URL}${bare}?${params}`;
+}
+
 export function buildAssetUrl(path: string): string {
   const base = (BASE_URL || "").replace(/\/$/, "");
   if (!path) return base;

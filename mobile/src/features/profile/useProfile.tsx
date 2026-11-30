@@ -3,7 +3,7 @@ import { Share, Platform, useWindowDimensions, Alert } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { apiFetch, TOKEN_KEY } from "@/src/api";
+import { apiFetch, TOKEN_KEY, grantedUrl } from "@/src/api";
 import { storage } from "@/src/utils/storage";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { useAuth } from "@/src/context/AuthContext";
@@ -149,7 +149,7 @@ export function useProfile() {
         // WhatsApp / email to the supplier.
         const path = `${FileSystem.cacheDirectory}${filename}`;
         const dl = await FileSystem.downloadAsync(
-          `${base}/api/my-dealership/invoice-details.pdf?t=${ts}&access_token=${encodeURIComponent(token || "")}`,
+          await grantedUrl("/api/my-dealership/invoice-details.pdf", `t=${ts}`),
           path,
         );
         if (dl.status !== 200) throw new Error(`Server returned ${dl.status}`);

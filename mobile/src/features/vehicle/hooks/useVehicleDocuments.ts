@@ -5,7 +5,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { evaluateResubmitState, buildResubmitConfirmMessage } from "@/src/components/vehicle/EditResubmitCard";
-import { apiFetch } from "@/src/api";
+import { apiFetch, grantedUrl } from "@/src/api";
 import { storage } from "@/src/utils/storage";
 import { TOKEN_KEY } from "@/src/api";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
@@ -130,7 +130,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         // Native: open the PDF inline inside an in-app browser (which previews
         // PDFs on both iOS and Android). The token is passed as a query param
         // because mobile in-app browsers cannot forward custom headers.
-        const url = `${backend}${path}?access_token=${encodeURIComponent(token || "")}`;
+        const url = await grantedUrl(path);
         const opened = await WebBrowser.openBrowserAsync(url, {
           dismissButtonStyle: "close",
           controlsColor: colors.text,
@@ -207,7 +207,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         window.open(objectUrl, "_blank");
         setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       } else {
-        const url = `${backend}${path}?access_token=${encodeURIComponent(token || "")}`;
+        const url = await grantedUrl(path);
         const opened = await WebBrowser.openBrowserAsync(url, {
           dismissButtonStyle: "close",
           controlsColor: colors.text,
@@ -309,7 +309,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         window.open(objectUrl, "_blank");
         setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       } else {
-        const url = `${backend}${path}?access_token=${encodeURIComponent(token || "")}`;
+        const url = await grantedUrl(path);
         await WebBrowser.openBrowserAsync(url, {
           dismissButtonStyle: "close",
           controlsColor: colors.text,

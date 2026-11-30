@@ -4,7 +4,7 @@ import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { DealInfo } from "@/src/types/vehicle";
-import { apiFetch } from "@/src/api";
+import { apiFetch, grantedUrl } from "@/src/api";
 import { storage } from "@/src/utils/storage";
 import { TOKEN_KEY } from "@/src/api";
 import { type LiveListingsBrand } from "@/src/components/vehicle/modals/LiveListingsModal";
@@ -314,7 +314,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         const token = await storage.secureGet<string>(TOKEN_KEY, "");
         const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
         try {
-          const previewUrl = `${base}${url}?access_token=${encodeURIComponent(token || "")}`;
+          const previewUrl = await grantedUrl(url);
           const opened = await WebBrowser.openBrowserAsync(previewUrl, {
             dismissButtonStyle: "close",
             controlsColor: colors.text,

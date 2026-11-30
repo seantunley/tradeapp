@@ -7,7 +7,7 @@ from typing import Optional
 import bcrypt
 import governance
 import jwt as pyjwt
-from fastapi import Depends, Header, HTTPException, Query
+from fastapi import Depends, Header, HTTPException, Query, Request
 
 from core.config import JWT_EXPIRES_IN, JWT_SECRET, logger
 from core.db import db
@@ -37,59 +37,63 @@ def sign_token(user_id: str, email: str, role: str) -> str:
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
-async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(401, "Missing or invalid Authorization header")
-    token = authorization.split(" ", 1)[1]
+DOWNLOAD_GRANT_SECONDS = 300
+
+
+def sign_download_grant(user_id: str, path: str) -> str:
+    """A five-minute token for one GET path, for downloads that open outside the app (an in-app browser can't
+    send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them."""
+    payload = {"sub": user_id, "typ": "download", "path": path,
+               "exp": datetime.now(timezone.utc) + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+    return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:
+    """The one place a token becomes a user, for every way of signing in. A token from a URL (`url_path` set)
+    must be a download grant for exactly that path; a session token must come in the Authorization header.
+    Deleted accounts are refused either way."""
     try:
         decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.ExpiredSignatureError:
         raise HTTPException(401, "Token expired")
     except Exception:
         raise HTTPException(401, "Invalid token")
-    user = await db.users.find_one({"id": decoded["sub"]}, {"_id": 0, "password_hash": 0})
+    if decoded.get("typ") == "download":
+        if url_path is None or decoded.get("path") != url_path:
+            raise HTTPException(401, "This link is not valid here. Open the document again from the app.")
+    elif url_path is not None:
+        raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
+    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0, "password_hash": 0})
     if not user:
         raise HTTPException(401, "User not found")
-    # Soft-deleted accounts cannot use the API — enforced at the
-    # dependency layer so no downstream endpoint accidentally serves
-    # a tombstoned user.
-    if user.get("deleted_at"):
+    if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
         raise HTTPException(401, "Account has been deleted")
     governance.set_actor(user)
     return user
 
 
-async def _resolve_user_from_token(token: str) -> dict:
-    """Decode a raw JWT (from Authorization header or `access_token` query param).
+async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing or invalid Authorization header")
+    return await _user_from_token(authorization.split(" ", 1)[1])
 
-    Used by GET endpoints that need to be embed-able inside a mobile in-app
-    browser (WebBrowser.openBrowserAsync) which cannot forward custom headers.
-    """
-    try:
-        decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except pyjwt.ExpiredSignatureError:
-        raise HTTPException(401, "Token expired")
-    except Exception:
-        raise HTTPException(401, "Invalid token")
-    user = await db.users.find_one({"id": decoded["sub"]}, {"_id": 0, "password_hash": 0})
-    if not user:
-        raise HTTPException(401, "User not found")
-    governance.set_actor(user)
-    return user
+
+async def _resolve_user_from_token(token: str) -> dict:
+    """A session token from the Authorization header (kept for callers that read the header themselves)."""
+    return await _user_from_token(token)
 
 
 async def get_user_flexible(
+    request: Request,
     authorization: Optional[str] = Header(None),
     access_token: Optional[str] = Query(None),
 ) -> dict:
-    """Auth dependency that accepts either the Authorization header OR an
-    `?access_token=` query parameter. Only intended for GET endpoints that
-    return blob content (PDFs) previewable in an in-app browser.
-    """
+    """For GET endpoints that return documents: the Authorization header, or an `?access_token=` download grant
+    for this exact path (see sign_download_grant)."""
     if authorization and authorization.startswith("Bearer "):
-        return await _resolve_user_from_token(authorization.split(" ", 1)[1])
+        return await _user_from_token(authorization.split(" ", 1)[1])
     if access_token:
-        return await _resolve_user_from_token(access_token)
+        return await _user_from_token(access_token, url_path=request.url.path)
     raise HTTPException(401, "Missing authentication")
 
 

@@ -28,7 +28,7 @@ import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY } from "../scan";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
-import { apiFetch, TOKEN_KEY } from "@/src/api";
+import { apiFetch, TOKEN_KEY, grantedUrl } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 
 type ReportEntry = {
@@ -92,7 +92,7 @@ export default function VinReportsNewScreen() {
         }
         setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       } else {
-        const url = `${backend}${path}?access_token=${encodeURIComponent(token || "")}`;
+        const url = await grantedUrl(path);
         if (mode === "view") {
           await WebBrowser.openBrowserAsync(url, {
             dismissButtonStyle: "close",
