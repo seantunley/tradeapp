@@ -376,8 +376,6 @@ async def place_cover_offer(
         raise HTTPException(404, "Submission not found")
     if sub.get("dealership_id") == current.get("dealership_id"):
         raise HTTPException(403, "You cannot cover your own stock.")
-    if sub.get("status") == "draft":
-        raise HTTPException(400, "This submission is a draft.")
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     note = (payload.get("note") or "").strip() or None

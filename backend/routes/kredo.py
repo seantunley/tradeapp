@@ -70,8 +70,6 @@ import cloudinary.uploader
 
 
 # Relative to this repo (was the container path /app/backend/logs).
-_LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
-_CARTRUST_LOG = os.path.join(_LOG_DIR, "kredo_cartrust_callback.log")
 
 
 router = APIRouter()
@@ -1331,33 +1329,10 @@ async def kredo_cartrust_callback(request: Request):
     """
     body = await request.body()
 
-    # --- Diagnostic capture ------------------------------------------------
-    # First-callback learn-mode: log every header + full raw body to a
-    # dedicated file so we can reverse-engineer the exact signing scheme
-    # Kredo uses (header name, encoding, algorithm, secret). Safe to leave
-    # on — the file is under /app/backend/logs and rotates naturally.
-    try:
-        os.makedirs(_LOG_DIR, exist_ok=True)
-        with open(_CARTRUST_LOG, "a") as fh:
-            fh.write("=" * 72 + "\n")
-            fh.write(f"ts={datetime.utcnow().isoformat()}Z\n")
-            fh.write(f"remote={request.client.host if request.client else '?'}\n")
-            fh.write("headers:\n")
-            for k, v in request.headers.items():
-                fh.write(f"  {k}: {v}\n")
-            fh.write(f"body ({len(body)} bytes):\n")
-            try:
-                fh.write(body.decode("utf-8"))
-            except Exception:
-                fh.write(repr(body[:2048]))
-            fh.write("\n")
-        logger.info(
-            "cartrust_callback received: %d bytes, sig-headers=%s",
-            len(body),
-            {k: v for k, v in request.headers.items() if "sign" in k.lower() or "hmac" in k.lower() or "hub" in k.lower()},
-        )
-    except Exception:
-        logger.exception("cartrust_callback: diagnostic capture failed")
+    # Header names only: values (signatures) and the body (personal data) are never written to a file or log.
+    # The old "learn mode" capture wrote both to logs/kredo_cartrust_callback.log, served by a debug endpoint
+    # (removed, ARCH-11); every callback is on the audit trail instead.
+    logger.info("cartrust_callback received: %d bytes, headers=%s", len(body), sorted(request.headers.keys()))
 
     provided = request.headers.get(CARTRUST_HMAC_HEADER) or request.headers.get(
         CARTRUST_HMAC_HEADER.title()
@@ -2238,96 +2213,6 @@ def _render_cartrust_pdf_from_json(cartrust_json: str, sub: dict) -> bytes:
     return buf.getvalue()
 
 
-# =====================================================================
-# TEMPORARY DIAGNOSTIC — remove after CarTrust webhook debugging
-# (opened 2026-10-22). To remove: delete this handler + nothing else
-# (no new imports; `os`, `logger`, `HTTPException`, `Depends`,
-# `get_current_user` and `router` are all already in use above).
-# =====================================================================
-
-@router.get("/admin/debug/cartrust-callback-log")
-async def admin_debug_cartrust_callback_log(
-    lines: int = 200,
-    tail_bytes: int = 200_000,
-    current: dict = Depends(get_current_user),
-):
-    """Return the tail of the Kredo CarTrust callback diagnostic log.
-
-    Admin-only. Used to inspect, from prod, whether Kredo is actually
-    POSTing to our `/api/kredo/cartrust/callback` endpoint and (if so)
-    what headers + body they attach — the goal is to reverse-engineer
-    the signing scheme the live callbacks use.
-
-    Reads at most `tail_bytes` from the END of the log file (default
-    200 KB, hard-capped at 1 MB), splits on newlines, and returns the
-    last `lines` non-empty entries (default 200, hard-capped at 1000).
-    """
-    if current.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Admin role required")
-
-    # Clamp inputs defensively — the hard caps match the task spec.
-    lines = max(1, min(int(lines or 200), 1000))
-    tail_bytes = max(1024, min(int(tail_bytes or 200_000), 1_000_000))
-
-    log_path = _CARTRUST_LOG
-    logger.info(
-        "[cartrust-debug-log] admin=%s lines=%s bytes=%s",
-        current.get("email"), lines, tail_bytes,
-    )
-
-    if not os.path.exists(log_path):
-        return {
-            "file_path": log_path,
-            "exists": False,
-            "size_bytes": 0,
-            "last_modified_utc": None,
-            "returned_lines": 0,
-            "returned_bytes": 0,
-            "entries": [],
-        }
-
-    try:
-        st = os.stat(log_path)
-        size = st.st_size
-        with open(log_path, "rb") as fh:
-            if size > tail_bytes:
-                fh.seek(size - tail_bytes)
-                # Drop the partial first line that the seek may have
-                # cut mid-way through — the next newline marks the
-                # start of the first complete entry we want to keep.
-                fh.readline()
-                blob = fh.read()
-            else:
-                blob = fh.read()
-        text = blob.decode("utf-8", errors="replace")
-        all_lines = [ln for ln in text.splitlines() if ln != ""]
-        tail = all_lines[-lines:] if lines < len(all_lines) else all_lines
-        # Line numbers are relative to the beginning of what we read,
-        # not the whole file — labelled plainly so no caller mistakes
-        # them for absolute offsets.
-        start_idx = (len(all_lines) - len(tail)) + 1
-        entries = [
-            {"line_no": start_idx + i, "text": ln}
-            for i, ln in enumerate(tail)
-        ]
-        last_modified_utc = datetime.fromtimestamp(
-            st.st_mtime, tz=timezone.utc
-        ).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-        return {
-            "file_path": log_path,
-            "exists": True,
-            "size_bytes": size,
-            "last_modified_utc": last_modified_utc,
-            "returned_lines": len(entries),
-            "returned_bytes": len(blob),
-            "entries": entries,
-        }
-    except Exception as e:
-        logger.exception("[cartrust-debug-log] failed to read %s", log_path)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to read callback log: {type(e).__name__}: {e}",
-        ) from e
 
 # ===================== END TEMPORARY DIAGNOSTIC ======================
 

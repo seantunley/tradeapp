@@ -1087,7 +1087,7 @@ async def _can_access_submission(sub: dict, user: dict) -> bool:
     elif sub.get("dealer_id") == user.get("id"):
         return True
     # Pricing agents: cross-dealership read-only access for cover placement.
-    if is_cover_agent(user) and sub.get("status") != "draft":
+    if is_cover_agent(user):
         my_dship = await _get_user_dealership_id(user)
         if sub.get("dealership_id") and sub.get("dealership_id") != my_dship:
             return True
@@ -1747,25 +1747,6 @@ async def update_notification_preferences(
     return {"preferences": clean}
 
 
-# ============ Vehicle DB (seeded) ============
-@api_router.get("/vehicles/makes")
-async def get_makes():
-    makes = await db.makes.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
-    return {"makes": makes}
-
-
-@api_router.get("/vehicles/models")
-async def get_models(make_id: str):
-    models = await db.models.find({"make_id": make_id}, {"_id": 0}).sort("name", 1).to_list(1000)
-    return {"models": models}
-
-
-@api_router.get("/vehicles/derivatives")
-async def get_derivatives(model_id: str):
-    derivatives = await db.derivatives.find({"model_id": model_id}, {"_id": 0}).sort("name", 1).to_list(1000)
-    return {"derivatives": derivatives}
-
-
 # The Kredo vehicle catalogue shipped with the backend, gzip-compressed (ARCH-12: 8.5 MB as plain JSON; the raw
 # 22 MB vendor workbook it is generated from now lives in data/, outside the deployed backend).
 KREDO_SPECS_PATH = ROOT_DIR / "vehicle_specs_kredo.json.gz"
@@ -1943,15 +1924,6 @@ async def _load_catalogue_settings() -> dict:
             str(k): list(v or []) for k, v in (doc.get("disabled_models") or {}).items()
         },
     }
-
-
-async def _is_make_visible_to_dealer(make: str) -> bool:
-    """Fast helper for dealer-facing filters. Returns True unless the
-    make is in the disabled set."""
-    if not make:
-        return True
-    settings = await _load_catalogue_settings()
-    return make not in set(settings.get("disabled_makes") or [])
 
 
 @api_router.get("/admin/makes-catalogue")
@@ -11020,87 +10992,6 @@ async def _seed_and_migrate():
                     "submitted_by_job_title": jt or None,
                 }},
             )
-
-    # Seed vehicle DB if empty
-    if await db.makes.count_documents({}) == 0:
-        VEHICLE_DB = [
-            ("Toyota", ["Hilux", "Corolla", "Fortuner", "RAV4"]),
-            ("Volkswagen", ["Polo", "Golf", "Amarok", "Tiguan"]),
-            ("Ford", ["Ranger", "Fiesta", "EcoSport", "Everest"]),
-            ("BMW", ["3 Series", "5 Series", "X3", "X5"]),
-            ("Mercedes-Benz", ["C-Class", "E-Class", "GLC", "GLE"]),
-            ("Audi", ["A3", "A4", "Q3", "Q5"]),
-            ("Hyundai", ["i20", "Tucson", "Creta", "Elantra"]),
-            ("Kia", ["Picanto", "Rio", "Sportage", "Sorento"]),
-            ("Nissan", ["Navara", "Qashqai", "X-Trail", "Almera"]),
-            ("Suzuki", ["Swift", "Baleno", "Vitara", "Jimny"]),
-            ("Mazda", ["CX-3", "CX-5", "Mazda3", "BT-50"]),
-            ("Honda", ["Civic", "Ballade", "CR-V", "Jazz"]),
-        ]
-        DERIVATIVES = {
-            "Hilux": ["2.4 GD-6 SR", "2.8 GD-6 Raider 4x4", "2.8 GD-6 Legend"],
-            "Corolla": ["1.8 Hybrid XR", "2.0 XR", "1.2T XS"],
-            "Fortuner": ["2.4 GD-6 RB", "2.8 GD-6 4x4", "2.8 GD-6 VX"],
-            "RAV4": ["2.0 GX CVT", "2.5 VX AWD", "2.5 Hybrid GX-R"],
-            "Polo": ["1.0 TSI Life", "1.0 TSI R-Line", "GTI"],
-            "Golf": ["1.4 TSI R-Line", "GTI", "R"],
-            "Amarok": ["2.0 TDI Life 4Mot", "3.0 TDI Style", "3.0 TDI PanAmericana"],
-            "Tiguan": ["1.4 TSI Life", "2.0 TSI R-Line 4Mot", "R"],
-            "Ranger": ["2.0 SiT XL", "2.0 BiT Wildtrak 4x4", "3.0 V6 Raptor"],
-            "Fiesta": ["1.0 EcoBoost Trend", "1.5 TDCi Ambiente", "ST"],
-            "EcoSport": ["1.5 TiVCT Ambiente", "1.0 EcoBoost Trend", "1.0 EcoBoost Titanium"],
-            "Everest": ["2.0 SiT XLT", "2.0 BiT Sport 4WD", "3.0 V6 Platinum"],
-            "3 Series": ["318i", "320i M Sport", "M3 Competition"],
-            "5 Series": ["520d M Sport", "530i M Sport", "M5"],
-            "X3": ["xDrive20d", "xDrive30i M Sport", "M40i"],
-            "X5": ["xDrive30d", "xDrive40i M Sport", "M50i"],
-            "C-Class": ["C200 Avantgarde", "C300 AMG Line", "C63 S"],
-            "E-Class": ["E220d", "E300 AMG Line", "E63 S"],
-            "GLC": ["GLC 220d", "GLC 300 AMG Line", "GLC 63 S"],
-            "GLE": ["GLE 300d", "GLE 400d AMG Line", "GLE 63 S"],
-            "A3": ["30 TFSI", "35 TFSI S line", "S3"],
-            "A4": ["35 TFSI", "40 TFSI S line", "S4"],
-            "Q3": ["35 TFSI", "40 TFSI S line", "RS Q3"],
-            "Q5": ["40 TDI", "45 TFSI S line", "SQ5"],
-            "i20": ["1.2 Motion", "1.0T Fluid", "N Line"],
-            "Tucson": ["2.0 Premium", "1.6 TGDi Executive", "N Line"],
-            "Creta": ["1.5 Premium", "1.5 Executive", "1.5 Diesel Executive"],
-            "Elantra": ["1.6 Executive", "2.0 Elite", "N Line"],
-            "Picanto": ["1.0 Start", "1.2 Style", "1.0 X-Line"],
-            "Rio": ["1.2 LS", "1.4 LX", "1.0T GT-Line"],
-            "Sportage": ["1.6 Ignite", "2.0 EX", "1.6T GT-Line"],
-            "Sorento": ["2.2D EX", "2.2D SX AWD", "2.5T GT-Line"],
-            "Navara": ["2.5 DDTi SE", "2.5 DDTi PRO-4X", "2.5 DDTi Warrior"],
-            "Qashqai": ["1.2T Visia", "1.3T Acenta Plus", "1.3T Tekna"],
-            "X-Trail": ["2.5 Visia", "2.5 Acenta", "2.5 Tekna 4WD"],
-            "Almera": ["1.5 Acenta", "1.5 Acenta Plus"],
-            "Swift": ["1.2 GA", "1.2 GL", "1.4 Sport"],
-            "Baleno": ["1.4 GL", "1.4 GLX"],
-            "Vitara": ["1.4T GL+", "1.4T GLX AllGrip"],
-            "Jimny": ["1.5 GA", "1.5 GLX", "1.5 GLX AllGrip"],
-            "CX-3": ["2.0 Active", "2.0 Dynamic", "2.0 Individual"],
-            "CX-5": ["2.0 Active", "2.5 Dynamic AWD", "2.5 Individual"],
-            "Mazda3": ["1.5 Active", "2.0 Dynamic", "2.0 Individual"],
-            "BT-50": ["2.2 SLX", "3.0 SLE 4x4", "3.0 GT 4x4"],
-            "Civic": ["1.8 Comfort", "1.5T Sport", "Type R"],
-            "Ballade": ["1.5 Trend", "1.5 Elegance", "1.5 RS"],
-            "CR-V": ["2.0 Comfort", "1.5T Executive", "1.5T Exclusive AWD"],
-            "Jazz": ["1.5 Trend", "1.5 Elegance", "1.5 Executive"],
-        }
-
-        for make_name, models in VEHICLE_DB:
-            make_id = str(uuid.uuid4())
-            await db.makes.insert_one({"id": make_id, "name": make_name})
-            for model_name in models:
-                model_id = str(uuid.uuid4())
-                await db.models.insert_one({"id": model_id, "make_id": make_id, "name": model_name})
-                for deriv in DERIVATIVES.get(model_name, ["Standard"]):
-                    await db.derivatives.insert_one({
-                        "id": str(uuid.uuid4()),
-                        "model_id": model_id,
-                        "name": deriv,
-                    })
-        logger.info("Seeded vehicle database")
 
     # Seed the flat vehicle_specs collection. Prefer the Kredo flatfile
     # (`vehicle_specs_kredo.json`) when present — it's the real vehicle
