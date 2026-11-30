@@ -73,8 +73,9 @@ async def collect():
     if db["status"] == "healthy" and db["latency_ms"] is not None and db["latency_ms"] > 500:
         incidents.append({"severity": "P2", "service": "database", "message": "Database response exceeds 500 ms"})
         db = {**db, "status": "degraded"}
-    if api["errors"]:
-        incidents.append({"severity": "P2", "service": "api", "message": "Server errors observed in local sample window"})
+    api_degraded = bool(api["errors"] or (api["p95_ms"] is not None and api["p95_ms"] > 800))
+    if api_degraded:
+        incidents.append({"severity": "P2", "service": "api", "message": "Server errors or elevated latency in local sample window"})
     providers = await provider_health()
     for service in providers:
         if service["status"] == "failed":
@@ -87,7 +88,7 @@ async def collect():
             counts["errors"] += int(status >= 500)
     return {"modules": modules, "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents,
-            "services": [{"id": "api", "status": "degraded" if api["errors"] else "unknown" if not api["requests"] else "healthy"},
+            "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
                          {"id": "database", "status": db["status"]}] + providers,
             "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"), "region": os.getenv("VERCEL_REGION")},
             "controls": {"mode": "read_only"}}
@@ -105,7 +106,12 @@ async def collector_loop():
                 logging.getLogger("operations").warning("Operations collector failed")
             await asyncio.sleep(5)
     finally:
-        await store.close()
+        try:
+            await store.retire()
+        except Exception:
+            pass
+        finally:
+            await store.close()
 
 
 @router.get("/snapshot")
@@ -152,3 +158,30 @@ async def ready(response: Response):
     healthy = result["status"] == "healthy"
     response.status_code = 200 if healthy else 503
     return {"status": "database_reachable" if healthy else "unavailable"}
+
+
+@router.get("/history")
+async def history(response: Response, _admin: dict = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return {"points": await store.history()}
+    except Exception:
+        raise HTTPException(503, "Operations history unavailable") from None
+
+
+class RetiredClosure(Acknowledgement):
+    reason: str = Field(min_length=5, max_length=500)
+
+
+@router.post("/incidents/close-retired")
+async def close_retired(body: RetiredClosure, current: dict = Depends(require_admin)):
+    reason = body.reason.strip()
+    if len(reason) < 5:
+        raise HTTPException(422, "Reason required")
+    try:
+        changed = await store.resolve_retired(body.incident_id, str(current["id"]), reason)
+    except Exception:
+        raise HTTPException(503, "Operations store unavailable") from None
+    if not changed:
+        raise HTTPException(409, "Incident is not open or instance is still registered")
+    return {"closed": True}
