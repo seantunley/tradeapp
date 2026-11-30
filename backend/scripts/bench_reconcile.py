@@ -1,7 +1,8 @@
-"""Benchmark daily invoice reconciliation at production size (#37 RR-27): time and peak Python memory of a full
-sweep and of a daily (incremental) run, with every charge already invoiced, which is the normal state.
+"""Benchmark daily invoice reconciliation at production size (#37 RR-27, RR-31): time and peak Python memory of a
+full sweep and of a daily (incremental) run. Every charge is already invoiced (the normal state), except
+--uninvoiced charges for one dealership in last month: the worst case, where one invoice is built from all of them.
 
-    DATABASE_URL=postgresql://... python scripts/bench_reconcile.py --rows 200000 --dealers 100 --months 24
+    DATABASE_URL=postgresql://... python scripts/bench_reconcile.py --rows 200000 --dealers 100 --months 24 --uninvoiced 5000
 
 Uses a throwaway schema, dropped at the end. Never point it at a production database."""
 import argparse
@@ -21,7 +22,7 @@ os.environ.setdefault("ADMIN_PASSWORD", "bench-only")
 os.environ.setdefault("DB_NAME", "unused")
 
 
-async def main(rows: int, dealers: int, months: int) -> None:
+async def main(rows: int, dealers: int, months: int, uninvoiced: int) -> None:
     import server  # noqa: F401  (wires billing)
     from docstore import AsyncIOMotorClient
     from query_indexes import ensure_query_indexes
@@ -45,9 +46,16 @@ async def main(rows: int, dealers: int, months: int) -> None:
             # Every charge already invoiced: what reconciliation normally finds.
             await db.invoice_allocations.insert_many([{"id": f"submission:s{n}", "charge_key": f"submission:s{n}",
                                                        "invoice_id": "x"} for n in batch])
+        last_month = datetime(now.year, now.month, 1, tzinfo=timezone.utc) - timedelta(days=10)
+        for i in range(0, uninvoiced, 5000):
+            await db.submissions.insert_many([{"id": f"u{n}", "dealership_id": "D0", "billing_charge_cents": 5000,
+                                               "created_at": (last_month + timedelta(seconds=n)).isoformat()}
+                                              for n in range(i, min(i + 5000, uninvoiced))])
+        await db.dealerships.insert_one({"id": "D0", "name": "Bench"})
         await ensure_unique_indexes(db)
         await ensure_query_indexes(db)
-        print(f"seeded {rows} charges, {dealers} dealerships, {months} months in {time.perf_counter() - t:.1f}s")
+        print(f"seeded {rows} charges ({uninvoiced} uninvoiced for one dealership), {dealers} dealerships, {months} months "
+              f"in {time.perf_counter() - t:.1f}s")
         for label, full in (("full sweep", True), ("daily run", False)):
             tracemalloc.start()
             t = time.perf_counter()
@@ -55,7 +63,9 @@ async def main(rows: int, dealers: int, months: int) -> None:
             took = time.perf_counter() - t
             peak = tracemalloc.get_traced_memory()[1]
             tracemalloc.stop()
-            print(f"{label}: {took:.2f}s, peak {peak / 1e6:.1f} MB, generated {result['generated']}, from {result['from']}")
+            lines = sum(len(i.get("line_items") or []) for i in await db.dealer_invoices.find({"id": {"$ne": "first"}}).to_list(None))
+            print(f"{label}: {took:.2f}s, peak {peak / 1e6:.1f} MB, generated {result['generated']} invoice(s) "
+                  f"with {lines} lines so far, from {result['from']}")
     finally:
         pool = await client._pool.get()
         async with pool.acquire() as c:
@@ -68,5 +78,6 @@ if __name__ == "__main__":
     p.add_argument("--rows", type=int, default=200000)
     p.add_argument("--dealers", type=int, default=100)
     p.add_argument("--months", type=int, default=24)
+    p.add_argument("--uninvoiced", type=int, default=0)
     a = p.parse_args()
-    asyncio.run(main(a.rows, a.dealers, a.months))
+    asyncio.run(main(a.rows, a.dealers, a.months, a.uninvoiced))

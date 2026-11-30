@@ -476,3 +476,41 @@ def test_ledger_resolutions_must_match_the_charge_and_are_serialised(monkeypatch
     assert "before this finding" in out["old refund"]
     assert out["same refund"].count("ok") == 1 and any("does not cover" in r for r in out["same refund"])
     assert any(o.startswith("Only 6 of the 7 findings") for o in out["sign-off"])    # missing record: not lifted
+
+
+def test_a_missed_or_failed_full_sweep_runs_on_the_next_day(monkeypatch):
+    """#37 RR-31: the monthly full sweep isn't tied to the 1st: if the service is down on the 1st it runs on the next
+    run, and while one fails it runs again the next day. Charges that can't be keyed or billed are reported."""
+    from datetime import datetime, timezone
+
+    async def scenario(billing, db):
+        await db.dealerships.insert_many([{"id": "D1", "name": "A"}, {"id": "D2", "name": "B"}])
+        await db.dealer_invoices.insert_one({"id": "first", "dealership_id": "D0", "period_start": "2026-01-01",
+                                             "supplement": 0, "line_items": []})
+        at = lambda d, h=8: datetime(2027, 2, d, h, tzinfo=timezone.utc)  # noqa: E731
+        await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 10, tzinfo=timezone.utc))   # January's full sweep
+        await db.submissions.insert_many([
+            {"id": "old-gap", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-03-03T10:00:00+00:00"},
+            {"id": "old-gap-2", "dealership_id": "D2", "billing_charge_cents": 5000, "created_at": "2026-04-03T10:00:00+00:00"},
+            {"id": 77, "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-12-03T10:00:00+00:00"},
+            {"id": "orphan", "billing_charge_cents": 5000, "created_at": "2026-12-04T10:00:00+00:00"}])
+        # Down on 1 February; the first run is on the 2nd. Invoicing D2 fails that day.
+        real = billing._create_invoice
+
+        async def failing_for_d2(did, *a, **kw):
+            if did == "D2":
+                raise RuntimeError("mail server down")
+            return await real(did, *a, **kw)
+        monkeypatch.setattr(billing, "_create_invoice", failing_for_d2)
+        feb2 = await billing.reconcile_uninvoiced_charges(now=at(2))
+        monkeypatch.setattr(billing, "_create_invoice", real)
+        feb3 = await billing.reconcile_uninvoiced_charges(now=at(3))       # retried: still February's full sweep
+        feb4 = await billing.reconcile_uninvoiced_charges(now=at(4))       # done for the month: daily again
+        billed = {a["source_id"] for a in await db.invoice_allocations.find({}, {"_id": 0}).to_list(None)}
+        return feb2, feb3, feb4, billed
+
+    feb2, feb3, feb4, billed = run_with_db(monkeypatch, scenario)
+    assert feb2["full"] is True and feb2["failed"] == 1 and "old-gap" in billed
+    assert feb3["full"] is True and feb3["failed"] == 0 and "old-gap-2" in billed
+    assert feb4["full"] is False
+    assert any("no usable id" in m for m in feb2["malformed"]) and any("orphan" in m for m in feb2["malformed"])
