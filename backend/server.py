@@ -252,7 +252,7 @@ _init_billing(
 app.include_router(billing_router)
 
 
-from routes.operations import router as operations_router, observe as observe_operations
+from routes.operations import router as operations_router, observe as observe_operations, collector_loop
 api_router.include_router(operations_router)
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
@@ -312,7 +312,11 @@ async def _operations_metrics(request, call_next):
         return response
     finally:
         if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/operations/"):
-            observe_operations(status, (monotonic() - start) * 1000)
+            route = request.scope.get("route")
+            template = getattr(route, "path", "")
+            # Only registered route templates, never user-supplied URLs or identifiers.
+            module = template.split("/")[2] if template.startswith("/api/") else "other"
+            observe_operations(status, (monotonic() - start) * 1000, module)
 
 
 # ============ Startup seed ============
@@ -373,6 +377,7 @@ async def seed_data():
             await _seed_and_migrate()
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
+    _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
 
 
 @app.on_event("shutdown")
