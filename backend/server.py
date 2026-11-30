@@ -10666,6 +10666,18 @@ async def seed_data():
     except Exception:
         logger.exception("Could not start monthly invoice scheduler")
 
+    # Seeding and migrations run under a database lock: when several servers start together only one runs
+    # them at a time, and the others then find the work already done (every step below is idempotent).
+    pool = await client._pool.get()
+    async with pool.acquire() as lock_conn:
+        await lock_conn.execute("SELECT pg_advisory_lock(hashtext('tradeapp-startup'))")
+        try:
+            await _seed_and_migrate()
+        finally:
+            await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
+
+
+async def _seed_and_migrate():
     # Seed admin
     existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
     if not existing_admin:

@@ -338,14 +338,14 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
     age = _age_seconds(last_at)
 
     if existing.get("status") == "loading":
-        # If another task is still running for this sub, ride on it.
-        if sub["id"] in _IN_FLIGHT_MARKET_VALUES:
-            return existing
-        # Placeholder < 90s old but no in-flight task → orphaned. Fall
-        # through to kick off a fresh fetch.
-        if age is not None and age < 90 and sub["id"] in _IN_FLIGHT_MARKET_VALUES:
+        # A fetch is running here, or was started (on this or another server) less than 90 s ago: ride on it
+        # rather than paying Kredo twice. An older placeholder is orphaned (e.g. a restart) and is refetched.
+        if sub["id"] in _IN_FLIGHT_MARKET_VALUES or (age is not None and age < 90):
             return existing
 
+    # Kredo can't identify this vehicle: retrying won't change that, so only a manual refresh tries again.
+    if existing.get("unresolvable") and not background:
+        return existing
     # Back off on recent failure (60s).
     if existing.get("status") == "error" and age is not None and age < 60:
         return existing
@@ -436,8 +436,8 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
             "resolved_year": k_year,
             "resolved_derivative": k_derivative,
         }
-    except ValueError as e:
-        mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc()}
+    except ValueError as e:  # the vehicle couldn't be mapped to Kredo's vocabulary
+        mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc(), "unresolvable": True}
     except KredoAPIError as e:
         logger.warning("_run_market_values_fetch: handled failure, continuing with: mv = {'status': 'error', 'error': str(e)[:240], 'fetched_at'", exc_info=True)
         mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc()}
