@@ -57,9 +57,17 @@ updates:
       - dependency-name: "react-native"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react"
-        update-types: [version-update:semver-major]
+        update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-dom"
-        update-types: [version-update:semver-major]
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # Native libraries Expo SDK 57 pins to tested versions: a minor bump past the SDK's version can break the
+      # iOS/Android build (a 25-package group, PR #48, failed CI this way). They move with the SDK, by hand.
+      - dependency-name: "react-native-*"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "@react-native/*"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "@types/react"
+        update-types: [version-update:semver-major, version-update:semver-minor]
     labels: [dependencies, mobile]
     commit-message:
       prefix: "chore(deps)"
