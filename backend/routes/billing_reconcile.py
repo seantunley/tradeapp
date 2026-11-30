@@ -36,13 +36,17 @@ def _kind(coll: str, doc: dict) -> str:
 
 
 def valid_charge_date(v) -> bool:
-    """A real timestamp (not just text that sorts like one: 2026-02-30 or 2026-11-XX fail), from 2000 on (#37 RR-37)."""
-    if not isinstance(v, str):
+    """A real timestamp, from 2000 on, in canonical UTC (#37 RR-37, RR-39). Not just text that sorts like one
+    (2026-02-30, 2026-11-XX), and not naive, date-only or another offset: the month windows compare text against UTC
+    boundaries, so "2026-11-30T23:30:00+02:00" (a November charge in SAST) would sort into the wrong month. The app
+    writes now_utc(); anything else (imported or edited history) is registered for an admin to correct."""
+    if not isinstance(v, str) or len(v) < 20:
         return False
     try:
-        return datetime.fromisoformat(v.replace("Z", "+00:00")).year >= 2000
+        t = datetime.fromisoformat(v.replace("Z", "+00:00"))
     except ValueError:
         return False
+    return t.year >= 2000 and t.utcoffset() == timedelta(0)
 
 
 def _entry(coll: str, d: dict, reason: str) -> dict:
