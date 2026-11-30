@@ -36,7 +36,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone, timedelta, date
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import docstore
 from core import invoice_ledger
@@ -1050,11 +1050,31 @@ async def admin_ledger_status(current: dict = Depends(_dep_require_admin)):
     return await invoice_ledger.ledger_status(_db)
 
 
+class LedgerFindingResolution(BaseModel):
+    """allocated: the line billed this charge (charge_key, e.g. "submission:<id>"), now allocated to that invoice.
+    not_a_charge: the line bills no tracked charge (an agreed manual fee). credited: a doubled charge was refunded
+    (refund_id of a deposit refund to the dealership covering the duplicated amount)."""
+    resolution: Literal["allocated", "not_a_charge", "credited"]
+    reference: str = Field(..., min_length=5, max_length=500)
+    charge_key: Optional[str] = Field(None, max_length=200)
+    refund_id: Optional[str] = Field(None, max_length=100)
+
+
+@router.post("/admin/billing/ledger/findings/{finding_id}/resolve")
+async def admin_ledger_resolve(finding_id: str, body: LedgerFindingResolution, current: dict = Depends(_dep_require_admin)):
+    """Resolve one ledger finding, checked against the records first (#37 RR-24)."""
+    try:
+        return await invoice_ledger.resolve(_db, finding_id, body.model_dump(exclude_none=True), by=current["id"], now=_now_utc())
+    except invoice_ledger.Unverified as e:
+        raise HTTPException(409, str(e))
+
+
 @router.post("/admin/billing/ledger/reconciled")
 async def admin_ledger_reconciled(body: LedgerReconciledBody, current: dict = Depends(_dep_require_admin)):
-    """An admin confirms the ledger findings have been dealt with (audited), which lets invoicing run again."""
-    if not await invoice_ledger.mark_reconciled(_db, by=current["id"], note=body.note, now=_now_utc()):
-        raise HTTPException(409, "There is nothing to reconcile.")
+    """Let invoicing run again, once every finding is resolved and still verifies (#37 RR-24)."""
+    outstanding = await invoice_ledger.mark_reconciled(_db, by=current["id"], note=body.note, now=_now_utc())
+    if outstanding:
+        raise HTTPException(409, {"message": "The ledger is not reconciled yet.", "outstanding": outstanding})
     return {"status": "reconciled"}
 
 

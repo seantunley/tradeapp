@@ -160,6 +160,12 @@ def test_ledger_backfill_is_restart_safe_and_pauses_invoicing_until_reconciled(m
         except billing.BillingPaused:
             out["create"] = "paused"
         out["batch"] = await billing.run_monthly_invoice_batch(2026, 11)
+        out["note only"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
+        await db.deposit_refunds.insert_one({"id": "ref1", "dealership_id": "D1", "amount_cents": 1})
+        for f in (await invoice_ledger.ledger_status(db))["findings"]:
+            how = ({"resolution": "credited", "refund_id": "ref1", "reference": "Refunded INV-B line"} if f["kind"] == "doubled"
+                   else {"resolution": "not_a_charge", "reference": "Agreed set-up fee, e-mail 2026-09-01"})
+            await invoice_ledger.resolve(db, f["id"], how, by="adm", now="t")
         out["confirm"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
         out["again"] = await invoice_ledger.mark_reconciled(db, by="adm", note="again", now="t")
         out["after"] = await invoice_ledger.billing_paused(db)
@@ -170,7 +176,8 @@ def test_ledger_backfill_is_restart_safe_and_pauses_invoicing_until_reconciled(m
     assert out["status"]["doubled"] == ["submission:x1 on INV-A and INV-B"]        # x2 was not misreported
     assert out["status"]["unresolved"] == ["INV-A: Old fee"] and out["status"]["reconciled"] is False
     assert out["paused"] and out["create"] == "paused" and out["batch"]["paused"] and out["batch"]["failed"] == 1
-    assert out["confirm"] is True and out["again"] is False and out["after"] is None
+    assert len(out["note only"]) == 2                                   # a note alone lifts nothing (#37 RR-24)
+    assert out["confirm"] == [] and out["again"] == ["There is nothing to reconcile."] and out["after"] is None
     assert out["invoice"] is not None                                              # invoicing resumes
 
 
@@ -283,3 +290,64 @@ def test_guarded_purchases_never_deadlock_the_pool(monkeypatch):
         return await db.report_orders.count_documents({})
 
     assert run_with_db(monkeypatch, scenario) == 9
+
+
+def test_ledger_findings_are_resolved_one_by_one_against_the_records(monkeypatch):
+    """#37 RR-24: each finding needs a resolution the records support, and the pause lifts only when every one
+    still verifies. An allocation is written, so that charge can never be billed again."""
+    from core import invoice_ledger
+    U = invoice_ledger.Unverified
+
+    async def scenario(billing, db):
+        await seed(db)
+        await db.dealerships.insert_one({"id": "D2", "name": "Other"})
+        await db.submissions.insert_one({"id": "other-d", "dealership_id": "D2", "billing_charge_cents": 5000})
+        await db.dealer_invoices.insert_many([
+            {"id": "A", "reference": "INV-A", "dealership_id": "D1", "period_start": "2026-09-01", "generated_at": "2026-10-01", "vat_rate_percent": 15,
+             "line_items": [{"type": "vin_report", "source_id": "v1", "amount_cents": 17500, "vat_inclusive": False},
+                            {"type": "submission", "description": "TA-2 fee", "amount_cents": 5000, "vat_inclusive": True}]},
+            {"id": "B", "reference": "INV-B", "dealership_id": "D1", "period_start": "2026-10-01", "generated_at": "2026-11-01", "vat_rate_percent": 15,
+             "line_items": [{"type": "vin_report", "source_id": "v1", "amount_cents": 17500, "vat_inclusive": False}]}])
+        await invoice_ledger.backfill(db, "2026-12-01T00:00:00+00:00")
+        f = {x["kind"]: x for x in (await invoice_ledger.ledger_status(db))["findings"]}
+        out = {"billed": f["doubled"]["billed_cents"]}
+
+        async def attempt(fid, **how):
+            try:
+                await invoice_ledger.resolve(db, fid, {"reference": "Checked with accounts", **how}, by="adm", now="t")
+                return "ok"
+            except U as e:
+                return str(e)
+        line, dup = f["unresolved"]["id"], f["doubled"]["id"]
+        out["wrong kind"] = await attempt(dup, resolution="not_a_charge")
+        out["other dealer"] = await attempt(line, resolution="allocated", charge_key="submission:other-d")
+        out["billed elsewhere"] = await attempt(line, resolution="allocated", charge_key="vin_report:v1")
+        out["allocated"] = await attempt(line, resolution="allocated", charge_key="submission:s2")
+        out["twice"] = await attempt(line, resolution="not_a_charge")
+        await db.deposit_refunds.insert_many([{"id": "small", "dealership_id": "D1", "amount_cents": 100},
+                                              {"id": "full", "dealership_id": "D1", "amount_cents": 20125}])
+        out["small refund"] = await attempt(dup, resolution="credited", refund_id="small")
+        out["early"] = await invoice_ledger.mark_reconciled(db, by="adm", note="All done", now="t")
+        out["credited"] = await attempt(dup, resolution="credited", refund_id="full")
+        await db.deposit_refunds.delete_one({"id": "full"})                  # the evidence goes away before sign-off
+        out["refund gone"] = await invoice_ledger.mark_reconciled(db, by="adm", note="All done", now="t")
+        await db.deposit_refunds.insert_one({"id": "full", "dealership_id": "D1", "amount_cents": 20125})
+        out["lifted"] = await invoice_ledger.mark_reconciled(db, by="adm", note="All done", now="t")
+        out["s2 allocation"] = await db.invoice_allocations.find_one({"charge_key": "submission:s2"}, {"_id": 0})
+        nov = await billing._create_invoice("D1", 2026, 11, "admin")      # s2 is never billed again
+        out["nov"] = [li["source_id"] for li in nov["line_items"]]
+        return out
+
+    out = run_with_db(monkeypatch, scenario)
+    assert out["billed"] == 20125                                          # R175 excl. VAT, as billed incl. 15% VAT
+    assert "can't be resolved" in out["wrong kind"]
+    assert "not a charge of this dealership" in out["other dealer"]
+    assert "already billed on an invoice" in out["billed elsewhere"]   # v1 is on INV-A already: not twice
+    assert out["allocated"] == "ok" and "already resolved" in out["twice"]
+    assert "does not cover" in out["small refund"]
+    assert out["early"] and "not resolved" in out["early"][0]
+    assert out["credited"] == "ok"
+    assert out["refund gone"] and "No refund" in out["refund gone"][0]     # re-verified at sign-off
+    assert out["lifted"] == []
+    assert out["s2 allocation"]["invoice_id"] == "A"
+    assert out["nov"] == ["s1"]                                            # s2 and v1 are on old invoices already
