@@ -1095,13 +1095,14 @@ class FinanceApproverBody(BaseModel):
 
 @router.put("/admin/billing/finance-approvers/{user_id}")
 async def admin_set_finance_approver(user_id: str, body: FinanceApproverBody, current: dict = Depends(_dep_require_admin)):
-    """Designate or remove a finance approver for ledger exceptions (#37 RR-35, RR-38). Only an owner named in the
-    deployment's BILLING_OWNER_EMAILS may do it (not any admin), never for themselves, and every change is kept in an
-    append-only record (finance_approver_changes) besides the audit trail."""
-    from core.config import BILLING_OWNER_EMAILS
-    if not BILLING_OWNER_EMAILS:
+    """Designate or remove a finance approver for ledger exceptions (#37 RR-35, RR-38). Only an owner whose user id
+    is in the deployment's BILLING_OWNER_USER_IDS may do it (not any admin, and not by e-mail, which an admin could
+    edit: RR-40), never for themselves, and every change is kept in an append-only record (finance_approver_changes)
+    besides the audit trail."""
+    from core.config import BILLING_OWNER_USER_IDS
+    if not BILLING_OWNER_USER_IDS:
         raise HTTPException(403, "No billing owner is configured, so finance approvers can't be designated yet.")
-    if str(current.get("email") or "").lower() not in BILLING_OWNER_EMAILS:
+    if current["id"] not in BILLING_OWNER_USER_IDS:
         raise HTTPException(403, "Only a billing owner can designate finance approvers.")
     if user_id == current["id"]:
         raise HTTPException(403, "An owner can't designate themselves; another owner must.")
