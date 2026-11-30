@@ -1,0 +1,51 @@
+/** Shapes returned by /api/operations/* (backend/routes/operations.py). */
+export type ServiceStatus = { id: string; status: string; source?: string; latency_ms?: number };
+
+export type Observation = { severity: string; service: string; message: string };
+
+export type StoredIncident = {
+  id: string;
+  service: string;
+  severity: string;
+  message: string;
+  opened_at?: string | null;
+  last_seen?: string | null;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  notified_at?: string | null;
+  last_attempt?: string | null;
+};
+
+export type Instance = { id: string; observed_at: string; stale: boolean };
+
+export type Snapshot = {
+  observed_at: string;
+  scope: string;
+  database: {
+    status: string;
+    latency_ms: number | null;
+    size_bytes: number | null;
+    pool_size?: number;
+    pool_idle?: number;
+    pool_max?: number;
+    stats?: Record<string, number> | null;
+  };
+  api: { requests: number; errors: number; p95_ms: number | null; scope: string };
+  services: ServiceStatus[];
+  incidents: Observation[];
+  deployment: { version: string | null; region: string | null };
+  jobs: { id: string; status: string }[];
+  modules: Record<string, { requests: number; errors: number }>;
+  /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
+  shared_status: string;
+  shared: { instances: Instance[]; incidents: StoredIncident[] } | null;
+};
+
+export type HistoryPoint = { instance: string; at: string; database_ms: number | null; api_p95_ms: number | null };
+
+export type Deployments = {
+  status: string;
+  items: { id: string; state: string; target: string; created_at_ms: number | null }[];
+};
+
+export type IncidentAction = "acknowledge" | "close-retired";

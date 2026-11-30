@@ -65,8 +65,12 @@ export default function AppLayout() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <View style={{ flexDirection: "row", gap: 16, padding: 12, backgroundColor: colors.paper }}>
-          <Pressable onPress={() => router.push("/operations" as never)}>
-            <Text style={{ color: colors.primary, fontWeight: "600" }}>Operations Control Centre</Text>
+          <Pressable
+            testID="web-admin-operations-link"
+            accessibilityRole="link"
+            onPress={() => router.push("/operations" as never)}
+          >
+            <Text style={{ color: colors.primary, fontWeight: "600" }}>Operations</Text>
           </Pressable>
           <Pressable
             testID="web-admin-governance-link"

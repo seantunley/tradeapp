@@ -1,0 +1,164 @@
+import React from "react";
+import { Text, View } from "react-native";
+import { type as typeScale } from "@/src/theme";
+import { LatencyChart, Sparkline } from "../LatencyChart";
+import { formatClock, parseTime, serviceGroups, type Headline, type Issue, type Vital } from "../model";
+import type { OperationsData } from "../useOperationsData";
+import { Button, Card, Row, StatusLabel, StatusMark, useLayout, useOpsStyles } from "../ui";
+import { IssueRow } from "./IssueRow";
+
+const SHOWN_ISSUES = 4;
+
+function VitalCell({ vital, index, columns }: { vital: Vital; index: number; columns: number }) {
+  const roomy = columns > 2;
+  const { s, c } = useOpsStyles();
+  const alert = vital.level === "warn" || vital.level === "down";
+  return (
+    <View
+      style={{
+        width: (100 / columns + "%") as `${number}%`,
+        padding: roomy ? 16 : 14,
+        gap: 4,
+        borderLeftWidth: index % columns ? 1 : 0,
+        borderTopWidth: index >= columns ? 1 : 0,
+        borderColor: c.border,
+      }}
+    >
+      <Text style={s.meta}>{vital.label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 8 }}>
+        <Text
+          numberOfLines={1}
+          style={[
+            s.number,
+            { fontSize: roomy ? 26 : 22, fontWeight: "700", letterSpacing: -0.4, color: alert ? c.danger : c.text },
+          ]}
+        >
+          {vital.value}
+        </Text>
+        {roomy ? (
+          <View style={{ paddingBottom: 6 }}>
+            <Sparkline values={vital.trend} color={alert ? c.danger : c.textSecondary} />
+          </View>
+        ) : null}
+      </View>
+      <Text style={[s.meta, alert && { color: c.danger }]}>{vital.note}</Text>
+    </View>
+  );
+}
+
+export function OverviewView({
+  ops,
+  head,
+  issues,
+  vitals,
+  onOpenIncidents,
+}: {
+  ops: OperationsData;
+  head: Headline;
+  issues: Issue[];
+  vitals: Vital[];
+  onOpenIncidents: () => void;
+}) {
+  const { s, c } = useOpsStyles();
+  const { wide, compact } = useLayout();
+  const { data } = ops;
+  const nowMs = parseTime(data?.observed_at);
+  const { monitored, unmonitored } = serviceGroups(data);
+  const alert = head.level === "warn" || head.level === "down";
+
+  return (
+    <View style={{ gap: 16 }}>
+      <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 4 : 10 }}>
+        <View style={{ paddingTop: compact ? 9 : 12 }}>
+          <StatusMark level={head.level} size={14} />
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              typeScale.hero,
+              { fontSize: compact ? 24 : 30, letterSpacing: -0.5, color: alert ? c.danger : c.text },
+            ]}
+          >
+            {head.title}
+          </Text>
+          <Text style={[s.hint, { fontSize: 14 }]}>{head.detail}</Text>
+        </View>
+      </View>
+
+      {ops.phase === "stale" ? (
+        <View style={[s.card, { borderColor: c.danger, padding: 14, gap: 2 }]}>
+          <Text style={[s.bodyStrong, { color: c.danger }]}>This page has stopped updating</Text>
+          <Text style={s.hint}>
+            The server is not answering. What you see is the last reading, from {formatClock(ops.receivedAt, true)}.
+            Retrying every few seconds.
+          </Text>
+        </View>
+      ) : null}
+
+      {issues.length ? (
+        <Card style={{ borderColor: c.danger }}>
+          <View style={{ marginTop: -11, marginBottom: -11 }}>
+            {issues.slice(0, SHOWN_ISSUES).map((issue, i) => (
+              <IssueRow
+                key={issue.key}
+                issue={issue}
+                nowMs={nowMs}
+                first={i === 0}
+                busy={ops.busy}
+                onAction={ops.act}
+              />
+            ))}
+            {issues.length > SHOWN_ISSUES ? (
+              <Row>
+                <Button label={"View all " + issues.length + " problems"} onPress={onOpenIncidents} />
+              </Row>
+            ) : null}
+          </View>
+        </Card>
+      ) : null}
+
+      {data ? (
+        <>
+          <View style={[s.card, { flexDirection: "row", flexWrap: "wrap" }]}>
+            {vitals.map((v, i) => (
+              <VitalCell key={v.key} vital={v} index={i} columns={compact ? 2 : 4} />
+            ))}
+          </View>
+
+          <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
+            <View style={wide ? { flex: 5, minWidth: 0 } : { alignSelf: "stretch" }}>
+              <LatencyChart history={ops.history} endMs={nowMs} storeOn={data.shared_status === "available"} />
+            </View>
+            <View style={wide ? { flex: 3, minWidth: 0 } : { alignSelf: "stretch" }}>
+              <Card title="Services">
+                <View style={{ marginTop: -6 }}>
+                  {monitored.map((svc, i) => (
+                    <Row key={svc.id} first={i === 0}>
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <Text style={s.body}>{svc.name}</Text>
+                        <Text style={s.meta}>{svc.detail}</Text>
+                      </View>
+                      <StatusLabel
+                        level={svc.level}
+                        label={svc.level === "ok" ? "Working" : svc.level === "warn" ? "Slow" : "Down"}
+                      />
+                    </Row>
+                  ))}
+                  {unmonitored.length ? (
+                    <Row first={!monitored.length}>
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Text style={[s.body, { color: c.textSecondary }]}>{unmonitored.length} not monitored</Text>
+                        <Text style={s.meta}>{unmonitored.join(", ")}</Text>
+                      </View>
+                    </Row>
+                  ) : null}
+                </View>
+              </Card>
+            </View>
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}

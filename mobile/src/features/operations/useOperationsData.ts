@@ -1,0 +1,123 @@
+import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "@/src/api";
+import type { Phase } from "./model";
+import type { Deployments, HistoryPoint, IncidentAction, Snapshot } from "./types";
+
+const POLL_MS = 5000;
+const SLOW_POLL_MS = 60000;
+const REQUEST_TIMEOUT_MS = 8000;
+
+export type Notice = { tone: "ok" | "error"; text: string };
+
+export type OperationsData = {
+  phase: Phase;
+  data: Snapshot | null;
+  /** When the reading on screen arrived (device clock). */
+  receivedAt: number | null;
+  history: HistoryPoint[];
+  deployments: Deployments | null;
+  busy: boolean;
+  notice: Notice | null;
+  refresh: () => void;
+  act: (kind: IncidentAction, incidentId: string, reason?: string) => Promise<void>;
+};
+
+/**
+ * Polls the operations API. A failed poll never clears the screen: the last reading stays, marked as stale, so
+ * the page still shows what was known when the server stops answering.
+ */
+export function useOperationsData(enabled: boolean): OperationsData {
+  const [data, setData] = useState<Snapshot | null>(null);
+  const [receivedAt, setReceivedAt] = useState<number | null>(null);
+  const [failing, setFailing] = useState(false);
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [deployments, setDeployments] = useState<Deployments | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController | undefined;
+    async function poll() {
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        const next = await apiFetch("/api/operations/snapshot", { signal: controller.signal });
+        if (!stopped) {
+          setData(next);
+          setReceivedAt(Date.now());
+          setFailing(false);
+        }
+      } catch {
+        if (!stopped) setFailing(true);
+      } finally {
+        clearTimeout(timeout);
+        if (!stopped) timer = setTimeout(poll, POLL_MS);
+      }
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [enabled, refreshKey]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController | undefined;
+    async function poll() {
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      const [h, d] = await Promise.allSettled([
+        apiFetch("/api/operations/history", { signal: controller.signal }),
+        apiFetch("/api/operations/deployments", { signal: controller.signal }),
+      ]);
+      clearTimeout(timeout);
+      if (stopped) return;
+      // Keep what is already on screen when a refresh fails.
+      if (h.status === "fulfilled" && Array.isArray(h.value?.points)) setHistory(h.value.points);
+      if (d.status === "fulfilled" && d.value) setDeployments(d.value);
+      timer = setTimeout(poll, SLOW_POLL_MS);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [enabled, refreshKey]);
+
+  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  const act = useCallback(async (kind: IncidentAction, incidentId: string, reason?: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await apiFetch("/api/operations/incidents/" + kind, {
+        method: "POST",
+        body: JSON.stringify({ incident_id: incidentId, ...(reason ? { reason } : {}) }),
+      });
+      setNotice({ tone: "ok", text: kind === "acknowledge" ? "Incident acknowledged." : "Incident closed." });
+      setRefreshKey((k) => k + 1);
+    } catch {
+      setNotice({
+        tone: "error",
+        text:
+          kind === "acknowledge"
+            ? "Could not acknowledge. It may already be acknowledged or resolved."
+            : "Could not close. The server instance that raised it is still registered.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const phase: Phase = data ? (failing ? "stale" : "live") : failing ? "unreachable" : "loading";
+  return { phase, data, receivedAt, history, deployments, busy, notice, refresh, act };
+}
