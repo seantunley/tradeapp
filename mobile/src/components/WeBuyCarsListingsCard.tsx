@@ -483,7 +483,7 @@ export default function WeBuyCarsListingsCard(props: Props) {
                   autoCapitalize="none"
                 />
                 {search ? (
-                  <TouchableOpacity onPress={() => setSearch("")} accessibilityRole="button" accessibilityRole="button" accessibilityLabel="Close">
+                  <TouchableOpacity onPress={() => setSearch("")} accessibilityRole="button" accessibilityLabel="Close">
                     <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
                   </TouchableOpacity>
                 ) : null}

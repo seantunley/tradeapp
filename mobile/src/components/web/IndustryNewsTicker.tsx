@@ -98,7 +98,7 @@ function formatPages(pages: number[]): string {
 }
 
 export default function IndustryNewsTicker() {
-  const headlines = useMemo(getEnabledHeadlines, []);
+  const headlines = useMemo(() => getEnabledHeadlines(), []);
   const prefersReducedMotion = usePrefersReducedMotion();
   const docVisible = useDocumentVisible();
   const [hovered, setHovered] = useState(false);
