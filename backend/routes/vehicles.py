@@ -90,7 +90,8 @@ async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int]:
         )).deleted_count
         await db.catalogue_versions.update_one(
             {"_id": "vehicle_specs"},
-            {"$set": {"rows": inserted, "digest": catalogue_digest(rows), "source": "reload", "loaded_at": now_utc()}},
+            {"$set": {"rows": inserted, "digest": catalogue_digest(rows), "source": "reload", "verified": True,
+                      "loaded_at": now_utc()}},
             upsert=True,
         )
     _VEHICLE_OPTIONS_CACHE.clear()

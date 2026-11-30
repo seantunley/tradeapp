@@ -342,6 +342,48 @@ def test_catalogue_reload_is_all_or_nothing(monkeypatch):
         assert marker["rows"] == 2 and len(marker["digest"]) == 64
     run(t)
 
+def test_catalogue_checked_at_startup(monkeypatch, tmp_path):
+    """#37 RR-9: a partial or unknown catalogue is never silently served as complete."""
+    async def t(db):
+        import core.startup as startup
+        import routes.vehicles as vehicles
+        bundled = [{"make": "VW", "model": "Polo"}, {"make": "VW", "model": "Golf"}, {"make": "BMW", "model": "X5"}]
+        monkeypatch.setattr(vehicles, "db", db)
+        monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
+        monkeypatch.setattr(startup, "db", db)
+        monkeypatch.setattr(startup, "KREDO_SPECS_PATH", tmp_path)  # exists
+        monkeypatch.setattr(startup, "_read_kredo_specs", lambda: [dict(r) for r in bundled])
+
+        async def models():
+            return sorted(r["model"] for r in await db.vehicle_specs.find({"spec_source": "kredo"}).to_list(None))
+
+        # 1. Legacy load equal to the bundled file, no marker: adopted and verified.
+        await db.vehicle_specs.insert_many([{**r, "id": f"x{i}", "spec_source": "kredo"} for i, r in enumerate(bundled)])
+        await startup.verify_catalogue()
+        assert startup.CATALOGUE_STATE["verified"] is True
+        assert (await db.catalogue_versions.find_one({"_id": "vehicle_specs"}))["rows"] == 3
+
+        # 2. Rows lost behind the marker's back: repaired from the bundled file, which the marker recorded.
+        await db.vehicle_specs.delete_many({"model": "Golf"})
+        await startup.verify_catalogue()
+        assert startup.CATALOGUE_STATE["verified"] is True and await models() == ["Golf", "Polo", "X5"]
+
+        # 3. Legacy partial load, no marker, differing from the bundled file: left untouched, flagged, and still
+        #    flagged on the next start.
+        await db.catalogue_versions.delete_many({})
+        await db.vehicle_specs.delete_many({"model": {"$in": ["Golf", "X5"]}})
+        await startup.verify_catalogue()
+        assert startup.CATALOGUE_STATE["verified"] is False and await models() == ["Polo"]
+        startup.CATALOGUE_STATE.update(verified=None)
+        await startup.verify_catalogue()
+        assert startup.CATALOGUE_STATE["verified"] is False
+
+        # 4. An admin reload clears the flag.
+        await vehicles._replace_kredo_specs([dict(r) for r in bundled])
+        await startup.verify_catalogue()
+        assert startup.CATALOGUE_STATE["verified"] is True
+    run(t)
+
 def test_nul_in_filters_finds_nothing_instead_of_failing():
     async def t(db):
         await db.things.insert_one({"_id": "a", "reference": "TA-1"})

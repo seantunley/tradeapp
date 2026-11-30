@@ -36,6 +36,57 @@ def _report_configuration() -> None:
         logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
 
 
+# Whether the loaded vehicle catalogue is known to be complete (read by the readiness check; #37 RR-9).
+CATALOGUE_STATE = {"verified": None, "detail": "not checked yet"}
+
+
+async def verify_catalogue() -> None:
+    """Check the loaded Kredo catalogue against its version marker (row count and content digest), at start-up.
+
+    - Matches the marker: verified.
+    - Differs, but the bundled file is what the marker recorded: reloaded from it, atomically (a repair).
+    - No marker (loaded before markers existed, e.g. imported from Emergent): adopted when it equals the bundled
+      file. Otherwise it may be a newer catalogue uploaded there, so it is never replaced automatically; it is
+      recorded as unverified and reported as an error at every start until an admin reloads it."""
+    from routes.vehicles import _replace_kredo_specs, catalogue_digest
+    loaded = await db.vehicle_specs.find({"spec_source": "kredo"}, {"_id": 0}).to_list(None)
+    digest = catalogue_digest(loaded)
+    marker = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+    if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
+        ok = marker.get("verified", True)
+        CATALOGUE_STATE.update(verified=ok, detail=f"{len(loaded)} rows match the marker ({marker.get('source')})")
+        if not ok:
+            logger.error("Vehicle catalogue is unverified (%s). Reload it with POST /api/admin/vehicle-specs/reseed "
+                         "or upload the correct file.", marker.get("source"))
+        return
+    bundled = []
+    if KREDO_SPECS_PATH.exists():
+        bundled = _read_kredo_specs()
+        for r in bundled:
+            r["spec_source"] = "kredo"
+    bundled_digest = catalogue_digest(bundled) if bundled else None
+    if marker is None and digest == bundled_digest:
+        await db.catalogue_versions.update_one({"_id": "vehicle_specs"}, {"$set": {
+            "rows": len(loaded), "digest": digest, "source": "bundled file (adopted at start-up)", "loaded_at": now_utc()}},
+            upsert=True)
+        CATALOGUE_STATE.update(verified=True, detail=f"{len(loaded)} rows equal the bundled file")
+        return
+    if marker and marker.get("digest") == bundled_digest:
+        _, inserted = await _replace_kredo_specs(bundled)
+        logger.warning("Vehicle catalogue did not match its version marker (%s rows loaded, %s recorded); reloaded "
+                       "%s rows from the bundled file.", len(loaded), marker.get("rows"), inserted)
+        CATALOGUE_STATE.update(verified=True, detail=f"repaired from the bundled file ({inserted} rows)")
+        return
+    reason = ("no version marker and it differs from the bundled file" if marker is None
+              else "it does not match its version marker and the bundled file is a different catalogue")
+    await db.catalogue_versions.update_one({"_id": "vehicle_specs"}, {"$set": {
+        "rows": len(loaded), "digest": digest, "source": f"unverified at start-up: {reason}", "verified": False,
+        "loaded_at": now_utc()}}, upsert=True)
+    CATALOGUE_STATE.update(verified=False, detail=f"{len(loaded)} rows; {reason}")
+    logger.error("Vehicle catalogue is unverified (%s rows; %s). Reload it with POST /api/admin/vehicle-specs/reseed "
+                 "or upload the correct file.", len(loaded), reason)
+
+
 async def _merge_legacy_password_hash() -> None:
     """One password field (ARCH-6). Nothing reads the legacy `password_hashed` copy, so an account that only had
     it could not sign in: move it to `password_hash`, then remove the duplicate hash everywhere."""
@@ -145,7 +196,8 @@ async def _seed_and_migrate():
                 await db.vehicle_specs.insert_many(rows[i:i + 2000])
             await db.catalogue_versions.update_one(
                 {"_id": "vehicle_specs"},
-                {"$set": {"rows": len(rows), "digest": catalogue_digest(rows), "source": "bundled file", "loaded_at": now_utc()}},
+                {"$set": {"rows": len(rows), "digest": catalogue_digest(rows), "source": "bundled file", "verified": True,
+                          "loaded_at": now_utc()}},
                 upsert=True,
             )
         logger.info(f"Bootstrap-seeded {len(rows)} vehicle_specs rows from Kredo flatfile")
@@ -156,17 +208,9 @@ async def _seed_and_migrate():
             if total == 0:
                 # Empty collection → safe bootstrap. No delete required.
                 await _bootstrap_from_kredo()
+                CATALOGUE_STATE.update(verified=True, detail="seeded from the bundled file")
             else:
-                logger.info(
-                    "vehicle_specs already populated (%s rows) — skipping startup seed. "
-                    "Use POST /api/admin/vehicle-specs/reseed to refresh from the flatfile.",
-                    total,
-                )
-                marker = await db.catalogue_versions.find_one({"_id": "vehicle_specs"}) or {}
-                loaded = await db.vehicle_specs.count_documents({"spec_source": "kredo"})
-                if marker and marker.get("rows") != loaded:
-                    logger.error("Vehicle catalogue is incomplete: %s Kredo rows loaded, %s expected (%s). Reload it with "
-                                 "POST /api/admin/vehicle-specs/reseed.", loaded, marker.get("rows"), marker.get("source"))
+                await verify_catalogue()
         elif total == 0:
             from vehicle_specs_seed import expand_specs
             rows = expand_specs()
@@ -176,5 +220,6 @@ async def _seed_and_migrate():
                     r["spec_source"] = "mock"
                 await db.vehicle_specs.insert_many(rows)
                 logger.info(f"Seeded {len(rows)} mock vehicle spec rows")
-    except Exception as e:
-        logger.warning(f"vehicle_specs seed failed: {e}")
+    except Exception:
+        CATALOGUE_STATE.update(verified=False, detail="seed or check failed at start-up; see the system log")
+        logger.exception("Vehicle catalogue seed or check failed at start-up")
