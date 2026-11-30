@@ -600,23 +600,12 @@ async def admin_record_payment(
     if invoice_after and _send_email:
         to_addr = (d.get("accounts_contact") or {}).get("email")
         if to_addr:
-            try:
-                company = await _get_company_settings()
-                subject = (
-                    f"Payment received — Invoice {invoice_after['reference']} "
-                    f"({'settled' if invoice_after['status'] == 'paid' else 'balance updated'}) — {company['trading_name']}"
-                )
-                await _send_email(
-                    to=to_addr,
-                    subject=subject,
-                    html=_invoice_email_html(invoice_after, d, company, invoice_after.get("pdf_url")),
-                )
-                await _db.dealer_invoices.update_one(
-                    {"id": invoice_after["id"]},
-                    {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}},
-                )
-            except Exception as e:
-                logger.warning("Auto re-email invoice on payment failed: %s", e)
+            company = invoice_after.get("issuer") or await _get_company_settings()
+            subject = (
+                f"Payment received — Invoice {invoice_after['reference']} "
+                f"({'settled' if invoice_after['status'] == 'paid' else 'balance updated'}) — {company.get('trading_name', '')}"
+            )
+            await _email_invoice(invoice_after, invoice_after.get("customer") or d, company, to_addr, subject)
 
     doc.pop("_id", None)
     return {"payment": doc}
@@ -683,11 +672,11 @@ async def admin_generate_monthly_invoice(
         raise HTTPException(400, "Invalid month")
     label = datetime(payload.year, payload.month, 1).strftime("%B %Y")
     period_start = _period_bounds(payload.year, payload.month)[0].date().isoformat()
-    if await _db.dealer_invoices.find_one({"dealership_id": dealership_id, "period_start": period_start}, {"_id": 1}):
-        raise HTTPException(409, f"{label} has already been invoiced for this dealership.")
+    already = await _db.dealer_invoices.find_one({"dealership_id": dealership_id, "period_start": period_start}, {"_id": 1})
+    # An invoiced period gets a supplementary invoice only for charges that arrived after it was issued.
     doc = await _create_invoice(dealership_id, payload.year, payload.month, current["id"], email_to=payload.email_to)
     if not doc:
-        raise HTTPException(409, f"No billable activity in {label}.")
+        raise HTTPException(409, f"{label} is fully invoiced: no new charges since." if already else f"No billable activity in {label}.")
     return {"invoice": doc}
 
 
@@ -714,18 +703,10 @@ async def admin_resend_invoice_email(
     if not _send_email:
         raise HTTPException(500, "Email transport is not configured.")
     company = await _get_company_settings()
-    try:
-        await _send_email(
-            to=to_addr,
-            subject=f"Invoice {inv['reference']} — {inv['period_label']} — {company['trading_name']}",
-            html=_invoice_email_html(inv, d, company, inv.get("pdf_url")),
-        )
-    except Exception as e:
-        raise HTTPException(502, f"Email send failed: {e}")
-    await _db.dealer_invoices.update_one(
-        {"id": invoice_id},
-        {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}},
-    )
+    issuer = inv.get("issuer") or company
+    if not await _email_invoice(inv, inv.get("customer") or d, issuer, to_addr,
+                                f"Invoice {inv['reference']} — {inv['period_label']} — {issuer.get('trading_name', '')}"):
+        raise HTTPException(502, "The e-mail could not be sent. It is recorded as failed and will be retried.")
     logger.info("Admin %s re-sent invoice %s to %s", current.get("email"), inv["reference"], to_addr)
     return {"emailed_to": to_addr, "emailed_at": _now_utc()}
 
@@ -748,8 +729,8 @@ async def _stream_invoice_pdf_response(invoice_id: str, dealership_id: str) -> R
     inv = await _db.dealer_invoices.find_one({"id": invoice_id, "dealership_id": dealership_id}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")
-    company = await _get_company_settings()
-    pdf = await asyncio.to_thread(_build_invoice_pdf, inv, d, company)
+    company = inv.get("issuer") or await _get_company_settings()  # as issued; older invoices: current details
+    pdf = await asyncio.to_thread(_build_invoice_pdf, inv, inv.get("customer") or d, company)
     filename = f"invoice_{inv['reference']}_{inv['period_label'].replace(' ', '_')}.pdf"
     return Response(
         content=pdf,
@@ -877,6 +858,44 @@ async def month_summary(dealership_id: str, year: int, month: int) -> dict:
     }
 
 
+async def _email_invoice(inv: dict, dealership: dict, company: dict, to_addr: str, subject: str) -> bool:
+    """Send an invoice e-mail and record what really happened: emailed_at only on success; otherwise
+    email_status "failed" with the error, retried by the scheduler (R32-13)."""
+    error = None
+    try:
+        ok = bool(_send_email and await _send_email(to=to_addr, subject=subject,
+                                                    html=_invoice_email_html(inv, dealership, company, inv.get("pdf_url"))))
+        if not ok:
+            error = "the mail service did not accept the message" if _send_email else "e-mail is not configured"
+    except Exception as e:
+        ok, error = False, f"{type(e).__name__}: {e}"[:300]
+    now = _now_utc()
+    fields = {"email_status": "sent" if ok else "failed", "email_attempted_at": now, "email_error": error,
+              "email_subject": subject, "email_pending_to": None if ok else to_addr}
+    if ok:
+        fields.update({"emailed_to": to_addr, "emailed_at": now})
+    else:
+        logger.error("Invoice %s e-mail to %s failed: %s", inv.get("reference"), to_addr, error)
+    await _db.dealer_invoices.update_one({"id": inv["id"]}, {"$set": fields, "$inc": {"email_attempts": 1}})
+    return ok
+
+
+async def retry_failed_invoice_emails(max_attempts: int = 5) -> int:
+    """Re-send invoice e-mails that failed (run by the scheduler). Returns how many were sent this time."""
+    sent = 0
+    company = await _get_company_settings()
+    async for inv in _db.dealer_invoices.find({"email_status": "failed", "email_attempts": {"$lt": max_attempts}}, {"_id": 0}):
+        d = await _db.dealerships.find_one({"id": inv["dealership_id"]}, {"_id": 0}) or {}
+        to_addr = inv.get("email_pending_to") or (d.get("accounts_contact") or {}).get("email")
+        if to_addr and await _email_invoice(inv, inv.get("customer") or d, inv.get("issuer") or company, to_addr,
+                                            inv.get("email_subject") or f"Invoice {inv['reference']}"):
+            sent += 1
+    return sent
+
+
+_CUSTOMER_FIELDS = ("id", "name", "address", "company_reg_no", "vat_no", "accounts_contact")
+
+
 async def _create_invoice(dealership_id: str, year: int, month: int, generated_by: str, email_to: Optional[str] = None) -> Optional[dict]:
     """Create, store and email one dealership's invoice for one month. Returns None when the period is
     already invoiced or has no billable activity. Shared by the admin endpoint and the monthly scheduler."""
@@ -884,9 +903,15 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
     if not d:
         return None
     start, end = _period_bounds(year, month)
-    if await _db.dealer_invoices.find_one({"dealership_id": dealership_id, "period_start": start.date().isoformat()}, {"_id": 1}):
-        return None
     line_items = await _invoice_line_items(dealership_id, start, end)
+    # A period can be invoiced again only for charges that reached it after its invoice was issued: those go
+    # on a supplementary invoice, so the wallet and the issued invoices never diverge (R32-13).
+    issued = await _db.dealer_invoices.find({"dealership_id": dealership_id, "period_start": start.date().isoformat()},
+                                            {"_id": 0, "line_items": 1, "supplement": 1}).to_list(None)
+    if issued:
+        on_invoice = {(li.get("type"), li.get("source_id")) for inv in issued for li in inv.get("line_items") or []}
+        line_items = [li for li in line_items if (li.get("type"), li.get("source_id")) not in on_invoice]
+    supplement = max((inv.get("supplement") or 0 for inv in issued), default=-1) + 1
     if not line_items:
         return None
     company = await _get_company_settings()
@@ -897,7 +922,12 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
         "dealership_id": dealership_id,
         "period_start": start.date().isoformat(),
         "period_end": (end - timedelta(days=1)).date().isoformat(),
-        "period_label": start.strftime("%B %Y"),
+        "period_label": start.strftime("%B %Y") + (f" (supplementary {supplement})" if supplement else ""),
+        "supplement": supplement,
+        # The legal details as they were when it was issued: later edits to the company settings or the
+        # dealership don't change an issued tax invoice (R32-13).
+        "issuer": {k: v for k, v in company.items() if k != "_id"},
+        "customer": {k: d.get(k) for k in _CUSTOMER_FIELDS if k in d},
         "line_items": line_items,
         **_invoice_totals(line_items, vat_percent),
         "vat_rate_percent": vat_percent,
@@ -912,17 +942,9 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
     except DuplicateKeyError:  # a concurrent run invoiced this period first (unique dealership + period index)
         return None
     to_addr = email_to or (d.get("accounts_contact") or {}).get("email")
-    if to_addr and _send_email:
-        try:
-            await _send_email(
-                to=to_addr,
-                subject=f"Invoice {doc['reference']} — {doc['period_label']} — {company['trading_name']}",
-                html=_invoice_email_html(doc, d, company, None),
-            )
-            await _db.dealer_invoices.update_one({"id": doc["id"]}, {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}})
-            doc["emailed_to"] = to_addr
-        except Exception as e:
-            logger.warning("Invoice email failed: %s", e)
+    if to_addr and await _email_invoice(doc, doc["customer"], doc["issuer"], to_addr,
+                                        f"Invoice {doc['reference']} — {doc['period_label']} — {company['trading_name']}"):
+        doc["emailed_to"] = to_addr
     doc.pop("_id", None)
     return doc
 
@@ -955,6 +977,14 @@ async def run_monthly_invoice_batch(year: Optional[int] = None, month: Optional[
         except Exception:
             failed += 1
             logger.exception("Monthly invoice for %s failed", d["id"])
+        # Late arrivals: charges that reached the month before after its invoice was issued (supplementary invoice).
+        py, pm = (year - 1, 12) if month == 1 else (year, month - 1)
+        try:
+            if await _create_invoice(d["id"], py, pm, "system:cron"):
+                generated += 1
+        except Exception:
+            failed += 1
+            logger.exception("Supplementary invoice for %s (%s-%02d) failed", d["id"], py, pm)
     logger.info("Monthly invoice batch: %s generated, %s skipped, %s failed (period=%s-%02d)", generated, skipped, failed, year, month)
     return {"generated": generated, "skipped": skipped, "failed": failed, "year": year, "month": month}
 
@@ -1443,6 +1473,7 @@ async def _monthly_scheduler_loop() -> None:
                     {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
                     upsert=True,
                 )
+            await retry_failed_invoice_emails()
         except _billing_asyncio.CancelledError:
             raise
         except Exception:

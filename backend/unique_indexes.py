@@ -30,7 +30,9 @@ UNIQUE_FIELDS = [
 _STRING = {"$type": "string"}
 # (collection, keys, name, partial filter or None for sparse)
 UNIQUE_RULES = [
-    ("dealer_invoices", [("dealership_id", 1), ("period_start", 1)], "uniq_invoice_period", None),
+    # One invoice per dealership, period and supplement number (0 = the regular invoice; 1, 2, ... carry charges
+    # that reached an already-invoiced period late).
+    ("dealer_invoices", [("dealership_id", 1), ("period_start", 1), ("supplement", 1)], "uniq_invoice_period_supplement", None),
     ("cover_offers", [("submission_id", 1), ("agent_user_id", 1)], "uniq_cover_per_agent", {"submission_id": _STRING}),
     *(("report_orders", [("submission_id", 1)], f"uniq_report_{t}", {"type": t, "submission_id": _STRING})
       for t in ("bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin")),
@@ -43,6 +45,9 @@ UNIQUE_RULES = [
 async def ensure_unique_indexes(db) -> list[str]:
     """Create every required index; returns the ones that could not be built (usually existing duplicates)."""
     failed = []
+    # Invoices issued before supplements existed are the regular invoice (0); the old two-field rule is replaced.
+    await db.dealer_invoices.update_many({"supplement": {"$exists": False}}, {"$set": {"supplement": 0}})
+    await db.dealer_invoices.drop_index("uniq_invoice_period")
     specs = [(coll, [(field, 1)], f"uniq_{field}", {field: _STRING}) for coll, field in UNIQUE_FIELDS] + UNIQUE_RULES
     for coll, keys, name, partial in specs:
         extra = {"sparse": True} if partial == "sparse" else {"partialFilterExpression": partial} if partial else {}

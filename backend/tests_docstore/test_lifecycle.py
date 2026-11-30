@@ -250,3 +250,40 @@ def test_cover_and_its_fee_commit_together(monkeypatch):
     covers_after_crash, retry, fees = run(monkeypatch, scenario)
     assert covers_after_crash == 0                 # the crash left no cover behind
     assert retry["billed_zar"] == 10 and fees == 1  # so the retry is a first placement and is charged once
+
+def test_invoices_late_charges_email_delivery_and_issuer_snapshot(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import billing
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"billing_charge_cents": 5000, "created_at": "2026-11-05T09:00:00+00:00"}})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"accounts_contact": {"email": "acc@b.co"}}})
+        outcomes = iter([False, True])
+
+        async def fake_send(to, subject, html, from_name=None):
+            return next(outcomes)
+        monkeypatch.setattr(billing, "_send_email", fake_send)
+        first = await billing._create_invoice("DB", 2026, 11, "admin")            # e-mail fails
+        failed = await db.dealer_invoices.find_one({"id": first["id"]}, {"_id": 0})
+        retried = await billing.retry_failed_invoice_emails()                     # e-mail succeeds
+        sent = await db.dealer_invoices.find_one({"id": first["id"]}, {"_id": 0})
+        # a charge stamped in November arrives after November was invoiced
+        await db.submissions.insert_one({"id": "sub-late", "reference": "TA-10", "dealership_id": "DB", "dealer_id": "ub",
+                                         "status": "pending", "year": 2020, "make_name": "VW", "model_name": "Golf",
+                                         "billing_charge_cents": 5000, "created_at": "2026-11-29T23:59:00+00:00"})
+        monkeypatch.setattr(billing, "_send_email", None)
+        supp = await billing._create_invoice("DB", 2026, 11, "admin")
+        again = await billing._create_invoice("DB", 2026, 11, "admin")            # nothing new: no invoice
+        from routes.billing import COMPANY_SETTINGS_ID
+        await db.company_settings.update_one({"_id": COMPANY_SETTINGS_ID}, {"$set": {"legal_name": "Renamed (Pty) Ltd"}}, upsert=True)
+        pdf = await api.get(f"/api/admin/dealerships/DB/invoices/{first['id']}.pdf", headers=auth(tokens["admin"]))
+        import io, pdfplumber
+        with pdfplumber.open(io.BytesIO(pdf.content)) as d:
+            text = "".join(p.extract_text() or "" for p in d.pages)
+        return first, failed, retried, sent, supp, again, pdf, text
+
+    first, failed, retried, sent, supp, again, pdf, text = run(monkeypatch, scenario)
+    assert failed["email_status"] == "failed" and not failed.get("emailed_at")   # not marked sent when it wasn't
+    assert retried == 1 and sent["email_status"] == "sent" and sent["emailed_to"] == "acc@b.co"
+    assert supp["supplement"] == 1 and [li["source_id"] for li in supp["line_items"]] == ["sub-late"]
+    assert again is None
+    assert first["issuer"] and first["customer"]["id"] == "DB" and pdf.status_code == 200
+    assert "Renamed" not in text   # an issued invoice keeps the issuer details it was issued with

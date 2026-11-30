@@ -618,6 +618,12 @@ class Collection:
                 raise OperationFailure(f"index build failed: {e}") from None
         return name
 
+    async def drop_index(self, name: str):
+        pool = await self._conn_pool()
+        idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
+        async with _acquire(pool) as conn:
+            await conn.execute(f"DROP INDEX IF EXISTS {_ident(self.database._schema)}.{idx}")
+
     async def create_indexes(self, indexes, **_ignored):
         return [await self.create_index(i.document["key"].items(), **{k: v for k, v in i.document.items() if k != "key"}) for i in indexes]
 

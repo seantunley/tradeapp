@@ -51,8 +51,8 @@ def test_duplicates_are_reported_so_startup_refuses(monkeypatch):
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
         try:
-            await db.dealer_invoices.insert_many([{"id": "i1", "dealership_id": "D", "period_start": "2026-11-01"},
-                                                  {"id": "i2", "dealership_id": "D", "period_start": "2026-11-01"}])
+            await db.dealer_invoices.insert_many([{"id": "i1", "dealership_id": "D", "period_start": "2026-11-01", "supplement": 0},
+                                                  {"id": "i2", "dealership_id": "D", "period_start": "2026-11-01", "supplement": 0}])
             return await ensure_unique_indexes(db)
         finally:
             pool = await client._pool.get()
@@ -60,4 +60,4 @@ def test_duplicates_are_reported_so_startup_refuses(monkeypatch):
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
 
-    assert asyncio.run(go()) == ["dealer_invoices.uniq_invoice_period"]   # server.seed_data refuses to start on this
+    assert asyncio.run(go()) == ["dealer_invoices.uniq_invoice_period_supplement"]   # server.seed_data refuses to start on this
