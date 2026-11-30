@@ -65,6 +65,8 @@ async function startPostgres() {
     if (!String(e?.message ?? e).includes("already exists")) throw e;
   });
   env.DATABASE_URL = `postgresql://postgres:postgres@127.0.0.1:${port}/${dbName}`;
+  // The throwaway local database is never production (a configured DATABASE_URL is, unless .env says otherwise).
+  if (mode === "import") env.APP_ENV ||= "development";
   console.log(`[db] PostgreSQL on 127.0.0.1:${port} (data in .data/pg)`);
 }
 

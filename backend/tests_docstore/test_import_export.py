@@ -15,8 +15,8 @@ pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `
 BACKEND = Path(__file__).resolve().parents[1]
 
 
-def importer(tmp, name, *args, url=None):
-    env = {**os.environ, "DATABASE_URL": url or URL, "DB_NAME": name}
+def importer(tmp, name, *args, url=None, app_env="test"):
+    env = {**os.environ, "DATABASE_URL": url or URL, "DB_NAME": name, "APP_ENV": app_env}
     return subprocess.run([sys.executable, str(BACKEND / "scripts" / "import_mongo_export.py"), "--dir", str(tmp), *args],
                           env=env, capture_output=True, text=True, cwd=str(BACKEND))
 
@@ -91,5 +91,53 @@ def test_import_is_staged_verified_and_atomic(tmp_path):
 
         remote = importer(tmp_path, name, "--replace", url=URL.replace("127.0.0.1", "db.example.com"))
         assert remote.returncode == 4 and "Refusing" in remote.stdout
+        prod = importer(tmp_path, name, "--replace", app_env="production")      # production even on localhost
+        assert prod.returncode == 4 and "APP_ENV is production" in prod.stdout
+        confirmed = importer(tmp_path, name, "--replace", "--confirm-target", name, app_env="production")
+        assert confirmed.returncode == 0, confirmed.stdout + confirmed.stderr
+    finally:
+        drop(name)
+
+
+def test_import_cut_over_keeps_other_data_serves_running_servers_and_rolls_back(tmp_path):
+    """#37 RR-6: only the exported collections are replaced, under locks, so a server that is running keeps
+    working on the new data; anything else in the database is left alone; --rollback restores exactly."""
+    from docstore import AsyncIOMotorClient
+    name = f"imp_{uuid.uuid4().hex[:8]}"
+
+    async def go():
+        server = AsyncIOMotorClient(URL)           # stands in for a running app server, with cached query plans
+        db = server[name]
+        try:
+            write(tmp_path, "users", [{"_id": "u1", "id": "u1", "email": "old@x.co"}])
+            assert (await asyncio.to_thread(importer, tmp_path, name)).returncode == 0
+            await db.trash.insert_one({"id": "t1", "label": "kept"})    # live data that is not in any export
+            assert [u["email"] for u in await db.users.find({}).to_list(None)] == ["old@x.co"]
+
+            refused = await asyncio.to_thread(importer, tmp_path, name)  # any existing data needs --replace
+            assert refused.returncode == 2 and "trash (1)" in refused.stdout
+
+            write(tmp_path, "users", [{"_id": "u2", "id": "u2", "email": "new@x.co"}])
+            write(tmp_path, "notes", [{"_id": "n1", "id": "n1"}])
+            done = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+            assert done.returncode == 0, done.stdout + done.stderr
+            assert "left exactly as they were: trash" in done.stdout
+            # The same connection pool, with its cached statements, now reads the imported data, not the backup.
+            assert [u["email"] for u in await db.users.find({}).to_list(None)] == ["new@x.co"]
+            assert await db.trash.count_documents({}) == 1 and await db.notes.count_documents({}) == 1
+            await db.users.insert_one({"id": "u3", "email": "after@x.co"})  # writes keep working after the cut-over
+
+            backup = done.stdout.split("--rollback ")[1].split()[0]
+            back = await asyncio.to_thread(importer, tmp_path, name, "--rollback", backup)
+            assert back.returncode == 0, back.stdout + back.stderr
+            assert [u["email"] for u in await db.users.find({}).to_list(None)] == ["old@x.co"]
+            assert await db.notes.count_documents({}) == 0 and await db.trash.count_documents({}) == 1
+            bogus = await asyncio.to_thread(importer, tmp_path, name, "--rollback", "not_a_backup")
+            assert bogus.returncode == 6
+        finally:
+            await server._pool.close()
+
+    try:
+        asyncio.run(go())
     finally:
         drop(name)
