@@ -1092,12 +1092,27 @@ class FinanceApproverBody(BaseModel):
 
 @router.put("/admin/billing/finance-approvers/{user_id}")
 async def admin_set_finance_approver(user_id: str, body: FinanceApproverBody, current: dict = Depends(_dep_require_admin)):
-    """Designate (or remove) a finance approver for ledger exceptions, as the owner decides (#37 RR-35). Audited."""
-    res = await _db.users.update_one({"id": user_id}, {"$set": {"finance_approver": body.approver,
-                                                                "finance_approver_set_by": current["id"],
-                                                                "finance_approver_set_at": _now_utc()}})
-    if not res.matched_count:
-        raise HTTPException(404, "User not found")
+    """Designate or remove a finance approver for ledger exceptions (#37 RR-35, RR-38). Only an owner named in the
+    deployment's BILLING_OWNER_EMAILS may do it (not any admin), never for themselves, and every change is kept in an
+    append-only record (finance_approver_changes) besides the audit trail."""
+    from core.config import BILLING_OWNER_EMAILS
+    if not BILLING_OWNER_EMAILS:
+        raise HTTPException(403, "No billing owner is configured, so finance approvers can't be designated yet.")
+    if str(current.get("email") or "").lower() not in BILLING_OWNER_EMAILS:
+        raise HTTPException(403, "Only a billing owner can designate finance approvers.")
+    if user_id == current["id"]:
+        raise HTTPException(403, "An owner can't designate themselves; another owner must.")
+    now = _now_utc()
+    await docstore.prepare(_db, ("users", "finance_approver_changes"))
+    async with docstore.transaction(_db):
+        res = await _db.users.update_one({"id": user_id}, {"$set": {"finance_approver": body.approver,
+                                                                    "finance_approver_set_by": current["id"],
+                                                                    "finance_approver_set_at": now}})
+        if not res.matched_count:
+            raise HTTPException(404, "User not found")
+        await _db.finance_approver_changes.insert_one({"id": str(uuid.uuid4()), "user_id": user_id,
+                                                      "approver": body.approver, "by": current["id"],
+                                                      "by_email": current.get("email"), "at": now})
     return {"user_id": user_id, "finance_approver": body.approver}
 
 

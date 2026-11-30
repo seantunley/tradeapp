@@ -684,3 +684,30 @@ def test_money_endpoints_work_with_a_pool_of_one(monkeypatch):
     out = run(monkeypatch, scenario)
     assert out == {"payment": 200, "refund": 200, "submission": 200, "report": 200,
                    "balance": 50000 - 5000 - 5000 - 2000}       # R500 in; R50 refund, R50 submission, R20 report out
+
+
+def test_only_a_configured_owner_designates_finance_approvers(monkeypatch):
+    """#37 RR-38: not any admin: only an owner named in BILLING_OWNER_EMAILS, never for themselves, with every
+    designation and revocation kept in an append-only record."""
+    from core import config
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        put = lambda uid, on: api.put(f"/api/admin/billing/finance-approvers/{uid}", headers=admin, json={"approver": on})  # noqa: E731
+        monkeypatch.setattr(config, "BILLING_OWNER_EMAILS", set())
+        out = {"none configured": (await put("ua", True)).status_code}
+        monkeypatch.setattr(config, "BILLING_OWNER_EMAILS", {"owner@example.com"})
+        out["admin, not owner"] = (await put("ua", True)).status_code
+        monkeypatch.setattr(config, "BILLING_OWNER_EMAILS", {"admin@example.com"})
+        out["self"] = (await put("adm", True)).status_code
+        out["designate"] = (await put("ua", True)).status_code
+        out["revoke"] = (await put("ua", False)).status_code
+        out["flag"] = (await db.users.find_one({"id": "ua"}))["finance_approver"]
+        out["record"] = [(c["user_id"], c["approver"], c["by"]) for c in
+                         await db.finance_approver_changes.find({}, {"_id": 0}).sort("at", 1).to_list(None)]
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["none configured"] == 403 and out["admin, not owner"] == 403 and out["self"] == 403
+    assert out["designate"] == 200 and out["revoke"] == 200 and out["flag"] is False
+    assert out["record"] == [("ua", True, "adm"), ("ua", False, "adm")]
