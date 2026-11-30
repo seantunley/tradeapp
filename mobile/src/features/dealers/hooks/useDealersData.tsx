@@ -1,0 +1,300 @@
+import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
+import { useCallback, useMemo, useState } from "react";
+import { Alert, Platform } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useThemeColors } from "@/src/theme/ThemeContext";
+import { apiFetch } from "@/src/api";
+import { type Dealer, COCKPIT_PALETTE } from "@/src/features/dealers/model";
+import { makeStyles } from "@/src/features/dealers/styles";
+
+/** Dealer list state and loading, creating dealerships, inviting users and confirmations. */
+export function useDealersData() {
+  const _themeColors = useThemeColors();
+  // Platform-gated palette: web admin cockpit renders on charcoal; native
+  // keeps the existing theme-driven palette so the native Dealers route
+  // (hidden tab, admin home tile) stays byte-identical.
+  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  // Safe fallback for when this screen is embedded in the web admin cockpit
+  // (which is outside a bottom-tab navigator).
+  const tabBarHeight = 0;
+  const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [allDealerships, setAllDealerships] = useState<DealershipStub[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [editing, setEditing] = useState<Dealer | null>(null);
+  const [photoTarget, setPhotoTarget] = useState<Dealer | null>(null);
+  const [savingActiveId, setSavingActiveId] = useState<string | null>(null);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // Add-user-to-dealership modal state
+  const [invitingDealership, setInvitingDealership] = useState<{ id: string; name: string } | null>(null);
+  // Edit-dealership-details modal (Aug 2026 billing) — reused from the
+  // Billing Cockpit so admins can edit dealership address / VAT /
+  // accounts contact from either screen.
+  const [editingDealership, setEditingDealership] = useState<{ id: string; name: string } | null>(null);
+  const [inviteForm, setInviteForm] = useState({ first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" });
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  // Create-new-dealership modal state (admin-only quick onboarding)
+  const [creatingDealership, setCreatingDealership] = useState(false);
+  const [newDealershipForm, setNewDealershipForm] = useState({
+    name: "", address: "", company_reg_no: "", vat_no: "",
+    // Accounts contact (Aug 2026 billing) — the person who receives
+    // monthly invoices, statements and deposit requests. Optional at
+    // create-time; can be filled in via PATCH later.
+    accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "",
+  });
+  const [newDealershipSubmitting, setNewDealershipSubmitting] = useState(false);
+  const [newDealershipError, setNewDealershipError] = useState<string | null>(null);
+  const submitCreateDealership = async () => {
+    const name = newDealershipForm.name.trim();
+    if (!name) {
+      setNewDealershipError("Dealership name is required");
+      return;
+    }
+    setNewDealershipSubmitting(true);
+    setNewDealershipError(null);
+    try {
+      const res = await apiFetch(`/api/admin/dealerships`, {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          address: newDealershipForm.address.trim(),
+          company_reg_no: newDealershipForm.company_reg_no.trim() || undefined,
+          vat_no: newDealershipForm.vat_no.trim() || undefined,
+          accounts_contact_name: newDealershipForm.accounts_contact_name.trim() || undefined,
+          accounts_contact_phone: newDealershipForm.accounts_contact_phone.trim() || undefined,
+          accounts_contact_email: newDealershipForm.accounts_contact_email.trim() || undefined,
+        }),
+      });
+      const created = res?.dealership;
+      // Close the create modal and immediately open the Add-User modal for the
+      // brand-new dealership so the admin can complete the onboarding in one flow.
+      setCreatingDealership(false);
+      setNewDealershipForm({
+        name: "", address: "", company_reg_no: "", vat_no: "",
+        accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "",
+      });
+      // Refresh the dealers list so the empty dealership header appears too.
+      await load(showArchived);
+      if (created?.id) {
+        setInvitingDealership({ id: created.id, name: created.name });
+      }
+    } catch (e: any) {
+      setNewDealershipError(e?.message || "Failed to create dealership");
+    } finally {
+      setNewDealershipSubmitting(false);
+    }
+  };
+  const submitInvite = async () => {
+    if (!invitingDealership) return;
+    for (const [k, label] of [["first_name", "First name"], ["last_name", "Last name"], ["email", "Email"], ["password", "Password"], ["sa_id_number", "SA ID Number"]] as const) {
+      if (!inviteForm[k].trim()) {
+        setInviteError(`${label} is required`);
+        return;
+      }
+    }
+    if (inviteForm.password.length < 6) {
+      setInviteError("Password must be at least 6 characters");
+      return;
+    }
+    const digits = inviteForm.sa_id_number.replace(/\D+/g, "");
+    if (digits.length !== 13) {
+      setInviteError("SA ID Number must be 13 digits");
+      return;
+    }
+    setInviteSubmitting(true);
+    setInviteError(null);
+    try {
+      await apiFetch(`/api/admin/dealerships/${invitingDealership.id}/users`, {
+        method: "POST",
+        body: JSON.stringify({
+          email: inviteForm.email.trim().toLowerCase(),
+          password: inviteForm.password,
+          dealer_info: {
+            first_name: inviteForm.first_name.trim(),
+            last_name: inviteForm.last_name.trim(),
+            phone: inviteForm.phone.trim(),
+            job_title: inviteForm.job_title.trim() || undefined,
+          },
+          sa_id_number: digits,
+          referred_by_code: inviteForm.referred_by_code.trim().toUpperCase() || null,
+          active: true,
+        }),
+      });
+      setInvitingDealership(null);
+      setInviteForm({ first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" });
+      load(showArchived);
+    } catch (e: any) {
+      setInviteError(e?.message || "Failed to add user");
+    } finally {
+      setInviteSubmitting(false);
+    }
+  };
+  const load = useCallback(
+    async (withArchived: boolean) => {
+      try {
+        const [dealersRes, dshipsRes] = await Promise.all([
+          apiFetch(`/api/admin/dealers${withArchived ? "?include_archived=true" : ""}`),
+          apiFetch(`/api/admin/dealerships`),
+        ]);
+        setDealers(dealersRes.dealers || []);
+        setAllDealerships(
+          (dshipsRes.dealerships || []).map((d: any) => ({
+            id: d.id,
+            name: d.name,
+            address: d.address,
+            active: d.active !== false,
+          }))
+        );
+      } catch (e) {
+        console.log(e);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    []
+  );
+  useFocusEffect(
+    useCallback(() => {
+      load(showArchived);
+    }, [load, showArchived])
+  );
+  const showError = (msg: string) => {
+    if (Platform.OS === "web" && typeof (globalThis as any).alert === "function") {
+      (globalThis as any).alert(msg);
+      return;
+    }
+    Alert.alert("Error", msg);
+  };
+  // Alert.alert doesn't render on react-native-web, so on web we fall back to
+  // window.confirm which produces a native browser dialog. Same signature as
+  // Alert.alert with a destructive/OK-style callback.
+  const confirmAction = (
+    title: string,
+    message: string,
+    okLabel: string,
+    onOk: () => void | Promise<void>
+  ) => {
+    if (Platform.OS === "web" && typeof (globalThis as any).confirm === "function") {
+      const ok = (globalThis as any).confirm(`${title}\n\n${message}`);
+      if (ok) onOk();
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: "Cancel", style: "cancel" },
+      { text: okLabel, style: "destructive", onPress: () => onOk() },
+    ]);
+  };
+  const removeDealer = (dealer: Dealer) => {
+    const n = dealer.submission_count || 0;
+    if (n > 0) {
+      confirmAction(
+        "Archive dealer",
+        `${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name} has ${n} submission${n === 1 ? "" : "s"}. They'll be archived so all data and billing history are preserved. They will no longer appear in the active dealers list and won't be able to log in. Proceed?`,
+        "Archive",
+        async () => {
+          setBusyId(dealer.id);
+          try {
+            await apiFetch(`/api/admin/dealers/${dealer.id}/archive`, { method: "POST" });
+            await load(showArchived);
+          } catch (e: any) {
+            showError(e.message || "Failed to archive");
+          } finally {
+            setBusyId(null);
+          }
+        }
+      );
+      return;
+    }
+    confirmAction(
+      "Remove dealer",
+      `Permanently remove ${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name}? This dealer has no submissions so nothing is lost.`,
+      "Remove",
+      async () => {
+        setBusyId(dealer.id);
+        try {
+          await apiFetch(`/api/admin/dealers/${dealer.id}`, { method: "DELETE" });
+          setDealers((prev) => prev.filter((d) => d.id !== dealer.id));
+        } catch (e: any) {
+          showError(e.message || "Failed to remove");
+        } finally {
+          setBusyId(null);
+        }
+      }
+    );
+  };
+  const restoreDealer = (dealer: Dealer) => {
+    confirmAction(
+      "Restore dealer",
+      `Restore ${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name} to the active dealer list?`,
+      "Restore",
+      async () => {
+        setBusyId(dealer.id);
+        try {
+          await apiFetch(`/api/admin/dealers/${dealer.id}/restore`, { method: "POST" });
+          await load(showArchived);
+        } catch (e: any) {
+          showError(e.message || "Failed to restore");
+        } finally {
+          setBusyId(null);
+        }
+      }
+    );
+  };
+
+  return {
+    _themeColors,
+    colors,
+    styles,
+    tabBarHeight,
+    dealers,
+    setDealers,
+    allDealerships,
+    setAllDealerships,
+    loading,
+    setLoading,
+    refreshing,
+    setRefreshing,
+    editing,
+    setEditing,
+    photoTarget,
+    setPhotoTarget,
+    savingActiveId,
+    setSavingActiveId,
+    resettingId,
+    setResettingId,
+    showArchived,
+    setShowArchived,
+    busyId,
+    setBusyId,
+    invitingDealership,
+    setInvitingDealership,
+    editingDealership,
+    setEditingDealership,
+    inviteForm,
+    setInviteForm,
+    inviteSubmitting,
+    setInviteSubmitting,
+    inviteError,
+    setInviteError,
+    creatingDealership,
+    setCreatingDealership,
+    newDealershipForm,
+    setNewDealershipForm,
+    newDealershipSubmitting,
+    setNewDealershipSubmitting,
+    newDealershipError,
+    setNewDealershipError,
+    submitCreateDealership,
+    submitInvite,
+    load,
+    showError,
+    confirmAction,
+    removeDealer,
+    restoreDealer,
+  };
+}
