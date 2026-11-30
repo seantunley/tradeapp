@@ -1,0 +1,106 @@
+"""Live listings: each site's result data is read correctly (adverts and placeholders skipped), our derivative is
+matched, the summary is right, a broken site degrades to "open on the site", results are cached, and the endpoint
+needs a sign-in and rejects odd names. Uses small hand-made pages in each site's shape; never calls the sites."""
+import asyncio
+import json
+
+from services import live_listings as ll
+from test_api_core import auth, run
+
+NBSP = " "
+
+
+def _autotrader_page(results, ids, count):
+    props = {"results": {"results": results, "listingIds": ids, "resultCount": count, "pageCount": 1}}
+    return f"<script>$(async function(){{reactRender(false, createElement(await Components.Desktop_Views_Search_SearchPageView(), {json.dumps(props)}))}})</script>"
+
+
+def test_parse_autotrader_skips_adverts_and_placeholders():
+    page = _autotrader_page([
+        {"resultType": 1, "listingId": 1, "registrationYear": 2019, "variant": "1.8 Prestige", "price": f"R 229{NBSP}990",
+         "summaryIcons": [{"text": "Used"}, {"text": f"82{NBSP}778 km"}], "dealerCityName": "Durban",
+         "canonicalUrl": "/car-for-sale/toyota/corolla/prestige/1"},
+        {"resultType": 2, "listingId": 2, "variant": "advert"},
+        {"resultType": 1, "listingId": 3, "registrationYear": None, "variant": None, "price": None},
+    ], ids=[1], count=1)
+    listings, total, pages = ll.parse_autotrader(page)
+    assert total == 1 and pages == 1
+    assert listings == [{"year": 2019, "variant": "1.8 Prestige", "price": 229990, "mileage_km": 82778, "colour": None,
+                         "location": "Durban", "url": "https://www.autotrader.co.za/car-for-sale/toyota/corolla/prestige/1"}]
+
+
+def test_parse_carscoza_and_webuycars():
+    data = {"props": {"initialState": {"searchCarReducer": {"searchResults": {
+        "meta": {"total": 2, "featured_listings": {"data": [{"attributes": {"year": 2016, "price": 1}}]}},
+        "data": [{"attributes": {"year": 2019, "variant": "1.8 Prestige", "price": 206900, "mileage": "83 115 Km",
+                                 "colour": "white", "agent_locality": "Cape Town", "website_url": "https://c/1"}}]}}}}}
+    listings, total = ll.parse_carscoza(f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>')
+    assert total == 2 and len(listings) == 1     # the featured advert (2016) is not a result
+    assert listings[0]["mileage_km"] == 83115 and listings[0]["colour"] == "White"
+
+    wbc, wtotal = ll.parse_webuycars({"total": {"value": 1}, "data": [
+        {"Year": 2019, "Make": "Toyota", "Model": "Corolla", "Variant": "1.8 Prestige", "Price": 206900,
+         "Mileage": 83115, "Colour": "White", "Province": "Gauteng", "StockNumber": "1DA814194"}]})
+    assert wtotal == 1 and wbc[0]["url"] == "https://www.webuycars.co.za/car-for-sale/Toyota/Corolla/1DA814194"
+
+
+def test_derivative_match_and_summary():
+    assert ll.matches_derivative("1.8 Prestige", "1.8 Prestige CVT")
+    assert not ll.matches_derivative("1.6 Prestige", "1.8 Prestige CVT")     # different engine
+    assert not ll.matches_derivative("1.8 Esteem", "1.8 Prestige CVT")       # different trim
+    assert not ll.matches_derivative("anything", "")
+
+    rows = [ll._listing(year=2019, variant="a", price=p, mileage=k, colour=c, location=None, url=str(p))
+            for p, k, c in [(100, 50, "White"), (300, 10, "Silver"), (200, None, "white")]]
+    s = ll.summarise(rows)
+    assert s["price"] == {"min": 100, "max": 300, "avg": 200, "median": 200}
+    assert s["mileage_km"] == {"min": 10, "max": 50, "avg": 30}
+    assert s["colours"] == [{"colour": "White", "count": 2}, {"colour": "Silver", "count": 1}]
+    assert s["cheapest"]["price"] == 100 and s["highest_km"]["mileage_km"] == 50
+    assert ll.summarise([])["price"] is None
+
+
+def test_search_caches_and_degrades(monkeypatch):
+    calls = []
+
+    async def ok(make, model, year):
+        calls.append((make, model, year))
+        row = ll._listing(year=year, variant="1.8 Prestige", price=200000, mileage=80000, colour="White",
+                          location=None, url="u")
+        return [row, dict(row)], 1                      # a repeated listing is counted once
+
+    async def broken(make, model, year):
+        raise ll.SiteUnavailable("captcha")
+
+    monkeypatch.setattr(ll, "_cache", {})
+    monkeypatch.setitem(ll._FETCH, "carscoza", ok)
+    monkeypatch.setitem(ll._FETCH, "autotrader", broken)
+    first = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", 2019, "1.8 Prestige CVT"))
+    again = asyncio.run(ll.search("carscoza", "toyota", "corolla", 2019, "1.6 Esteem"))
+    assert len(calls) == 1                              # second search served from the cache
+    assert first["summary"]["count"] == 1 and first["derivative_summary"]["count"] == 1
+    assert again["derivative_summary"]["count"] == 0    # matched against the new derivative
+    down = asyncio.run(ll.search("autotrader", "Toyota", "Corolla", 2019))
+    assert down["status"] == "unavailable"
+    assert down["search_url"] == "https://www.autotrader.co.za/cars-for-sale/toyota/corolla?year=2019-to-2019"
+
+
+def test_endpoint_requires_sign_in_and_clean_names(monkeypatch):
+    async def fake(make, model, year):
+        return [], 0
+
+    monkeypatch.setattr(ll, "_cache", {})
+    monkeypatch.setitem(ll._FETCH, "webuycars", fake)
+
+    async def scenario(api, tokens, db):
+        q = {"source": "webuycars", "make": "Toyota", "model": "Corolla", "year": 2019}
+        anon = await api.get("/api/live-listings", params=q)
+        good = await api.get("/api/live-listings", params=q, headers=auth(tokens["a"]))
+        odd = await api.get("/api/live-listings", params={**q, "model": "<script>"}, headers=auth(tokens["a"]))
+        site = await api.get("/api/live-listings", params={**q, "source": "gumtree"}, headers=auth(tokens["a"]))
+        return anon, good, odd, site
+
+    anon, good, odd, site = run(monkeypatch, scenario)
+    assert anon.status_code == 401
+    assert good.status_code == 200 and good.json()["status"] == "ok" and good.json()["summary"]["count"] == 0
+    assert odd.status_code == 422 and site.status_code == 422

@@ -16,6 +16,7 @@
 // -----------------------------------------------------------------------------
 import React from "react";
 import { View, Text, Image, Platform, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius } from "@/src/theme";
 import type { LiveListingsBrand } from "@/src/components/vehicle/modals/LiveListingsModal";
@@ -28,6 +29,13 @@ export type CheckLiveListingsCardProps = {
   colors: any;
 };
 
+// Cars.co.za has no bundled app icon: a plain rounded mark with a car glyph stands in.
+const TILES: { site: LiveListingsBrand; label: string; icon?: number }[] = [
+  { site: "autotrader", label: "AutoTrader", icon: AUTOTRADER_APPICON },
+  { site: "webuycars", label: "WeBuyCars", icon: WEBUYCARS_APPICON },
+  { site: "carscoza", label: "Cars.co.za" },
+];
+
 export function CheckLiveListingsCard({ onOpen, colors }: CheckLiveListingsCardProps) {
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
@@ -35,40 +43,28 @@ export function CheckLiveListingsCard({ onOpen, colors }: CheckLiveListingsCardP
     <View style={styles.card} testID="check-live-listings-card">
       <Text style={styles.title}>Check Live Listings</Text>
       <View style={styles.row}>
-        <TouchableOpacity
-          testID="check-live-listings-autotrader"
-          style={styles.tile}
-          onPress={() => onOpen("autotrader")}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Open AutoTrader comparable listings"
-        >
-          <View style={styles.iconShadowWrap}>
-            <Image
-              source={AUTOTRADER_APPICON}
-              style={styles.appIcon}
-              resizeMode="cover"
-            />
-          </View>
-          <Text style={styles.brandLabel}>AutoTrader</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          testID="check-live-listings-webuycars"
-          style={styles.tile}
-          onPress={() => onOpen("webuycars")}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Open WeBuyCars comparable listings"
-        >
-          <View style={styles.iconShadowWrap}>
-            <Image
-              source={WEBUYCARS_APPICON}
-              style={styles.appIcon}
-              resizeMode="cover"
-            />
-          </View>
-          <Text style={styles.brandLabel}>WeBuyCars</Text>
-        </TouchableOpacity>
+        {TILES.map((t) => (
+          <TouchableOpacity
+            key={t.site}
+            testID={`check-live-listings-${t.site}`}
+            style={styles.tile}
+            onPress={() => onOpen(t.site)}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`Compare ${t.label} listings`}
+          >
+            <View style={styles.iconShadowWrap}>
+              {t.icon ? (
+                <Image source={t.icon} style={styles.appIcon} resizeMode="cover" />
+              ) : (
+                <View style={[styles.appIcon, styles.plainIcon]}>
+                  <Ionicons name="car-sport" size={28} color="#FFFFFF" />
+                </View>
+              )}
+            </View>
+            <Text style={styles.brandLabel} numberOfLines={1}>{t.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
     </View>
   );
@@ -76,7 +72,7 @@ export function CheckLiveListingsCard({ onOpen, colors }: CheckLiveListingsCardP
 
 export default CheckLiveListingsCard;
 
-const APP_ICON_SIZE = 72;
+const APP_ICON_SIZE = 56; // three tiles fit a 360 px phone
 const APP_ICON_RADIUS = Math.round(APP_ICON_SIZE * 0.22); // ~16
 
 const makeStyles = (colors: any) =>
@@ -100,7 +96,7 @@ const makeStyles = (colors: any) =>
     },
     row: {
       flexDirection: "row",
-      gap: 12,
+      gap: 8,
     },
     tile: {
       flex: 1,
@@ -111,8 +107,8 @@ const makeStyles = (colors: any) =>
       backgroundColor: colors.card,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 12,
-      paddingVertical: 16,
+      paddingHorizontal: 6,
+      paddingVertical: 14,
       gap: 8,
     },
     // Shadow wrapper on a separate View so the icon's rounded-square
@@ -145,12 +141,17 @@ const makeStyles = (colors: any) =>
       height: APP_ICON_SIZE,
       borderRadius: APP_ICON_RADIUS,
     },
+    plainIcon: {
+      backgroundColor: "#1F6FEB",
+      alignItems: "center",
+      justifyContent: "center",
+    },
     brandLabel: {
       color: colors.text,
       opacity: 0.9,
-      fontSize: 12,
+      fontSize: 11,
       fontWeight: "900",
-      letterSpacing: 0.6,
+      letterSpacing: 0.3,
       textTransform: "uppercase",
       textAlign: "center",
     },

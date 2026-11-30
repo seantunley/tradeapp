@@ -1,0 +1,233 @@
+"""Live listings: read the public search results of AutoTrader, WeBuyCars and Cars.co.za for one vehicle and
+summarise them (price, mileage, colour spread), so a dealer can compare without leaving the app.
+
+Each site is read the way its own web page loads its results: AutoTrader and Cars.co.za embed the result list as JSON
+in the search page; WeBuyCars' page calls a JSON search service. If a site changes its layout or refuses us, that
+site reports "unavailable" with a link to open the search on the site itself; the others are unaffected.
+"""
+from __future__ import annotations
+
+import json
+import re
+import statistics
+import time
+from collections import Counter
+from urllib.parse import quote, urlencode
+
+import httpx
+
+SOURCES = ("autotrader", "webuycars", "carscoza")
+SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
+MAX_PAGES = 3          # up to ~75 listings per site; enough for a summary, light on the sites
+CACHE_TTL_S = 30 * 60
+_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+# ponytail: per-process cache; move to a shared store if the backend ever runs more than one replica.
+_cache: dict[tuple, tuple[float, dict]] = {}
+_http: httpx.AsyncClient | None = None
+
+
+class SiteUnavailable(Exception):
+    """The site refused us or its page no longer has the shape we read."""
+
+
+def _client() -> httpx.AsyncClient:
+    global _http
+    if _http is None:
+        _http = httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=True,
+                                  headers={"User-Agent": _UA, "Accept-Language": "en-ZA,en;q=0.9"})
+    return _http
+
+
+def _digits(v) -> int | None:
+    if isinstance(v, (int, float)):
+        return int(v)
+    d = re.sub(r"\D", "", str(v or ""))
+    return int(d) if d else None
+
+
+def _slug(label: str) -> str:
+    return re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9-]", "", re.sub(r"[\s/\\]+", "-", label.strip().lower()))).strip("-")
+
+
+def _listing(*, year, variant, price, mileage, colour, location, url) -> dict:
+    return {"year": _digits(year), "variant": (variant or "").strip(), "price": _digits(price),
+            "mileage_km": _digits(mileage), "colour": (colour or "").strip().title() or None,
+            "location": (location or "").strip() or None, "url": url}
+
+
+# ---- AutoTrader: search page with the results embedded as the React view's JSON props ----
+def autotrader_url(make: str, model: str, year: int, page: int = 1) -> str:
+    qs = {"pagenumber": page} if page > 1 else {}
+    qs["year"] = f"{year}-to-{year}"
+    return f"https://www.autotrader.co.za/cars-for-sale/{_slug(make)}/{_slug(model)}?{urlencode(qs)}"
+
+
+def parse_autotrader(html: str) -> tuple[list[dict], int, int]:
+    marker = "SearchPageView(), "
+    i = html.find(marker)
+    if i < 0:
+        raise SiteUnavailable("AutoTrader page has no result data (layout changed or a captcha was served)")
+    props = json.JSONDecoder().raw_decode(html, i + len(marker))[0]
+    res = props["results"]
+    out = []
+    ids = set(res.get("listingIds") or [])
+    for r in res.get("results") or []:
+        # resultType 2 = advert tiles; a listing outside listingIds is an empty placeholder (no year, price or variant)
+        if r.get("resultType") != 1 or (ids and r.get("listingId") not in ids):
+            continue
+        km = next((t["text"] for t in r.get("summaryIcons") or [] if "km" in t.get("text", "")), None)
+        out.append(_listing(year=r.get("registrationYear"), variant=r.get("variant"), price=r.get("price"),
+                            mileage=km, colour=None, location=r.get("dealerCityName"),
+                            url="https://www.autotrader.co.za" + (r.get("canonicalUrl") or "")))
+    return out, int(res.get("resultCount") or len(out)), int(res.get("pageCount") or 1)
+
+
+async def _autotrader(make: str, model: str, year: int) -> tuple[list[dict], int]:
+    listings, total, pages = [], 0, 1
+    page = 1
+    while page <= min(pages, MAX_PAGES):
+        r = await _client().get(autotrader_url(make, model, year, page))
+        if r.status_code != 200:
+            raise SiteUnavailable(f"AutoTrader returned {r.status_code}")
+        got, total, pages = parse_autotrader(r.text)
+        listings += got
+        page += 1
+    return listings, total
+
+
+# ---- WeBuyCars: the JSON search service its own page calls ----
+WBC_SEARCH = "https://appgateway.webuycars.co.za/website-elastic-backend/api/search"
+
+
+def webuycars_url(make: str, model: str, year: int) -> str:
+    return ("https://www.webuycars.co.za/buy-a-car?"
+            + urlencode({"Make": json.dumps([make]), "Model": json.dumps([model]), "Year": json.dumps([year])}))
+
+
+def parse_webuycars(data: dict) -> tuple[list[dict], int]:
+    if not isinstance(data, dict) or "data" not in data:
+        raise SiteUnavailable("WeBuyCars search returned an unexpected shape")
+    out = [_listing(year=v.get("Year"), variant=v.get("Variant"), price=v.get("Price"), mileage=v.get("Mileage"),
+                    colour=v.get("Colour"), location=v.get("Province"),
+                    url="https://www.webuycars.co.za/car-for-sale/"
+                        + "/".join(quote(str(v.get(k) or ""), safe="") for k in ("Make", "Model", "StockNumber")))
+           for v in data["data"]]
+    total = data.get("total")
+    return out, int(total.get("value") if isinstance(total, dict) else total or len(out))
+
+
+async def _webuycars(make: str, model: str, year: int) -> tuple[list[dict], int]:
+    body = {"to": 0, "size": 25 * MAX_PAGES, "filter_type": "all", "q": "", "Make": [make], "Model": [model],
+            "Year_Gte": year, "Year_Lte": year}
+    r = await _client().post(WBC_SEARCH, json=body, headers={"Origin": "https://www.webuycars.co.za",
+                                                            "Referer": "https://www.webuycars.co.za/"})
+    if r.status_code != 200:
+        raise SiteUnavailable(f"WeBuyCars returned {r.status_code}")
+    return parse_webuycars(r.json())
+
+
+# ---- Cars.co.za: Next.js search page; results in __NEXT_DATA__ ----
+def carscoza_url(make: str, model: str, year: int, page: int = 1) -> str:
+    qs = {"make_model": f"{make}[{model}]", "year": f"{year}-{year}"}
+    if page > 1:
+        qs["P"] = page
+    return "https://www.cars.co.za/usedcars/?" + urlencode(qs)
+
+
+def parse_carscoza(html: str) -> tuple[list[dict], int]:
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    if not m:
+        raise SiteUnavailable("Cars.co.za page has no result data (layout changed)")
+    try:
+        res = json.loads(m.group(1))["props"]["initialState"]["searchCarReducer"]["searchResults"]
+    except (KeyError, TypeError, ValueError) as e:
+        raise SiteUnavailable("Cars.co.za result data has an unexpected shape") from e
+    out = []
+    for x in res.get("data") or []:              # meta.featured_listings are adverts (any year): skipped
+        a = x.get("attributes") or {}
+        out.append(_listing(year=a.get("year"), variant=a.get("variant"), price=a.get("price"),
+                            mileage=a.get("mileage"), colour=a.get("colour"),
+                            location=a.get("agent_locality") or a.get("province"), url=a.get("website_url")))
+    return out, int((res.get("meta") or {}).get("total") or len(out))
+
+
+async def _carscoza(make: str, model: str, year: int) -> tuple[list[dict], int]:
+    # Its totalPages is a zero-based last index, so page until we have them all (or hit MAX_PAGES).
+    listings: list[dict] = []
+    total, page = 1, 1
+    while len(listings) < total and page <= MAX_PAGES:
+        r = await _client().get(carscoza_url(make, model, year, page))
+        if r.status_code != 200:
+            raise SiteUnavailable(f"Cars.co.za returned {r.status_code}")
+        got, total = parse_carscoza(r.text)
+        if not got:
+            break
+        listings += got
+        page += 1
+    return listings, total
+
+
+_FETCH = {"autotrader": _autotrader, "webuycars": _webuycars, "carscoza": _carscoza}
+_SEARCH_URL = {"autotrader": autotrader_url, "webuycars": webuycars_url, "carscoza": carscoza_url}
+
+# ---- Matching and summary ----
+_NOISE = {"auto", "automatic", "manual", "cvt", "at", "mt", "dct", "dsg", "tiptronic", "steptronic", "hatch",
+          "hatchback", "sedan", "5dr", "4dr", "3dr", "5", "4", "3", "dr", "door", "the", "and", "with"}
+
+
+def _tokens(s: str) -> set[str]:
+    return {t for t in re.findall(r"\d+\.\d+|[a-z0-9]+", (s or "").lower()) if t not in _NOISE}
+
+
+def matches_derivative(variant: str, derivative: str) -> bool:
+    """Same engine size (when ours names one) and at least half of our trim words."""
+    ours, theirs = _tokens(derivative), _tokens(variant)
+    if not ours:
+        return False
+    engine = {t for t in ours if "." in t}
+    if engine and not engine & theirs:
+        return False
+    trim = ours - engine
+    return not trim or len(trim & theirs) * 2 >= len(trim)
+
+
+def summarise(listings: list[dict]) -> dict:
+    prices = sorted(x["price"] for x in listings if x["price"])
+    kms = [x["mileage_km"] for x in listings if x["mileage_km"] is not None]
+    priced = [x for x in listings if x["price"]]
+    with_km = [x for x in listings if x["mileage_km"] is not None]
+    return {
+        "count": len(listings),
+        "price": {"min": prices[0], "max": prices[-1], "avg": round(statistics.mean(prices)),
+                  "median": round(statistics.median(prices))} if prices else None,
+        "mileage_km": {"min": min(kms), "max": max(kms), "avg": round(statistics.mean(kms))} if kms else None,
+        "colours": [{"colour": c, "count": n}
+                    for c, n in Counter(x["colour"] for x in listings if x["colour"]).most_common()],
+        "cheapest": min(priced, key=lambda x: x["price"]) if priced else None,
+        "dearest": max(priced, key=lambda x: x["price"]) if priced else None,
+        "lowest_km": min(with_km, key=lambda x: x["mileage_km"]) if with_km else None,
+        "highest_km": max(with_km, key=lambda x: x["mileage_km"]) if with_km else None,
+    }
+
+
+async def search(source: str, make: str, model: str, year: int, derivative: str = "") -> dict:
+    """Listings for make/model/year on one site, summarised for the year and for our derivative."""
+    url = _SEARCH_URL[source](make, model, year)
+    key = (source, make.lower(), model.lower(), year)
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_TTL_S:
+        fetched = hit[1]
+    else:
+        try:
+            listings, total = await _FETCH[source](make, model, year)
+        except (SiteUnavailable, httpx.HTTPError, ValueError, KeyError) as e:
+            return {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url,
+                    "message": f"Couldn't read {SITE_NAMES[source]}'s results right now ({e.__class__.__name__})."}
+        listings = list({x["url"]: x for x in listings}.values())   # a site can repeat a promoted listing
+        fetched = {"listings": listings, "total_on_site": total, "fetched_at": time.time()}
+        _cache[key] = (time.monotonic(), fetched)
+    listings = [{**x, "exact": matches_derivative(x["variant"], derivative)} for x in fetched["listings"]]
+    return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url,
+            "total_on_site": fetched["total_on_site"], "fetched_at": fetched["fetched_at"],
+            "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
+            "listings": sorted(listings, key=lambda x: (not x["exact"], x["price"] or 0))}

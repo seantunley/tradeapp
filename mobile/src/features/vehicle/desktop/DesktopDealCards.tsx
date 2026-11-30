@@ -49,7 +49,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                   </View>
                 </View>
                 <Text style={webStyles.cardBody}>
-                  Open side-by-side listings from AutoTrader and WeBuyCars.
+                  Compare live listings for this vehicle on AutoTrader, WeBuyCars and Cars.co.za, summarised here.
                 </Text>
                 <View
                   style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}
@@ -68,7 +68,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                   >
                     <Text style={webStyles.secondaryBtnText}>AutoTrader</Text>
                     <Ionicons
-                      name="open-outline"
+                      name="stats-chart-outline"
                       size={14}
                       color="#F5F5F5"
                     />
@@ -87,7 +87,26 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                   >
                     <Text style={webStyles.secondaryBtnText}>WeBuyCars</Text>
                     <Ionicons
-                      name="open-outline"
+                      name="stats-chart-outline"
+                      size={14}
+                      color="#F5F5F5"
+                    />
+                  </Pressable>
+                  <Pressable
+                    testID="web-vehicle-live-carscoza"
+                    onPress={() => {
+                      setLiveListingsBrand("carscoza");
+                      setLiveListingsOpen(true);
+                    }}
+                    style={({ pressed }) => [
+                      webStyles.secondaryBtn,
+                      { flexDirection: "row", gap: 8, flex: 1, minWidth: 140 },
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <Text style={webStyles.secondaryBtnText}>Cars.co.za</Text>
+                    <Ionicons
+                      name="stats-chart-outline"
                       size={14}
                       color="#F5F5F5"
                     />

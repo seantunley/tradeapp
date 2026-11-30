@@ -1,38 +1,25 @@
 // -----------------------------------------------------------------------------
-// LiveListingsModal — Feb 2027 Change 13.
-//
-// Hosts the AutoTrader + WeBuyCars comparable-listings cards inside a
-// single modal that is triggered from the CheckLiveListingsCard tile
-// row on Vehicle Detail. Both brand sub-views stay mounted while the
-// modal is open and only ONE is visible at a time; the inactive view
-// is `display: none`'d so each brand's own model-picker state is
-// preserved independently across brand switches and modal close /
-// re-open sessions.
-//
-// All of the search / URL / picker logic is handled by the two
-// existing cards (ComparableListingsCard and WeBuyCarsListingsCard).
-// This modal is a lightweight shell: brand toggle header, two
-// mounted-but-conditionally-hidden children, and a shared advisory
-// footer rendered once below both brands so the risk disclosure
-// isn't duplicated.
+// LiveListingsModal: live listings for this vehicle from AutoTrader, WeBuyCars and Cars.co.za, read inside the app
+// and summarised (LiveListingsResults). One site tab at a time; the backend caches each search for 30 minutes.
 // -----------------------------------------------------------------------------
 import React, { useMemo } from "react";
-import {
-  View,
-  Text,
-  Modal,
-  Platform,
-  Dimensions,
-  ScrollView,
-  StyleSheet,
-} from "react-native";
+import { View, Text, Modal, Dimensions, ScrollView, StyleSheet } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
-import ComparableListingsCard from "@/src/components/ComparableListingsCard";
-import WeBuyCarsListingsCard from "@/src/components/WeBuyCarsListingsCard";
+import { LiveListingsResults } from "@/src/components/vehicle/LiveListingsResults";
+import type { ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { spacing, radius } from "@/src/theme";
 
-export type LiveListingsBrand = "autotrader" | "webuycars";
+export type LiveListingsBrand = ListingsSite;
+
+const TABS: { site: LiveListingsBrand; label: string; advisory: string }[] = [
+  { site: "autotrader", label: "AutoTrader",
+    advisory: "AutoTrader lists mostly dealer stock, typically reconditioned and warrantied: treat it as the retail ceiling." },
+  { site: "webuycars", label: "WeBuyCars",
+    advisory: "WeBuyCars stock is in mixed condition and NOT reconditioned: closer to trade, but condition varies by car." },
+  { site: "carscoza", label: "Cars.co.za",
+    advisory: "Cars.co.za mixes dealer and private sellers, so condition and pricing vary widely." },
+];
 
 export type LiveListingsModalProps = {
   visible: boolean;
@@ -40,100 +27,42 @@ export type LiveListingsModalProps = {
   onBrandChange: (b: LiveListingsBrand) => void;
   onClose: () => void;
   colors: any;
-  // Vehicle facts passed straight through to the two brand cards —
-  // these are the exact props the inline cards used before Change 13.
   make: string | null | undefined;
   model: string | null | undefined;
   derivative: string | null | undefined;
-  fuelType: string | null | undefined;
-  transmission: string | null | undefined;
+  fuelType?: string | null | undefined;
+  transmission?: string | null | undefined;
   year: number | null | undefined;
-  yearFrom: number | null | undefined;
-  yearTo: number | null | undefined;
+  yearFrom?: number | null | undefined;
+  yearTo?: number | null | undefined;
 };
 
 export function LiveListingsModal({
-  visible,
-  brand,
-  onBrandChange,
-  onClose,
-  colors,
-  make,
-  model,
-  derivative,
-  fuelType,
-  transmission,
-  year,
-  yearFrom,
-  yearTo,
+  visible, brand, onBrandChange, onClose, colors, make, model, derivative, year, yearFrom,
 }: LiveListingsModalProps) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const screenHeight = Dimensions.get("window").height;
-  const maxBodyHeight = Math.round(screenHeight * 0.72);
-
-  // Coerce null → undefined for the string props because the two brand
-  // cards' `Props` types expect `string | undefined` (null not accepted
-  // for the non-nullable string fields). The null-tolerant year props
-  // stay as-is.
-  const brandCardProps = {
-    make: make ?? undefined,
-    model: model ?? undefined,
-    derivative: derivative ?? undefined,
-    fuelType: fuelType ?? null,
-    transmission: transmission ?? null,
-    year: year ?? null,
-    yearFrom: yearFrom ?? null,
-    yearTo: yearTo ?? null,
-  };
+  const maxBodyHeight = Math.round(Dimensions.get("window").height * 0.72);
+  const tab = TABS.find((t) => t.site === brand) ?? TABS[0];
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="live-listings-modal">
-          {/* Header — brand toggle + close */}
           <View style={styles.header}>
             <View style={styles.brandToggleRow} testID="live-listings-brand-toggle">
-              <TouchableOpacity
-                testID="live-listings-tab-autotrader"
-                style={[
-                  styles.brandTab,
-                  brand === "autotrader" && styles.brandTabActive,
-                ]}
-                onPress={() => onBrandChange("autotrader")}
-                activeOpacity={0.85}
-              >
-                <Text
-                  style={[
-                    styles.brandTabTxt,
-                    brand === "autotrader" && styles.brandTabTxtActive,
-                  ]}
+              {TABS.map((t) => (
+                <TouchableOpacity
+                  key={t.site}
+                  testID={`live-listings-tab-${t.site}`}
+                  style={[styles.brandTab, brand === t.site && styles.brandTabActive]}
+                  onPress={() => onBrandChange(t.site)}
+                  activeOpacity={0.85}
                 >
-                  AutoTrader
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                testID="live-listings-tab-webuycars"
-                style={[
-                  styles.brandTab,
-                  brand === "webuycars" && styles.brandTabActive,
-                ]}
-                onPress={() => onBrandChange("webuycars")}
-                activeOpacity={0.85}
-              >
-                <Text
-                  style={[
-                    styles.brandTabTxt,
-                    brand === "webuycars" && styles.brandTabTxtActive,
-                  ]}
-                >
-                  WeBuyCars
-                </Text>
-              </TouchableOpacity>
+                  <Text numberOfLines={1} style={[styles.brandTabTxt, brand === t.site && styles.brandTabTxtActive]}>
+                    {t.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
             <TouchableOpacity
               testID="live-listings-close"
@@ -146,51 +75,16 @@ export function LiveListingsModal({
             </TouchableOpacity>
           </View>
 
-          {/* Body — both brand cards mounted, inactive one hidden via
-              display:none so each picker's state persists across
-              brand switches and modal close/open. */}
-          <ScrollView
-            style={{ maxHeight: maxBodyHeight }}
-            contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={brand === "autotrader" ? styles.visible : styles.hidden}>
-              <ComparableListingsCard {...brandCardProps} />
-            </View>
-            <View style={brand === "webuycars" ? styles.visible : styles.hidden}>
-              <WeBuyCarsListingsCard {...brandCardProps} />
-            </View>
-
-            {/* Shared advisory — Feb 2027 Change 16a: split into
-                brand-specific notes and only render the active one so
-                the dealer isn't shown the other brand's blurb while
-                on this tab. */}
+          <ScrollView style={{ maxHeight: maxBodyHeight }} contentContainerStyle={styles.bodyContent}>
+            {visible ? (
+              <LiveListingsResults site={brand} make={make} model={model} derivative={derivative}
+                year={year ?? yearFrom} colors={colors} />
+            ) : null}
             <View style={styles.advisory} testID="live-listings-advisory">
-              <Ionicons
-                name="information-circle-outline"
-                size={16}
-                color={colors.textSecondary}
-                style={{ marginTop: 1 }}
-              />
-              {brand === "autotrader" ? (
-                <Text style={styles.advisoryTxt} testID="live-listings-advisory-autotrader">
-                  <Text style={{ fontWeight: "700", color: colors.text }}>AutoTrader</Text>{" "}
-                  shows listings from reputable dealers (3★+) — typically
-                  reconditioned and warrantied, so treat them as the retail
-                  ceiling.{"  "}
-                  It is advised that you go through the listings carefully
-                  before drawing a conclusion.
-                </Text>
-              ) : (
-                <Text style={styles.advisoryTxt} testID="live-listings-advisory-webuycars">
-                  <Text style={{ fontWeight: "700", color: colors.text }}>WeBuyCars</Text>{" "}
-                  shows stock in mixed condition and NOT reconditioned —
-                  closer to trade / wholesale, but condition varies
-                  listing-to-listing.{"  "}
-                  It is advised that you go through the listings carefully
-                  before drawing a conclusion.
-                </Text>
-              )}
+              <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} style={{ marginTop: 1 }} />
+              <Text style={styles.advisoryTxt}>
+                {tab.advisory} Go through the listings carefully before drawing a conclusion.
+              </Text>
             </View>
           </ScrollView>
         </View>
@@ -252,9 +146,9 @@ const makeStyles = (colors: any) =>
     },
     brandTabTxt: {
       color: colors.textSecondary,
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: "800",
-      letterSpacing: 0.3,
+      letterSpacing: 0.2,
       textTransform: "uppercase",
     },
     brandTabTxtActive: {
@@ -271,13 +165,6 @@ const makeStyles = (colors: any) =>
     bodyContent: {
       padding: spacing.md,
       gap: spacing.sm,
-    },
-    visible: {
-      // RN doesn't support `display: contents`; a vanilla block is fine.
-    },
-    hidden: {
-      display: "none" as any,
-      ...(Platform.OS === "web" ? {} : { height: 0, overflow: "hidden" }),
     },
     advisory: {
       flexDirection: "row",

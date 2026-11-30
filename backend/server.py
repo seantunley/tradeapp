@@ -173,6 +173,7 @@ from routes.vehicles import router as vehicles_router
 from routes.admin_submissions import router as admin_submissions_router
 from routes.billing_overview import router as billing_overview_router
 from routes.market_values import router as market_values_router
+from routes.live_listings import router as live_listings_router
 from routes.vehicle_reports import router as vehicle_reports_router
 from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
@@ -208,6 +209,7 @@ api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)
 api_router.include_router(billing_overview_router)
 api_router.include_router(market_values_router)
+api_router.include_router(live_listings_router)
 api_router.include_router(vehicle_reports_router)
 api_router.include_router(submission_pdfs_router)
 api_router.include_router(submission_ai_router)
