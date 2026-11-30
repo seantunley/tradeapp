@@ -1,0 +1,317 @@
+"""Dealer edits to a submission after it is made: deal tracking (purchase and sale) and vehicle identity."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from server import _compute_deal_profit, _get_user_dealership_id, _sanitise_deal_int, db, get_current_user, is_manager  # late import: server loads routes last
+
+router = APIRouter()
+
+
+@router.patch("/submissions/{sub_id}/deal")
+async def update_submission_deal(
+    sub_id: str,
+    payload: dict,
+    current: dict = Depends(get_current_user),
+):
+    """Deal-tracking updates. Accepts (any subset of):
+      { "dealer_offer_zar": int,       # dealer's own pre-purchase offer
+        "done": bool|null,             # Stage 1 answer
+        "purchase_price_zar": int,     # required when done=True
+        "sold": bool|null,             # Stage 2 answer
+        "recon_cost_zar": int,         # required when sold=True (can be 0)
+        "sale_price_zar": int }        # required when sold=True
+
+    Access rules:
+      • Caller must be a `dealer` on the submission's dealership.
+      • Caller must additionally have `is_pricing_agent = true` — this
+        toggle is the managerial-access marker set by admins. Only
+        those users can commit dealer offers and complete the deal
+        tracking (buyer's-book style) for their dealership. Other
+        dealers on the same dealership can still SEE the fields via
+        the submission read endpoints.
+
+    Timestamps `purchased_at` / `sold_at` / `dealer_offer_at` are
+    stamped automatically the first time each stage is set. Fields
+    remain fully editable so mistakes can be corrected.
+    """
+    if current.get("role") != "dealer":
+        raise HTTPException(403, "Only the submitting dealership can update deal tracking.")
+    if not is_manager(current):
+        raise HTTPException(
+            403,
+            "Only managers on this dealership can update the deal tracking. Please ask your admin to enable manager access.",
+        )
+
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+
+    owner_dship = sub.get("dealership_id")
+    my_dship = await _get_user_dealership_id(current)
+    if not (owner_dship and owner_dship == my_dship) and sub.get("dealer_id") != current.get("id"):
+        raise HTTPException(403, "Only dealers on the vehicle's dealership can update deal tracking.")
+
+    prev = sub.get("deal") or {}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    deal = dict(prev)
+
+    # ------- Dealer's own offer (new Stage 0) -------
+    # Dealers set this BEFORE the seller has accepted. Storing it lets
+    # the P&L show three anchors: what we offered, what we actually
+    # paid, and what we sold it for. Also unlocks the rest of the
+    # deal-tracking flow (Stage 1/2) on the UI.
+    #
+    # We ALSO keep a running audit history in `deal.dealer_offer_history`
+    # — one entry per genuine change — so the dealership can look back
+    # at how the offer moved during negotiation. Each history row
+    # captures the amount, the timestamp, and the user who saved it.
+    if "dealer_offer_zar" in payload:
+        val = _sanitise_deal_int(payload.get("dealer_offer_zar"), "dealer_offer_zar")
+        old_val = prev.get("dealer_offer_zar")
+        deal["dealer_offer_zar"] = val
+        if val is not None and not prev.get("dealer_offer_at"):
+            deal["dealer_offer_at"] = now_iso
+        # Only append to history when the amount ACTUALLY changed —
+        # a redundant save with the same value shouldn't spam the log.
+        if val is not None and val != old_val:
+            history = list(prev.get("dealer_offer_history") or [])
+            actor_info = current.get("dealer_info") or {}
+            actor_name = (
+                (actor_info.get("first_name") or "") + " " + (actor_info.get("last_name") or "")
+            ).strip() or current.get("email") or "—"
+            history.append({
+                "price_zar": val,
+                "at": now_iso,
+                "by_user_id": current.get("id"),
+                "by_name": actor_name,
+            })
+            deal["dealer_offer_history"] = history
+            # Always keep the top-level `dealer_offer_at` in sync with
+            # the LAST update — dealers should see the most recent
+            # change date on the summary line.
+            deal["dealer_offer_at"] = now_iso
+
+    if "done" in payload:
+        done_val = payload.get("done")
+        if done_val is not None and not isinstance(done_val, bool):
+            raise HTTPException(400, "done must be true, false or null")
+        deal["done"] = done_val
+        # Any manual override clears the auto-expired flag — this
+        # outcome is now dealer-owned regardless of what the sweep did
+        # previously.
+        if prev.get("auto_expired"):
+            deal["auto_expired"] = False
+            deal["expired_at"] = None
+        if done_val is True and not prev.get("purchased_at"):
+            deal["purchased_at"] = now_iso
+        if done_val is False:
+            deal["purchase_price_zar"] = None
+            deal["sold"] = None
+            deal["recon_cost_zar"] = None
+            deal["sale_price_zar"] = None
+
+    if "purchase_price_zar" in payload:
+        deal["purchase_price_zar"] = _sanitise_deal_int(
+            payload.get("purchase_price_zar"), "purchase_price_zar"
+        )
+
+    if "sold" in payload:
+        sold_val = payload.get("sold")
+        if sold_val is not None and not isinstance(sold_val, bool):
+            raise HTTPException(400, "sold must be true, false or null")
+        if sold_val is True and deal.get("done") is not True:
+            raise HTTPException(400, "Mark the purchase as done before recording a sale.")
+        deal["sold"] = sold_val
+        if sold_val is True and not prev.get("sold_at"):
+            deal["sold_at"] = now_iso
+        if sold_val is False:
+            deal["recon_cost_zar"] = None
+            deal["sale_price_zar"] = None
+
+    if "recon_cost_zar" in payload:
+        deal["recon_cost_zar"] = _sanitise_deal_int(
+            payload.get("recon_cost_zar"), "recon_cost_zar"
+        )
+    if "sale_price_zar" in payload:
+        deal["sale_price_zar"] = _sanitise_deal_int(
+            payload.get("sale_price_zar"), "sale_price_zar"
+        )
+
+    # The stages must hold together whatever order fields arrive in (DEAL-3): purchase details only with a
+    # done deal, sale details only with a sale, and a sale only after a purchase.
+    if deal.get("done") is not True:
+        if any(deal.get(k) is not None for k in ("sold", "recon_cost_zar", "sale_price_zar")) or (
+            deal.get("purchase_price_zar") is not None and "purchase_price_zar" in payload
+        ):
+            raise HTTPException(400, "Mark the purchase as done before recording purchase or sale details.")
+        deal["purchase_price_zar"] = None
+    if deal.get("sold") is not True and any(k in payload and payload.get(k) is not None for k in ("recon_cost_zar", "sale_price_zar")):
+        raise HTTPException(400, "Mark the vehicle as sold before recording recon cost or sale price.")
+
+    deal["updated_at"] = now_iso
+    deal["updated_by_user_id"] = current.get("id")
+    info = (current.get("dealer_info") or {})
+    deal["updated_by_name"] = (
+        f"{info.get('first_name','').strip()} {info.get('last_name','').strip()}".strip()
+        or current.get("email")
+    )
+
+    # Save only if nobody else saved in between (the read above is the base for this update); otherwise
+    # one person's change would silently overwrite another's, including the offer history (DEAL-13..20).
+    res = await db.submissions.update_one(
+        {"id": sub_id, "deal.updated_at": prev.get("updated_at")}, {"$set": {"deal": deal}}
+    )
+    if res.matched_count == 0:
+        raise HTTPException(409, "Someone else updated this deal a moment ago. Refresh and try again.")
+    profit = _compute_deal_profit(deal)
+    return {"ok": True, "deal": deal, "profit": profit}
+
+
+# ─── PATCH /submissions/{sub_id}/identity — manual VIN/engine/plate ──
+# Added 25 Oct 2026 (Phase 2 web-desktop Vehicle Detail inline edit).
+# Dealers who created a submission without a licence-disc scan (e.g.
+# because the disc was damaged or missing) need to be able to fill in
+# the three identity fields later from the Vehicle Detail page.
+#
+# Scope:
+#   • Only fills EMPTY / TBC fields. Already-populated values are
+#     refused with 400 so a stray edit from a shared workstation can't
+#     overwrite a historical record.
+#   • VIN: 17 chars, uppercase, A–Z 0–9 excluding I / O / Q.
+#   • Engine / Plate: >=4 chars, uppercase, trimmed.
+#   • Plate is mirrored into `license_disk_info.licenseNumber` so the
+#     TU-values resolver's primary branch picks it up without having to
+#     parse the (likely absent) raw PDF-417 blob.
+#   • NO new MongoDB fields. NO new indexes. The audit entry extends
+#     the existing `license_disk_history` array that `attach_license_disk`
+#     already writes to.
+class PatchIdentityPayload(BaseModel):
+    vin: Optional[str] = None
+    engine_number: Optional[str] = None
+    license_number: Optional[str] = None
+
+
+# ISO 3779 / NIVB — alphanumeric minus I, O, Q, exactly 17 characters.
+_VIN_PATTERN = __import__("re").compile(r"^[A-HJ-NPR-Z0-9]{17}$")
+
+
+@router.patch("/submissions/{sub_id}/identity")
+async def patch_submission_identity(
+    sub_id: str,
+    payload: PatchIdentityPayload,
+    current: dict = Depends(get_current_user),
+):
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+
+    # Access: admin OR dealer on the owning dealership OR original
+    # submitter. Mirrors the `attach_license_disk` gate above so there
+    # is no divergence of permission semantics between the two
+    # identity-related patch endpoints.
+    role = current.get("role")
+    if role != "admin":
+        owner_dship = sub.get("dealership_id")
+        my_dship = await _get_user_dealership_id(current)
+        if not (owner_dship and owner_dship == my_dship) and sub.get("dealer_id") != current.get("id"):
+            raise HTTPException(
+                403, "Only the submitting dealership can edit this submission.",
+            )
+
+    # Normalise + validate each candidate field. Server-side validation
+    # is authoritative; the client's `textTransform: "uppercase"` is a
+    # UX nicety and not a trust boundary.
+    update: dict = {}
+    history_fields: list[str] = []
+
+    def _norm(v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        s = str(v).strip().upper()
+        return s or None
+
+    existing_vin = _norm(sub.get("vin"))
+    existing_eng = _norm(sub.get("engine_number"))
+    existing_plate = _norm(sub.get("license_number"))
+
+    new_vin = _norm(payload.vin)
+    if new_vin is not None:
+        if existing_vin and existing_vin != "TBC":
+            raise HTTPException(
+                400, "VIN is already set on this submission.",
+            )
+        if not _VIN_PATTERN.match(new_vin):
+            raise HTTPException(
+                400,
+                "VIN must be exactly 17 characters, letters (excluding I, O, Q) and digits.",
+            )
+        update["vin"] = new_vin
+        history_fields.append("vin")
+
+    new_eng = _norm(payload.engine_number)
+    if new_eng is not None:
+        if existing_eng and existing_eng != "TBC":
+            raise HTTPException(
+                400, "Engine number is already set on this submission.",
+            )
+        if len(new_eng) < 4:
+            raise HTTPException(
+                400, "Engine number must be at least 4 characters.",
+            )
+        update["engine_number"] = new_eng
+        history_fields.append("engine_number")
+
+    new_plate = _norm(payload.license_number)
+    if new_plate is not None:
+        if existing_plate and existing_plate != "TBC":
+            raise HTTPException(
+                400, "Plate number is already set on this submission.",
+            )
+        if len(new_plate) < 4:
+            raise HTTPException(
+                400, "Plate number must be at least 4 characters.",
+            )
+        update["license_number"] = new_plate
+        # Mirror into license_disk_info.licenseNumber so the TU-values
+        # resolver's primary branch finds it without parsing a blob.
+        existing_info = sub.get("license_disk_info")
+        info = dict(existing_info) if isinstance(existing_info, dict) else {}
+        info["licenseNumber"] = new_plate
+        update["license_disk_info"] = info
+        history_fields.append("license_number")
+
+    if not update:
+        raise HTTPException(400, "Nothing to update.")
+
+    # Audit entry on the existing `license_disk_history` array — no new
+    # Mongo field, just an additional object with `kind: "identity_edit"`.
+    now_iso = datetime.now(timezone.utc).isoformat()
+    info_meta = current.get("dealer_info") or {}
+    who = (
+        f"{info_meta.get('first_name','').strip()} {info_meta.get('last_name','').strip()}".strip()
+        or current.get("email")
+        or "unknown"
+    )
+    history_entry = {
+        "kind": "identity_edit",
+        "attached_at": now_iso,
+        "attached_by_user_id": current.get("id"),
+        "attached_by_name": who,
+        "fields_set": history_fields,
+    }
+    # Append the history entry with $push (copying the list and writing it back lost concurrent entries), and
+    # only set a field that is still unset, so two simultaneous edits can't both "fill in" the VIN (DEAL-13..20).
+    guard: dict = {"id": sub_id}
+    for f in ("vin", "engine_number", "license_number"):
+        if f in update:
+            guard[f] = {"$in": [None, "", "TBC", "tbc"]}
+    res = await db.submissions.update_one(guard, {"$set": update, "$push": {"license_disk_history": history_entry}})
+    if res.matched_count == 0:
+        raise HTTPException(409, "These details were just set by someone else. Refresh to see them.")
+    refreshed = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    return {"submission": refreshed}

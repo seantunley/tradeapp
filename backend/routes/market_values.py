@@ -1,0 +1,450 @@
+"""TransUnion market values for a submission: fetching, refreshing and the raw Kredo lookup."""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from routes.kredo import _ensure_market_values
+from services.kredo_client import get_kredo_client, KredoAPIError
+
+from server import _can_access_submission, _parse_license_disk_string, db, get_current_user, logger, now_utc  # late import: server loads routes last
+
+router = APIRouter()
+
+
+@router.post("/submissions/{sub_id}/market-values/refresh")
+async def refresh_market_values(sub_id: str, current: dict = Depends(get_current_user)):
+    """Trigger a Kredo Vehicle Values fetch — but ONLY when we don't
+    already hold a successful snapshot.
+
+    Trade + retail values form part of this submission's valuation record
+    and must not drift after the fact. So once
+    `market_values.status == "ok"` this endpoint becomes a no-op and
+    returns the cached snapshot with `locked: true`. Loading placeholders
+    and previously-errored snapshots can still be retried.
+    """
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    if not await _can_access_submission(sub, current):
+        raise HTTPException(403, "Not authorized")
+    existing = sub.get("market_values") or {}
+    if isinstance(existing, dict) and existing.get("status") == "ok":
+        return {"market_values": existing, "locked": True}
+    await db.submissions.update_one({"id": sub_id}, {"$unset": {"market_values": ""}})
+    sub.pop("market_values", None)
+    mv = await _ensure_market_values(sub, background=True)
+    return {"market_values": mv, "locked": False}
+
+
+class TUValuesRequest(BaseModel):
+    # Form 1 (preferred): resolve VIN/reg/mileage/year from a submission.
+    submission_id: Optional[str] = None
+    # Form 2 (alternative): caller supplies the fields directly.
+    vin: Optional[str] = None
+    reg: Optional[str] = None
+    mileage: Optional[int] = None
+    manufacture_year: Optional[int] = None
+    # Common optional overrides.
+    guide_year: Optional[int] = None
+    guide_month: Optional[int] = None
+    condition: Optional[str] = None  # "G" | "F" | "P"; defaults to "G"
+
+
+def _parse_tu_price(raw: Any) -> Optional[float]:
+    """Kredo returns prices as strings. '0' / '0.0' / '' / non-numeric
+    all mean 'unavailable' -> None. Everything else parses to float."""
+    if raw is None:
+        return None
+    try:
+        s = str(raw).strip()
+    except Exception:
+        return None
+    if not s:
+        return None
+    try:
+        v = float(s)
+    except (TypeError, ValueError):
+        return None
+    if v == 0:
+        return None
+    return v
+
+
+def _extract_reg_number_from_submission(sub: dict) -> Optional[str]:
+    """Resolve a vehicle registration plate from a submission doc.
+    Falls through four sources (first non-empty wins):
+      1. license_disk_info.licenseNumber   (eNaTIS 'licence number' —
+         the paper-disc ID; some scans put the plate here too)
+      2. license_number                    (legacy top-level field)
+      3. license_plate                     (alternate legacy field)
+      4. license_disk_data raw blob        (SA licence-disc PDF-417
+         string, parsed via `_parse_license_disk_string` which also
+         powers POST /api/vehicles/license-disk/decode)
+    Returns None if all four come up empty — Kredo rejects the TU
+    values call with a 'Missing mandatory fields' upstream 400 in that
+    case; the route should surface a specific user-facing message.
+    """
+    if not isinstance(sub, dict):
+        return None
+    info = sub.get("license_disk_info") or {}
+    if isinstance(info, dict):
+        v = (info.get("licenseNumber") or info.get("licenceNo")
+             or info.get("registerNumber") or info.get("registration"))
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    for key in ("license_number", "license_plate", "registration"):
+        v = sub.get(key)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    raw = sub.get("license_disk_data")
+    if isinstance(raw, str) and raw.strip() and "%" in raw:
+        try:
+            parsed = _parse_license_disk_string(raw)
+            v = parsed.get("registerNumber") or parsed.get("registration")
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+        except Exception:
+            logger.exception("tu_values_reg_parse_failed")
+    return None
+
+
+def _extract_vin_from_submission(sub: dict) -> Optional[str]:
+    """Symmetrical VIN cascade: top-level `vin` -> scan-structured
+    `license_disk_info.vin` -> parsed `license_disk_data` blob. Returns
+    None if the sentinel `TBC` is all we have — the route treats both
+    None and 'TBC' as 'no VIN available'.
+    """
+    if not isinstance(sub, dict):
+        return None
+    for v in (sub.get("vin"),
+              (sub.get("license_disk_info") or {}).get("vin")
+              if isinstance(sub.get("license_disk_info"), dict) else None):
+        if isinstance(v, str) and v.strip() and v.strip().upper() != "TBC":
+            return v.strip()
+    raw = sub.get("license_disk_data")
+    if isinstance(raw, str) and raw.strip() and "%" in raw:
+        try:
+            parsed = _parse_license_disk_string(raw)
+            v = parsed.get("vin")
+            if isinstance(v, str) and v.strip() and v.strip().upper() != "TBC":
+                return v.strip()
+        except Exception:
+            logger.exception("tu_values_vin_parse_failed")
+    return None
+
+
+@router.post("/kredo/tu-values")
+async def fetch_tu_values(
+    payload: TUValuesRequest, current: dict = Depends(get_current_user)
+):
+    """Fetch TransUnion trade + retail values via Kredo's TU Values
+    passthrough. Preferred form:
+        { "submission_id": "<uuid>" }
+    which resolves VIN / reg / mileage / manufacture_year from the
+    submission doc. The alternative direct form is also accepted:
+        { "vin": "...", "reg": "...", "mileage": 123, "manufacture_year": 2023 }
+    Both forms cache the result on the submission (if submission_id was
+    supplied) under `tu_values_trade`, `tu_values_retail`,
+    `tu_values_raw`, `tu_values_fetched_at`, overwriting on each
+    successful call. Error path (timeouts, 4xx/5xx from Kredo, non-zero
+    `code` in envelope) -> HTTP 502 with upstream detail.
+    """
+    sub = None
+    if payload.submission_id:
+        sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0})
+        if not sub:
+            raise HTTPException(404, "Submission not found")
+        if not await _can_access_submission(sub, current):
+            raise HTTPException(403, "Not authorized")
+
+    if sub is not None:
+        vin = _extract_vin_from_submission(sub) or ""
+        reg = _extract_reg_number_from_submission(sub) or ""
+        try:
+            mileage = int(sub.get("mileage") or 0)
+        except (TypeError, ValueError):
+            mileage = 0
+        try:
+            manufacture_year = int(
+                sub.get("year_of_production")
+                or sub.get("year")
+                or sub.get("year_registered")
+                or 0
+            )
+        except (TypeError, ValueError):
+            manufacture_year = 0
+    else:
+        vin = (payload.vin or "").strip().upper()
+        reg = (payload.reg or "").strip().upper()
+        mileage = int(payload.mileage or 0)
+        manufacture_year = int(payload.manufacture_year or 0)
+        # Dealer-home "TransUnion Values Guide" modal only collects
+        # VIN + plate — no year field. Kredo rejects a tu_values call
+        # without a `manufacture_year`, so decode the model year from
+        # VIN position 10 (ISO 3779) when the caller didn't send one.
+        # Mapping covers 2010-2039 using the modern alpha scheme; for
+        # 2001-2009 pre-ISO-alpha vehicles the digit at position 10
+        # resolves to 200X directly.
+        if manufacture_year == 0 and len(vin) == 17:
+            _VIN_YEAR_MAP = {
+                "A": 2010, "B": 2011, "C": 2012, "D": 2013, "E": 2014,
+                "F": 2015, "G": 2016, "H": 2017, "J": 2018, "K": 2019,
+                "L": 2020, "M": 2021, "N": 2022, "P": 2023, "R": 2024,
+                "S": 2025, "T": 2026, "V": 2027, "W": 2028, "X": 2029,
+                "Y": 2030, "1": 2031, "2": 2032, "3": 2033, "4": 2034,
+                "5": 2035, "6": 2036, "7": 2037, "8": 2038, "9": 2039,
+            }
+            # Digits 1-9 only cycle back to 2001-2009 if the vehicle is
+            # pre-2010 (position 7 alpha vs numeric). Simpler heuristic:
+            # if the decoded year lies in the future, roll back 30 years.
+            decoded = _VIN_YEAR_MAP.get(vin[9])
+            if decoded is not None:
+                # Each code means two years 30 apart (S = 1995 or 2025). A future year is impossible; when both
+                # are possible, VIN position 7 decides as in ISO 3779 / NHTSA: a digit means the older cycle
+                # (CORE-17: a 1995-97 car used to be valued as a 2025-27 one).
+                this_year = datetime.now(timezone.utc).year
+                if decoded > this_year + 1 or vin[6].isdigit():
+                    decoded -= 30
+                manufacture_year = decoded
+
+    if not vin or vin.upper() == "TBC":
+        raise HTTPException(400, "VIN required for TU values lookup")
+    if not reg:
+        raise HTTPException(
+            400,
+            "Registration number required for TU values lookup — scan the "
+            "licence disc or enter it manually",
+        )
+
+    condition = (payload.condition or "G").strip().upper() or "G"
+    if condition not in ("G", "F", "P"):
+        condition = "G"
+
+    kredo = get_kredo_client()
+    try:
+        envelope = await kredo.tu_values(
+            vin_number=vin,
+            reg_number=reg,
+            mileage=mileage,
+            manufacture_year=manufacture_year,
+            condition=condition,
+            guide_year=payload.guide_year,
+            guide_month=payload.guide_month,
+        )
+    except KredoAPIError as e:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "detail": "TU values unavailable",
+                "upstream_code": e.upstream_status,
+                "upstream_message": str(e),
+            },
+        )
+    except Exception as e:
+        logger.exception("tu_values_unexpected sub=%s", payload.submission_id)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "detail": "TU values unavailable",
+                "upstream_code": 0,
+                "upstream_message": str(e),
+            },
+        )
+
+    upstream_code = envelope.get("code")
+    if upstream_code not in (0, "0"):
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "detail": "TU values unavailable",
+                "upstream_code": upstream_code,
+                "upstream_message": envelope.get("message") or "",
+            },
+        )
+
+    data = envelope.get("data") or {}
+    vv = ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
+    trade = _parse_tu_price(vv.get("TradePrice"))
+    retail = _parse_tu_price(vv.get("RetailPrice"))
+    # New-vehicle list price. Rendered as a reference anchor when TU
+    # recognises the vehicle (populated MM code) but hasn't published
+    # trade/retail yet — common for recently-launched or low-volume
+    # models. Kredo's envelope keys this as `NewListPrice` (not
+    # `ListPrice` — that key is reserved for a legacy field they no
+    # longer populate). We fall back to `ListPrice` for forward
+    # compatibility in case Kredo ever starts returning both.
+    # `_parse_tu_price` already coerces "0" / "" / None to None.
+    list_price = _parse_tu_price(vv.get("NewListPrice"))
+    if list_price is None:
+        list_price = _parse_tu_price(vv.get("ListPrice"))
+    mm_code_raw = vv.get("VehicleCode")
+    # Historical bug: `str([])` → `"[]"` was being persisted when
+    # Kredo returned MSG039 ("no vehicle code linked to the input
+    # provided"). Coerce every known "empty" sentinel — None, empty
+    # string, empty list, 0, "0" — down to None so the frontend has
+    # one clear falsy signal to work with.
+    _is_empty_mm = (
+        mm_code_raw is None
+        or mm_code_raw == ""
+        or mm_code_raw == 0
+        or mm_code_raw == "0"
+        or (isinstance(mm_code_raw, (list, tuple, dict)) and len(mm_code_raw) == 0)
+    )
+    mm_code = None if _is_empty_mm else str(mm_code_raw).strip()
+    # Expose Kredo's result-code so the frontend can tell apart a
+    # system/network failure from a legitimate "not in TU catalogue"
+    # response (MSG039). ResultCodeDescription is persisted for
+    # debugging / future surface in the UI — not read today.
+    result_code_raw = vv.get("ResultCode")
+    result_code = (
+        str(result_code_raw).strip()
+        if isinstance(result_code_raw, str) and result_code_raw.strip()
+        else None
+    )
+    result_description_raw = vv.get("ResultCodeDescription")
+    result_description = (
+        str(result_description_raw).strip()
+        if isinstance(result_description_raw, str) and result_description_raw.strip()
+        else None
+    )
+    # Kredo returns MSG039 ("no vehicle code linked to the input provided")
+    # in TWO different envelope shapes depending on the input:
+    #   • VIN+plate strings that fail validation at the pricing layer
+    #     → MSG039 sits at `VehicleValueInfo.VehicleValue.ResultCode`
+    #     (handled above).
+    #   • VIN+plate strings that fail validation at the catalogue layer
+    #     (e.g. older BMW E60 WBACV62080LN45065) → `VehicleValueInfo`
+    #     comes back as an empty list `[]` and MSG039 lives at
+    #     `VehicleCodeAndDescptionInfo.VehicleCodeAndDescription.ResultCode`.
+    # Fall back to the catalogue-layer envelope so the audit log and
+    # the `result_code` field are populated consistently in both cases.
+    if result_code is None:
+        vcd = (
+            (data.get("VehicleCodeAndDescptionInfo") or {})
+            .get("VehicleCodeAndDescription")
+            or {}
+        )
+        vcd_rc = vcd.get("ResultCode")
+        if isinstance(vcd_rc, str) and vcd_rc.strip():
+            result_code = vcd_rc.strip()
+        if result_description is None:
+            vcd_rd = vcd.get("ResultCodeDescription")
+            if isinstance(vcd_rd, str) and vcd_rd.strip():
+                result_description = vcd_rd.strip()
+
+    # One timestamp format everywhere (ISO with +00:00), so stored dates compare correctly as text (CORE-20).
+    fetched_at = now_utc()
+
+    if sub is not None and payload.submission_id:
+        attempt = {
+            "tu_values_result_code": result_code,
+            "tu_values_result_description": result_description,
+            "tu_values_last_attempt_at": fetched_at,
+        }
+        if any(v is not None for v in (trade, retail, list_price)):
+            # Only a lookup that returned values replaces the stored ones; an empty or failed refresh no
+            # longer wipes a good valuation (CORE-17). Every change is on the audit trail.
+            attempt.update({
+                "tu_values_trade": trade,
+                "tu_values_retail": retail,
+                "tu_values_list_price": list_price,
+                "tu_values_mm_code": mm_code,
+                "tu_values_raw": data,
+                "tu_values_fetched_at": fetched_at,
+            })
+        await db.submissions.update_one({"id": payload.submission_id}, {"$set": attempt})
+
+    # ─── Catalogue enrichment (direct-form "Values Guide" lookups) ────
+    # Kredo's VehicleValue envelope only returns financial figures +
+    # VehicleCode (M&M). The dealer home TU Values Guide modal shows
+    # a "This VIN resolves to: 2022 Kia Carnival …" confirmation line
+    # above the 4-row block, so when we have an M&M we cross-reference
+    # it against the local `vehicle_specs` catalogue (27 k rows, keyed
+    # on mm_code) to pull make/model/derivative/year. Falls through
+    # silently if the code isn't catalogued — the modal just omits the
+    # confirmation line in that case.
+    catalogue_make: Optional[str] = None
+    catalogue_model: Optional[str] = None
+    catalogue_derivative: Optional[str] = None
+    catalogue_year: Optional[int] = None
+    if mm_code:
+        try:
+            spec = await db.vehicle_specs.find_one(
+                {"mm_code": mm_code},
+                {"_id": 0, "make": 1, "model": 1, "derivative": 1, "year_of_production": 1},
+            )
+            if spec:
+                catalogue_make = (spec.get("make") or None)
+                catalogue_model = (spec.get("model") or None)
+                catalogue_derivative = (spec.get("derivative") or None)
+                yop = spec.get("year_of_production")
+                if isinstance(yop, (int, float)) and int(yop) > 0:
+                    catalogue_year = int(yop)
+                elif isinstance(yop, str) and yop.strip().isdigit():
+                    catalogue_year = int(yop.strip())
+        except Exception:
+            # Enrichment is non-essential; never let a catalogue read
+            # failure break the TU values response.
+            logger.exception("vehicle_specs enrichment failed mm=%s", mm_code)
+
+    # ─── Fire-and-forget audit log (direct-form lookups only) ──────────
+    # The dealer home "TransUnion Values Guide" tile hits this endpoint
+    # WITHOUT a submission_id — those are standalone "pre-submission"
+    # value checks that need an audit trail (Dave Feb 2026). Vehicle-
+    # detail refreshes already persist on the submission doc, so we
+    # skip those to keep the audit collection clean.
+    if sub is None:
+        try:
+            dealer_info = (current.get("dealer_info") or {})
+            user_name = (
+                current.get("name")
+                or (
+                    f"{dealer_info.get('first_name','').strip()} "
+                    f"{dealer_info.get('last_name','').strip()}"
+                ).strip()
+                or current.get("email")
+                or None
+            )
+            await db.tu_lookup_log.insert_one({
+                "id": str(uuid.uuid4()),
+                "user_id": current.get("id"),
+                "user_email": current.get("email"),
+                "user_name": user_name,
+                "dealership_id": current.get("dealership_id"),
+                "vin": vin,
+                "plate": reg,
+                "timestamp": datetime.now(timezone.utc),
+                "result_code": result_code,
+                "result_description": result_description,
+                "mm_code": mm_code,
+                "trade": trade,
+                "retail": retail,
+                "list_price": list_price,
+                "make": catalogue_make,
+                "model": catalogue_model,
+                "year": catalogue_year,
+                "derivative": catalogue_derivative,
+                "source": "tu-values-guide",
+            })
+        except Exception:
+            logger.exception("tu_lookup_log write failed vin=%s reg=%s", vin, reg)
+
+    return {
+        "trade": trade,
+        "retail": retail,
+        "list_price": list_price,
+        "mm_code": mm_code,
+        "result_code": result_code,
+        "result_description": result_description,
+        "make": catalogue_make,
+        "model": catalogue_model,
+        "derivative": catalogue_derivative,
+        "year": catalogue_year,
+        "raw": data,
+        "source": "kredo-tu-values",
+        "fetched_at": fetched_at,
+    }

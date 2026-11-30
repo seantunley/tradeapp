@@ -1,0 +1,513 @@
+"""Statistics: deal outcomes, covers in the last 30 days and the admin dashboard figures."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends
+
+from server import (  # late import: server loads routes last
+    _compute_deal_profit, _get_user_dealership_id, _valid_front_photo, auto_expire_pending_deal_outcomes,
+    BILLING_FEE_ZAR, db, get_current_user, is_billable, parse_iso, REPORT_CATALOG, require_admin,
+)
+
+router = APIRouter()
+
+
+@router.get("/stats/covers-30d")
+async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
+    """Sum of TradeAPP Cover Prices given to dealers in the last 30 days.
+
+    Rendered on the home-page "Earn Rewards" flip banner so every user
+    sees a live running figure of how much cover TradeAPP has issued
+    recently. Uses `priced_at` and the dealer-facing offer amount
+    (`price` / `offer_to_dealer_zar` / `admin_pricing.offer_to_dealer_zar`).
+    Auth is required (uses `get_current_user`) so the number stays behind
+    the login wall.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    cutoff_iso = cutoff.isoformat()
+    total = 0
+    count = 0
+    cursor = db.submissions.find(
+        {
+            "status": "priced",
+            "retracted": {"$ne": True},  # a re-submitted car counts once (CORE-16)
+            "priced_at": {"$gte": cutoff_iso},
+        },
+        {"_id": 0, "price": 1, "offer_to_dealer_zar": 1, "admin_pricing": 1, "priced_at": 1},
+    )
+    async for s in cursor:
+        # Prefer the explicit `price` field (top-level, set when the admin
+        # priced the vehicle); fall back to `offer_to_dealer_zar` and then
+        # to the nested `admin_pricing.offer_to_dealer_zar`.
+        amt = s.get("price") or s.get("offer_to_dealer_zar")
+        if amt is None and isinstance(s.get("admin_pricing"), dict):
+            amt = s["admin_pricing"].get("offer_to_dealer_zar")
+        if amt is None:
+            continue
+        try:
+            total += float(amt)
+            count += 1
+        except (TypeError, ValueError):
+            continue
+    return {"total_zar": round(total, 2), "count": count, "since": cutoff_iso}
+
+
+@router.get("/stats/deal-outcomes")
+async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
+    """Roll-up of deal-tracking outcomes across the caller's visible
+    submissions. Powers the Home-screen "Deal Outcomes" reporting tile.
+
+    Scope:
+      • Admin — all non-pending submissions across every dealership.
+      • Pricing agent — same scope as an admin (they see their own
+        dealership's submissions, and the Give Cover flow is separate).
+      • Dealer — submissions owned by their DEALERSHIP (any teammate).
+
+    Outcome buckets:
+      • pending   — dealer hasn't answered "Did you do the deal?" yet
+                     (deal is null OR deal.done is null/missing).
+      • deal_done — dealer answered Yes (deal.done === true).
+      • no_deal   — dealer answered No  (deal.done === false).
+
+    Also returns two derived counters that are useful on the same tile:
+      • sold          — how many "deal_done" also have deal.sold === true.
+      • gross_profit_zar — sum of profits across sold submissions (may be
+                            negative if the dealer took a loss).
+
+    We deliberately EXCLUDE `status == "pending"` submissions from every
+    bucket because the deal-tracking UI is hidden until the vehicle is
+    priced — nothing to record an outcome against yet.
+    """
+    role = current.get("role")
+    # Build the mongo filter for submissions we should count.
+    # Exclude retracted submissions (Aug 2026 Edit & Re-submit) — they've
+    # been superseded by a `-vN` version and would double-count outcomes.
+    #
+    # Aug 2026 refinement: dealers can now mark deal-done / no-deal on
+    # `pending` (still-un-priced) submissions too, so those must
+    # participate in the stats when they carry a real outcome. The
+    # query therefore includes ANY non-retracted submission that is
+    # either priced OR has an explicit deal.done value.
+    query: dict = {
+        "retracted": {"$ne": True},
+        "$or": [
+            {"status": {"$ne": "pending"}},
+            {"deal.done": {"$in": [True, False]}},
+        ],
+    }
+    if role != "admin":
+        my_dship = await _get_user_dealership_id(current)
+        if my_dship:
+            query["$and"] = [{
+                "$or": [
+                    {"dealership_id": my_dship},
+                    # Legacy submissions without dealership_id — fall back to
+                    # the ownership check.
+                    {"dealer_id": current.get("id")},
+                ],
+            }]
+        else:
+            query["dealer_id"] = current.get("id")
+
+    # Retroactively close any submission that expired without a
+    # dealer-recorded outcome. Runs in the caller's scope so a dealer
+    # only sweeps their own dealership's records.
+    await auto_expire_pending_deal_outcomes(dict(query))
+
+    pending = 0
+    deal_done = 0
+    no_deal = 0
+    sold = 0
+    profit_total = 0
+    cursor = db.submissions.find(
+        query,
+        {"_id": 0, "deal": 1, "status": 1, "dealership_id": 1, "dealer_id": 1},
+    )
+    async for s in cursor:
+        deal = s.get("deal") or {}
+        done_val = deal.get("done")
+        if done_val is True:
+            deal_done += 1
+            if deal.get("sold") is True:
+                sold += 1
+                # Reuse the same helper the vehicle detail page uses so
+                # this figure ALWAYS matches the P&L rendered elsewhere.
+                p = _compute_deal_profit(deal).get("profit_zar")
+                if isinstance(p, (int, float)):
+                    profit_total += int(p)
+        elif done_val is False:
+            no_deal += 1
+        else:
+            pending += 1
+
+    total = pending + deal_done + no_deal
+    return {
+        "pending": pending,
+        "deal_done": deal_done,
+        "no_deal": no_deal,
+        "sold": sold,
+        "total": total,
+        "gross_profit_zar": profit_total,
+    }
+
+
+@router.get("/stats/deal-outcomes/list")
+async def deal_outcomes_list(current: dict = Depends(get_current_user)):
+    """Full deal-outcomes report — the list of dealership submissions
+    (last 90 days) that have a TradeAPP offer recorded, grouped by
+    outcome bucket. Powers the "Deal Outcomes" report screen.
+
+    Filters:
+      • Dealership-wide (not just the caller's own submissions).
+      • Only submissions with `status != 'pending'` (dealer must have
+        seen an offer before we can ask if they did the deal).
+      • Only submissions priced within the last 90 days.
+
+    Returns three lists + counts + percentages. Pending submissions do
+    NOT count toward the deal-done / no-deal percentage split.
+    """
+    role = current.get("role")
+    ninety_days_ago = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+    # Aug 2026: include pending submissions that already carry a
+    # dealer-recorded outcome (deal.done true/false). For those we use
+    # `submitted_at` as the date proxy since they have no `priced_at`.
+    query: dict = {
+        "$and": [
+            {
+                "$or": [
+                    {"status": {"$ne": "pending"}, "priced_at": {"$gte": ninety_days_ago}},
+                    {"deal.done": {"$in": [True, False]}, "submitted_at": {"$gte": ninety_days_ago}},
+                    {"deal.done": {"$in": [True, False]}, "created_at": {"$gte": ninety_days_ago}},
+                ]
+            },
+            # Exclude retracted (Edit & Re-submit) originals — the -vN
+            # replacement is what counts for outcomes.
+            {"retracted": {"$ne": True}},
+        ],
+    }
+    if role != "admin":
+        my_dship = await _get_user_dealership_id(current)
+        if my_dship:
+            query["$and"].append({
+                "$or": [
+                    {"dealership_id": my_dship},
+                    {"dealer_id": current.get("id")},
+                ],
+            })
+        else:
+            query["$and"].append({"dealer_id": current.get("id")})
+
+    # Retroactively close any submission that expired without a
+    # dealer-recorded outcome, so the report always reflects the
+    # up-to-date bucketing. Copy the query so the sweep uses the same
+    # scope (dealership / dealer_id) as the listing.
+    await auto_expire_pending_deal_outcomes(dict(query))
+
+    projection = {
+        "_id": 0,
+        "id": 1, "reference": 1,
+        "make_name": 1, "model_name": 1, "derivative_name": 1,
+        "year": 1, "mileage": 1, "colour": 1,
+        "price": 1, "priced_at": 1, "status": 1,
+        "photos": 1,
+        "deal": 1,
+        "dealer_offer_zar": 1,
+        "submitted_by_name": 1,
+    }
+    pending_list, done_list, nod_list = [], [], []
+    async for s in db.submissions.find(query, projection):
+        deal = s.get("deal") or {}
+        done_val = deal.get("done")
+        photos = s.get("photos") or {}
+        row = {
+            "id": s.get("id"),
+            "reference": s.get("reference"),
+            "make_name": s.get("make_name"),
+            "model_name": s.get("model_name"),
+            "derivative_name": s.get("derivative_name"),
+            "year": s.get("year"),
+            "mileage": s.get("mileage"),
+            "colour": s.get("colour"),
+            "price": s.get("price"),
+            "priced_at": s.get("priced_at"),
+            "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
+            "front_photo": _valid_front_photo(photos.get("front") or photos.get("side")),
+            "sold": deal.get("sold") is True,
+            "recon_cost_zar": deal.get("recon_cost_zar"),
+            "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)
+            "profit_zar": _compute_deal_profit(deal).get("profit_zar"),
+            "submitted_by_name": s.get("submitted_by_name"),
+            # Auto-expired rows are ones the system closed on the
+            # dealer's behalf after ARCHIVE_AFTER_DAYS days without a
+            # recorded outcome. Frontend badges these differently so
+            # dealers know they can still override.
+            "auto_expired": deal.get("auto_expired") is True,
+            "expired_at": deal.get("expired_at"),
+        }
+        if done_val is True:
+            done_list.append(row)
+        elif done_val is False:
+            nod_list.append(row)
+        else:
+            pending_list.append(row)
+
+    answered = len(done_list) + len(nod_list)
+    return {
+        "period_days": 90,
+        "counts": {
+            "pending": len(pending_list),
+            "deal_done": len(done_list),
+            "no_deal": len(nod_list),
+        },
+        # Percentage of ANSWERED submissions that ended in a deal.
+        # Pending are excluded from the denominator per product spec.
+        "percentages": {
+            "deal_done": round((len(done_list) / answered) * 100, 1) if answered else 0.0,
+            "no_deal": round((len(nod_list) / answered) * 100, 1) if answered else 0.0,
+        },
+        "pending": pending_list,
+        "deal_done": done_list,
+        "no_deal": nod_list,
+    }
+
+
+@router.get("/admin/stats/deal-outcomes-by-dealer")
+async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
+    """Per-dealership deal-outcomes roll-up for the Admin Cockpit home.
+
+    Returns a list of dealerships (sorted with the most pending outcomes
+    at the top so the admin can prioritise chasing them), each with
+    pending / deal_done / no_deal counts, how many of the "deal done"
+    submissions ultimately sold, and their combined gross-P&L. Legacy
+    submissions without a `dealership_id` are grouped under a synthetic
+    dealership derived from the `dealer_name` snapshot.
+    """
+    # Build a dealer_id -> dealership_id map so we can bucket legacy
+    # submissions (that only have `dealer_id` on them) into the right
+    # dealership. Dealers with `dealership_id` on the user record fall
+    # into their own dealership; the rest map to a "no dealership" catch
+    # all so nothing is lost from the report.
+    users_cursor = db.users.find(
+        {"role": "dealer"},
+        {"_id": 0, "id": 1, "dealership_id": 1, "dealer_info": 1, "email": 1},
+    )
+    dealer_to_dship: dict = {}
+    dealer_display: dict = {}
+    async for u in users_cursor:
+        dealer_to_dship[u.get("id")] = u.get("dealership_id")
+        info = u.get("dealer_info") or {}
+        dealer_display[u.get("id")] = (
+            f"{info.get('first_name','').strip()} {info.get('last_name','').strip()}".strip()
+            or u.get("email")
+            or "Unknown dealer"
+        )
+
+    dealerships_cursor = db.dealerships.find(
+        {}, {"_id": 0, "id": 1, "name": 1, "trading_name": 1}
+    )
+    dship_name: dict = {}
+    async for d in dealerships_cursor:
+        dship_name[d.get("id")] = (
+            d.get("trading_name") or d.get("name") or "Unnamed dealership"
+        )
+
+    # Aggregate submissions.
+    buckets: dict = {}  # key -> stats dict
+
+    # Retroactively close expired submissions with no recorded outcome
+    # so the per-dealer roll-up reflects the up-to-date bucketing. Admin
+    # scope: no dealer filter — sweep everything.
+    await auto_expire_pending_deal_outcomes({"status": "priced"})
+
+    def _b(key: str, name: str) -> dict:
+        if key not in buckets:
+            buckets[key] = {
+                "dealership_id": key,
+                "name": name,
+                "pending": 0,
+                "deal_done": 0,
+                "no_deal": 0,
+                "sold": 0,
+                "gross_profit_zar": 0,
+                "total": 0,
+            }
+        return buckets[key]
+
+    cursor = db.submissions.find(
+        {"status": {"$ne": "pending"}, "retracted": {"$ne": True}},  # same scope as the dealer view (CORE-16)
+        {"_id": 0, "deal": 1, "dealership_id": 1, "dealer_id": 1, "dealer_name": 1, "company_name": 1},
+    )
+    async for s in cursor:
+        dship_id = s.get("dealership_id") or dealer_to_dship.get(s.get("dealer_id"))
+        if dship_id:
+            key = f"dship:{dship_id}"
+            name = dship_name.get(dship_id) or s.get("company_name") or "Unnamed dealership"
+        else:
+            # Legacy submission with no dealership — group by the dealer
+            # user id so at least each seller shows up separately.
+            did = s.get("dealer_id") or "unknown"
+            key = f"user:{did}"
+            name = (
+                dealer_display.get(did)
+                or s.get("dealer_name")
+                or s.get("company_name")
+                or "Legacy / unassigned"
+            )
+        b = _b(key, name)
+        b["total"] += 1
+        deal = s.get("deal") or {}
+        done_val = deal.get("done")
+        if done_val is True:
+            b["deal_done"] += 1
+            if deal.get("sold") is True:
+                b["sold"] += 1
+                p = _compute_deal_profit(deal).get("profit_zar")
+                if isinstance(p, (int, float)):
+                    b["gross_profit_zar"] = round(b["gross_profit_zar"] + p, 2)
+        elif done_val is False:
+            b["no_deal"] += 1
+        else:
+            b["pending"] += 1
+
+    # Sort: most-pending first, then by total desc, then name.
+    dealers = sorted(
+        buckets.values(),
+        key=lambda x: (-x["pending"], -x["total"], x["name"].lower()),
+    )
+    return {"dealers": dealers, "dealership_count": len(dealers)}
+
+
+@router.get("/admin/stats/home-mtd")
+async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
+    """Month-to-date roll-up for the Admin Cockpit Home screen.
+
+    Covers the window from the 1st of the current UTC month through *now*
+    and returns:
+      - Evaluations priced this month (with the billable-count subset).
+      - Reports ordered (count + amount, plus a per-type breakdown).
+      - Cars covered by pricing agents (count + total cover value).
+      - Full billing breakdown:
+            * submissions  (R50 × billable submissions)
+            * VIN reports  (sum of report_orders that are third-party lookups)
+            * cover fees   (R10 × initial cover placements)
+            * advertising  (R1 000 × active advertising placements)
+    """
+    # The month starts at 00:00 SAST on the 1st, like invoices (RPT-17..24: it used to start 2 h late, at UTC).
+    from routes.billing import SAST
+    now = datetime.now(timezone.utc)
+    local_now = now.astimezone(SAST)
+    start = datetime(local_now.year, local_now.month, 1, tzinfo=SAST).astimezone(timezone.utc)
+    start_iso = start.isoformat()
+    now_iso = now.isoformat()
+
+    # --- 1) Evaluations (priced submissions) in the window ------------
+    subs_cursor = db.submissions.find(
+        {"status": "priced", "priced_at": {"$gte": start_iso}},
+        {"_id": 0, "priced_at": 1, "created_at": 1, "status": 1},
+    )
+    priced_count = 0
+    billable_count = 0
+    async for s in subs_cursor:
+        priced_at = parse_iso(s.get("priced_at"))
+        if not priced_at or priced_at < start:
+            continue
+        priced_count += 1
+        if is_billable(s):
+            billable_count += 1
+    submission_amount = billable_count * BILLING_FEE_ZAR
+
+    # --- 2) report_orders in the window (VIN reports + cover + ads) ---
+    reports_cursor = db.report_orders.find(
+        {"ordered_at": {"$gte": start_iso}},
+        {"_id": 0, "type": 1, "name": 1, "cost_zar": 1, "ordered_at": 1},
+    )
+    report_count = 0
+    report_amount = 0.0
+    cover_fee_count = 0
+    cover_fee_amount = 0.0
+    ad_count = 0
+    ad_amount = 0.0
+    by_type_counts: dict = {}
+    by_type_amount: dict = {}
+    by_type_name: dict = {}
+    async for r in reports_cursor:
+        t = r.get("type") or "unknown"
+        amt = float(r.get("cost_zar") or 0)
+        if t == "cover_offer":
+            cover_fee_count += 1
+            cover_fee_amount += amt
+        elif t == "advertising":
+            ad_count += 1
+            ad_amount += amt
+        else:
+            report_count += 1
+            report_amount += amt
+            by_type_counts[t] = by_type_counts.get(t, 0) + 1
+            by_type_amount[t] = by_type_amount.get(t, 0.0) + amt
+            # Prefer catalog name → order-level name → raw type key
+            by_type_name[t] = (
+                (REPORT_CATALOG.get(t) or {}).get("name")
+                or r.get("name")
+                or t.replace("_", " ").title()
+            )
+
+    reports_by_type = [
+        {
+            "type": t,
+            "name": by_type_name.get(t, t),
+            "count": by_type_counts[t],
+            "amount_zar": round(by_type_amount[t], 2),
+        }
+        for t in sorted(by_type_counts.keys(), key=lambda k: by_type_amount[k], reverse=True)
+    ]
+
+    # --- 3) Cars covered (cover_offers created in the window) ---------
+    covers_cursor = db.cover_offers.find(
+        {"created_at": {"$gte": start_iso}},
+        {"_id": 0, "price_zar": 1, "created_at": 1},
+    )
+    covers_count = 0
+    covers_total_zar = 0
+    async for c in covers_cursor:
+        covers_count += 1
+        try:
+            covers_total_zar += int(c.get("price_zar") or 0)
+        except (TypeError, ValueError):
+            continue
+
+    # --- 4) Roll everything up ---------------------------------------
+    total_billed = round(
+        submission_amount + report_amount + cover_fee_amount + ad_amount, 2
+    )
+
+    return {
+        "period": {
+            "start": start_iso,
+            "end": now_iso,
+            "month": f"{start.year:04d}-{start.month:02d}",
+        },
+        "evaluations": {
+            "priced_count": priced_count,
+            "billable_count": billable_count,
+        },
+        "reports": {
+            "count": report_count,
+            "amount_zar": round(report_amount, 2),
+            "by_type": reports_by_type,
+        },
+        "covers": {
+            "count": covers_count,
+            "total_zar": covers_total_zar,
+        },
+        "billing": {
+            "submission_amount_zar": round(submission_amount, 2),
+            "report_amount_zar": round(report_amount, 2),
+            "cover_fee_amount_zar": round(cover_fee_amount, 2),
+            "cover_fee_count": cover_fee_count,
+            "advertising_amount_zar": round(ad_amount, 2),
+            "advertising_count": ad_count,
+            "total_zar": total_billed,
+            "submission_fee_zar": BILLING_FEE_ZAR,
+        },
+    }

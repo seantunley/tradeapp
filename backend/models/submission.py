@@ -1,0 +1,145 @@
+"""The submission form the app sends (validated on arrival)."""
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class VehicleSubmission(BaseModel):
+    # Progressive-filter picks (all now driven by /api/vehicles/options)
+    make: str
+    fuel_type: str
+    year_of_production: int
+    transmission: str
+    model: str
+    derivative: str
+    year_registered: int
+
+    # Optional: full manufacture-year range for the selected variant from the
+    # Kredo flatfile. Included when the client resolves it at submission time.
+    variant_manufacture_range: Optional[dict] = None
+    # True iff `year_registered > variant_manufacture_range.max` — the vehicle
+    # was registered after this variant was discontinued.
+    registered_after_discontinued: Optional[bool] = None
+
+    # Free-text / classic-vehicle submissions. When true, the dealer
+    # bypassed the wheel-picker entirely because the vehicle predates
+    # the M&M catalogue (e.g. 1981 Ferrari) or is a rare import not on
+    # file. Backend stamps a sentinel `FREETEXT` M&M code, skips the
+    # Kredo variant lookup, and flags the submission for admin review.
+    manual_entry: Optional[bool] = False
+
+    # Auto-filled from the license disc scan (may be "TBC")
+    colour: str
+    vin: Optional[str] = "TBC"
+    engine_number: Optional[str] = "TBC"
+    license_disk_data: Optional[str] = None
+    # Base64 photo of the physical licence disc (from live-camera capture or
+    # a gallery upload). Uploaded to Cloudinary on submit for permanent
+    # attachment to the submission.
+    license_disk_photo: Optional[str] = None
+
+    # "Vehicle Unseen, Subject to View & Less to Spend" flag. When the dealer
+    # is requesting a desktop valuation without having inspected the car,
+    # every physical-inspection field below (condition ratings, recon,
+    # service history, damage) becomes non-mandatory and the valuation is
+    # flagged loudly in every UI + the PDF.
+    unseen: Optional[bool] = False
+
+    # Four condition pillars (1-10). We took over the old exterior/tyre
+    # fields with the new mechanical/cosmetic/history pillars — interior
+    # stays as-is. exterior_condition / tyre_condition are kept as optional
+    # for backwards compatibility with legacy submissions.
+    # When `unseen=True` these become optional (defaulted to a neutral 5
+    # so scoring & downstream analytics don't blow up); the UI hides the
+    # rating cards entirely in that mode.
+    mechanical_condition: int = Field(default=5, ge=1, le=10)
+    cosmetic_condition: int = Field(default=5, ge=1, le=10)
+    interior_condition: int = Field(default=5, ge=1, le=10)
+    history_condition: int = Field(default=5, ge=1, le=10)
+    # Legacy (deprecated) — accepted but not required by the new mobile form.
+    exterior_condition: Optional[int] = Field(default=None, ge=1, le=10)
+    tyre_condition: Optional[int] = Field(default=None, ge=1, le=10)
+    # Windscreen — three simple options after the flow rewrite. "Chip" and
+    # "Crack" from the legacy schema are still accepted for historical
+    # submissions but new submissions must use one of the new options.
+    # Optional when `unseen=True` (the dealer hasn't inspected the glass yet).
+    windscreen_condition: Optional[Literal[
+        "Perfect", "Chip Repairs", "Needs Replacement",
+        "Chip", "Crack",  # legacy
+    ]] = None
+
+    # Service history — optional when `unseen=True`.
+    service_history: Optional[Literal[
+        "Full Service History with Agents",
+        "Full Service History with Agents & Non-Agents",
+        "Partial Service History",
+        "No Service History",
+    ]] = None
+    last_service_date: Optional[str] = None   # ISO date or None → "TBC"
+    last_service_mileage: Optional[int] = None
+
+    # Photos: {front_quarter, front, driver_side, passenger_side, rear, interior}
+    # (Feb 2027 Change 15 added front_quarter as the 6th slot. The dict
+    #  schema is unchanged — any key is accepted; the mobile client is
+    #  the source of truth for the required set.)
+    photos: dict
+    mileage: int
+
+    # Damage / paint — optional when the vehicle is unseen (we can't
+    # know paint or accident history without inspecting).
+    paint_evidence: Optional[bool] = None
+    # Optional detail selected when paint_evidence == True
+    paint_quality: Optional[Literal["Excellent", "Fair", "Poor"]] = None
+    accident_damage: Optional[bool] = None
+    # Multiple damage categories identifiable in the dealer's inspection.
+    # Free-string list so the enum can grow without a migration; the UI
+    # currently offers: Cosmetic, Structural, Mechanical, Glass,
+    # Electrical/Functional.
+    accident_damage_types: list[str] = []
+    # Rim size in inches — no longer collected on the form (removed 2026-07)
+    # but the field is kept optional so historic drafts / API callers still
+    # validate. The AI tyre estimate now assumes OEM factory rim size.
+    rim_size: Optional[int] = Field(default=None, ge=12, le=26)
+
+    # Reconditioning costs: list of {label: str, amount_zar: float}
+    reconditioning_items: list[dict] = []
+
+    @field_validator("reconditioning_items")
+    @classmethod
+    def _recon_amounts(cls, items: list[dict]) -> list[dict]:
+        """Each amount must be a real, non-negative number of rand (CORE-18: text crashed the submission with a
+        500 and negative amounts reduced the recon total). '1 500,50'-style input is accepted and normalised."""
+        clean = []
+        for i, item in enumerate(items or []):
+            if not isinstance(item, dict):
+                raise ValueError(f"reconditioning item {i + 1} must be an object")
+            raw = item.get("amount_zar", 0)
+            if isinstance(raw, str):
+                raw = raw.replace(" ", "").replace("\u00a0", "").replace(",", ".") or "0"
+            try:
+                amount = float(raw if raw is not None else 0)
+            except (TypeError, ValueError):
+                raise ValueError(f"reconditioning item {i + 1}: amount must be a number") from None
+            if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
+                raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
+            clean.append({**item, "amount_zar": round(amount, 2)})
+        return clean
+
+    # Factory Warranty & Maintenance Plan status (dealer-declared at
+    # valuation time). Kept independent so a car can be under Maintenance
+    # Plan but not Factory Warranty, or vice versa. `None` = not answered
+    # (legacy submissions).
+    factory_warranty_status: Optional[Literal["active", "expired"]] = None
+    maintenance_plan_status: Optional[Literal["active", "expired"]] = None
+    service_plan_status: Optional[Literal["active", "expired"]] = None
+
+    # Compliance
+    billing_accepted: bool = False
+
+    # Live Submissions Ticker (Feb 2026) — persisted so the dealer-home
+    # ticker can distinguish "for Cover" vs "for Trade" at submit time.
+    # No migration needed: missing field on legacy docs reads as falsy
+    # which maps correctly to "for Trade".
+    seeking_cover: bool = False
