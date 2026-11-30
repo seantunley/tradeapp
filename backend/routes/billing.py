@@ -157,14 +157,15 @@ async def _recompute_wallet(dealership_id: str) -> dict:
     """Recompute and store the wallet, one recompute per dealership at a time (RTE-16): two recomputes running
     side by side could each read before the other's change and the slower one stored a stale balance. Under
     the lock each recompute sees every change committed before it, so the last stored value is right.
+
+    One transaction on one connection (#37 RR-28): the lock is transaction-scoped (safe behind a transaction-mode
+    pooler) and the reads and the write use the lock's own connection, so a full pool can't deadlock it. Tables
+    are prepared before the transaction takes its connection.
     ponytail: still sums the dealership's full history each time; keep a running ledger if that gets slow."""
-    pool = await _db.client._pool.get()
-    async with pool.acquire() as lock_conn:
-        await lock_conn.execute("SELECT pg_advisory_lock(hashtext($1))", "wallet:" + dealership_id)
-        try:
-            return await _recompute_wallet_unlocked(dealership_id)
-        finally:
-            await lock_conn.execute("SELECT pg_advisory_unlock(hashtext($1))", "wallet:" + dealership_id)
+    await docstore.prepare(_db, SPEND_COLLECTIONS)
+    async with docstore.transaction(_db):
+        await docstore.lock("wallet:" + dealership_id)
+        return await _recompute_wallet_unlocked(dealership_id)
 
 
 async def _recompute_wallet_unlocked(dealership_id: str) -> dict:
@@ -328,6 +329,10 @@ async def assert_dealership_active(dealership_id: str, feature: str = "this feat
 # Read or written inside a guarded purchase: the wallet ledgers, plus what the purchase paths insert.
 SPEND_COLLECTIONS = ("dealerships", "dealer_payments", "submissions", "vin_report_orders", "report_orders",
                      "deposit_refunds", "cover_offers")
+# Everything a money transaction touches (payments, refunds, invoices): created before the transaction starts, since
+# a collection's first use in a process takes a connection of its own (#37 RR-28).
+MONEY_COLLECTIONS = SPEND_COLLECTIONS + ("counters", "dealer_invoices", "invoice_allocations", "invoice_ledger_findings",
+                                         "migrations")
 
 
 @contextlib.asynccontextmanager
@@ -642,6 +647,7 @@ async def admin_record_payment(
                                        payload.payment_date, payload.bank_reference)
     # One transaction, holding a lock on the key: an identical request waits for this one to commit and then
     # finds the payment recorded, instead of racing it into the overpayment check or the paid-total check.
+    await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
     async with docstore.transaction(_db):
         await docstore.lock("dealer-payment:" + idempotency_key)
         prior = await _prior_payment(idempotency_key, fingerprint)
@@ -762,6 +768,7 @@ async def admin_record_deposit_refund(
     if not idempotency_key:
         raise HTTPException(400, "An Idempotency-Key header is required, so a retried request can't record the refund twice.")
     fingerprint = _refund_fingerprint(dealership_id, amount_cents, payload.refund_date, payload.bank_reference)
+    await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
     async with docstore.transaction(_db):
         await docstore.lock("deposit-refund:" + idempotency_key)
         prior = await _prior_by_key(_db.deposit_refunds, idempotency_key, fingerprint, lambda p: _refund_fingerprint(
@@ -1095,6 +1102,7 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
     # invoice has billed yet are kept, and the invoice, its number and one allocation per charge commit together.
     # A concurrent run waits and then finds nothing left to bill, so no charge is billed twice and no invoice number
     # is used up by a run that doesn't issue an invoice.
+    await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
     async with docstore.transaction(_db):
         await docstore.lock(f"invoice:{dealership_id}:{period_start}")
         line_items = await _invoice_line_items(dealership_id, start, end)

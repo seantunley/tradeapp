@@ -641,3 +641,38 @@ def test_stale_report_completions_never_charge(monkeypatch):
     assert vin == 409 and sub == 409
     assert [o["status"] for o in orders] == ["failed"] and not orders[0].get("billing_charge_cents")
     assert charged == 0                                                  # no billing row for either
+
+
+def test_money_endpoints_work_with_a_pool_of_one(monkeypatch):
+    """#37 RR-28: the wallet recompute after a payment, a refund, a submission and a VIN report runs on one
+    connection, so each completes with a pool of one; the stored balance is exact."""
+    import asyncio
+    monkeypatch.setenv("DB_POOL_SIZE", "1")
+
+    async def scenario(api, tokens, db):
+        admin, a = auth(tokens["admin"]), auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+
+        async def step(call):
+            try:
+                return (await asyncio.wait_for(call, 20)).status_code
+            except asyncio.TimeoutError:
+                return "timed out"
+        out = {
+            "payment": await step(api.post("/api/admin/dealerships/DA/payments", headers={**admin, "Idempotency-Key": "p1"},
+                                           json={"amount_zar": 500, "payment_date": "2026-11-30", "bank_reference": "EFT",
+                                                 "is_deposit": True})),
+            "refund": await step(api.post("/api/admin/dealerships/DA/deposit-refund", headers={**admin, "Idempotency-Key": "r1"},
+                                          json={"amount_zar": 50, "refund_date": "2026-11-30", "bank_reference": "EFT-R"})),
+            "submission": await step(api.post("/api/submissions", headers={**a, "Idempotency-Key": "s1"},
+                                              json={**CAR, "billing_accepted": True})),
+            "report": await step(api.post("/api/vin-reports/order", headers=a,
+                                          json={"make": "Porsche", "vin": "WP0ZZZ99ZTS392124", "report_type": "porsche_vin"})),
+        }
+        out["balance"] = (await db.dealerships.find_one({"id": "DA"})).get("wallet_balance_cents")
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out == {"payment": 200, "refund": 200, "submission": 200, "report": 200,
+                   "balance": 50000 - 5000 - 5000 - 2000}       # R500 in; R50 refund, R50 submission, R20 report out
