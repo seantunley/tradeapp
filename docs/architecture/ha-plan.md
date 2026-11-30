@@ -1,6 +1,6 @@
 # HA plan: HA-02 to HA-07 and the active PR dependency map
 
-**Revision 3** (re-review of PR #39, issue #40, HA-R9 to HA-R15). Baseline: `fix/audit-findings` at `9b2ea92`.
+**Revision 3** (re-review of PR #39, issue #40, HA-R9 to HA-R15). Baseline: `fix/audit-findings` at `94184d5`.
 #37 RR-1 to RR-21 are fixed; RR-22 to RR-27, from the re-review of `edf391a`, are fixed and **awaiting re-review**
 (section 1.2).
 
@@ -52,7 +52,7 @@ and PR #38.
 
 ### 1.2 Open in #37 (HA-R9)
 
-The re-review of `edf391a` (review 6113513576) left six findings. They are fixed at `9b2ea92` and **open until the
+The re-review of `edf391a` (review 6113513576) left six findings. They are fixed at `94184d5` and **open until the
 reviewer closes them**; nothing in this plan treats them as resolved.
 
 | Finding | Fix (commit) | Bearing on the HA PRs |
@@ -62,11 +62,11 @@ reviewer closes them**; nothing in this plan treats them as resolved.
 | RR-24 acknowledging the ledger was not reconciliation | Per-finding resolutions verified against the records; the pause lifts only when all re-verify (`03f20d7`) | "Invoicing paused" stays `degraded` (ADR-HA-6) only on this basis. |
 | RR-25 the import changed rows outside its backup | Data migrations limited to the imported collections (`fcf83d9`) | The restore path is native PostgreSQL, not the importer (ADR-HA-5). |
 | RR-26 a missing catalogue marker failed open in production | Fails closed in production (`8ffdc47`) | The catalogue's `degraded` readiness policy depends on it. |
-| RR-27 reconciliation loaded all history | Bounded pages and an incremental cursor (`9b2ea92`) | HA-05b's leased job renews between months. |
+| RR-27 reconciliation loaded all history | Bounded pages, an incremental cursor, and indexed ledger look-ups: 200,000 charges in under 2 minutes for a full sweep, 5 s daily, under 2 MB (`9b2ea92`, `94184d5`) | HA-05b's leased job renews between months. |
 
 ```mermaid
 flowchart LR
-  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at 9b2ea92]
+  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at 94184d5]
   PR32 --> HA02[HA-02 config + identity]
   PR32 --> OCC[PR 38 Operations Control Centre]
   HA02 --> HA03[HA-03 health, readiness, drain, logs]
