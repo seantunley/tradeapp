@@ -20,7 +20,9 @@ DOCS = [
     {"id": "g", "at": "2026-11-30T21:59:59+00:00", "n": -3, "deal": {"done": True, "price": 0}},
     {"id": "h", "at": "2026-12-01", "n": 10**15, "tags": ["y"]},
     {"id": "i", "at": "ä-unicode", "n": 2},
+    {"id": "j", "s": "a\x00b"}, {"id": "k", "s": "a"}, {"id": "l", "s": "ab"},  # jsonb drops NUL: must not sort in SQL
 ]
+
 
 FILTERS = [
     {"at": {"$gte": "2026-11-01"}},
@@ -43,9 +45,25 @@ FILTERS = [
     {},
 ]
 
+SORTS = [[("n", 1)], [("n", -1)], [("at", -1)], [("at", 1), ("n", -1)], [("deal.price", -1)], [("missing", 1)], [("s", 1)]]
+SORT_FILTERS = FILTERS + [
+    {"at": "2000-01-01"},                                                 # 450 rows, many ties: insertion order
+    {"id": {"$in": ["b", "c", "e", "g", "h", "i", "z1", "z2"]}},          # numbers, strings, null and missing
+    {"id": {"$in": ["j", "k", "l"]}},
+]
+
 
 def test_pushdown_matches_full_scan(monkeypatch):
-    from docstore import AsyncIOMotorClient, _match
+    import docstore
+    from docstore import AsyncIOMotorClient, _match, _sorted
+    used = {"sql": 0, "python": 0}
+    real = docstore.Collection._sorted_matches
+
+    async def spy(self, *a):
+        out = await real(self, *a)
+        used["sql" if out is not None else "python"] += 1
+        return out
+    monkeypatch.setattr(docstore.Collection, "_sorted_matches", spy)
 
     async def go():
         client = AsyncIOMotorClient(URL)
@@ -71,11 +89,19 @@ def test_pushdown_matches_full_scan(monkeypatch):
                     problems.append(("find_one", flt, one))
                 if await coll.count_documents(flt) != len(expected):
                     problems.append(("count", flt, len(expected)))
-            return problems
+            for flt, spec in itertools.product(SORT_FILTERS, SORTS):
+                expected = [d["id"] for d in _sorted([d for d in everything if _match(d, flt)], spec)]
+                for skip, limit in ((0, 1), (0, 5), (3, 4), (0, 300)):
+                    got = [d["id"] for d in await coll.find(flt, {"_id": 0}).sort(spec).skip(skip).limit(limit).to_list(None)]
+                    if got != expected[skip: skip + limit]:
+                        problems.append(("sort", flt, spec, skip, limit, got, expected[skip: skip + limit]))
+            return problems, used
         finally:
             pool = await client._pool.get()
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
 
-    assert asyncio.run(go()) == []
+    problems, used = asyncio.run(go())
+    assert problems == []
+    assert used["sql"] > 50 and used["python"] > 10   # both paths exercised, not just the fallback

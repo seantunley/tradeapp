@@ -955,6 +955,10 @@ class Cursor:
             # Only the first skip+limit matches are needed: read in insertion-order batches and stop early.
             docs = (await self._c._first_matches(self._flt, self._skip + self._limit))[self._skip:]
             return [_project(d, self._proj) for d in docs]
+        if self._limit:
+            docs = await self._c._sorted_matches(self._flt, self._sort, self._skip + self._limit)
+            if docs is not None:
+                return [_project(d, self._proj) for d in docs[self._skip:]]
         docs = [d for _, d in await self._c._select(self._flt)]
         if self._sort:
             docs = _sorted(docs, self._sort)
@@ -1095,6 +1099,43 @@ class Collection:
                 if len(rows) < batch:
                     break
                 last = rows[-1]["seq"]
+        return out[:need]
+
+    async def _sorted_matches(self, flt, spec, need: int) -> list[dict] | None:
+        """The first `need` matches in `spec` order, sorted by Postgres. Mongo's order is reproduced for sort
+        values that are missing, null, numbers or strings (byte order, ties in insertion order, as _sorted);
+        if any candidate row has anything else (array, object, bool, date, a path through an array, or a NUL
+        that jsonb drops), returns None and the caller sorts in Python."""
+        if any(p.isdigit() or p.startswith("$") for path, _ in spec for p in path.split(".")):
+            return None
+        w = _Where()
+        where = w.filter(flt)
+        odd, order = ["position(chr(92) || 'u0000' in raw) > 0"], []
+        for path, direction in spec:
+            parts = path.split(".")
+            p = f"{w.arg(parts)}::text[]"  # field names are parameters, never SQL text
+            typ = f"jsonb_typeof(doc #> {p})"
+            odd.append(f"{typ} NOT IN ('string', 'number', 'null')")
+            odd += [f"jsonb_typeof(doc #> ({p})[1:{i}]) = 'array'" for i in range(1, len(parts))]
+            d = "DESC" if direction < 0 else "ASC"
+            order += [f"CASE {typ} WHEN 'number' THEN 2 WHEN 'string' THEN 3 ELSE 1 END {d}",
+                      f"CASE WHEN {typ} = 'number' THEN (doc #>> {p})::numeric END {d}",
+                      f"(CASE WHEN {typ} = 'string' THEN doc #>> {p} END) COLLATE \"C\" {d}"]
+        base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
+        batch = max(need * 2, 200)
+        sql = f"SELECT raw {base} ORDER BY {', '.join(order)}, seq LIMIT {batch} OFFSET ${len(w.args) + 1}"
+        out: list[dict] = []
+        pool = await self._conn_pool()
+        async with pool.acquire() as c, c.transaction(isolation="repeatable_read", readonly=True):
+            if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
+                return None
+            offset = 0
+            while len(out) < need:
+                rows = await c.fetch(sql, *w.args, offset)
+                out += [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
+                if len(rows) < batch:
+                    break
+                offset += batch
         return out[:need]
 
     # ---- reads
