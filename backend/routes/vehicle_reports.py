@@ -4,6 +4,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal, Optional
 
+import trash
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -350,8 +351,12 @@ async def order_submission_report(
             mocked = False
         if not vendor_result_has_data(result_data):
             raise HTTPException(404, "Nothing was found for this VIN. You have not been charged.")
-    except BaseException:
-        await db.report_orders.delete_one({"id": order_id, "status": "processing"})
+    except BaseException as exc:
+        reason = getattr(exc, "detail", None) or type(exc).__name__
+        await trash.move_to_trash(db, "report_orders", {"id": order_id, "status": "processing"},
+                                  label=f"Failed {payload.type} order on {sub.get('reference') or sub_id}",
+                                  reason=f"Report lookup failed, not charged: {reason}"[:300],
+                                  dealership_id=dealership_id)
         raise
 
     delivered_at = now_utc()

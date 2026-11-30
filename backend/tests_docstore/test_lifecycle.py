@@ -131,6 +131,24 @@ def test_public_valuation_state_machine_and_rate_limits(monkeypatch):
     assert r["delete delivered"] == 409                                  # the delivery ledger is locked
 
 
+def test_failed_report_order_goes_to_trash_and_can_be_retried(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"pay_in_arrears": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Porsche", "vin": "XXXZZZ00000000000"}})
+        b = auth(tokens["b"])
+        order = {"type": "porsche_vin", "accepted_charge": True}
+        first = await api.post("/api/submissions/sub-b/reports", headers=b, json=order)
+        again = await api.post("/api/submissions/sub-b/reports", headers=b, json=order)
+        trash = await db.trash.find({}, {"_id": 0}).to_list(10)
+        left = await db.report_orders.count_documents({"submission_id": "sub-b"})
+        return first, again, trash, left
+
+    first, again, trash, left = run(monkeypatch, scenario)
+    assert first.status_code == 400 and again.status_code == 400   # undecodable VIN; the retry is not blocked (no 409)
+    assert left == 0                                                 # no charge row left behind
+    assert len(trash) == 2 and all("not charged" in t["reason"] for t in trash)   # each attempt kept, with why
+
+
 def test_client_ip_ignores_caller_supplied_addresses(monkeypatch):
     import governance
     h = {"x-forwarded-for": "6.6.6.6, 203.0.113.7"}

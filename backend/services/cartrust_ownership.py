@@ -1,6 +1,8 @@
 """Ownership history from CarTrust results: whether the vendor PDF or JSON has owner rows, the ownership status and the owner timeline."""
 from __future__ import annotations
 
+import logging
+
 import json as _json
 import re
 from datetime import datetime
@@ -12,6 +14,9 @@ from server import logger  # late import: loaded after server is defined
 # ---------------------------------------------------------------------------
 # Ownership-status helpers
 # ---------------------------------------------------------------------------
+logger = logging.getLogger(__name__)
+
+
 _OWNERSHIP_KEYS = (
     "OwnerID", "OwnerInitials", "OwnerSurname", "OwnerNationality",
     "PreviousOwnerID", "PreviousOwnerDate",
@@ -45,6 +50,7 @@ def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
                     t = page.extract_text() or ""
                     text_parts.append(t)
                 except Exception:
+                    logger.warning("CarTrust PDF: could not read a page's text; ownership rows on it are missed", exc_info=True)
                     continue
             text = "\n".join(text_parts)
     except Exception:
@@ -164,20 +170,20 @@ def _parse_ownership_date(raw: Any) -> Optional[str]:
     for fmt in fmts:
         try:
             return datetime.strptime(s, fmt).date().isoformat()
-        except Exception:
+        except ValueError:  # not this format
             continue
     # Last-ditch: extract YYYY-MM-DD substring
     m = re.search(r"(\d{4})[-/](\d{2})[-/](\d{2})", s)
     if m:
         try:
             return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date().isoformat()
-        except Exception:
+        except ValueError:  # not a real calendar date
             return None
     m = re.search(r"(\d{2})[-/](\d{2})[-/](\d{4})", s)
     if m:
         try:
             return datetime(int(m.group(3)), int(m.group(2)), int(m.group(1))).date().isoformat()
-        except Exception:
+        except ValueError:  # not a real calendar date
             return None
     return None
 
@@ -307,6 +313,7 @@ def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
                 try:
                     text_parts.append(page.extract_text() or "")
                 except Exception:
+                    logger.warning("CarTrust PDF: could not read a page's text; ownership rows on it are missed", exc_info=True)
                     continue
             text = "\n".join(text_parts)
     except Exception:

@@ -59,10 +59,7 @@ def _parse_tu_price(raw: Any) -> Optional[float]:
     all mean 'unavailable' -> None. Everything else parses to float."""
     if raw is None:
         return None
-    try:
-        s = str(raw).strip()
-    except Exception:
-        return None
+    s = str(raw).strip()
     if not s:
         return None
     try:

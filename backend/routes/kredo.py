@@ -306,7 +306,7 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
             else:
                 return None
             return (datetime.now(timezone.utc) - dt).total_seconds()
-        except Exception:
+        except (TypeError, ValueError):  # not a timestamp
             return None
 
     last_at = existing.get("fetched_at") if isinstance(existing, dict) else None

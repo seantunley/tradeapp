@@ -409,8 +409,8 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                         re.compile(r"osh\.landrover\.com/home", re.I),
                         timeout=timeout_sec * 1000,
                     )
-                except Exception:
-                    pass
+                except Exception as e:  # falls back to the network-idle wait below
+                    logger.info("landrover_osh: did not reach /home in time (%s); continuing", type(e).__name__)
 
                 # Outstanding Alerts are loaded lazily via AJAX after the main
                 # page renders. Give the network a chance to settle so we
@@ -418,8 +418,8 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                 # when wait_for_url above didn't hit /home for some reason.
                 try:
                     await page.wait_for_load_state("networkidle", timeout=15000)
-                except Exception:
-                    pass
+                except Exception as e:  # the page is still read as it is
+                    logger.info("landrover_osh: network did not go idle (%s); reading the page as it is", type(e).__name__)
 
                 result_url = page.url
                 if "/home" not in result_url:

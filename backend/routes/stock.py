@@ -186,7 +186,7 @@ def _days_since(iso_ts: Optional[str]) -> Optional[int]:
             dt = dt.replace(tzinfo=timezone.utc)
         delta = datetime.now(timezone.utc) - dt
         return max(0, int(delta.total_seconds() // 86400))
-    except Exception:
+    except (AttributeError, TypeError, ValueError):  # not an ISO timestamp
         return None
 
 

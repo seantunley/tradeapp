@@ -29,9 +29,10 @@ async def get_optional_user(
     token = authorization.split(" ", 1)[1]
     try:
         return await _resolve_user_from_token(token)
-    except HTTPException:
+    except HTTPException:  # invalid or expired token: treat as signed out
         return None
     except Exception:
+        logger.warning("Optional sign-in lookup failed; treating the caller as signed out", exc_info=True)
         return None
 
 

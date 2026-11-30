@@ -163,7 +163,7 @@ def parse_iso(ts: Optional[str]) -> Optional[datetime]:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt
-    except Exception:
+    except (TypeError, ValueError):  # not an ISO timestamp
         return None
 
 
