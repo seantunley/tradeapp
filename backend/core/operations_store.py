@@ -37,14 +37,13 @@ class OperationsStore:
             return
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
                 await conn.execute(
                     """INSERT INTO ops.snapshots(instance, observed_at, payload)
                     VALUES($1,now(),$2::jsonb) ON CONFLICT(instance) DO UPDATE
                     SET observed_at=EXCLUDED.observed_at,payload=EXCLUDED.payload""",
                     INSTANCE, json.dumps(snapshot))
-                # Serialize lifecycle updates; a service is not declared recovered
-                # merely because a different instance is healthy.
-                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                # A different instance cannot resolve this instance’s service failure.
                 active = {item["service"]: item for item in snapshot["incidents"]}
                 for service, item in active.items():
                     await conn.execute(
@@ -65,8 +64,22 @@ class OperationsStore:
                     ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET last_seen=now()""")
                 await conn.execute("""UPDATE ops.incidents SET resolved_at=now()
                     WHERE instance=$1 AND service='heartbeat' AND resolved_at IS NULL""", INSTANCE)
+                await conn.execute("""INSERT INTO ops.history(instance,observed_at,payload)
+                    VALUES($1,date_trunc('minute',now()),$2::jsonb)
+                    ON CONFLICT(instance,observed_at) DO UPDATE SET payload=EXCLUDED.payload""", INSTANCE, json.dumps(snapshot))
+                await conn.execute("DELETE FROM ops.history WHERE observed_at < now()-interval '7 days'")
                 await conn.execute("DELETE FROM ops.snapshots WHERE observed_at < now()-interval '7 days'")
                 await conn.execute("DELETE FROM ops.incidents WHERE resolved_at < now()-interval '90 days'")
+
+    async def history(self):
+        if not await self.connect():
+            return []
+        async with self.pool.acquire(timeout=2) as conn:
+            rows = await conn.fetch("""SELECT instance,observed_at,payload FROM ops.history
+                WHERE observed_at > now()-interval '1 hour' ORDER BY observed_at DESC LIMIT 600""")
+        return [{"instance":r["instance"],"at":r["observed_at"].isoformat(),
+                 "database_ms":json.loads(r["payload"]).get("database",{}).get("latency_ms"),
+                 "api_p95_ms":json.loads(r["payload"]).get("api",{}).get("p95_ms")} for r in rows]
 
     async def read(self):
         if not await self.connect():
@@ -76,7 +89,7 @@ class OperationsStore:
                 observed_at < now()-interval '20 seconds' AS stale FROM ops.snapshots
                 ORDER BY observed_at DESC LIMIT 100""")
             incidents = await conn.fetch("""SELECT id,service,severity,message,opened_at,last_seen,
-                acknowledged_at,resolved_at FROM ops.incidents ORDER BY
+                acknowledged_at,resolved_at,notified_at,last_attempt FROM ops.incidents ORDER BY
                 (resolved_at IS NULL) DESC,last_seen DESC LIMIT 100""")
         return {"instances":[{"id":r["instance"],"observed_at":r["observed_at"].isoformat(),
                              "stale":r["stale"],"snapshot":json.loads(r["payload"])} for r in rows],
@@ -92,6 +105,19 @@ class OperationsStore:
                 if row:
                     await conn.execute("INSERT INTO ops.actions(incident_id,actor_id,action) VALUES($1,$2,'acknowledge')",
                                        incident_id,actor_id)
+                return row is not None
+
+    async def resolve_retired(self, incident_id, actor_id, reason):
+        if not await self.connect():
+            return False
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                row = await conn.fetchrow("""UPDATE ops.incidents i SET resolved_at=now()
+                    WHERE i.id=$1 AND i.resolved_at IS NULL AND NOT EXISTS
+                    (SELECT 1 FROM ops.snapshots s WHERE s.instance=i.instance) RETURNING id""",incident_id)
+                if row:
+                    await conn.execute("INSERT INTO ops.actions(incident_id,actor_id,action,reason) VALUES($1,$2,'close_retired',$3)",incident_id,actor_id,reason)
                 return row is not None
 
     async def retire(self):
