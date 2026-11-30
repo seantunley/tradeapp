@@ -22,11 +22,7 @@ def auth_of(route: APIRoute) -> str:
         d = stack.pop()
         names.add(getattr(d.call, "__name__", ""))
         stack.extend(d.dependencies)
-    try:
-        body = inspect.getsource(route.endpoint)
-    except (OSError, TypeError):
-        body = ""
-    if names & {"require_admin", "_dep_require_admin"} or "_require_admin(request)" in body:
+    if names & {"require_admin", "_dep_require_admin", "_require_admin"}:
         return "admin"
     if "require_pricing_agent" in names:
         return "cover agent"

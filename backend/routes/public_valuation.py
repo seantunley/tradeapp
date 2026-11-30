@@ -485,8 +485,7 @@ async def _require_admin(request: Request) -> dict:
 
 
 @router.get("/admin/public-submissions")
-async def admin_list_public(request: Request, bucket: str = "pending"):
-    _ = await _require_admin(request)
+async def admin_list_public(admin_user: dict = Depends(_require_admin), bucket: str = "pending"):
     from server import db
     filt: dict = {}
     # Every silo except "deleted" hides soft-deleted rows so admins don't
@@ -537,8 +536,7 @@ async def admin_list_public(request: Request, bucket: str = "pending"):
 
 
 @router.get("/admin/public-submissions/{sub_id}")
-async def admin_get_public(sub_id: str, request: Request):
-    _ = await _require_admin(request)
+async def admin_get_public(sub_id: str, admin_user: dict = Depends(_require_admin)):
     from server import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
@@ -549,8 +547,7 @@ async def admin_get_public(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/price")
-async def admin_price_public(sub_id: str, payload: PriceIn, request: Request):
-    _ = await _require_admin(request)
+async def admin_price_public(sub_id: str, payload: PriceIn, admin_user: dict = Depends(_require_admin)):
     from server import db
     now = datetime.now(timezone.utc).isoformat()
     # RE-pricing an already-delivered lead resets it back to a fresh
@@ -580,7 +577,7 @@ async def admin_price_public(sub_id: str, payload: PriceIn, request: Request):
 
 
 @router.delete("/admin/public-submissions/{sub_id}")
-async def admin_delete_public(sub_id: str, request: Request):
+async def admin_delete_public(sub_id: str, admin_user: dict = Depends(_require_admin)):
     """Soft-delete a Pending or Priced public lead into the Deleted silo.
 
     Business rules:
@@ -596,7 +593,6 @@ async def admin_delete_public(sub_id: str, request: Request):
 
     Response mirrors the price/deliver endpoints for consistency.
     """
-    admin_user = await _require_admin(request)
     from server import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
@@ -626,12 +622,11 @@ async def admin_delete_public(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/restore")
-async def admin_restore_public(sub_id: str, request: Request):
+async def admin_restore_public(sub_id: str, admin_user: dict = Depends(_require_admin)):
     """Restore a soft-deleted lead back to its previous silo (Pending or
     Priced). Clears the `deleted_*` markers. If the lead was priced
     before deletion its price + priced_at are preserved so it lands
     back in the Priced silo automatically."""
-    _ = await _require_admin(request)
     from server import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
@@ -648,7 +643,7 @@ async def admin_restore_public(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/market-values")
-async def admin_public_market_values(sub_id: str, request: Request):
+async def admin_public_market_values(sub_id: str, admin_user: dict = Depends(_require_admin)):
     """Fetch Kredo Trade + Retail values for a public submission.
 
     Reuses the dealer flow's `_resolve_kredo_identifiers` helper so we
@@ -656,7 +651,6 @@ async def admin_public_market_values(sub_id: str, request: Request):
     2019 ON` rather than the user's `3 Series`). Always returns 200
     with a status envelope — ingress rewrites 5xx responses to HTML so
     we can't rely on the client seeing the raw detail."""
-    _ = await _require_admin(request)
     from server import db
     from services.kredo_client import get_kredo_client, KredoAPIError
     from routes.kredo import _resolve_kredo_identifiers, _parse_kredo_value
@@ -752,8 +746,7 @@ async def admin_public_market_values(sub_id: str, request: Request):
 
 
 @router.post("/admin/public-submissions/{sub_id}/deliver")
-async def admin_deliver_public(sub_id: str, payload: DeliverIn, request: Request):
-    admin_user = await _require_admin(request)
+async def admin_deliver_public(sub_id: str, payload: DeliverIn, admin_user: dict = Depends(_require_admin)):
     from server import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}

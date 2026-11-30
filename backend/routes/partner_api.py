@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 
 from services.outvin_client import fetch_outvin_spec, is_outvin_supported_make
 
-from server import db, get_current_user, now_utc, logger
+from server import db, require_admin, now_utc, logger
 
 
 router = APIRouter()
@@ -349,10 +349,8 @@ class PartnerClientCreate(BaseModel):
 @router.post("/admin/partner-clients")
 async def admin_create_partner_client(
     payload: PartnerClientCreate,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     raw_key = "fbp_" + secrets.token_urlsafe(32)
     client_id = str(uuid.uuid4())
     doc = {
@@ -382,9 +380,7 @@ async def admin_create_partner_client(
 
 
 @router.get("/admin/partner-clients")
-async def admin_list_partner_clients(current: dict = Depends(get_current_user)):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
+async def admin_list_partner_clients(current: dict = Depends(require_admin)):
     rows = [
         r async for r in db.partner_api_clients.find(
             {}, {"_id": 0, "api_key_hash": 0}
@@ -396,10 +392,8 @@ async def admin_list_partner_clients(current: dict = Depends(get_current_user)):
 @router.post("/admin/partner-clients/{client_id}/rotate-key")
 async def admin_rotate_partner_key(
     client_id: str,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     client = await db.partner_api_clients.find_one({"id": client_id})
     if not client:
         raise HTTPException(404, "Client not found")
@@ -422,10 +416,8 @@ async def admin_rotate_partner_key(
 @router.post("/admin/partner-clients/{client_id}/revoke")
 async def admin_revoke_partner_client(
     client_id: str,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     r = await db.partner_api_clients.update_one(
         {"id": client_id},
         {"$set": {"active": False, "revoked_at": now_utc()}},
@@ -450,10 +442,8 @@ class PartnerClientUpdate(BaseModel):
 async def admin_update_partner_client(
     client_id: str,
     payload: PartnerClientUpdate,
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     updates = {k: v for k, v in payload.dict(exclude_none=True).items()}
     if not updates:
         raise HTTPException(400, "No fields to update.")
@@ -469,12 +459,10 @@ async def admin_update_partner_client(
 async def admin_partner_usage(
     client_id: str,
     month: Optional[str] = Query(None, description="YYYY-MM. Defaults to current month."),
-    current: dict = Depends(get_current_user),
+    current: dict = Depends(require_admin),
 ):
     """Monthly usage summary for a specific partner client — feeds the
     admin's invoicing workflow."""
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
     client = await db.partner_api_clients.find_one({"id": client_id})
     if not client:
         raise HTTPException(404, "Client not found")

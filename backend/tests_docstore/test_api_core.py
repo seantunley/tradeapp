@@ -118,6 +118,23 @@ def test_dealership_isolation_and_admin_only(monkeypatch):
     assert codes["admin audit log"] == 200
 
 
+def test_every_admin_route_refuses_dealers(monkeypatch):
+    async def scenario(api, tokens, db):
+        import server
+        from fastapi.routing import APIRoute
+        let_through = []
+        for r in server.app.routes:
+            if isinstance(r, APIRoute) and r.path.startswith("/api/admin/"):
+                path = r.path.replace("{", "").replace("}", "")  # any value: the check must come first
+                for m in r.methods - {"HEAD", "OPTIONS"}:
+                    code = (await api.request(m, path, headers=auth(tokens["a"]), json={})).status_code
+                    if code != 403:
+                        let_through.append((m, r.path, code))
+        return let_through
+
+    assert run(monkeypatch, scenario) == []
+
+
 def test_deal_rules_permissions_and_ai_access(monkeypatch):
     async def scenario(api, tokens, db):
         h = auth(tokens["b"])

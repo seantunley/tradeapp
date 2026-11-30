@@ -78,19 +78,19 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/makes-catalogue` | signed in | Admin-only. Returns every make + model in the seeded vehicle_specs collection along with an `enabled` flag and per-item live-submission counts (so the admin can |
-| PATCH | `/api/admin/makes-catalogue` | signed in | Admin-only. Replaces the disabled makes / models sets. |
+| GET | `/api/admin/makes-catalogue` | admin | Admin-only. Returns every make + model in the seeded vehicle_specs collection along with an `enabled` flag and per-item live-submission counts (so the admin can |
+| PATCH | `/api/admin/makes-catalogue` | admin | Admin-only. Replaces the disabled makes / models sets. |
 
 ## admin/partner-clients
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/partner-clients` | signed in |  |
-| POST | `/api/admin/partner-clients` | signed in |  |
-| PATCH | `/api/admin/partner-clients/{client_id}` | signed in |  |
-| POST | `/api/admin/partner-clients/{client_id}/revoke` | signed in |  |
-| POST | `/api/admin/partner-clients/{client_id}/rotate-key` | signed in |  |
-| GET | `/api/admin/partner-clients/{client_id}/usage` | signed in | Monthly usage summary for a specific partner client — feeds the admin's invoicing workflow. |
+| GET | `/api/admin/partner-clients` | admin |  |
+| POST | `/api/admin/partner-clients` | admin |  |
+| PATCH | `/api/admin/partner-clients/{client_id}` | admin |  |
+| POST | `/api/admin/partner-clients/{client_id}/revoke` | admin |  |
+| POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin |  |
+| GET | `/api/admin/partner-clients/{client_id}/usage` | admin | Monthly usage summary for a specific partner client — feeds the admin's invoicing workflow. |
 
 ## admin/public-submissions
 

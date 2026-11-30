@@ -1929,14 +1929,12 @@ async def _load_catalogue_settings() -> dict:
 
 
 @api_router.get("/admin/makes-catalogue")
-async def admin_get_makes_catalogue(current: dict = Depends(get_current_user)):
+async def admin_get_makes_catalogue(current: dict = Depends(require_admin)):
     """Admin-only. Returns every make + model in the seeded vehicle_specs
     collection along with an `enabled` flag and per-item live-submission
     counts (so the admin can see the impact of hiding a brand). The
     payload is designed to power the "Make Catalogue" screen in
     WebAdminDashboard."""
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
 
     # 1) Pull every distinct make/model pair from the flatfile-seeded
     # vehicle_specs collection. `distinct` on a compound is not ideal
@@ -2020,11 +2018,9 @@ class MakesCataloguePatch(BaseModel):
 
 @api_router.patch("/admin/makes-catalogue")
 async def admin_patch_makes_catalogue(
-    payload: MakesCataloguePatch, current: dict = Depends(get_current_user)
+    payload: MakesCataloguePatch, current: dict = Depends(require_admin)
 ):
     """Admin-only. Replaces the disabled makes / models sets."""
-    if current.get("role") != "admin":
-        raise HTTPException(403, "Admin only")
 
     # Sanitise: drop empties, dedupe, and drop entries for makes that
     # aren't in the flatfile any more (so a Kredo refresh doesn't leave
@@ -4090,8 +4086,6 @@ async def admin_upload_flatfile(
     Preserves dealer-owned rows tagged with a non-mock / non-kredo
     `spec_source` (custom overrides survive the reseed).
     """
-    from pathlib import Path
-    import json as _json
     import openpyxl as _openpyxl
     from io import BytesIO as _BytesIO
     try:
