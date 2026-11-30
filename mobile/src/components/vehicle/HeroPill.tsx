@@ -8,7 +8,7 @@
 import { useMemo } from "react";
 import { View, Text } from "react-native";
 import { useThemeColors } from "@/src/theme/ThemeContext";
-import { makeStyles } from "@/src/styles/vehicleDetailStyles";
+import { makeStyles } from "@/src/styles/vehicleDetail";
 
 export type HeroPillProps = { label: string; value?: number };
 

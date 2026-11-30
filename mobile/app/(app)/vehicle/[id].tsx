@@ -23,7 +23,7 @@ if (Platform.OS === "android" && UIManager?.setLayoutAnimationEnabledExperimenta
 // (Aug 2026). Behaviour is unchanged — pull them back in from their
 // canonical homes:
 //   • Types:        `/src/types/vehicle.ts`
-//   • Stylesheet:   `/src/styles/vehicleDetailStyles.ts`
+//   • Stylesheet:   `/src/styles/vehicleDetail/`
 //   • Subcomponents: `/src/components/vehicle/{CollapsibleSection,DetailRow,HeroPill,ReportResultBody}.tsx`
 // ---------------------------------------------------------------------------
 import type {
@@ -39,7 +39,7 @@ import type {
   MarketAnalysisPayload,
 } from "@/src/types/vehicle";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { makeStyles } from "@/src/styles/vehicleDetailStyles";
+import { makeStyles } from "@/src/styles/vehicleDetail";
 import { getMakeIcon } from "@/src/utils/makeIcons";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import { CoverOfferTermsButton } from "@/src/components/CoverOfferTerms";

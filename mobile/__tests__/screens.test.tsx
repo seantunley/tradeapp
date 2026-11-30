@@ -56,6 +56,10 @@ const SCREENS: [string, () => React.ComponentType][] = [
   ["submit", () => require("@/app/(app)/submit").default],
   ["home", () => require("@/app/(app)/index").default],
   ["admin dashboard (web)", () => require("@/src/components/WebAdminDashboard").default],
+  ["profile", () => require("@/app/(app)/profile").default],
+  ["dealers", () => require("@/app/(app)/dealers").default],
+  ["cover", () => require("@/app/(app)/cover").default],
+  ["public leads (admin)", () => require("@/src/components/AdminPublicLeadsScreen").default],
 ];
 
 describe.each([

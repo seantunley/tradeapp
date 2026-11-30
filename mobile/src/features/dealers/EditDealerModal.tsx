@@ -1,0 +1,155 @@
+import { useCallback, useMemo, useState } from "react";
+import { TouchableOpacity } from "@/src/components/HapticButtons";
+import { View, Text, ActivityIndicator, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { spacing } from "@/src/theme";
+import { useThemeColors } from "@/src/theme/ThemeContext";
+import { apiFetch } from "@/src/api";
+import { type Dealer, COCKPIT_PALETTE } from "@/src/features/dealers/model";
+import { makeStyles } from "@/src/features/dealers/styles";
+
+// -----------------------------------------------------------------------------
+// Edit dealer modal
+// -----------------------------------------------------------------------------
+export function EditDealerModal({
+  dealer,
+  onClose,
+  onSaved,
+}: {
+  dealer: Dealer | null;
+  onClose: () => void;
+  onSaved: (fresh: Dealer) => void;
+}) {
+  const _themeColors = useThemeColors();
+  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
+  const [email, setEmail] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [companyAddress, setCompanyAddress] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reset fields whenever a new dealer is opened.
+  useFocusEffect(
+    useCallback(() => {
+      if (!dealer) return;
+      setFirstName(dealer.dealer_info.first_name || "");
+      setLastName(dealer.dealer_info.last_name || "");
+      setPhone(dealer.dealer_info.phone || "");
+      setJobTitle(dealer.dealer_info.job_title || "");
+      setEmail(dealer.email || "");
+      setCompanyName(dealer.company_info.company_name || "");
+      setCompanyAddress(dealer.company_info.company_address || "");
+      setError(null);
+    }, [dealer])
+  );
+
+  const save = async () => {
+    if (!dealer) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/admin/dealers/${dealer.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          phone: phone.trim(),
+          job_title: jobTitle.trim(),
+          email: email.trim().toLowerCase(),
+          company_name: companyName.trim(),
+          company_address: companyAddress.trim(),
+        }),
+      });
+      onSaved(res.dealer);
+    } catch (e: any) {
+      setError(e.message || "Could not save changes");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible={!!dealer} animationType="slide" transparent onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        style={styles.modalBackdrop}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={0}
+      >
+        <View style={[styles.modalCard, Platform.OS === "web" && { borderColor: "#3E3E3E" }]}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Edit Dealer</Text>
+            <TouchableOpacity onPress={onClose} testID="edit-dealer-close" accessibilityRole="button" accessibilityLabel="Close">
+              <Ionicons name="close" size={22} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }} keyboardShouldPersistTaps="handled">
+            <Field label="First name" value={firstName} onChangeText={setFirstName} testID="edit-first-name" />
+            <Field label="Last name" value={lastName} onChangeText={setLastName} testID="edit-last-name" />
+            <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" testID="edit-phone" />
+            <Field label="Job title" value={jobTitle} onChangeText={setJobTitle} testID="edit-job-title" placeholder="e.g. Sales Manager" />
+            <Field label="Email (login username)" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" testID="edit-email" />
+            <Field label="Company name" value={companyName} onChangeText={setCompanyName} testID="edit-company-name" />
+            <Field label="Company address" value={companyAddress} onChangeText={setCompanyAddress} testID="edit-company-address" multiline />
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+          </ScrollView>
+
+          <View style={styles.modalFooter}>
+            <TouchableOpacity onPress={onClose} style={styles.modalCancelBtn}>
+              <Text style={styles.modalCancelText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="edit-dealer-save"
+              style={[styles.modalSaveBtn, saving && { opacity: 0.6 }]}
+              onPress={save}
+              disabled={saving}
+            >
+              {saving ? (
+                <ActivityIndicator color={colors.onPrimary} />
+              ) : (
+                <>
+                  <Ionicons name="checkmark" size={16} color={colors.onPrimary} />
+                  <Text style={styles.modalSaveText}>Save</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+export function Field({
+  label,
+  ...rest
+}: {
+  label: string;
+  value: string;
+  onChangeText: (v: string) => void;
+  keyboardType?: any;
+  autoCapitalize?: any;
+  multiline?: boolean;
+  testID?: string;
+  placeholder?: string;
+}) {
+  const _themeColors = useThemeColors();
+  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  return (
+    <View>
+      <Text style={styles.fieldLabel}>{label.toUpperCase()}</Text>
+      <TextInput
+        style={[styles.input, rest.multiline && { minHeight: 80, textAlignVertical: "top" }]}
+        placeholderTextColor={colors.textDisabled}
+        {...rest}
+      />
+    </View>
+  );
+}
