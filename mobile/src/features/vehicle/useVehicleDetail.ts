@@ -862,7 +862,6 @@ export function useVehicleDetail() {
     return isFinite(n) ? n : null;
   };
 
-
   const fmtZar = (v: number | null | undefined) => {
     if (v == null || !isFinite(Number(v))) return "—";
     return `R ${Math.round(Number(v)).toLocaleString("en-ZA")}`;
@@ -2346,6 +2345,11 @@ export function deriveVehicleDetailView(vm: VehicleDetailVM & { sub: NonNullable
   const {
     sub,
     dealDoneOptimistic,
+    isAdmin,
+    isOwningDealer,
+    user,
+    parseMoneyInput,
+    dealOfferInput,
   } = vm;
   // Effective deal-outcome boolean. The optimistic override lets the
   // Deal toggle buttons and the Advertising Blurb lock react in the
@@ -2362,7 +2366,21 @@ export function deriveVehicleDetailView(vm: VehicleDetailVM & { sub: NonNullable
         : rawDealDone === false
           ? false
           : null;
-  return { ...vm, rawDealDone, effectiveDealDone };
+    const dealerOfferAmount = (sub as any)?.deal?.dealer_offer_zar as
+    | number
+    | null
+    | undefined;
+  const dealerOfferAt = (sub as any)?.deal?.dealer_offer_at as
+    | string
+    | null
+    | undefined;
+  const canEditDealerOffer =
+    !isAdmin && isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent);
+  const parsedDealerOffer = parseMoneyInput(dealOfferInput);
+  const dealerOfferDirty =
+    parsedDealerOffer !== null &&
+    parsedDealerOffer !== (dealerOfferAmount ?? null);
+  return { ...vm, rawDealDone, effectiveDealDone , dealerOfferAmount, dealerOfferAt, canEditDealerOffer, parsedDealerOffer, dealerOfferDirty };
 }
 
 export type VehicleDetailView = ReturnType<typeof deriveVehicleDetailView>;
