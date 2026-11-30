@@ -3,7 +3,13 @@
 All decisions are **Proposed**. They become Accepted only after review by a non-author and, where marked, a client
 decision. They describe target behaviour; nothing here is implemented in HA-01. Evidence is in
 [ha-inventory.md](ha-inventory.md) (snapshot at `cad8db6`) and the delta in [ha-gap-matrix.md](ha-gap-matrix.md)
-(at `edf391a`).
+(at `edf391a`, with RR-22 to RR-27 fixed at `9b2ea92` and awaiting re-review).
+
+**Revision 3** (re-review of PR #39, issue #40):
+- ADR-HA-3: `clock_timestamp()` after the lock, single-statement acquire and renew, a final check before commit,
+  crash recovery by the next holder (HA-R10); per-vendor retry budgets and no claimed Kredo create idempotency (HA-R11).
+- ADR-HA-5: a DR topology conditional on the provider, logical-replication limits, native backups for restore (HA-R14).
+- ADR-HA-6: readiness proves write authority, the writer epoch and the schema (HA-R12).
 
 **Revision 2** (review of PR #39, issue #40):
 - ADR-HA-1: failover and replication feasibility (HA-R4).
@@ -145,33 +151,46 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
    compare-and-set at the consumer. Examples:
    - an invoice e-mail id is `invoice_id` + the kind of message;
    - a push event id is `event_id` + the device.
-4. **Durable leases with fencing, timed by the database clock (HA-R3).** A scheduled job runs only while it
-   holds a lease row `{_id: job_name, owner, token, expires_at}`.
-   - Expiry is always judged by the database's `now()`, never by an instance's clock. Clocks drift between
-     instances and providers.
-   - Acquire is a compare-and-set that succeeds only if the lease is free or `expires_at < now()`. It sets
-     `expires_at = now() + ttl` and increments `token`, the fencing token.
-   - Renew is conditional: `owner = me AND token = my_token AND expires_at > now()`. If the renew matches nothing,
-     the lease is lost.
-   - The worker stops at once and does not "finish the batch". It must renew between units of work: between
-     dealerships, never across a vendor call longer than the TTL.
-5. **Fencing at the write boundary.** A job's effects are written inside `docstore.transaction()`. That transaction
-   first calls `find_locked({"_id": job_name, "token": my_token, "expires_at": {"$gt": <db now>}})` on the lease. If the
-   row is no longer ours, or has expired, the transaction aborts. A stale owner (paused, partitioned, or from an old
-   deployment) therefore cannot commit, whatever its in-memory state.
+4. **Durable leases with fencing, timed by the database's wall clock (HA-R3, HA-R10).** A scheduled job runs only
+   while it holds a lease row `{_id: job_name, owner, token, expires_at}`.
+   - **Which clock.** PostgreSQL's `now()` is the time the *transaction* started, so a worker that waited on a lock
+     or paused would compare a stale time. Every lease decision uses **`clock_timestamp()`**, evaluated **after** the
+     lease row is locked. No instance clock is ever used.
+   - **Acquire** is one conditional statement: `UPDATE job_leases SET owner = $me, token = token + 1, expires_at =
+     clock_timestamp() + $ttl WHERE _id = $job AND (owner IS NULL OR expires_at < clock_timestamp()) RETURNING
+     token` (with an insert for the first acquire). The token only ever increases: it is the fencing token.
+   - **Renew** is one conditional statement: `... SET expires_at = clock_timestamp() + $ttl WHERE _id = $job AND
+     owner = $me AND token = $my_token AND expires_at > clock_timestamp()`. If it matches nothing, the lease is lost
+     and the worker stops at once; it does not "finish the batch".
+   - **Short, bounded transactions.** Each unit of work (one dealership, one month, one outbox row) is its own
+     transaction with `lock_timeout` and `statement_timeout` well under the TTL (at most a third). The worker renews
+     between units and never holds a transaction across a vendor call.
+5. **Fencing at the write boundary.** A job's effects are written inside `docstore.transaction()`. As the **last**
+   statement before `COMMIT`, the transaction locks the lease row (`SELECT ... FOR UPDATE`) and checks `owner = $me
+   AND token = $my_token AND expires_at > clock_timestamp() + $commit_margin`. If not, it aborts. Because the check runs
+   after any lock wait and at the end of the work, a worker that stalled, waited on a row lock across expiry, was
+   partitioned or belongs to an old deployment cannot commit, whatever its in-memory state. A newer holder's token is
+   always higher, so effects can also record the token that wrote them.
+5b. **A crashed worker can't mark itself.** Before calling a provider, the worker commits the attempt as `sending`
+   (with its token and the operation id). If it dies, the row stays `sending`. The **next lease holder** moves every
+   `sending` attempt older than the attempt timeout to `ambiguous` and resolves it by the vendor rule below. The dead
+   worker is never relied on to record anything.
 5a. **External effects are not fenced by the database, so each vendor gets an explicit rule.** An effect sent to a
    provider can be accepted there while our acknowledgement is lost, for example in a crash between the provider's
    200 and our commit. That attempt is recorded as `ambiguous`, never as `sent` or `failed`, and resolved per vendor:
 
-   | Vendor | Provider-side idempotency | Ambiguous attempt resolved by | Duplicate risk accepted |
-   |---|---|---|---|
-   | Resend (e-mail) | Idempotency key per message (to verify on the plan) | Retry with the same key, or look up by message id | None if the key is honoured; otherwise one duplicate e-mail |
-   | FCM / APNs (push) | None usable for dedup | Re-send | One duplicate notification. Harmless, because the payload carries only an opaque event id (RR-7) |
-   | Kredo / CarTrust orders | `client_guid` per order | Callback matching by `client_guid` (only that); poll the order status | None: a duplicate order is detected by `client_guid` |
-   | Other report vendors (BimmerVIN, MBTools, Outvin, JLR) | None | Treat as failed and uncharged after the in-flight limit (RR-16); log for reconciliation | The vendor may have charged TradeAPP; the dealer is never charged twice |
+   | Vendor | Provider-side idempotency | Retry budget | Ambiguous attempt resolved by | Duplicate risk accepted |
+   |---|---|---|---|---|
+   | Resend (e-mail) | An idempotency key per message, **if the plan honours it**, for as long as Resend keeps keys (to verify: assumed 24 hours) | 5 attempts | Within the key's lifetime, retry with the same key. After it, look the message up by id; if that can't settle it, move it to manual reconciliation, never a blind re-send | None while the key is honoured. Without one: up to 4 duplicate e-mails (budget − 1) |
+   | FCM / APNs (push) | None usable for dedup | 3 attempts | Re-send within the budget, then dead-letter | Up to 2 duplicate notifications. Harmless: the payload is an opaque event id (RR-7) |
+   | Kredo / CarTrust orders | **Not established.** `client_guid` identifies our order on the callback; nothing shows Kredo de-duplicates order *creation* by it | **1: an order create is never retried automatically** | Poll the order status by `client_guid`; if still unknown, manual reconciliation with Kredo (shown on the operations page) | Until Kredo confirms an idempotent create: a second order may be placed **only by a person**, and TradeAPP pays the vendor for it. The dealer is charged once at most: only on the callback for the matched order, and a late one is re-authorised or held (RR-23) |
+   | Other report vendors (BimmerVIN, MBTools, Outvin, JLR) | None | 1 (the dealer retries) | Treat as failed and uncharged after the in-flight limit (RR-16); a completion after release is refused (RR-23); log for reconciliation | The vendor may have charged TradeAPP; the dealer is never charged for it |
 
-   "One send, never two" is claimed only where the provider honours an idempotency key. Elsewhere the claim is
-   "at most one duplicate, never a lost charge or a double charge to the dealer".
+   "One send, never two" is claimed only where the provider honours an idempotency key, and only within that key's
+   lifetime. Elsewhere the claim is bounded by the retry budget: **at most budget − 1 duplicates of a message, and
+   never a lost charge or a double charge to the dealer.** Every attempt beyond the budget, every ambiguous attempt
+   past its key's lifetime, and every held late report goes to a manual reconciliation queue, shown on the operations
+   page and owned by the finance owner **[CLIENT]**.
 6. **The job contract:**
    - a stable job id;
    - an attempt counter and bounded retries with back-off;
@@ -183,8 +202,9 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
    `docstore.transaction()`. A leased consumer sends it and marks it sent. Provider message ids are stored for
    reconciliation.
 8. **Migration of existing schedulers.** The existing loops keep running until the replacement is tested. Both
-   schedulers are never enabled without coordinated deduplication (brief 4.4). The interim control is an HA-02 switch
-   (`RUN_BACKGROUND_JOBS`, default on) that lets operators run the loops on exactly one instance.
+   schedulers are never enabled without coordinated deduplication (brief 4.4). The interim control is HA-02's
+   single-instance guard (`DEPLOYMENT_MODE=single`): the loops run only while one process holds a session lock on a
+   direct connection, and the deploy preflight rejects a second replica (HA-R13).
 
 **Consequences**
 - New collections (`job_leases`, `outbox`) are schema changes. They are designed and tested in HA-05 and created only
@@ -195,6 +215,9 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 - Tests (HA-05a, HA-07) run the workers as **separate OS processes** against one database:
   - two holders: one runs;
   - a paused holder: its commit is rejected after expiry;
+  - a transaction stalled past the TTL, and a worker waiting on a row lock across expiry: both rejected at the final
+    check;
+  - a process killed after recording `sending`: the next holder marks the attempt `ambiguous`;
   - a crash between the provider accepting a send and our commit: the attempt is recorded as `ambiguous` and resolved
     by the rule above.
 
@@ -280,8 +303,21 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
    During a rolling deploy, the old and new application versions must both work against the schema.
 4. Existing start-up steps are not moved while #37 is changing `backend/core/startup.py`. The move is planned in
    HA-04/HA-06 and sequenced after #32 merges (see [ha-plan.md](ha-plan.md)).
-5. The DR replica must be **physical** replication. If it is logical, every `seq` sequence must be re-synchronised
-   before promotion. **Verify against the Neon offering** (brief 8.3).
+5. **The DR topology depends on what the provider offers (HA-R14), consistent with ADR-HA-1:**
+   - **If the provider offers a cross-region physical replica:** use it; it carries DDL and sequences.
+   - **Otherwise, logical replication to another provider or region**, with its limits handled explicitly:
+     - DDL is not replicated: every migration is applied to both sides, in the same order, and the migration ledger's
+       checksums are compared before promotion;
+     - sequences are not replicated: every `seq` sequence is set to at least the source's value (plus a margin) before
+       promotion;
+     - a replication slot retains WAL on the primary while the subscriber lags or is down: slot lag and disk are
+       monitored, and an abandoned slot is dropped;
+     - changes apply in commit order, so the copy is consistent per transaction but behind by the lag; promotion waits
+       for the last acknowledged position or accepts the measured loss (RPO);
+     - failback needs replication set up again in the other direction, from a fresh copy.
+   - **In every case, independent native backups:** `pg_dump -Fc` (or the provider's export) to separate encrypted
+     storage, restored with `pg_restore` into a fresh database in drills. **The Mongo-export importer is a migration
+     tool, not the DR restore path.**
 
 **Consequences**
 - The `dealer_invoices` back-fill and `drop_index("uniq_invoice_period")` (`backend/unique_indexes.py:49-50`) become
@@ -307,7 +343,7 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 | Endpoint | Auth | Checks | Response |
 |---|---|---|---|
 | `GET /api/health/live` | none | none (no I/O) | `200 {"status":"ok"}` |
-| `GET /api/health/ready` | none | 1. start-up finished in this process (flag set at the end of `seed_data`, which includes the required unique rules and migrations); 2. connected to the **writer**: `SELECT pg_is_in_recovery()` returns false (a bare `SELECT 1` also succeeds on a read-only replica), with a pool-acquire timeout and a ~2 s statement timeout; 3. not draining | `200 {"status":"ready"}`, or `503 {"status":"unavailable"}`. A `degraded` list of names only (no hosts, versions or errors) for non-gating issues |
+| `GET /api/health/ready` | none | 1. start-up finished in this process; 2. **write authority**, not just a writer endpoint (HA-R12): `pg_is_in_recovery()`, `transaction_read_only` and `default_transaction_read_only` all false, **and** a write probe inside a transaction that is rolled back (an `UPDATE` of this instance's heartbeat row), which fails on a read-only role or session and on a logical standby's read-only tables; 3. **the writer epoch** in the database equals the one this process started with (the failover runbook increments it, so instances still pointed at an old writer go unready); 4. **schema**: the migration ledger's version and checksum match the build's, and every required unique index is valid (`pg_index.indisvalid`), not merely the start-up flag; 5. not draining. Bounded: pool-acquire timeout, ~1 s statement timeout, 2 s overall; the database checks are cached for at most 5 s so probes add little load | `200 {"status":"ready"}`, or `503 {"status":"unavailable"}`. A `degraded` list of names only (no hosts, versions or errors) for non-gating issues |
 | `GET /api/admin/health` | `require_admin` | the above, plus pool usage, background-job leases, catalogue state (read from the `catalogue_versions` marker, not the process dict), integration on/off, deployment id and region | full detail, operator only |
 
 1. Readiness gates only on what makes **this instance** unable to serve safely: still starting, or the writer is
@@ -315,9 +351,11 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 2. Shared-state findings such as an unverified catalogue are reported as `degraded` and alerted. They do not fail
    readiness, because failing readiness on shared state takes every instance out at once, which is a cascading
    failure (brief 4.5). This is acceptable **only because** the affected writes fail safely on their own: picked-vehicle
-   submissions are refused while the catalogue is unverified (RR-20), and invoicing refuses while the ledger is
-   unreconciled (RR-18). Both states are read from the shared database marker, not a process flag. A new shared-state
-   condition joins `degraded` only with the same property.
+   submissions are refused while the catalogue is unverified (RR-20), **and in production also when the marker is
+   missing or unknown (RR-26)**; invoicing refuses while the ledger is unreconciled (RR-18), **and the pause lifts only
+   after every finding is resolved and re-verified against the records (RR-24)**. RR-24 and RR-26 await re-review; until
+   the reviewer accepts them this policy stays proposed. Both states are read from the shared database marker, not a
+   process flag. A new shared-state condition joins `degraded` only with the same property.
 2a. **Draining.** On shutdown (SIGTERM), readiness turns 503 at once. The process keeps serving in-flight requests
    for a grace period at least as long as the router's probe interval plus its timeout, then stops. Background jobs
    stop taking new work and release their leases. The traffic manager must treat 503 on `ready` as "send no new

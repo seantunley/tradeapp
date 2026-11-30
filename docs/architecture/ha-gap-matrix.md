@@ -67,10 +67,11 @@ and commits are named instead of line numbers, because line numbers drift with e
 | 17 | **Resolved.** Production refuses to start without a real `PUBLIC_PDF_SECRET`. CI sets a CI-only value. | `cff44f2`, `44f990e` | HA-02 no longer needs this item. | — |
 | 18 | `APP_ENV` is validated (an unknown value stops start-up). | `5478566` | Deployment identity, region and HA flags are still absent. | P1 |
 | 19–27 | Unchanged. | — | As before. | as before |
-| 28 | **Resolved for tooling.** Staged import, a locked cut-over that replaces only the exported collections, unique rules inside the cut-over, a run lock, and a rollback that refuses to lose later writes. | `433896f`, `c5733a7`, `33b90e7`, `edf391a` | HA-07's restore runbook can now cite it. A rehearsal on a production copy is still required. | P1 (rehearsal) |
-| **29** (new) | Each purchase check opens a second pooled connection for its consistent snapshot (`docstore.snapshot`) while the spend lock is held. | `2955c60` | Count it in the connection budget: up to two connections per concurrent purchase. | P1 |
-| **30** (new) | The invoice-ledger backfill runs once under the start-up lock. If it finds charges on two invoices or lines it can't identify, invoicing pauses (`BillingPaused`) until an admin confirms reconciliation. | `68e9ecb` | The admin health view should show "invoicing paused" (HA-03), and the operations page (PR #38) should too. | P1 |
-| **31** (new) | In-flight purchases expire: synchronous orders after 60 minutes, CarTrust after 7 days. They are released uncharged by the scheduler loop. | `2955c60` | It runs on every instance. This is harmless, because each release is a compare-and-set, but it should move under the job lease with row 2. | P2 |
+| 28 | Staged import, a locked cut-over that replaces only the exported collections, unique rules inside the cut-over, a run lock, and a rollback that refuses to lose later writes. **RR-25 (open, fix `fcf83d9`):** the cut-over's data migrations had changed rows outside the export. | `433896f`, `c5733a7`, `33b90e7`, `edf391a`, `fcf83d9` | A migration tool only. The DR restore path is native PostgreSQL backups (ADR-HA-5). A rehearsal on a production copy is still required before the cut-over. | P1 |
+| **29** (new) | **RR-22 (open, fix `7b2e3d0`):** the purchase check took a second pooled connection for its snapshot while holding the spend lock, which could deadlock the pool. It now reads in one statement on its own connection. | `2955c60`, `7b2e3d0` | Open until the reviewer accepts RR-22. Connection budget: one per purchase. | **P0 until accepted** |
+| **30** (new) | The invoice-ledger backfill pauses invoicing on findings. **RR-24 (open, fix `03f20d7`):** the pause had lifted on a note; now every finding needs a verified resolution, re-verified at sign-off. | `68e9ecb`, `03f20d7` | The admin health view and PR #38 show "invoicing paused" and the findings. | P1 |
+| **31** (new) | In-flight purchases expire (sync 60 minutes, CarTrust 7 days), released uncharged. **RR-23 (open, fix `eba1fbf`):** a late completion could still charge; it is now re-authorised under the wallet lock or held. | `2955c60`, `eba1fbf` | Runs on every instance (harmless, compare-and-set); moves under the job lease with row 2. Held reports appear on the operations page. | P1 |
+| **32** (new) | **RR-26 (open, fix `8ffdc47`):** a missing catalogue marker failed open in production. **RR-27 (open, fix `9b2ea92`):** reconciliation loaded all history; now bounded pages and a cursor. | `8ffdc47`, `9b2ea92` | Open until accepted. HA-05b's leased job renews between reconciliation months. | P1 |
 
 ## Already in place (reuse, do not rebuild)
 
@@ -83,7 +84,8 @@ and commits are named instead of line numbers, because line numbers drift with e
 - Request ids, audit trail and system log: `backend/governance.py`.
 - Fail-closed production checks: `backend/core/config.py:33-41`, `backend/routes/public_valuation.py:193-196`.
 - Added by #37 (at `edf391a`):
-  - `docstore.snapshot()`, a consistent read across collections;
+  - `docstore.read_together()`, a consistent read across collections in one statement on the caller's connection
+    (replaced `docstore.snapshot()`, RR-22);
   - `_prior_by_key` in `routes/billing.py`, idempotency keys bound to a payload fingerprint (the reference for HA-05a);
   - `spend_guard`, per-tenant serialisation of a check and its charge;
   - `core/invoice_ledger.py`, a unique charge allocation (the consumer dedup key for the invoice job);

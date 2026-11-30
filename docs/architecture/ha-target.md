@@ -3,7 +3,8 @@
 This is the brief's target (section 3) adapted to the stack verified in [ha-inventory.md](ha-inventory.md). Decisions
 are in [ha-decisions.md](ha-decisions.md). Nothing marked *future* is provisioned or authorised by this phase.
 
-**Revision 2:** the failure model reflects the code at `edf391a` (the gap-matrix delta). Rows F2, F6, F8, F11 and F15
+**Revision 3:** the DR copy follows ADR-HA-5's conditional topology (HA-R14). **Revision 2:** the failure model
+reflects the code at `edf391a` (the gap-matrix delta). Rows F2, F6, F8, F11 and F15
 changed. Objectives and runbooks moved to [ha-slo-and-operations.md](ha-slo-and-operations.md).
 
 ## 1. Today (as verified)
@@ -34,8 +35,8 @@ flowchart TD
   A -->|writer endpoint| D[(Authoritative PostgreSQL writer<br/>Neon EU)]
   B -->|writer endpoint| D
   A -.->|opt-in stale reads only| RR[(Read replica - future<br/>points at writer until verified)]
-  D -. physical replication .-> E[(DR replica, other zone or region - future)]
-  D -. independent encrypted backups .-> BK[(Backups + restore drills - future)]
+  D -. physical if offered, else logical - ADR-HA-5 .-> E[(DR copy, other region or provider - future)]
+  D -. independent native backups, pg_dump .-> BK[(Backups + pg_restore drills - future)]
   A --> Q[Jobs + outbox in PostgreSQL<br/>leases with fencing tokens]
   B --> Q
   Q --> D

@@ -1,7 +1,8 @@
 # HA plan: HA-02 to HA-07 and the active PR dependency map
 
-**Revision 2** (review of PR #39, issue #40). Baseline: `fix/audit-findings` at `edf391a`, where #37 RR-1 to RR-21 are
-all fixed.
+**Revision 3** (re-review of PR #39, issue #40, HA-R9 to HA-R15). Baseline: `fix/audit-findings` at `9b2ea92`.
+#37 RR-1 to RR-21 are fixed; RR-22 to RR-27, from the re-review of `edf391a`, are fixed and **awaiting re-review**
+(section 1.2).
 
 Inputs:
 - [inventory](ha-inventory.md) (snapshot at `cad8db6`)
@@ -28,8 +29,8 @@ No PR merges without a non-author approval. Items that need client input are mar
 **Stack:** `main` ← PR #3 (`tradeapp-import`, the PostgreSQL move) ← PR #32 (`fix/audit-findings`) ← HA branches
 and PR #38.
 - PR #3 must not deploy alone (#37, "Release evidence").
-- **#37 is closed in code at `edf391a`.** Every RR item is fixed, logged and ticked, and none of its files is
-  reserved any more.
+- **#37 is not closed.** RR-22 to RR-27 are fixed at `9b2ea92` and await the reviewer (section 1.2). Until then
+  their files (`docstore`, billing, CarTrust, the importer, the catalogue gate) stay reserved for #37.
 - **PR #38 (Operations Control Centre, draft)** is stacked on #32. It is the operations page HA-R2 asks for (section 2,
   "Operations control"), and the HA PRs feed it data rather than building a second one.
 - The HA branches are rebased onto the integration branch the reviewer names: the head of `fix/audit-findings` until
@@ -42,16 +43,30 @@ and PR #38.
 |---|---|---|---|
 | Invoice ledger (`core/invoice_ledger.py`); generation serialised per dealership and period; daily reconciliation; backfill that pauses invoicing until reconciled | `7b40616`, `7c24e40`, `68e9ecb` | HA-05b | The job lease wraps this code. It does not change it. The ledger's `charge_key` is the invoice job's consumer dedup key. |
 | Idempotency keys bound to a payload fingerprint (`_prior_by_key`) for payments and refunds; app-side unconfirmed attempts (`src/utils/moneyAttempt.ts`) | `0e72145`, `0d4677b`, `ed28901` | HA-05a | `idempotency.py` generalises `_prior_by_key`. There is no second scheme. |
-| `spend_guard` and `docstore.snapshot()`; in-flight purchases expire | `62fd02e`, `2955c60` | HA-04 | The pool budget counts two connections per concurrent purchase check (gap row 29). |
+| `spend_guard`, with the balance and purchases in flight read in one statement on its own connection (`docstore.read_together`); in-flight purchases expire, and late completions are re-authorised or held | `62fd02e`, `2955c60`, `7b2e3d0`, `eba1fbf` | HA-04 | One connection per purchase check (RR-22). |
 | Push events (opaque payload) and device secret; one binding per device | `c939545`, `8d5e108` | HA-05b | The outbox sends the same payload. |
 | CarTrust content refresh only from a verified fetch | `6588832` | HA-05b | The receipt, replay window and dedup are built on it. |
-| Importer: locked cut-over, unique rules inside it, rollback with fingerprints, run lock | `433896f`, `c5733a7`, `33b90e7`, `edf391a` | HA-07 | The restore runbook uses it, after a rehearsal on a production copy. |
+| Importer: locked cut-over, unique rules inside it, rollback with fingerprints, run lock, no rows changed outside the export | `433896f`, `c5733a7`, `33b90e7`, `edf391a`, `fcf83d9` | HA-07 | A **migration** tool (Emergent export to PostgreSQL), not the DR restore path; DR restores native PostgreSQL backups (ADR-HA-5). |
 | Catalogue status in the shared marker; catalogue-dependent writes gated | `16dfc40`, `6f8e885` | HA-03 | Readiness reports it as `degraded` (ADR-HA-6). |
 | `PUBLIC_PDF_SECRET` required in production; `APP_ENV` validated | `cff44f2`, `5478566` | HA-02 | Removed from HA-02's scope (already done). |
 
+### 1.2 Open in #37 (HA-R9)
+
+The re-review of `edf391a` (review 6113513576) left six findings. They are fixed at `9b2ea92` and **open until the
+reviewer closes them**; nothing in this plan treats them as resolved.
+
+| Finding | Fix (commit) | Bearing on the HA PRs |
+|---|---|---|
+| RR-22 pool deadlock: the purchase check took a second pooled connection while holding the spend lock | One statement on the lock's own connection (`docstore.read_together`, `7b2e3d0`); tested with a pool of one and eight purchases at once on it | HA-04's budget counts **one** connection per purchase. Sizing is not the fix and nothing is deferred to HA-04. |
+| RR-23 an expired reservation could still be charged by a late completion | Late CarTrust reports re-authorised under the wallet lock or held for an admin; synchronous completions fenced (`eba1fbf`) | HA-05b's CarTrust receipt and poll build on the held state. The liability policy for held reports is the owner's. |
+| RR-24 acknowledging the ledger was not reconciliation | Per-finding resolutions verified against the records; the pause lifts only when all re-verify (`03f20d7`) | "Invoicing paused" stays `degraded` (ADR-HA-6) only on this basis. |
+| RR-25 the import changed rows outside its backup | Data migrations limited to the imported collections (`fcf83d9`) | The restore path is native PostgreSQL, not the importer (ADR-HA-5). |
+| RR-26 a missing catalogue marker failed open in production | Fails closed in production (`8ffdc47`) | The catalogue's `degraded` readiness policy depends on it. |
+| RR-27 reconciliation loaded all history | Bounded pages and an incremental cursor (`9b2ea92`) | HA-05b's leased job renews between months. |
+
 ```mermaid
 flowchart LR
-  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at edf391a]
+  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at 9b2ea92]
   PR32 --> HA02[HA-02 config + identity]
   PR32 --> OCC[PR 38 Operations Control Centre]
   HA02 --> HA03[HA-03 health, readiness, drain, logs]
@@ -76,18 +91,25 @@ flowchart LR
 
 | File | Change |
 |---|---|
-| `backend/core/config.py` | Append a validated block after the `APP_ENV` check. Every value is optional, and unset keeps today's behaviour. **`DEPLOYMENT_ID`** falls back to a platform id, then `GIT_COMMIT`. **`DEPLOY_REGION`**. **`DATABASE_READER_URL`** is validated as `postgres*://` if set, and unused until HA-04. **`RUN_BACKGROUND_JOBS`** is described below. **`JWT_SECRET_PREVIOUS`** is for verification only (ADR-HA-7). |
+| `backend/core/config.py` | Append a validated block after the `APP_ENV` check. Every value is optional, and unset keeps today's behaviour. **`DEPLOYMENT_ID`** falls back to a platform id, then `GIT_COMMIT`. **`DEPLOY_REGION`**. **`DATABASE_READER_URL`** is validated as `postgres*://` if set, and unused until HA-04. **`DEPLOYMENT_MODE`** and **`RUN_BACKGROUND_JOBS`** are described below. **`JWT_SECRET_PREVIOUS`** is for verification only (ADR-HA-7). |
+| `backend/jobs_guard.py` (new) | Single-instance mode: the background loops run only while this process holds `pg_try_advisory_lock('tradeapp-jobs')` on a dedicated direct connection (`DATABASE_DIRECT_URL`, HA-04). Another process (a rollout overlap or an accidental replica) runs none and reports `jobs: standby`. |
+| `scripts/check_deploy.py` (new), CI and the deploy pipeline | Preflight: reads the provider's replica count (`railway.json` / service config) and rejects more than one replica unless `DEPLOYMENT_MODE=multi`. |
 | `backend/core/auth.py` | Tokens carry a `kid`. Verification accepts the previous key until its deadline; signing uses only the current key. |
 | `backend/server.py`, `backend/governance.py` | Background loops start only when `RUN_BACKGROUND_JOBS` allows. The system-log writer always runs. |
 | `backend/push_direct.py` | Accept `FCM_SERVICE_ACCOUNT_JSON` and `APNS_KEY` contents as alternatives to file paths. |
 | `backend/.env.example` | The new variables, empty. `test_env_example.py` enforces this. |
-| `backend/tests_docstore/test_ha_config.py` (new) | All unset gives today's values. An invalid reader URL raises. Previous-key verification works within the window and fails after it. Jobs are off when switched off. |
+| `backend/tests_docstore/test_ha_config.py` (new) | All unset gives today's values. An invalid reader URL raises. Previous-key verification works within the window and fails after it. Jobs are off when switched off. Two processes in single mode: one runs the loops, the other reports standby. `multi` without the lease runtime refuses to start. The preflight rejects two replicas in single mode. |
 
-**`RUN_BACKGROUND_JOBS` (HA-R6).** The default stays **on**, so today's single-server deployment keeps working
-(brief 4.1: missing optional settings must not stop an existing deployment). The flag is **not** what makes scale-out
-safe; HA-05a's database lease is. Until that lease is deployed, the release gate in section 4 forbids more than one
-replica, whatever this flag says. An operator who sets the flag off on extra replicas reduces work; it does not remove
-the gate.
+**Enforcing the replica limit (HA-R6, HA-R13).** Prose alone doesn't stop a second replica, so the limit is enforced
+in code and in the pipeline:
+- **`DEPLOYMENT_MODE=single`** (the default) keeps today's behaviour, including jobs on by default (brief 4.1). It is
+  the only mode in which `RUN_BACKGROUND_JOBS` defaults to on. Jobs run only under the single-instance guard above,
+  so a rollout overlap or an accidental replica can't run them twice; two instances in single mode raise an alert.
+- **`DEPLOYMENT_MODE=multi`** refuses to start unless the HA-05a lease runtime is enabled (`HA_JOBS_ENABLED=true`)
+  and HA-03 readiness is deployed. Every job then runs under a database lease with fencing.
+- **The deploy preflight** rejects more than one replica in single mode, in CI and before every deploy.
+- The guard's session lock needs a direct (unpooled) connection, so single mode with jobs on requires
+  `DATABASE_DIRECT_URL` once a transaction-mode pooler is in use (HA-04).
 
 ### HA-03: health, readiness, draining and structured observability
 
@@ -95,11 +117,11 @@ the gate.
 
 | File | Change |
 |---|---|
-| `backend/routes/health.py` (new) | `GET /api/health/live`, `/api/health/ready` and `/api/admin/health`, as in ADR-HA-6. Readiness checks three things: start-up finished (which includes the required unique rules), connected to the **writer** (`pg_is_in_recovery()` is false, with a bounded timeout), and not draining. The degraded list names: catalogue unverified (`catalogue_status()`), invoicing paused (`invoice_ledger.billing_paused()`), integrations switched off. |
+| `backend/routes/health.py` (new) | `GET /api/health/live`, `/api/health/ready` and `/api/admin/health`, as in ADR-HA-6. Readiness checks: start-up finished; **write authority** (a rolled-back write probe, and the session and role not read-only); the writer epoch unchanged; the schema version and required indexes valid; not draining. Bounded and cached, as ADR-HA-6 sets out. The degraded list names: catalogue unverified (`catalogue_status()`), invoicing paused (`invoice_ledger.billing_paused()`), integrations switched off. |
 | `backend/server.py` | Include the router. Set `app.state.started` at the end of `seed_data`. On SIGTERM: set draining, wait the grace period, then stop, and release job leases. |
 | `backend/governance.py` | Optional JSON log formatter (`LOG_FORMAT=json`) with `request_id`, `deployment_id`, `region` and `level`, using the existing redaction. |
 | `backend/llm_compat.py`, `backend/core/storage.py` | Explicit client timeouts. |
-| `backend/tests_docstore/test_health.py` (new) | `live` is 200 with the database down. `ready` returns 503 within the bound when the database is unreachable, **when connected to a read-only replica** (simulated with a read-only role), and while draining. Bodies contain no host, URL, version or error text. `admin/health` is admin-only. |
+| `backend/tests_docstore/test_health.py` (new) | `live` is 200 with the database down. `ready` returns 503 within the bound when the database is unreachable, **with a role that can only read**, **with `default_transaction_read_only` on**, after the writer epoch changes, with an invalid required index, with a schema version mismatch, and while draining; each of these is a separate test that must fail readiness. Bodies contain no host, URL, version or error text. `admin/health` is admin-only. |
 
 **Deferred:** a metrics exporter, pending **[CLIENT]**'s monitoring provider. Circuit breakers go to the HA-07
 release-blocker register.
@@ -128,7 +150,7 @@ for PR #38, from HA-R2:
 | `backend/routes/billing.py` | `_recompute_wallet`'s session lock becomes a transaction-scoped lock (gap row 4). |
 | `backend/server.py` | The unique-index build moves inside the start-up lock, using a transaction-scoped lock. |
 | `backend/query_indexes.py` | `CREATE INDEX CONCURRENTLY` keeps its session lock, on a **direct** connection (`DATABASE_DIRECT_URL`) when set. |
-| `docs/deploy/connection-budget.md` (new) | `DB_POOL_SIZE` × instances × providers must stay under the plan's limit. Count two connections per concurrent purchase check (`docstore.snapshot`) and one per background job. |
+| `docs/deploy/connection-budget.md` (new) | `DB_POOL_SIZE` × instances × providers must stay under the plan's limit. A purchase check uses one connection (RR-22), plus one direct connection per instance for the jobs guard. |
 | `backend/tests_docstore/test_docstore_routing.py` (new) | The reader refuses writes. With no reader URL, it uses the writer. Acquire times out on an exhausted pool. The statement timeout fires. Two concurrent `seed_data` runs both succeed. The pool recovers after `pg_terminate_backend`. |
 
 **[CLIENT]** Neon pooler mode and connection limits.
@@ -139,11 +161,11 @@ for PR #38, from HA-R2:
 
 | File | Change |
 |---|---|
-| `backend/jobs.py` (new) | Leases timed by the database clock, with conditional renew and a fencing token checked at the write boundary (ADR-HA-3). The run wrapper provides attempts, timeout, dead letter, run id and checkpoint. |
+| `backend/jobs.py` (new) | Leases timed by `clock_timestamp()` after the lease row is locked, acquired and renewed by single conditional statements, with a monotonic fencing token and a final expiry check before every commit (ADR-HA-3). The run wrapper provides attempts, timeout, dead letter, run id and checkpoint. |
 | `backend/outbox.py` (new) | `enqueue()` inside the business transaction, and a leased consumer. Attempt states are `pending`, `sending`, `sent`, `ambiguous` and `failed`, resolved per vendor (ADR-HA-3, 5a). Provider message ids are stored. |
 | `backend/idempotency.py` (new) | Generalises `_prior_by_key` (tenant- and operation-scoped key, fingerprint, conflict, stored outcome). Payments and refunds move onto it unchanged. |
 | `backend/services/kredo_client.py` | The token moves to a `vendor_tokens` document, refreshed under a lease, so only one instance re-authenticates. |
-| tests (new) | Run as **separate OS processes** against one database. Two lease holders: one runs. A paused holder's commit is rejected after expiry. A crash between the provider accepting a send and our commit is recorded as `ambiguous` and resolved by the vendor rule, with no double charge. Two Kredo clients produce one authentication. |
+| tests (new) | Run as **separate OS processes** against one database. Two lease holders: one runs. A paused holder's commit is rejected after expiry. **A transaction stalled past the TTL is rejected at its final check. A worker waiting on a row lock across expiry is rejected.** A process killed after recording `sending` leaves an attempt the next holder marks `ambiguous`. Ambiguous attempts are resolved by the vendor rule, with no double charge. Two Kredo clients produce one authentication. |
 
 **[CLIENT]** Kredo's token policy (single active token?) and Resend's idempotency-key support on the plan.
 
@@ -181,7 +203,7 @@ for PR #38, from HA-R2:
 | File | Change |
 |---|---|
 | `backend/tests_docstore/test_resilience.py` (new) | Brief section 7 cases with **two or more real processes**: database disconnect, pool exhaustion, slow vendor, duplicate webhook, worker crash, expired lease, stale worker, no duplicate scheduled effects, and cache loss. Isolated test database only. |
-| `docs/runbooks/*.md` (new) | Failover and failback (ADR-HA-1 procedure with external fencing), backup and restore (the importer, after a rehearsal on a production copy), incident response (including immediate key revocation), and object-storage recovery. See [ha-slo-and-operations.md](ha-slo-and-operations.md). |
+| `docs/runbooks/*.md` (new) | Failover and failback (ADR-HA-1 procedure with external fencing), backup and restore (native PostgreSQL backups restored independently, ADR-HA-5), incident response (including immediate key revocation), and object-storage recovery. See [ha-slo-and-operations.md](ha-slo-and-operations.md). |
 | `docs/architecture/ha-acceptance.md` (new) | The brief section 7 checklist with evidence, and the release-blocker register. |
 
 ---
@@ -195,24 +217,30 @@ for PR #38, from HA-R2:
 | Neon plan | HA behaviour, read replicas, PITR window, pooler mode, connection limit, direct endpoint, what independent DR copy is possible | HA-04, ADR-HA-1 |
 | Railway plan | Replicas, regions, health checks, private networking, proxy chain | HA-02, HA-06 |
 | Standby provider and routing | Which provider; DNS or traffic manager; TLS on the shared hostname | HA-06, infrastructure phases |
-| Kredo | Token policy, webhook retry policy, timestamp window, callback IP ranges | HA-05a/b |
-| Resend | Idempotency-key support on the plan | HA-05a outbox |
+| Kredo | Token policy, webhook retry policy, timestamp window, callback IP ranges, **whether order creation is idempotent** (by `client_guid` or another key) | HA-05a/b |
+| Resend | Idempotency-key support on the plan, and how long a key is honoured | HA-05a outbox |
+| Late reports | Liability policy for reports delivered after their order was released and held (RR-23): who decides, and whether the dealer is charged | HA-05b, billing |
 | Monitoring and on-call | An independent provider, alert routing, named people | PR #38, HA-03 |
 | Secrets | Custody and rotation per provider; `PUBLIC_PDF_SECRET` set in production | Deployment |
 | Migrations | Approval of new collections (`job_leases`, `outbox`, `vendor_tokens`, `schema_migrations`) | HA-05/HA-06 |
-| Readiness policy | Confirm "degraded, not unready" for the catalogue and paused invoicing (both now fail safely, RR-18 and RR-20) | HA-03 |
+| Readiness policy | Confirm "degraded, not unready" for the catalogue and paused invoicing. Proposed only on the basis of RR-26 (missing marker fails closed in production) and RR-24 (the pause lifts only after verified reconciliation), both awaiting re-review | HA-03 |
 
 ## 4. Release gate for more than one backend replica (HA-R6)
 
 Production runs **one** backend replica until **all** of the following are merged, deployed and tested together.
 There is no partial gate.
 
-1. **HA-02:** deployment identity, the background-jobs switch, and key ids.
+1. **HA-02:** deployment identity, `DEPLOYMENT_MODE` with the single-instance jobs guard and the deploy preflight,
+   and key ids.
 2. **HA-03:** readiness that checks the writer role, plus draining on shutdown.
 3. **HA-04:** bounded pools and timeouts, the connection budget, and DDL on a direct connection.
 4. **HA-05a and HA-05b:** every background loop under a database lease with fencing, the shared Kredo token, the
    outbox, and the picker cache keyed on the shared marker.
 5. **HA-07:** the two-process failure drills passed, with evidence in `ha-acceptance.md`.
+6. **#37 closed by the reviewer**, including RR-22 to RR-27.
+
+**Enforced, not just written down:** until all of the above, the deploy preflight rejects a second replica and the
+single-instance guard stops a rollout overlap from running jobs twice (HA-02).
 
 The same gate applies to a second region and to the standby provider. Each of those also needs the ADR-HA-1 failover
-procedure rehearsed.
+procedure rehearsed **and the HA-06 portability gate passed** on the exact image digest to be deployed there.
