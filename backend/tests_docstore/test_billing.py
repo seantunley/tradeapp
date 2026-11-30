@@ -351,3 +351,47 @@ def test_ledger_findings_are_resolved_one_by_one_against_the_records(monkeypatch
     assert out["lifted"] == []
     assert out["s2 allocation"]["invoice_id"] == "A"
     assert out["nov"] == ["s1"]                                            # s2 and v1 are on old invoices already
+
+
+def test_reconciliation_reads_bounded_pages_and_runs_incrementally(monkeypatch):
+    """#37 RR-27: charges are read a page at a time (equal times never repeat or skip one across pages); a daily
+    run re-checks only from one month before its cursor; the monthly full sweep still finds an old gap."""
+    from datetime import datetime, timezone
+    from routes import billing_reconcile
+
+    async def scenario(billing, db):
+        monkeypatch.setattr(billing_reconcile, "PAGE", 7)
+        biggest = []
+        real_to_list = type(db.submissions.find({})).to_list
+
+        async def to_list(cursor, length=None):
+            out = await real_to_list(cursor, length)
+            if cursor._c.name in ("submissions", "vin_report_orders", "report_orders") and length == 7:
+                biggest.append(len(out))
+            return out
+        monkeypatch.setattr(type(db.submissions.find({})), "to_list", to_list)
+
+        await db.dealerships.insert_many([{"id": "D1", "name": "A"}, {"id": "D2", "name": "B"}])
+        await db.dealer_invoices.insert_one({"id": "first", "dealership_id": "D0", "period_start": "2026-01-01",
+                                             "supplement": 0, "line_items": []})
+        same = "2026-05-05T10:00:00+00:00"   # 40 charges at one instant, across two dealerships: ties span pages
+        await db.submissions.insert_many([{"id": f"s{i:02d}", "dealership_id": f"D{1 + i % 2}", "billing_charge_cents": 5000,
+                                           "created_at": same} for i in range(40)])
+        jan10 = datetime(2027, 1, 10, tzinfo=timezone.utc)
+        first = await billing.reconcile_uninvoiced_charges(now=jan10)                   # no cursor yet: full sweep
+        lines = sum(len(i["line_items"]) for i in await db.dealer_invoices.find({"dealership_id": {"$ne": "D0"}}).to_list(None))
+        await db.submissions.insert_many([
+            {"id": "late-dec", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-12-31T21:00:00+00:00"},
+            {"id": "old-gap", "dealership_id": "D2", "billing_charge_cents": 5000, "created_at": "2026-03-03T10:00:00+00:00"}])
+        daily = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 11, tzinfo=timezone.utc))
+        after_daily = {a["source_id"] for a in await db.invoice_allocations.find({}, {"_id": 0}).to_list(None)}
+        monthly = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 2, 1, 8, tzinfo=timezone.utc))
+        billed = {a["source_id"] for a in await db.invoice_allocations.find({}, {"_id": 0}).to_list(None)}
+        return first, lines, daily, after_daily, monthly, billed, biggest
+
+    first, lines, daily, after_daily, monthly, billed, biggest = run_with_db(monkeypatch, scenario)
+    assert first["full"] is True and first["generated"] == 2 and lines == 40        # every charge, once
+    assert biggest and max(biggest) <= 7                                            # never more than a page in memory
+    assert daily["full"] is False and daily["from"] == "2026-12-01" and daily["generated"] == 1   # the late December one
+    assert "late-dec" in after_daily and "old-gap" not in after_daily               # March is behind the cursor
+    assert monthly["full"] is True and "old-gap" in billed and "late-dec" in billed  # the 1st's sweep finds the old gap

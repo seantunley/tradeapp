@@ -1192,43 +1192,10 @@ async def _invoicing_began() -> Optional[datetime]:
     return datetime(d.year, d.month, 1, tzinfo=SAST)
 
 
-async def reconcile_uninvoiced_charges(now: Optional[datetime] = None) -> dict:
-    """Invoice every charge that no invoice has billed yet, however old, from the month invoicing began up to the
-    last completed month, whatever the monthly markers say (#37 RR-1, RR-17). Each goes on a supplementary invoice
-    for its own month. Uninvoiced charges dated before invoicing began are counted and reported as exceptions for
-    an admin, never invoiced automatically. Run daily by the scheduler; the charge queries use the date indexes and
-    the ledger look-ups run in bounded batches."""
-    now = (now or datetime.now(timezone.utc)).astimezone(SAST)
-    end = datetime(now.year, now.month, 1, tzinfo=SAST)  # the current month is invoiced after it ends
-    paused = await invoice_ledger.billing_paused(_db)
-    if paused:
-        return {"generated": 0, "failed": 1, "exceptions": 0, "paused": paused, "from": None, "to": end.date().isoformat()}
-    start = await _invoicing_began()
-    if start is None:
-        return {"generated": 0, "failed": 0, "exceptions": 0, "from": None, "to": end.date().isoformat()}
-    epoch = datetime(2000, 1, 1, tzinfo=SAST)
-    generated = failed = exceptions = 0
-    async for d in _db.dealerships.find({}, {"_id": 0, "id": 1}):
-        lines = await _invoice_line_items(d["id"], start, end)
-        billed = await invoice_ledger.already_invoiced(_db, lines)
-        periods = {_sast_month(li.get("charged_at")) for li in lines if invoice_ledger.charge_key(li) not in billed}
-        for period in sorted(p for p in periods if p):
-            try:
-                if await _create_invoice(d["id"], *period, "system:reconcile"):
-                    generated += 1
-            except Exception:
-                failed += 1
-                logger.exception("Reconciling uninvoiced charges for %s (%s-%02d) failed", d["id"], *period)
-        older = await _invoice_line_items(d["id"], epoch, start)
-        exceptions += len(older) - len(await invoice_ledger.already_invoiced(_db, older))
-    if generated or failed:
-        logger.info("Invoice reconciliation: %s supplementary invoices, %s failed", generated, failed)
-    if exceptions:
-        logger.warning("%s charges dated before invoicing began (%s) are on no invoice and are not invoiced "
-                       "automatically. Invoice their month from the admin billing page if they should be billed.",
-                       exceptions, start.date().isoformat())
-    return {"generated": generated, "failed": failed, "exceptions": exceptions,
-            "from": start.date().isoformat(), "to": end.date().isoformat()}
+async def reconcile_uninvoiced_charges(now: Optional[datetime] = None, full: Optional[bool] = None) -> dict:
+    """Invoice every charge no invoice has billed yet, in bounded pages (routes/billing_reconcile.py)."""
+    from routes.billing_reconcile import reconcile_uninvoiced_charges as run
+    return await run(now=now, full=full)
 
 
 @router.post("/admin/billing/run-monthly-batch")
