@@ -11,6 +11,7 @@ can't be keyed or billed (no string id, no dealership) are reported, never silen
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator, Optional
 
@@ -35,18 +36,23 @@ def _kind(coll: str, doc: dict) -> str:
     return "cover_fee" if doc.get("type") == "cover_offer" else "report"
 
 
+# Exactly what now_utc() writes (datetime.isoformat in UTC): the month windows compare text, so only one spelling of a
+# UTC instant sorts correctly against their boundaries (#37 RR-41).
+CANONICAL_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?\+00:00")
+
+
 def valid_charge_date(v) -> bool:
-    """A real timestamp, from 2000 on, in canonical UTC (#37 RR-37, RR-39). Not just text that sorts like one
-    (2026-02-30, 2026-11-XX), and not naive, date-only or another offset: the month windows compare text against UTC
-    boundaries, so "2026-11-30T23:30:00+02:00" (a November charge in SAST) would sort into the wrong month. The app
-    writes now_utc(); anything else (imported or edited history) is registered for an admin to correct."""
-    if not isinstance(v, str) or len(v) < 20:
+    """A real timestamp, from 2000 on, in the app's own canonical UTC form (#37 RR-37, RR-39, RR-41). Not text that
+    only sorts like one (2026-02-30, 2026-11-XX), and not naive, date-only, another offset, "Z", a space separator or
+    a compact date: the month windows compare text against UTC boundaries, so "2026-11-30T23:30:00+02:00" (a November
+    charge in SAST) would sort into December. The app writes now_utc(); anything else (imported or edited history) is
+    registered for an admin to correct."""
+    if not isinstance(v, str) or not CANONICAL_UTC.fullmatch(v):
         return False
     try:
-        t = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        return datetime.fromisoformat(v).year >= 2000
     except ValueError:
         return False
-    return t.year >= 2000 and t.utcoffset() == timedelta(0)
 
 
 def _entry(coll: str, d: dict, reason: str) -> dict:
