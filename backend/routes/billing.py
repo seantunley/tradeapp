@@ -1065,6 +1065,10 @@ class LedgerFindingResolution(BaseModel):
     reference: str = Field(..., min_length=5, max_length=500)
     charge_key: Optional[str] = Field(None, max_length=200)
     refund_id: Optional[str] = Field(None, max_length=100)
+    # The document behind a not_a_charge resolution, and the approved adjustment that lets an allocation differ from
+    # the line in amount, month or kind (#37 RR-30).
+    evidence_reference: Optional[str] = Field(None, max_length=300)
+    adjustment_reference: Optional[str] = Field(None, max_length=300)
 
 
 @router.post("/admin/billing/ledger/findings/{finding_id}/resolve")

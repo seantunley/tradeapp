@@ -8,6 +8,7 @@ Functions take the database so billing's own handle (and the test database) is u
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 
 from pymongo.errors import DuplicateKeyError
 
@@ -60,9 +61,25 @@ def allocation_rows(invoice: dict, lines: list[dict], now: str) -> list[dict]:
 
 
 FINDINGS = "invoice_ledger_findings"
-# Where each kind of charge lives, so an admin's allocation can be checked against a real charge.
-SOURCES = {"submission": "submissions", "vin_report": "vin_report_orders", "report": "report_orders",
-           "cover_fee": "report_orders"}
+LEDGER_LOCK = "invoice-ledger:reconcile"
+# Each kind of charge: where it lives and the time that decides its invoice month (as billing._invoice_line_items).
+SOURCES = {"submission": ("submissions", "created_at"), "vin_report": ("vin_report_orders", "completed_at"),
+           "report": ("report_orders", "delivered_at"), "cover_fee": ("report_orders", "delivered_at")}
+
+
+def _kind_of(coll: str, doc: dict) -> str:
+    """The canonical kind of the charge a row carries: a report_orders row is a cover fee or a report, never both."""
+    if coll == "report_orders":
+        return "cover_fee" if doc.get("type") == "cover_offer" else "report"
+    return {"submissions": "submission", "vin_report_orders": "vin_report"}[coll]
+
+
+def _sast_month(iso) -> str | None:
+    try:
+        t = datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(timezone(timedelta(hours=2)))
+        return f"{t.year:04d}-{t.month:02d}"
+    except ValueError:
+        return None
 
 
 def billed_cents(inv: dict, line: dict) -> int:
@@ -92,6 +109,8 @@ async def backfill(db, now: str) -> int:
         for n, li in enumerate(inv.get("line_items") or []):
             base = {"invoice_id": inv["id"], "invoice_reference": inv.get("reference"),
                     "dealership_id": inv.get("dealership_id"), "line_index": n, "billed_cents": billed_cents(inv, li),
+                    "line_type": li.get("type"), "amount_cents": int(li.get("amount_cents") or 0),
+                    "period": str(inv.get("period_start") or "")[:7],
                     "description": li.get("description") or li.get("type") or "line", "found_at": now}
             if not li.get("source_id"):
                 unresolved.append(f"{inv.get('reference')}: {base['description']}")
@@ -146,27 +165,53 @@ async def _refund_left(db, refund: dict, finding_id: str) -> int:
     return int(refund.get("amount_cents") or 0) - used
 
 
+def _documented(how: dict, field: str) -> bool:
+    return len(str(how.get(field) or "").strip()) >= 5
+
+
+async def _verify_allocation(db, f: dict, how: dict, recheck: bool) -> None:
+    ctype, _, source = (how.get("charge_key") or "").partition(":")
+    if ctype not in SOURCES:
+        raise Unverified(f"{how.get('charge_key')} is not a charge key.")
+    coll, when = SOURCES[ctype]
+    charge = await db[coll].find_one({"id": source}, {"_id": 0})
+    if not charge or charge.get("dealership_id") != f["dealership_id"] or not int(charge.get("billing_charge_cents") or 0) \
+            or charge.get("retracted") is True:
+        raise Unverified(f"{how.get('charge_key')} is not a charge of this dealership.")
+    canonical = _kind_of(coll, charge)
+    if canonical != ctype:  # e.g. a cover fee claimed as a report: one row, one key (#37 RR-30)
+        raise Unverified(f"That row is a {canonical} charge: use {canonical}:{source}.")
+    claimed = await db[FINDINGS].find_one({"resolution.charge_key": how["charge_key"], "id": {"$ne": f["id"]}}, {"_id": 0, "id": 1})
+    if claimed:
+        raise Unverified(f"{how['charge_key']} already resolves finding {claimed['id']}.")
+    held = await db[ALLOCATIONS].find_one({"charge_key": how["charge_key"]}, {"_id": 0, "invoice_id": 1})
+    if held and not (recheck and held.get("invoice_id") == f["invoice_id"]):
+        raise Unverified(f"{how['charge_key']} is already billed on an invoice.")  # even this one: not twice
+    mismatch = [what for what, ok in (
+        ("amount", int(charge["billing_charge_cents"]) == int(f.get("amount_cents") or -1)),
+        ("month", _sast_month(charge.get(when)) == f.get("period")),
+        ("kind", f.get("line_type") in (None, ctype))) if not ok]
+    if mismatch and not _documented(how, "adjustment_reference"):
+        raise Unverified(f"The charge doesn't match the line ({', '.join(mismatch)}). Give the reference of the "
+                         "approved adjustment (adjustment_reference) if it is still the right charge.")
+
+
 async def _verify(db, f: dict, how: dict, recheck: bool = False) -> None:
-    """Raise Unverified unless the records show the finding is dealt with (#37 RR-24). `recheck`: at sign-off, when
-    the allocation this resolution wrote is expected to be there."""
+    """Raise Unverified unless the records show the finding is dealt with (#37 RR-24, RR-30). `recheck`: at sign-off,
+    when the allocation this resolution wrote is expected to be there."""
     kind = how.get("resolution")
     if f["kind"] == "unresolved" and kind == "allocated":
-        ctype, _, source = (how.get("charge_key") or "").partition(":")
-        coll = SOURCES.get(ctype)
-        charge = coll and await db[coll].find_one({"id": source, "dealership_id": f["dealership_id"]},
-                                                  {"_id": 0, "billing_charge_cents": 1})
-        if not charge or not int(charge.get("billing_charge_cents") or 0):
-            raise Unverified(f"{how.get('charge_key')} is not a charge of this dealership.")
-        held = await db[ALLOCATIONS].find_one({"charge_key": how["charge_key"]}, {"_id": 0, "invoice_id": 1})
-        if held and not (recheck and held.get("invoice_id") == f["invoice_id"]):
-            raise Unverified(f"{how['charge_key']} is already billed on an invoice.")  # even this one: not twice
+        await _verify_allocation(db, f, how, recheck)
     elif f["kind"] == "unresolved" and kind == "not_a_charge":
-        pass  # a line that bills no tracked charge (e.g. an agreed manual fee): the reference records why
+        if not _documented(how, "evidence_reference"):  # an assertion alone isn't enough
+            raise Unverified("Give the document that shows this line bills no tracked charge (evidence_reference).")
     elif f["kind"] == "doubled" and kind == "credited":
         refund = await db.deposit_refunds.find_one({"id": how.get("refund_id"), "dealership_id": f["dealership_id"]},
-                                                   {"_id": 0, "id": 1, "amount_cents": 1})
+                                                   {"_id": 0, "id": 1, "amount_cents": 1, "recorded_at": 1})
         if not refund:
             raise Unverified("No refund with that id for this dealership.")
+        if str(refund.get("recorded_at") or "") < str(f.get("found_at") or ""):
+            raise Unverified("The refund was recorded before this finding, so it can't be the correction for it.")
         if await _refund_left(db, refund, f["id"]) < int(f.get("billed_cents") or 0):
             raise Unverified("The refund does not cover the duplicated amount (less what other findings already use).")
     else:
@@ -174,47 +219,57 @@ async def _verify(db, f: dict, how: dict, recheck: bool = False) -> None:
 
 
 async def resolve(db, finding_id: str, how: dict, *, by: str, now: str) -> dict:
-    """Resolve one finding, once, after checking the records support it. An allocation is written to the ledger,
-    so that charge can never be billed again. Resolutions are not edited afterwards."""
+    """Resolve one finding, once, after checking the records support it. Serialised with every other resolution
+    and the sign-off by one lock, with the checks inside the same transaction as the writes, so two findings can't
+    claim one charge or one refund (#37 RR-30). An allocation is written to the ledger, so that charge can never be
+    billed again. Resolutions are not edited afterwards."""
     import docstore
-    f = await db[FINDINGS].find_one({"id": finding_id}, {"_id": 0})
-    if not f:
-        raise Unverified("No such finding.")
-    if f.get("resolution"):
-        raise Unverified("This finding is already resolved.")
-    await _verify(db, f, how)
     async with docstore.transaction(db):
+        await docstore.lock(LEDGER_LOCK)
+        f = next(iter(await db[FINDINGS].find_locked({"id": finding_id})), None)
+        if not f:
+            raise Unverified("No such finding.")
+        if f.get("resolution"):
+            raise Unverified("This finding is already resolved.")
+        await _verify(db, f, how)
         if how["resolution"] == "allocated":
             inv = await db.dealer_invoices.find_one({"id": f["invoice_id"]}, {"_id": 0})
             ctype, _, source = how["charge_key"].partition(":")
-            await db[ALLOCATIONS].update_one({"charge_key": how["charge_key"]}, {"$setOnInsert": allocation_rows(
-                inv, [{"type": ctype, "source_id": source}], now)[0]}, upsert=True)
-        res = await db[FINDINGS].update_one({"id": finding_id, "resolution": {"$exists": False}}, {"$set": {
-            "resolution": {**how, "by": by, "at": now}}})
-        if not res.modified_count:
-            raise Unverified("This finding is already resolved.")
+            await db[ALLOCATIONS].insert_one(allocation_rows(inv, [{"type": ctype, "source_id": source}], now)[0])
+        await db[FINDINGS].update_one({"id": finding_id}, {"$set": {"resolution": {**how, "by": by, "at": now}}})
     return await db[FINDINGS].find_one({"id": finding_id}, {"_id": 0})
 
 
 async def mark_reconciled(db, *, by: str, note: str, now: str) -> list[str]:
-    """Lift the pause, but only once every finding is resolved and its resolution still checks out (a refund
-    since removed, or an allocation since moved, fails it). Returns what is outstanding; empty when lifted."""
-    if not await db.migrations.find_one({"_id": BACKFILL_MARKER, "reconciled": False}):
-        return ["There is nothing to reconcile."]
-    outstanding = []
-    async for f in db[FINDINGS].find({}, {"_id": 0}).sort("id", 1):
-        if not f.get("resolution"):
-            outstanding.append(f"{f['id']}: not resolved")
-            continue
-        try:
-            await _verify(db, f, f["resolution"], recheck=True)
-            if f["resolution"]["resolution"] == "allocated" and not await db[ALLOCATIONS].find_one(
-                    {"charge_key": f["resolution"]["charge_key"], "invoice_id": f["invoice_id"]}):
-                raise Unverified("its allocation is missing")
-        except Unverified as e:
-            outstanding.append(f"{f['id']}: {e}")
-    if outstanding:
-        return outstanding
-    await db.migrations.update_one({"_id": BACKFILL_MARKER, "reconciled": False}, {"$set": {
-        "reconciled": True, "reconciled_by": by, "reconciled_at": now, "reconciliation_note": note}})
+    """Lift the pause, but only once every finding the backfill reported has a record, is resolved, and its
+    resolution still checks out (a refund since removed, or an allocation since moved, fails it). Done under the
+    ledger lock in one transaction, so nothing changes between the checks and the sign-off (#37 RR-30). Returns what
+    is outstanding; empty when lifted."""
+    import docstore
+    async with docstore.transaction(db):
+        await docstore.lock(LEDGER_LOCK)
+        marker = await db.migrations.find_one({"_id": BACKFILL_MARKER, "reconciled": False})
+        if not marker:
+            return ["There is nothing to reconcile."]
+        outstanding = []
+        reported = len(marker.get("doubled") or []) + len(marker.get("unresolved") or [])
+        findings = await db[FINDINGS].find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        if len(findings) < reported:
+            outstanding.append(f"Only {len(findings)} of the {reported} findings are recorded: the missing ones must be "
+                               "recorded and resolved before invoicing can resume.")
+        for f in findings:
+            if not f.get("resolution"):
+                outstanding.append(f"{f['id']}: not resolved")
+                continue
+            try:
+                await _verify(db, f, f["resolution"], recheck=True)
+                if f["resolution"]["resolution"] == "allocated" and not await db[ALLOCATIONS].find_one(
+                        {"charge_key": f["resolution"]["charge_key"], "invoice_id": f["invoice_id"]}):
+                    raise Unverified("its allocation is missing")
+            except Unverified as e:
+                outstanding.append(f"{f['id']}: {e}")
+        if outstanding:
+            return outstanding
+        await db.migrations.update_one({"_id": BACKFILL_MARKER, "reconciled": False}, {"$set": {
+            "reconciled": True, "reconciled_by": by, "reconciled_at": now, "reconciliation_note": note}})
     return []

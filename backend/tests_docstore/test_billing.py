@@ -161,10 +161,11 @@ def test_ledger_backfill_is_restart_safe_and_pauses_invoicing_until_reconciled(m
             out["create"] = "paused"
         out["batch"] = await billing.run_monthly_invoice_batch(2026, 11)
         out["note only"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
-        await db.deposit_refunds.insert_one({"id": "ref1", "dealership_id": "D1", "amount_cents": 1})
+        await db.deposit_refunds.insert_one({"id": "ref1", "dealership_id": "D1", "amount_cents": 1, "recorded_at": "2026-12-02"})
         for f in (await invoice_ledger.ledger_status(db))["findings"]:
             how = ({"resolution": "credited", "refund_id": "ref1", "reference": "Refunded INV-B line"} if f["kind"] == "doubled"
-                   else {"resolution": "not_a_charge", "reference": "Agreed set-up fee, e-mail 2026-09-01"})
+                   else {"resolution": "not_a_charge", "reference": "Agreed set-up fee",
+                         "evidence_reference": "E-mail from accounts, 2026-09-01"})
             await invoice_ledger.resolve(db, f["id"], how, by="adm", now="t")
         out["confirm"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
         out["again"] = await invoice_ledger.mark_reconciled(db, by="adm", note="again", now="t")
@@ -303,7 +304,7 @@ def test_ledger_findings_are_resolved_one_by_one_against_the_records(monkeypatch
         await db.dealerships.insert_one({"id": "D2", "name": "Other"})
         await db.submissions.insert_one({"id": "other-d", "dealership_id": "D2", "billing_charge_cents": 5000})
         await db.dealer_invoices.insert_many([
-            {"id": "A", "reference": "INV-A", "dealership_id": "D1", "period_start": "2026-09-01", "generated_at": "2026-10-01", "vat_rate_percent": 15,
+            {"id": "A", "reference": "INV-A", "dealership_id": "D1", "period_start": "2026-11-01", "generated_at": "2026-10-01", "vat_rate_percent": 15,
              "line_items": [{"type": "vin_report", "source_id": "v1", "amount_cents": 17500, "vat_inclusive": False},
                             {"type": "submission", "description": "TA-2 fee", "amount_cents": 5000, "vat_inclusive": True}]},
             {"id": "B", "reference": "INV-B", "dealership_id": "D1", "period_start": "2026-10-01", "generated_at": "2026-11-01", "vat_rate_percent": 15,
@@ -324,14 +325,14 @@ def test_ledger_findings_are_resolved_one_by_one_against_the_records(monkeypatch
         out["billed elsewhere"] = await attempt(line, resolution="allocated", charge_key="vin_report:v1")
         out["allocated"] = await attempt(line, resolution="allocated", charge_key="submission:s2")
         out["twice"] = await attempt(line, resolution="not_a_charge")
-        await db.deposit_refunds.insert_many([{"id": "small", "dealership_id": "D1", "amount_cents": 100},
-                                              {"id": "full", "dealership_id": "D1", "amount_cents": 20125}])
+        await db.deposit_refunds.insert_many([{"id": "small", "dealership_id": "D1", "amount_cents": 100, "recorded_at": "2026-12-02"},
+                                              {"id": "full", "dealership_id": "D1", "amount_cents": 20125, "recorded_at": "2026-12-02"}])
         out["small refund"] = await attempt(dup, resolution="credited", refund_id="small")
         out["early"] = await invoice_ledger.mark_reconciled(db, by="adm", note="All done", now="t")
         out["credited"] = await attempt(dup, resolution="credited", refund_id="full")
         await db.deposit_refunds.delete_one({"id": "full"})                  # the evidence goes away before sign-off
         out["refund gone"] = await invoice_ledger.mark_reconciled(db, by="adm", note="All done", now="t")
-        await db.deposit_refunds.insert_one({"id": "full", "dealership_id": "D1", "amount_cents": 20125})
+        await db.deposit_refunds.insert_one({"id": "full", "dealership_id": "D1", "amount_cents": 20125, "recorded_at": "2026-12-02"})
         out["lifted"] = await invoice_ledger.mark_reconciled(db, by="adm", note="All done", now="t")
         out["s2 allocation"] = await db.invoice_allocations.find_one({"charge_key": "submission:s2"}, {"_id": 0})
         nov = await billing._create_invoice("D1", 2026, 11, "admin")      # s2 is never billed again
@@ -415,3 +416,63 @@ def test_charge_keys_are_strings_so_the_ledger_lookup_is_exact(monkeypatch):
     refused, found = run_with_db(monkeypatch, scenario)
     assert refused is not None                                    # a CHECK constraint violation
     assert found == {"submission:s1", "submission:s3"}
+
+
+def test_ledger_resolutions_must_match_the_charge_and_are_serialised(monkeypatch):
+    """#37 RR-30: an allocation must be the charge's canonical kind and match the line's amount, month and kind
+    (or cite an approved adjustment); not_a_charge needs evidence; one charge and one refund can't be claimed twice,
+    even concurrently; a refund older than the finding doesn't count; a missing finding record blocks sign-off."""
+    from core import invoice_ledger
+
+    async def scenario(billing, db):
+        await seed(db)          # s1, s2 (November, R50 incl.), s4 (October), v1 (November VIN report, R175 excl.)
+        await db.report_orders.insert_one({"id": "c1", "dealership_id": "D1", "type": "cover_offer", "billing_charge_cents": 1000,
+                                           "delivered_at": "2026-11-15T08:00:00+00:00", "vat_inclusive": True})
+        sub = lambda d, amt=5000: {"type": "submission", "description": d, "amount_cents": amt, "vat_inclusive": True}  # noqa: E731
+        vin = {"type": "vin_report", "source_id": "v1", "amount_cents": 17500, "vat_inclusive": False}
+        inv = lambda i, ref, at, lines: {"id": i, "reference": ref, "dealership_id": "D1", "period_start": "2026-11-01",  # noqa: E731
+                                          "generated_at": at, "vat_rate_percent": 15, "line_items": lines}
+        await db.dealer_invoices.insert_many([
+            inv("A", "INV-A", "2026-12-01a", [sub("fee 1"), sub("fee 2"), sub("fee 3", 4000),
+                                              {"type": "cover_fee", "description": "cover", "amount_cents": 1000, "vat_inclusive": True},
+                                              {"type": "manual", "description": "set-up", "amount_cents": 900, "vat_inclusive": True}]),
+            inv("B", "INV-B", "2026-12-01b", [vin]), inv("C", "INV-C", "2026-12-01c", [vin]), inv("E", "INV-E", "2026-12-01d", [vin])])
+        await invoice_ledger.backfill(db, "2026-12-01T00:00:00+00:00")
+        findings = (await invoice_ledger.ledger_status(db))["findings"]
+        line = {f["line_index"]: f["id"] for f in findings if f["kind"] == "unresolved"}
+        dups = sorted(f["id"] for f in findings if f["kind"] == "doubled")
+
+        async def attempt(fid, **how):
+            try:
+                await invoice_ledger.resolve(db, fid, {"reference": "Checked with accounts", **how}, by="adm", now="t")
+                return "ok"
+            except invoice_ledger.Unverified as e:
+                return str(e)
+        out = {"alias": await attempt(line[3], resolution="allocated", charge_key="report:c1"),
+               "cover": await attempt(line[3], resolution="allocated", charge_key="cover_fee:c1"),
+               "mismatch": await attempt(line[2], resolution="allocated", charge_key="submission:s4"),
+               "adjusted": await attempt(line[2], resolution="allocated", charge_key="submission:s4",
+                                         adjustment_reference="Credit memo CM-12"),
+               "no evidence": await attempt(line[4], resolution="not_a_charge"),
+               "evidence": await attempt(line[4], resolution="not_a_charge", evidence_reference="Signed quote Q-7")}
+        out["same charge"] = sorted(await asyncio.gather(
+            attempt(line[0], resolution="allocated", charge_key="submission:s1"),
+            attempt(line[1], resolution="allocated", charge_key="submission:s1")))
+        await db.deposit_refunds.insert_many([{"id": "old", "dealership_id": "D1", "amount_cents": 99999, "recorded_at": "2026-11-20"},
+                                              {"id": "one", "dealership_id": "D1", "amount_cents": 20125, "recorded_at": "2026-12-02"}])
+        out["old refund"] = await attempt(dups[0], resolution="credited", refund_id="old")
+        out["same refund"] = sorted(await asyncio.gather(*(attempt(d, resolution="credited", refund_id="one") for d in dups)))
+        for fid in (line[0], line[1]):                                                  # the losing line's record
+            if not (await db.invoice_ledger_findings.find_one({"id": fid}) or {}).get("resolution"):
+                await db.invoice_ledger_findings.delete_one({"id": fid})               # goes missing
+        out["sign-off"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Done", now="t")
+        return out
+
+    out = run_with_db(monkeypatch, scenario)
+    assert "is a cover_fee charge" in out["alias"] and out["cover"] == "ok"
+    assert "doesn't match the line (amount, month)" in out["mismatch"] and out["adjusted"] == "ok"
+    assert "evidence_reference" in out["no evidence"] and out["evidence"] == "ok"
+    assert out["same charge"].count("ok") == 1 and any("already" in r for r in out["same charge"])   # one claim wins
+    assert "before this finding" in out["old refund"]
+    assert out["same refund"].count("ok") == 1 and any("does not cover" in r for r in out["same refund"])
+    assert any(o.startswith("Only 6 of the 7 findings") for o in out["sign-off"])    # missing record: not lifted

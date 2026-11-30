@@ -64,6 +64,8 @@ UNIQUE_RULES = [
     ("reward_ledger", [("sub_id", 1)], "uniq_earn_sub_id", {"type": "earn", "sub_id": _STRING}),
     ("reward_ledger", [("sub_id", 1)], "uniq_referral_earn_sub_id", {"type": "referral_earn", "sub_id": _STRING}),
     ("users", [("referral_code", 1)], "uniq_referral_code", "sparse"),
+    # One ledger finding per charge: two findings can never be resolved to the same charge (#37 RR-30).
+    ("invoice_ledger_findings", [("resolution.charge_key", 1)], "uniq_finding_charge", {"resolution.charge_key": _STRING}),
 ]
 
 
