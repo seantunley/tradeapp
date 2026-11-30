@@ -1,8 +1,8 @@
 name: CI
 
-# Required checks for merging into main (enforced by the branch ruleset): backend, mobile, secrets.
-# The audit job reports known-vulnerable dependencies but does not block yet: 148 advisories were inherited
-# (security audit H-13). Make it blocking once those upgrades land.
+# Required checks for merging into main (enforced by the branch ruleset): backend, mobile, secrets,
+# audit-python, audit-mobile. The audits block on any high/critical advisory that is not an accepted,
+# unexpired exception in .github/audit-exceptions.json (PR #32 review, R32-14).
 
 on:
   pull_request:
@@ -100,17 +100,23 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
-  audit:
+  audit-python:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Python dependencies (pip-audit)
-        run: uvx pip-audit -r backend/requirements.txt --no-deps --disable-pip --progress-spinner off
+      - name: Python dependencies (pip-audit, blocking except accepted, unexpired exceptions)
+        run: |
+          ignores=$(jq -r --arg today "$(date -u +%F)" '.python[] | select(.expires >= $today) | "--ignore-vuln " + .id' .github/audit-exceptions.json)
+          uvx pip-audit -r backend/requirements.txt --no-deps --disable-pip --progress-spinner off $ignores
+
+  audit-mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Mobile dependencies (yarn audit)
+      - name: Mobile dependencies (yarn audit, blocking on high/critical without an accepted exception)
         working-directory: mobile
-        run: npx --yes yarn@1.22.22 audit --groups dependencies --level high
+        run: node ../.github/scripts/yarn-audit-gate.mjs

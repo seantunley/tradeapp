@@ -75,16 +75,27 @@
   },
   "resolutions": {
     "@eslint/plugin-kit": "0.3.4",
-    "postcss": "8.5.10",
-    "uuid": "11.1.1"
+    "postcss": "^8.5.18",
+    "uuid": "11.1.1",
+    "shell-quote": "^1.11.0",
+    "compression": "^1.8.2",
+    "decode-uri-component": "^0.5.1",
+    "node-forge": "^1.4.1",
+    "source-map-js": "^1.2.2"
   },
   "private": true,
   "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e",
   "jest": {
     "preset": "jest-expo",
     "testTimeout": 30000,
-    "setupFiles": ["<rootDir>/jest.setup.js"],
-    "moduleNameMapper": { "^@/(.*)$": "<rootDir>/$1" },
-    "testMatch": ["<rootDir>/__tests__/**/*.test.tsx"]
+    "setupFiles": [
+      "<rootDir>/jest.setup.js"
+    ],
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/$1"
+    },
+    "testMatch": [
+      "<rootDir>/__tests__/**/*.test.tsx"
+    ]
   }
 }
