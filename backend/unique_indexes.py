@@ -33,6 +33,25 @@ UNIQUE_FIELDS = [
 ]
 
 
+# Fields that must always be strings, enforced by a CHECK constraint: an exact text look-up on their unique index is
+# then complete (no array or other value the index can't see). The invoice ledger's charge key, looked up for every
+# charge by reconciliation (#37 RR-27).
+STRING_ONLY = [("invoice_allocations", "charge_key")]
+
+
+def string_only_constraint(field: str) -> str:
+    return f"{field}_is_string"
+
+
+async def _ensure_string_only(db, coll: str, field: str) -> None:
+    c = db[coll]
+    pool = await c._conn_pool()
+    name = string_only_constraint(field)
+    async with docstore._acquire(pool) as conn:
+        if not await conn.fetchval("SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2", c._tbl, name):
+            await conn.execute(f"ALTER TABLE {c._tbl} ADD CONSTRAINT \"{name}\" CHECK (jsonb_typeof(doc -> '{field}') = 'string')")
+
+
 _STRING = {"$type": "string"}
 # (collection, keys, name, partial filter or None for sparse)
 UNIQUE_RULES = [
@@ -78,4 +97,11 @@ async def ensure_unique_indexes(db, migrate: set[str] | None = None) -> list[str
         except Exception as e:
             failed.append(f"{coll}.{name}")
             logger.error("Required unique index %s on %s not created: %s", name, coll, e)
+    for coll, field in STRING_ONLY:
+        try:
+            async with (docstore.transaction(db) if docstore._TX_CONN.get() is not None else contextlib.nullcontext()):
+                await _ensure_string_only(db, coll, field)
+        except Exception as e:
+            failed.append(f"{coll}.{string_only_constraint(field)}")
+            logger.error("Required constraint %s on %s not created: %s", string_only_constraint(field), coll, e)
     return failed

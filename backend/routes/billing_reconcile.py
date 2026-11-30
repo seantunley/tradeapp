@@ -1,7 +1,7 @@
 """Daily reconciliation: invoice every charge no invoice has billed yet, however late it arrived (#37 RR-1, RR-17),
 in bounded work (#37 RR-27).
 
-Charges are read one SAST month at a time, in pages of PAGE ordered by (charge time, id) on the date indexes, and
+Charges are read one SAST month at a time, in pages of PAGE ordered by id within the month's date-index range, and
 each page is checked against the invoice ledger, so memory holds one page whatever the history. A cursor records
 the month before which every charge was found invoiced. A daily run re-checks from one month before it (a charge
 committed just after its month was checked lands there); a full sweep from the month invoicing began runs on the
@@ -40,10 +40,10 @@ async def _uninvoiced(b, start: datetime, end: datetime) -> AsyncIterator[str]:
         last = None
         while True:
             flt = {"billing_charge_cents": {"$gt": 0}, field: window, **extra}
-            if last:  # keyset: after the last (time, id) seen, so equal times can't repeat or skip a charge
-                flt["$or"] = [{field: {"$gt": last[0]}}, {field: last[0], "id": {"$gt": last[1]}}]
-            page = await b._db[coll].find(flt, {"_id": 0, "id": 1, "dealership_id": 1, "type": 1, field: 1}).sort(
-                [(field, 1), ("id", 1)]).limit(PAGE).to_list(PAGE)
+            if last is not None:  # keyset on id: order within the month doesn't matter, and one sort key lets
+                flt["id"] = {"$gt": last}  # docstore sort in SQL on the month's date-index range (#37 RR-27)
+            page = await b._db[coll].find(flt, {"_id": 0, "id": 1, "dealership_id": 1, "type": 1}).sort(
+                "id", 1).limit(PAGE).to_list(PAGE)
             lines = [{"type": _kind(coll, d), "source_id": d.get("id")} for d in page]
             billed = await invoice_ledger.already_invoiced(b._db, lines)
             for d, li in zip(page, lines):
@@ -51,7 +51,7 @@ async def _uninvoiced(b, start: datetime, end: datetime) -> AsyncIterator[str]:
                     yield d["dealership_id"]
             if len(page) < PAGE:
                 break
-            last = (page[-1].get(field), page[-1].get("id"))
+            last = page[-1].get("id")
 
 
 def _month_start(t: datetime, tz) -> datetime:

@@ -395,3 +395,23 @@ def test_reconciliation_reads_bounded_pages_and_runs_incrementally(monkeypatch):
     assert daily["full"] is False and daily["from"] == "2026-12-01" and daily["generated"] == 1   # the late December one
     assert "late-dec" in after_daily and "old-gap" not in after_daily               # March is behind the cursor
     assert monthly["full"] is True and "old-gap" in billed and "late-dec" in billed  # the 1st's sweep finds the old gap
+
+
+def test_charge_keys_are_strings_so_the_ledger_lookup_is_exact(monkeypatch):
+    """#37 RR-27: the database refuses a non-string charge key, which is what lets the ledger be looked up through its
+    unique index (exact, fast) instead of a query that must also match arrays."""
+    from core import invoice_ledger
+
+    async def scenario(billing, db):
+        await db.invoice_allocations.insert_many([{"id": f"submission:s{i}", "charge_key": f"submission:s{i}"} for i in range(5)])
+        refused = None
+        try:
+            await db.invoice_allocations.insert_one({"id": "odd", "charge_key": ["submission:s9"]})
+        except Exception as e:
+            refused = type(e).__name__
+        found = await invoice_ledger.already_invoiced(db, [{"type": "submission", "source_id": f"s{i}"} for i in (1, 3, 7)])
+        return refused, found
+
+    refused, found = run_with_db(monkeypatch, scenario)
+    assert refused is not None                                    # a CHECK constraint violation
+    assert found == {"submission:s1", "submission:s3"}

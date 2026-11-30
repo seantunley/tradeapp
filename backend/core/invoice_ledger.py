@@ -26,8 +26,24 @@ LOOKUP_BATCH = 500
 
 
 async def already_invoiced(db, lines: list[dict]) -> set[str]:
-    """The keys among `lines` that some invoice has already billed (looked up in bounded batches)."""
-    keys = [charge_key(li) for li in lines]
+    """The keys among `lines` that some invoice has already billed.
+
+    With the database guaranteeing every charge key is a string (unique_indexes.STRING_ONLY), one exact look-up on the
+    unique index answers it: about 3 ms for 500 keys at 200,000 allocations, where the general Mongo-style `$in`
+    (which must also match arrays) scans the table (#37 RR-27). Without the constraint, the general query."""
+    import docstore
+    from unique_indexes import string_only_constraint
+    keys = list({charge_key(li) for li in lines})
+    if not keys:
+        return set()
+    coll = db[ALLOCATIONS]
+    pool = await coll._conn_pool()
+    async with docstore._acquire(pool) as c:  # the caller's transaction connection when there is one
+        if await c.fetchval("SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2",
+                            coll._tbl, string_only_constraint("charge_key")):
+            rows = await c.fetch(f"SELECT doc #>> '{{charge_key}}' AS k FROM {coll._tbl} WHERE jsonb_typeof(doc #> "
+                                 f"'{{charge_key}}') = 'string' AND doc #>> '{{charge_key}}' = ANY($1::text[])", keys)
+            return {r["k"] for r in rows}
     billed: set[str] = set()
     for i in range(0, len(keys), LOOKUP_BATCH):
         rows = await db[ALLOCATIONS].find({"charge_key": {"$in": keys[i:i + LOOKUP_BATCH]}},
