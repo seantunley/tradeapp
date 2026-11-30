@@ -9,7 +9,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-from server import ROOT_DIR  # late import: server loads this package last
+from core.config import ROOT_DIR
 from .theme import FOOTER_BG, FOOTER_TEXT, HEADER_ACCENT, HEADER_BG, HEADER_TEXT, small
 from .context import PdfContext
 

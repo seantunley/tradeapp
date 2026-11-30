@@ -8,7 +8,7 @@ import re
 from datetime import datetime
 from typing import Any, Optional
 
-from server import logger  # late import: loaded after server is defined
+from core.config import logger
 
 
 # ---------------------------------------------------------------------------

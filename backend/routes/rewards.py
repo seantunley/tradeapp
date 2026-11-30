@@ -32,21 +32,12 @@ from pydantic import BaseModel, EmailStr
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from server import (
-    db,
-    get_current_user,
-    require_admin,
-    now_utc,
-    send_push,
-    logger,
-    get_user_reward_balance,
-    spend_points,
-    refund_points,
-    REWARD_POINT_LABEL,
-    REWARD_POINTS_PER_VOUCHER,
-    REWARD_VOUCHER_VALUE_ZAR,
-    REWARD_VOUCHER_PROVIDER,
-)
+from core.auth import get_current_user, require_admin
+from core.config import logger, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER
+from core.db import db
+from core.notifications import send_push
+from core.rewards import get_user_reward_balance, spend_points, refund_points
+from core.util import now_utc
 
 
 router = APIRouter()

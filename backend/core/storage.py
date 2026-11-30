@@ -6,7 +6,7 @@ from typing import Optional
 
 import cloudinary.uploader
 
-from server import CLOUDINARY_ENABLED  # late import: loaded after server is defined
+from core.config import CLOUDINARY_ENABLED
 
 
 def _looks_like_base64_image(value) -> bool:

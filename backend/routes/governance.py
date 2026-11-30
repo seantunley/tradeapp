@@ -21,7 +21,8 @@ from pydantic import BaseModel, Field
 import docstore
 import governance
 import trash
-from server import db, require_admin
+from core.auth import require_admin
+from core.db import db
 
 router = APIRouter(prefix="/api", tags=["governance"])
 

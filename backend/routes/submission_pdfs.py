@@ -7,11 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse, Response
 from pdf_valuation import _build_valuation_pdf
 
-from server import (  # late import: server loads routes last
-    _can_access_submission, _compute_deal_profit, _compute_valuation_pdf_etag, _fmt_zar,
-    _get_user_dealership_id, _pdf_http, _prefetch_pdf_images, compute_bucket, db, get_user_flexible,
-    logger, upload_pdf_bytes_to_cloudinary,
-)
+from core.auth import get_user_flexible
+from core.config import logger
+from core.db import db
+from core.dealerships import _can_access_submission, _get_user_dealership_id
+from core.deals import _compute_deal_profit, compute_bucket
+from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
+from core.storage import upload_pdf_bytes_to_cloudinary
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from pdf_documents.profit import _build_profit_pdf
 

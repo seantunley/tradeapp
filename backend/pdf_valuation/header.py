@@ -8,7 +8,9 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Image as RLImage, Paragraph, Spacer, Table, TableStyle
 
-from server import _fmt_zar, _resolve_make_icon_path, logger, now_utc  # late import: server loads this package last
+from core.config import logger
+from core.pdf_support import _fmt_zar, _resolve_make_icon_path
+from core.util import now_utc
 from .theme import (
     BORDER, CARD_BG, CONTENT_W_MM, DANGER, DIVIDER, HEADER_BG, PAPER, TEXT_SECONDARY,
     body, section_title, small, styles,

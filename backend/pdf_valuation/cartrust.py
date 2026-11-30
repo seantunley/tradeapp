@@ -5,7 +5,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, Spacer, Table
 
-from server import logger  # late import: server loads this package last
+from core.config import logger
 from .theme import INK, PAPER, body, row_style, section_title, small, styles, value_cell
 from .context import PdfContext
 

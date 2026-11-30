@@ -8,9 +8,9 @@ import uuid
 from core.auth import hash_password
 from core.dealerships import _ensure_dealership_for_user
 
-from server import (  # late import: loaded after server is defined
-    _read_kredo_specs, ADMIN_EMAIL, ADMIN_PASSWORD, db, KREDO_SPECS_PATH, logger, now_utc,
-)
+from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, KREDO_SPECS_PATH, logger
+from core.db import db
+from core.util import _read_kredo_specs, now_utc
 
 
 def _report_configuration() -> None:

@@ -12,12 +12,13 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from server import (  # late import: server loads routes last
-    _can_access_submission, _compute_deal_profit, _enrich_submissions_with_covers,
-    _get_user_dealership_id, _looks_like_base64_image, _valid_front_photo, agreement_is_current,
-    BILLING_FEE_ZAR, compute_bucket, db, get_current_user, is_billable, is_cover_agent, logger,
-    next_reference_number, now_utc, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary,
-)
+from core.auth import get_current_user, is_cover_agent
+from core.config import BILLING_FEE_ZAR, logger
+from core.db import db
+from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
+from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket
+from core.storage import _looks_like_base64_image, _valid_front_photo, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
+from core.util import agreement_is_current, is_billable, now_utc
 from models.submission import VehicleSubmission
 from services.submission_builder import _build_submission_doc, next_version_reference
 

@@ -9,7 +9,8 @@ import governance
 import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException, Query
 
-from server import db, JWT_EXPIRES_IN, JWT_SECRET, logger  # late import: loaded after server is defined
+from core.config import JWT_EXPIRES_IN, JWT_SECRET, logger
+from core.db import db
 
 
 def hash_password(pw: str) -> str:

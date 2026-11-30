@@ -85,7 +85,8 @@ def test_public_valuation_state_machine_and_rate_limits(monkeypatch):
     async def fake_send_email(to, subject, html):
         sent.append(to)
         return True
-    monkeypatch.setattr(server, "send_email", fake_send_email)
+    import core.util
+    monkeypatch.setattr(core.util, "send_email", fake_send_email)
 
     def lead(phone, **seller):
         return {"seller": {"full_name": "Thandi M", "phone": phone, "email": "seller@example.com", "consent_accepted": True, **seller},

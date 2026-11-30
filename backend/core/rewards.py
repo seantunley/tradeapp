@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import uuid
 
-from server import db, now_utc  # late import: loaded after server is defined
+from core.db import db
+from core.util import now_utc
 
 
 async def get_user_reward_balance(user_id: str) -> int:

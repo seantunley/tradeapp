@@ -37,21 +37,13 @@ from pydantic import BaseModel, EmailStr
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from server import (
-    is_manager,
-    is_cover_agent,
-    agreement_is_current,
-    db,
-    get_current_user,
-    verify_password,
-    hash_password,
-    sign_token,
-    _get_user_dealership_id,
-    allocate_unique_code,
-    logger,
-    JWT_SECRET,
-    RegisterRequest,
-)
+from core.auth import is_manager, is_cover_agent, get_current_user, verify_password, hash_password, sign_token
+from core.config import logger, JWT_SECRET
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.util import agreement_is_current
+from models.registration import RegisterRequest
+from services.referral import allocate_unique_code
 
 
 router = APIRouter()

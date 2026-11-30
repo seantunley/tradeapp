@@ -6,10 +6,11 @@ from typing import Optional
 
 from models.submission import VehicleSubmission
 
-from server import (  # late import: loaded after server is defined
-    _get_user_dealership_id, _looks_like_base64_image, db, logger, now_utc, upload_image_to_cloudinary,
-    upload_photos_dict_to_cloudinary,
-)
+from core.config import logger
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.storage import _looks_like_base64_image, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
+from core.util import now_utc
 
 
 async def next_version_reference(base_ref: str) -> str:

@@ -6,7 +6,11 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from server import _get_user_dealership_id, BILLING_FEE_ZAR, db, get_current_user, REPORT_CATALOG, require_admin  # late import: server loads routes last
+from core.auth import get_current_user, require_admin
+from core.config import BILLING_FEE_ZAR
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.report_catalog import REPORT_CATALOG
 
 router = APIRouter()
 

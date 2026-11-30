@@ -9,7 +9,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table
 
-from server import _fmt_zar  # late import: server loads this package last
+from core.pdf_support import _fmt_zar
 from .theme import MUTED, body, row_style, section_title, small, val_style, value_cell
 from .context import PdfContext
 

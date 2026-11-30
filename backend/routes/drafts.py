@@ -9,10 +9,10 @@ import trash
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from server import (  # late import: server loads routes last
-    _looks_like_base64_image, db, get_current_user, now_utc, upload_image_to_cloudinary,
-    upload_photos_dict_to_cloudinary,
-)
+from core.auth import get_current_user
+from core.db import db
+from core.storage import _looks_like_base64_image, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
+from core.util import now_utc
 
 router = APIRouter()
 

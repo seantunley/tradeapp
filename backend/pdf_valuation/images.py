@@ -9,7 +9,8 @@ from PIL import Image as PILImage
 from reportlab.lib.units import mm
 from reportlab.platypus import Image as RLImage
 
-from server import _pdf_http, logger  # late import: server loads this package last
+from core.config import logger
+from core.pdf_support import _pdf_http
 
 
 class PdfImages:

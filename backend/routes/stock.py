@@ -84,15 +84,11 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from server import (
-    is_manager,
-    is_cover_agent,
-    db,
-    get_current_user,
-    now_utc,
-    _get_user_dealership_id,
-    _sanitise_deal_int,
-)
+from core.auth import is_manager, is_cover_agent, get_current_user
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.deals import _sanitise_deal_int
+from core.util import now_utc
 
 
 router = APIRouter()

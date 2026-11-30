@@ -13,10 +13,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage
 from pydantic import BaseModel
 
-from server import (  # late import: server loads routes last
-    _get_user_dealership_id, _parse_license_disk_string, db, get_current_user, LicenseDiskDecodeRequest,
-    logger, upload_image_to_cloudinary,
-)
+from core.auth import get_current_user
+from core.config import logger
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
+from core.storage import upload_image_to_cloudinary
 
 router = APIRouter()
 

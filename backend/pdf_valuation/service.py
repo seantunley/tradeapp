@@ -7,7 +7,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
-from server import _compute_service_gap, _fmt_zar  # late import: server loads this package last
+from core.pdf_support import _compute_service_gap, _fmt_zar
 from .theme import BLACK, DANGER, INK, OK, PAPER, WARN, body, row_style, section_title, small, val_style, value_cell
 from .context import PdfContext
 from .images import as_rlimage

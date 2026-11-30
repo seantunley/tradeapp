@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from server import logger  # late import: loaded after server is defined
+from core.config import logger
 
 
 # ============ Market analysis (AI) ============

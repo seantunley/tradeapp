@@ -5,10 +5,14 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 
-from server import (  # late import: server loads routes last
-    _compute_deal_profit, _get_user_dealership_id, _valid_front_photo, auto_expire_pending_deal_outcomes,
-    BILLING_FEE_ZAR, db, get_current_user, is_billable, parse_iso, REPORT_CATALOG, require_admin,
-)
+from core.auth import get_current_user, require_admin
+from core.config import BILLING_FEE_ZAR
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.deals import _compute_deal_profit, auto_expire_pending_deal_outcomes
+from core.report_catalog import REPORT_CATALOG
+from core.storage import _valid_front_photo
+from core.util import is_billable, parse_iso
 
 router = APIRouter()
 

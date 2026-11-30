@@ -6,7 +6,9 @@ from typing import Optional
 
 from core.auth import is_cover_agent
 
-from server import db, logger, now_utc  # late import: loaded after server is defined
+from core.config import logger
+from core.db import db
+from core.util import now_utc
 
 
 async def next_reference_number() -> str:

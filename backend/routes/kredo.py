@@ -39,23 +39,11 @@ from services.referral import allocate_unique_code  # noqa: F401 (kept for parit
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from server import (
-    db,
-    get_current_user,
-    get_user_flexible,
-    now_utc,
-    logger,
-    _can_access_submission,
-    # Cloudinary is initialised in server.py's module scope so both the
-    # server route file and the extracted route modules must import
-    # these two symbols rather than referring to bare module-level
-    # names. Prior to Aug 2026 this file referenced `CLOUDINARY_ENABLED`
-    # and `cloudinary` directly, which raised NameError inside the
-    # CarTrust callback and stranded the freshly downloaded PDFs with
-    # `fetch_error: NameError: name 'CLOUDINARY_ENABLED' is not
-    # defined` on FB-000154.
-    CLOUDINARY_ENABLED,
-)
+from core.auth import get_current_user, get_user_flexible
+from core.config import logger, CLOUDINARY_ENABLED
+from core.db import db
+from core.dealerships import _can_access_submission
+from core.util import now_utc
 from services.kredo_support import _kredo_502
 
 

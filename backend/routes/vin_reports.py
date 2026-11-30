@@ -49,7 +49,10 @@ from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 
 # Late-import from `server` — safe because this file is only imported
 # at the bottom of `server.py` once all these names are defined.
-from server import db, get_current_user, get_user_flexible, now_utc, logger
+from core.auth import get_current_user, get_user_flexible
+from core.config import logger
+from core.db import db
+from core.util import now_utc
 
 # Reuse the same normalisation helper the /kredo/vin-history route uses
 # so the shape stored on the order matches what the app already knows
@@ -418,7 +421,7 @@ async def order_vin_report(
     _vendor_status = None
     if isinstance(result, dict):
         _vendor_status = str(result.get("status") or "").lower().strip()
-    from server import vendor_result_has_data
+    from core.report_catalog import vendor_result_has_data
     if (
         not result
         or (_vendor_status and _vendor_status not in {"ok", "success"})

@@ -38,16 +38,11 @@ from pydantic import BaseModel, Field
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from server import (
-    is_manager,
-    is_cover_agent,
-    logger,
-    db,
-    get_current_user,
-    require_admin,
-    now_utc,
-    send_push_gated,
-)
+from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
+from core.config import logger
+from core.db import db
+from core.notifications import send_push_gated
+from core.util import now_utc
 
 
 router = APIRouter()

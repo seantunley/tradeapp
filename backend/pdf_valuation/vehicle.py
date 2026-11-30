@@ -4,7 +4,8 @@ from __future__ import annotations
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
-from server import db, logger  # late import: server loads this package last
+from core.config import logger
+from core.db import db
 from .theme import CONTENT_W_MM, INK, PAPER, row_style, section_title, small, value_cell
 from .context import PdfContext
 from .images import as_rlimage

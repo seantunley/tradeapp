@@ -5,7 +5,8 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 
-from server import _fmt_zar, _pdf_http, _prefetch_pdf_images, logger  # late import: loaded after server is defined
+from core.config import logger
+from core.pdf_support import _fmt_zar, _pdf_http, _prefetch_pdf_images
 
 
 async def _build_reconditioning_pdf(sub: dict) -> bytes:

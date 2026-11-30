@@ -24,96 +24,10 @@ from llm_compat import UserMessage  # OpenAI / Google Gemini, your own keys
 from services.kredo_client import get_kredo_client, KredoAPIError  # noqa: E402
 from services.sa_id import validate_sa_id  # noqa: E402
 from services.referral import allocate_unique_code  # noqa: E402
+from core.config import (ROOT_DIR, DATABASE_URL, DB_NAME, JWT_SECRET, JWT_EXPIRES_IN, ADMIN_EMAIL, ADMIN_PASSWORD, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, CLOUDINARY_ENABLED, logger, ARCHIVE_AFTER_DAYS, BILLING_FEE_ZAR, AGREEMENT_TERMS_FROM, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER, KREDO_SPECS_PATH)  # noqa: F401  (re-exported)
+from core.db import client, db  # noqa: F401
+from core.util import (send_email, agreement_is_current, now_utc, parse_iso, is_billable, _read_kredo_specs, TickerEntry)  # noqa: F401
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
-
-# Phase 4.4 (2026-10-06): mirror the mobile `.web-build-env` sidecar
-# pattern for CORS. If `CORS_ALLOWED_ORIGINS` is missing from the env
-# (e.g. a pod init clobbered `/app/backend/.env`), fall back to the
-# comma-separated list stored in `/app/backend/.cors-origins`. The
-# CORSMiddleware (added at the bottom of this file) still reads from
-# `os.environ["CORS_ALLOWED_ORIGINS"]`, so we only need to re-populate
-# that variable here.
-if not os.environ.get("CORS_ALLOWED_ORIGINS"):
-    _cors_sidecar = ROOT_DIR / ".cors-origins"
-    if _cors_sidecar.exists():
-        _sidecar_value = _cors_sidecar.read_text().strip()
-        if _sidecar_value:
-            os.environ["CORS_ALLOWED_ORIGINS"] = _sidecar_value
-
-DATABASE_URL = os.environ['DATABASE_URL']  # postgresql://...
-DB_NAME = os.environ['DB_NAME']
-# JWT signing secret MUST come from the environment — no fallback,
-# because a predictable "dev_secret" default in production would
-# undermine every session token. Local dev provides this via backend/.env.
-JWT_SECRET = os.environ.get('JWT_SECRET')
-if not JWT_SECRET:
-    raise RuntimeError(
-        "JWT_SECRET environment variable is required. Set a long random "
-        "string in backend/.env (dev) or the deployment env panel (prod)."
-    )
-JWT_EXPIRES_IN = int(os.environ.get('JWT_EXPIRES_IN', '604800'))
-ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
-# The initial admin password MUST be provided via the environment. We do
-# NOT fall back to a hardcoded default so production boots fail-fast if
-# the operator forgets to set it (vs silently seeding a well-known
-# admin credential). Local dev provides this via backend/.env.
-ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
-if not ADMIN_PASSWORD:
-    raise RuntimeError(
-        "ADMIN_PASSWORD environment variable is required. Set it in "
-        "backend/.env (dev) or the deployment env panel (prod) before starting the API."
-    )
-
-
-# ============ Cloudinary (image hosting) ============
-# Photos are uploaded to Cloudinary server-side; MongoDB stores only the
-# returned secure HTTPS URL. Legacy base64 photos from prior submissions are
-# left untouched (Option B) — the helper is a no-op for anything that is
-# already an https URL.
-import cloudinary
-import cloudinary.uploader
-
-CLOUDINARY_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME", "")
-CLOUDINARY_API_KEY = os.environ.get("CLOUDINARY_API_KEY", "")
-CLOUDINARY_API_SECRET = os.environ.get("CLOUDINARY_API_SECRET", "")
-CLOUDINARY_ENABLED = bool(
-    CLOUDINARY_CLOUD_NAME and CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET
-)
-if CLOUDINARY_ENABLED:
-    cloudinary.config(
-        cloud_name=CLOUDINARY_CLOUD_NAME,
-        api_key=CLOUDINARY_API_KEY,
-        api_secret=CLOUDINARY_API_SECRET,
-        secure=True,
-    )
-
-
-async def send_email(
-    *,
-    to: str,
-    subject: str,
-    html: str,
-    from_name: Optional[str] = None,
-) -> bool:
-    """Fire-and-forget email dispatch via Resend (your own account; see
-    email_direct.py). Attachments are not supported — pass a PDF link in the
-    HTML body instead. Returns True on 2xx, False otherwise.
-    """
-    # Name kept for its call sites; it now sends through your own Resend account (email_direct.py).
-    from email_direct import resend_configured, send_via_resend
-    if not resend_configured():
-        logging.getLogger(__name__).warning("RESEND_API_KEY / EMAIL_FROM_ADDRESS not set — skipping email to %s", to)
-        return False
-    return await send_via_resend(
-        to=to, subject=subject, html=html,
-        from_name=(from_name or os.environ.get("EMAIL_FROM_NAME") or "TradeAPP").strip(),
-    )
-
-
-client = AsyncIOMotorClient(DATABASE_URL)
-db = client[DB_NAME]
 
 app = FastAPI(
     openapi_url="/api/openapi.json",
@@ -121,66 +35,6 @@ app = FastAPI(
     redoc_url="/api/redoc",
 )
 api_router = APIRouter(prefix="/api")
-
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
-
-
-# ============ Helpers ============
-# How many days after a submission is CREATED before it archives (moves
-# to read-only history + PDF gets a red "SUBMISSION EXPIRED" banner).
-# The clock runs from `created_at` (raw submission date) not `priced_at`,
-# so a dealer always has the same predictable window to record an
-# outcome regardless of how quickly TradeAPP priced the car.
-ARCHIVE_AFTER_DAYS = 30
-BILLING_FEE_ZAR = 50.0
-# The fee terms changed on this date (R50 incl. VAT on every submission, no 24-hour waiver). An acceptance
-# recorded before it was of the old terms, so the dealer is asked to accept the current ones again.
-AGREEMENT_TERMS_FROM = "2026-11-30T00:00:00+00:00"
-
-
-def agreement_is_current(accepted_at) -> bool:
-    return bool(accepted_at) and str(accepted_at) >= AGREEMENT_TERMS_FROM
-
-# ============ TradeAPP Rewards ============
-# 1 point per submission that becomes billable. 50 points redeems for a
-# R500 Takealot voucher. Points are per USER (not per dealership).
-REWARD_POINT_LABEL = "TradeAPP Rewards"
-REWARD_POINTS_PER_VOUCHER = 50
-REWARD_VOUCHER_VALUE_ZAR = 500
-REWARD_VOUCHER_PROVIDER = "Takealot"
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def parse_iso(ts: Optional[str]) -> Optional[datetime]:
-    if not ts:
-        return None
-    try:
-        dt = datetime.fromisoformat(ts)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt
-    except (TypeError, ValueError):  # not an ISO timestamp
-        return None
-
-
-def is_billable(sub: dict) -> bool:
-    """Every submission is billable at the flat R50 fee.
-
-    Aug 2026: dropped the 24h SLA waiver — dealers pay R50 as soon as
-    they submit a vehicle, whether TradeAPP prices it inside the SLA
-    window, outside it, or not at all. Retracted submissions are the
-    only carve-out (usage debits are excluded from wallet recompute
-    via the `retracted` filter in `routes/billing.py`).
-    """
-    if not sub:
-        return False
-    if sub.get("retracted"):
-        return False
-    return True
 
 
 # ============ TradeAPP Rewards helpers ============
@@ -212,17 +66,6 @@ from models.registration import (
 # /auth/me (GET + PATCH), and /referral/lookup.
 
 
-# The Kredo vehicle catalogue shipped with the backend, gzip-compressed (ARCH-12: 8.5 MB as plain JSON; the raw
-# 22 MB vendor workbook it is generated from now lives in data/, outside the deployed backend).
-KREDO_SPECS_PATH = ROOT_DIR / "vehicle_specs_kredo.json.gz"
-
-
-def _read_kredo_specs() -> list:
-    import gzip
-    with gzip.open(KREDO_SPECS_PATH, "rt", encoding="utf-8") as f:
-        return json.load(f)
-
-
 # ---------------------------------------------------------------------------
 # Live Submissions Ticker (dealer-home, web-only)
 # ---------------------------------------------------------------------------
@@ -235,17 +78,6 @@ def _read_kredo_specs() -> list:
 # No VIN, no plate, no prices, no contact details. Public submissions
 # are anonymised to "Someone" / "" so the private seller's identity
 # never leaks.
-
-class TickerEntry(BaseModel):
-    id: str
-    first_name: str
-    dealership_name: str
-    year: int
-    make: str
-    model: str
-    derivative: str = ""
-    action: Literal["cover", "trade", "evaluation"]
-    created_at: str  # ISO 8601
 
 
 # ============ Deal Tracking & Profit Analysis ============

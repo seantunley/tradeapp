@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import HTTPException
 from services.kredo_client import KredoAPIError
 
-from server import logger  # late import: loaded after server is defined
+from core.config import logger
 
 
 def _kredo_502(e: KredoAPIError) -> HTTPException:
@@ -112,7 +112,8 @@ async def _ocr_plate_from_disk_photo(photo_url: str) -> Optional[str]:
 
     # Reuse the existing decode endpoint's handler.
     try:
-        from server import decode_license_disk, LicenseDiskDecodeRequest
+        from core.licence_disc_parser import LicenseDiskDecodeRequest
+        from routes.licence_disc import decode_license_disk
     except Exception:
         logger.exception("ocr_plate_from_photo: could not import decode_license_disk")
         return None

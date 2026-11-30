@@ -38,7 +38,10 @@ from pydantic import BaseModel, Field
 
 from services.outvin_client import fetch_outvin_spec
 
-from server import db, require_admin, now_utc, logger
+from core.auth import require_admin
+from core.config import logger
+from core.db import db
+from core.util import now_utc
 
 
 router = APIRouter()

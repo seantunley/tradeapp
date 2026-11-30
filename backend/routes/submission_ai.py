@@ -9,7 +9,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage
 
-from server import _get_user_dealership_id, db, get_current_user, logger, now_utc  # late import: server loads routes last
+from core.auth import get_current_user
+from core.config import logger
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.util import now_utc
 from services.market_analysis_context import _market_analysis_context
 
 router = APIRouter()

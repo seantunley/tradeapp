@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import List
 
-from server import db, logger  # late import: loaded after server is defined
+from core.config import logger
+from core.db import db
 
 
 async def send_push(recipients: List[str], data: dict) -> None:

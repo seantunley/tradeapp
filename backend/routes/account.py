@@ -9,7 +9,10 @@ from fastapi.responses import Response
 from models.registration import DealershipUpdate
 from pydantic import BaseModel, Field
 
-from server import agreement_is_current, BILLING_FEE_ZAR, db, get_current_user, get_user_flexible, logger, now_utc  # late import: server loads routes last
+from core.auth import get_current_user, get_user_flexible
+from core.config import BILLING_FEE_ZAR, logger
+from core.db import db
+from core.util import agreement_is_current, now_utc
 
 router = APIRouter()
 

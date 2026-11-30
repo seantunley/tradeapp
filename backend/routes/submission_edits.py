@@ -7,7 +7,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from server import _compute_deal_profit, _get_user_dealership_id, _sanitise_deal_int, db, get_current_user, is_manager  # late import: server loads routes last
+from core.auth import get_current_user, is_manager
+from core.db import db
+from core.dealerships import _get_user_dealership_id
+from core.deals import _compute_deal_profit, _sanitise_deal_int
 
 router = APIRouter()
 

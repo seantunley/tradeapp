@@ -10,7 +10,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from server import _read_kredo_specs, _resolve_user_from_token, client, db, KREDO_SPECS_PATH, logger, require_admin  # late import: server loads routes last
+from core.auth import _resolve_user_from_token, require_admin
+from core.config import KREDO_SPECS_PATH, logger
+from core.db import client, db
+from core.util import _read_kredo_specs
 
 router = APIRouter()
 

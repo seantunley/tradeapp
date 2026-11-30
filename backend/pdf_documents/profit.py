@@ -5,9 +5,9 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 
-from server import (  # late import: loaded after server is defined
-    _compute_deal_profit, _pdf_http, _prefetch_pdf_images, logger,
-)
+from core.config import logger
+from core.deals import _compute_deal_profit
+from core.pdf_support import _pdf_http, _prefetch_pdf_images
 
 
 async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:

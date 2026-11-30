@@ -9,9 +9,11 @@ from pydantic import BaseModel
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _kredo_502
 
-from server import (  # late import: loaded after server is defined
-    _can_access_submission, db, get_current_user, logger, now_utc,
-)
+from core.auth import get_current_user
+from core.config import logger
+from core.db import db
+from core.dealerships import _can_access_submission
+from core.util import now_utc
 
 router = APIRouter()
 

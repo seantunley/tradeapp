@@ -6,7 +6,8 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from server import db, require_admin  # late import: loaded after server is defined
+from core.auth import require_admin
+from core.db import db
 
 router = APIRouter()
 

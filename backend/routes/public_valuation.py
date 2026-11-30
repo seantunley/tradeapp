@@ -309,7 +309,9 @@ async def public_decode_disk(payload: dict, request: Request):
     and a light per-IP rate limit (20/day) so bots can't burn through the
     LLM OCR budget.
     """
-    from server import db, decode_license_disk, LicenseDiskDecodeRequest
+    from core.db import db
+    from core.licence_disc_parser import LicenseDiskDecodeRequest
+    from routes.licence_disc import decode_license_disk
 
     ip = _client_ip(request)
     # Standalone rate-limit bucket for OCR calls (separate from submissions).
@@ -335,7 +337,7 @@ async def submit_public_valuation(
     payload: PublicSubmissionCreate,
     request: Request,
 ):
-    from server import db  # late import to avoid circular
+    from core.db import db
 
     ip = _client_ip(request)
     ua = (request.headers.get("user-agent", "") or "")[:120]
@@ -411,7 +413,8 @@ async def submit_public_valuation(
 @router.get("/public/valuation/{reference}/pdf")
 async def public_valuation_pdf(reference: str, t: str = ""):
     """Tokenised, expiring PDF download used inside WhatsApp messages."""
-    from server import db, _build_valuation_pdf  # late import
+    from core.db import db
+    from pdf_valuation import _build_valuation_pdf
 
     sub = await db.public_submissions.find_one({"reference": reference}, {"_id": 0})
     if not sub:
@@ -476,7 +479,7 @@ async def _require_admin(request: Request) -> dict:
         token = request.query_params.get("access_token", "") or ""
     if not token:
         raise HTTPException(401, "Not authenticated")
-    from server import _resolve_user_from_token  # late import
+    from core.auth import _resolve_user_from_token
     user = await _resolve_user_from_token(token)
     if not user or user.get("role") != "admin":
         raise HTTPException(403, "Admin only")
@@ -485,7 +488,7 @@ async def _require_admin(request: Request) -> dict:
 
 @router.get("/admin/public-submissions")
 async def admin_list_public(admin_user: dict = Depends(_require_admin), bucket: str = "pending"):
-    from server import db
+    from core.db import db
     filt: dict = {}
     # Every silo except "deleted" hides soft-deleted rows so admins don't
     # see the same lead twice. We use `deleted_at` as the soft-delete
@@ -536,7 +539,7 @@ async def admin_list_public(admin_user: dict = Depends(_require_admin), bucket: 
 
 @router.get("/admin/public-submissions/{sub_id}")
 async def admin_get_public(sub_id: str, admin_user: dict = Depends(_require_admin)):
-    from server import db
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -547,7 +550,7 @@ async def admin_get_public(sub_id: str, admin_user: dict = Depends(_require_admi
 
 @router.post("/admin/public-submissions/{sub_id}/price")
 async def admin_price_public(sub_id: str, payload: PriceIn, admin_user: dict = Depends(_require_admin)):
-    from server import db
+    from core.db import db
     now = datetime.now(timezone.utc).isoformat()
     # RE-pricing an already-delivered lead resets it back to a fresh
     # "priced" state so the admin can deliver again. This is what moves
@@ -592,7 +595,7 @@ async def admin_delete_public(sub_id: str, admin_user: dict = Depends(_require_a
 
     Response mirrors the price/deliver endpoints for consistency.
     """
-    from server import db
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -626,7 +629,7 @@ async def admin_restore_public(sub_id: str, admin_user: dict = Depends(_require_
     Priced). Clears the `deleted_*` markers. If the lead was priced
     before deletion its price + priced_at are preserved so it lands
     back in the Priced silo automatically."""
-    from server import db
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -650,7 +653,7 @@ async def admin_public_market_values(sub_id: str, admin_user: dict = Depends(_re
     2019 ON` rather than the user's `3 Series`). Always returns 200
     with a status envelope — ingress rewrites 5xx responses to HTML so
     we can't rely on the client seeing the raw detail."""
-    from server import db
+    from core.db import db
     from services.kredo_client import get_kredo_client, KredoAPIError
     from routes.kredo import _resolve_kredo_identifiers, _parse_kredo_value
 
@@ -746,7 +749,7 @@ async def admin_public_market_values(sub_id: str, admin_user: dict = Depends(_re
 
 @router.post("/admin/public-submissions/{sub_id}/deliver")
 async def admin_deliver_public(sub_id: str, payload: DeliverIn, admin_user: dict = Depends(_require_admin)):
-    from server import db
+    from core.db import db
     sub = await db.public_submissions.find_one(
         {"$or": [{"id": sub_id}, {"reference": sub_id}]}, {"_id": 0}
     )
@@ -777,7 +780,7 @@ async def admin_deliver_public(sub_id: str, payload: DeliverIn, admin_user: dict
         # Actually send it (RTE-13: this used to record the email as delivered without sending anything).
         # Only a successful send is recorded as delivered; a failure is logged and reported to the admin.
         from html import escape as _html_escape
-        from server import send_email
+        from core.util import send_email
         subject = payload.email_subject or f"Your TradeAPP valuation for {sub['reference']}"
         body_text = (payload.email_body or "").replace("{{pdf_url}}", pdf_url)
         if pdf_url not in body_text:

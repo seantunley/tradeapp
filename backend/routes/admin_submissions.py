@@ -9,10 +9,13 @@ import trash
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from server import (  # late import: server loads routes last
-    _enrich_submissions_with_covers, _valid_front_photo, ARCHIVE_AFTER_DAYS, BILLING_FEE_ZAR,
-    compute_bucket, db, is_billable, logger, now_utc, require_admin, send_push, send_push_gated,
-)
+from core.auth import require_admin
+from core.config import ARCHIVE_AFTER_DAYS, BILLING_FEE_ZAR, logger
+from core.db import db
+from core.deals import _enrich_submissions_with_covers, compute_bucket
+from core.notifications import send_push, send_push_gated
+from core.storage import _valid_front_photo
+from core.util import is_billable, now_utc
 
 router = APIRouter()
 

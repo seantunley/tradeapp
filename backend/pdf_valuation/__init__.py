@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from server import _prefetch_pdf_images  # late import: server loads this package last
+from core.pdf_support import _prefetch_pdf_images
 
 from .cartrust import add_cartrust
 from .context import PdfContext

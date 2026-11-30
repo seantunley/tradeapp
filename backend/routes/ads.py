@@ -28,7 +28,9 @@ from pydantic import BaseModel, Field
 # imported, `server.py` has already executed everything above its
 # `include_router(...)` call, so `db`, `require_admin`, etc. all exist
 # on the partially-initialised `server` module.
-from server import db, require_admin, get_current_user, parse_iso
+from core.auth import require_admin, get_current_user
+from core.db import db
+from core.util import parse_iso
 
 
 router = APIRouter()

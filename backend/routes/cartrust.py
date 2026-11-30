@@ -18,9 +18,10 @@ from services.cartrust_ownership import _derive_ownership_status, _derive_owners
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
-from server import (  # late import: loaded after server is defined
-    CLOUDINARY_ENABLED, db, get_current_user, get_user_flexible, logger, now_utc,
-)
+from core.auth import get_current_user, get_user_flexible
+from core.config import CLOUDINARY_ENABLED, logger
+from core.db import db
+from core.util import now_utc
 
 router = APIRouter()
 

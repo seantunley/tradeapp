@@ -14,7 +14,11 @@ from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
-from server import BILLING_FEE_ZAR, db, hash_password, logger, now_utc, require_admin, upload_image_to_cloudinary  # late import: server loads routes last
+from core.auth import hash_password, require_admin
+from core.config import BILLING_FEE_ZAR, logger
+from core.db import db
+from core.storage import upload_image_to_cloudinary
+from core.util import now_utc
 
 router = APIRouter()
 

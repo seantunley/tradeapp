@@ -10,7 +10,12 @@ from pydantic import BaseModel
 from routes.kredo import _ensure_market_values
 from services.kredo_client import get_kredo_client, KredoAPIError
 
-from server import _can_access_submission, _parse_license_disk_string, db, get_current_user, logger, now_utc  # late import: server loads routes last
+from core.auth import get_current_user
+from core.config import logger
+from core.db import db
+from core.dealerships import _can_access_submission
+from core.licence_disc_parser import _parse_license_disk_string
+from core.util import now_utc
 
 router = APIRouter()
 

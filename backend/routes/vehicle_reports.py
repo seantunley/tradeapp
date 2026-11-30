@@ -10,10 +10,12 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
-from server import (  # late import: server loads routes last
-    _can_access_submission, _get_user_dealership_id, db, get_current_user, get_user_flexible, logger,
-    now_utc, REPORT_CATALOG, vendor_result_has_data,
-)
+from core.auth import get_current_user, get_user_flexible
+from core.config import logger
+from core.db import db
+from core.dealerships import _can_access_submission, _get_user_dealership_id
+from core.report_catalog import REPORT_CATALOG, vendor_result_has_data
+from core.util import now_utc
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()

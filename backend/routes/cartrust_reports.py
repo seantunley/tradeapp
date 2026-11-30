@@ -10,7 +10,9 @@ from fastapi.responses import Response
 from pdf_documents.cartrust import _render_cartrust_pdf_from_json
 from services.cartrust_ownership import _derive_ownership_status, _derive_ownership_summary, _pdf_extract_ownership_summary, _pdf_has_ownership_rows
 
-from server import db, get_current_user, get_user_flexible, logger  # late import: loaded after server is defined
+from core.auth import get_current_user, get_user_flexible
+from core.config import logger
+from core.db import db
 
 router = APIRouter()
 

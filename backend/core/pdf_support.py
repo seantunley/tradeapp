@@ -11,7 +11,7 @@ from typing import Optional
 
 import httpx
 
-from server import logger, ROOT_DIR  # late import: loaded after server is defined
+from core.config import logger, ROOT_DIR
 
 
 # ---------------------------------------------------------------------------

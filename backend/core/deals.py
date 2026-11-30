@@ -7,7 +7,8 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from server import ARCHIVE_AFTER_DAYS, db  # late import: loaded after server is defined
+from core.config import ARCHIVE_AFTER_DAYS
+from core.db import db
 
 
 def compute_bucket(sub: dict) -> str:
