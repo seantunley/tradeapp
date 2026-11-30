@@ -38,11 +38,11 @@ from datetime import datetime, timezone, timedelta, date
 from typing import Any, Optional
 
 import docstore
+from core import invoice_ledger
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr
 
 from docstore import AsyncIOMotorDatabase
-from pymongo.errors import DuplicateKeyError
 from xml.sax.saxutils import escape as _xml_escape
 from reportlab.lib import colors as _rlcolors
 from reportlab.lib.pagesizes import A4
@@ -957,44 +957,48 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
     if not d:
         return None
     start, end = _period_bounds(year, month)
-    line_items = await _invoice_line_items(dealership_id, start, end)
-    # A period can be invoiced again only for charges that reached it after its invoice was issued: those go
-    # on a supplementary invoice, so the wallet and the issued invoices never diverge (R32-13).
-    issued = await _db.dealer_invoices.find({"dealership_id": dealership_id, "period_start": start.date().isoformat()},
-                                            {"_id": 0, "line_items": 1, "supplement": 1}).to_list(None)
-    if issued:
-        on_invoice = {(li.get("type"), li.get("source_id")) for inv in issued for li in inv.get("line_items") or []}
-        line_items = [li for li in line_items if (li.get("type"), li.get("source_id")) not in on_invoice]
-    supplement = max((inv.get("supplement") or 0 for inv in issued), default=-1) + 1
-    if not line_items:
-        return None
+    period_start = start.date().isoformat()
     company = await _get_company_settings()
     vat_percent = _vat_rate(company)
-    doc = {
-        "id": str(uuid.uuid4()),
-        "reference": await _next_ref("inv_seq", "INV"),
-        "dealership_id": dealership_id,
-        "period_start": start.date().isoformat(),
-        "period_end": (end - timedelta(days=1)).date().isoformat(),
-        "period_label": start.strftime("%B %Y") + (f" (supplementary {supplement})" if supplement else ""),
-        "supplement": supplement,
-        # The legal details as they were when it was issued: later edits to the company settings or the
-        # dealership don't change an issued tax invoice (R32-13).
-        "issuer": {k: v for k, v in company.items() if k != "_id"},
-        "customer": {k: d.get(k) for k in _CUSTOMER_FIELDS if k in d},
-        "line_items": line_items,
-        **_invoice_totals(line_items, vat_percent),
-        "vat_rate_percent": vat_percent,
-        "total_paid_cents": 0,
-        "status": "outstanding",
-        "generated_at": _now_utc(),
-        "generated_by": generated_by,
-    }
-    # The PDF is rendered on demand from the stored line items (Cloudinary blocks raw PDFs).
-    try:
+    # One run per dealership and period at a time, in one transaction (#37 RR-2): the charges are read, the ones no
+    # invoice has billed yet are kept, and the invoice, its number and one allocation per charge commit together.
+    # A concurrent run waits and then finds nothing left to bill, so no charge is billed twice and no invoice number
+    # is used up by a run that doesn't issue an invoice.
+    async with docstore.transaction(_db):
+        await docstore.lock(f"invoice:{dealership_id}:{period_start}")
+        line_items = await _invoice_line_items(dealership_id, start, end)
+        billed = await invoice_ledger.already_invoiced(_db, line_items)
+        # A period already invoiced gets a supplementary invoice for the charges that reached it later (R32-13).
+        line_items = [li for li in line_items if invoice_ledger.charge_key(li) not in billed]
+        if not line_items:
+            return None
+        issued = await _db.dealer_invoices.find({"dealership_id": dealership_id, "period_start": period_start},
+                                                {"_id": 0, "supplement": 1}).to_list(None)
+        supplement = max((inv.get("supplement") or 0 for inv in issued), default=-1) + 1
+        now = _now_utc()
+        doc = {
+            "id": str(uuid.uuid4()),
+            "reference": await _next_ref("inv_seq", "INV"),
+            "dealership_id": dealership_id,
+            "period_start": period_start,
+            "period_end": (end - timedelta(days=1)).date().isoformat(),
+            "period_label": start.strftime("%B %Y") + (f" (supplementary {supplement})" if supplement else ""),
+            "supplement": supplement,
+            # The legal details as they were when it was issued: later edits to the company settings or the
+            # dealership don't change an issued tax invoice (R32-13).
+            "issuer": {k: v for k, v in company.items() if k != "_id"},
+            "customer": {k: d.get(k) for k in _CUSTOMER_FIELDS if k in d},
+            "line_items": line_items,
+            **_invoice_totals(line_items, vat_percent),
+            "vat_rate_percent": vat_percent,
+            "total_paid_cents": 0,
+            "status": "outstanding",
+            "generated_at": now,
+            "generated_by": generated_by,
+        }
+        # The PDF is rendered on demand from the stored line items (Cloudinary blocks raw PDFs).
         await _db.dealer_invoices.insert_one(doc)
-    except DuplicateKeyError:  # a concurrent run invoiced this period first (unique dealership + period index)
-        return None
+        await _db[invoice_ledger.ALLOCATIONS].insert_many(invoice_ledger.allocation_rows(doc, line_items, now))
     to_addr = email_to or (d.get("accounts_contact") or {}).get("email")
     if to_addr and await _email_invoice(doc, doc["customer"], doc["issuer"], to_addr,
                                         f"Invoice {doc['reference']} — {doc['period_label']} — {company['trading_name']}"):
@@ -1031,16 +1035,46 @@ async def run_monthly_invoice_batch(year: Optional[int] = None, month: Optional[
         except Exception:
             failed += 1
             logger.exception("Monthly invoice for %s failed", d["id"])
-        # Late arrivals: charges that reached the month before after its invoice was issued (supplementary invoice).
-        py, pm = (year - 1, 12) if month == 1 else (year, month - 1)
-        try:
-            if await _create_invoice(d["id"], py, pm, "system:cron"):
-                generated += 1
-        except Exception:
-            failed += 1
-            logger.exception("Supplementary invoice for %s (%s-%02d) failed", d["id"], py, pm)
     logger.info("Monthly invoice batch: %s generated, %s skipped, %s failed (period=%s-%02d)", generated, skipped, failed, year, month)
     return {"generated": generated, "skipped": skipped, "failed": failed, "year": year, "month": month}
+
+
+RECONCILE_MONTHS = 13
+
+
+def _sast_month(iso: Optional[str]) -> Optional[tuple[int, int]]:
+    try:
+        t = datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(SAST)
+        return t.year, t.month
+    except ValueError:
+        return None
+
+
+async def reconcile_uninvoiced_charges(months: int = RECONCILE_MONTHS, now: Optional[datetime] = None) -> dict:
+    """Invoice every charge from the last `months` completed months that no invoice has billed yet, whatever the
+    monthly markers say (#37 RR-1). Each goes on a supplementary invoice for its own month. Run daily by the
+    scheduler; the charge queries use the date indexes, and the ledger says exactly what is billed."""
+    now = (now or datetime.now(timezone.utc)).astimezone(SAST)
+    end = datetime(now.year, now.month, 1, tzinfo=SAST)  # the current month is invoiced after it ends
+    y, m = now.year, now.month - months
+    while m < 1:
+        y, m = y - 1, m + 12
+    start = datetime(y, m, 1, tzinfo=SAST)
+    generated = failed = 0
+    async for d in _db.dealerships.find({}, {"_id": 0, "id": 1}):
+        lines = await _invoice_line_items(d["id"], start, end)
+        billed = await invoice_ledger.already_invoiced(_db, lines)
+        periods = {_sast_month(li.get("charged_at")) for li in lines if invoice_ledger.charge_key(li) not in billed}
+        for period in sorted(p for p in periods if p):
+            try:
+                if await _create_invoice(d["id"], *period, "system:reconcile"):
+                    generated += 1
+            except Exception:
+                failed += 1
+                logger.exception("Reconciling uninvoiced charges for %s (%s-%02d) failed", d["id"], *period)
+    if generated or failed:
+        logger.info("Invoice reconciliation: %s supplementary invoices, %s failed", generated, failed)
+    return {"generated": generated, "failed": failed, "from": start.date().isoformat(), "to": end.date().isoformat()}
 
 
 @router.post("/admin/billing/run-monthly-batch")
@@ -1527,6 +1561,13 @@ async def _monthly_scheduler_loop() -> None:
                     {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
                     upsert=True,
                 )
+            # Daily, after the monthly batch: charges that reached an already invoiced month, however late (RR-1).
+            day_key = f"reconcile:{datetime.now(SAST).date().isoformat()}"
+            if not (await _db.billing_scheduler.find_one({"_id": day_key}) or {}).get("completed"):
+                result = await reconcile_uninvoiced_charges()
+                await _db.billing_scheduler.update_one(
+                    {"_id": day_key}, {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
+                    upsert=True)
             await retry_failed_invoice_emails()
         except _billing_asyncio.CancelledError:
             raise

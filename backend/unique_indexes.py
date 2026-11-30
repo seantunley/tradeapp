@@ -25,6 +25,7 @@ UNIQUE_FIELDS = [
     ("submissions", "idempotency_key"),  # one submission per submit attempt: a repeat can't bill twice (APP-4)
     ("dealer_payments", "idempotency_key"),  # one payment per recording attempt (R32-3)
     ("deposit_refunds", "idempotency_key"),  # one refund per recording attempt (#37 RR-10)
+    ("invoice_allocations", "charge_key"),  # each charge billed on at most one invoice, ever (#37 RR-2)
 ]
 
 

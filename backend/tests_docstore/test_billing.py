@@ -74,13 +74,53 @@ def test_invoice_lines_totals_and_one_invoice_per_period(monkeypatch):
     assert [li["reference"] for li in oct_inv["line_items"]] == ["TA-4"]
 
 
-def test_unique_index_blocks_a_concurrent_duplicate(monkeypatch):
+def test_concurrent_generation_issues_one_invoice_and_no_number_gaps(monkeypatch):
+    """#37 RR-2: runs for one dealership and period are serialised; each charge is allocated to one invoice."""
     async def scenario(billing, db):
         await seed(db)
-        return await asyncio.gather(*(billing._create_invoice("D1", 2026, 11, "admin") for _ in range(3)))
+        results = await asyncio.gather(*(billing._create_invoice("D1", 2026, 11, "admin") for _ in range(3)))
+        counter = await db.counters.find_one({"_id": "inv_seq"})
+        allocations = await db.invoice_allocations.find({}, {"_id": 0}).to_list(None)
+        return results, counter, allocations
 
-    results = run_with_db(monkeypatch, scenario)
-    assert sum(r is not None for r in results) == 1
+    results, counter, allocations = run_with_db(monkeypatch, scenario)
+    issued = [r for r in results if r]
+    assert len(issued) == 1 and counter["seq"] == 1                 # losers used no invoice number
+    assert sorted(a["charge_key"] for a in allocations) == ["submission:s1", "submission:s2", "vin_report:v1"]
+    assert {a["invoice_id"] for a in allocations} == {issued[0]["id"]}
+
+
+def test_a_charge_is_never_billed_twice_and_late_charges_are_reconciled(monkeypatch):
+    """#37 RR-1 and RR-2: reconciliation bills every charge no invoice has billed, whatever the monthly markers
+    say and however late it arrived; a charge already allocated is never billed again, even from another month."""
+    from datetime import datetime, timezone
+
+    async def scenario(billing, db):
+        await seed(db)
+        now = datetime(2027, 1, 10, tzinfo=timezone.utc)
+        await billing.run_monthly_invoice_batch(2026, 11)                  # November invoiced, marker completed
+        await db.billing_scheduler.insert_one({"_id": "monthly_invoice:2026-11", "completed": True})
+        # A November charge arriving after November was invoiced, and a September one arriving two months late.
+        await db.submissions.insert_many([
+            {"id": "late-nov", "dealership_id": "D1", "reference": "TA-8", "billing_charge_cents": 5000,
+             "created_at": "2026-11-28T10:00:00+00:00"},
+            {"id": "late-sep", "dealership_id": "D1", "reference": "TA-9", "billing_charge_cents": 5000,
+             "created_at": "2026-09-15T10:00:00+00:00"}])
+        first = await billing.reconcile_uninvoiced_charges(now=now)
+        second = await billing.reconcile_uninvoiced_charges(now=now)       # nothing left: no new invoice
+        invoices = await db.dealer_invoices.find({}, {"_id": 0}).sort("generated_at", 1).to_list(None)
+        # A charge already billed (allocated to some invoice) is never billed again, even if its date moves.
+        await db.submissions.update_one({"id": "late-sep"}, {"$set": {"created_at": "2026-12-01T10:00:00+00:00"}})
+        dec = await billing._create_invoice("D1", 2026, 12, "admin")
+        return first, second, invoices, dec
+
+    first, second, invoices, dec = run_with_db(monkeypatch, scenario)
+    by_period = {(i["period_start"], i["supplement"]): [li["source_id"] for li in i["line_items"]] for i in invoices}
+    assert by_period[("2026-11-01", 1)] == ["late-nov"]
+    assert by_period[("2026-09-01", 0)] == ["late-sep"]
+    assert by_period[("2026-10-01", 0)] == ["s4"]                  # a month the batch never ran for is caught too
+    assert first["generated"] == 3 and second["generated"] == 0
+    assert dec is None
 
 
 def test_payments_credit_wallet_without_vat_and_cannot_overpay(monkeypatch):

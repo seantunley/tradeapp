@@ -102,6 +102,10 @@ async def _merge_legacy_password_hash() -> None:
 
 
 async def _seed_and_migrate():
+    # Once per database (marker in `migrations`): allocations for invoices issued before the invoice ledger, so no
+    # charge already billed can be billed again (#37 RR-2).
+    from core import invoice_ledger
+    await invoice_ledger.backfill(db, now_utc())
     # Seed admin
     existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
     if not existing_admin:
