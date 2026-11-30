@@ -445,25 +445,59 @@ def test_invoices_late_charges_email_delivery_and_issuer_snapshot(monkeypatch):
     assert first["issuer"] and first["customer"]["id"] == "DB" and pdf.status_code == 200
     assert "Renamed" not in text   # an issued invoice keeps the issuer details it was issued with
 
-def test_push_hides_details_on_lock_screen_and_skips_stale_devices(monkeypatch):
+def test_push_carries_nothing_and_devices_release_without_a_session(monkeypatch):
+    """R3-2 and #37 RR-7: a notification carries only a generic title and body and an opaque event id; the details
+    reach only the signed-in recipient; a device releases itself with its own secret, no session needed."""
     import push_direct
     sent = []
 
     async def fake_fcm(client, token, title, body, extra):
-        sent.append((token, title, body, extra.get("detail")))
+        sent.append((token, title, body, dict(extra)))
         return True
     monkeypatch.setattr(push_direct, "_send_fcm", fake_fcm)
 
     async def scenario(api, tokens, db):
-        await db.push_tokens.insert_many([
-            {"device_token": "fresh", "user_id": "ua", "platform": "android", "updated_at": "2099-01-01T00:00:00+00:00"},
-            {"device_token": "stale", "user_id": "ua", "platform": "android", "updated_at": "2020-01-01T00:00:00+00:00"},
-        ])
-        await push_direct.send(db, ["ua"], {"title": "Price Offer Received",
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        reg = (await api.post("/api/register-push", headers=a, json={"platform": "android", "device_token": "phone-a"})).json()
+        await db.push_tokens.insert_one({"device_token": "stale", "user_id": "ua", "platform": "android",
+                                         "updated_at": "2020-01-01T00:00:00+00:00"})
+        await push_direct.send(db, ["ua"], {"title": "Price Offer Received", "action_url": "/submission/s1",
                                             "message": "Your 2019 Toyota Corolla has been priced at R185,000"})
+        event_id = sent[0][3]["event_id"]
+        mine = (await api.get(f"/api/push/events/{event_id}", headers=a)).json()
+        other = (await api.get(f"/api/push/events/{event_id}", headers=b)).status_code    # phone now signed in as B
+        wrong = (await api.post("/api/push/release", json={"device_token": "phone-a", "device_secret": "x" * 20})).json()
+        right = (await api.post("/api/push/release", json={"device_token": "phone-a",            # no session at all
+                                                            "device_secret": reg["device_secret"]})).json()
+        sent.clear()
+        await push_direct.send(db, ["ua"], {"title": "Another", "message": "R1"})
+        return reg, mine, other, wrong, right, list(sent)
+
+    reg, mine, other, wrong, right, after = run(monkeypatch, scenario)
+    assert len(reg["device_secret"]) >= 32
+    assert mine == {"title": "Price Offer Received", "action_url": "/submission/s1",
+                    "message": "Your 2019 Toyota Corolla has been priced at R185,000"}
+    assert other == 404                                    # another account (or a late delivery after a switch): nothing
+    assert wrong["status"] == "not_registered" and right["status"] == "released"
+    assert after == []                                     # released: nothing more reaches that phone; stale skipped
+
+
+def test_push_payload_holds_no_account_data(monkeypatch):
+    import push_direct
+    sent = []
+
+    async def fake_fcm(client, token, title, body, extra):
+        sent.append((title, body, dict(extra)))
+        return True
+    monkeypatch.setattr(push_direct, "_send_fcm", fake_fcm)
+
+    async def scenario(api, tokens, db):
+        await db.push_tokens.insert_one({"device_token": "t", "user_id": "ua", "platform": "android",
+                                         "updated_at": "2099-01-01T00:00:00+00:00"})
+        await push_direct.send(db, ["ua"], {"title": "Cover placed on TA-000123", "action_url": "/submission/s1",
+                                            "message": "R92,000 cover on your BMW"})
 
     run(monkeypatch, scenario)
-    assert [s[0] for s in sent] == ["fresh"]                              # a device not seen for 30 days gets nothing
-    token, title, body, detail = sent[0]
-    assert "R185" not in title + body and body == push_direct.LOCK_SCREEN_BODY   # lock screen shows no amounts
-    assert "R185,000" in detail                                          # the app still gets the details
+    title, body, extra = sent[0]
+    assert title == push_direct.NOTIFICATION_TITLE and body == push_direct.LOCK_SCREEN_BODY
+    assert list(extra) == ["event_id"]                     # no title, message, amount, reference or link on the wire

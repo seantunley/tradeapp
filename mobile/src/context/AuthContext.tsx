@@ -37,31 +37,35 @@ type AuthContextType = {
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
 const PUSH_DEVICE_KEY = "app.push.device_token";
+const PUSH_SECRET_KEY = "app.push.device_secret";
 const PENDING_RELEASE_KEY = "app.push.pending_release";
 
-/** Stop this device getting an account's notifications. True when the server confirmed it, or when the old
- *  session is no longer valid (the server then stops pushing to the device within 30 days on its own). */
-async function unregisterDevice(deviceToken: string, session: string): Promise<boolean> {
+/** Stop this device getting any account's notifications. Uses the device secret issued at registration, not the
+ *  session, so it still works after the session expired (e.g. logged out offline, retried days later). True only
+ *  when the server answered (#37 RR-7). */
+async function releaseDevice(deviceToken: string, deviceSecret: string): Promise<boolean> {
   try {
-    const res = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL || ""}/api/unregister-push`, {
+    const res = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL || ""}/api/push/release`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session}` },
-      body: JSON.stringify({ device_token: deviceToken }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_token: deviceToken, device_secret: deviceSecret }),
     });
-    return res.ok || res.status === 401;
+    return res.ok;
   } catch {
     return false;
   }
 }
 
-/** Finish an unregister that failed at logout (e.g. offline). */
+/** Finish a release that failed at logout (e.g. offline). */
 async function releasePendingPush(): Promise<void> {
   if (Platform.OS === "web") return;
   const raw = await storage.secureGet<string>(PENDING_RELEASE_KEY, "");
   if (!raw) return;
   try {
-    const { deviceToken, session } = JSON.parse(raw);
-    if (await unregisterDevice(deviceToken, session)) await storage.secureRemove(PENDING_RELEASE_KEY);
+    const { deviceToken, deviceSecret } = JSON.parse(raw);
+    if (!deviceToken || !deviceSecret || (await releaseDevice(deviceToken, deviceSecret))) {
+      await storage.secureRemove(PENDING_RELEASE_KEY);
+    }
   } catch {
     await storage.secureRemove(PENDING_RELEASE_KEY);
   }
@@ -77,12 +81,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== "granted") return;
       const tokenResp = await Notifications.getDevicePushTokenAsync();
-      await apiFetch("/api/register-push", {
+      const res = await apiFetch("/api/register-push", {
         method: "POST",
         body: JSON.stringify({ platform: Platform.OS, device_token: tokenResp.data }),
       });
-      // Remembered so logout can unregister it even if notification permission is turned off later.
+      // Remembered so logout can release the device even if notification permission is turned off later, and
+      // without needing the session (the secret proves it is this device).
       await storage.secureSet(PUSH_DEVICE_KEY, tokenResp.data);
+      if (res?.device_secret) await storage.secureSet(PUSH_SECRET_KEY, res.device_secret);
     } catch (e) {
       console.log("Push registration skipped:", e);
     }
@@ -148,16 +154,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    // Detach this device from the account first (needs the session), so a shared phone stops receiving the
-    // previous user's notifications. Uses the token remembered at registration, whatever the permission is
-    // now. If it can't be done now (offline), it is kept and retried at the next launch. Never blocks logout.
+    // Release this device first, so a shared phone stops receiving the previous user's notifications. Uses the
+    // token and secret remembered at registration, whatever the permission or the session is now. If it can't
+    // be done now (offline), it is kept and retried at the next launch. Never blocks logout.
     if (Platform.OS !== "web") {
       const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
-      const session = await storage.secureGet<string>(TOKEN_KEY, "");
-      if (deviceToken && session && !(await unregisterDevice(deviceToken, session))) {
-        await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, session }));
+      const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
+      if (deviceToken && deviceSecret && !(await releaseDevice(deviceToken, deviceSecret))) {
+        await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
+      } else if (deviceToken && !deviceSecret) {
+        // Registered by an older app version (no secret yet): release with the session while it is still valid.
+        await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
+          .catch(() => undefined);
       }
       await storage.secureRemove(PUSH_DEVICE_KEY);
+      await storage.secureRemove(PUSH_SECRET_KEY);
     }
     await storage.secureRemove(TOKEN_KEY);
     setUser(null);
