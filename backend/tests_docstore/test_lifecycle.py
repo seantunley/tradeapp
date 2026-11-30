@@ -411,18 +411,25 @@ def test_unverified_catalogue_gates_only_catalogue_picked_submissions(monkeypatc
 
 def test_catalogue_gate_fails_closed_in_production(monkeypatch):
     """#37 RR-26: in production a catalogue-picked write needs a marker recording a complete load; a missing or
-    unknown marker refuses it too. Outside production only an explicit verified=false does (the mock catalogue)."""
+    unknown marker refuses it too. Outside production only an explicit verified=false does (the mock catalogue).
+    #37 RR-32: catalogue_status() reports exactly what the gate does, in every state."""
     async def scenario(api, tokens, db):
         from fastapi import HTTPException
         from core import startup
 
+        mismatches = []
+
         async def allowed():
+            status = await startup.catalogue_status()
             try:
                 await startup.require_verified_catalogue("Picking a vehicle")
-                return True
+                ok = True
             except HTTPException as e:
                 assert e.status_code == 503
-                return False
+                ok = False
+            if status["picking_blocked"] == ok:
+                mismatches.append(status)
+            return ok
 
         out = {"dev, no marker": await allowed()}
         monkeypatch.setattr(startup, "IS_PRODUCTION", True)
@@ -434,11 +441,12 @@ def test_catalogue_gate_fails_closed_in_production(monkeypatch):
                               ({"verified": True, "digest": "x", "rows": 2}, "prod, verified")):
             await db.catalogue_versions.replace_one({"_id": "vehicle_specs"}, {"_id": "vehicle_specs", **marker})
             out[label] = await allowed()
+        out["status disagrees with the gate"] = mismatches
         return out
 
     out = run(monkeypatch, scenario)
     assert out == {"dev, no marker": True, "prod, no marker": False, "prod, unknown": False, "prod, unverified": False,
-                   "prod, before the flag": True, "prod, verified": True}
+                   "prod, before the flag": True, "prod, verified": True, "status disagrees with the gate": []}
 
 def test_refunds_are_recorded_once_per_key(monkeypatch):
     """#37 RR-10: deposit refunds carry a required key bound to the refund, like payments."""

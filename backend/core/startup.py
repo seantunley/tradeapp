@@ -40,12 +40,27 @@ CATALOGUE_MARKER = {"_id": "vehicle_specs"}
 OBSERVED = {"observed_rows": "", "observed_digest": "", "unverified_reason": "", "checked_at": ""}
 
 
+def _trusted(m: dict) -> bool:
+    """A marker that records a complete load: verified, or from before the flag existed with its digest."""
+    return m.get("verified", bool(m.get("digest"))) is True
+
+
+def _picking_blocked(m: dict) -> bool:
+    """Whether catalogue-picked writes are refused. Production fails closed on anything but a trusted marker
+    (#37 RR-26); elsewhere only an explicit verified=false blocks, so the development mock catalogue works."""
+    return (not _trusted(m)) if IS_PRODUCTION else m.get("verified") is False
+
+
 async def catalogue_status() -> dict:
     """Whether the loaded vehicle catalogue is the one last loaded completely, from the database marker, so every
-    server answers the same, including after another server's reload. Read by the readiness check (HA-03)."""
+    server answers the same, including after another server's reload. Read by the readiness check (HA-03). Uses the
+    same rule as the write gate, so it shows exactly when catalogue-picked writes are blocked (#37 RR-32)."""
     m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0}) or {}
-    return {"verified": bool(m) and m.get("verified", True), "rows": m.get("rows"), "source": m.get("source"),
-            "reason": m.get("unverified_reason") or (None if m else "no catalogue has been loaded completely")}
+    trusted = _trusted(m)
+    return {"verified": trusted, "picking_blocked": _picking_blocked(m), "rows": m.get("rows"), "source": m.get("source"),
+            "reason": None if trusted else (m.get("unverified_reason")
+                                            or ("no catalogue has been loaded completely" if not m
+                                                else "the version marker records no complete load"))}
 
 
 async def require_verified_catalogue(feature: str) -> None:
@@ -55,8 +70,7 @@ async def require_verified_catalogue(feature: str) -> None:
     complete load (verified, or from before the flag existed with its digest) allows it, so a missing or unknown
     marker gates too. Elsewhere only an explicit verified=false gates, so the development mock catalogue works."""
     m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0, "verified": 1, "digest": 1}) or {}
-    trusted = m.get("verified", bool(m.get("digest"))) is True
-    if (not trusted) if IS_PRODUCTION else m.get("verified") is False:
+    if _picking_blocked(m):
         from fastapi import HTTPException
         raise HTTPException(503, f"{feature} is unavailable while the vehicle catalogue is being verified. Use manual "
                                  "entry instead, or try again later.")
