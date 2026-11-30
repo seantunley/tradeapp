@@ -181,6 +181,25 @@ def test_production_refuses_test_bypasses():
         assert r3.returncode != 0 and "APP_ENV must be one of" in r3.stderr, typo
 
 
+def test_production_requires_a_real_pdf_link_secret():
+    """#37 RR-11: production refuses the well-known fallback (or a short secret) for signing public PDF links."""
+    import subprocess
+    import sys
+    base = {**os.environ, "APP_ENV": "production", "DATABASE_URL": "postgresql://u", "DB_NAME": "x", "JWT_SECRET": "x",
+            "ADMIN_PASSWORD": "x", "PUBLIC_PDF_SECRET": "", "SECRET_KEY": "", "TURNSTILE_TEST_BYPASS_TOKEN": ""}
+    cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def start(**env):
+        return subprocess.run([sys.executable, "-c", "import routes.public_valuation"], env={**base, **env},
+                              capture_output=True, text=True, cwd=cwd)
+    for weak in ("", "short", "dev-only-secret-change-me"):
+        r = start(PUBLIC_PDF_SECRET=weak)
+        assert r.returncode != 0 and "PUBLIC_PDF_SECRET" in r.stderr, weak
+    assert start(PUBLIC_PDF_SECRET="k" * 40).returncode == 0
+    assert start(SECRET_KEY="s" * 40).returncode == 0
+    assert start(APP_ENV="development").returncode == 0          # local runs keep the fallback
+
+
 def test_production_public_form_fails_closed_without_turnstile(monkeypatch):
     from routes import public_valuation as pv
     monkeypatch.setattr(pv, "TURNSTILE_SECRET", "")

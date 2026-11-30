@@ -67,11 +67,14 @@ TURNSTILE_EXPECTED_HOSTNAMES = {
 # Expected action registered on the widget (matches data-action on the frontend widget).
 TURNSTILE_ACTION_PUBLIC_VALUATION = "public_valuation"
 
-PUBLIC_PDF_SECRET = (
-    os.getenv("PUBLIC_PDF_SECRET")
-    or os.getenv("SECRET_KEY")
-    or "dev-only-secret-change-me"
-).encode()
+# Signs the public valuation PDF links. Production requires a real secret: with the well-known fallback anyone
+# could forge a link to any lead's PDF (#37 RR-11). Setting or changing it invalidates every link issued before.
+_DEV_PDF_SECRET = "dev-only-secret-change-me"
+_pdf_secret = os.getenv("PUBLIC_PDF_SECRET") or os.getenv("SECRET_KEY") or ""
+if IS_PRODUCTION and (len(_pdf_secret) < 32 or _pdf_secret == _DEV_PDF_SECRET):
+    raise RuntimeError("PUBLIC_PDF_SECRET (or SECRET_KEY) must be a random value of at least 32 characters in "
+                       "production: it signs the public valuation PDF links.")
+PUBLIC_PDF_SECRET = (_pdf_secret or _DEV_PDF_SECRET).encode()
 
 # Rate-limit windows (per user request: 3/day per IP).
 RL_IP_PER_DAY = 3
