@@ -17,4 +17,10 @@ CREATE TABLE IF NOT EXISTS ops.actions (
 );
 CREATE INDEX IF NOT EXISTS ops_incident_last_seen ON ops.incidents(last_seen);
 CREATE UNIQUE INDEX IF NOT EXISTS ops_active_incident ON ops.incidents(instance,service) WHERE resolved_at IS NULL;
+ALTER TABLE ops.actions ADD COLUMN IF NOT EXISTS reason text;
+CREATE TABLE IF NOT EXISTS ops.history (
+ instance text NOT NULL, observed_at timestamptz NOT NULL, payload jsonb NOT NULL,
+ PRIMARY KEY(instance,observed_at)
+);
+CREATE INDEX IF NOT EXISTS ops_history_time ON ops.history(observed_at);
 COMMIT;
