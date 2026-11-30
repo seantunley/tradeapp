@@ -150,3 +150,48 @@ def test_requests_get_an_id_and_unhandled_errors_are_logged(monkeypatch):
     assert res.status_code == 500 and rid in res.json()["detail"]
     assert any(l["request_id"] == rid and "kaboom" in (l["stack"] or "") for l in logs)
     assert audit and audit[0]["details"]["status"] == 500 and audit[0]["request_id"] == rid
+
+
+def test_trash_move_and_restore_are_all_or_nothing(monkeypatch):
+    async def scenario(db, governance):
+        import trash
+        await db.submissions.insert_one({"id": "s1", "dealership_id": "D"})
+        await db.report_orders.insert_many([{"id": "r1", "submission_id": "s1"}, {"id": "r2", "submission_id": "s1"}])
+        real_delete = type(db.report_orders).delete_many
+
+        async def failing_delete(self, flt, *a, **k):
+            if self.name == "report_orders":
+                raise RuntimeError("connection lost mid-cascade")
+            return await real_delete(self, flt, *a, **k)
+        monkeypatch.setattr(type(db.report_orders), "delete_many", failing_delete)
+        with pytest.raises(RuntimeError):
+            await trash.move_to_trash(db, "submissions", {"id": "s1"}, label="TA-1", reason="test",
+                                      related=[("report_orders", {"submission_id": "s1"})])
+        monkeypatch.setattr(type(db.report_orders), "delete_many", real_delete)
+        after_failed_move = (await db.submissions.count_documents({}), await db.report_orders.count_documents({}),
+                             await db.trash.count_documents({}))
+
+        entry = await trash.move_to_trash(db, "submissions", {"id": "s1"}, label="TA-1", reason="test",
+                                          related=[("report_orders", {"submission_id": "s1"})])
+        real_insert = type(db.report_orders).insert_many
+
+        async def failing_insert(self, docs, *a, **k):
+            if self.name == "report_orders":
+                raise RuntimeError("connection lost mid-restore")
+            return await real_insert(self, docs, *a, **k)
+        monkeypatch.setattr(type(db.report_orders), "insert_many", failing_insert)
+        with pytest.raises(RuntimeError):
+            await trash.restore(db, entry["id"])
+        monkeypatch.setattr(type(db.report_orders), "insert_many", real_insert)
+        after_failed_restore = (await db.submissions.count_documents({}), await db.trash.count_documents({}))
+
+        both = await asyncio.gather(trash.restore(db, entry["id"]), trash.restore(db, entry["id"]))
+        final = (await db.submissions.count_documents({}), await db.report_orders.count_documents({}),
+                 await db.trash.count_documents({}))
+        return after_failed_move, after_failed_restore, both, final
+
+    after_failed_move, after_failed_restore, both, final = run(monkeypatch, scenario)
+    assert after_failed_move == (1, 2, 0)          # the failed move changed nothing
+    assert after_failed_restore == (0, 1)          # the failed restore put nothing back; the entry is still there
+    assert sum(r is not None for r in both) == 1   # two restores at once: exactly one happens
+    assert final == (1, 2, 0)

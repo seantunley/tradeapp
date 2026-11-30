@@ -213,6 +213,8 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
     try:
         await db[AUDIT_COLLECTION].insert_one(entry)
     except Exception:
+        if docstore._TX_CONN.get() is not None:  # inside a transaction the event is part of the change: all or nothing
+            raise
         logging.getLogger("governance").exception("Audit event %s could not be written", event)
 
 

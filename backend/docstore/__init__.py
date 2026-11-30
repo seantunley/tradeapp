@@ -574,6 +574,15 @@ class Collection:
 
     # ---- indexes & admin
 
+    async def find_locked(self, filter=None) -> list[dict]:
+        """Inside docstore.transaction(): the matching documents, locked (SELECT ... FOR UPDATE) until the
+        transaction ends, so nobody can change them between this read and the transaction's writes."""
+        conn = _TX_CONN.get()
+        if conn is None:
+            raise RuntimeError("find_locked() must be called inside docstore.transaction()")
+        await self._conn_pool()  # make sure the table exists
+        return [d for _, d in await self._select(filter, conn=conn, for_update=True)]
+
     async def create_index(self, keys, **kwargs):
         spec = _norm_sort(keys)
         name = kwargs.get("name") or "_".join(f"{k}_{d}" for k, d in spec)
