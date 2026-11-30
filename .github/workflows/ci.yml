@@ -35,6 +35,8 @@ jobs:
       DB_NAME: tradeapp_ci
       JWT_SECRET: ci-only-not-a-real-secret-ci-only-not-a-real-secret-0000000000
       ADMIN_PASSWORD: ci-only-admin-password
+      # Production (the default APP_ENV) requires a real PDF-link secret (#37 RR-11); a CI-only value stands in.
+      PUBLIC_PDF_SECRET: ci-only-not-a-real-pdf-link-secret-0000000000
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
