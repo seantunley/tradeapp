@@ -698,3 +698,29 @@ def test_impossible_dates_are_caught_and_entries_close_only_after_a_direct_reche
     assert jan10["open_exceptions"] == 3 and billed == {"good"}         # feb30 and xx not invoiced, 9 future-dated
     assert jan20["open_exceptions"] == 3 and "a charge with no usable id" in open_jan20   # not falsely closed
     assert open_after == 2                                              # fixed: re-checked directly and closed
+
+
+def test_only_canonical_utc_charge_dates_are_invoiced_across_the_sast_month_boundary(monkeypatch):
+    """#37 RR-39: the month windows compare text against UTC boundaries, so only canonical UTC dates are invoiced.
+    23:30 SAST on 30 November is a November charge: written as UTC it is invoiced in November; written with a +02:00
+    offset (which would sort into December), naive or date-only, it is registered for correction, not misbilled."""
+    from datetime import datetime, timezone
+
+    async def scenario(billing, db):
+        await db.dealerships.insert_one({"id": "D1", "name": "A"})
+        await db.dealer_invoices.insert_one({"id": "first", "dealership_id": "D0", "period_start": "2026-01-01",
+                                             "supplement": 0, "line_items": []})
+        await db.submissions.insert_many([
+            {"id": "utc", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30T21:30:00Z"},
+            {"id": "offset", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30T23:30:00+02:00"},
+            {"id": "naive", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-15T10:00:00"},
+            {"id": "date-only", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-16"}])
+        result = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 10, tzinfo=timezone.utc))
+        invoices = {(i["period_start"], li["source_id"]) for i in await db.dealer_invoices.find({}, {"_id": 0}).to_list(None)
+                    for li in i["line_items"]}
+        open_ = sorted(e["_id"] for e in await db.billing_exceptions.find({"open": True}).to_list(None))
+        return result, invoices, open_
+
+    result, invoices, open_ = run_with_db(monkeypatch, scenario)
+    assert invoices == {("2026-11-01", "utc")}                  # the UTC form is a November charge, invoiced once
+    assert open_ == ["submissions:date-only", "submissions:naive", "submissions:offset"]
