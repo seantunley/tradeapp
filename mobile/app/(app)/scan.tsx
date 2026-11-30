@@ -256,7 +256,7 @@ export default function ScanScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <View style={styles.header}>
-          <TouchableOpacity testID="scan-back-button" onPress={returnToCaller} style={styles.headerBtn}>
+          <TouchableOpacity testID="scan-back-button" onPress={returnToCaller} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Scan License Disk</Text>
@@ -325,7 +325,7 @@ export default function ScanScreen() {
       />
       <SafeAreaView style={styles.overlay} edges={["top", "bottom"]}>
         <View style={styles.topBar}>
-          <TouchableOpacity testID="scan-close-button" onPress={returnToCaller} style={styles.headerBtn}>
+          <TouchableOpacity testID="scan-close-button" onPress={returnToCaller} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Close">
             <Ionicons name="close" size={26} color="#fff" />
           </TouchableOpacity>
           <Text style={styles.topBarTitle}>Scan License Disk</Text>

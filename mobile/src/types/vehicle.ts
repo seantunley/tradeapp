@@ -142,6 +142,7 @@ export type MarketAnalysisPayload = {
  *  Agents. */
 export type Submission = {
   id: string;
+  unseen?: boolean; // submitted without inspecting the vehicle
   reference?: string;
   dealer_id: string;
   dealership_id?: string | null;

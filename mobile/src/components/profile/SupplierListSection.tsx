@@ -220,14 +220,14 @@ export default function SupplierListSection({ colors, canEdit = true, mode = "pr
                     testID={`supplier-edit-${s.id}`}
                     onPress={() => setEditing(s)}
                     style={styles.iconBtn}
-                  >
+                   accessibilityRole="button" accessibilityLabel="Edit">
                     <Ionicons name="pencil" size={16} color={colors.primary} />
                   </TouchableOpacity>
                   <TouchableOpacity
                     testID={`supplier-delete-${s.id}`}
                     onPress={() => handleDelete(s)}
                     style={styles.iconBtn}
-                  >
+                   accessibilityRole="button" accessibilityLabel="Delete">
                     <Ionicons name="trash-outline" size={16} color={colors.danger} />
                   </TouchableOpacity>
                 </>
@@ -327,7 +327,7 @@ function SupplierFormModal({
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{initial ? "Edit Supplier" : "Add Supplier"}</Text>
-            <TouchableOpacity onPress={onClose} testID="supplier-form-close">
+            <TouchableOpacity onPress={onClose} testID="supplier-form-close" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={20} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>

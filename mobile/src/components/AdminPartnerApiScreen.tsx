@@ -421,7 +421,7 @@ export default function AdminPartnerApiScreen() {
                     Rate: R{usageOpen.cost_zar_per_lookup} per successful lookup
                   </Text>
                 </View>
-                <TouchableOpacity onPress={() => setUsageOpen(null)} style={styles.closeBtn}>
+                <TouchableOpacity onPress={() => setUsageOpen(null)} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
                   <Ionicons name="close" size={20} color={colors.text} />
                 </TouchableOpacity>
               </View>

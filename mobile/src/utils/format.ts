@@ -1,7 +1,6 @@
-// Central number formatting helpers. Uses en-ZA locale so we always get
-// comma-separated thousands (e.g. "1,234,567") regardless of the device
-// locale. All price renders in the app should route through here for
-// consistency.
+// Central number formatting helpers. Uses the en-ZA locale on every device, which groups thousands with
+// spaces and uses a decimal comma (e.g. "R 1 234 567", "R 1 234,50"), the South African convention.
+// All price renders in the app should route through here for consistency (APP-11).
 
 const zar = new Intl.NumberFormat("en-ZA", {
   maximumFractionDigits: 0,
@@ -13,13 +12,13 @@ const zarDecimal = new Intl.NumberFormat("en-ZA", {
   minimumFractionDigits: 2,
 });
 
-/** Format a rand value as "R 1,234,567" (no decimals). */
+/** Format a rand value as "R 1 234 567" (no decimals). No value shows "—", never a false "R 0" (APP-11). */
 export function formatZAR(n: number | null | undefined): string {
-  if (n == null || Number.isNaN(n)) return "R 0";
+  if (n == null || Number.isNaN(n)) return "—";
   return `R ${zar.format(Math.round(n))}`;
 }
 
-/** Format a rand value with two decimals, e.g. "R 1,234.50". */
+/** Format a rand value with two decimals, e.g. "R 1 234,50". */
 export function formatZARDecimal(n: number | null | undefined): string {
   if (n == null || Number.isNaN(n)) return "R 0.00";
   return `R ${zarDecimal.format(n)}`;
@@ -43,8 +42,24 @@ export function formatKm(n: number | null | undefined): string {
  * types. Preserves a trailing "." while decimals are still being typed.
  * Empty input returns "" so any placeholder can shine through.
  */
+/**
+ * Parse a typed rand amount. Accepts "150000", "150 000", "R150 000", "150,000.50" and the SA decimal comma
+ * "150 000,50". Returns null when it isn't a valid amount. (APP-11: the old parser deleted the comma, so
+ * "150 000,50" became 15,000,050.)
+ */
+export function parseRand(input: string): number | null {
+  let s = (input || "").replace(/[\sR\u00a0]/gi, "");
+  if (!s) return null;
+  if (s.includes(",") && s.includes(".")) s = s.replace(/,/g, ""); // "150,000.50": commas group thousands
+  else if (/^\d+,\d{1,2}$/.test(s)) s = s.replace(",", "."); // "150000,50": decimal comma
+  else s = s.replace(/,/g, ""); // "150,000": commas group thousands
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  return parseFloat(s);
+}
+
 export function formatMoneyInput(raw: string): string {
-  const cleaned = (raw || "").replace(/[^0-9.]/g, "");
+  // A decimal comma ("1500,5") is a decimal point, not a digit to drop.
+  const cleaned = (raw || "").replace(/,(\d{0,2})$/, ".$1").replace(/[^0-9.]/g, "");
   if (!cleaned) return "";
   const [intPart, ...rest] = cleaned.split(".");
   const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");

@@ -189,7 +189,7 @@ export default function BillingScreen() {
           testID="billing-prev-month"
           onPress={() => setMonth((m) => shiftMonth(m, -1))}
           style={styles.monthNav}
-        >
+         accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={20} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.monthLabel}>{monthLabel(month)}</Text>

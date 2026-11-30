@@ -147,14 +147,14 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
               style={[styles.arrow, styles.arrowLeft]}
               onPress={() => goTo(index - 1)}
               testID="photo-carousel-prev"
-            >
+             accessibilityRole="button" accessibilityLabel="Back">
               <Ionicons name="chevron-back" size={32} color="#fff" />
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.arrow, styles.arrowRight]}
               onPress={() => goTo(index + 1)}
               testID="photo-carousel-next"
-            >
+             accessibilityRole="button" accessibilityLabel="Next">
               <Ionicons name="chevron-forward" size={32} color="#fff" />
             </TouchableOpacity>
           </>

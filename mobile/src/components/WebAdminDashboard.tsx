@@ -24,7 +24,7 @@ import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal"
 import ComparableListingsCard from "@/src/components/ComparableListingsCard";
 import WeBuyCarsListingsCard from "@/src/components/WeBuyCarsListingsCard";
 import { TuValuesCard } from "@/src/components/vehicle/TuValuesCard";
-import { computeServiceGap, formatMonthsAgo, formatKm, formatMoneyInput } from "@/src/utils/format";
+import { computeServiceGap, formatMonthsAgo, formatKm, formatMoneyInput, parseRand, formatZAR } from "@/src/utils/format";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 
 type ReconItem = {
@@ -524,7 +524,7 @@ export default function WebAdminDashboard({ onLogout }: { onLogout: () => void }
 
   const handlePrice = async () => {
     if (!selected) return;
-    const price = parseFloat(priceInput.replace(/[^0-9.]/g, ""));
+    const price = parseRand(priceInput) ?? NaN;
     if (isNaN(price) || price <= 0) {
       alert("Enter a valid price");
       return;
@@ -562,7 +562,7 @@ export default function WebAdminDashboard({ onLogout }: { onLogout: () => void }
 
   const handlePriceUpdate = async () => {
     if (!selected) return;
-    const price = parseFloat(priceUpdateInput.replace(/[^0-9.]/g, ""));
+    const price = parseRand(priceUpdateInput) ?? NaN;
     if (isNaN(price) || price <= 0) {
       alert("Enter a valid new price.");
       return;
@@ -858,10 +858,7 @@ export default function WebAdminDashboard({ onLogout }: { onLogout: () => void }
     }
   }, [mtd]);
 
-  const fmtZAR = useCallback((v: number | null | undefined) => {
-    const n = typeof v === "number" && isFinite(v) ? v : 0;
-    return `R ${n.toLocaleString("en-ZA", { maximumFractionDigits: 0 })}`;
-  }, []);
+  const fmtZAR = formatZAR; // one shared formatter (APP-11)
 
   // -------------------------------------------------------------------------
   // Batch D — derived values for the rebuilt Admin Home layout. All derived
@@ -1007,7 +1004,7 @@ export default function WebAdminDashboard({ onLogout }: { onLogout: () => void }
           <View testID="cockpit-home-avatar" style={styles.topbarAvatar}>
             <Text style={styles.topbarAvatarText}>{avatarInitials}</Text>
           </View>
-          <TouchableOpacity testID="admin-logout" style={styles.iconBtn} onPress={onLogout}>
+          <TouchableOpacity testID="admin-logout" style={styles.iconBtn} onPress={onLogout} accessibilityRole="button" accessibilityLabel="Log out">
             <Ionicons name="log-out-outline" size={18} color={colors.danger} />
           </TouchableOpacity>
         </View>
@@ -2903,7 +2900,7 @@ export default function WebAdminDashboard({ onLogout }: { onLogout: () => void }
                 onPress={() => setPriceUpdateOpen(false)}
                 testID="price-update-close"
                 style={{ marginLeft: "auto", padding: 4 }}
-              >
+               accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={20} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -3659,7 +3656,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     alignSelf: "flex-start",
   },
   mtdCardCtaText: {
-    color: BRAND.color,
+    color: colors.primary,
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.4,
@@ -4571,7 +4568,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     borderRadius: radius.sm,
-    backgroundColor: BRAND.color,
+    backgroundColor: colors.primary,
   },
   priceModalSaveText: {
     color: "#fff",
@@ -4630,6 +4627,13 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     outlineStyle: "none" as any,
   },
 
+  // Row holding a box title and its action (was referenced but never defined, so it rendered unstyled).
+  analysisHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: spacing.sm,
+  },
   analysisBox: {
     marginTop: spacing.md,
     padding: spacing.md,

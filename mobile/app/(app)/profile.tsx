@@ -204,7 +204,13 @@ export default function Profile() {
     // to a specific preview URL would send referral links to the wrong
     // domain post-deploy, so if the env var is missing we return an
     // empty string and the Share sheet will surface the code alone.
-    const base = (process.env as any).EXPO_PUBLIC_BACKEND_URL;
+    // The website, not the API: EXPO_PUBLIC_APP_URL when set (API and site may live on different hosts), else
+    // this page's own origin on web, else the API host (same-origin deployments). Plain `process.env.X` so
+    // Expo inlines it at build time (APP-13).
+    const base =
+      process.env.EXPO_PUBLIC_APP_URL ||
+      (Platform.OS === "web" && typeof window !== "undefined" ? window.location.origin : "") ||
+      process.env.EXPO_PUBLIC_BACKEND_URL;
     if (!base) return "";
     return `${base.replace(/\/$/, "")}/register?ref=${encodeURIComponent(code)}`;
   };
@@ -892,7 +898,7 @@ export default function Profile() {
                   onPress={() => setInvoiceOpen(false)}
                   style={webDesktopStyles.invoiceModalCloseBtn}
                   testID="profile-invoice-close-web"
-                >
+                 accessibilityRole="button" accessibilityLabel="Close">
                   <Ionicons name="close" size={22} color="#F5F5F5" />
                 </TouchableOpacity>
               </View>
@@ -1086,7 +1092,7 @@ export default function Profile() {
                 onPress={() => setInvoiceOpen(false)}
                 style={styles.modalClose}
                 testID="profile-invoice-close"
-              >
+               accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={22} color={colors.text} />
               </TouchableOpacity>
             </View>

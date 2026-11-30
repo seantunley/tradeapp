@@ -15,6 +15,7 @@
 //   POST /api/admin/public-submissions/{id}/price   {price, price_notes}
 //   POST /api/admin/public-submissions/{id}/deliver {whatsapp_message, email_subject, email_body, channels}
 // -----------------------------------------------------------------------------
+import { formatZAR } from "@/src/utils/format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
@@ -108,10 +109,7 @@ type PublicSubmission = {
 // -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
-const fmtZAR = (n?: number | null) =>
-  n === null || n === undefined
-    ? "—"
-    : "R" + Number(n).toLocaleString("en-ZA", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+const fmtZAR = formatZAR; // one shared formatter (APP-11)
 
 const fmtDateTime = (iso?: string | null) => {
   if (!iso) return "—";
@@ -423,7 +421,7 @@ export default function AdminPublicLeadsScreen() {
           Linking.openURL(waUrl).catch(() => {});
         }
       } else if (waOn && waTab) {
-        try { waTab.close(); } catch {}
+        try { waTab.close(); } catch (e) { console.warn("Ignored error:", e); }
       }
 
       setDeliverOpen(false);
@@ -442,7 +440,7 @@ export default function AdminPublicLeadsScreen() {
     } catch (e: any) {
       // Close the blank pre-opened tab so we don't leave the admin with
       // an empty tab if delivery fails.
-      try { waTab?.close(); } catch {}
+      try { waTab?.close(); } catch (e) { console.warn("Ignored error:", e); }
       Alert.alert("Failed", e?.message || "Could not deliver valuation.");
     } finally {
       setDelivering(false);
@@ -476,7 +474,7 @@ export default function AdminPublicLeadsScreen() {
               </Text>
             </TouchableOpacity>
           ))}
-          <TouchableOpacity onPress={loadList} style={styles.refreshBtn}>
+          <TouchableOpacity onPress={loadList} style={styles.refreshBtn} accessibilityRole="button" accessibilityLabel="Refresh">
             <Ionicons name="refresh" size={16} color={colors.text} />
           </TouchableOpacity>
         </View>
@@ -612,7 +610,7 @@ export default function AdminPublicLeadsScreen() {
                   >
                     <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13 }}>Open</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setWaFallbackUrl(null)}>
+                  <TouchableOpacity onPress={() => setWaFallbackUrl(null)} accessibilityRole="button" accessibilityLabel="Close">
                     <Ionicons name="close" size={20} color={colors.textSecondary} />
                   </TouchableOpacity>
                 </View>
@@ -920,7 +918,7 @@ export default function AdminPublicLeadsScreen() {
           <Pressable style={styles.modalCard} onPress={() => {}}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Deliver valuation</Text>
-              <TouchableOpacity onPress={() => setDeliverOpen(false)}>
+              <TouchableOpacity onPress={() => setDeliverOpen(false)} accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={22} color={colors.text} />
               </TouchableOpacity>
             </View>
@@ -955,7 +953,7 @@ export default function AdminPublicLeadsScreen() {
                 <>
                   <SectionTitle title="WhatsApp message" colors={colors} />
                   <Text style={styles.modalHint}>
-                    The <Text style={styles.mono}>{"{{pdf_url}}"}</Text> placeholder is replaced with a
+                    The <Text style={{ fontFamily: fonts.mono }}>{"{{pdf_url}}"}</Text> placeholder is replaced with a
                     secure link to the valuation PDF (valid for 30 days).
                   </Text>
                   <TextInput

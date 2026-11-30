@@ -114,7 +114,7 @@ export default function TurnstileWidget({
         if (widgetIdRef.current && window.turnstile?.remove) {
           window.turnstile.remove(widgetIdRef.current);
         }
-      } catch {}
+      } catch (e) { console.warn("Ignored error:", e); }
       widgetIdRef.current = null;
     };
     // We intentionally re-run only when the key/action change — callbacks

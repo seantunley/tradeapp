@@ -1545,7 +1545,7 @@ export default function DashboardScreen() {
                         onPress={(e: any) => {
                           try {
                             e?.stopPropagation?.();
-                          } catch {}
+                          } catch (e) { console.warn("Ignored error:", e); }
                           setWebDeskQuickView((cur) => ({
                             ...cur,
                             [item.id]: !cur[item.id],

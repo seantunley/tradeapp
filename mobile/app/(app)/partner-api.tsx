@@ -36,7 +36,7 @@ export default function PartnerApiRoute() {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: "row",
     alignItems: "center",

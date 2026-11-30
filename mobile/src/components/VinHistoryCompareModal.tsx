@@ -116,7 +116,7 @@ export default function VinHistoryCompareModal({
                 previously.
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} testID="vin-compare-close">
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} testID="vin-compare-close" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={20} color={colors.text} />
             </TouchableOpacity>
           </View>

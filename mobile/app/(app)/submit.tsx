@@ -1,3 +1,4 @@
+import { toUploadDataUrl } from "@/src/utils/photo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ScrollView, TextInput, Image, ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Alert, Modal, useWindowDimensions } from "react-native";
@@ -934,8 +935,8 @@ export default function SubmitVehicle() {
           allowsEditing: false, // web crop UI is jank; skip it
           mediaTypes: ImagePicker.MediaTypeOptions.Images,
         });
-        if (res.canceled || !res.assets?.[0]?.base64) return null;
-        return `data:image/jpeg;base64,${res.assets[0].base64}`;
+        if (res.canceled || !res.assets?.[0]) return null;
+        return toUploadDataUrl(res.assets[0]);
       })();
     }
     return new Promise((resolve) => {
@@ -961,8 +962,8 @@ export default function SubmitVehicle() {
                 allowsEditing: true,
                 mediaTypes: ImagePicker.MediaTypeOptions.Images,
               });
-              if (res.canceled || !res.assets?.[0]?.base64) return done(null);
-              done(`data:image/jpeg;base64,${res.assets[0].base64}`);
+              if (res.canceled || !res.assets?.[0]) return done(null);
+              done(await toUploadDataUrl(res.assets[0]));
             },
           },
           {
@@ -982,8 +983,8 @@ export default function SubmitVehicle() {
                 allowsEditing: true,
                 mediaTypes: ImagePicker.MediaTypeOptions.Images,
               });
-              if (res.canceled || !res.assets?.[0]?.base64) return done(null);
-              done(`data:image/jpeg;base64,${res.assets[0].base64}`);
+              if (res.canceled || !res.assets?.[0]) return done(null);
+              done(await toUploadDataUrl(res.assets[0]));
             },
           },
           { text: "Cancel", style: "cancel", onPress: () => done(null) },
@@ -1092,7 +1093,14 @@ export default function SubmitVehicle() {
     setManualEntry(false);
   };
 
+  const submitInFlight = useRef(false);
+  const submitKey = useRef<string | null>(null);
   const performSubmit = async () => {
+    // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
+    // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
+    if (submitInFlight.current) return;
+    submitInFlight.current = true;
+    if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     setBillingConfirmOpen(false);
     setSubmitting(true);
     setError(null);
@@ -1105,6 +1113,7 @@ export default function SubmitVehicle() {
         : "/api/submissions";
       const resp: any = await apiFetch(endpoint, {
         method: "POST",
+        headers: { "Idempotency-Key": submitKey.current },
         body: JSON.stringify({
           make, fuel_type: fuelType, year_of_production: yearOfProduction, transmission,
           model, derivative, year_registered: yearRegistered,
@@ -1225,6 +1234,7 @@ export default function SubmitVehicle() {
       //   (c) do NOT navigate here — navigation moves into the OK
       //       handler so the modal and the tab switch never race.
       Keyboard.dismiss();
+      submitKey.current = null; // the next vehicle is a new attempt
       setSubmittedReference(submittedRef);
       setSubmitting(false);
       setSubmittedModalOpen(true);
@@ -1261,6 +1271,8 @@ export default function SubmitVehicle() {
         || (detail && typeof detail === "object" && typeof (detail as any).detail === "string" ? (detail as any).detail : null);
       setError(flattened || e?.message || "Failed to submit");
       setSubmitting(false);
+    } finally {
+      submitInFlight.current = false;
     }
   };
 
@@ -1412,7 +1424,7 @@ export default function SubmitVehicle() {
       ) : (
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()}><Ionicons name="chevron-back" size={22} color={colors.text} /></TouchableOpacity>
+          <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back"><Ionicons name="chevron-back" size={22} color={colors.text} /></TouchableOpacity>
           <Text style={styles.headerTitle}>
             {resubmitFromId
               ? "EDIT & RE-SUBMIT"
@@ -2035,7 +2047,7 @@ export default function SubmitVehicle() {
                   style={styles.reconRemove}
                   onPress={() => removeReconItem(i)}
                   testID={`recon-remove-${i}`}
-                >
+                 accessibilityRole="button" accessibilityLabel="Close">
                   <Ionicons name="close" size={16} color={colors.danger} />
                 </TouchableOpacity>
               </View>
@@ -2350,7 +2362,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: colors.warningSoft || "rgba(245,158,11,0.12)",
+    backgroundColor: "rgba(245,158,11,0.12)",
     borderWidth: 1,
     borderColor: colors.warning,
     borderRadius: radius.md,
@@ -2416,14 +2428,14 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     opacity: 0.92,
   },
   unseenTitle: {
-    ...fonts.small,
+    fontFamily: fonts.body,
     color: colors.textSecondary,
     fontSize: 12,
     fontWeight: "600",
     letterSpacing: 0.2,
   },
   unseenHint: {
-    ...fonts.small,
+    fontFamily: fonts.body,
     color: colors.textSecondary,
     fontSize: 11,
     lineHeight: 15,
@@ -3103,7 +3115,7 @@ function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
       e.preventDefault();
       // Hint to the browser that this is a copy target so the cursor
       // shows the correct affordance.
-      try { e.dataTransfer.dropEffect = "copy"; } catch {}
+      try { e.dataTransfer.dropEffect = "copy"; } catch (e) { console.warn("Ignored error:", e); }
     };
     const onDragLeave = (e: any) => {
       e.preventDefault();
@@ -3141,7 +3153,7 @@ function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
   return (
     <ScrollView ref={scrollRef} onScroll={onScrollY} scrollEventThrottle={16} style={webDesktopStyles.safe} contentContainerStyle={webDesktopStyles.scroll}>
       <View style={webDesktopStyles.headerRow} testID="web-submit-header">
-        <TouchableOpacity onPress={() => ax.router.back()} style={webDesktopStyles.backBtn}>
+        <TouchableOpacity onPress={() => ax.router.back()} style={webDesktopStyles.backBtn} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={20} color="#E5E5E5" />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
@@ -3391,7 +3403,7 @@ function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
                     {uri ? <Image source={{ uri }} style={webDesktopStyles.photoImg} /> : <View style={webDesktopStyles.photoEmpty}><Ionicons name="camera-outline" size={28} color="#B5B5B5" /></View>}
                     <View style={webDesktopStyles.photoLabelBar}>
                       <Text style={webDesktopStyles.photoLabel}>{p.label}</Text>
-                      {uri ? <TouchableOpacity testID={`web-submit-photo-${p.key}-remove`} onPress={(e: any) => { try { e.stopPropagation(); } catch {} ax.removePhoto(p.key); }}><Ionicons name="close" size={14} color="#E5E5E5" /></TouchableOpacity> : null}
+                      {uri ? <TouchableOpacity testID={`web-submit-photo-${p.key}-remove`} onPress={(e: any) => { try { e.stopPropagation(); } catch (e) { console.warn("Ignored error:", e); } ax.removePhoto(p.key); }} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={14} color="#E5E5E5" /></TouchableOpacity> : null}
                     </View>
                   </TouchableOpacity>
                 );
@@ -3459,7 +3471,7 @@ function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
                       <TextInput value={r.amount} onChangeText={(t) => ax.updateReconItem(idx, { amount: formatMoneyInput(t) })} placeholder="Enter estimate" placeholderTextColor="#B5B5B5" keyboardType="numeric" style={webDesktopStyles.moneyInput as any} testID={`web-submit-recon-${idx}-amount`} />
                     </View>
                   </View>
-                  <TouchableOpacity testID={`web-submit-recon-${idx}-remove`} onPress={() => ax.removeReconItem(idx)} style={webDesktopStyles.reconRemove}>
+                  <TouchableOpacity testID={`web-submit-recon-${idx}-remove`} onPress={() => ax.removeReconItem(idx)} style={webDesktopStyles.reconRemove} accessibilityRole="button" accessibilityLabel="Close">
                     <Ionicons name="close" size={16} color="#E5E5E5" />
                   </TouchableOpacity>
                 </View>

@@ -4,6 +4,7 @@
 // from a dropdown, sets duration in months, and saves. Billing is R1000 per
 // month per slot, routed through the standard billing ledger.
 // -----------------------------------------------------------------------------
+import { formatZAR } from "@/src/utils/format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
@@ -102,10 +103,7 @@ const PILL_EXPIRED = { color: "#FBBF24", bg: "#F59E0B22" };
 // -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
-const fmtZAR = (n?: number | null) =>
-  n === null || n === undefined
-    ? "—"
-    : "R" + Number(n).toLocaleString("en-ZA", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+const fmtZAR = formatZAR; // one shared formatter (APP-11)
 
 const fmtDate = (iso?: string | null) => {
   if (!iso) return "—";
@@ -592,7 +590,7 @@ function SlotEditorModal({
                 <TouchableOpacity
                   style={styles.stepperBtn}
                   onPress={() => setMonths((m) => Math.max(1, m - 1))}
-                >
+                 accessibilityRole="button" accessibilityLabel="Remove">
                   <Ionicons name="remove" size={16} color={colors.text} />
                 </TouchableOpacity>
                 <View style={styles.stepperValueWrap}>
@@ -602,7 +600,7 @@ function SlotEditorModal({
                 <TouchableOpacity
                   style={styles.stepperBtn}
                   onPress={() => setMonths((m) => Math.min(60, m + 1))}
-                >
+                 accessibilityRole="button" accessibilityLabel="Add">
                   <Ionicons name="add" size={16} color={colors.text} />
                 </TouchableOpacity>
               </View>
@@ -684,7 +682,7 @@ function SlotEditorModal({
 // -----------------------------------------------------------------------------
 function makeStyles(colors: Palette) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.background },
+    root: { flex: 1, backgroundColor: colors.bg },
     scroll: { padding: spacing.lg, gap: spacing.lg },
 
     headerRow: {
@@ -693,8 +691,8 @@ function makeStyles(colors: Palette) {
       gap: spacing.md,
       marginBottom: spacing.sm,
     },
-    eyebrow: { ...fonts.eyebrow, color: colors.textSecondary, fontSize: 11, letterSpacing: 2 },
-    title: { ...fonts.h1, color: colors.text, fontSize: 24, marginTop: 2 },
+    eyebrow: { fontFamily: fonts.heading, color: colors.textSecondary, fontSize: 11, letterSpacing: 2 },
+    title: { fontFamily: fonts.heading, color: colors.text, fontSize: 24, marginTop: 2 },
     sub: { color: colors.textSecondary, fontSize: 13, marginTop: 4, lineHeight: 19 },
     subStrong: { color: colors.text, fontWeight: "700" },
     refreshBtn: {
@@ -763,7 +761,7 @@ function makeStyles(colors: Palette) {
     cardImgEmpty: {
       width: "100%", height: "100%",
       alignItems: "center", justifyContent: "center", gap: 4,
-      backgroundColor: colors.paperElevated || "#141414",
+      backgroundColor: colors.cardElev || "#141414",
       borderStyle: "dashed",
       borderColor: colors.border,
       borderWidth: 1,
@@ -809,7 +807,7 @@ function makeStyles(colors: Palette) {
     modalCardWide: { maxWidth: 640 },
     modalHeader: { flexDirection: "row", alignItems: "flex-start" },
     modalEyebrow: { color: colors.textSecondary, fontSize: 11, letterSpacing: 2, fontWeight: "800" },
-    modalTitle: { ...fonts.h1, color: colors.text, fontSize: 20, marginTop: 2 },
+    modalTitle: { fontFamily: fonts.heading, color: colors.text, fontSize: 20, marginTop: 2 },
     iconClose: { padding: 4 },
 
     formSection: { gap: 6, marginBottom: spacing.md },
@@ -842,7 +840,7 @@ function makeStyles(colors: Palette) {
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.paperElevated || "rgba(255,255,255,0.03)",
+      backgroundColor: colors.cardElev || "rgba(255,255,255,0.03)",
       marginTop: 8,
     },
     uploadBtnTxt: { color: colors.text, fontSize: 13, fontWeight: "700" },
@@ -856,7 +854,7 @@ function makeStyles(colors: Palette) {
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.paperElevated || "rgba(255,255,255,0.03)",
+      backgroundColor: colors.cardElev || "rgba(255,255,255,0.03)",
     },
     dropdownTxt: { color: colors.text, fontSize: 14, fontWeight: "600" },
     dropdownList: {
@@ -891,7 +889,7 @@ function makeStyles(colors: Palette) {
       width: 40, height: 40, borderRadius: 20,
       alignItems: "center", justifyContent: "center",
       borderWidth: 1, borderColor: colors.border,
-      backgroundColor: colors.paperElevated || "rgba(255,255,255,0.03)",
+      backgroundColor: colors.cardElev || "rgba(255,255,255,0.03)",
     },
     stepperValueWrap: { alignItems: "center", justifyContent: "center", minWidth: 80 },
     stepperValue: {

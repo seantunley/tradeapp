@@ -210,7 +210,7 @@ export default function GovernanceScreen() {
           onSubmitEditing={() => load()}
           returnKeyType="search"
         />
-        <TouchableOpacity style={styles.iconBtn} onPress={() => load()}>
+        <TouchableOpacity style={styles.iconBtn} onPress={() => load()} accessibilityRole="button" accessibilityLabel="Refresh">
           <Ionicons name="refresh" size={18} color={colors.text} />
         </TouchableOpacity>
       </View>

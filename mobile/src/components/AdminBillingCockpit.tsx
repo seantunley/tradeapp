@@ -782,7 +782,7 @@ function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
         <Pressable style={[styles.modalCard, wide && { width: "min(720px, 92vw)" as any }]} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{title}</Text>
-            <TouchableOpacity onPress={onClose}><Ionicons name="close" size={18} color={COCKPIT.textPrimary} /></TouchableOpacity>
+            <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={18} color={COCKPIT.textPrimary} /></TouchableOpacity>
           </View>
           <ScrollView>{children}</ScrollView>
         </Pressable>

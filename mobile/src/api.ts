@@ -1,3 +1,6 @@
+import { Platform } from "react-native";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -53,12 +56,23 @@ export function buildAssetUrl(path: string): string {
 
 
 /**
- * Fetch an authenticated PDF from the backend and open it in the user's
- * browser (Web) or via `Linking.openURL(dataUrl)` (native). Handles the
- * Bearer-token auth that `window.open()` can't attach.
+ * Fetch an authenticated PDF from the backend and open it: a new browser tab on web, the system PDF viewer /
+ * share sheet on iOS and Android. Handles the Bearer-token auth that `window.open()` can't attach.
  */
 export async function openAuthedPdf(path: string, filename?: string): Promise<void> {
   const token = await storage.secureGet<string>(TOKEN_KEY, "");
+  if (Platform.OS !== "web") {
+    // Native (APP-7): there is no window to open a blob in. Download with the sign-in header into the cache,
+    // then hand the file to the system viewer / share sheet. The token travels in a header, never the URL.
+    const name = (filename || "document.pdf").replace(/[^A-Za-z0-9._-]+/g, "_");
+    const dl = await FileSystem.downloadAsync(buildAssetUrl(path), `${FileSystem.cacheDirectory}${name}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (dl.status !== 200) throw new Error(`Failed to fetch PDF (HTTP ${dl.status})`);
+    if (!(await Sharing.isAvailableAsync())) throw new Error("This device can't open PDFs from the app.");
+    await Sharing.shareAsync(dl.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: name });
+    return;
+  }
   const res = await fetch(buildAssetUrl(path), {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
@@ -77,6 +91,6 @@ export async function openAuthedPdf(path: string, filename?: string): Promise<vo
       a.click();
     }
     // Release the object URL after a delay so the tab has time to load.
-    setTimeout(() => { try { (window as any).URL.revokeObjectURL(url); } catch {} }, 60_000);
+    setTimeout(() => { try { (window as any).URL.revokeObjectURL(url); } catch (e) { console.warn("Ignored error:", e); } }, 60_000);
   }
 }

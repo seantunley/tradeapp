@@ -31,6 +31,7 @@ import { spacing, radius, fonts } from "@/src/theme";
 
 type CoverSub = {
   id: string;
+  year?: number | string;
   reference?: string;
   make_name?: string;
   model_name?: string;
@@ -103,7 +104,7 @@ export default function GiveCoverScreen() {
         const savedCols = await AsyncStorage.getItem("cover.gridColumns");
         const n = Number(savedCols);
         if (n === 3 || n === 6) setGridColumnsPref(n as 3 | 6);
-      } catch {}
+      } catch (e) { console.warn("Ignored error:", e); }
     })();
   }, [canUseGrid]);
   const setViewModePersist = useCallback((next: "list" | "grid") => {
@@ -957,7 +958,7 @@ export default function GiveCoverScreen() {
                 // Close any other open swipe row so only one shows its
                 // action at a time (matches iOS Mail UX).
                 if (openSwipeRef.current && (openSwipeRef.current as any)._id !== s.id) {
-                  try { openSwipeRef.current.close(); } catch {}
+                  try { openSwipeRef.current.close(); } catch (e) { console.warn("Ignored error:", e); }
                 }
               }}
             >

@@ -7,6 +7,7 @@ import { apiFetch, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
 export type User = {
   id: string;
   email: string;
+  name?: string | null;
   role: "dealer" | "admin";
   active?: boolean;
   is_pricing_agent?: boolean; // legacy: manager or cover agent

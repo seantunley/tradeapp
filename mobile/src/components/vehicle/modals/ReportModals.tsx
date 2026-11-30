@@ -146,7 +146,7 @@ export function ViewReportModal({
                 VIN {report?.vin} · Delivered {(report?.delivered_at || report?.ordered_at || "").slice(0, 10)}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} testID="close-report-viewer">
+            <TouchableOpacity onPress={onClose} testID="close-report-viewer" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={26} color={colors.text} />
             </TouchableOpacity>
           </View>

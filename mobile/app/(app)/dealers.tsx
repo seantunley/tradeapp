@@ -898,7 +898,7 @@ export default function Dealers() {
                       testID={`group-add-user-${g.dealership_id}`}
                       onPress={() => setInvitingDealership({ id: g.dealership_id, name: g.dealership_name })}
                       style={styles.groupAddBtn}
-                    >
+                     accessibilityRole="button" accessibilityLabel="Person add">
                       <Ionicons name="person-add-outline" size={16} color={colors.text} />
                     </TouchableOpacity>
                   ) : null}
@@ -962,7 +962,7 @@ export default function Dealers() {
           <View style={[styles.modalCard, Platform.OS === "web" && { borderColor: "#3E3E3E" }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add User to {invitingDealership?.name}</Text>
-              <TouchableOpacity onPress={() => setInvitingDealership(null)}>
+              <TouchableOpacity onPress={() => setInvitingDealership(null)} accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -1049,7 +1049,7 @@ export default function Dealers() {
           <View style={[styles.modalCard, Platform.OS === "web" && { borderColor: "#3E3E3E" }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>New Dealership</Text>
-              <TouchableOpacity onPress={() => setCreatingDealership(false)} testID="new-dealership-close">
+              <TouchableOpacity onPress={() => setCreatingDealership(false)} testID="new-dealership-close" accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -1230,7 +1230,7 @@ function EditDealerModal({
         <View style={[styles.modalCard, Platform.OS === "web" && { borderColor: "#3E3E3E" }]}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Edit Dealer</Text>
-            <TouchableOpacity onPress={onClose} testID="edit-dealer-close">
+            <TouchableOpacity onPress={onClose} testID="edit-dealer-close" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.text} />
             </TouchableOpacity>
           </View>

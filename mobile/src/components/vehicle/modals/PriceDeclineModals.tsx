@@ -58,7 +58,7 @@ export function PriceModal({
             <Text style={styles.modalTitle}>
               {isUpdate ? "Update Price" : "Offer Price"}
             </Text>
-            <TouchableOpacity testID="price-modal-close" onPress={onClose}>
+            <TouchableOpacity testID="price-modal-close" onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.text} />
             </TouchableOpacity>
           </View>

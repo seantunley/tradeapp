@@ -347,7 +347,7 @@ export default function HistoryScreen() {
             returnKeyType="search"
           />
           {q.length > 0 ? (
-            <TouchableOpacity onPress={() => setQ("")} testID="history-clear">
+            <TouchableOpacity onPress={() => setQ("")} testID="history-clear" accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close-circle" size={16} color={colors.textDisabled} />
             </TouchableOpacity>
           ) : null}

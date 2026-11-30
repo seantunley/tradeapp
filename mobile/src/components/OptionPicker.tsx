@@ -30,7 +30,7 @@ export default function OptionPicker({ visible, title, options, onClose, onSelec
         <View style={styles.sheet} testID={testID}>
           <View style={styles.header}>
             <Text style={styles.title}>{title}</Text>
-            <TouchableOpacity onPress={onClose} testID="picker-close-button" style={styles.closeBtn}>
+            <TouchableOpacity onPress={onClose} testID="picker-close-button" style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.text} />
             </TouchableOpacity>
           </View>

@@ -19,6 +19,7 @@ UNIQUE_FIELDS = [
     ("dealer_invoices", "reference"),
     ("deposit_refunds", "reference"),
     ("stock_items", "submission_id"),  # one stock item per car: a double-click can't create two (RTE-14)
+    ("submissions", "idempotency_key"),  # one submission per submit attempt: a repeat can't bill twice (APP-4)
 ]
 
 

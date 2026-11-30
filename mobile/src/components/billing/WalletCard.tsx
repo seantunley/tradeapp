@@ -101,7 +101,7 @@ export function WalletCard() {
             Deposits paid to date: {rand(w.credits_zar)}   ·   Usage to date: {rand(w.usage_zar)}
           </Text>
         </View>
-        <TouchableOpacity style={styles.refreshBtn} onPress={load}>
+        <TouchableOpacity style={styles.refreshBtn} onPress={load} accessibilityRole="button" accessibilityLabel="Refresh">
           <Ionicons name="refresh" size={14} color={colors.text} />
         </TouchableOpacity>
       </View>

@@ -552,21 +552,6 @@ export const makeStyles = (colors: Palette) => StyleSheet.create({
     fontSize: 11,
     fontFamily: fonts.mono,
   },
-  whatsappBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#25D366",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
-  },
-  whatsappBtnText: {
-    color: "#fff",
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.3,
-  },
   // -------- Deal Tracking & Profit Analysis (dealer + admin only) --------
   dealBox: {
     // Match the width of the sibling Dealer Offer card above — the
@@ -1069,7 +1054,7 @@ export const makeStyles = (colors: Palette) => StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
     color: colors.text,
-    backgroundColor: colors.background,
+    backgroundColor: colors.bg,
   },
   coverBillNote: {
     color: colors.textDisabled,
@@ -1312,29 +1297,7 @@ export const makeStyles = (colors: Palette) => StyleSheet.create({
     fontFamily: fonts.number,
     fontVariant: ["tabular-nums"],
   },
-  reportStatusRow: { marginTop: 8 },
-  statusPill: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    marginBottom: 4,
-  },
-  statusPillPending: { borderColor: colors.warning + "77", backgroundColor: colors.warning + "1A" },
-  statusPillOk: { borderColor: colors.success + "77", backgroundColor: colors.success + "1A" },
-  statusPillText: { fontSize: 10, fontWeight: "800", letterSpacing: 1.1 },
   reportPendingNote: { color: colors.textDisabled, fontSize: 11, lineHeight: 15 },
-  reportOrderedBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.sm,
-  },
-  reportOrderedBadgeText: { color: colors.text, fontSize: 11, fontWeight: "700", marginLeft: 4, letterSpacing: 0.5 },
   orderBtn: {
     backgroundColor: colors.text,
     paddingHorizontal: spacing.md,
@@ -2341,16 +2304,6 @@ export const makeStyles = (colors: Palette) => StyleSheet.create({
   cartrustOwnershipChipTextReady: {
     color: "#065F46",
   },
-  viewReportBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
-  },
-  viewReportBtnText: { color: colors.onPrimary, fontSize: 12, fontWeight: "800", letterSpacing: 0.5 },
   reportOrderedBadge: {
     flexDirection: "row",
     alignItems: "center",

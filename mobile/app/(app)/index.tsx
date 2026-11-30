@@ -1846,7 +1846,7 @@ const makeStyles = (colors: Palette, isWide: boolean, windowWidth: number = 0) =
       marginBottom: 4,
     },
     welcomeTitle: {
-      ...fonts.h1,
+      fontFamily: fonts.heading,
       color: colors.text,
       fontSize: isWide ? 32 : 24,
       letterSpacing: -0.5,
@@ -2415,7 +2415,7 @@ const makeStyles = (colors: Palette, isWide: boolean, windowWidth: number = 0) =
       marginBottom: 4,
     },
     sectionTitle: {
-      ...fonts.h1,
+      fontFamily: fonts.heading,
       color: colors.text,
       fontSize: isWide ? 24 : 20,
       letterSpacing: -0.3,
@@ -2589,8 +2589,8 @@ const makeStyles = (colors: Palette, isWide: boolean, windowWidth: number = 0) =
       backgroundColor: "#fff",
       alignItems: "center", justifyContent: "center",
     },
-    frontTitle: { ...fonts.h1, color: colors.text, fontSize: 22 },
-    frontSub: { ...fonts.small, color: colors.textSecondary, fontSize: 13 },
+    frontTitle: { fontFamily: fonts.heading, color: colors.text, fontSize: 22 },
+    frontSub: { fontFamily: fonts.body, color: colors.textSecondary, fontSize: 13 },
 
     // Bullet point page
     pagePoint: { flex: 1, padding: spacing.sm, gap: spacing.md, justifyContent: "space-between" },
@@ -2601,7 +2601,7 @@ const makeStyles = (colors: Palette, isWide: boolean, windowWidth: number = 0) =
       alignItems: "center", justifyContent: "center",
     },
     pointNumText: { color: colors.onPrimary || "#000", fontSize: 13, fontWeight: "800" },
-    pointEyebrow: { ...fonts.eyebrow, color: colors.textSecondary, fontSize: 11, letterSpacing: 1 },
+    pointEyebrow: { fontFamily: fonts.heading, color: colors.textSecondary, fontSize: 11, letterSpacing: 1 },
     pointBody: { flex: 1, flexDirection: "row", gap: spacing.md, alignItems: "flex-start", paddingRight: spacing.sm },
     pointIconChip: {
       width: 40, height: 40, borderRadius: 20,
@@ -2698,7 +2698,7 @@ const makeStyles = (colors: Palette, isWide: boolean, windowWidth: number = 0) =
       marginBottom: spacing.xs,
     },
     frontTitleOnImage: {
-      ...fonts.h1,
+      fontFamily: fonts.heading,
       color: "#FFFFFF",
       fontSize: 22,
       lineHeight: 26,
@@ -2706,7 +2706,7 @@ const makeStyles = (colors: Palette, isWide: boolean, windowWidth: number = 0) =
       textShadowRadius: 6,
     },
     frontSubOnImage: {
-      ...fonts.small,
+      fontFamily: fonts.body,
       color: "rgba(255,255,255,0.88)",
       fontSize: 13,
       lineHeight: 18,
@@ -2726,7 +2726,7 @@ const makeStyles = (colors: Palette, isWide: boolean, windowWidth: number = 0) =
     dotActive: { backgroundColor: colors.text, width: 14 },
 
     hintRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: spacing.sm, opacity: 0.85 },
-    hintText: { ...fonts.small, color: colors.textSecondary, fontSize: 12 },
+    hintText: { fontFamily: fonts.body, color: colors.textSecondary, fontSize: 12 },
 
     // 2-column row on wide: Verified Dealer Network (heroes) + Advertising.
     // Both tiles share the same total width as every other section on

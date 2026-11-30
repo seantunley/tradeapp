@@ -2555,9 +2555,19 @@ async def _resolve_catalogue_mm_code(
 
 
 @api_router.post("/submissions")
-async def create_submission(payload: VehicleSubmission, current: dict = Depends(get_current_user)):
+async def create_submission(
+    payload: VehicleSubmission,
+    current: dict = Depends(get_current_user),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
+):
     if current["role"] != "dealer":
         raise HTTPException(403, "Only dealers can submit vehicles")
+    # The app sends one key per submit attempt: a repeat (double click, retry after a timeout) returns the
+    # submission already created instead of creating, and billing, a second one (APP-4).
+    if idempotency_key:
+        prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
+        if prior:
+            return {"submission": prior, "id": prior["id"], "duplicate": True}
     if current.get("active") is False:
         raise HTTPException(
             403,
@@ -2608,7 +2618,15 @@ async def create_submission(payload: VehicleSubmission, current: dict = Depends(
     # immediately and the wallet debit hits the ledger regardless
     # of whether TradeAPP ever prices the vehicle.
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
-    await db.submissions.insert_one(doc)
+    if idempotency_key:
+        doc["idempotency_key"] = idempotency_key
+    try:
+        await db.submissions.insert_one(doc)
+    except DuplicateKeyError:
+        if not idempotency_key:
+            raise
+        prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
+        return {"submission": prior, "id": prior["id"], "duplicate": True}
     # Refresh the dealership's wallet cache so the new debit is visible
     # right away in the admin billing overview.
     try:

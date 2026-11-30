@@ -93,6 +93,11 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
   };
 }
 
+// Debug logging stays out of production builds (APP-14); warnings and errors are kept.
+if (!__DEV__) {
+  console.log = () => {};
+}
+
 // Push notification: foreground handler (module scope)
 if (Platform.OS !== "web") {
   Notifications.setNotificationHandler({

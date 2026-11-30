@@ -87,7 +87,7 @@ import BrandLogo from "@/src/components/BrandLogo";
 // The old inline collapsible section was retired in Feb 2027 Change 13.
 import CheckLiveListingsCard from "@/src/components/vehicle/CheckLiveListingsCard";
 import LiveListingsModal, { type LiveListingsBrand } from "@/src/components/vehicle/modals/LiveListingsModal";
-import { formatZAR, computeServiceGap, formatMonthsAgo, formatKm } from "@/src/utils/format";
+import { formatZAR, computeServiceGap, formatMonthsAgo, formatKm, parseRand } from "@/src/utils/format";
 import {
   resolvePhoto,
   formatMV,
@@ -1048,7 +1048,7 @@ export default function VehicleDetail() {
         // failed (401)".
         const token = await storage.secureGet<string>(TOKEN_KEY, "");
         const base =
-          (process.env as any).EXPO_PUBLIC_BACKEND_URL ||
+          process.env.EXPO_PUBLIC_BACKEND_URL ||
           (globalThis as any).location?.origin ||
           "";
         const res = await fetch(`${base}${url}`, {
@@ -1071,7 +1071,7 @@ export default function VehicleDetail() {
         // via FileSystem.downloadAsync + Sharing.shareAsync, which felt
         // heavier than needed — user just wants to preview.
         const token = await storage.secureGet<string>(TOKEN_KEY, "");
-        const base = (process.env as any).EXPO_PUBLIC_BACKEND_URL || "";
+        const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
         try {
           const previewUrl = `${base}${url}?access_token=${encodeURIComponent(token || "")}`;
           const opened = await WebBrowser.openBrowserAsync(previewUrl, {
@@ -1197,7 +1197,8 @@ export default function VehicleDetail() {
       let proceed = false;
       if (Platform.OS === "web") {
         const w = (globalThis as unknown as { window?: Window & { confirm?: (m: string) => boolean } }).window;
-        proceed = typeof w?.confirm === "function" ? !!w.confirm(confirmMessage) : true;
+        // No confirm dialog available: don't order (APP-14: this used to default to charging).
+        proceed = typeof w?.confirm === "function" ? !!w.confirm(confirmMessage) : false;
       } else {
         proceed = await new Promise<boolean>((resolve) => {
           Alert.alert(
@@ -1356,7 +1357,14 @@ export default function VehicleDetail() {
       cartrust?.status === "pending" ||
       (cartrust?.status === "completed" && cartrust?.ownership_status === "pending");
     if (!stillPending) return;
-    const t = setInterval(loadCartrustStatus, 8000);
+    // Poll every 8 s for at most 15 minutes, then stop (APP-14: it polled for as long as the screen stayed
+    // open). Reopening the vehicle checks again.
+    let polls = 0;
+    const t = setInterval(() => {
+      polls += 1;
+      if (polls > 112) return clearInterval(t);
+      loadCartrustStatus();
+    }, 8000);
     return () => clearInterval(t);
   }, [sub?.id, cartrust?.status, cartrust?.ownership_status, loadCartrustStatus]);
 
@@ -1619,7 +1627,7 @@ export default function VehicleDetail() {
   }, [sub]);
 
   const handleOfferPrice = async () => {
-    const price = parseFloat(priceInput.replace(/[^0-9.]/g, ""));
+    const price = parseRand(priceInput) ?? NaN;
     if (isNaN(price) || price <= 0) {
       Alert.alert("Invalid price", "Please enter a valid price");
       return;
@@ -2139,7 +2147,7 @@ export default function VehicleDetail() {
       return (
         <SafeAreaView style={styles.safe} edges={["top"]}>
           <View style={styles.header}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+            <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Back">
               <Ionicons name="chevron-back" size={24} color={colors.text} />
             </TouchableOpacity>
             <Text style={styles.headerTitle} numberOfLines={1}>Submission expired</Text>
@@ -2263,7 +2271,7 @@ export default function VehicleDetail() {
       return (
         <SafeAreaView style={styles.safe} edges={["top"]}>
           <View style={styles.header}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+            <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Back">
               <Ionicons name="chevron-back" size={24} color={colors.text} />
             </TouchableOpacity>
             <Text style={styles.headerTitle} numberOfLines={1}>Vehicle</Text>
@@ -4174,7 +4182,7 @@ export default function VehicleDetail() {
             }
           }}
           style={styles.backBtn}
-        >
+         accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
