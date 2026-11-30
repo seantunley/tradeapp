@@ -120,6 +120,15 @@ async def _acquire(pool):
             yield c
 
 
+async def lock(key: str) -> None:
+    """Inside transaction(): take a lock on `key`, held until the transaction ends (two runs of the same job
+    queue instead of interleaving)."""
+    conn = _TX_CONN.get()
+    if conn is None:
+        raise RuntimeError("docstore.lock() must be called inside docstore.transaction()")
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", key)
+
+
 @contextlib.asynccontextmanager
 async def transaction(db: "Database"):
     """Run several writes, across any collections, as one PostgreSQL transaction: all of them (and their audit

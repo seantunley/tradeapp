@@ -1,6 +1,8 @@
 """Vehicle catalogue: the progressive make/model picker, the admin make catalogue and Kredo spec reloads."""
 from __future__ import annotations
 
+import docstore
+
 import asyncio
 import json
 import uuid
@@ -12,8 +14,8 @@ from pydantic import BaseModel
 
 from core.auth import _resolve_user_from_token, require_admin
 from core.config import KREDO_SPECS_PATH, logger
-from core.db import client, db
-from core.util import _read_kredo_specs
+from core.db import db
+from core.util import _read_kredo_specs, now_utc
 
 router = APIRouter()
 
@@ -58,6 +60,15 @@ def _write_kredo_specs(rows: list) -> None:
 _VEHICLE_OPTIONS_CACHE: dict = {}
 
 
+def catalogue_digest(rows: list[dict]) -> str:
+    """A fingerprint of a catalogue's content (ids and load markers left out), to tell which data is loaded."""
+    import hashlib
+    import json as _json
+    skip = {"id", "spec_generation", "_id"}
+    payload = _json.dumps([{k: v for k, v in r.items() if k not in skip} for r in rows], sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int]:
     """Swap the Kredo catalogue for `rows` (RPT-7). The new rows go in first and the old ones are removed
     after, so the picker is never empty or half-loaded mid-reload; a lock stops two reloads interleaving.
@@ -67,18 +78,21 @@ async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int]:
         r["id"] = str(uuid.uuid4())
         r["spec_source"] = "kredo"
         r["spec_generation"] = generation
-    pool = await client._pool.get()
-    async with pool.acquire() as lock_conn:
-        await lock_conn.execute("SELECT pg_advisory_lock(hashtext('vehicle-specs-reload'))")
-        try:
-            inserted = 0
-            for i in range(0, len(rows), 2000):
-                inserted += len((await db.vehicle_specs.insert_many(rows[i:i + 2000])).inserted_ids)
-            deleted = (await db.vehicle_specs.delete_many(
-                {"spec_source": {"$in": ["mock", "kredo", None]}, "spec_generation": {"$ne": generation}}
-            )).deleted_count
-        finally:
-            await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('vehicle-specs-reload'))")
+    # One transaction: the picker keeps showing the old catalogue until the new one is complete, and a failure
+    # part-way leaves the old one untouched (R32-11).
+    async with docstore.transaction(db):
+        await docstore.lock("vehicle-specs-reload")
+        inserted = 0
+        for i in range(0, len(rows), 2000):
+            inserted += len((await db.vehicle_specs.insert_many(rows[i:i + 2000])).inserted_ids)
+        deleted = (await db.vehicle_specs.delete_many(
+            {"spec_source": {"$in": ["mock", "kredo", None]}, "spec_generation": {"$ne": generation}}
+        )).deleted_count
+        await db.catalogue_versions.update_one(
+            {"_id": "vehicle_specs"},
+            {"$set": {"rows": inserted, "digest": catalogue_digest(rows), "source": "reload", "loaded_at": now_utc()}},
+            upsert=True,
+        )
     _VEHICLE_OPTIONS_CACHE.clear()
     return deleted, inserted
 

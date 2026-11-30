@@ -1,6 +1,8 @@
 """Start-up work: the configuration report, the admin seed and idempotent data migrations (run under a database lock)."""
 from __future__ import annotations
 
+import docstore
+
 import asyncio
 import os
 import uuid
@@ -131,15 +133,21 @@ async def _seed_and_migrate():
 
     async def _bootstrap_from_kredo() -> None:
         """First-boot bootstrap only — assumes an EMPTY collection."""
+        from routes.vehicles import catalogue_digest
         rows = _read_kredo_specs()
         for r in rows:
             r["id"] = str(uuid.uuid4())
             r["spec_source"] = "kredo"
-        # Batched insert — 22k rows in one call is fine, but chunk to keep
-        # the wire payload sensible.
-        BATCH = 2000
-        for i in range(0, len(rows), BATCH):
-            await db.vehicle_specs.insert_many(rows[i:i + BATCH])
+        # One transaction with its version marker: a crash part-way leaves the collection empty (so the next
+        # start seeds it again), never half-loaded (R32-11).
+        async with docstore.transaction(db):
+            for i in range(0, len(rows), 2000):
+                await db.vehicle_specs.insert_many(rows[i:i + 2000])
+            await db.catalogue_versions.update_one(
+                {"_id": "vehicle_specs"},
+                {"$set": {"rows": len(rows), "digest": catalogue_digest(rows), "source": "bundled file", "loaded_at": now_utc()}},
+                upsert=True,
+            )
         logger.info(f"Bootstrap-seeded {len(rows)} vehicle_specs rows from Kredo flatfile")
 
     try:
@@ -154,6 +162,11 @@ async def _seed_and_migrate():
                     "Use POST /api/admin/vehicle-specs/reseed to refresh from the flatfile.",
                     total,
                 )
+                marker = await db.catalogue_versions.find_one({"_id": "vehicle_specs"}) or {}
+                loaded = await db.vehicle_specs.count_documents({"spec_source": "kredo"})
+                if marker and marker.get("rows") != loaded:
+                    logger.error("Vehicle catalogue is incomplete: %s Kredo rows loaded, %s expected (%s). Reload it with "
+                                 "POST /api/admin/vehicle-specs/reseed.", loaded, marker.get("rows"), marker.get("source"))
         elif total == 0:
             from vehicle_specs_seed import expand_specs
             rows = expand_specs()

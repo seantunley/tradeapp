@@ -321,3 +321,23 @@ def test_transaction_commits_or_rolls_back_everything(monkeypatch):
         ops = await db[docstore.AUDIT_COLLECTION].find({}).to_list(None)
         assert [o["op"] for o in ops].count("update") == 0                       # its audit entry rolled back too
     run(t)
+
+def test_catalogue_reload_is_all_or_nothing(monkeypatch):
+    async def t(db):
+        import routes.vehicles as vehicles
+        monkeypatch.setattr(vehicles, "db", db)
+        monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
+        await vehicles._replace_kredo_specs([{"make": "VW", "model": "Polo"}, {"make": "VW", "model": "Golf"}])
+        real = type(db.vehicle_specs).delete_many
+
+        async def boom(self, *a, **k):
+            raise RuntimeError("crash after inserting the new rows")
+        monkeypatch.setattr(type(db.vehicle_specs), "delete_many", boom)
+        with pytest.raises(RuntimeError):
+            await vehicles._replace_kredo_specs([{"make": "BMW", "model": "X5"}])
+        monkeypatch.setattr(type(db.vehicle_specs), "delete_many", real)
+        models = sorted(r["model"] for r in await db.vehicle_specs.find({}).to_list(None))
+        marker = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+        assert models == ["Golf", "Polo"]          # the failed reload left the old catalogue whole, no duplicates
+        assert marker["rows"] == 2 and len(marker["digest"]) == 64
+    run(t)
