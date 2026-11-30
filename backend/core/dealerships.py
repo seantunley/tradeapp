@@ -1,0 +1,102 @@
+"""Dealerships and access: reference numbers, a user's dealership, and who may see a submission."""
+from __future__ import annotations
+
+import uuid
+from typing import Optional
+
+from core.auth import is_cover_agent
+
+from server import db, logger, now_utc  # late import: loaded after server is defined
+
+
+async def next_reference_number() -> str:
+    """Generate an auto-incrementing TA-000001 submission reference.
+
+    Historical note: submissions before the Feb 2027 rebrand were
+    numbered ``FB-<seq>``. Those records keep their FB- prefix; NEW
+    submissions get TA- (TradeAPP). The underlying auto-increment
+    counter is shared so numbering continues seamlessly (e.g. if the
+    last Fourbuy-era ref was FB-000218, the next new one is TA-000219).
+    """
+    # Skip any number already in use (a reference was once set by hand, leaving the counter behind),
+    # so a new submission never collides with the unique reference index.
+    while True:
+        result = await db.counters.find_one_and_update(
+            {"_id": "submission_ref"},
+            {"$inc": {"seq": 1}},
+            upsert=True,
+            return_document=True,
+        )
+        ref = f"TA-{(result['seq'] if result else 1):06d}"
+        if not await db.submissions.find_one({"reference": ref}, {"_id": 1}):
+            return ref
+
+
+async def _ensure_dealership_for_user(user: dict) -> str:
+    """Idempotently create a Dealership for a legacy dealer user that
+    doesn't have one yet. Returns the dealership id.
+
+    Behaviour:
+    - If the user already has `dealership_id`, returns it.
+    - Otherwise creates a new dealership using the user's `company_info` and
+      links the user to it, marking the user as an active member.
+    """
+    if user.get("dealership_id"):
+        return user["dealership_id"]
+    ci = user.get("company_info") or {}
+    dealership_id = str(uuid.uuid4())
+    doc = {
+        "id": dealership_id,
+        "name": ci.get("company_name") or f"Dealership {dealership_id[:8]}",
+        "address": ci.get("company_address") or "",
+        "company_reg_no": ci.get("company_reg_no"),
+        "vat_no": ci.get("vat_no"),
+        "active": True,
+        "created_at": now_utc(),
+    }
+    await db.dealerships.insert_one(doc)
+    # Link only if nobody linked the user meanwhile; the loser of a race removes its unused dealership (CORE-8).
+    linked = await db.users.update_one(
+        {"id": user["id"], "dealership_id": {"$in": [None, ""]}},
+        {"$set": {"dealership_id": dealership_id}},
+    )
+    if linked.matched_count == 0:
+        await db.dealerships.delete_one({"id": dealership_id})
+        fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "dealership_id": 1}) or {}
+        return fresh.get("dealership_id")
+    logger.info("Migrated user %s -> dealership %s (%s)", user.get("id"), dealership_id, doc["name"])
+    return dealership_id
+
+
+async def _get_user_dealership_id(user: dict) -> Optional[str]:
+    """Return the user's dealership_id, creating one on the fly for a legacy
+    dealer that doesn't yet have one. Admins return None."""
+    if user.get("role") != "dealer":
+        return None
+    if user.get("dealership_id"):
+        return user["dealership_id"]
+    return await _ensure_dealership_for_user(user)
+
+
+async def _can_access_submission(sub: dict, user: dict) -> bool:
+    """A user may access a submission when they're an admin OR when the
+    submission belongs to the same dealership (all users of a dealership
+    share visibility). Pricing agents may access ANY non-draft submission
+    that is not from their own dealership — the response is sanitised
+    downstream so they never see the TradeAPP admin offer/pricing.
+    Falls back to the legacy `dealer_id == user.id` check for
+    pre-migration submissions that don't yet carry a `dealership_id`.
+    """
+    if user.get("role") == "admin":
+        return True
+    if sub.get("dealership_id"):
+        if sub["dealership_id"] == await _get_user_dealership_id(user):
+            return True
+    elif sub.get("dealer_id") == user.get("id"):
+        return True
+    # Pricing agents: cross-dealership read-only access for cover placement.
+    if is_cover_agent(user):
+        my_dship = await _get_user_dealership_id(user)
+        if sub.get("dealership_id") and sub.get("dealership_id") != my_dship:
+            return True
+    return False

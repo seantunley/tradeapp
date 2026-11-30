@@ -56,7 +56,6 @@ from server import (
     # defined` on FB-000154.
     CLOUDINARY_ENABLED,
 )
-import cloudinary
 from services.kredo_support import _kredo_502
 
 

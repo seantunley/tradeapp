@@ -1,7 +1,6 @@
 """Golden test for the valuation PDF (ARCH-5 safety net): refactoring _build_valuation_pdf must not change a word
 of what the dealer sees. Text is extracted page by page and compared with tests_docstore/golden/*.txt.
 Regenerate deliberately after an intended change: UPDATE_GOLDEN=1 pytest tests_docstore/test_valuation_pdf_golden.py"""
-import asyncio
 import io
 import os
 import re

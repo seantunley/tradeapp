@@ -36,7 +36,7 @@ import uuid
 from datetime import datetime, timezone, timedelta, date
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr
 
 from docstore import AsyncIOMotorDatabase
@@ -46,7 +46,6 @@ from reportlab.lib import colors as _rlcolors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.pdfgen import canvas as _rlcanvas
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak,
 )

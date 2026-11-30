@@ -1,12 +1,12 @@
 """Core API guarantees, exercised in-process through the real app (no running server, no vendor calls):
 sign-in, dealership isolation, admin-only access, the CarTrust signature check and PDF generation."""
+from conftest import use_test_db
 import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import os
-import sys
 import uuid
 
 import httpx
@@ -21,17 +21,12 @@ def run(monkeypatch, scenario):
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")
     import server
-    from routes import billing
     from docstore import AsyncIOMotorClient
 
     async def go():
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
-        app_db = server.db
-        for mod in list(sys.modules.values()):  # every module holding the app's database (server, routes, pdf_valuation...)
-            if getattr(mod, "db", None) is app_db:
-                monkeypatch.setattr(mod, "db", db)
-        monkeypatch.setattr(billing, "_db", db)
+        use_test_db(monkeypatch, db)
         pw = await asyncio.to_thread(server.hash_password, "Correct-Horse-1")
         users = {
             "admin": {"id": "adm", "email": "admin@example.com", "role": "admin"},

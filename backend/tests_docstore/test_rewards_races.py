@@ -1,5 +1,6 @@
 """Rewards: concurrent redemptions can't spend the same points twice, and a redemption can be fulfilled or
 rejected (refunded) once, never both."""
+from conftest import use_test_db
 import asyncio
 import os
 import uuid
@@ -22,8 +23,7 @@ def run(monkeypatch, scenario):
     async def go():
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
-        monkeypatch.setattr(server, "db", db)
-        monkeypatch.setattr(rewards, "db", db)
+        use_test_db(monkeypatch, db)
         # In one process the calls happen to run back to back; real requests (or servers) overlap.
         # A short pause after each read lets the concurrent requests interleave the way they do live.
         real_balance, coll = rewards.get_user_reward_balance, type(db.reward_redemptions)

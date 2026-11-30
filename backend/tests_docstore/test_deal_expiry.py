@@ -4,6 +4,7 @@ Before the fix, a dealer's stats request (scope with both "$or" and "$and") over
 "deal.done is null" condition, resetting recorded Deal Done / Sold submissions to No Deal and wiping
 their prices on every dealer Home load.
 """
+from conftest import use_test_db
 import asyncio
 import os
 import uuid
@@ -25,7 +26,7 @@ def test_dealer_scoped_sweep_keeps_recorded_outcomes(monkeypatch):
     async def scenario():
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
-        monkeypatch.setattr(server, "db", db)
+        use_test_db(monkeypatch, db)
         old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
         base = {"status": "priced", "created_at": old, "dealership_id": "D1", "dealer_id": "u1"}
         await db.submissions.insert_many([

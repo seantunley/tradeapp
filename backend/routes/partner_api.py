@@ -24,7 +24,6 @@ Design:
 from __future__ import annotations
 import asyncio
 
-import logging
 import hashlib
 import secrets
 import uuid
@@ -37,7 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header, Request, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from services.outvin_client import fetch_outvin_spec, is_outvin_supported_make
+from services.outvin_client import fetch_outvin_spec
 
 from server import db, require_admin, now_utc, logger
 

@@ -1,4 +1,5 @@
 """The database enforces the uniqueness the code assumes, and new references skip numbers already in use."""
+from conftest import use_test_db
 import asyncio
 import os
 import uuid
@@ -21,7 +22,7 @@ def test_unique_ids_emails_and_references(monkeypatch):
     async def go():
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
-        monkeypatch.setattr(server, "db", db)
+        use_test_db(monkeypatch, db)
         try:
             assert await ensure_unique_indexes(db) == []
             await db.users.insert_one({"id": "u1", "email": "a@x.co"})

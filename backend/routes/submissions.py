@@ -1,7 +1,6 @@
 """Dealer submissions: create, edit and resubmit, the dealer's list and history, one submission, and the live ticker."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -9,7 +8,6 @@ from typing import Literal, Optional
 
 import trash
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values

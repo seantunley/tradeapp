@@ -1,9 +1,8 @@
 """Paid vehicle reports on a submission: the catalogue, ordering, listing and their PDFs."""
 from __future__ import annotations
 
-import asyncio
 import uuid
-from typing import Any, Literal, Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response

@@ -30,7 +30,6 @@ import secrets as _pw_secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-import httpx
 import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr
