@@ -292,3 +292,32 @@ def test_odd_values_survive():
         assert got == {"_id": oid, "note": "nul\x00byte", "big": 2**40, "f": 0.1, "nested": [{"a": [1, {"b": None}]}]}
         assert await db.e.find_one(oid) == got
     run(t)
+
+
+def test_transaction_commits_or_rolls_back_everything(monkeypatch):
+    import docstore
+
+    def hook(collection, op, pairs):
+        return [{"collection": collection, "op": op} for _ in pairs]
+    monkeypatch.setattr(docstore, "AUDIT_HOOK", hook)
+
+    async def t(db):
+        async with docstore.transaction(db):
+            await db.invoices.insert_one({"id": "i1", "paid": True})
+            await db.payments.insert_one({"id": "p1", "invoice": "i1"})
+        with pytest.raises(RuntimeError):
+            async with docstore.transaction(db):
+                await db.invoices.update_one({"id": "i1"}, {"$set": {"paid": False}})
+                await db.payments.insert_one({"id": "p2", "invoice": "i1"})
+                raise RuntimeError("crash between writes")
+        async with docstore.transaction(db):
+            await db.payments.insert_one({"id": "p3"})
+            with pytest.raises(DuplicateKeyError):
+                async with docstore.transaction(db):  # nested = savepoint: only this part is undone
+                    await db.payments.insert_one({"id": "p4"})
+                    await db.payments.insert_one({"_id": (await db.payments.find_one({"id": "p3"}))["_id"]})
+        assert (await db.invoices.find_one({"id": "i1"}))["paid"] is True          # rolled back
+        assert sorted(d["id"] for d in await db.payments.find({}).to_list(None)) == ["p1", "p3"]
+        ops = await db[docstore.AUDIT_COLLECTION].find({}).to_list(None)
+        assert [o["op"] for o in ops].count("update") == 0                       # its audit entry rolled back too
+    run(t)

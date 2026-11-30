@@ -25,12 +25,15 @@ rows (it is always a superset), so correctness never depends on the SQL translat
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import contextlib
 import json
 import os
 import re
 import time
 import weakref
 import zlib
+from typing import Optional
 from collections import deque
 
 import asyncpg
@@ -98,6 +101,49 @@ def _to_raise(e: Exception) -> Exception:
     if isinstance(e, asyncpg.exceptions.UniqueViolationError):
         return DuplicateKeyError(f"E11000 duplicate key error: {e.detail or e}", 11000)
     return e
+
+
+# ----------------------------------------------------------------------------- transactions
+
+# The connection of the transaction this task is inside, if any (see transaction()).
+_TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.ContextVar("docstore_tx", default=None)
+
+
+@contextlib.asynccontextmanager
+async def _acquire(pool):
+    """A connection for one operation: the surrounding transaction's, or a fresh one from the pool."""
+    conn = _TX_CONN.get()
+    if conn is not None:
+        yield conn
+    else:
+        async with pool.acquire() as c:
+            yield c
+
+
+@contextlib.asynccontextmanager
+async def transaction(db: "Database"):
+    """Run several writes, across any collections, as one PostgreSQL transaction: all of them (and their audit
+    entries) commit together or none do. Nested use becomes a savepoint.
+
+        async with docstore.transaction(db):
+            await db.invoices.update_one(...)
+            await db.payments.insert_one(...)
+
+    Don't start concurrent tasks inside the block: they would share its one connection."""
+    outer = _TX_CONN.get()
+    if outer is not None:
+        async with outer.transaction():
+            yield
+        return
+    pool = await db.client._pool.get()
+    await db._ensure_schema(pool)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            token = _TX_CONN.set(conn)
+            try:
+                yield
+            finally:
+                _TX_CONN.reset(token)
 
 
 # ----------------------------------------------------------------------------- cursors
@@ -241,7 +287,7 @@ class Collection:
             sql += " FOR UPDATE"
         if conn is None:
             pool = await self._conn_pool()
-            async with pool.acquire() as c:
+            async with _acquire(pool) as c:
                 rows = await c.fetch(sql, *w.args)
         else:
             rows = await conn.fetch(sql, *w.args)
@@ -263,7 +309,7 @@ class Collection:
         out: list[dict] = []
         last = 0
         pool = await self._conn_pool()
-        async with pool.acquire() as c:
+        async with _acquire(pool) as c:
             while len(out) < need:
                 rows = await c.fetch(sql, *w.args, last)
                 for r in rows:
@@ -300,7 +346,8 @@ class Collection:
         sql = f"SELECT raw {base} ORDER BY {', '.join(order)}, seq LIMIT {batch} OFFSET ${len(w.args) + 1}"
         out: list[dict] = []
         pool = await self._conn_pool()
-        async with pool.acquire() as c, c.transaction(isolation="repeatable_read", readonly=True):
+        async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
+                                                  else c.transaction(isolation="repeatable_read", readonly=True)):
             if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
                 return None
             offset = 0
@@ -328,7 +375,7 @@ class Collection:
         where = w.filter(filter or {})
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
-            async with pool.acquire() as c:
+            async with _acquire(pool) as c:
                 n = await c.fetchval(f"SELECT count(*) FROM {self._tbl}" + (f" WHERE {where}" if where else ""), *w.args)
         else:
             n = len(await self._select(filter or {}))
@@ -337,7 +384,7 @@ class Collection:
 
     async def estimated_document_count(self, **_ignored):
         pool = await self._conn_pool()
-        async with pool.acquire() as c:
+        async with _acquire(pool) as c:
             return await c.fetchval(f"SELECT count(*) FROM {self._tbl}")
 
     async def distinct(self, key, filter=None, **_ignored):
@@ -379,7 +426,7 @@ class Collection:
         if "_id" not in document:
             document["_id"] = ObjectId()
         pool = await self._conn_pool()
-        async with pool.acquire() as conn:
+        async with _acquire(pool) as conn:
             async with conn.transaction():
                 await self._insert(conn, document)
                 await self._record(conn, "insert", [(None, document)])
@@ -392,7 +439,7 @@ class Collection:
                 d["_id"] = ObjectId()
         pool = await self._conn_pool()
         first_err = None
-        async with pool.acquire() as conn:
+        async with _acquire(pool) as conn:
             rows = []
             for d in documents:
                 raw = _dump(d)
@@ -455,7 +502,7 @@ class Collection:
     async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, return_doc=None, projection=None):
         """Shared engine for update_one / update_many / find_one_and_update. Locks only the target rows."""
         pool = await self._conn_pool()
-        async with pool.acquire() as conn:
+        async with _acquire(pool) as conn:
             async with conn.transaction():
                 rows = await self._lock_targets(conn, filter, many, sort)
                 if not rows and upsert:
@@ -507,7 +554,7 @@ class Collection:
 
     async def _delete(self, filter, many: bool, sort=None):
         pool = await self._conn_pool()
-        async with pool.acquire() as conn:
+        async with _acquire(pool) as conn:
             async with conn.transaction():
                 rows = await self._lock_targets(conn, filter, many, sort)
                 if rows:
@@ -555,7 +602,7 @@ class Collection:
                 raise NotImplementedError(f"docstore: partialFilterExpression {k}={v!r} is not supported")
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
         sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
-        async with pool.acquire() as conn:
+        async with _acquire(pool) as conn:
             try:
                 await conn.execute(sql)
             except asyncpg.PostgresError as e:
@@ -567,7 +614,7 @@ class Collection:
 
     async def drop(self, **_ignored):
         pool = await self._pool.get()
-        async with pool.acquire() as conn:
+        async with _acquire(pool) as conn:
             await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
         self._ready = False
         self.database._collections.pop(self.name, None)
@@ -585,7 +632,7 @@ class Database:
 
     async def _ensure_schema(self, pool):
         if not self._schema_ready:
-            async with pool.acquire() as conn:
+            async with _acquire(pool) as conn:
                 async with conn.transaction():
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "schema:" + self._schema)
                     await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {_ident(self._schema)}")
@@ -607,7 +654,7 @@ class Database:
 
     async def list_collection_names(self, **_ignored) -> list[str]:
         pool = await self.client._pool.get()
-        async with pool.acquire() as conn:
+        async with _acquire(pool) as conn:
             rows = await conn.fetch(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name", self._schema
             )
@@ -620,7 +667,7 @@ class Database:
         name = cmd if isinstance(cmd, str) else next(iter(cmd))
         if name == "ping":
             pool = await self.client._pool.get()
-            async with pool.acquire() as conn:
+            async with _acquire(pool) as conn:
                 await conn.fetchval("SELECT 1")
             return {"ok": 1.0}
         raise NotImplementedError(f"docstore: command {name} is not supported")
