@@ -1,0 +1,135 @@
+"""Core API guarantees, exercised in-process through the real app (no running server, no vendor calls):
+sign-in, dealership isolation, admin-only access, the CarTrust signature check and PDF generation."""
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import os
+import sys
+import uuid
+
+import httpx
+import pytest
+
+URL = os.environ.get("DATABASE_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+
+
+def run(monkeypatch, scenario):
+    os.environ.setdefault("JWT_SECRET", "test-only")
+    os.environ.setdefault("ADMIN_PASSWORD", "test-only")
+    os.environ.setdefault("DB_NAME", "unused")
+    import server
+    from routes import billing
+    from docstore import AsyncIOMotorClient
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        for name, mod in list(sys.modules.items()):
+            if (name == "server" or name.startswith("routes.")) and hasattr(mod, "db"):
+                monkeypatch.setattr(mod, "db", db)
+        monkeypatch.setattr(billing, "_db", db)
+        pw = await asyncio.to_thread(server.hash_password, "Correct-Horse-1")
+        users = {
+            "admin": {"id": "adm", "email": "admin@example.com", "role": "admin"},
+            "a": {"id": "ua", "email": "a@example.com", "role": "dealer", "dealership_id": "DA",
+                  "agreement_accepted_at": "2026-12-01T00:00:00+00:00"},
+            "b": {"id": "ub", "email": "b@example.com", "role": "dealer", "dealership_id": "DB"},
+        }
+        await db.users.insert_many([{**u, "password_hash": pw, "active": True} for u in users.values()])
+        await db.dealerships.insert_many([{"id": "DA", "name": "A Motors"}, {"id": "DB", "name": "B Motors"}])
+        await db.submissions.insert_one({"id": "sub-b", "reference": "TA-9", "dealership_id": "DB", "dealer_id": "ub",
+                                         "status": "pending", "vin": "WVWZZZ1KZAW000001", "year": 2020,
+                                         "make_name": "VW", "model_name": "Polo", "created_at": "2026-11-01T00:00:00+00:00"})
+        tokens = {k: server.sign_token(u["id"], u["email"], u["role"]) for k, u in users.items()}
+        api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t")
+        try:
+            return await scenario(api, tokens, db)
+        finally:
+            await api.aclose()
+            pool = await client._pool.get()
+            async with pool.acquire() as c:
+                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+
+    return asyncio.run(go())
+
+
+def auth(tok):
+    return {"Authorization": f"Bearer {tok}"}
+
+
+def test_sign_in(monkeypatch):
+    async def scenario(api, tokens, db):
+        ok = await api.post("/api/auth/login", json={"email": "A@example.com", "password": "Correct-Horse-1"})
+        bad = await api.post("/api/auth/login", json={"email": "a@example.com", "password": "wrong"})
+        unknown = await api.post("/api/auth/login", json={"email": "nobody@example.com", "password": "x"})
+        me = await api.get("/api/auth/me", headers=auth(ok.json()["token"]))
+        forged = await api.get("/api/auth/me", headers=auth(tokens["a"][:-4] + "abcd"))
+        none = await api.get("/api/auth/me")
+        return ok, bad, unknown, me, forged, none
+
+    ok, bad, unknown, me, forged, none = run(monkeypatch, scenario)
+    assert ok.status_code == 200 and ok.json()["user"]["id"] == "ua"
+    assert bad.status_code == 401 and unknown.status_code == 401
+    assert bad.json()["detail"] == unknown.json()["detail"]  # no hint whether the account exists
+    assert me.status_code == 200 and me.json()["user"]["email"] == "a@example.com"
+    assert forged.status_code == 401 and none.status_code == 401
+
+
+def test_dealership_isolation_and_admin_only(monkeypatch):
+    async def scenario(api, tokens, db):
+        return {
+            "owner reads": (await api.get("/api/submissions/sub-b", headers=auth(tokens["b"]))).status_code,
+            "other dealer reads": (await api.get("/api/submissions/sub-b", headers=auth(tokens["a"]))).status_code,
+            "other dealer orders report": (await api.post("/api/submissions/sub-b/reports", headers=auth(tokens["a"]),
+                                                          json={"type": "outvin_spec", "accepted_charge": True})).status_code,
+            "dealer audit log": (await api.get("/api/admin/audit", headers=auth(tokens["a"]))).status_code,
+            "dealer trash": (await api.get("/api/admin/trash", headers=auth(tokens["a"]))).status_code,
+            "dealer admin billing": (await api.get("/api/admin/billing", headers=auth(tokens["a"]))).status_code,
+            "admin audit log": (await api.get("/api/admin/audit", headers=auth(tokens["admin"]))).status_code,
+        }
+
+    codes = run(monkeypatch, scenario)
+    assert codes["owner reads"] == 200
+    assert codes["other dealer reads"] in (403, 404)
+    assert codes["other dealer orders report"] in (403, 404)
+    assert codes["dealer audit log"] == codes["dealer trash"] == codes["dealer admin billing"] == 403
+    assert codes["admin audit log"] == 200
+
+
+def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
+    monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
+    monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
+
+    async def scenario(api, tokens, db):
+        from routes import kredo
+        body = json.dumps({"vin": "WVWZZZ1KZAW000001", "client_guid": "nope", "status": "completed"}).encode()
+        ts = "1764460800"
+        good = base64.b64encode(hmac.new(b"test-shared-secret", f"{ts}.".encode() + body, hashlib.sha256).digest()).decode()
+        h = {kredo.CARTRUST_TIMESTAMP_HEADER: ts}
+        unsigned = await api.post("/api/kredo/cartrust/callback", content=body)
+        wrong = await api.post("/api/kredo/cartrust/callback", content=body, headers={**h, kredo.CARTRUST_HMAC_HEADER: "AAAA"})
+        right = await api.post("/api/kredo/cartrust/callback", content=body, headers={**h, kredo.CARTRUST_HMAC_HEADER: good})
+        return unsigned.status_code, wrong.status_code, right.status_code
+
+    unsigned, wrong, right = run(monkeypatch, scenario)
+    assert unsigned == 401 and wrong == 401
+    assert right == 200  # valid signature accepted (no matching order, so nothing changes)
+
+
+def test_pdf_builders_return_pdfs(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import billing
+        inv = {"reference": "INV-000001", "period_label": "November 2026", "generated_at": "2026-12-01T07:00:00+00:00",
+               "line_items": [{"date": "2026-11-02", "description": "TA-1 · 2020 VW Polo <b>&", "amount_cents": 5000, "vat_inclusive": True}],
+               "subtotal_cents": 4348, "vat_cents": 652, "total_cents": 5000, "vat_rate_percent": 15.0}
+        invoice_pdf = await asyncio.to_thread(billing._build_invoice_pdf, inv, {"name": "A Motors"}, await billing._get_company_settings())
+        valuation = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
+        return invoice_pdf, valuation
+
+    invoice_pdf, valuation = run(monkeypatch, scenario)
+    assert invoice_pdf[:5] == b"%PDF-"
+    assert valuation.status_code in (200, 302) and (valuation.status_code == 302 or valuation.content[:5] == b"%PDF-")
