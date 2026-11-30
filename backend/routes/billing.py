@@ -41,7 +41,7 @@ from typing import Any, Optional
 import docstore
 from core import invoice_ledger
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 from docstore import AsyncIOMotorDatabase
 from xml.sax.saxutils import escape as _xml_escape
@@ -815,7 +815,10 @@ async def admin_generate_monthly_invoice(
     period_start = _period_bounds(payload.year, payload.month)[0].date().isoformat()
     already = await _db.dealer_invoices.find_one({"dealership_id": dealership_id, "period_start": period_start}, {"_id": 1})
     # An invoiced period gets a supplementary invoice only for charges that arrived after it was issued.
-    doc = await _create_invoice(dealership_id, payload.year, payload.month, current["id"], email_to=payload.email_to)
+    try:
+        doc = await _create_invoice(dealership_id, payload.year, payload.month, current["id"], email_to=payload.email_to)
+    except BillingPaused as e:
+        raise HTTPException(409, str(e)) from None
     if not doc:
         raise HTTPException(409, f"{label} is fully invoiced: no new charges since." if already else f"No billable activity in {label}.")
     return {"invoice": doc}
@@ -1037,12 +1040,37 @@ async def retry_failed_invoice_emails(max_attempts: int = 5) -> int:
 _CUSTOMER_FIELDS = ("id", "name", "address", "company_reg_no", "vat_no", "accounts_contact")
 
 
+class BillingPaused(Exception):
+    """Invoicing is paused until an admin reconciles the invoice ledger."""
+
+
+class LedgerReconciledBody(BaseModel):
+    note: str = Field(..., min_length=5, max_length=2000)
+
+
+@router.get("/admin/billing/ledger")
+async def admin_ledger_status(current: dict = Depends(_dep_require_admin)):
+    """The invoice-ledger backfill's findings: charges on more than one invoice, lines without a charge identity."""
+    return await invoice_ledger.ledger_status(_db)
+
+
+@router.post("/admin/billing/ledger/reconciled")
+async def admin_ledger_reconciled(body: LedgerReconciledBody, current: dict = Depends(_dep_require_admin)):
+    """An admin confirms the ledger findings have been dealt with (audited), which lets invoicing run again."""
+    if not await invoice_ledger.mark_reconciled(_db, by=current["id"], note=body.note, now=_now_utc()):
+        raise HTTPException(409, "There is nothing to reconcile.")
+    return {"status": "reconciled"}
+
+
 async def _create_invoice(dealership_id: str, year: int, month: int, generated_by: str, email_to: Optional[str] = None) -> Optional[dict]:
     """Create, store and email one dealership's invoice for one month. Returns None when the period is
     already invoiced or has no billable activity. Shared by the admin endpoint and the monthly scheduler."""
     d = await _db.dealerships.find_one({"id": dealership_id})
     if not d:
         return None
+    paused = await invoice_ledger.billing_paused(_db)
+    if paused:  # an unreconciled ledger must not produce more invoices (#37 RR-18)
+        raise BillingPaused(paused)
     start, end = _period_bounds(year, month)
     period_start = start.date().isoformat()
     company = await _get_company_settings()
@@ -1109,6 +1137,10 @@ async def run_monthly_invoice_batch(year: Optional[int] = None, month: Optional[
     and callable ad hoc via `POST /admin/billing/run-monthly-batch`."""
     if year is None or month is None:
         year, month = _prior_month_sast()
+    paused = await invoice_ledger.billing_paused(_db)
+    if paused:  # logged once; not marked complete, so it runs once the ledger is reconciled
+        logger.error("Monthly invoice batch (%s-%02d) not run: %s", year, month, paused)
+        return {"generated": 0, "skipped": 0, "failed": 1, "paused": paused, "year": year, "month": month}
     generated = 0
     skipped = 0
     failed = 0
@@ -1152,6 +1184,9 @@ async def reconcile_uninvoiced_charges(now: Optional[datetime] = None) -> dict:
     the ledger look-ups run in bounded batches."""
     now = (now or datetime.now(timezone.utc)).astimezone(SAST)
     end = datetime(now.year, now.month, 1, tzinfo=SAST)  # the current month is invoiced after it ends
+    paused = await invoice_ledger.billing_paused(_db)
+    if paused:
+        return {"generated": 0, "failed": 1, "exceptions": 0, "paused": paused, "from": None, "to": end.date().isoformat()}
     start = await _invoicing_began()
     if start is None:
         return {"generated": 0, "failed": 0, "exceptions": 0, "from": None, "to": end.date().isoformat()}

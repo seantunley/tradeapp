@@ -44,20 +44,52 @@ def allocation_rows(invoice: dict, lines: list[dict], now: str) -> list[dict]:
 
 
 async def backfill(db, now: str) -> int:
-    """Once: allocations for invoices issued before the ledger existed, earliest invoice first. A charge found on
-    two older invoices is reported (it stays allocated to the first), never silently dropped."""
+    """Once: allocations for invoices issued before the ledger existed, earliest invoice first (#37 RR-18).
+
+    Restart-safe: an allocation that already points at the same invoice was made by an interrupted earlier run.
+    Anything that can't be settled automatically is recorded and pauses invoicing until an admin confirms it is
+    reconciled: a charge found on two invoices (kept on the first), and an invoice line with no charge identity."""
     if await db.migrations.find_one({"_id": BACKFILL_MARKER}):
         return 0
-    made, doubled = 0, []
+    made, doubled, unresolved = 0, [], []
     async for inv in db.dealer_invoices.find({}, {"_id": 0}).sort("generated_at", 1):
-        for row in allocation_rows(inv, [li for li in inv.get("line_items") or [] if li.get("source_id")], now):
+        for li in inv.get("line_items") or []:
+            if not li.get("source_id"):
+                unresolved.append(f"{inv.get('reference')}: {li.get('description') or li.get('type') or 'line'}")
+                continue
+            row = allocation_rows(inv, [li], now)[0]
             try:
                 await db[ALLOCATIONS].insert_one(row)
                 made += 1
             except DuplicateKeyError:
-                doubled.append(f"{row['charge_key']} on {inv.get('reference')}")
-    if doubled:
-        logger.error("Charges billed on more than one invoice before the ledger existed (kept on the first): %s",
-                     "; ".join(doubled))
-    await db.migrations.insert_one({"_id": BACKFILL_MARKER, "at": now, "allocations": made, "doubled": doubled})
+                held = await db[ALLOCATIONS].find_one({"charge_key": row["charge_key"]},
+                                                      {"_id": 0, "invoice_id": 1, "invoice_reference": 1}) or {}
+                if held.get("invoice_id") != inv["id"]:
+                    doubled.append(f"{row['charge_key']} on {held.get('invoice_reference')} and {inv.get('reference')}")
+    await db.migrations.insert_one({"_id": BACKFILL_MARKER, "at": now, "allocations": made, "doubled": doubled,
+                                    "unresolved": unresolved, "reconciled": not (doubled or unresolved)})
+    if doubled or unresolved:
+        logger.error("Invoicing is paused: %s charges are on more than one invoice and %s invoice lines have no charge "
+                     "identity. Review GET /api/admin/billing/ledger, then confirm with POST "
+                     "/api/admin/billing/ledger/reconciled.", len(doubled), len(unresolved))
     return made
+
+
+async def billing_paused(db) -> str | None:
+    """Why invoicing must not run yet, or None."""
+    m = await db.migrations.find_one({"_id": BACKFILL_MARKER}, {"_id": 0}) or {}
+    if m and not m.get("reconciled", True):
+        return (f"Invoicing is paused until an admin reconciles the invoice ledger: {len(m.get('doubled') or [])} "
+                f"charges on more than one invoice, {len(m.get('unresolved') or [])} invoice lines without a charge "
+                "identity (see GET /api/admin/billing/ledger).")
+    return None
+
+
+async def ledger_status(db) -> dict:
+    return await db.migrations.find_one({"_id": BACKFILL_MARKER}, {"_id": 0}) or {"reconciled": True, "note": "no backfill needed"}
+
+
+async def mark_reconciled(db, *, by: str, note: str, now: str) -> bool:
+    res = await db.migrations.update_one({"_id": BACKFILL_MARKER, "reconciled": False}, {"$set": {
+        "reconciled": True, "reconciled_by": by, "reconciled_at": now, "reconciliation_note": note}})
+    return bool(res.modified_count)

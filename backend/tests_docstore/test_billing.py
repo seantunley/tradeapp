@@ -138,6 +138,43 @@ def test_a_charge_is_never_billed_twice_and_late_charges_are_reconciled(monkeypa
     assert dec is None
 
 
+def test_ledger_backfill_is_restart_safe_and_pauses_invoicing_until_reconciled(monkeypatch):
+    """#37 RR-18."""
+    from core import invoice_ledger
+
+    async def scenario(billing, db):
+        await seed(db)
+        await db.dealer_invoices.insert_many([
+            {"id": "A", "reference": "INV-A", "dealership_id": "D1", "period_start": "2026-09-01", "generated_at": "2026-10-01",
+             "line_items": [{"type": "submission", "source_id": "x1"}, {"type": "manual", "description": "Old fee"}]},
+            {"id": "B", "reference": "INV-B", "dealership_id": "D1", "period_start": "2026-10-01", "generated_at": "2026-11-01",
+             "line_items": [{"type": "submission", "source_id": "x1"}, {"type": "submission", "source_id": "x2"}]}])
+        # An earlier run was interrupted after allocating INV-B's second line: that is not a duplicate.
+        await db.invoice_allocations.insert_one({"id": "submission:x2", "charge_key": "submission:x2", "invoice_id": "B",
+                                                 "invoice_reference": "INV-B"})
+        await invoice_ledger.backfill(db, "2026-12-01T00:00:00+00:00")
+        status = await invoice_ledger.ledger_status(db)
+        out = {"status": status, "paused": await invoice_ledger.billing_paused(db)}
+        try:
+            await billing._create_invoice("D1", 2026, 11, "admin")
+            out["create"] = "ran"
+        except billing.BillingPaused:
+            out["create"] = "paused"
+        out["batch"] = await billing.run_monthly_invoice_batch(2026, 11)
+        out["confirm"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
+        out["again"] = await invoice_ledger.mark_reconciled(db, by="adm", note="again", now="t")
+        out["after"] = await invoice_ledger.billing_paused(db)
+        out["invoice"] = await billing._create_invoice("D1", 2026, 11, "admin")
+        return out
+
+    out = run_with_db(monkeypatch, scenario)
+    assert out["status"]["doubled"] == ["submission:x1 on INV-A and INV-B"]        # x2 was not misreported
+    assert out["status"]["unresolved"] == ["INV-A: Old fee"] and out["status"]["reconciled"] is False
+    assert out["paused"] and out["create"] == "paused" and out["batch"]["paused"] and out["batch"]["failed"] == 1
+    assert out["confirm"] is True and out["again"] is False and out["after"] is None
+    assert out["invoice"] is not None                                              # invoicing resumes
+
+
 def test_wallet_check_reads_one_snapshot_and_in_flight_orders_expire(monkeypatch):
     """#37 RR-16: a vendor completion committing between the two reads can't be missed; stale in-flight orders are
     released uncharged (sync after an hour, CarTrust after 7 days); an unknown dealership fails closed."""
