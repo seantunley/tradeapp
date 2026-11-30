@@ -1,16 +1,13 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query, Request, UploadFile, File
-from fastapi.responses import Response, RedirectResponse
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Query
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
-from pymongo.errors import DuplicateKeyError
 import governance
 import pdf_safety  # noqa: F401  (every PDF paragraph tolerates stray markup characters)
 import trash
 import os
 import re
 import asyncio
-import base64
 import hashlib
 import json
 import logging
@@ -19,11 +16,11 @@ import bcrypt
 import jwt as pyjwt
 import httpx
 from pathlib import Path
-from pydantic import BaseModel, Field, EmailStr, field_validator
-from typing import Any, List, Optional, Literal, Dict
+from pydantic import BaseModel
+from typing import List, Optional, Literal
 from datetime import datetime, timezone, timedelta
 
-from llm_compat import LlmChat, UserMessage  # OpenAI / Google Gemini, your own keys
+from llm_compat import UserMessage  # OpenAI / Google Gemini, your own keys
 
 # ---- Service-layer imports ----
 # These live in the top-of-file imports (rather than mid-file, near the
@@ -1529,6 +1526,9 @@ from routes.account import router as account_router
 from routes.app_info import router as app_info_router
 from routes.ads import router as ads_router
 from routes.rewards import router as rewards_router
+from routes.cartrust_reports import router as cartrust_reports_router
+from routes.cartrust import router as cartrust_router
+from routes.kredo_vin_history import router as kredo_vin_history_router
 from routes.kredo import router as kredo_router, _ensure_market_values  # noqa: F401 — used by submissions code above
 from routes.cover import (  # noqa: F401 — _sanitise_sub_for_pricing_agent used by submissions code above
     router as cover_router,
@@ -1540,6 +1540,7 @@ from routes.auth import router as auth_router
 from routes.public_valuation import router as public_valuation_router
 from routes.suppliers import router as suppliers_router
 from routes.stock import router as stock_router
+from routes.admin_report_orders import router as admin_report_orders_router
 from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
 api_router.include_router(stats_router)
@@ -1560,12 +1561,16 @@ api_router.include_router(app_info_router)
 api_router.include_router(ads_router)
 api_router.include_router(rewards_router)
 api_router.include_router(kredo_router)
+api_router.include_router(kredo_vin_history_router)
+api_router.include_router(cartrust_router)
+api_router.include_router(cartrust_reports_router)
 api_router.include_router(cover_router)
 api_router.include_router(auth_router)
 api_router.include_router(public_valuation_router)
 api_router.include_router(suppliers_router)
 api_router.include_router(stock_router)
 api_router.include_router(vin_reports_router)
+api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
 
 # Billing / deposits / invoices / payments (Aug 2026 — see backend/routes/billing.py)
@@ -1812,7 +1817,6 @@ async def _seed_and_migrate():
     # We tag every inserted row with `spec_source` so we can safely
     # replace the mock seed with the Kredo dataset at startup without
     # touching production dealer submissions.
-    from pathlib import Path
 
     kredo_specs_path = KREDO_SPECS_PATH
 

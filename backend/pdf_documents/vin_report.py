@@ -1,0 +1,388 @@
+"""PDF of a standalone VIN report order (spec, accident history or options), white-labelled."""
+from __future__ import annotations
+
+from io import BytesIO
+from typing import Any
+
+from pdf_safety import white_label
+
+
+def _build_vin_report_pdf(order: dict) -> bytes:
+    """Render a completed VIN report order as a single-file PDF.
+
+    The layout is deliberately simple + consistent across all four
+    vendors so dealers get a predictable printable document:
+        1. Dark brand header with report title + VIN
+        2. Meta grid — Make, Report Type, Ordered By, Ordered At, Cost
+        3. Body — vendor-specific structured tables (claims list for
+           Kredo; factory-option tables for Bimmervin/MBTools/Outvin)
+    """
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.lib import colors as rl_colors
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+        KeepTogether, PageBreak,
+    )
+
+    styles = getSampleStyleSheet()
+    body = ParagraphStyle("body", parent=styles["Normal"], fontSize=10, leading=13)
+    small = ParagraphStyle("small", parent=styles["Normal"], fontSize=8, leading=11, textColor=rl_colors.grey)
+    h_section = ParagraphStyle(
+        "h_section", parent=styles["Heading2"],
+        fontSize=11, leading=14, textColor=rl_colors.HexColor("#0F172A"),
+        spaceBefore=10, spaceAfter=6, textTransform="uppercase",
+    )
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=15 * mm, rightMargin=15 * mm,
+        topMargin=12 * mm, bottomMargin=15 * mm,
+        title=f"{white_label(order.get('report_label')) or 'VIN Report'} · {order.get('vin') or ''}",
+        author="TradeAPP",
+    )
+    story: list = []
+
+    # ---- Brand header ----
+    header_rows = [[
+        Paragraph(
+            "<font color='white' size='16'><b>TRADEAPP VIN REPORT</b></font><br/>"
+            f"<font color='white' size='10'>{white_label(order.get('report_label') or order.get('report_type'))}</font>",
+            body,
+        ),
+        Paragraph(
+            "<font color='white' size='8'>VIN</font><br/>"
+            f"<font color='white' size='11'><b>{order.get('vin') or '—'}</b></font>",
+            body,
+        ),
+    ]]
+    header_tbl = Table(header_rows, colWidths=[120 * mm, 60 * mm])
+    header_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), rl_colors.HexColor("#0F172A")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 12),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+        ("TOPPADDING", (0, 0), (-1, -1), 12),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(header_tbl)
+
+    # Accent strip
+    strip = Table([[""]], colWidths=[180 * mm], rowHeights=[3])
+    strip.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), rl_colors.HexColor("#22C55E"))]))
+    story.append(strip)
+    story.append(Spacer(1, 4 * mm))
+
+    # ---- Meta grid ----
+    ordered_at = (order.get("ordered_at") or "")
+    if hasattr(ordered_at, "isoformat"):
+        ordered_at = ordered_at.isoformat()
+    ordered_at_display = str(ordered_at)[:19].replace("T", " ")
+    cost = int(order.get("cost_zar") or 0)
+    cost_display = f"R{cost}" if cost > 0 else "Free"
+    meta = [
+        [Paragraph("<b>MAKE</b>", small), Paragraph((order.get("make") or "—"), body)],
+        [Paragraph("<b>REPORT TYPE</b>", small), Paragraph(white_label(order.get("report_label") or order.get("report_type")) or "—", body)],
+        [Paragraph("<b>ORDERED BY</b>", small), Paragraph(order.get("ordered_by_name") or "—", body)],
+        [Paragraph("<b>ORDERED AT</b>", small), Paragraph(ordered_at_display, body)],
+        [Paragraph("<b>COST</b>", small), Paragraph(cost_display, body)],
+    ]
+    meta_tbl = Table(meta, colWidths=[45 * mm, 135 * mm])
+    meta_tbl.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("BACKGROUND", (0, 0), (0, -1), rl_colors.HexColor("#F1F5F9")),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.25, rl_colors.HexColor("#E2E8F0")),
+    ]))
+    story.append(meta_tbl)
+    story.append(Spacer(1, 6 * mm))
+
+    # ---- Body — per report type ----
+    rd = order.get("result_data") or {}
+    rtype = order.get("report_type") or ""
+
+    def _kv_table(pairs: list[tuple[str, Any]]) -> Table:
+        rows = [[Paragraph(f"<b>{k}</b>", small), Paragraph(str(v) if v is not None else "—", body)] for k, v in pairs]
+        t = Table(rows, colWidths=[55 * mm, 125 * mm])
+        t.setStyle(TableStyle([
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, rl_colors.HexColor("#E2E8F0")),
+        ]))
+        return t
+
+    if rtype == "vin_history":
+        claims = rd.get("claims") or []
+        story.append(Paragraph(f"Claims on file: {len(claims)}", h_section))
+        if not claims:
+            story.append(Paragraph(
+                "No accident or insurance claim history recorded for this VIN.",
+                body,
+            ))
+        else:
+            hdr = [
+                Paragraph("<b>Date</b>", small),
+                Paragraph("<b>Vehicle</b>", small),
+                Paragraph("<b>Mileage</b>", small),
+                Paragraph("<b>Damage</b>", small),
+            ]
+            rows = [hdr]
+            for c in claims:
+                veh = f"{c.get('manufacturer') or ''} {c.get('model') or ''}".strip() or "—"
+                mileage = c.get("mileage_at_claim")
+                mileage_txt = f"{int(mileage):,} km" if mileage not in (None, "") else "—"
+                dmg = ", ".join(c.get("damage_locations") or []) or ("Glass" if c.get("glass_damage") else "—")
+                rows.append([
+                    Paragraph(str(c.get("accident_date") or c.get("creation_date") or "—")[:10], body),
+                    Paragraph(veh, body),
+                    Paragraph(mileage_txt, body),
+                    Paragraph(dmg, body),
+                ])
+            t = Table(rows, colWidths=[28 * mm, 68 * mm, 30 * mm, 54 * mm], repeatRows=1)
+            t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor("#F1F5F9")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.25, rl_colors.HexColor("#E2E8F0")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story.append(t)
+    elif rtype == "porsche_vin":
+        # Porsche VIN Decode — no options / equipment list (that would
+        # require the option label from the actual car). We render the
+        # decoded identity fields plus a position-by-position VIN
+        # breakdown so the dealer can see exactly what each digit means.
+        pairs: list[tuple[str, Any]] = [
+            ("Model", rd.get("model")),
+            ("Generation", rd.get("generation") or "—"),
+            ("Model Year", rd.get("model_year") or "—"),
+            ("Type Code", rd.get("model_code") or "—"),
+            ("Vehicle Class", rd.get("vehicle_class") or "—"),
+            ("Market", rd.get("market") or "—"),
+            ("Manufacturer Country", rd.get("country") or "—"),
+            ("Factory", rd.get("factory") or "—"),
+            ("Production Serial", rd.get("serial") or "—"),
+        ]
+        if rd.get("check_digit_valid") is not None:
+            pairs.append((
+                "NA Check Digit",
+                "Valid" if rd.get("check_digit_valid") else f"Invalid (computed {rd.get('check_digit_computed')} vs printed {rd.get('check_digit')})",
+            ))
+        story.append(Paragraph("Decoded identity", h_section))
+        story.append(_kv_table(pairs))
+        story.append(Spacer(1, 4 * mm))
+
+        # VIN-position breakdown
+        story.append(Paragraph("VIN position-by-position", h_section))
+        pos = rd.get("positions") or {}
+        pos_rows = [[
+            Paragraph("<b>Position</b>", small),
+            Paragraph("<b>Character(s)</b>", small),
+            Paragraph("<b>Meaning</b>", small),
+        ]]
+        pos_meta = [
+            ("1", "Country of origin (WMI)"),
+            ("2", "Manufacturer (P = Porsche)"),
+            ("3", "Vehicle class (0 = sports car, 1 = SUV)"),
+            ("4-6", "ROW filler or NA body / engine / restraint"),
+            ("7", "Model code high (ROW) / era identifier (NA)"),
+            ("8", "Model code middle"),
+            ("9", "ROW filler / NA check digit"),
+            ("10", "Model year code"),
+            ("11", "Factory / assembly plant"),
+            ("12", "Model code low"),
+            ("13-17", "Production serial sequence"),
+        ]
+        for key, meaning in pos_meta:
+            if key == "4-6":
+                val = f"{pos.get('4', '')}{pos.get('5', '')}{pos.get('6', '')}"
+            elif key == "13-17":
+                val = pos.get("13-17") or ""
+            else:
+                val = pos.get(key) or ""
+            pos_rows.append([
+                Paragraph(key, body),
+                Paragraph(str(val), body),
+                Paragraph(meaning, body),
+            ])
+        t = Table(pos_rows, colWidths=[22 * mm, 30 * mm, 128 * mm], repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor("#F1F5F9")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, rl_colors.HexColor("#E2E8F0")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(t)
+
+        if rd.get("warnings"):
+            story.append(Spacer(1, 4 * mm))
+            story.append(Paragraph("Notes", h_section))
+            for w in rd["warnings"]:
+                story.append(Paragraph(f"• {w}", body))
+
+        story.append(Spacer(1, 4 * mm))
+        story.append(Paragraph(
+            f"<font color='#64748B'>{rd.get('disclaimer') or ''}</font>",
+            small,
+        ))
+    elif rtype == "ferrari_vin":
+        # Ferrari VIN Decode — same shape as porsche_vin but with the
+        # extra engine / safety / market codes surfaced separately
+        # because Ferrari's VDS carries three distinct sub-fields.
+        pairs: list[tuple[str, Any]] = [
+            ("Model", rd.get("model")),
+            ("Era", rd.get("era") or "—"),
+            ("Model Year", rd.get("model_year") or "—"),
+            ("Type Code", rd.get("model_code") or "—"),
+            ("Engine Code", rd.get("engine_code") or "—"),
+            ("Safety System Code", rd.get("safety_code") or "—"),
+            ("Market", rd.get("market") or "—"),
+            ("Manufacturer Country", rd.get("country") or "—"),
+            ("WMI", rd.get("wmi") or "—"),
+            ("Plant", rd.get("plant") or "—"),
+            ("VIN Layout", rd.get("layout") or "—"),
+            ("Production Serial", rd.get("serial") or "—"),
+        ]
+        if rd.get("check_digit_valid") is not None:
+            pairs.append((
+                "NA Check Digit",
+                "Valid" if rd.get("check_digit_valid") else f"Invalid (computed {rd.get('check_digit_computed')} vs printed {rd.get('check_digit')})",
+            ))
+        story.append(Paragraph("Decoded identity", h_section))
+        story.append(_kv_table(pairs))
+        story.append(Spacer(1, 4 * mm))
+
+        story.append(Paragraph("VIN position-by-position", h_section))
+        pos = rd.get("positions") or {}
+        pos_rows = [[
+            Paragraph("<b>Position</b>", small),
+            Paragraph("<b>Character(s)</b>", small),
+            Paragraph("<b>Meaning</b>", small),
+        ]]
+        pos_meta = [
+            ("1-3", "WMI (world manufacturer identifier)"),
+            ("4", "Model or engine (era-dependent)"),
+            ("5", "Model or safety system (era-dependent)"),
+            ("6", "Engine or model (era-dependent)"),
+            ("7", "Safety system or model (era-dependent)"),
+            ("8", "Market"),
+            ("9", "Check digit (NA cars) / filler"),
+            ("10", "Model year code"),
+            ("11", "Assembly plant"),
+            ("12-17", "Production serial sequence"),
+        ]
+        for key, meaning in pos_meta:
+            if key == "1-3":
+                val = f"{pos.get('1', '')}{pos.get('2', '')}{pos.get('3', '')}"
+            elif key == "12-17":
+                val = pos.get("12-17") or ""
+            else:
+                val = pos.get(key) or ""
+            pos_rows.append([
+                Paragraph(key, body),
+                Paragraph(str(val), body),
+                Paragraph(meaning, body),
+            ])
+        t = Table(pos_rows, colWidths=[22 * mm, 30 * mm, 128 * mm], repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor("#F1F5F9")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, rl_colors.HexColor("#E2E8F0")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(t)
+
+        if rd.get("warnings"):
+            story.append(Spacer(1, 4 * mm))
+            story.append(Paragraph("Notes", h_section))
+            for w in rd["warnings"]:
+                story.append(Paragraph(f"• {w}", body))
+
+        story.append(Spacer(1, 4 * mm))
+        story.append(Paragraph(
+            f"<font color='#64748B'>{rd.get('disclaimer') or ''}</font>",
+            small,
+        ))
+    else:
+        # OEM datacard style — build meta first, then options table.
+        summary = rd.get("summary") or rd.get("header") or rd.get("vehicle") or {}
+        model_line = " ".join(str(x) for x in [rd.get("model"), rd.get("series"), rd.get("type_key")] if x)
+        build = rd.get("build_date") or rd.get("first_registration")
+        story.append(Paragraph("Vehicle build data", h_section))
+        pairs: list[tuple[str, Any]] = []
+        if model_line:
+            pairs.append(("Model", model_line))
+        if build:
+            pairs.append(("Build / First Reg", str(build)[:10]))
+        # Common Outvin/MBTools fields
+        for k in ("colour_code", "fabric_code", "engine_number", "engine_type", "transmission", "fa_version"):
+            v = rd.get(k) or (summary.get(k) if isinstance(summary, dict) else None)
+            if v:
+                pairs.append((k.replace("_", " ").title(), v))
+        # Anything from summary block
+        if isinstance(summary, dict):
+            for k, v in list(summary.items())[:8]:
+                if v not in (None, "", []) and (k, v) not in pairs:
+                    pairs.append((str(k).replace("_", " ").title(), v))
+        if pairs:
+            story.append(_kv_table(pairs))
+            story.append(Spacer(1, 4 * mm))
+
+        # Options / equipment table
+        options = rd.get("options") or rd.get("factory_options") or rd.get("equipment") or []
+        if isinstance(options, list) and options:
+            story.append(Paragraph(f"Factory options ({len(options)})", h_section))
+            rows = [[
+                Paragraph("<b>Code</b>", small),
+                Paragraph("<b>Description</b>", small),
+            ]]
+            for opt in options[:400]:
+                if isinstance(opt, dict):
+                    code = opt.get("code") or opt.get("option_code") or opt.get("id") or "—"
+                    desc = opt.get("description") or opt.get("name") or opt.get("label") or ""
+                    rows.append([
+                        Paragraph(str(code), body),
+                        Paragraph(str(desc), body),
+                    ])
+                else:
+                    rows.append([Paragraph("—", body), Paragraph(str(opt), body)])
+            t = Table(rows, colWidths=[30 * mm, 150 * mm], repeatRows=1)
+            t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor("#F1F5F9")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.25, rl_colors.HexColor("#E2E8F0")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story.append(t)
+        elif not pairs:
+            story.append(Paragraph("No structured data returned by the vendor.", body))
+
+    # Footer note
+    story.append(Spacer(1, 6 * mm))
+    story.append(Paragraph(
+        "<font color='#64748B'>Generated by TradeAPP · Data provided by third-party vendors.</font>",
+        small,
+    ))
+
+    doc.build(story)
+    buf.seek(0)
+    return buf.read()

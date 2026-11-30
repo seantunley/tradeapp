@@ -17,7 +17,7 @@ def run(monkeypatch, scenario):
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")
     import server
-    from routes import billing, kredo
+    from routes import billing, cartrust
     from docstore import AsyncIOMotorClient
 
     async def fake_fetch(_ref, url):
@@ -28,10 +28,10 @@ def run(monkeypatch, scenario):
     async def go():
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
-        monkeypatch.setattr(kredo, "db", db)
+        monkeypatch.setattr(cartrust, "db", db)
         monkeypatch.setattr(billing, "_db", db)
-        monkeypatch.setattr(kredo, "_verify_cartrust_signature", lambda *a, **k: True)
-        monkeypatch.setattr(kredo, "_fetch_and_host_cartrust_pdf", fake_fetch)
+        monkeypatch.setattr(cartrust, "_verify_cartrust_signature", lambda *a, **k: True)
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fake_fetch)
         api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t")
 
         async def callback(**payload):

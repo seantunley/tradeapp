@@ -184,7 +184,7 @@ def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
 
     async def scenario(api, tokens, db):
-        from routes import kredo
+        from routes import cartrust as kredo
         body = json.dumps({"vin": "WVWZZZ1KZAW000001", "client_guid": "nope", "status": "completed"}).encode()
         ts = "1764460800"
         good = base64.b64encode(hmac.new(b"test-shared-secret", f"{ts}.".encode() + body, hashlib.sha256).digest()).decode()
