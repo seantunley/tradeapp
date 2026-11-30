@@ -27,8 +27,9 @@ def run(monkeypatch, scenario):
     async def go():
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
-        for name, mod in list(sys.modules.items()):
-            if (name == "server" or name.startswith("routes.")) and hasattr(mod, "db"):
+        app_db = server.db
+        for mod in list(sys.modules.values()):  # every module holding the app's database (server, routes, pdf_valuation...)
+            if getattr(mod, "db", None) is app_db:
                 monkeypatch.setattr(mod, "db", db)
         monkeypatch.setattr(billing, "_db", db)
         pw = await asyncio.to_thread(server.hash_password, "Correct-Horse-1")

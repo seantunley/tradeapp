@@ -1,0 +1,65 @@
+"""Vehicle photos for the valuation PDF: fetched (pre-fetched in parallel where possible) and scaled down."""
+from __future__ import annotations
+
+import base64 as _b64
+from io import BytesIO
+from typing import Optional
+
+from PIL import Image as PILImage
+from reportlab.lib.units import mm
+from reportlab.platypus import Image as RLImage
+
+from server import _pdf_http, logger  # late import: server loads this package last
+
+
+class PdfImages:
+    """Photo bytes for one document: pre-fetched in parallel before layout, with a fallback fetch."""
+
+    def __init__(self, prefetched: dict):
+        self._prefetched = prefetched
+
+    async def fetch(self, uri: str) -> Optional[bytes]:
+        """Return raw bytes for a Cloudinary URL or a base64 data-URL, or
+        None if the URI is empty / unreachable."""
+        if not uri or not isinstance(uri, str):
+            return None
+        try:
+            if uri.startswith("data:"):
+                _, _, b64part = uri.partition(",")
+                return _b64.b64decode(b64part)
+            if uri.startswith("http://") or uri.startswith("https://"):
+                if uri in self._prefetched:
+                    return self._prefetched[uri]
+                r = await _pdf_http().get(uri)
+                r.raise_for_status()
+                return r.content
+        except Exception as e:
+            logger.warning("PDF image fetch failed for %s: %s", uri[:80], e)
+        return None
+
+
+def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float):
+    """Down-scale + JPEG-encode to keep the PDF light, then wrap in an
+    RLImage sized to fit inside (max_w_mm × max_h_mm) in millimetres."""
+    if not raw:
+        return None
+    try:
+        im = PILImage.open(BytesIO(raw))
+        if im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        # Downscale so the biggest dimension is ~1200 px — plenty for A4
+        # print but keeps the PDF under a few MB even with 5 photos.
+        im.thumbnail((1200, 1200), PILImage.LANCZOS)
+        buf = BytesIO()
+        im.save(buf, format="JPEG", quality=82, optimize=True)
+        buf.seek(0)
+        iw, ih = im.size
+        # Convert target from mm to points for reportlab.
+        max_w_pt = float(max_w_mm) * mm
+        max_h_pt = float(max_h_mm) * mm
+        # Preserve aspect ratio.
+        ratio = min(max_w_pt / iw, max_h_pt / ih)
+        return RLImage(buf, width=iw * ratio, height=ih * ratio)
+    except Exception as e:
+        logger.warning("PDF image render failed: %s", e)
+        return None
