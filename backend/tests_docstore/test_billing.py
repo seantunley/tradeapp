@@ -636,3 +636,34 @@ def test_each_duplicated_line_is_its_own_finding_and_approvals_bind_exactly(monk
     assert out["approved"] == "ok" and out["not a charge"] == "ok"
     assert out["one refund"] == 1                                 # each duplicate needs its own credit
     assert out["sign-off"] == []                                  # and with them all resolved, sign-off completes
+
+
+def test_every_unbillable_charge_is_registered_and_only_a_complete_sweep_clears(monkeypatch):
+    """#37 RR-36: more than 100 charges with no usable id are all registered (no truncated scan); charges with a
+    missing, non-date or out-of-range charge date are registered too; after repairing a subset, the next full sweep
+    clears exactly those and invoices them."""
+    from datetime import datetime, timezone
+
+    async def scenario(billing, db):
+        await db.dealerships.insert_one({"id": "D1", "name": "A"})
+        await db.dealer_invoices.insert_one({"id": "first", "dealership_id": "D0", "period_start": "2026-01-01",
+                                             "supplement": 0, "line_items": []})
+        await db.submissions.insert_many([{"id": n, "dealership_id": "D1", "billing_charge_cents": 5000,
+                                           "created_at": "2026-03-03T10:00:00+00:00"} for n in range(150)])
+        await db.submissions.insert_many([
+            {"id": "no-date", "dealership_id": "D1", "billing_charge_cents": 5000},
+            {"id": "text-date", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "yesterday"},
+            {"id": "old-date", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "1999-12-31T10:00:00+00:00"}])
+        jan = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 10, tzinfo=timezone.utc))
+        for n in range(50):                                                             # repair a subset
+            await db.submissions.update_one({"id": n}, {"$set": {"id": f"fixed{n}"}})
+        feb = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 2, 2, tzinfo=timezone.utc))
+        still = await db.billing_exceptions.count_documents({"open": True})
+        cleared = await db.billing_exceptions.count_documents({"open": False})
+        fixed_billed = await db.invoice_allocations.count_documents({"source_id": {"$regex": "^fixed"}})
+        return jan, feb, still, cleared, fixed_billed
+
+    jan, feb, still, cleared, fixed_billed = run_with_db(monkeypatch, scenario)
+    assert jan["open_exceptions"] == 153                       # 150 without an id, 3 without a usable date
+    assert feb["open_exceptions"] == 103 and still == 103 and cleared == 50
+    assert fixed_billed == 50                                  # once repaired, invoiced

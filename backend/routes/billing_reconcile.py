@@ -42,7 +42,8 @@ async def _uninvoiced(b, start: datetime, end: datetime, malformed: list, known:
     window = {"$gte": b._utc_iso(start), "$lt": b._utc_iso(end)}
     for coll, field, extra in CHARGES:
         base = {"billing_charge_cents": {"$gt": 0}, field: window, **extra}
-        async for d in b._db[coll].find({**base, "id": {"$not": {"$type": "string"}}}, {"_id": 1, "id": 1}).limit(100):
+        # Every one, never a truncated sample (#37 RR-36): only the internal id is read, and such rows are rare.
+        async for d in b._db[coll].find({**base, "id": {"$not": {"$type": "string"}}}, {"_id": 1}):
             malformed.append((f"{coll}:_id:{d.get('_id')}", "a charge with no usable id"))
         last = None
         while True:
@@ -65,6 +66,18 @@ async def _uninvoiced(b, start: datetime, end: datetime, malformed: list, known:
             if len(page) < PAGE:
                 break
             last = page[-1].get("id")
+
+
+async def _undated(b, malformed: list, now: datetime) -> None:
+    """Charges outside every month's window because their charge date is missing, not a string, before 2000, or in
+    the future (an unparseable text sorts there too): added to `malformed`, never silently left out (#37 RR-36). The
+    date conditions are served by SQL (type check, date index), so only the strays are read."""
+    future = b._utc_iso(now + timedelta(days=1))
+    for coll, field, extra in CHARGES:
+        for cond in ({"$not": {"$type": "string"}}, {"$type": "string", "$lt": "2000-01-01"}, {"$type": "string", "$gt": future}):
+            async for d in b._db[coll].find({"billing_charge_cents": {"$gt": 0}, field: cond, **extra}, {"_id": 1, "id": 1, field: 1}):
+                key = f"{coll}:{d['id']}" if isinstance(d.get("id"), str) else f"{coll}:_id:{d.get('_id')}"
+                malformed.append((key, f"a charge with no usable charge date ({field}: {d.get(field)!r})"))
 
 
 def _month_start(t: datetime, tz) -> datetime:
@@ -111,16 +124,19 @@ async def reconcile_uninvoiced_charges(now: Optional[datetime] = None, full: Opt
                 logger.exception("Reconciling uninvoiced charges for %s (%s-%02d) failed", did, month.year, month.month)
         month = _month_start(month + timedelta(days=32), b.SAST)
     exceptions = cursor.get("exceptions", 0)
+    covered = False  # whether this run saw every charge, the only basis for closing register entries (#37 RR-36)
     if full:
         exceptions = 0
         async for _ in _uninvoiced(b, datetime(2000, 1, 1, tzinfo=b.SAST), began, malformed, known):
             exceptions += 1
+        await _undated(b, malformed, now)
+        covered = True  # every month from 2000 to the last completed one, plus every charge outside those windows
     # The register keeps each problem charge until a full sweep no longer finds it; a daily run, which sees only
     # recent months, adds to it but never clears it (#37 RR-34).
     for key, reason in malformed:
         await b._db[EXCEPTIONS].update_one({"_id": key}, {"$set": {"reason": reason, "last_seen": started, "open": True},
                                                           "$setOnInsert": {"first_seen": started}}, upsert=True)
-    if full and not failed:
+    if covered:
         await b._db[EXCEPTIONS].update_many({"open": True, "last_seen": {"$lt": started}},
                                             {"$set": {"open": False, "cleared_at": started}})
     open_count = await b._db[EXCEPTIONS].count_documents({"open": True})
