@@ -10,7 +10,7 @@ import uuid
 from core.auth import hash_password
 from core.dealerships import _ensure_dealership_for_user
 
-from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, KREDO_SPECS_PATH, logger
+from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, IS_PRODUCTION, KREDO_SPECS_PATH, logger
 from core.db import db
 from core.util import _read_kredo_specs, now_utc
 
@@ -51,10 +51,12 @@ async def catalogue_status() -> dict:
 async def require_verified_catalogue(feature: str) -> None:
     """Gate a write that takes data from the catalogue (#37 RR-20): refused while the catalogue is flagged
     unverified, so wrong or missing catalogue data can't be stored. Reads the shared marker each time, so a reload
-    on any server lifts it everywhere at once. Only an explicit verified=false gates: a database without a marker
-    (the development mock catalogue) is not."""
-    m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0, "verified": 1}) or {}
-    if m.get("verified") is False:
+    on any server lifts it everywhere at once. In production it fails closed (#37 RR-26): only a marker recording a
+    complete load (verified, or from before the flag existed with its digest) allows it, so a missing or unknown
+    marker gates too. Elsewhere only an explicit verified=false gates, so the development mock catalogue works."""
+    m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0, "verified": 1, "digest": 1}) or {}
+    trusted = m.get("verified", bool(m.get("digest"))) is True
+    if (not trusted) if IS_PRODUCTION else m.get("verified") is False:
         from fastapi import HTTPException
         raise HTTPException(503, f"{feature} is unavailable while the vehicle catalogue is being verified. Use manual "
                                  "entry instead, or try again later.")

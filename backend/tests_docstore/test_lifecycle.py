@@ -408,6 +408,38 @@ def test_unverified_catalogue_gates_only_catalogue_picked_submissions(monkeypatc
     assert out["status_after"] is True and out["picked_after"] == 200
 
 
+
+def test_catalogue_gate_fails_closed_in_production(monkeypatch):
+    """#37 RR-26: in production a catalogue-picked write needs a marker recording a complete load; a missing or
+    unknown marker refuses it too. Outside production only an explicit verified=false does (the mock catalogue)."""
+    async def scenario(api, tokens, db):
+        from fastapi import HTTPException
+        from core import startup
+
+        async def allowed():
+            try:
+                await startup.require_verified_catalogue("Picking a vehicle")
+                return True
+            except HTTPException as e:
+                assert e.status_code == 503
+                return False
+
+        out = {"dev, no marker": await allowed()}
+        monkeypatch.setattr(startup, "IS_PRODUCTION", True)
+        out["prod, no marker"] = await allowed()
+        await db.catalogue_versions.insert_one({"_id": "vehicle_specs"})                       # unknown: records no load
+        out["prod, unknown"] = await allowed()
+        for marker, label in (({"verified": False, "digest": "x"}, "prod, unverified"),
+                              ({"digest": "x", "rows": 2}, "prod, before the flag"),
+                              ({"verified": True, "digest": "x", "rows": 2}, "prod, verified")):
+            await db.catalogue_versions.replace_one({"_id": "vehicle_specs"}, {"_id": "vehicle_specs", **marker})
+            out[label] = await allowed()
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out == {"dev, no marker": True, "prod, no marker": False, "prod, unknown": False, "prod, unverified": False,
+                   "prod, before the flag": True, "prod, verified": True}
+
 def test_refunds_are_recorded_once_per_key(monkeypatch):
     """#37 RR-10: deposit refunds carry a required key bound to the refund, like payments."""
     import asyncio
