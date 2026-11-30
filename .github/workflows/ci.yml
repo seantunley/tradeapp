@@ -42,7 +42,7 @@ jobs:
         working-directory: backend
         run: |
           uv venv .venv --python 3.11
-          uv pip install --python .venv -r requirements.txt
+          uv pip install --python .venv -r requirements-dev.txt  # runtime lock + test tools
       - name: Compile
         working-directory: backend
         run: .venv/bin/python -m compileall -q .

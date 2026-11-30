@@ -1766,6 +1766,31 @@ async def get_derivatives(model_id: str):
     return {"derivatives": derivatives}
 
 
+# The Kredo vehicle catalogue shipped with the backend, gzip-compressed (ARCH-12: 8.5 MB as plain JSON; the raw
+# 22 MB vendor workbook it is generated from now lives in data/, outside the deployed backend).
+KREDO_SPECS_PATH = ROOT_DIR / "vehicle_specs_kredo.json.gz"
+
+
+def _read_kredo_specs() -> list:
+    import gzip
+    with gzip.open(KREDO_SPECS_PATH, "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _write_kredo_specs(rows: list) -> None:
+    """Replace the bundled catalogue file, keeping the previous one as .bak-<timestamp> (container storage may
+    not survive a redeploy, so this is a session guardrail; the database copy is the live one)."""
+    import gzip
+    if KREDO_SPECS_PATH.exists():
+        try:
+            ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            KREDO_SPECS_PATH.with_name(f"{KREDO_SPECS_PATH.name}.bak-{ts}").write_bytes(KREDO_SPECS_PATH.read_bytes())
+        except OSError:
+            logger.warning("Could not back up the previous Kredo catalogue file", exc_info=True)
+    with gzip.open(KREDO_SPECS_PATH, "wt", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
+
+
 # /vehicles/options answers, keyed by the filters: the catalogue only changes on a reload or a visibility
 # edit, both of which clear this (CORE-12: every picker step used to read all ~28,000 catalogue rows).
 _VEHICLE_OPTIONS_CACHE: dict = {}
@@ -4098,14 +4123,8 @@ async def admin_upload_flatfile(
     import json as _json
     import openpyxl as _openpyxl
     from io import BytesIO as _BytesIO
-    import sys as _sys
-    # Extend the sys.path so we can import the sibling `scripts` folder
-    # exactly once — cached after first hit.
-    _scripts_dir = str(Path(__file__).parent / "scripts")
-    if _scripts_dir not in _sys.path:
-        _sys.path.insert(0, _scripts_dir)
     try:
-        from import_kredo_flatfile import convert_workbook_to_specs
+        from scripts.import_kredo_flatfile import convert_workbook_to_specs  # no sys.path changes (ARCH-12)
     except Exception as e:
         raise HTTPException(500, f"Import of flat-file converter failed: {e}")
 
@@ -4138,21 +4157,7 @@ async def admin_upload_flatfile(
     if not rows:
         raise HTTPException(400, "The uploaded flat-file produced zero rows — refusing to wipe the DB.")
 
-    # Snapshot the current JSON so operators can revert if the new
-    # file turns out to be corrupt. Kept next to the live file as
-    # `.bak-<timestamp>` — retention is manual (container hosts may not
-    # persist files across redeploys, so this is only a session guardrail).
-    kredo_specs_path = Path(__file__).with_name("vehicle_specs_kredo.json")
-    if kredo_specs_path.exists():
-        try:
-            ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            backup = kredo_specs_path.with_suffix(f".json.bak-{ts}")
-            backup.write_bytes(kredo_specs_path.read_bytes())
-            logger.info("Backed up prior vehicle_specs_kredo.json → %s", backup.name)
-        except Exception as e:
-            logger.warning("Could not back up prior flat-file JSON: %s", e)
-
-    kredo_specs_path.write_text(_json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    _write_kredo_specs(rows)
 
     # Reseed the runtime collection so the app picks up the new
     # dictionary without a restart. Same behaviour as the existing
@@ -4185,13 +4190,9 @@ async def admin_vehicle_specs_reseed(current: dict = Depends(require_admin)):
     with a custom `spec_source` are preserved; only rows tagged
     `mock`, `kredo` or `None` are wiped and reinserted.
     """
-    from pathlib import Path
-    import json as _json
-    kredo_specs_path = Path(__file__).with_name("vehicle_specs_kredo.json")
-    if not kredo_specs_path.exists():
-        raise HTTPException(404, "vehicle_specs_kredo.json is not bundled with this build")
-    with open(kredo_specs_path, encoding="utf-8") as f:
-        rows = _json.load(f)
+    if not KREDO_SPECS_PATH.exists():
+        raise HTTPException(404, "The Kredo vehicle catalogue is not bundled with this build")
+    rows = _read_kredo_specs()
     deleted, inserted = await _replace_kredo_specs(rows)
     logger.info(
         "Admin reseed of vehicle_specs by %s: removed %s, inserted %s",
@@ -10901,6 +10902,8 @@ async def seed_data():
     except Exception:
         logger.exception("Could not start monthly invoice scheduler")
 
+    _report_configuration()
+
     # Seeding and migrations run under a database lock: when several servers start together only one runs
     # them at a time, and the others then find the work already done (every step below is idempotent).
     pool = await client._pool.get()
@@ -10910,6 +10913,27 @@ async def seed_data():
             await _seed_and_migrate()
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
+
+
+def _report_configuration() -> None:
+    """Say at startup which integrations are switched off for lack of settings, so a missing key shows up in the
+    System Log instead of as a silent failure later (ARCH-9). The test-only Turnstile bypass is an error if set."""
+    groups = {
+        "Email (Resend)": ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS"),
+        "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),
+        "AI vision / OCR (Gemini)": ("GEMINI_API_KEY",),
+        "Photo storage (Cloudinary)": ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"),
+        "Kredo market values and reports": ("KREDO_API_KEY",),
+        "Anti-bot check on public forms (Turnstile)": ("TURNSTILE_SECRET",),
+        "Android push (FCM)": ("FCM_SERVICE_ACCOUNT_FILE",),
+        "iOS push (APNs)": ("APNS_KEY_FILE", "APNS_KEY_ID", "APNS_TEAM_ID"),
+    }
+    for name, keys in groups.items():
+        missing = [k for k in keys if not os.environ.get(k) and not (k == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))]
+        if missing:
+            logger.warning("%s is switched off: %s not set", name, ", ".join(missing))
+    if os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN"):
+        logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
 
 
 async def _seed_and_migrate():
@@ -11087,7 +11111,7 @@ async def _seed_and_migrate():
     # touching production dealer submissions.
     from pathlib import Path
 
-    kredo_specs_path = Path(__file__).with_name("vehicle_specs_kredo.json")
+    kredo_specs_path = KREDO_SPECS_PATH
 
     # -------------------------------------------------------------
     # Vehicle-spec startup strategy (Aug 2026).
@@ -11112,9 +11136,7 @@ async def _seed_and_migrate():
 
     async def _bootstrap_from_kredo() -> None:
         """First-boot bootstrap only — assumes an EMPTY collection."""
-        import json as _json
-        with open(kredo_specs_path, encoding="utf-8") as f:
-            rows = _json.load(f)
+        rows = _read_kredo_specs()
         for r in rows:
             r["id"] = str(uuid.uuid4())
             r["spec_source"] = "kredo"

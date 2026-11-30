@@ -36,7 +36,7 @@ Prerequisites: Node 22+, [uv](https://docs.astral.sh/uv/), Yarn 1 (via `npx yarn
 
 ```bash
 npm install                                   # local Postgres runner
-cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements.txt && cd ..
+cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements-dev.txt && cd ..
 cd mobile && npx yarn@1.22.22 install && cd ..
 cp backend/.env.example backend/.env          # then fill in the values (never commit .env)
 npm run dev                                   # Postgres + API (localhost:8001) + web app (localhost:3000)

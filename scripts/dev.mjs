@@ -83,7 +83,7 @@ process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
 if (!existsSync(python)) {
-  console.error("backend/.venv is missing. Create it first:\n  cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements.txt");
+  console.error("backend/.venv is missing. Create it first:\n  cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements-dev.txt");
   process.exit(1);
 }
 
