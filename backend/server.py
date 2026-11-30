@@ -8378,7 +8378,16 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
     # fresh, upload (best-effort), and store the pointer back on the
     # submission doc. Any upload failure is logged but does NOT block
     # the download — stale cache is self-healing on next retry.
-    current_etag = _compute_valuation_pdf_etag(sub, reports, cover_offers, expired=expired)
+    submitter_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
+    submitter = await db.users.find_one(
+        {"id": submitter_id}, {"_id": 0, "email": 1, "dealer_info": 1, "profile_pic": 1, "role": 1}
+    ) if submitter_id else None
+    dealership = await db.dealerships.find_one(
+        {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1}
+    ) if sub.get("dealership_id") else None
+    current_etag = _compute_valuation_pdf_etag(
+        sub, reports, cover_offers, expired=expired, submitter=submitter, dealership=dealership,
+    )
     cached_etag = sub.get("pdf_cache_etag")
     cached_url = sub.get("pdf_cache_url")
     if cached_etag == current_etag and cached_url:
@@ -8421,87 +8430,33 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
     )
 
 
+# Bump when _build_valuation_pdf changes what it renders, so cached PDFs from older code are rebuilt.
+VALUATION_PDF_VERSION = "2026-11-30"
+
+
 def _compute_valuation_pdf_etag(
     sub: dict,
     reports: list,
     cover_offers: list,
     *,
     expired: bool,
+    submitter: Optional[dict] = None,
+    dealership: Optional[dict] = None,
 ) -> str:
-    """Deterministic 16-char fingerprint of everything the valuation PDF
-    renders. Any change to a visible field flips the hash and forces a
-    rebuild on the next download.
-
-    Covers only the state the builder actually reads — ignores internal
-    plumbing (`_id`, `pdf_cache_*`, draft noise) and timestamps that
-    carry no visible payload (e.g. `created_at` on cover_offers is
-    rendered but `_id` is not)."""
-    # Fields the PDF reads directly from the submission doc. If you
-    # add a new section to _build_valuation_pdf, append its source
-    # field(s) here so the cache invalidates when they mutate.
-    pdf_fields = (
-        "id", "reference", "status", "retracted",
-        "year", "year_registered", "year_of_production",
-        "make_name", "model_name", "derivative_name",
-        "mileage", "transmission", "fuel_type", "colour",
-        "vin", "engine_number", "license_number",
-        "mechanical_condition", "cosmetic_condition", "interior_condition",
-        "history_condition", "tyre_condition", "windscreen_condition",
-        "paint_evidence", "paint_quality", "accident_damage",
-        "accident_damage_types",
-        "service_history", "last_service_date", "last_service_mileage",
-        "reconditioning_items", "reconditioning_total_zar",
-        "factory_warranty_status", "maintenance_plan_status",
-        "service_plan_status",
-        "photos", "unseen", "submitted_at", "submitted_by_name",
-        "submitted_by_job_title", "dealer_name", "dealer_first_name",
-        "dealer_email", "dealer_phone", "company_name",
-        "price", "priced_at", "priced_by", "price_notes",
-        "market_values", "tu_values_retail", "tu_values_trade",
-        "tu_values_list_price", "tu_values_mm_code",
-        "market_analysis", "market_analysis_at",
-        "vehicle_insights", "vehicle_insights_at",
-        "tyre_estimate", "tyre_estimate_at",
-        "bimmervin", "mbtools", "outvin_spec",
-        "landrover_osh",
-        "deal", "archived_at",
-    )
-    sub_snapshot = {k: sub.get(k) for k in pdf_fields}
-
-    # Reports (VIN report orders) — surface the summary tuple so we
-    # don't hash the full payload (which can be large) but still
-    # catch status changes and new reports arriving.
-    reports_snapshot = [
-        (
-            r.get("order_id"),
-            r.get("report_type"),
-            r.get("status"),
-            str(r.get("ordered_at") or ""),
-            str(r.get("completed_at") or ""),
-            str(r.get("result_hash") or r.get("fingerprint") or ""),
-        )
-        for r in (reports or [])
-    ]
-
-    # Cover offers — render-affecting fields only.
-    cover_snapshot = [
-        (
-            c.get("id"),
-            c.get("dealer_name") or c.get("dealer_first_name"),
-            c.get("company_name") or c.get("dealership_name"),
-            c.get("price_zar") if c.get("price_zar") is not None else c.get("amount_zar"),
-            str(c.get("created_at") or c.get("placed_at") or ""),
-            bool(c.get("declined")),
-        )
-        for c in (cover_offers or [])
-    ]
-
+    """Fingerprint of everything the valuation PDF is built from: the whole submission (minus the cache
+    pointers themselves), its report orders, live cover offers, the submitter's user record and the
+    dealership. Hashing the full inputs instead of a hand-kept field list means a new section, or data
+    stored under a different field name (CarTrust lives under `reports.kredo_cartrust`), can't leave a
+    stale PDF in the cache."""
     canonical = json.dumps(
         {
-            "sub": sub_snapshot,
-            "reports": reports_snapshot,
-            "covers": cover_snapshot,
+            "v": VALUATION_PDF_VERSION,
+            "sub": {k: v for k, v in sub.items() if not k.startswith("pdf_cache_")},
+            "reports": reports or [],
+            "covers": cover_offers or [],
             "expired": expired,
+            "submitter": submitter or {},
+            "dealership": dealership or {},
         },
         sort_keys=True,
         default=str,
