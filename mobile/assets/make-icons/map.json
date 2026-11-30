@@ -1,0 +1,433 @@
+{
+  "size": {
+    "width": 128,
+    "height": 128
+  },
+  "background": "transparent",
+  "theme": "black-and-white for dark charcoal UI",
+  "makeCount": 105,
+  "logoEmblems": 63,
+  "temporaryNameLabels": 42,
+  "icons": {
+    "AC": {
+      "file": "png/AC.png",
+      "temporary": true
+    },
+    "AIM": {
+      "file": "png/AIM.png",
+      "temporary": true
+    },
+    "Abarth": {
+      "file": "png/Abarth.png",
+      "temporary": false
+    },
+    "Alfa Romeo": {
+      "file": "png/Alfa Romeo.png",
+      "temporary": false
+    },
+    "Ashok Leyland": {
+      "file": "png/Ashok Leyland.png",
+      "temporary": true
+    },
+    "Aston Martin": {
+      "file": "png/Aston Martin.png",
+      "temporary": false
+    },
+    "Audi": {
+      "file": "png/Audi.png",
+      "temporary": false
+    },
+    "BAIC": {
+      "file": "png/BAIC.png",
+      "temporary": false
+    },
+    "BAW": {
+      "file": "png/BAW.png",
+      "temporary": false
+    },
+    "BMW": {
+      "file": "png/BMW.png",
+      "temporary": false
+    },
+    "BYD": {
+      "file": "png/BYD.png",
+      "temporary": false
+    },
+    "Backdraft": {
+      "file": "png/Backdraft.png",
+      "temporary": true
+    },
+    "Bajaj": {
+      "file": "png/Bajaj.png",
+      "temporary": true
+    },
+    "Bentley": {
+      "file": "png/Bentley.png",
+      "temporary": false
+    },
+    "Birkin": {
+      "file": "png/Birkin.png",
+      "temporary": true
+    },
+    "Brandt BRV": {
+      "file": "png/Brandt BRV.png",
+      "temporary": true
+    },
+    "CAM": {
+      "file": "png/CAM.png",
+      "temporary": true
+    },
+    "CMC": {
+      "file": "png/CMC.png",
+      "temporary": true
+    },
+    "Changan": {
+      "file": "png/Changan.png",
+      "temporary": false
+    },
+    "Chery": {
+      "file": "png/Chery.png",
+      "temporary": false
+    },
+    "Chevrolet": {
+      "file": "png/Chevrolet.png",
+      "temporary": false
+    },
+    "Chrysler": {
+      "file": "png/Chrysler.png",
+      "temporary": false
+    },
+    "Citroen": {
+      "file": "png/Citroen.png",
+      "temporary": false
+    },
+    "DFSK": {
+      "file": "png/DFSK.png",
+      "temporary": false
+    },
+    "Datsun": {
+      "file": "png/Datsun.png",
+      "temporary": true
+    },
+    "Dayun": {
+      "file": "png/Dayun.png",
+      "temporary": true
+    },
+    "Dodge": {
+      "file": "png/Dodge.png",
+      "temporary": false
+    },
+    "Dongfeng": {
+      "file": "png/Dongfeng.png",
+      "temporary": false
+    },
+    "Everione": {
+      "file": "png/Everione.png",
+      "temporary": true
+    },
+    "FAW": {
+      "file": "png/FAW.png",
+      "temporary": false
+    },
+    "Ferrari": {
+      "file": "png/Ferrari.png",
+      "temporary": false
+    },
+    "Fiat": {
+      "file": "png/Fiat.png",
+      "temporary": false
+    },
+    "Ford": {
+      "file": "png/Ford.png",
+      "temporary": false
+    },
+    "Foton": {
+      "file": "png/Foton.png",
+      "temporary": false
+    },
+    "GAC Motor": {
+      "file": "png/GAC Motor.png",
+      "temporary": true
+    },
+    "GWM": {
+      "file": "png/GWM.png",
+      "temporary": true
+    },
+    "Geely": {
+      "file": "png/Geely.png",
+      "temporary": false
+    },
+    "Golden Dragon": {
+      "file": "png/Golden Dragon.png",
+      "temporary": true
+    },
+    "Golden Journey": {
+      "file": "png/Golden Journey.png",
+      "temporary": true
+    },
+    "HAFEI": {
+      "file": "png/HAFEI.png",
+      "temporary": true
+    },
+    "HAVAL": {
+      "file": "png/HAVAL.png",
+      "temporary": false
+    },
+    "Haise": {
+      "file": "png/Haise.png",
+      "temporary": true
+    },
+    "Hajadu": {
+      "file": "png/Hajadu.png",
+      "temporary": true
+    },
+    "Hino": {
+      "file": "png/Hino.png",
+      "temporary": true
+    },
+    "Honda": {
+      "file": "png/Honda.png",
+      "temporary": false
+    },
+    "Hyundai": {
+      "file": "png/Hyundai.png",
+      "temporary": false
+    },
+    "IVECO": {
+      "file": "png/IVECO.png",
+      "temporary": false
+    },
+    "Icaur": {
+      "file": "png/Icaur.png",
+      "temporary": true
+    },
+    "Ineos": {
+      "file": "png/Ineos.png",
+      "temporary": false
+    },
+    "Infiniti": {
+      "file": "png/Infiniti.png",
+      "temporary": false
+    },
+    "Isuzu": {
+      "file": "png/Isuzu.png",
+      "temporary": false
+    },
+    "JAC": {
+      "file": "png/JAC.png",
+      "temporary": false
+    },
+    "JMC": {
+      "file": "png/JMC.png",
+      "temporary": true
+    },
+    "Jaecoo": {
+      "file": "png/Jaecoo.png",
+      "temporary": false
+    },
+    "Jaguar": {
+      "file": "png/Jaguar.png",
+      "temporary": false
+    },
+    "Jeep": {
+      "file": "png/Jeep.png",
+      "temporary": false
+    },
+    "Jetour": {
+      "file": "png/Jetour.png",
+      "temporary": false
+    },
+    "Jiayuan": {
+      "file": "png/Jiayuan.png",
+      "temporary": true
+    },
+    "Jinbei": {
+      "file": "png/Jinbei.png",
+      "temporary": true
+    },
+    "Joylong": {
+      "file": "png/Joylong.png",
+      "temporary": true
+    },
+    "Juneyao": {
+      "file": "png/Juneyao.png",
+      "temporary": true
+    },
+    "KTM": {
+      "file": "png/KTM.png",
+      "temporary": false
+    },
+    "Kia": {
+      "file": "png/Kia.png",
+      "temporary": false
+    },
+    "Kinglong": {
+      "file": "png/Kinglong.png",
+      "temporary": true
+    },
+    "LDV": {
+      "file": "png/LDV.png",
+      "temporary": true
+    },
+    "Lamborghini": {
+      "file": "png/Lamborghini.png",
+      "temporary": false
+    },
+    "Land Rover": {
+      "file": "png/Land Rover.png",
+      "temporary": false
+    },
+    "Leapmotor": {
+      "file": "png/Leapmotor.png",
+      "temporary": true
+    },
+    "Lepas": {
+      "file": "png/Lepas.png",
+      "temporary": true
+    },
+    "Lexus": {
+      "file": "png/Lexus.png",
+      "temporary": false
+    },
+    "Lotus": {
+      "file": "png/Lotus.png",
+      "temporary": false
+    },
+    "MG": {
+      "file": "png/MG.png",
+      "temporary": false
+    },
+    "MINI": {
+      "file": "png/MINI.png",
+      "temporary": false
+    },
+    "Mahindra": {
+      "file": "png/Mahindra.png",
+      "temporary": false
+    },
+    "Maserati": {
+      "file": "png/Maserati.png",
+      "temporary": false
+    },
+    "Mazda": {
+      "file": "png/Mazda.png",
+      "temporary": false
+    },
+    "Mclaren": {
+      "file": "png/Mclaren.png",
+      "temporary": false
+    },
+    "Mercedes-Benz": {
+      "file": "png/Mercedes-Benz.png",
+      "temporary": false
+    },
+    "Mitsubishi": {
+      "file": "png/Mitsubishi.png",
+      "temporary": false
+    },
+    "Morgan": {
+      "file": "png/Morgan.png",
+      "temporary": true
+    },
+    "Nanfeng": {
+      "file": "png/Nanfeng.png",
+      "temporary": true
+    },
+    "Nissan": {
+      "file": "png/Nissan.png",
+      "temporary": false
+    },
+    "Omoda": {
+      "file": "png/Omoda.png",
+      "temporary": true
+    },
+    "Opel": {
+      "file": "png/Opel.png",
+      "temporary": false
+    },
+    "Peugeot": {
+      "file": "png/Peugeot.png",
+      "temporary": false
+    },
+    "Polarsun": {
+      "file": "png/Polarsun.png",
+      "temporary": true
+    },
+    "Porsche": {
+      "file": "png/Porsche.png",
+      "temporary": false
+    },
+    "Proton": {
+      "file": "png/Proton.png",
+      "temporary": true
+    },
+    "Renault": {
+      "file": "png/Renault.png",
+      "temporary": false
+    },
+    "Riddara": {
+      "file": "png/Riddara.png",
+      "temporary": true
+    },
+    "Rolls-Royce": {
+      "file": "png/Rolls-Royce.png",
+      "temporary": false
+    },
+    "SAIC": {
+      "file": "png/SAIC.png",
+      "temporary": true
+    },
+    "SMART": {
+      "file": "png/SMART.png",
+      "temporary": false
+    },
+    "SRM": {
+      "file": "png/SRM.png",
+      "temporary": true
+    },
+    "Secma": {
+      "file": "png/Secma.png",
+      "temporary": true
+    },
+    "Ssangyong": {
+      "file": "png/Ssangyong.png",
+      "temporary": false
+    },
+    "Subaru": {
+      "file": "png/Subaru.png",
+      "temporary": false
+    },
+    "Suzuki": {
+      "file": "png/Suzuki.png",
+      "temporary": false
+    },
+    "Tata": {
+      "file": "png/Tata.png",
+      "temporary": false
+    },
+    "Toyota": {
+      "file": "png/Toyota.png",
+      "temporary": false
+    },
+    "US Truck": {
+      "file": "png/US Truck.png",
+      "temporary": true
+    },
+    "Volkswagen": {
+      "file": "png/Volkswagen.png",
+      "temporary": false
+    },
+    "Volvo": {
+      "file": "png/Volvo.png",
+      "temporary": false
+    },
+    "ZX Auto": {
+      "file": "png/ZX Auto.png",
+      "temporary": true
+    },
+    "Zotye": {
+      "file": "png/Zotye.png",
+      "temporary": true
+    }
+  }
+}

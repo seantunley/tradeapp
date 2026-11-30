@@ -1,0 +1,364 @@
+import { useMemo, useRef } from "react";
+import { TouchableOpacity } from "@/src/components/HapticButtons";
+import { View, Text, Keyboard } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { apiFetch } from "@/src/api";
+import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, ratingColor } from "@/src/features/submit/options";
+import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
+import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
+import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
+
+/** Submitting (once, with an idempotency key) and the screen's UI helpers. */
+export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>) {
+  const {
+    colors,
+    styles,
+    make,
+    fuelType,
+    yearOfProduction,
+    transmission,
+    model,
+    derivative,
+    setDerivative,
+    yearRegistered,
+    setYearRegistered,
+    licenseDisk,
+    licenseDiskInfo,
+    manualLicenseNumber,
+    licenseDiskPhoto,
+    colour,
+    setColour,
+    vin,
+    engineNo,
+    unseen,
+    mechanicalRating,
+    cosmeticRating,
+    interiorRating,
+    historyRating,
+    serviceHistory,
+    setServiceHistory,
+    lastServiceDate,
+    lastServiceMileage,
+    photos,
+    mileage,
+    paintEvidence,
+    paintQuality,
+    accidentDamage,
+    accidentTypes,
+    reconItems,
+    factoryWarrantyStatus,
+    maintenancePlanStatus,
+    servicePlanStatus,
+    wheelField,
+    options,
+    variantYearRange,
+    setSubmitting,
+    setError,
+    setBillingConfirmOpen,
+    setSubmittedModalOpen,
+    setSubmittedReference,
+    params,
+    loadedDraftId,
+    resubmitFromId,
+    manualEntry,
+    setMakePick,
+    setFuelPick,
+    setYearPick,
+    setTransPick,
+    setModelPick,
+    updateReconItem,
+    resetForm,
+  } = prev;
+  const submitInFlight = useRef(false);
+  const submitKey = useRef<string | null>(null);
+  const performSubmit = async () => {
+    // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
+    // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
+    if (submitInFlight.current) return;
+    submitInFlight.current = true;
+    if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    setBillingConfirmOpen(false);
+    setSubmitting(true);
+    setError(null);
+    try {
+      // Edit & Re-submit: route to the retract-and-replace endpoint so
+      // the backend atomically retracts the original and creates a
+      // `-vN` version in one call.
+      const endpoint = resubmitFromId
+        ? `/api/submissions/${resubmitFromId}/resubmit`
+        : "/api/submissions";
+      const resp: any = await apiFetch(endpoint, {
+        method: "POST",
+        headers: { "Idempotency-Key": submitKey.current },
+        body: JSON.stringify({
+          make, fuel_type: fuelType, year_of_production: yearOfProduction, transmission,
+          model, derivative, year_registered: yearRegistered,
+          // Free-text / classic-vehicle path. Sending this flag tells
+          // the backend to stamp the submission with a sentinel M&M
+          // code and skip the Kredo variant lookup entirely (no
+          // discontinuation notice, no manufacture-range validation,
+          // no auto-populated market values). Manual entries are
+          // flagged in every admin view so they're prioritised for
+          // human pricing.
+          manual_entry: manualEntry,
+          // Kredo manufacture range for the selected variant + whether the
+          // registration year falls after the model was discontinued. Kept
+          // as an explicit field so admins can see the discrepancy on the
+          // pricing screen without recomputing.
+          variant_manufacture_range: variantYearRange,
+          registered_after_discontinued: !!(
+            variantYearRange && yearRegistered && yearRegistered > variantYearRange.max
+          ),
+          colour: colour || (licenseDiskInfo?.colour ?? "TBC"),
+          vin: vin || "TBC", engine_number: engineNo || "TBC",
+          license_disk_data: licenseDisk,
+          license_disk_photo: licenseDiskPhoto,
+          // Phase A primary-lookup inputs for the TU values / CarTrust
+          // registration-number fallback chain. The NUMBER PLATE (what
+          // TransUnion queries on) is `parsed.licenseNumber` per SA
+          // disc semantics — the field labelled "Licence no. /
+          // Lisensienr." on the physical disc, e.g. JS38YRGP.
+          //
+          // Backend `_extract_reg_number_from_submission`
+          // (server.py:3164) reads `license_disk_info.licenseNumber`
+          // as its primary candidate (correct — this matches the
+          // plate semantic the dealer sees), then falls back to the
+          // top-level `license_number`. Dealer-typed manual input
+          // wins over the scan when both are present.
+          license_disk_info: licenseDiskInfo,
+          license_number:
+            (manualLicenseNumber || "").trim().toUpperCase() ||
+            licenseDiskInfo?.licenseNumber ||
+            (licenseDiskInfo as any)?.licenceNo ||
+            null,
+          // Desktop / unseen-vehicle mode: submits without inspection
+          // fields. Backend relaxes validation and downstream renderers
+          // stamp the valuation with the "Vehicle Unseen" banner.
+          unseen,
+          // Unseen submissions are priced *as if in perfect condition*
+          // (10/10 across all four pillars), since the dealer hasn't
+          // physically inspected the car and the valuation is on a
+          // desktop/subject-to-view basis. Physical inspection fields
+          // (service history, damage, recon) still get skipped below.
+          mechanical_condition: unseen ? 10 : mechanicalRating,
+          cosmetic_condition: unseen ? 10 : cosmeticRating,
+          interior_condition: unseen ? 10 : interiorRating,
+          history_condition: unseen ? 10 : historyRating,
+          service_history: unseen ? null : serviceHistory,
+          last_service_date: unseen ? null : (lastServiceDate || null),
+          last_service_mileage: unseen ? null : (lastServiceMileage ? parseInt(lastServiceMileage.replace(/,/g, "")) : null),
+          photos, mileage: parseInt(mileage.replace(/,/g, "")),
+          paint_evidence: unseen ? null : paintEvidence,
+          paint_quality: unseen ? null : (paintEvidence ? paintQuality : null),
+          accident_damage: unseen ? null : accidentDamage,
+          accident_damage_types: unseen ? [] : (accidentDamage ? accidentTypes : []),
+          reconditioning_items: unseen
+            ? []
+            : reconItems
+                .filter((r) => r.category && parseFloat((r.amount || "").replace(/,/g, "")) > 0)
+                .map((r) => ({
+                  // `category` is the new canonical tag; `label` is also
+                  // set for backwards compat with existing PDF/admin views.
+                  category: r.category,
+                  label: r.category as string,
+                  amount_zar: parseFloat((r.amount || "").replace(/,/g, "")),
+                  photos: (r.photos || []).slice(0, MAX_RECON_PHOTOS),
+                })),
+          // Warranty & Maintenance Plan status. Unseen submissions leave
+          // these unanswered so we don't record a guess for the AI.
+          factory_warranty_status: unseen ? null : factoryWarrantyStatus,
+          maintenance_plan_status: unseen ? null : maintenancePlanStatus,
+          service_plan_status: unseen ? null : servicePlanStatus,
+          billing_accepted: true,
+          // Live Submissions Ticker — persisted iff the dealer entered
+          // via a "Get Cover" entry point (home hero / quick-action
+          // tile). Reads /(app)/submit?intent=cover from the route.
+          // Any other entry point (tab bar, "Submit similar", resubmit,
+          // draft resume) defaults to false → labelled "for Trade".
+          seeking_cover: params.intent === "cover",
+        }),
+      });
+      // If this submission originated from a saved draft, delete the draft now
+      // that the vehicle is officially submitted to avoid clutter.
+      if (loadedDraftId) {
+        try {
+          await apiFetch(`/api/drafts/${loadedDraftId}`, { method: "DELETE" });
+        } catch {
+          /* non-blocking */
+        }
+      }
+      // Aug 2026 fix: reset every form field back to its initial
+      // state BEFORE navigating so the tab-router's cached submit
+      // screen doesn't repopulate with the just-sent submission next
+      // time the dealer opens it. Also fire a native confirmation
+      // Alert with the newly-issued submission reference so the
+      // dealer sees an explicit "success" before the app whisks them
+      // back to Home. Extracted into `resetForm()` for reuse from
+      // the "Clear form" affordance elsewhere in the file.
+      resetForm();
+      const submittedRef =
+        resp?.submission?.reference || resp?.reference || null;
+      // Nov 2026 iteration 2 fix (P1): the previous version opened the
+      // success Modal AND fired `router.replace("/(app)")` in the same
+      // frame, racing the native-iOS modal present against the Tabs
+      // navigator's tab switch. Intermittent fallout: OK button
+      // unresponsive, modal orphaned, dealer forced to logout. We now:
+      //   (a) dismiss the keyboard FIRST (odometer numeric keypad has
+      //       no "Done" bar and was still consuming the OK touch),
+      //   (b) clear the `submitting` flag BEFORE the modal opens so the
+      //       submit button's disabled state doesn't outlive success,
+      //   (c) do NOT navigate here — navigation moves into the OK
+      //       handler so the modal and the tab switch never race.
+      Keyboard.dismiss();
+      submitKey.current = null; // the next vehicle is a new attempt
+      setSubmittedReference(submittedRef);
+      setSubmitting(false);
+      setSubmittedModalOpen(true);
+    } catch (e: any) {
+      // FastAPI 422 returns `detail: [{loc, msg, type, ctx}, ...]` — an
+      // array of objects. `apiFetch` passes that to `new Error(detail)`
+      // which stringifies via Array.prototype.toString() -> every item
+      // becomes "[object Object]" so the banner reads
+      //   "[object Object],[object Object],[object Object]"
+      // and the dealer can't tell what's wrong. The structured array is
+      // still available on `e.data.detail`; flatten it to " · "-joined
+      // human-readable strings here. Any shape we don't recognise falls
+      // through to the original `e.message`.
+      const flattenFastApiDetail = (raw: any): string | null => {
+        if (!Array.isArray(raw)) return null;
+        const parts: string[] = [];
+        for (const entry of raw) {
+          if (typeof entry === "string") { parts.push(entry); continue; }
+          if (entry && typeof entry === "object") {
+            const msg = entry.msg || entry.message || entry.detail;
+            const loc = Array.isArray(entry.loc) ? entry.loc.filter((x: any) => typeof x === "string" && x !== "body").join(".") : "";
+            if (msg) {
+              parts.push(loc ? `${loc}: ${msg}` : String(msg));
+            } else {
+              try { parts.push(JSON.stringify(entry)); } catch { /* skip */ }
+            }
+          }
+        }
+        return parts.length ? parts.join(" · ") : null;
+      };
+      const detail = e?.data?.detail;
+      const flattened = flattenFastApiDetail(detail)
+        || (typeof detail === "string" ? detail : null)
+        || (detail && typeof detail === "object" && typeof (detail as any).detail === "string" ? (detail as any).detail : null);
+      setError(flattened || e?.message || "Failed to submit");
+      setSubmitting(false);
+    } finally {
+      submitInFlight.current = false;
+    }
+  };
+  // -------------------------- UI --------------------------
+  const Field = ({ label, value, onPress, testID, hint }: { label: string; value: string | null; onPress: () => void; testID?: string; hint?: string }) => (
+    <TouchableOpacity style={styles.field} onPress={onPress} testID={testID} activeOpacity={0.75}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.fieldLabel}>{label.toUpperCase()}</Text>
+        <Text style={[styles.fieldValue, !value && styles.fieldValuePlaceholder]}>{value ?? hint ?? "Tap to choose"}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+    </TouchableOpacity>
+  );
+  const RatingDots = ({ value, onChange }: { value: number | null; onChange: (n: number) => void }) => {
+    const activeColor = ratingColor(value, colors);
+    return (
+      <View style={styles.dotsRow}>
+        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
+          const active = value != null && n <= value;
+          return (
+            <TouchableOpacity
+              key={n}
+              style={[
+                styles.dot,
+                active && { backgroundColor: activeColor, borderColor: activeColor },
+              ]}
+              onPress={() => onChange(n)}
+              testID={`rating-${n}`}
+            >
+              <Text style={[styles.dotText, active && styles.dotTextActive]}>{n}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+  const wheelOptionsFor = (): { title: string; options: any[]; value: any; onSelect: (v: any) => void; formatter?: (v: any) => string } => {
+    switch (wheelField) {
+      case "make": return { title: "Make", options: options.makes, value: make, onSelect: setMakePick };
+      case "fuel_type": return { title: "Fuel Type", options: options.fuel_types, value: fuelType, onSelect: setFuelPick };
+      case "year_of_production": return { title: "Year of Production", options: options.years, value: yearOfProduction, onSelect: setYearPick };
+      case "transmission": return { title: "Transmission", options: options.transmissions, value: transmission, onSelect: setTransPick };
+      case "model": return { title: "Model", options: options.models, value: model, onSelect: setModelPick };
+      case "derivative": return { title: "Derivative", options: options.derivatives, value: derivative, onSelect: setDerivative };
+      case "year_registered": {
+        const yrs: number[] = [];
+        const now = new Date().getFullYear();
+        // Registered year must be >= year of production, up to next year.
+        // Kredo's flatfile only lists the years a variant was actually built,
+        // so we always allow at least a couple of years after the discontinuation
+        // year — vehicles are commonly registered a year or two after they roll
+        // off the production line.
+        const start = yearOfProduction ?? (now - 10);
+        const end = now + 1;
+        for (let y = start; y <= end; y++) yrs.push(y);
+        return { title: "Year Registered", options: yrs, value: yearRegistered, onSelect: setYearRegistered };
+      }
+      case "colour": return { title: "Colour", options: COLOURS, value: colour, onSelect: setColour };
+      case "service_history": return { title: "Service History", options: [...SERVICE_HISTORY], value: serviceHistory, onSelect: (v: any) => setServiceHistory(v as ServiceHistory) };
+      default: {
+        // Dynamic recon-category picker: "recon_category:<index>".
+        if (typeof wheelField === "string" && wheelField.startsWith("recon_category:")) {
+          const idx = parseInt(wheelField.split(":")[1] || "0", 10);
+          return {
+            title: "Recon Category",
+            options: [...RECON_CATEGORIES],
+            value: reconItems[idx]?.category ?? null,
+            onSelect: (v: any) => updateReconItem(idx, { category: v as ReconCategory }),
+          };
+        }
+        return { title: "", options: [], value: null, onSelect: () => {} };
+      }
+    }
+  };
+  const wheelProps = wheelOptionsFor();
+  const scannedIdentity = !!(
+    licenseDiskInfo?.vin ||
+    licenseDiskInfo?.colour ||
+    licenseDiskInfo?.licenseNumber ||
+    licenseDiskInfo?.licenceNo ||
+    licenseDiskInfo?.registerNumber ||
+    licenseDiskInfo?.vehicleRegisterNo ||
+    licenseDiskInfo?.registration ||
+    licenseDiskInfo?.make ||
+    licenseDiskInfo?.engineNo ||
+    licenseDiskInfo?.expiryDate ||
+    licenseDiskInfo?.dateOfTest
+  );
+  // Authoritative M&M catalogue code for the currently-selected
+  // derivative. Resolved via the `derivative_mm_codes` map returned by
+  // `/api/vehicles/options`. Shown as a muted helper line beneath the
+  // Derivative picker (both native and web desktop paths). Null when
+  // no derivative is picked, when manual-entry is active, or when the
+  // flatfile has no code for that derivative — in which case the UI
+  // simply omits the helper line (no "null" leak).
+  const derivativeMmCode: string | null = useMemo(() => {
+    if (manualEntry) return null;
+    if (!derivative) return null;
+    const code = options.derivative_mm_codes?.[derivative];
+    return code ? String(code) : null;
+  }, [manualEntry, derivative, options.derivative_mm_codes]);
+
+  return {
+    submitInFlight,
+    submitKey,
+    performSubmit,
+    Field,
+    RatingDots,
+    wheelOptionsFor,
+    wheelProps,
+    scannedIdentity,
+    derivativeMmCode,
+  };
+}

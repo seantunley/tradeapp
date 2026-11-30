@@ -1,0 +1,523 @@
+"""Admin management of dealer accounts and dealerships: listing, editing, archiving and suspension."""
+from __future__ import annotations
+
+import asyncio
+import re
+import uuid
+from typing import Optional
+
+import trash
+from fastapi import APIRouter, Depends, HTTPException
+from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
+from pydantic import BaseModel, EmailStr, Field
+from pymongo.errors import DuplicateKeyError
+from services.referral import allocate_unique_code
+from services.sa_id import validate_sa_id
+
+from core.auth import hash_password, require_admin
+from core.config import BILLING_FEE_ZAR, logger
+from core.db import db
+from core.storage import upload_image_to_cloudinary
+from core.util import now_utc
+
+router = APIRouter()
+
+
+BILLING_SLA_HOURS = 24
+
+
+class DealerEditRequest(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    phone: Optional[str] = None
+    # Free-text job title (e.g. "Sales Manager"). Empty string clears it.
+    job_title: Optional[str] = None
+    email: Optional[EmailStr] = None
+    company_name: Optional[str] = None
+    company_address: Optional[str] = None
+
+
+class DealerPasswordReset(BaseModel):
+    new_password: str = Field(min_length=6)
+
+
+class DealerActiveToggle(BaseModel):
+    active: bool
+
+
+class DealerPhotoUpload(BaseModel):
+    profile_pic: Optional[str] = None   # base64 data URL, empty string clears
+    cover_photo: Optional[str] = None   # base64 data URL, empty string clears
+
+
+# ============ Admin dealership management ============
+@router.get("/admin/dealerships")
+async def admin_list_dealerships(current: dict = Depends(require_admin)):
+    """List every dealership with user + submission + billing stats."""
+    dships = await db.dealerships.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    tallies = await _submission_tallies("dealership_id")
+    user_counts: dict = {}
+    async for u in db.users.find({"role": "dealer"}, {"_id": 0, "dealership_id": 1}):
+        user_counts[u.get("dealership_id")] = user_counts.get(u.get("dealership_id"), 0) + 1
+    for d in dships:
+        t = tallies.get(d["id"], {})
+        d["user_count"] = user_counts.get(d["id"], 0)
+        d["submission_count"] = t.get("submissions", 0)
+        d["billable_count"] = t.get("charged", 0)
+        d["billable_total_zar"] = round(t.get("charged_cents", 0) / 100, 2)
+    return {"dealerships": dships, "fee_zar": BILLING_FEE_ZAR}
+
+
+async def _submission_tallies(key: str) -> dict:
+    """Submission and charge counts per dealership or dealer in ONE read of a few fields, instead of several
+    queries and a full list per row (DEAL-9). Charged = every non-retracted submission with a fee, the
+    same rule as the wallet and invoices."""
+    out: dict = {}
+    async for s in db.submissions.find({}, {"_id": 0, key: 1, "billing_charge_cents": 1, "retracted": 1}):
+        t = out.setdefault(s.get(key), {"submissions": 0, "charged": 0, "charged_cents": 0})
+        t["submissions"] += 1
+        if s.get("retracted") is not True and (s.get("billing_charge_cents") or 0) > 0:
+            t["charged"] += 1
+            t["charged_cents"] += int(s["billing_charge_cents"])
+    return out
+
+
+@router.post("/admin/dealerships")
+async def admin_create_dealership(
+    payload: DealershipCreate,
+    current: dict = Depends(require_admin),
+):
+    """Create a brand-new empty dealership. The admin can then attach users
+    to it via POST /api/admin/dealerships/{id}/users. Name must be unique
+    (case-insensitive) to avoid accidental duplicates from the UI."""
+    name = (payload.name or "").strip()
+    if not name:
+        raise HTTPException(400, "Dealership name is required.")
+    # Case-insensitive duplicate check
+    dup = await db.dealerships.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}})
+    if dup:
+        raise HTTPException(409, f"A dealership named '{dup['name']}' already exists.")
+
+    dealership_id = str(uuid.uuid4())
+    doc = {
+        "id": dealership_id,
+        "name": name,
+        "address": (payload.address or "").strip(),
+        "company_reg_no": (payload.company_reg_no or None),
+        "vat_no": (payload.vat_no or None),
+        "active": bool(payload.active),
+        "accounts_contact": {
+            "name": (payload.accounts_contact_name or "").strip() or None,
+            "phone": (payload.accounts_contact_phone or "").strip() or None,
+            "email": (payload.accounts_contact_email or "").strip() or None,
+        },
+        "wallet_balance_cents": 0,
+        "wallet_credits_cents": 0,
+        "wallet_usage_cents": 0,
+        "wallet_refunds_cents": 0,
+        "created_at": now_utc(),
+        "created_by_admin_id": current["id"],
+    }
+    await db.dealerships.insert_one(doc)
+    logger.info("Admin %s created dealership %s (%s)", current.get("email"), dealership_id, name)
+    doc.pop("_id", None)
+    # Return a payload consistent with the list endpoint so the client can
+    # optimistically prepend the row without a re-fetch.
+    doc["user_count"] = 0
+    doc["submission_count"] = 0
+    doc["billable_count"] = 0
+    doc["billable_total_zar"] = 0.0
+    return {"dealership": doc}
+
+
+@router.get("/admin/dealerships/{dealership_id}")
+async def admin_get_dealership(dealership_id: str, current: dict = Depends(require_admin)):
+    d = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
+    if not d:
+        raise HTTPException(404, "Dealership not found")
+    users = await db.users.find(
+        {"dealership_id": dealership_id},
+        {"_id": 0, "password_hash": 0},
+    ).sort("created_at", 1).to_list(200)
+    for u in users:
+        u["active"] = u.get("active", True)
+    d["users"] = users
+    d["submission_count"] = await db.submissions.count_documents({"dealership_id": dealership_id})
+    return {"dealership": d}
+
+
+@router.patch("/admin/dealerships/{dealership_id}")
+async def admin_update_dealership(
+    dealership_id: str,
+    payload: DealershipUpdate,
+    current: dict = Depends(require_admin),
+):
+    d = await db.dealerships.find_one({"id": dealership_id})
+    if not d:
+        raise HTTPException(404, "Dealership not found")
+    updates = {k: v for k, v in payload.dict(exclude_none=True).items()}
+    if not updates:
+        raise HTTPException(400, "No fields to update")
+    # Fold accounts_contact_* fields into a nested `accounts_contact`
+    # subdocument so downstream consumers (billing PDFs, list rows,
+    # dealer-profile screen) can read the block with a single lookup.
+    contact_updates = {}
+    for src, dst in (
+        ("accounts_contact_name", "name"),
+        ("accounts_contact_phone", "phone"),
+        ("accounts_contact_email", "email"),
+    ):
+        if src in updates:
+            contact_updates[dst] = (updates.pop(src) or "").strip() or None
+    if contact_updates:
+        existing_contact = (d.get("accounts_contact") or {})
+        existing_contact.update(contact_updates)
+        updates["accounts_contact"] = existing_contact
+    updates["updated_at"] = now_utc()
+    await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
+    # If the admin toggled `active`, cascade to every user in the dealership
+    # so a single switch disables/enables the whole team's ability to log in.
+    # We DON'T touch users that are archived — archive is a stricter, opt-in
+    # state and shouldn't be reversed by a dealership toggle.
+    if "active" in updates:
+        # Re-enabling only restores users this switch disabled; a user an admin suspended individually stays
+        # suspended (DEAL-13..20: re-enabling a dealership used to reactivate everyone).
+        if updates["active"]:
+            await db.users.update_many(
+                {"dealership_id": dealership_id, "disabled_by_dealership": True},
+                {"$set": {"active": True}, "$unset": {"disabled_by_dealership": ""}},
+            )
+        else:
+            await db.users.update_many(
+                {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
+                {"$set": {"active": False, "disabled_by_dealership": True}},
+            )
+    fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
+    return {"dealership": fresh}
+
+
+@router.post("/admin/dealerships/{dealership_id}/users")
+async def admin_add_user_to_dealership(
+    dealership_id: str,
+    payload: AdminInviteUserRequest,
+    current: dict = Depends(require_admin),
+):
+    """Admin adds a new user to an existing dealership."""
+    d = await db.dealerships.find_one({"id": dealership_id})
+    if not d:
+        raise HTTPException(404, "Dealership not found")
+    existing = await db.users.find_one({"email": payload.email.lower()})
+    if existing:
+        raise HTTPException(409, "Email already registered")
+
+    # SA ID — 13 digits + valid date of birth + Luhn checksum.
+    ok, msg = validate_sa_id(payload.sa_id_number)
+    if not ok:
+        raise HTTPException(400, msg)
+    sa_id_clean = "".join(ch for ch in payload.sa_id_number if ch.isdigit())
+
+    # Referred-by lookup — if the admin keyed a code from another dealer's
+    # share link, look up the referrer so we can persist the link. We only
+    # accept lifetime codes attached to an *active* dealer.
+    referred_by_user_id: Optional[str] = None
+    referred_by_code_clean: Optional[str] = None
+    if payload.referred_by_code:
+        code = payload.referred_by_code.strip().upper()
+        if code:
+            referrer = await db.users.find_one(
+                {"referral_code": code, "role": "dealer"}, {"_id": 0, "id": 1}
+            )
+            if not referrer:
+                raise HTTPException(400, f"Referral code '{code}' does not match any dealer.")
+            referred_by_user_id = referrer["id"]
+            referred_by_code_clean = code
+
+    # Lifetime referral code for the new user.
+    async def _code_exists(c: str) -> bool:
+        return (await db.users.count_documents({"referral_code": c})) > 0
+
+    referral_code = await allocate_unique_code(_code_exists)
+
+    user_id = str(uuid.uuid4())
+    user_doc = {
+        "id": user_id,
+        "email": payload.email.lower(),
+        "password_hash": await asyncio.to_thread(hash_password, payload.password),
+        "role": "dealer",
+        "active": payload.active,
+        "archived_at": None,
+        "agreement_accepted_at": None,
+        "dealer_info": payload.dealer_info.dict(),
+        "sa_id_number": sa_id_clean,
+        "referral_code": referral_code,
+        "referred_by_user_id": referred_by_user_id,
+        "referred_by_code": referred_by_code_clean,
+        "company_info": {
+            "company_name": d.get("name") or "",
+            "company_address": d.get("address") or "",
+            "company_reg_no": d.get("company_reg_no"),
+            "vat_no": d.get("vat_no"),
+        },
+        "dealership_id": dealership_id,
+        "created_at": now_utc(),
+        "created_by_admin_id": current["id"],
+    }
+    try:
+        await db.users.insert_one(user_doc)
+    except DuplicateKeyError:  # created at the same moment by another request (unique email index)
+        raise HTTPException(400, "Email already registered")
+    user_doc.pop("password_hash", None)
+    user_doc.pop("_id", None)
+    return {"user": user_doc}
+
+
+@router.get("/admin/dealers")
+async def admin_list_dealers(
+    include_archived: bool = False,
+    current: dict = Depends(require_admin),
+):
+    query: dict = {"role": "dealer"}
+    if not include_archived:
+        # Hide archived dealers from the default list (they still exist in the DB).
+        query["archived_at"] = None
+    dealers = await db.users.find(
+        query,
+        {"_id": 0, "password_hash": 0},
+    ).sort("created_at", -1).to_list(2000)
+    tallies = await _submission_tallies("dealer_id")
+    for d in dealers:
+        t = tallies.get(d["id"], {})
+        d["active"] = d.get("active", True)
+        d["archived_at"] = d.get("archived_at")
+        d["submission_count"] = t.get("submissions", 0)
+        d["billable_count"] = t.get("charged", 0)
+        d["billable_total_zar"] = round(t.get("charged_cents", 0) / 100, 2)
+    # Enrich with the dealership doc (name + active) so the frontend can group
+    # rows without needing a second call.
+    ds_ids = list({d.get("dealership_id") for d in dealers if d.get("dealership_id")})
+    ds_map: dict = {}
+    if ds_ids:
+        ds_docs = await db.dealerships.find({"id": {"$in": ds_ids}}, {"_id": 0}).to_list(len(ds_ids))
+        ds_map = {ds["id"]: ds for ds in ds_docs}
+    for d in dealers:
+        ds = ds_map.get(d.get("dealership_id") or "")
+        d["dealership"] = ds  # {id, name, active, ...} or None
+
+    # Enrich with "referred_by" — a small subset of the referrer's user doc
+    # (name + dealership) so the admin cockpit can display "Referred by …"
+    # under each dealer card. Single bulk lookup keeps this O(dealers).
+    rb_ids = list({d.get("referred_by_user_id") for d in dealers if d.get("referred_by_user_id")})
+    rb_map: dict = {}
+    if rb_ids:
+        rb_docs = await db.users.find(
+            {"id": {"$in": rb_ids}},
+            {"_id": 0, "id": 1, "dealer_info": 1, "dealership_id": 1, "referral_code": 1},
+        ).to_list(len(rb_ids))
+        for u in rb_docs:
+            info = u.get("dealer_info") or {}
+            first = (info.get("first_name") or "").strip()
+            last = (info.get("last_name") or "").strip()
+            name = (first + " " + last).strip() or "a TradeAPP dealer"
+            rb_dship_name = None
+            if u.get("dealership_id") and u["dealership_id"] in ds_map:
+                rb_dship_name = ds_map[u["dealership_id"]].get("name")
+            elif u.get("dealership_id"):
+                dsx = await db.dealerships.find_one({"id": u["dealership_id"]}, {"_id": 0, "name": 1})
+                rb_dship_name = (dsx or {}).get("name")
+            rb_map[u["id"]] = {
+                "name": name,
+                "dealership": rb_dship_name,
+                "code": u.get("referral_code"),
+            }
+    for d in dealers:
+        rb_id = d.get("referred_by_user_id")
+        d["referred_by"] = rb_map.get(rb_id) if rb_id else None
+
+    # Reward balances — single ledger scan so this stays O(ledger) not O(dealers·ledger).
+    balances: dict[str, int] = {}
+    lifetime_earned: dict[str, int] = {}
+    async for e in db.reward_ledger.find(
+        {}, {"_id": 0, "user_id": 1, "delta": 1, "type": 1}
+    ):
+        uid = e.get("user_id")
+        if not uid:
+            continue
+        delta = int(e.get("delta") or 0)
+        balances[uid] = balances.get(uid, 0) + delta
+        # All-time earned counts positive earn/adjust events (bonus grants also
+        # add to lifetime; admin debits do NOT reduce it — lifetime is history).
+        if delta > 0 and e.get("type") in ("earn", "adjust"):
+            lifetime_earned[uid] = lifetime_earned.get(uid, 0) + delta
+    for d in dealers:
+        d["reward_balance"] = max(0, balances.get(d["id"], 0))
+        d["reward_lifetime_earned"] = lifetime_earned.get(d["id"], 0)
+
+    return {"dealers": dealers, "fee_zar": BILLING_FEE_ZAR, "sla_hours": BILLING_SLA_HOURS}
+
+
+@router.patch("/admin/dealers/{dealer_id}")
+async def admin_edit_dealer(
+    dealer_id: str,
+    payload: DealerEditRequest,
+    current: dict = Depends(require_admin),
+):
+    user = await db.users.find_one({"id": dealer_id})
+    if not user or user.get("role") != "dealer":
+        raise HTTPException(404, "Dealer not found")
+
+    updates: dict = {}
+    if payload.first_name is not None:
+        updates["dealer_info.first_name"] = payload.first_name
+    if payload.last_name is not None:
+        updates["dealer_info.last_name"] = payload.last_name
+    if payload.phone is not None:
+        updates["dealer_info.phone"] = payload.phone
+    if payload.job_title is not None:
+        # Store the trimmed value, or `None` to clear the field entirely.
+        updates["dealer_info.job_title"] = (payload.job_title or "").strip() or None
+    if payload.email is not None:
+        new_email = payload.email.lower()
+        if new_email != user["email"]:
+            existing = await db.users.find_one({"email": new_email, "id": {"$ne": dealer_id}})
+            if existing:
+                raise HTTPException(409, "Email is already registered to another user")
+            updates["email"] = new_email
+    if payload.company_name is not None:
+        updates["company_info.company_name"] = payload.company_name
+    if payload.company_address is not None:
+        updates["company_info.company_address"] = payload.company_address
+
+    if not updates:
+        raise HTTPException(400, "No fields provided to update")
+
+    await db.users.update_one({"id": dealer_id}, {"$set": updates})
+    fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+    return {"dealer": fresh}
+
+
+@router.post("/admin/dealers/{dealer_id}/password")
+async def admin_reset_dealer_password(
+    dealer_id: str,
+    payload: DealerPasswordReset,
+    current: dict = Depends(require_admin),
+):
+    user = await db.users.find_one({"id": dealer_id})
+    if not user or user.get("role") != "dealer":
+        raise HTTPException(404, "Dealer not found")
+    await db.users.update_one(
+        {"id": dealer_id},
+        {"$set": {"password_hash": await asyncio.to_thread(hash_password, payload.new_password)}},
+    )
+    return {"status": "password_reset"}
+
+
+@router.post("/admin/dealers/{dealer_id}/active")
+async def admin_toggle_dealer_active(
+    dealer_id: str,
+    payload: DealerActiveToggle,
+    current: dict = Depends(require_admin),
+):
+    user = await db.users.find_one({"id": dealer_id})
+    if not user or user.get("role") != "dealer":
+        raise HTTPException(404, "Dealer not found")
+    await db.users.update_one({"id": dealer_id}, {"$set": {"active": bool(payload.active)}})
+    return {"active": bool(payload.active)}
+
+
+@router.post("/admin/dealers/{dealer_id}/photos")
+async def admin_upload_dealer_photos(
+    dealer_id: str,
+    payload: DealerPhotoUpload,
+    current: dict = Depends(require_admin),
+):
+    """Admin uploads/updates a dealer's profile picture and/or cover photo.
+
+    Photos are base64 data-URLs (data:image/jpeg;base64,...). Pass an empty
+    string ("") to clear a photo. Omitted fields are left unchanged.
+    """
+    user = await db.users.find_one({"id": dealer_id})
+    if not user or user.get("role") != "dealer":
+        raise HTTPException(404, "Dealer not found")
+    updates: dict = {}
+    folder = f"fourbuy/dealers/{dealer_id}"
+    if payload.profile_pic is not None:
+        if not payload.profile_pic:
+            updates["profile_pic"] = None
+        else:
+            updates["profile_pic"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+                payload.profile_pic, folder=folder, public_id="profile_pic",
+            )
+    if payload.cover_photo is not None:
+        if not payload.cover_photo:
+            updates["cover_photo"] = None
+        else:
+            updates["cover_photo"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+                payload.cover_photo, folder=folder, public_id="cover_photo",
+            )
+    if not updates:
+        raise HTTPException(400, "Provide profile_pic and/or cover_photo")
+    await db.users.update_one({"id": dealer_id}, {"$set": updates})
+    fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+    return {"dealer": fresh}
+
+
+@router.get("/admin/dealers/{dealer_id}")
+async def admin_get_dealer(dealer_id: str, current: dict = Depends(require_admin)):
+    user = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+    if not user or user.get("role") != "dealer":
+        raise HTTPException(404, "Dealer not found")
+    return {"dealer": user}
+
+
+@router.delete("/admin/dealers/{dealer_id}")
+async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_admin)):
+    """Hard-delete a dealer.
+
+    Only permitted when the dealer has ZERO submissions. If any submissions
+    exist, the API returns 409 and instructs the caller to use the archive
+    endpoint instead — this protects historical billing records.
+    """
+    user = await db.users.find_one({"id": dealer_id})
+    if not user:
+        raise HTTPException(404, "Dealer not found")
+    if user["role"] != "dealer":
+        raise HTTPException(400, "Can only remove dealer accounts")
+    sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
+    if sub_count > 0:
+        raise HTTPException(
+            409,
+            f"Dealer has {sub_count} submission(s). Archive them instead to preserve billing history.",
+        )
+    entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
+                                      reason="Removed by an admin")
+    return {"status": "deleted", "trash_id": entry and entry["id"]}
+
+
+@router.post("/admin/dealers/{dealer_id}/archive")
+async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_admin)):
+    """Soft-delete a dealer: hide from lists, block login, PRESERVE all data."""
+    user = await db.users.find_one({"id": dealer_id})
+    if not user or user.get("role") != "dealer":
+        raise HTTPException(404, "Dealer not found")
+    ts = now_utc()
+    await db.users.update_one(
+        {"id": dealer_id},
+        {"$set": {"archived_at": ts, "active": False}},
+    )
+    sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
+    return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}
+
+
+@router.post("/admin/dealers/{dealer_id}/restore")
+async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_admin)):
+    """Restore an archived dealer back to the active list."""
+    user = await db.users.find_one({"id": dealer_id})
+    if not user or user.get("role") != "dealer":
+        raise HTTPException(404, "Dealer not found")
+    if not user.get("archived_at"):
+        raise HTTPException(400, "Dealer is not archived")
+    await db.users.update_one(
+        {"id": dealer_id},
+        {"$set": {"archived_at": None, "active": True}},
+    )
+    return {"status": "restored"}

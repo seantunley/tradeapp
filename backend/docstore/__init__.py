@@ -1,0 +1,787 @@
+"""
+docstore — the MongoDB driver API that TradeAPP's code was written against, stored in PostgreSQL.
+
+Why this exists: the backend (157 endpoints, ~34k lines) talks to its database through Motor's
+`db.<collection>.find/update_one/...` API. Porting it to Postgres by rewriting every query would
+risk changing behaviour; instead this module implements the same API on top of Postgres, so the
+application code is unchanged and every byte of data lives in Postgres.
+
+Storage: one schema per database name, one table per collection:
+    seq   bigserial  -- insertion order (Mongo "natural order")
+    _id   text PK    -- the document's _id, type-tagged (o:<objectid> / s:<string> / i:<int> / j:<json>)
+    raw   text       -- the document as MongoDB Extended JSON, key order preserved exactly
+    doc   jsonb      -- the same document, indexed (GIN) so filters are pushed down to SQL
+
+Semantics follow MongoDB for the subset used by this codebase: query operators ($eq $ne $gt $gte
+$lt $lte $in $nin $exists $regex $type $size $all $elemMatch $not $or $and $nor), update operators
+($set $unset $inc $mul $min $max $push $addToSet $pull $pop $rename $setOnInsert $currentDate),
+upserts, projections, sort/skip/limit, distinct, count_documents, find_one_and_update, unique /
+partial / sparse / TTL indexes, and aggregation ($match $group $sort $limit $skip $project $unwind
+$count). Anything else raises NotImplementedError loudly instead of silently misbehaving.
+
+Every filter is evaluated in Python with Mongo semantics; SQL push-down only narrows the candidate
+rows (it is always a superset), so correctness never depends on the SQL translation.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import contextlib
+import json
+import os
+import re
+import time
+import weakref
+import zlib
+from typing import Optional
+from collections import deque
+
+import asyncpg
+from bson import ObjectId
+from bson.decimal128 import Decimal128
+from pymongo.errors import DuplicateKeyError, OperationFailure
+from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, UpdateResult
+
+from .aggregation import _aggregate
+from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
+from .updates import _apply_update, _norm_sort, _project, _sorted, _upsert_seed
+from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
+from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's API)
+
+
+# ----------------------------------------------------------------------------- connection
+
+class _Pool:
+    """One asyncpg pool per event loop (tests and scripts each run their own loop)."""
+
+    def __init__(self, url: str):
+        self.url = url
+        # Keyed by the loop object itself (weakly): id(loop) can be reused by a later loop after the
+        # first is garbage-collected, which would hand out a pool bound to a dead loop.
+        self._pools: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncpg.Pool]" = weakref.WeakKeyDictionary()
+        self._locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
+
+    async def get(self) -> asyncpg.Pool:
+        loop = asyncio.get_running_loop()
+        pool = self._pools.get(loop)
+        if pool is not None and not pool.is_closing():
+            return pool
+        lock = self._locks.setdefault(loop, asyncio.Lock())
+        async with lock:
+            pool = self._pools.get(loop)
+            if pool is None or pool.is_closing():
+                pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")))
+                self._pools[loop] = pool
+        return pool
+
+    async def close(self):
+        current = asyncio.get_running_loop()
+        for loop, p in list(self._pools.items()):
+            if loop is current:
+                await p.close()
+            else:
+                try:  # a pool from a finished loop can't be awaited from this one; drop its sockets
+                    p.terminate()
+                except Exception:
+                    pass
+        self._pools.clear()
+
+
+def _ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _table_name(collection: str) -> str:
+    if re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", collection):
+        return collection
+    return "c_" + re.sub(r"[^a-z0-9_]", "_", collection.lower())[:40] + f"_{zlib.crc32(collection.encode()):08x}"
+
+
+def _to_raise(e: Exception) -> Exception:
+    if isinstance(e, asyncpg.exceptions.UniqueViolationError):
+        return DuplicateKeyError(f"E11000 duplicate key error: {e.detail or e}", 11000)
+    return e
+
+
+# ----------------------------------------------------------------------------- transactions
+
+# The connection of the transaction this task is inside, if any (see transaction()).
+_TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.ContextVar("docstore_tx", default=None)
+
+
+@contextlib.asynccontextmanager
+async def _acquire(pool):
+    """A connection for one operation: the surrounding transaction's, or a fresh one from the pool."""
+    conn = _TX_CONN.get()
+    if conn is not None:
+        yield conn
+    else:
+        async with pool.acquire() as c:
+            yield c
+
+
+async def lock(key: str) -> None:
+    """Inside transaction(): take a lock on `key`, held until the transaction ends (two runs of the same job
+    queue instead of interleaving)."""
+    conn = _TX_CONN.get()
+    if conn is None:
+        raise RuntimeError("docstore.lock() must be called inside docstore.transaction()")
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", key)
+
+
+@contextlib.asynccontextmanager
+async def transaction(db: "Database"):
+    """Run several writes, across any collections, as one PostgreSQL transaction: all of them (and their audit
+    entries) commit together or none do. Nested use becomes a savepoint.
+
+        async with docstore.transaction(db):
+            await db.invoices.update_one(...)
+            await db.payments.insert_one(...)
+
+    Don't start concurrent tasks inside the block: they would share its one connection."""
+    outer = _TX_CONN.get()
+    if outer is not None:
+        async with outer.transaction():
+            yield
+        return
+    pool = await db.client._pool.get()
+    await db._ensure_schema(pool)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            token = _TX_CONN.set(conn)
+            try:
+                yield
+            finally:
+                _TX_CONN.reset(token)
+
+
+async def prepare(db: "Database", names) -> None:
+    """Create these collections' tables now, before a transaction: a collection's first use in a process otherwise
+    takes a second pooled connection for it, which a transaction holding the last one would wait on forever."""
+    for name in names:
+        await db[name]._conn_pool()
+
+
+async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[list[dict]]:
+    """The documents matching each (collection, filter), all read in ONE SQL statement, so every list reflects the
+    same committed state: PostgreSQL gives a statement one snapshot, even at READ COMMITTED. It runs on the caller's
+    transaction connection when there is one, so it never needs a second connection (#37 RR-22). As everywhere,
+    SQL only narrows the rows; every document is re-checked with Mongo semantics in Python."""
+    colls = [db[name] for name, _ in reads]
+    for c in colls:
+        pool = await c._conn_pool()
+    w = _Where()  # one builder for every part, so the $n placeholders stay distinct
+    parts = []
+    for i, (c, (_, flt)) in enumerate(zip(colls, reads)):
+        where = w.filter(flt)
+        parts.append(f"SELECT {i} AS part, seq, raw FROM {c._tbl}" + (f" WHERE {where}" if where else ""))
+    async with _acquire(pool) as conn:
+        rows = await conn.fetch(" UNION ALL ".join(parts) + " ORDER BY part, seq", *w.args)
+    out: list[list[dict]] = [[] for _ in reads]
+    for r in rows:
+        d = _load(r["raw"])
+        if _match(d, reads[r["part"]][1]):
+            out[r["part"]].append(d)
+    return out
+
+
+# ----------------------------------------------------------------------------- cursors
+
+class Cursor:
+    def __init__(self, coll: "Collection", flt, projection, sort=None, skip=0, limit=0):
+        self._c, self._flt, self._proj = coll, flt, projection
+        self._sort = _norm_sort(sort)
+        self._skip, self._limit = skip or 0, limit or 0
+        self._buf: list | None = None
+
+    def sort(self, key_or_list, direction=None):
+        self._sort = _norm_sort(key_or_list, direction)
+        return self
+
+    def skip(self, n: int):
+        self._skip = n
+        return self
+
+    def limit(self, n: int):
+        self._limit = abs(n)
+        return self
+
+    def batch_size(self, _n):
+        return self
+
+    async def _docs(self) -> list:
+        if self._limit and not self._sort:
+            # Only the first skip+limit matches are needed: read in insertion-order batches and stop early.
+            docs = (await self._c._first_matches(self._flt, self._skip + self._limit))[self._skip:]
+            return [_project(d, self._proj) for d in docs]
+        if self._limit:
+            docs = await self._c._sorted_matches(self._flt, self._sort, self._skip + self._limit)
+            if docs is not None:
+                return [_project(d, self._proj) for d in docs[self._skip:]]
+        docs = [d for _, d in await self._c._select(self._flt)]
+        if self._sort:
+            docs = _sorted(docs, self._sort)
+        docs = docs[self._skip:]
+        if self._limit:
+            docs = docs[: self._limit]
+        return [_project(d, self._proj) for d in docs]
+
+    async def _run(self) -> deque:
+        if self._buf is None:
+            self._buf = deque(await self._docs())
+        return self._buf
+
+    async def to_list(self, length=None):
+        buf = await self._run()
+        n = len(buf) if length is None else min(length, len(buf))
+        return [buf.popleft() for _ in range(n)]
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        buf = await self._run()
+        if not buf:
+            raise StopAsyncIteration
+        return buf.popleft()
+
+
+class AggCursor(Cursor):
+    def __init__(self, coll: "Collection", pipeline: list):
+        self._c, self._pipeline = coll, pipeline
+        self._buf = None
+
+    async def _docs(self) -> list:
+        first = self._pipeline[0] if self._pipeline else {}
+        flt = first.get("$match") if "$match" in first else None
+        docs = [d for _, d in await self._c._select(flt)]
+        return _aggregate(docs, self._pipeline[1:] if flt is not None else self._pipeline)
+
+
+# ----------------------------------------------------------------------------- audit hook
+
+# Set by governance.start(): fn(collection_name, op, [(before, after), ...]) -> list of audit documents.
+# Every insert, update and delete calls it and stores what it returns in AUDIT_COLLECTION on the same
+# connection, inside the same transaction as the change: a change can't commit without its audit entry.
+AUDIT_HOOK = None
+AUDIT_COLLECTION = "audit_events"
+
+# ----------------------------------------------------------------------------- collection
+
+class Collection:
+    def __init__(self, database: "Database", name: str):
+        self.database, self.name = database, name
+        self._pool = database.client._pool
+        self._tbl = f"{_ident(database._schema)}.{_ident(_table_name(name))}"
+        self._ready = False
+        self._ttl: list[tuple[str, int]] = database._ttl.setdefault(name, [])
+        self._last_purge = float("-inf")  # monotonic() counts from boot: 0 would skip purges on a fresh machine
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.database.name}.{self.name}"
+
+    def __getattr__(self, item):
+        # Deliberately no Mongo-style sub-collections: a driver method this module doesn't
+        # implement must fail loudly, not turn into a collection called "users.bulk_write".
+        raise _Unsupported(f"docstore: Collection.{item} is not supported")
+
+    async def _conn_pool(self):
+        pool = await self._pool.get()
+        if not self._ready:
+            await self.database._ensure_schema(pool)
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
+                    await conn.execute(
+                        f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
+                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL)"
+                    )
+                    base = _table_name(self.name)[:40]
+                    await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
+                    await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
+            self._ready = True
+        if AUDIT_HOOK is not None and self.name != AUDIT_COLLECTION:
+            audit = self.database[AUDIT_COLLECTION]
+            if not audit._ready:  # create the audit table before a write needs it inside a transaction
+                await audit._conn_pool()
+        # Not inside a transaction: the purge takes its own connection, which a transaction holding the pool's last
+        # one would wait on forever (#37 RR-22). The next use outside one purges.
+        if self._ttl and _TX_CONN.get() is None and time.monotonic() - self._last_purge > 60:
+            self._last_purge = time.monotonic()
+            async with pool.acquire() as conn:
+                for field, secs in self._ttl:
+                    path = "{" + ",".join(field.split(".")) + ",$date}"
+                    # CASE guards the cast: only ISO strings (how dates are stored) are compared.
+                    await conn.execute(
+                        f"DELETE FROM {self._tbl} WHERE CASE WHEN jsonb_typeof(doc #> '{path}') = 'string' "
+                        f"THEN (doc #>> '{path}')::timestamptz < now() - make_interval(secs => $1) ELSE false END",
+                        float(secs),
+                    )
+        return pool
+
+    async def _select(self, flt, conn=None, for_update=False, ordered=True) -> list[tuple[str, dict]]:
+        w = _Where()
+        where = w.filter(flt)
+        sql = f"SELECT _id, raw FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        if for_update:
+            sql += " FOR UPDATE"
+        if conn is None:
+            pool = await self._conn_pool()
+            async with _acquire(pool) as c:
+                rows = await c.fetch(sql, *w.args)
+        else:
+            rows = await conn.fetch(sql, *w.args)
+        out = []
+        for r in rows:
+            d = _load(r["raw"])
+            if _match(d, flt):
+                out.append((r["_id"], d))
+        return out
+
+    async def _first_matches(self, flt, need: int) -> list[dict]:
+        """The first `need` documents matching `flt` in insertion order, fetched in batches."""
+        w = _Where()
+        where = w.filter(flt)
+        n = len(w.args)
+        batch = max(need * 2, 200)
+        sql = (f"SELECT seq, raw FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
+               + f" ORDER BY seq LIMIT {batch}")
+        out: list[dict] = []
+        last = 0
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            while len(out) < need:
+                rows = await c.fetch(sql, *w.args, last)
+                for r in rows:
+                    d = _load(r["raw"])
+                    if _match(d, flt):
+                        out.append(d)
+                if len(rows) < batch:
+                    break
+                last = rows[-1]["seq"]
+        return out[:need]
+
+    async def _sorted_matches(self, flt, spec, need: int) -> list[dict] | None:
+        """The first `need` matches in `spec` order, sorted by Postgres. Mongo's order is reproduced for sort
+        values that are missing, null, numbers or strings (byte order, ties in insertion order, as _sorted);
+        if any candidate row has anything else (array, object, bool, date, a path through an array, or a NUL
+        that jsonb drops), returns None and the caller sorts in Python."""
+        if any(p.isdigit() or p.startswith("$") for path, _ in spec for p in path.split(".")):
+            return None
+        w = _Where()
+        where = w.filter(flt)
+        base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
+        n_filter = len(w.args)
+        fast = None
+        if len(spec) == 1 and plain_field(spec[0][0]):
+            # Usual case: a date or name that is a string (or missing) on every candidate. Then Mongo's order is
+            # one plain key, which a query_indexes.py index serves directly (missing/null first when ascending).
+            f, direction = spec[0]
+            fast = (f"({not_string(f)} OR {NUL_ROWS})",
+                    f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST"))
+        odd, order = [NUL_ROWS], []
+        for path, direction in spec:
+            parts = path.split(".")
+            p = f"{w.arg(parts)}::text[]"  # field names are parameters, never SQL text
+            typ = f"jsonb_typeof(doc #> {p})"
+            odd.append(f"{typ} NOT IN ('string', 'number', 'null')")
+            odd += [f"jsonb_typeof(doc #> ({p})[1:{i}]) = 'array'" for i in range(1, len(parts))]
+            d = "DESC" if direction < 0 else "ASC"
+            order += [f"CASE {typ} WHEN 'number' THEN 2 WHEN 'string' THEN 3 ELSE 1 END {d}",
+                      f"CASE WHEN {typ} = 'number' THEN (doc #>> {p})::numeric END {d}",
+                      f"(CASE WHEN {typ} = 'string' THEN doc #>> {p} END) COLLATE \"C\" {d}"]
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
+                                                  else c.transaction(isolation="repeatable_read", readonly=True)):
+            if fast and not await c.fetchval(f"SELECT 1 {base} AND {fast[0]} LIMIT 1", *w.args[:n_filter]):
+                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need)
+            if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
+                return None
+            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need)
+
+    @staticmethod
+    async def _read_sorted(c, flt, base: str, args: list, order: str, need: int) -> list[dict]:
+        """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
+        batch = max(need * 2, 200)
+        sql = f"SELECT raw {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
+        out: list[dict] = []
+        offset = 0
+        while len(out) < need:
+            rows = await c.fetch(sql, *args, offset)
+            out += [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
+            if len(rows) < batch:
+                break
+            offset += batch
+        return out[:need]
+
+    # ---- reads
+
+    def find(self, filter=None, projection=None, *, sort=None, skip=0, limit=0, **_ignored):
+        return Cursor(self, filter, projection, sort=sort, skip=skip, limit=limit)
+
+    async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, **_ignored):
+        if filter is not None and not isinstance(filter, dict):
+            filter = {"_id": filter}
+        docs = await Cursor(self, filter, projection, sort=sort, skip=skip, limit=1).to_list(1)
+        return docs[0] if docs else None
+
+    async def count_documents(self, filter=None, *, skip=0, limit=0, **_ignored):
+        w = _Where()
+        where = w.filter(filter or {})
+        if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
+            pool = await self._conn_pool()
+            base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
+            async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
+                                                      else c.transaction(isolation="repeatable_read", readonly=True)):
+                if not w.odd:
+                    n = await c.fetchval(f"SELECT count(*) {base}", *w.args)
+                else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
+                    odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
+                    n = await c.fetchval(f"SELECT count(*) {base} AND NOT {odd}", *w.args)
+                    n += sum(1 for r in await c.fetch(f"SELECT raw {base} AND {odd}", *w.args)
+                             if _match(_load(r["raw"]), filter or {}))
+        else:
+            n = len(await self._select(filter or {}, ordered=False))  # a count needs no order
+        n = max(0, n - (skip or 0))
+        return min(n, limit) if limit else n
+
+    async def estimated_document_count(self, **_ignored):
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            return await c.fetchval(f"SELECT count(*) FROM {self._tbl}")
+
+    async def distinct(self, key, filter=None, **_ignored):
+        seen, out = set(), []
+        for _, d in await self._select(filter):
+            for v in _values(d, key.split(".")):
+                for x in (v if isinstance(v, list) else [v]):
+                    k = _key(float(x) if _is_num(x) and not isinstance(x, Decimal128) else x)
+                    if k not in seen:
+                        seen.add(k)
+                        out.append(x)
+        return out
+
+    def aggregate(self, pipeline, **_ignored):
+        return AggCursor(self, list(pipeline))
+
+    # ---- writes
+
+    async def _insert(self, conn, doc: dict):
+        raw = _dump(doc)
+        try:
+            await conn.execute(
+                f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
+                _key(doc["_id"]), raw, _jsonb_text(raw),
+            )
+        except asyncpg.exceptions.UniqueViolationError as e:
+            raise _to_raise(e) from None
+
+    async def _record(self, conn, op: str, pairs: list) -> None:
+        """Store the audit entries for a write, on the write's own connection and transaction."""
+        if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
+            return
+        audit = self.database[AUDIT_COLLECTION]
+        for entry in AUDIT_HOOK(self.name, op, pairs):
+            entry.setdefault("_id", ObjectId())
+            await audit._insert(conn, entry)
+
+    async def insert_one(self, document, **_ignored):
+        if "_id" not in document:
+            document["_id"] = ObjectId()
+        pool = await self._conn_pool()
+        async with _acquire(pool) as conn:
+            async with conn.transaction():
+                await self._insert(conn, document)
+                await self._record(conn, "insert", [(None, document)])
+        return InsertOneResult(document["_id"], True)
+
+    async def insert_many(self, documents, ordered=True, **_ignored):
+        documents = list(documents)
+        for d in documents:
+            if "_id" not in d:
+                d["_id"] = ObjectId()
+        pool = await self._conn_pool()
+        first_err = None
+        async with _acquire(pool) as conn:
+            rows = []
+            for d in documents:
+                raw = _dump(d)
+                rows.append((_key(d["_id"]), raw, _jsonb_text(raw)))
+            async with conn.transaction():
+                try:
+                    async with conn.transaction():  # savepoint: a duplicate falls back to one-by-one
+                        await conn.executemany(f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)", rows)
+                    inserted = documents
+                except asyncpg.exceptions.UniqueViolationError:
+                    # Mongo semantics: ordered keeps the docs before the first duplicate and stops;
+                    # unordered inserts every other doc and then reports the first duplicate.
+                    inserted = []
+                    for d in documents:
+                        try:
+                            async with conn.transaction():
+                                await self._insert(conn, d)
+                            inserted.append(d)
+                        except DuplicateKeyError as e:
+                            first_err = first_err or e
+                            if ordered:
+                                break
+                await self._record(conn, "insert", [(None, d) for d in inserted])
+        if first_err:
+            raise first_err
+        return InsertManyResult([d["_id"] for d in documents], True)
+
+    async def _write(self, conn, key: str, doc: dict):
+        raw = _dump(doc)
+        try:
+            await conn.execute(f"UPDATE {self._tbl} SET raw = $2, doc = $3::jsonb WHERE _id = $1", key, raw, _jsonb_text(raw))
+        except asyncpg.exceptions.UniqueViolationError as e:
+            raise _to_raise(e) from None
+
+    async def _lock_targets(self, conn, filter, many: bool, sort=None) -> list[tuple[str, dict]]:
+        """Find the rows a write will touch WITHOUT locking, then lock only those rows and re-check them.
+
+        Locking every candidate row (SELECT ... FOR UPDATE over whatever the SQL push-down can't exclude)
+        would lock whole tables for filters that aren't pushed down. Re-checking under the lock keeps
+        the write correct if a row changed between the read and the lock.
+        """
+        for _ in range(5):
+            rows = await self._select(filter, conn=conn)
+            if sort and rows:
+                order = _sorted([d for _, d in rows], _norm_sort(sort))
+                by_id = {id(d): (k, d) for k, d in rows}
+                rows = [by_id[id(d)] for d in order]
+            targets = rows if many else rows[:1]
+            if not targets:
+                return []
+            keys = [k for k, _ in targets]
+            locked = await conn.fetch(f"SELECT _id, raw FROM {self._tbl} WHERE _id = ANY($1::text[]) ORDER BY seq FOR UPDATE", keys)
+            fresh = {r["_id"]: _load(r["raw"]) for r in locked}
+            still = [(k, fresh[k]) for k in keys if k in fresh and _match(fresh[k], filter)]
+            if many or still:
+                return still
+            # The single target changed or vanished between read and lock: look again.
+        return []
+
+    async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, return_doc=None, projection=None):
+        """Shared engine for update_one / update_many / find_one_and_update. Locks only the target rows."""
+        pool = await self._conn_pool()
+        async with _acquire(pool) as conn:
+            async with conn.transaction():
+                rows = await self._lock_targets(conn, filter, many, sort)
+                if not rows and upsert:
+                    # Serialise concurrent upserts on this collection, then re-check.
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl + ":upsert")
+                    rows = await self._lock_targets(conn, filter, many, sort)
+                if not rows:
+                    if not upsert:
+                        return UpdateResult({"n": 0, "nModified": 0}, True), None, None
+                    new = _apply_update(_upsert_seed(filter), update, is_insert=True)
+                    if "_id" not in new:
+                        new = {"_id": ObjectId(), **new}
+                    await self._insert(conn, new)
+                    await self._record(conn, "insert", [(None, new)])
+                    return UpdateResult({"n": 1, "nModified": 0, "upserted": new["_id"]}, True), None, new
+                modified = 0
+                before = after = None
+                changed = []
+                for key, doc in (rows if many else rows[:1]):
+                    new = _apply_update(doc, update, is_insert=False)
+                    if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
+                        raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
+                    if _dump(new) != _dump(doc):
+                        await self._write(conn, key, new)
+                        modified += 1
+                        changed.append((doc, new))
+                    before, after = doc, new
+                await self._record(conn, "update", changed)
+                return UpdateResult({"n": len(rows) if many else 1, "nModified": modified}, True), before, after
+
+    async def update_one(self, filter, update, upsert=False, **_ignored):
+        return (await self._update(filter, update, many=False, upsert=upsert))[0]
+
+    async def update_many(self, filter, update, upsert=False, **_ignored):
+        return (await self._update(filter, update, many=True, upsert=upsert))[0]
+
+    async def replace_one(self, filter, replacement, upsert=False, **_ignored):
+        if any(k.startswith("$") for k in replacement):
+            raise ValueError("replacement can not include $ operators")
+        return (await self._update(filter, replacement, many=False, upsert=upsert))[0]
+
+    async def find_one_and_update(self, filter, update, projection=None, sort=None, upsert=False, return_document=False, **_ignored):
+        _, before, after = await self._update(filter, update, many=False, upsert=upsert, sort=sort)
+        doc = after if return_document else before
+        return _project(doc, projection) if doc is not None else None
+
+    async def find_one_and_replace(self, filter, replacement, projection=None, sort=None, upsert=False, return_document=False, **_ignored):
+        return await self.find_one_and_update(filter, replacement, projection, sort, upsert, return_document)
+
+    async def _delete(self, filter, many: bool, sort=None):
+        pool = await self._conn_pool()
+        async with _acquire(pool) as conn:
+            async with conn.transaction():
+                rows = await self._lock_targets(conn, filter, many, sort)
+                if rows:
+                    await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
+                    await self._record(conn, "delete", [(d, None) for _, d in rows])
+                return rows
+
+    async def delete_one(self, filter, **_ignored):
+        return DeleteResult({"n": len(await self._delete(filter, False))}, True)
+
+    async def delete_many(self, filter, **_ignored):
+        return DeleteResult({"n": len(await self._delete(filter, True))}, True)
+
+    async def find_one_and_delete(self, filter, projection=None, sort=None, **_ignored):
+        rows = await self._delete(filter, False, sort=sort)
+        return _project(rows[0][1], projection) if rows else None
+
+    # ---- indexes & admin
+
+    async def find_locked(self, filter=None) -> list[dict]:
+        """Inside docstore.transaction(): the matching documents, locked (SELECT ... FOR UPDATE) until the
+        transaction ends, so nobody can change them between this read and the transaction's writes."""
+        conn = _TX_CONN.get()
+        if conn is None:
+            raise RuntimeError("find_locked() must be called inside docstore.transaction()")
+        await self._conn_pool()  # make sure the table exists
+        return [d for _, d in await self._select(filter, conn=conn, for_update=True)]
+
+    async def create_index(self, keys, **kwargs):
+        spec = _norm_sort(keys)
+        name = kwargs.get("name") or "_".join(f"{k}_{d}" for k, d in spec)
+        ttl = kwargs.get("expireAfterSeconds")
+        if ttl is not None:
+            entry = (spec[0][0], int(ttl))
+            if entry not in self._ttl:
+                self._ttl.append(entry)
+        if not kwargs.get("unique"):
+            return name  # the GIN index already serves equality look-ups on any field
+        pool = await self._conn_pool()
+        exprs = ", ".join("(doc #>> '{" + ",".join(k.split(".")) + "}')" for k, _ in spec)
+        preds = []
+        if kwargs.get("sparse"):
+            preds += [f"doc #> '{{{','.join(k.split('.'))}}}' IS NOT NULL" for k, _ in spec]
+        for k, v in (kwargs.get("partialFilterExpression") or {}).items():
+            path = "{" + ",".join(k.split(".")) + "}"
+            if isinstance(v, dict) and set(v) == {"$type"}:
+                t = {"string": "string", "number": "number", "bool": "boolean", "object": "object", "array": "array"}[v["$type"]]
+                preds.append(f"jsonb_typeof(doc #> '{path}') = '{t}'")
+            elif isinstance(v, dict) and set(v) == {"$exists"} and v["$exists"]:
+                preds.append(f"doc #> '{path}' IS NOT NULL")
+            elif _pushable_scalar(v):
+                preds.append(f"doc #> '{path}' = '{json.dumps(v)}'::jsonb")
+            else:
+                raise NotImplementedError(f"docstore: partialFilterExpression {k}={v!r} is not supported")
+        idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
+        sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
+        async with _acquire(pool) as conn:
+            try:
+                await conn.execute(sql)
+            except asyncpg.PostgresError as e:
+                raise OperationFailure(f"index build failed: {e}") from None
+        return name
+
+    async def drop_index(self, name: str):
+        pool = await self._conn_pool()
+        idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
+        async with _acquire(pool) as conn:
+            await conn.execute(f"DROP INDEX IF EXISTS {_ident(self.database._schema)}.{idx}")
+
+    async def create_indexes(self, indexes, **_ignored):
+        return [await self.create_index(i.document["key"].items(), **{k: v for k, v in i.document.items() if k != "key"}) for i in indexes]
+
+    async def drop(self, **_ignored):
+        pool = await self._pool.get()
+        async with _acquire(pool) as conn:
+            await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
+        self._ready = False
+        self.database._collections.pop(self.name, None)
+
+
+# ----------------------------------------------------------------------------- database / client
+
+class Database:
+    def __init__(self, client: "AsyncIOMotorClient", name: str):
+        self.client, self.name = client, name
+        self._schema = re.sub(r"[^a-z0-9_]", "_", name.lower())[:63] or "public"
+        self._collections: dict[str, Collection] = {}
+        self._ttl: dict[str, list] = {}
+        self._schema_ready = False
+
+    async def _ensure_schema(self, pool):
+        if not self._schema_ready:
+            async with _acquire(pool) as conn:
+                async with conn.transaction():
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "schema:" + self._schema)
+                    await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {_ident(self._schema)}")
+            self._schema_ready = True
+
+    def __getitem__(self, name: str) -> Collection:
+        coll = self._collections.get(name)
+        if coll is None:
+            coll = self._collections[name] = Collection(self, name)
+        return coll
+
+    def __getattr__(self, name: str) -> Collection:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self[name]
+
+    def get_collection(self, name: str, **_ignored) -> Collection:
+        return self[name]
+
+    async def list_collection_names(self, **_ignored) -> list[str]:
+        pool = await self.client._pool.get()
+        async with _acquire(pool) as conn:
+            rows = await conn.fetch(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name", self._schema
+            )
+        return [r["table_name"] for r in rows]
+
+    async def drop_collection(self, name: str, **_ignored):
+        await self[name].drop()
+
+    async def command(self, cmd, *args, **kwargs):
+        name = cmd if isinstance(cmd, str) else next(iter(cmd))
+        if name == "ping":
+            pool = await self.client._pool.get()
+            async with _acquire(pool) as conn:
+                await conn.fetchval("SELECT 1")
+            return {"ok": 1.0}
+        raise NotImplementedError(f"docstore: command {name} is not supported")
+
+
+class AsyncIOMotorClient:
+    """Drop-in for motor.motor_asyncio.AsyncIOMotorClient, taking a postgresql:// URL."""
+
+    def __init__(self, url: str, *args, **kwargs):
+        if not str(url).startswith(("postgres://", "postgresql://")):
+            raise ValueError("docstore expects a postgresql:// URL (DATABASE_URL), not a MongoDB URL")
+        self._pool = _Pool(url)
+        self._dbs: dict[str, Database] = {}
+
+    def __getitem__(self, name: str) -> Database:
+        db = self._dbs.get(name)
+        if db is None:
+            db = self._dbs[name] = Database(self, name)
+        return db
+
+    def __getattr__(self, name: str) -> Database:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self[name]
+
+    def get_database(self, name: str, **_ignored) -> Database:
+        return self[name]
+
+    def close(self):
+        # Motor's close() is synchronous; schedule pool shutdown if a loop is running.
+        try:
+            asyncio.get_running_loop().create_task(self._pool.close())
+        except RuntimeError:
+            pass
+
+
+AsyncIOMotorDatabase = Database
+AsyncIOMotorCollection = Collection

@@ -1,0 +1,24 @@
+name: Release
+
+# Reads Conventional Commit messages on main and keeps a "chore(main): release x.y.z" pull request open.
+# That PR bumps the version everywhere (release-please-config.json) and updates CHANGELOG.md.
+# Merging it creates the vX.Y.Z tag and GitHub release, which is what production deploys and store builds key off.
+#
+# Note: pull requests opened with the default GITHUB_TOKEN do not trigger CI, so the required checks would never
+# run on the release PR. Add a fine-grained token (contents + pull requests: write) as RELEASE_PLEASE_TOKEN.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}

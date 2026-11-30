@@ -1,0 +1,84 @@
+/**
+ * Smoke tests for the largest screens (APP-16 safety net): each renders with realistic data, for a dealer and
+ * an admin, without crashing, and shows the vehicle. They guard the planned split of these screens into
+ * smaller components; they are not a substitute for checking the screens by eye.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { render, screen, waitFor } from "@testing-library/react-native";
+
+const SUB = {
+  id: "sub-1", reference: "TA-000123", status: "priced", dealership_id: "DA", dealer_id: "ua",
+  year: 2019, year_registered: 2019, make_name: "Toyota", model_name: "Corolla", derivative_name: "1.8 Prestige CVT",
+  mileage: 84500, colour: "White", vin: "AHTBB3HE300012345", transmission: "Automatic", fuel_type: "Petrol",
+  price: 185000, price_notes: "Subject to inspection.", priced_at: "2026-11-20T10:00:00+00:00",
+  created_at: "2026-11-19T08:30:00+00:00", submitted_by_name: "Ann A", company_name: "A Motors",
+  mechanical_condition: 8, cosmetic_condition: 7, interior_condition: 9, history_condition: 8,
+  service_history: "Full Service History with Agents", reconditioning_items: [], photos: {}, price_history: [],
+};
+
+let mockUser: Record<string, unknown> = { id: "ua", role: "dealer", email: "a@example.com", dealership_id: "DA" };
+
+jest.mock("@/src/api", () => ({
+  TOKEN_KEY: "app.auth.token",
+  setUnauthorizedHandler: jest.fn(),
+  buildAssetUrl: (p: string) => p,
+  openAuthedPdf: jest.fn(),
+  apiFetch: jest.fn(async (path: string) => {
+    if (/^\/api\/submissions\/sub-1(\?|$)/.test(path)) return { submission: SUB };
+    if (path.startsWith("/api/submissions/my") || path.startsWith("/api/admin/submissions"))
+      return { submissions: [SUB], items: [SUB], total: 1, counts: {} };
+    return {};
+  }),
+}));
+jest.mock("@/src/context/AuthContext", () => ({
+  useAuth: () => ({ user: mockUser, loading: false, refresh: jest.fn(), logout: jest.fn(), setUser: jest.fn() }),
+  AuthProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock("expo-router", () => {
+  const React = require("react");
+  const router = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true, setParams: jest.fn() };
+  return {
+    useRouter: () => router,
+    router,
+    useLocalSearchParams: () => ({ id: "sub-1" }),
+    useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, []),
+    usePathname: () => "/",
+    useSegments: () => [],
+    Link: ({ children }: { children: React.ReactNode }) => children,
+    Stack: Object.assign(({ children }: { children?: React.ReactNode }) => children ?? null, { Screen: () => null }),
+    Redirect: () => null,
+  };
+});
+
+const SCREENS: [string, () => React.ComponentType][] = [
+  ["vehicle detail", () => require("@/app/(app)/vehicle/[id]").default],
+  ["submissions", () => require("@/app/(app)/submissions").default],
+  ["submit", () => require("@/app/(app)/submit").default],
+  ["home", () => require("@/app/(app)/index").default],
+  ["admin dashboard (web)", () => require("@/src/components/WebAdminDashboard").default],
+  ["profile", () => require("@/app/(app)/profile").default],
+  ["dealers", () => require("@/app/(app)/dealers").default],
+  ["cover", () => require("@/app/(app)/cover").default],
+  ["public leads (admin)", () => require("@/src/components/AdminPublicLeadsScreen").default],
+];
+
+describe.each([
+  ["dealer", { id: "ua", role: "dealer", email: "a@example.com", dealership_id: "DA", is_manager: true }],
+  ["admin", { id: "adm", role: "admin", email: "admin@example.com" }],
+])("as %s", (_label, user) => {
+  beforeEach(() => {
+    mockUser = user;
+  });
+
+  test.each(SCREENS)("%s renders", async (_name, load) => {
+    const Screen = load();
+    await render(<Screen />);
+    await waitFor(() => expect(screen.toJSON()).toBeTruthy());
+  });
+
+  test("vehicle detail shows the vehicle", async () => {
+    const Screen = require("@/app/(app)/vehicle/[id]").default;
+    await render(<Screen />);
+    expect(await screen.findAllByText(/Corolla/)).not.toHaveLength(0);
+  });
+});

@@ -1,0 +1,171 @@
+"""
+Push notifications sent straight to Firebase (Android) and Apple (iOS). Device tokens live in Postgres
+(`push_tokens` collection) and delivery needs no third party besides Google/Apple.
+
+Android (FCM HTTP v1) — set in backend/.env:
+    FCM_SERVICE_ACCOUNT_FILE  path to the Firebase service-account JSON (Firebase console > Project settings >
+                              Service accounts > Generate new private key)
+iOS (APNs, token auth) — set in backend/.env:
+    APNS_KEY_FILE   path to an APNs auth key .p8 (Apple Developer > Keys, with "Apple Push Notifications service")
+    APNS_KEY_ID     the key's 10-character ID
+    APNS_TEAM_ID    your Apple Developer Team ID
+    APNS_BUNDLE_ID  the app's bundle id (mobile/app.json > expo.ios.bundleIdentifier)
+    APNS_SANDBOX    "true" for development builds, otherwise production
+A platform without credentials is skipped with a log line.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import secrets
+import time
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import jwt
+
+logger = logging.getLogger(__name__)
+
+_fcm: dict = {}   # cached OAuth token + project id
+_apns: dict = {}  # cached provider JWT
+
+
+def _secret_hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+async def register(db, *, user_id: str, platform: str, device_token: str) -> str:
+    """One row per device; a device that signs in as another user moves to that user. Returns a new device secret
+    (only its hash is stored): with it the device can release itself later without a session, e.g. after logging
+    out while offline with a session that has since expired (#37 RR-7)."""
+    secret = secrets.token_urlsafe(32)
+    await db.push_tokens.update_one(
+        {"device_token": device_token},
+        {"$set": {"user_id": user_id, "platform": platform, "updated_at": datetime.now(timezone.utc).isoformat(),
+                  "secret_hash": _secret_hash(secret)},
+         "$setOnInsert": {"created_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+    return secret
+
+
+async def release(db, *, device_token: str, device_secret: str) -> bool:
+    """Stop all pushes to a device that proves it holds the secret it was given at registration."""
+    res = await db.push_tokens.delete_one({"device_token": device_token, "secret_hash": _secret_hash(device_secret)})
+    return bool(res.deleted_count)
+
+
+def _fcm_token() -> tuple[str, str] | None:
+    path = os.environ.get("FCM_SERVICE_ACCOUNT_FILE", "").strip()
+    if not path:
+        return None
+    if _fcm.get("expires", 0) - 60 > time.time():
+        return _fcm["token"], _fcm["project"]
+    from google.auth.transport.requests import Request
+    from google.oauth2 import service_account
+
+    creds = service_account.Credentials.from_service_account_file(
+        path, scopes=["https://www.googleapis.com/auth/firebase.messaging"]
+    )
+    creds.refresh(Request())
+    _fcm.update(token=creds.token, project=creds.project_id, expires=creds.expiry.replace(tzinfo=timezone.utc).timestamp())
+    return _fcm["token"], _fcm["project"]
+
+
+def _apns_jwt() -> str | None:
+    key_file = os.environ.get("APNS_KEY_FILE", "").strip()
+    key_id, team = os.environ.get("APNS_KEY_ID", "").strip(), os.environ.get("APNS_TEAM_ID", "").strip()
+    if not (key_file and key_id and team and os.environ.get("APNS_BUNDLE_ID", "").strip()):
+        return None
+    if _apns.get("issued", 0) > time.time() - 50 * 60:  # Apple accepts a provider token for up to 60 min
+        return _apns["token"]
+    with open(key_file, encoding="utf-8") as fh:
+        key = fh.read()
+    _apns.update(token=jwt.encode({"iss": team, "iat": int(time.time())}, key, algorithm="ES256", headers={"kid": key_id}),
+                 issued=time.time())
+    return _apns["token"]
+
+
+async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | None:
+    auth = await asyncio.to_thread(_fcm_token)
+    if not auth:
+        return None
+    access, project = auth
+    # Same shape Expo's own push service uses, so expo-notifications exposes `data.event_id` on tap.
+    payload = {"message": {
+        "token": token,
+        "notification": {"title": title, "body": body},
+        "data": {k: str(v) for k, v in {**data, "title": title, "message": body, "body": json.dumps(data)}.items()},
+        "android": {"priority": "high"},
+    }}
+    r = await client.post(f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
+                          headers={"Authorization": f"Bearer {access}"}, json=payload)
+    if r.status_code in (404, 410) or (r.status_code == 400 and "registration token" in r.text.lower()):
+        return False  # token no longer valid
+    if r.status_code >= 400:
+        logger.warning("FCM send failed: %s %s", r.status_code, r.text[:200])
+    return True
+
+
+async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | None:
+    provider = _apns_jwt()
+    if not provider:
+        return None
+    host = "api.sandbox.push.apple.com" if os.environ.get("APNS_SANDBOX", "").lower() == "true" else "api.push.apple.com"
+    # expo-notifications reads custom data from the "body" key on iOS; top-level copy for anything else.
+    payload = {"aps": {"alert": {"title": title, "body": body}, "sound": "default"}, "body": data, **data}
+    r = await client.post(f"https://{host}/3/device/{token}", json=payload, headers={
+        "authorization": f"bearer {provider}",
+        "apns-topic": os.environ["APNS_BUNDLE_ID"].strip(),
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+    })
+    if r.status_code == 410 or (r.status_code == 400 and "BadDeviceToken" in r.text):
+        return False
+    if r.status_code >= 400:
+        logger.warning("APNs send failed: %s %s", r.status_code, r.text[:200])
+    return True
+
+
+# A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets
+# pushes: a phone that was handed over or left signed out stops receiving the old account's alerts.
+PUSH_BINDING_DAYS = 30
+# What a notification shows and carries: nothing about the account. The title, message and link are stored as a
+# push event; the app fetches them with its current session, so they reach only a signed-in recipient, never a
+# lock screen, a notification log, or a phone now signed in as someone else (PR #3 R3-2; #37 RR-7).
+NOTIFICATION_TITLE = "TradeAPP"
+LOCK_SCREEN_BODY = "You have a new update. Open TradeAPP to see it."
+EVENTS = "push_events"
+
+
+async def send(db, user_ids: list[str], data: dict) -> None:
+    """data: {"title", "message", "action_url", ...} as built by the send_push callers."""
+    fresh_since = (datetime.now(timezone.utc) - timedelta(days=PUSH_BINDING_DAYS)).isoformat()
+    rows = await db.push_tokens.find({"user_id": {"$in": list(user_ids)}, "updated_at": {"$gte": fresh_since}},
+                                     {"_id": 0}).to_list(None)
+    if not rows:
+        return
+    event = {"id": secrets.token_urlsafe(16), "user_ids": sorted({r["user_id"] for r in rows}),
+             "data": data, "created_at": datetime.now(timezone.utc)}  # a datetime: the 30-day expiry index reads it
+    await db[EVENTS].create_index("created_at", expireAfterSeconds=PUSH_BINDING_DAYS * 86400)  # in-process; no DB work
+    await db[EVENTS].insert_one(event)
+    title, body, extra = NOTIFICATION_TITLE, LOCK_SCREEN_BODY, {"event_id": event["id"]}
+    skipped = set()
+    async with httpx.AsyncClient(http2=True, timeout=10) as client:
+        for row in rows:
+            platform = (row.get("platform") or "").lower()
+            sender = _send_apns if platform == "ios" else _send_fcm
+            try:
+                ok = await sender(client, row["device_token"], title, body, extra)
+            except Exception as e:
+                logger.warning("push to %s device failed: %s", platform, e)
+                continue
+            if ok is None:
+                skipped.add(platform or "android")
+            elif ok is False:
+                await db.push_tokens.delete_one({"device_token": row["device_token"]})
+    if skipped:
+        logger.warning("Push skipped for %s: credentials not configured (see backend/push_direct.py)", ", ".join(sorted(skipped)))

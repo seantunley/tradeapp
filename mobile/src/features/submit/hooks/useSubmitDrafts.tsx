@@ -1,0 +1,305 @@
+import { useCallback, useEffect } from "react";
+import { Platform, Alert } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { apiFetch } from "@/src/api";
+import { formatMoneyInput } from "@/src/utils/format";
+import { RECON_CATEGORIES, type ReconCategory } from "@/src/features/submit/options";
+import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
+
+/** Saving, opening and applying drafts, and resetting the form. */
+export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
+  const {
+    setMake,
+    setFuelType,
+    setYearOfProduction,
+    setTransmission,
+    setModel,
+    setDerivative,
+    setYearRegistered,
+    setLicenseDisk,
+    setLicenseDiskPhoto,
+    setColour,
+    setVin,
+    setEngineNo,
+    setUnseen,
+    setMechanicalRating,
+    setCosmeticRating,
+    setInteriorRating,
+    setHistoryRating,
+    setServiceHistory,
+    setLastServiceDate,
+    setLastServiceMileage,
+    photos,
+    setPhotos,
+    setMileage,
+    setPaintEvidence,
+    setPaintQuality,
+    setAccidentDamage,
+    setAccidentTypes,
+    setReconItems,
+    setFactoryWarrantyStatus,
+    setMaintenancePlanStatus,
+    setServicePlanStatus,
+    params,
+    loadedDraftId,
+    setLoadedDraftId,
+    setSavingDraft,
+    setResubmitFromId,
+    setResubmitFromRef,
+    setResubmitLoading,
+    setManualEntry,
+    setResetPromptOpen,
+    reloadDrafts,
+    resetAll,
+    collectDraftPayload,
+  } = prev;
+  /** Restore all form fields from a saved draft payload. */
+  const applyDraft = useCallback((d: any) => {
+    setMake(d.make_name ?? null);
+    setFuelType(d.fuel_type ?? null);
+    setYearOfProduction(d.year_of_production ?? null);
+    setTransmission(d.transmission ?? null);
+    setModel(d.model_name ?? null);
+    setDerivative(d.derivative_name ?? null);
+    setYearRegistered(d.year_registered ?? null);
+    setLicenseDisk(d.license_disk_data ?? null);
+    setColour(d.colour ?? null);
+    setVin(d.vin ?? "TBC");
+    setEngineNo(d.engine_number ?? "TBC");
+    setMechanicalRating(d.mechanical_condition ?? null);
+    setCosmeticRating(d.cosmetic_condition ?? null);
+    setInteriorRating(d.interior_condition ?? null);
+    setHistoryRating(d.history_condition ?? null);
+    setServiceHistory(d.service_history ?? null);
+    setLastServiceDate(d.last_service_date ?? "");
+    setLastServiceMileage(d.last_service_mileage != null ? formatMoneyInput(String(d.last_service_mileage)) : "");
+    if (d.photos && typeof d.photos === "object") {
+      setPhotos({
+        front_quarter: d.photos.front_quarter ?? "",
+        front: d.photos.front ?? "",
+        driver_side: d.photos.driver_side ?? "",
+        passenger_side: d.photos.passenger_side ?? "",
+        rear: d.photos.rear ?? "",
+        interior: d.photos.interior ?? "",
+      });
+    }
+    setMileage(d.mileage != null ? formatMoneyInput(String(d.mileage)) : "");
+    setPaintEvidence(!!d.paint_evidence);
+    setPaintQuality(d.paint_quality ?? null);
+    setAccidentDamage(!!d.accident_damage);
+    setAccidentTypes(Array.isArray(d.accident_damage_types) ? d.accident_damage_types : []);
+    // Recon items — migrate legacy `{label, photo}` shape (single photo,
+    // free-text label) into the new `{category, amount, photos[]}` shape
+    // so old drafts still load without losing data.
+    setReconItems(
+      Array.isArray(d.recon_items)
+        ? d.recon_items.map((r: any) => {
+            const category = (RECON_CATEGORIES as readonly string[]).includes(r?.category)
+              ? (r.category as ReconCategory)
+              : null;
+            const photos: string[] = Array.isArray(r?.photos)
+              ? r.photos.filter((p: any) => typeof p === "string" && p)
+              : [];
+            // Legacy: single `photo` string → put it in photos[0].
+            if (photos.length === 0 && typeof r?.photo === "string" && r.photo) {
+              photos.push(r.photo);
+            }
+            return {
+              category,
+              amount: r?.amount != null ? formatMoneyInput(String(r.amount)) : "",
+              photos,
+            };
+          })
+        : [],
+    );
+    // Warranty / Maintenance Plan (optional on legacy drafts)
+    setFactoryWarrantyStatus(
+      d.factory_warranty_status === "active" || d.factory_warranty_status === "expired"
+        ? d.factory_warranty_status
+        : null,
+    );
+    setMaintenancePlanStatus(
+      d.maintenance_plan_status === "active" || d.maintenance_plan_status === "expired"
+        ? d.maintenance_plan_status
+        : null,
+    );
+    setServicePlanStatus(
+      d.service_plan_status === "active" || d.service_plan_status === "expired"
+        ? d.service_plan_status
+        : null,
+    );
+  }, []);
+  // Load draft when navigated to with ?draft=<id>. Runs once on mount / when id changes.
+  useEffect(() => {
+    const id = params?.draft;
+    if (!id || typeof id !== "string") return;
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/drafts/${id}`);
+        if (res?.draft?.data) {
+          applyDraft(res.draft.data);
+          setLoadedDraftId(res.draft.id);
+        }
+      } catch {
+        Alert.alert("Draft not found", "This draft may have been deleted.");
+      }
+    })();
+  }, [params?.draft, applyDraft]);
+  // Edit & Re-submit — when navigated to with ?resubmit_from=<sub_id>,
+  // fetch the original submission, prefill every editable field, and
+  // remember the source id so the final submit knows to POST to the
+  // `/resubmit` endpoint (which retracts the original in the same call).
+  // Runs once on mount / when the id changes.
+  useEffect(() => {
+    const id = params?.resubmit_from;
+    if (!id || typeof id !== "string") return;
+    setResubmitLoading(true);
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/submissions/${id}`);
+        const sub = res?.submission;
+        if (!sub) throw new Error("not found");
+        // Guard: only priced valuations inside the 14d window can be
+        // re-submitted. Backend enforces the same rule but a friendly
+        // client-side check saves an extra round-trip.
+        if (sub.status !== "priced") {
+          Alert.alert(
+            "Cannot re-submit",
+            "Only priced valuations can be edited & re-submitted.",
+          );
+          setResubmitLoading(false);
+          return;
+        }
+        // Map the submission's `reconditioning_items` shape into the
+        // draft's `recon_items` shape so `applyDraft` can reuse its
+        // existing normalisation logic (categories, photo migration,
+        // amount formatting).
+        const draftShape = {
+          ...sub,
+          recon_items: Array.isArray(sub.reconditioning_items)
+            ? sub.reconditioning_items.map((r: any) => ({
+                category: r?.category ?? r?.label ?? null,
+                amount: r?.amount_zar != null ? String(r.amount_zar) : "",
+                photos: Array.isArray(r?.photos)
+                  ? r.photos.filter((p: any) => typeof p === "string" && p)
+                  : (r?.photo ? [r.photo] : []),
+              }))
+            : [],
+        };
+        applyDraft(draftShape);
+        // Preserve the licence-disc photo (not part of the draft schema)
+        // so admins still see the original disc image on the new record.
+        if (typeof sub.license_disk_photo === "string" && sub.license_disk_photo) {
+          setLicenseDiskPhoto(sub.license_disk_photo);
+        }
+        // Copy the "Vehicle Unseen" flag and manual-entry mode across
+        // so the re-submit stays on the same valuation track (desktop
+        // vs physical, catalogue vs free-text).
+        setUnseen(!!sub.unseen);
+        setManualEntry(!!sub.manual_entry);
+        setResubmitFromId(sub.id);
+        setResubmitFromRef(sub.reference || null);
+      } catch {
+        Alert.alert(
+          "Cannot re-submit",
+          "The original valuation couldn't be loaded. It may have been retracted already.",
+        );
+      } finally {
+        setResubmitLoading(false);
+      }
+    })();
+  }, [params?.resubmit_from, applyDraft]);
+  // Load the drafts list whenever the Submit screen gains focus. This covers
+  // both the first mount and any subsequent return from a nested screen.
+  useFocusEffect(useCallback(() => {
+    reloadDrafts();
+  }, [reloadDrafts]));
+  /** Load a specific draft into the form (used by the inline drafts card). */
+  const openDraft = useCallback(async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/drafts/${id}`);
+      if (res?.draft?.data) {
+        applyDraft(res.draft.data);
+        setLoadedDraftId(res.draft.id);
+      }
+    } catch {
+      Alert.alert("Draft not found", "This draft may have been deleted.");
+      reloadDrafts();
+    }
+  }, [applyDraft, reloadDrafts]);
+  /** Delete a draft from the inline card (with a lightweight confirm). */
+  const deleteDraft = useCallback(async (id: string) => {
+    // A single-button confirm works on web; for a destructive prompt we
+    // use window.confirm on web and Alert.alert on native.
+    const proceed = Platform.OS === "web"
+      ? (typeof window !== "undefined" ? window.confirm("Delete this draft? This cannot be undone.") : true)
+      : await new Promise<boolean>((resolve) => {
+          Alert.alert(
+            "Delete draft?",
+            "This cannot be undone.",
+            [
+              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+              { text: "Delete", style: "destructive", onPress: () => resolve(true) },
+            ],
+            { cancelable: true, onDismiss: () => resolve(false) },
+          );
+        });
+    if (!proceed) return;
+    try {
+      await apiFetch(`/api/drafts/${id}`, { method: "DELETE" });
+      // If the currently-loaded draft was deleted, drop the tracking id
+      // so the next save creates a fresh document.
+      if (loadedDraftId === id) setLoadedDraftId(null);
+      reloadDrafts();
+    } catch (e: any) {
+      Alert.alert("Could not delete draft", e?.message || "Please try again.");
+    }
+  }, [loadedDraftId, reloadDrafts]);
+  /** Save the current in-progress form as a draft and then reset the form. */
+  const saveAsDraft = useCallback(async () => {
+    setSavingDraft(true);
+    setResetPromptOpen(false);
+    try {
+      const body: any = { data: collectDraftPayload() };
+      if (loadedDraftId) body.id = loadedDraftId;
+      await apiFetch(`/api/drafts`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      resetAll();
+      // Refresh the inline drafts list so the new entry appears immediately.
+      reloadDrafts();
+      Alert.alert("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
+    } catch (e: any) {
+      Alert.alert("Could not save draft", e?.message || "Please try again.");
+    } finally {
+      setSavingDraft(false);
+    }
+  }, [collectDraftPayload, loadedDraftId, resetAll, reloadDrafts]);
+  /**
+   * Prompt: Reset (wipe) vs Save-to-Drafts vs Cancel.
+   *
+   * Uses a custom Modal instead of Alert.alert because React Native Web's
+   * Alert implementation ignores the buttons array (it only shows the
+   * title/message via window.alert), making 3-option prompts non-functional
+   * on the web platform. The modal renders identically on iOS, Android and
+   * Web.
+   */
+  const handleResetPress = useCallback(() => {
+    setResetPromptOpen(true);
+  }, []);
+  /** Confirm-reset action from the modal. */
+  const confirmHardReset = useCallback(() => {
+    setResetPromptOpen(false);
+    resetAll();
+  }, [resetAll]);
+
+  return {
+    applyDraft,
+    openDraft,
+    deleteDraft,
+    saveAsDraft,
+    handleResetPress,
+    confirmHardReset,
+  };
+}

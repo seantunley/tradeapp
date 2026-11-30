@@ -1,0 +1,408 @@
+# TradeAPP API reference
+
+Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regenerate after changing endpoints. Interactive documentation: `<backend>/docs`.
+
+173 operations. Access: public, signed in (any user), cover agent, admin, partner key.
+
+## admin/ads
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/ads` | admin | List all 10 advertising slots (fills in empty placeholders). |
+| DELETE | `/api/admin/ads/{slot_number}` | admin | Clear a slot. Does NOT refund the dealer — advertising is a pre-paid placement; the slot simply drops out of the home rotation. |
+| GET | `/api/admin/ads/{slot_number}` | admin |  |
+| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. |
+
+## admin/audit
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/audit` | admin |  |
+| GET | `/api/admin/audit/{collection}/{entity_id}` | admin |  |
+
+## admin/billing
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/billing` | admin | Per-dealership summary of one month's charges, built from the same lines as the invoices. |
+| GET | `/api/admin/billing/debtors-report.pdf` | admin |  |
+| GET | `/api/admin/billing/overview` | admin |  |
+| POST | `/api/admin/billing/run-monthly-batch` | admin | Manual trigger for the same batch the scheduler runs on the 1st of every month. Handy for catching up if the app was down at month-end, or for an initial back-f |
+
+## admin/company-settings
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/company-settings` | admin |  |
+| PUT | `/api/admin/company-settings` | admin |  |
+
+## admin/covers
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/covers` | admin | Platform-wide cover-offer ledger for the admin cockpit. |
+
+## admin/dealers
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/dealers` | admin |  |
+| DELETE | `/api/admin/dealers/{dealer_id}` | admin | Hard-delete a dealer. |
+| GET | `/api/admin/dealers/{dealer_id}` | admin |  |
+| PATCH | `/api/admin/dealers/{dealer_id}` | admin |  |
+| POST | `/api/admin/dealers/{dealer_id}/active` | admin |  |
+| POST | `/api/admin/dealers/{dealer_id}/archive` | admin | Soft-delete a dealer: hide from lists, block login, PRESERVE all data. |
+| POST | `/api/admin/dealers/{dealer_id}/password` | admin |  |
+| POST | `/api/admin/dealers/{dealer_id}/photos` | admin | Admin uploads/updates a dealer's profile picture and/or cover photo. |
+| POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. |
+
+## admin/dealerships
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/dealerships` | admin | List every dealership with user + submission + billing stats. |
+| POST | `/api/admin/dealerships` | admin | Create a brand-new empty dealership. The admin can then attach users to it via POST /api/admin/dealerships/{id}/users. Name must be unique (case-insensitive) to |
+| GET | `/api/admin/dealerships/{dealership_id}` | admin |  |
+| PATCH | `/api/admin/dealerships/{dealership_id}` | admin |  |
+| GET | `/api/admin/dealerships/{dealership_id}/billing-summary` | admin |  |
+| PATCH | `/api/admin/dealerships/{dealership_id}/billing-terms` | admin | Toggle whether a dealership operates on credit terms (`pay_in_arrears=True`) or prepaid-wallet terms (default). When on credit terms the wallet-depleted guard i |
+| POST | `/api/admin/dealerships/{dealership_id}/deposit-refund` | admin |  |
+| POST | `/api/admin/dealerships/{dealership_id}/invoices/generate` | admin |  |
+| GET | `/api/admin/dealerships/{dealership_id}/invoices/{invoice_id}.pdf` | admin |  |
+| POST | `/api/admin/dealerships/{dealership_id}/invoices/{invoice_id}/resend-email` | admin | Re-send an already-generated invoice by email to the accounts contact currently on file for the dealership. Useful if the contact changed, if the original deliv |
+| POST | `/api/admin/dealerships/{dealership_id}/payments` | admin | Record that money has been received. Strict allocation is required — the admin must pick either an invoice this payment settles, or explicitly flag the payment  |
+| GET | `/api/admin/dealerships/{dealership_id}/statement.pdf` | admin |  |
+| POST | `/api/admin/dealerships/{dealership_id}/users` | admin | Admin adds a new user to an existing dealership. |
+
+## admin/makes-catalogue
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/makes-catalogue` | admin | Admin-only. Returns every make + model in the seeded vehicle_specs collection along with an `enabled` flag and per-item live-submission counts (so the admin can |
+| PATCH | `/api/admin/makes-catalogue` | admin | Admin-only. Replaces the disabled makes / models sets. |
+
+## admin/partner-clients
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/partner-clients` | admin |  |
+| POST | `/api/admin/partner-clients` | admin |  |
+| PATCH | `/api/admin/partner-clients/{client_id}` | admin |  |
+| POST | `/api/admin/partner-clients/{client_id}/revoke` | admin |  |
+| POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin |  |
+| GET | `/api/admin/partner-clients/{client_id}/usage` | admin | Monthly usage summary for a specific partner client — feeds the admin's invoicing workflow. |
+
+## admin/public-submissions
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/public-submissions` | admin |  |
+| DELETE | `/api/admin/public-submissions/{sub_id}` | admin | Soft-delete a Pending or Priced public lead into the Deleted silo. |
+| GET | `/api/admin/public-submissions/{sub_id}` | admin |  |
+| POST | `/api/admin/public-submissions/{sub_id}/deliver` | admin |  |
+| POST | `/api/admin/public-submissions/{sub_id}/market-values` | admin | Fetch Kredo Trade + Retail values for a public submission. |
+| POST | `/api/admin/public-submissions/{sub_id}/price` | admin |  |
+| POST | `/api/admin/public-submissions/{sub_id}/restore` | admin | Restore a soft-deleted lead back to its previous silo (Pending or Priced). Clears the `deleted_*` markers. If the lead was priced before deletion its price + pr |
+
+## admin/report-orders
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/report-orders` | admin | Platform-wide VIN-report orders ledger. |
+
+## admin/reward-redemptions
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/reward-redemptions` | admin | Admin inbox — every voucher request across all dealerships. Filter by status (pending / fulfilled / rejected) or omit for all. |
+| POST | `/api/admin/reward-redemptions/{redemption_id}/fulfill` | admin |  |
+| POST | `/api/admin/reward-redemptions/{redemption_id}/reject` | admin |  |
+
+## admin/rewards
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/admin/rewards/grant` | admin | Admin credit / debit of a dealer's reward balance. Positive `points` adds a bonus, negative removes. Everything is written to the ledger with the admin's identi |
+| GET | `/api/admin/rewards/leaderboard` | admin | Rewards leaderboard. |
+| GET | `/api/admin/rewards/users` | admin | List all dealer users with their current reward balance. Powers the admin "grant bonus points" picker. |
+
+## admin/stats
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/stats/deal-outcomes-by-dealer` | admin | Per-dealership deal-outcomes roll-up for the Admin Cockpit home. |
+| GET | `/api/admin/stats/home-mtd` | admin | Month-to-date roll-up for the Admin Cockpit Home screen. |
+
+## admin/submissions
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/submissions` | admin | List all submissions with a `bucket` field and counts per bucket. |
+| GET | `/api/admin/submissions/counts` | admin | Lightweight counts-only endpoint for the admin cockpit home tile. |
+| DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
+| POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
+| POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
+| POST | `/api/admin/submissions/{sub_id}/price` | admin |  |
+| GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
+
+## admin/system-logs
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/system-logs` | admin |  |
+
+## admin/trash
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/trash` | admin |  |
+| GET | `/api/admin/trash/{trash_id}` | admin |  |
+| POST | `/api/admin/trash/{trash_id}/purge` | admin |  |
+| POST | `/api/admin/trash/{trash_id}/restore` | admin |  |
+
+## admin/users
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
+| PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
+
+## admin/vehicle-specs
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/admin/vehicle-specs/reseed` | admin | Explicit, admin-only reseed of the `vehicle_specs` collection from the bundled Kredo flat-file. |
+| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Accept a fresh TransUnion / Kredo flat-file XLSX from the admin cockpit, convert it in-process, persist the new `vehicle_specs_kredo.json`, and reseed the `vehi |
+
+## ads
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/ads/active` | signed in | Currently-active ads for the Home advertising tile. Any logged-in user can call this. |
+
+## agreement
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/agreement/accept` | signed in |  |
+| GET | `/api/agreement/status` | signed in |  |
+
+## app-config
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/app-config` | public | Public. Lets installed apps check whether they are still supported. |
+
+## auth
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/auth/forgot-password` | public | Kick off a password-reset flow. Always returns the same generic payload so callers can't enumerate which emails are registered. |
+| POST | `/api/auth/login` | public |  |
+| DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
+| GET | `/api/auth/me` | signed in |  |
+| PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
+| POST | `/api/auth/register` | public | Public self-registration is disabled. |
+| POST | `/api/auth/reset-password` | public | Consume a reset token and set the new password. Enforces: • JWT signature + type + expiry • jti has not already been consumed (single-use) • Minimum password le |
+
+## billing
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/billing/my` | signed in | Dealer-facing summary of one month's charges: exactly what that month's invoice will carry. Every submission is charged R50 incl. VAT when it is created; report |
+| GET | `/api/billing/my-invoice/{invoice_id}.pdf` | signed in | Dealer-scoped PDF stream — the caller can only view their own dealership's invoices. |
+| GET | `/api/billing/my-summary` | signed in |  |
+
+## cover
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
+| GET | `/api/cover/mine` | cover agent | List every cover this pricing agent has placed, newest first. |
+| GET | `/api/cover/submissions` | cover agent | List submissions available for a pricing agent to price. |
+| GET | `/api/cover/submissions/{sub_id}` | cover agent |  |
+| DELETE | `/api/cover/submissions/{sub_id}/decline` | cover agent | Undo a decline (used by the client-side "Undo" toast after a swipe). Safe no-op if the decline was never persisted. |
+| POST | `/api/cover/submissions/{sub_id}/decline` | cover agent | Pricing agent swipes-to-decline a submission → it no longer appears in their `available to cover` list. This is a personal filter — the submission remains fully |
+
+## dealer
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/dealer/recent-submissions-ticker` | signed in | Cross-dealer recent-submissions feed for the dealer-home ticker. |
+
+## drafts
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/drafts` | signed in |  |
+| POST | `/api/drafts` | signed in | Create or update a submission draft for the current dealer. |
+| DELETE | `/api/drafts/{draft_id}` | signed in |  |
+| GET | `/api/drafts/{draft_id}` | signed in |  |
+
+## history
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/history` | signed in | Full submission history including archived records. |
+
+## kredo
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/kredo/cartrust/callback` | public | Webhook receiver for Kredo CarTrust PDF completions. |
+| POST | `/api/kredo/cartrust/order` | signed in | Order a CarTrust PDF report for a submission. |
+| GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in | Stream the CarTrust PDF back to authorised callers. |
+| GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll the current CarTrust order status for a submission. |
+| GET | `/api/kredo/derivatives` | signed in |  |
+| GET | `/api/kredo/makes` | signed in | Return the list of vehicle makes Kredo supports. |
+| GET | `/api/kredo/models` | signed in |  |
+| POST | `/api/kredo/tu-values` | signed in | Fetch TransUnion trade + retail values via Kredo's TU Values passthrough. Preferred form:     { "submission_id": "<uuid>" } which resolves VIN / reg / mileage / |
+| POST | `/api/kredo/value` | signed in | Fetch a real Kredo valuation for a fully specified vehicle. |
+| POST | `/api/kredo/vin-history` | signed in | Fetch (or return cached) Kredo VIN history. |
+| GET | `/api/kredo/years` | signed in |  |
+
+## my-dealership
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/my-dealership` | signed in | Return the currently-signed-in user's dealership record so the Profile screen can pre-fill the Company Invoice Details form. |
+| PATCH | `/api/my-dealership` | signed in | Dealer self-serves updates to their own dealership's invoice details (banking, contact, website, notes). |
+| GET | `/api/my-dealership/invoice-details.pdf` | signed in | Generate a clean, UN-BRANDED PDF summarising the dealership's invoice-issuing details so the dealer can attach it to correspondence with suppliers / customers. |
+
+## notifications
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/notifications/preferences` | signed in | Return the caller's per-type push notification preferences. |
+| PUT | `/api/notifications/preferences` | signed in | Replace the caller's push notification preferences. |
+
+## partner
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/partner/v1/health` | public |  |
+| GET | `/api/partner/v1/usage/current-month` | partner key |  |
+| GET | `/api/partner/v1/vin-lookup/{vin}` | partner key | Return factory-options data for the given VIN. |
+
+## partner-api
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/partner-api/docs.pdf` | public | Public — anyone with the URL can download the integration guide. |
+
+## public
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/public/license-disk/decode` | public | Public shim around the private license-disc decoder. |
+| POST | `/api/public/valuation` | public |  |
+| GET | `/api/public/valuation/{reference}/pdf` | public | Tokenised, expiring PDF download used inside WhatsApp messages. |
+
+## referral
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/referral/lookup` | public | PUBLIC endpoint — no auth required. Given a referral code, return a minimal safe payload the register/invitation screen can use to render "Referred by <name>" f |
+
+## register-push
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/register-push` | signed in |  |
+
+## reports
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/reports/catalog` | signed in | Return the list of available VIN reports and their costs. |
+
+## rewards
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/rewards/me` | signed in | Dealer's own rewards summary: balance, next threshold, ledger and redemption history. |
+| POST | `/api/rewards/redeem` | signed in | Dealer submits a voucher redemption. Points are debited immediately (prevents double-redemption) — refunded if the admin later rejects. |
+
+## root
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/` | public |  |
+
+## stats
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/stats/covers-30d` | signed in | Sum of TradeAPP Cover Prices given to dealers in the last 30 days. |
+| GET | `/api/stats/deal-outcomes` | signed in | Roll-up of deal-tracking outcomes across the caller's visible submissions. Powers the Home-screen "Deal Outcomes" reporting tile. |
+| GET | `/api/stats/deal-outcomes/list` | signed in | Full deal-outcomes report — the list of dealership submissions (last 90 days) that have a TradeAPP offer recorded, grouped by outcome bucket. Powers the "Deal O |
+
+## stock
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/stock` | signed in | Return every stock item owned by the caller (or all, for admin). |
+| GET | `/api/stock/export.csv` | signed in |  |
+| PATCH | `/api/stock/{sid}` | signed in | Generic partial update — used by the inline target-price editor and the "edit details" modal.  Only managerial users on the owning dealership (and admins) can e |
+| POST | `/api/stock/{sid}/mark-sold` | signed in | Record a sale and drop the vehicle from the stock list. |
+
+## submissions
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/submissions` | signed in |  |
+| GET | `/api/submissions/my` | signed in |  |
+| POST | `/api/submissions/{sid}/transfer-to-stock` | signed in | Create a new stock item from a fully-valued submission. |
+| POST | `/api/submissions/{sid}/untransfer-from-stock` | signed in | Reverse a transfer — deletes the stock item and unlocks the submission's My Offer price.  Sold items cannot be un-transferred. |
+| GET | `/api/submissions/{sub_id}` | signed in |  |
+| POST | `/api/submissions/{sub_id}/ad-blurb` | signed in |  |
+| GET | `/api/submissions/{sub_id}/covers` | signed in | List covers on a submission. Visible to (a) the submission owner's dealership, (b) admins, (c) the pricing agent who placed each cover. Not visible to other pri |
+| POST | `/api/submissions/{sub_id}/covers` | cover agent | Place OR update a binding cover offer. |
+| PATCH | `/api/submissions/{sub_id}/deal` | signed in | Deal-tracking updates. Accepts (any subset of):   { "dealer_offer_zar": int,       # dealer's own pre-purchase offer     "done": bool/null,             # Stage  |
+| PATCH | `/api/submissions/{sub_id}/identity` | signed in |  |
+| PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
+| POST | `/api/submissions/{sub_id}/market-analysis` | signed in |  |
+| POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
+| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in | Downloadable profit-analysis PDF. Restricted to the owning dealership (dealer or their teammates) and admin. Pricing agents are blocked even if they have a quer |
+| GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
+| POST | `/api/submissions/{sub_id}/reconditioning/{index}/supplier` | signed in | Attach (or detach) a supplier to a specific reconditioning line item on `sub_id`. Body: `{ "supplier_id": "..." }` to attach, or `{ "supplier_id": null }` to cl |
+| GET | `/api/submissions/{sub_id}/reports` | signed in |  |
+| POST | `/api/submissions/{sub_id}/reports` | signed in | Dealer orders a chargeable VIN report against a priced submission. |
+| GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
+| POST | `/api/submissions/{sub_id}/resubmit` | signed in |  |
+| POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
+| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in |  |
+| POST | `/api/submissions/{sub_id}/vehicle-insights` | signed in | GPT-5.2 pulls together publicly-known recalls, common failure modes, and things a dealer would want to check on this specific make / model / year before buying  |
+
+## suppliers
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/suppliers` | signed in | Return every active (non-soft-deleted) supplier for the caller's dealership. Available to any user on the dealership so that admins and pricing-agent users can  |
+| POST | `/api/suppliers` | signed in |  |
+| DELETE | `/api/suppliers/{sid}` | signed in | Soft-delete: sets `deleted_at`. Existing snapshots on submission reconditioning items keep the supplier's captured name / contact so the PDF still renders — but |
+| PUT | `/api/suppliers/{sid}` | signed in |  |
+
+## unregister-push
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/unregister-push` | signed in | Called on logout: stop sending this account's notifications to this device. Only removes the token if it is registered to the caller, so nobody can unsubscribe  |
+
+## vehicles
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/vehicles/license-disk/decode` | signed in | Decode a SA license-disc PDF-417 barcode from either a raw scanned string OR an uploaded photograph. |
+| GET | `/api/vehicles/options` | public | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
+
+## vin-reports
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/vin-reports/available` | signed in |  |
+| GET | `/api/vin-reports/makes` | signed in | Return a de-duplicated list of makes the platform knows about. |
+| GET | `/api/vin-reports/mine` | signed in | List the caller's own VIN report orders (newest first). |
+| POST | `/api/vin-reports/order` | signed in | Order a VIN-linked report and (on successful vendor response) bill the caller their tier's flat fee. |
+| GET | `/api/vin-reports/{order_id}` | signed in |  |
+| GET | `/api/vin-reports/{order_id}/pdf` | signed in |  |

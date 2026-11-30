@@ -1,32 +1,90 @@
-# App Builder
+# TradeAPP
 
-Describe a web app in plain English. Claude builds it, you see it running in a live preview, then you keep chatting to change it. Projects, chat history and every version are stored in Postgres.
+A vehicle-valuation platform for South African dealerships. Dealers submit vehicles, TradeAPP prices them,
+managerial dealers place blind cover offers, and the platform tracks deals, VIN reports, billing and rewards.
+One codebase serves iOS, Android and the web.
 
-Stack: Next.js 16, React 19, TypeScript, Tailwind v4, Prisma + Postgres (Neon), Claude Opus 5.5 via the Anthropic SDK.
+## Repository layout
 
-## Setup
-
-```bash
-npm install
-cp .env.example .env   # fill in ANTHROPIC_API_KEY and the two Postgres URLs (Next and Prisma both read .env)
-npm run db:deploy      # creates the tables
-npm run dev
+```
+backend/            FastAPI API (Python 3.11) on PostgreSQL
+  server.py         configuration, database client, app, middleware, router registration, start-up
+  routes/           the endpoints, one module per area (submissions, billing, cover, admin, ...)
+  core/             shared building blocks (auth, storage, notifications, deals, start-up migrations)
+  services/         vendor clients and larger domain helpers
+  pdf_valuation/    the valuation PDF, one module per section; pdf_documents/ holds the other PDFs
+  docstore/         PostgreSQL storage behind the document-style data API the code uses
+  tests_docstore/   backend tests (in-process, against a throwaway PostgreSQL schema)
+mobile/             Expo Router app (React Native + React Native Web)
+scripts/dev.mjs     local runner (embedded Postgres + API + web app)
+docs/               privacy policy source
+API_REFERENCE.md    endpoint reference
 ```
 
-Open http://localhost:3000.
+## Stack
 
-## How it works
+| Layer | Technology |
+| --- | --- |
+| API | FastAPI, PostgreSQL (asyncpg) |
+| App | Expo Router, React Native, React Native Web |
+| Auth | JWT |
+| AI | OpenAI (text), Google Gemini (licence-disc reading) |
+| Email | Resend |
+| Push | Firebase Cloud Messaging, Apple Push Notification service |
+| Files | Cloudinary |
+| Vehicle data | Kredo, CarTrust, OutVIN, BimmerVIN, MBTools |
 
-- `src/app/page.tsx`: start a new app from a prompt and list your existing apps.
-- `src/app/p/[id]/Builder.tsx`: chat on the left, live preview on the right, a version picker, open in a new tab, and download.
-- `src/app/api/projects/[id]/chat/route.ts`: streams Claude's reply and saves it when it finishes, even if you close the tab mid-build. Only the latest version's code is sent back to the model, so long chats stay cheap.
-- `prisma/schema.prisma`: `Project` and `Message`. An assistant message with `html` is one version.
+## Running locally
 
-## Scripts
+Prerequisites: Node 22+, [uv](https://docs.astral.sh/uv/), Yarn 1 (via `npx yarn@1.22.22`).
 
-`npm run dev` · `npm run build` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run db:migrate` (new migration) · `npm run db:deploy` (apply migrations)
+```bash
+npm install                                   # local Postgres runner
+cd backend && uv venv .venv --python 3.11 && uv pip install --python .venv -r requirements-dev.txt && cd ..
+cd mobile && npx yarn@1.22.22 install && cd ..
+cp backend/.env.example backend/.env          # then fill in the values (never commit .env)
+npm run dev                                   # Postgres + API (localhost:8001) + web app (localhost:3000)
+```
 
-## Not built yet
+Other commands: `npm run db` (Postgres only), `npm run import-data` (load a JSON export), `npm run test:backend`,
+`npm run build:web`, `npm start` (production layout: one server for API and web app).
 
-- User accounts. There is no login, so don't deploy it publicly: anyone with the URL could spend your API credit. When accounts are added, previews must move to a separate domain.
-- Generated apps are single HTML files (frontend only). Full-stack generated apps, one-click deploy and GitHub export are next.
+Backend tests live in `backend/tests_docstore`: they run the real app in-process against a throwaway PostgreSQL
+schema (no running server, test accounts or vendor calls) and run in CI on every pull request.
+
+Test accounts come from the data you import; credentials are never stored in this repository. The seeding and
+media-kit scripts read them from `TRADEAPP_TEST_ADMIN_PASSWORD`, `TRADEAPP_TEST_DAVE_PASSWORD` and
+`TRADEAPP_TEST_DEALER_PASSWORD`.
+
+## Data conventions
+
+- **Ownership.** `dealership_id` is the owning dealership. Every access check, report and billing total
+  uses it. On submissions and drafts, `dealer_id` is the user who created the record: older rows only have
+  `dealer_id`, so read the submitter as `submitted_by_user_id or dealer_id`. Per-person records (rewards,
+  push tokens, password resets) use `user_id`. Cover offers use `agent_user_id` and `agent_dealership_id`.
+- **Timestamps.** UTC ISO 8601 strings from `now_utc()` (`2026-11-30T09:15:00.123456+00:00`). They compare
+  correctly as text. Pure dates (`payment_date`, `period_start`, `last_service_date`) are `YYYY-MM-DD`.
+  Some imported rows end in `Z`; this only affects ordering within the same second.
+- **Money.** Billing stores integer cents (`*_cents`); other features store rands (`*_zar`). Convert with
+  `zar_to_cents()`. Don't mix the two in one calculation.
+- **Passwords.** Only `password_hash` (bcrypt). The legacy `password_hashed` copy is merged and removed at
+  start-up.
+
+## Versioning and releases
+
+- One version number (SemVer) for the API, web, iOS and Android. It lives in `backend/app_version.py`,
+  `mobile/app.json`, `mobile/package.json` and `package.json`, and is updated automatically.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `feat:` (new feature,
+  minor bump), `fix:` (patch), `sec:` (security fix), `feat!:` (breaking, major), `chore:` / `docs:` / `ci:`.
+- On every merge to `main`, release-please keeps a release pull request up to date with the next version and
+  `CHANGELOG.md`. Merging it tags `vX.Y.Z`, which triggers the production release.
+- Store build numbers are managed by EAS. JavaScript-only fixes ship as over-the-air updates
+  (runtime version policy: fingerprint); native changes need a new store build.
+- `GET /api/` reports the running version and commit. `GET /api/app-config` tells installed apps the minimum
+  supported version; raise `MIN_APP_VERSION` on the server to require older builds to update.
+
+## Contributing
+
+Work on a short-lived branch (`feat/…`, `fix/…`, `sec/…`, `chore/…`) and open a pull request into `main`.
+`main` is protected: a review and passing checks (backend, mobile, secrets) are required. See `SECURITY.md`
+for reporting vulnerabilities.

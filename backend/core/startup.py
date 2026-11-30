@@ -1,0 +1,259 @@
+"""Start-up work: the configuration report, the admin seed and idempotent data migrations (run under a database lock)."""
+from __future__ import annotations
+
+import docstore
+
+import asyncio
+import os
+import uuid
+
+from core.auth import hash_password
+from core.dealerships import _ensure_dealership_for_user
+
+from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, IS_PRODUCTION, KREDO_SPECS_PATH, logger
+from core.db import db
+from core.util import _read_kredo_specs, now_utc
+
+
+def _report_configuration() -> None:
+    """Say at startup which integrations are switched off for lack of settings, so a missing key shows up in the
+    System Log instead of as a silent failure later (ARCH-9). The test-only Turnstile bypass is an error if set."""
+    groups = {
+        "Email (Resend)": ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS"),
+        "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),
+        "AI vision / OCR (Gemini)": ("GEMINI_API_KEY",),
+        "Photo storage (Cloudinary)": ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"),
+        "Kredo market values and reports": ("KREDO_API_KEY",),
+        "Anti-bot check on public forms (Turnstile)": ("TURNSTILE_SECRET",),
+        "Android push (FCM)": ("FCM_SERVICE_ACCOUNT_FILE",),
+        "iOS push (APNs)": ("APNS_KEY_FILE", "APNS_KEY_ID", "APNS_TEAM_ID"),
+    }
+    for name, keys in groups.items():
+        missing = [k for k in keys if not os.environ.get(k) and not (k == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))]
+        if missing:
+            logger.warning("%s is switched off: %s not set", name, ", ".join(missing))
+    if os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN"):
+        logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
+
+
+CATALOGUE_MARKER = {"_id": "vehicle_specs"}
+OBSERVED = {"observed_rows": "", "observed_digest": "", "unverified_reason": "", "checked_at": ""}
+
+
+def _trusted(m: dict) -> bool:
+    """A marker that records a complete load: verified, or from before the flag existed with its digest."""
+    return m.get("verified", bool(m.get("digest"))) is True
+
+
+def _picking_blocked(m: dict) -> bool:
+    """Whether catalogue-picked writes are refused. Production fails closed on anything but a trusted marker
+    (#37 RR-26); elsewhere only an explicit verified=false blocks, so the development mock catalogue works."""
+    return (not _trusted(m)) if IS_PRODUCTION else m.get("verified") is False
+
+
+async def catalogue_status() -> dict:
+    """Whether the loaded vehicle catalogue is the one last loaded completely, from the database marker, so every
+    server answers the same, including after another server's reload. Read by the readiness check (HA-03). Uses the
+    same rule as the write gate, so it shows exactly when catalogue-picked writes are blocked (#37 RR-32)."""
+    m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0}) or {}
+    trusted = _trusted(m)
+    return {"verified": trusted, "picking_blocked": _picking_blocked(m), "rows": m.get("rows"), "source": m.get("source"),
+            "reason": None if trusted else (m.get("unverified_reason")
+                                            or ("no catalogue has been loaded completely" if not m
+                                                else "the version marker records no complete load"))}
+
+
+async def require_verified_catalogue(feature: str) -> None:
+    """Gate a write that takes data from the catalogue (#37 RR-20): refused while the catalogue is flagged
+    unverified, so wrong or missing catalogue data can't be stored. Reads the shared marker each time, so a reload
+    on any server lifts it everywhere at once. In production it fails closed (#37 RR-26): only a marker recording a
+    complete load (verified, or from before the flag existed with its digest) allows it, so a missing or unknown
+    marker gates too. Elsewhere only an explicit verified=false gates, so the development mock catalogue works."""
+    m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0, "verified": 1, "digest": 1}) or {}
+    if _picking_blocked(m):
+        from fastapi import HTTPException
+        raise HTTPException(503, f"{feature} is unavailable while the vehicle catalogue is being verified. Use manual "
+                                 "entry instead, or try again later.")
+
+
+async def verify_catalogue() -> None:
+    """Check the loaded Kredo catalogue against its version marker (row count and content digest), at start-up.
+
+    The marker's rows, digest and source always describe the last complete, trusted load; a check never replaces
+    them. What a failed check saw is stored beside them (observed_*), with verified=false (#37 RR-14).
+    - Matches the trusted digest: verified.
+    - Differs, but the bundled file is what the marker recorded: reloaded from it, atomically (a repair).
+    - No marker (loaded before markers existed, e.g. imported from Emergent): adopted when it equals the bundled
+      file. Otherwise it may be a newer catalogue uploaded there, so it is never replaced automatically; it is
+      flagged unverified and reported as an error at every start until an admin reloads it."""
+    from routes.vehicles import _replace_kredo_specs, catalogue_digest
+    loaded = await db.vehicle_specs.find({"spec_source": "kredo"}, {"_id": 0}).to_list(None)
+    digest = catalogue_digest(loaded)
+    marker = await db.catalogue_versions.find_one(CATALOGUE_MARKER)
+    if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
+        if marker.get("verified") is False:  # back to the trusted catalogue (e.g. repaired by hand)
+            await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {"verified": True}, "$unset": OBSERVED})
+        return
+    bundled = []
+    if KREDO_SPECS_PATH.exists():
+        bundled = _read_kredo_specs()
+        for r in bundled:
+            r["spec_source"] = "kredo"
+    bundled_digest = catalogue_digest(bundled) if bundled else None
+    if marker is None and digest == bundled_digest:
+        await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
+            "rows": len(loaded), "digest": digest, "source": "bundled file (adopted at start-up)", "verified": True,
+            "loaded_at": now_utc()}}, upsert=True)
+        return
+    if marker and marker.get("digest") == bundled_digest:
+        _, inserted = await _replace_kredo_specs(bundled)
+        logger.warning("Vehicle catalogue did not match its version marker (%s rows loaded, %s recorded); reloaded "
+                       "%s rows from the bundled file.", len(loaded), marker.get("rows"), inserted)
+        return
+    reason = ("no version marker and it differs from the bundled file" if marker is None
+              else "it does not match its version marker and the bundled file is a different catalogue")
+    await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
+        "verified": False, "observed_rows": len(loaded), "observed_digest": digest, "unverified_reason": reason,
+        "checked_at": now_utc()}}, upsert=True)
+    logger.error("Vehicle catalogue is unverified (%s rows; %s). Reload it with POST /api/admin/vehicle-specs/reseed "
+                 "or upload the correct file.", len(loaded), reason)
+
+
+async def _merge_legacy_password_hash() -> None:
+    """One password field (ARCH-6). Nothing reads the legacy `password_hashed` copy, so an account that only had
+    it could not sign in: move it to `password_hash`, then remove the duplicate hash everywhere."""
+    async for u in db.users.find({"password_hashed": {"$exists": True}}, {"_id": 0, "id": 1, "password_hash": 1, "password_hashed": 1}):
+        fix: dict = {"$unset": {"password_hashed": ""}}
+        if not u.get("password_hash") and u.get("password_hashed"):
+            fix["$set"] = {"password_hash": u["password_hashed"]}
+        await db.users.update_one({"id": u["id"]}, fix)
+
+
+async def _seed_and_migrate():
+    # Once per database (marker in `migrations`): allocations for invoices issued before the invoice ledger, so no
+    # charge already billed can be billed again (#37 RR-2).
+    from core import invoice_ledger
+    await invoice_ledger.backfill(db, now_utc())
+    # Seed admin
+    existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
+    if not existing_admin:
+        admin_doc = {
+            "id": str(uuid.uuid4()),
+            "email": ADMIN_EMAIL.lower(),
+            "password_hash": await asyncio.to_thread(hash_password, ADMIN_PASSWORD),
+            "role": "admin",
+            "dealer_info": {"first_name": "TradeAPP", "last_name": "Admin", "phone": ""},
+            "company_info": {"company_name": "TradeAPP", "company_address": ""},
+            "created_at": now_utc(),
+        }
+        await db.users.insert_one(admin_doc)
+        logger.info(f"Seeded admin: {ADMIN_EMAIL}")
+
+    await _merge_legacy_password_hash()
+
+    # -------- One-off Dealership migration (2026-07) --------
+    # Every legacy dealer user gets its own single-user Dealership. New signups
+    # already create their own on register. This is safe to run every startup
+    # because it only touches users/subs that don't yet have `dealership_id`.
+    # Reward and referral-code uniqueness: see unique_indexes.py (required at start-up).
+
+    # -------- Public valuation indexes (2026-06) --------
+    try:
+        from routes.public_valuation import _ensure_indexes as _ensure_public_val_indexes
+        await _ensure_public_val_indexes(db)
+    except Exception as e:
+        logger.warning("public_valuation index bootstrap failed (non-blocking): %s", e)
+    async for u in db.users.find({"role": "dealer", "dealership_id": {"$in": [None, ""]}}, {"_id": 0}):
+        await _ensure_dealership_for_user(u)
+    # Back-fill submissions that pre-date the dealership_id field.
+    unmigrated = await db.submissions.count_documents({"dealership_id": {"$in": [None, ""]}})
+    if unmigrated:
+        logger.info("Migrating %d submissions to dealership_id …", unmigrated)
+        async for s in db.submissions.find({"dealership_id": {"$in": [None, ""]}}, {"_id": 0, "id": 1, "dealer_id": 1}):
+            dealer = await db.users.find_one({"id": s.get("dealer_id")}, {"_id": 0, "dealership_id": 1, "dealer_info": 1})
+            if not dealer:
+                # Orphaned submission — skip, admin can clean up manually
+                continue
+            fn = (dealer.get("dealer_info") or {}).get("first_name") or ""
+            ln = (dealer.get("dealer_info") or {}).get("last_name") or ""
+            jt = (dealer.get("dealer_info") or {}).get("job_title") or ""
+            await db.submissions.update_one(
+                {"id": s["id"]},
+                {"$set": {
+                    "dealership_id": dealer.get("dealership_id"),
+                    "submitted_by_user_id": s.get("dealer_id"),
+                    "submitted_by_name": (fn + " " + ln).strip() or None,
+                    "submitted_by_job_title": jt or None,
+                }},
+            )
+
+    # Seed the flat vehicle_specs collection. Prefer the Kredo flatfile
+    # (`vehicle_specs_kredo.json`) when present — it's the real vehicle
+    # dictionary. Fall back to the small mock seed otherwise.
+    #
+    # We tag every inserted row with `spec_source` so we can safely
+    # replace the mock seed with the Kredo dataset at startup without
+    # touching production dealer submissions.
+
+    kredo_specs_path = KREDO_SPECS_PATH
+
+    # -------------------------------------------------------------
+    # Vehicle-spec startup strategy (Aug 2026).
+    #
+    # `vehicle_specs` is a reference-data collection (~22k rows from a
+    # Kredo flat-file). To honour the "no destructive startup"
+    # rule the collection is now handled as follows:
+    #
+    #   • Empty collection      → insert every row from the flat-file
+    #                             (first-boot bootstrap; nothing to
+    #                             destroy).
+    #   • Non-empty collection  → NO-OP. We NEVER call `delete_many`
+    #                             on startup. If the operator later
+    #                             wants to refresh from a new flat-file
+    #                             they run the admin endpoint
+    #                             `POST /api/admin/vehicle-specs/reseed`
+    #                             (documented in ADMIN_API.md).
+    #
+    # This means redeploys are always idempotent — the flat-file is
+    # only touched when the collection is genuinely empty.
+    # -------------------------------------------------------------
+
+    async def _bootstrap_from_kredo() -> None:
+        """First-boot bootstrap only — assumes an EMPTY collection."""
+        from routes.vehicles import catalogue_digest
+        rows = _read_kredo_specs()
+        for r in rows:
+            r["id"] = str(uuid.uuid4())
+            r["spec_source"] = "kredo"
+        # One transaction with its version marker: a crash part-way leaves the collection empty (so the next
+        # start seeds it again), never half-loaded (R32-11).
+        async with docstore.transaction(db):
+            for i in range(0, len(rows), 2000):
+                await db.vehicle_specs.insert_many(rows[i:i + 2000])
+            await db.catalogue_versions.update_one(
+                {"_id": "vehicle_specs"},
+                {"$set": {"rows": len(rows), "digest": catalogue_digest(rows), "source": "bundled file", "verified": True,
+                          "loaded_at": now_utc()}, "$unset": OBSERVED},
+                upsert=True,
+            )
+        logger.info(f"Bootstrap-seeded {len(rows)} vehicle_specs rows from Kredo flatfile")
+
+    try:
+        total = await db.vehicle_specs.count_documents({})
+        if kredo_specs_path.exists():
+            if total == 0:
+                # Empty collection → safe bootstrap. No delete required.
+                await _bootstrap_from_kredo()
+            else:
+                await verify_catalogue()
+        elif total == 0:
+            from vehicle_specs_seed import expand_specs
+            rows = expand_specs()
+            if rows:
+                for r in rows:
+                    r["id"] = str(uuid.uuid4())
+                    r["spec_source"] = "mock"
+                await db.vehicle_specs.insert_many(rows)
+                logger.info(f"Seeded {len(rows)} mock vehicle spec rows")
+    except Exception:  # the marker still says what was last loaded completely; catalogue_status() reports it
+        logger.exception("Vehicle catalogue seed or check failed at start-up")
