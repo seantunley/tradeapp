@@ -357,6 +357,29 @@ def test_wallet_check_is_fresh_counts_in_flight_and_serialises_purchases(monkeyp
     assert out["concurrent"] == [200, 402] and out["charges"] == 1
 
 
+def test_resubmit_is_charged_under_the_wallet_check(monkeypatch):
+    """Edit & Re-submit charges R50 through the same locked wallet check as a new submission (#37 RR-4)."""
+    from datetime import datetime, timezone
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        await db.dealer_payments.insert_one({"id": "dep", "dealership_id": "DA", "amount_cents": 5000,
+                                             "wallet_credit_cents": 5000, "is_deposit": True})
+        now = datetime.now(timezone.utc).isoformat()
+        for sid in ("p1", "p2"):
+            await db.submissions.insert_one({"id": sid, "reference": f"TA-{sid}", "dealership_id": "DA", "dealer_id": "ua",
+                                             "status": "priced", "priced_at": now, "created_at": now})
+        first = await api.post("/api/submissions/p1/resubmit", headers=a, json={**CAR, "billing_accepted": True})
+        second = await api.post("/api/submissions/p2/resubmit", headers=a, json={**CAR, "billing_accepted": True})
+        charged = await db.submissions.count_documents({"dealership_id": "DA", "billing_charge_cents": {"$gt": 0}})
+        return first.status_code, second.status_code, charged
+
+    first, second, charged = run(monkeypatch, scenario)
+    assert first == 200 and second == 402 and charged == 1    # the R50 credit covers one re-submit, then it stops
+
+
 def test_refunds_are_recorded_once_per_key(monkeypatch):
     """#37 RR-10: deposit refunds carry a required key bound to the refund, like payments."""
     import asyncio

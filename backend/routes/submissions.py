@@ -238,7 +238,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # a brand-new submission).
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
     from routes.billing import spend_guard
-    async with spend_guard(dealership_for_billing, "Edit & Re-submit"):  # checked again, then charged, as one step
+    async with spend_guard(doc.get("dealership_id"), "Edit & Re-submit"):  # checked again, then charged, as one step
         await db.submissions.insert_one(doc)
 
     # Backfill `original_ref` on the retracted record so subsequent
