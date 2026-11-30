@@ -27,9 +27,16 @@ def register_job(name, task):
 
 
 def job_health():
+    """Failed only when a task ended with an exception. A task that returned (e.g. trash retention switched off,
+    TRASH_RETENTION_DAYS=0, the default) or was cancelled on shutdown is "stopped", not a failure."""
     jobs = []
     for name, task in _jobs.items():
-        status = "failed" if task.done() else "running"
+        if not task.done():
+            status = "running"
+        elif not task.cancelled() and task.exception() is not None:
+            status = "failed"
+        else:
+            status = "stopped"
         jobs.append({"id": name, "status": status})
     return jobs
 

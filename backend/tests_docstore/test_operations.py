@@ -61,3 +61,36 @@ def test_probe_configuration(monkeypatch):
     assert configured_probes() == ({}, True)
     monkeypatch.setenv("OPS_HEALTH_ENDPOINTS", '{"billing":"https://example.com/health"}')
     assert configured_probes() == ({"billing":"https://example.com/health"}, False)
+
+
+def test_job_health_counts_only_exceptions_as_failures():
+    """A task that returned normally (e.g. trash retention with TRASH_RETENTION_DAYS=0, the default) or was cancelled
+    is stopped, not failed; only one that ended with an exception is failed."""
+    import asyncio
+    from routes import operations
+
+    async def run():
+        async def forever():
+            await asyncio.sleep(3600)
+
+        async def returns():
+            return None
+
+        async def raises():
+            raise RuntimeError("boom")
+        tasks = {"running": asyncio.create_task(forever()), "returned": asyncio.create_task(returns()),
+                 "raised": asyncio.create_task(raises()), "cancelled": asyncio.create_task(forever())}
+        tasks["cancelled"].cancel()
+        await asyncio.sleep(0.05)
+        saved = dict(operations._jobs)
+        operations._jobs.clear()
+        try:
+            for name, task in tasks.items():
+                operations.register_job(name, task)
+            return {j["id"]: j["status"] for j in operations.job_health()}
+        finally:
+            operations._jobs.clear()
+            operations._jobs.update(saved)
+            tasks["running"].cancel()
+
+    assert asyncio.run(run()) == {"running": "running", "returned": "stopped", "raised": "failed", "cancelled": "stopped"}
