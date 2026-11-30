@@ -341,3 +341,12 @@ def test_catalogue_reload_is_all_or_nothing(monkeypatch):
         assert models == ["Golf", "Polo"]          # the failed reload left the old catalogue whole, no duplicates
         assert marker["rows"] == 2 and len(marker["digest"]) == 64
     run(t)
+
+def test_nul_in_filters_finds_nothing_instead_of_failing():
+    async def t(db):
+        await db.things.insert_one({"_id": "a", "reference": "TA-1"})
+        assert await db.things.find_one({"reference": "TA-1\x00"}) is None
+        assert await db.things.find_one({"_id": "a\x00"}) is None
+        assert await db.things.find_one({"_id": {"$in": ["a\x00", "a"]}}) is not None
+        assert await db.things.count_documents({"reference": {"$in": ["x\x00"]}}) == 0
+    run(t)

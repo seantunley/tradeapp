@@ -183,6 +183,8 @@ class _Where:
 
     def field_eq(self, key: str, value: Any) -> str | None:
         if key == "_id":
+            if isinstance(value, str) and "\x00" in value:
+                return "FALSE"  # no stored _id can contain NUL (PostgreSQL text can't), so nothing matches
             if isinstance(value, (str, ObjectId)) or (isinstance(value, int) and not isinstance(value, bool)):
                 return f"_id = {self.arg(_key(value))}"
             self.exact = False
