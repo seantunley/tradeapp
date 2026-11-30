@@ -1,6 +1,7 @@
 # HA plan: HA-02 to HA-07 and the active PR dependency map
 
-**Revision 3** (re-review of PR #39, issue #40, HA-R9 to HA-R15). Baseline: `fix/audit-findings` at `94184d5`.
+**Revision 4** (issue #40, HA-R16 to HA-R19): accepted as a documentation foundation only. Baseline:
+`fix/audit-findings` at `7fea11c`; PR #32 is on HOLD (section 1.2). **Revision 3** (HA-R9 to HA-R15).
 #37 RR-1 to RR-21 are fixed; RR-22 to RR-27, from the re-review of `edf391a`, are fixed and **awaiting re-review**
 (section 1.2).
 
@@ -50,23 +51,30 @@ and PR #38.
 | Catalogue status in the shared marker; catalogue-dependent writes gated | `16dfc40`, `6f8e885` | HA-03 | Readiness reports it as `degraded` (ADR-HA-6). |
 | `PUBLIC_PDF_SECRET` required in production; `APP_ENV` validated | `cff44f2`, `5478566` | HA-02 | Removed from HA-02's scope (already done). |
 
-### 1.2 Open in #37 (HA-R9)
+### 1.2 Live blocker register: #37 (HA-R9, HA-R16)
 
-The re-review of `edf391a` (review 6113513576) left six findings. They are fixed at `94184d5` and **open until the
-reviewer closes them**; nothing in this plan treats them as resolved.
+**PR #32 is on HOLD.** Nothing below is closed until the reviewer closes it; this plan treats none of it as
+resolved. Status as of the latest review (6115992378, at `871fba2`) and the fixes pushed since (head `7fea11c`).
 
-| Finding | Fix (commit) | Bearing on the HA PRs |
-|---|---|---|
-| RR-22 pool deadlock: the purchase check took a second pooled connection while holding the spend lock | One statement on the lock's own connection (`docstore.read_together`, `7b2e3d0`); tested with a pool of one and eight purchases at once on it | HA-04's budget counts **one** connection per purchase. Sizing is not the fix and nothing is deferred to HA-04. |
-| RR-23 an expired reservation could still be charged by a late completion | Late CarTrust reports re-authorised under the wallet lock or held for an admin; synchronous completions fenced (`eba1fbf`) | HA-05b's CarTrust receipt and poll build on the held state. The liability policy for held reports is the owner's. |
-| RR-24 acknowledging the ledger was not reconciliation | Per-finding resolutions verified against the records; the pause lifts only when all re-verify (`03f20d7`) | "Invoicing paused" stays `degraded` (ADR-HA-6) only on this basis. |
-| RR-25 the import changed rows outside its backup | Data migrations limited to the imported collections (`fcf83d9`) | The restore path is native PostgreSQL, not the importer (ADR-HA-5). |
-| RR-26 a missing catalogue marker failed open in production | Fails closed in production (`8ffdc47`) | The catalogue's `degraded` readiness policy depends on it. |
-| RR-27 reconciliation loaded all history | Bounded pages, an incremental cursor, and indexed ledger look-ups: 200,000 charges in under 2 minutes for a full sweep, 5 s daily, under 2 MB (`9b2ea92`, `94184d5`) | HA-05b's leased job renews between months. |
+| Finding | Reviewer's status | Fix (commit) | Bearing on the HA PRs |
+|---|---|---|---|
+| RR-22 pool deadlock in the purchase check | Accepted | One statement on the lock's connection (`7b2e3d0`) | HA-04 budget: one connection per purchase |
+| RR-23 late completion charged after release | Partial, continued in RR-29 | Re-authorise or hold (`eba1fbf`) | HA-05b's CarTrust receipt and poll build on the held state |
+| RR-24 ledger acknowledgment | Partial, continued in RR-30 and RR-33 | Per-finding resolutions (`03f20d7`) | "Invoicing paused" stays `degraded` only once accepted |
+| RR-25 import side effects | Accepted | Migrations scoped to imported collections (`fcf83d9`) | DR restores native backups (ADR-HA-5) |
+| RR-26 missing catalogue marker fails open | Accepted | Fails closed in production (`8ffdc47`) | Catalogue `degraded` policy depends on it |
+| RR-27 reconciliation scale | Improved, continued in RR-31 and RR-34 | Pages, cursor, indexed look-ups (`9b2ea92`, `94184d5`) | HA-05b's leased job renews between months |
+| RR-28 wallet recompute nested connection | Addressed; awaiting re-review | One transaction, transaction lock (`4e66578`) | HA-04: no session locks left on pooled connections in billing |
+| RR-29 late settlement race | Addressed; awaiting re-review | Wallet lock then order row, decided on the current reservation (`c3e8460`) | Lock order wallet → row is a rule for HA-05b's adopters |
+| RR-30 ledger resolution integrity | Addressed except RR-33 | Serialised, canonical kind, amount and month (`fe5ad5a`) | — |
+| RR-31 full-sweep recovery | Addressed except RR-34 | Last successful full sweep persisted (`871fba2`) | HA-05b's job contract: retry until success |
+| RR-32 catalogue status vs gate | Fixed after the review head | One rule for both (`292dae1`) | HA-03 readiness reads `picking_blocked` |
+| RR-33 evidence override; same-invoice duplicate | Fixed; awaiting re-review | Separate finance approval, line-indexed allocations (`a0dd25e`) | — |
+| RR-34 orphan dealership; durable register | Fixed; awaiting re-review | Existence check, `billing_exceptions` register (`7fea11c`) | PR #38 shows the register |
 
 ```mermaid
 flowchart LR
-  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at 94184d5]
+  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at 7fea11c, HOLD]
   PR32 --> HA02[HA-02 config + identity]
   PR32 --> OCC[PR 38 Operations Control Centre]
   HA02 --> HA03[HA-03 health, readiness, drain, logs]
@@ -237,7 +245,10 @@ There is no partial gate.
 4. **HA-05a and HA-05b:** every background loop under a database lease with fencing, the shared Kredo token, the
    outbox, and the picker cache keyed on the shared marker.
 5. **HA-07:** the two-process failure drills passed, with evidence in `ha-acceptance.md`.
-6. **#37 closed by the reviewer**, including RR-22 to RR-27.
+6. **#37 closed by the reviewer**, including every finding in the section 1.2 register (RR-22 to RR-34).
+7. **Provider features and lease semantics validated in implementation (HA-R19):** the HA-04 and HA-05a tests run
+   against the actual provider plan (pooler mode, connection limits, `clock_timestamp()` and row-lock behaviour,
+   replica and DR features), not only a local PostgreSQL.
 
 **Enforced, not just written down:** until all of the above, the deploy preflight rejects a second replica and the
 single-instance guard stops a rollout overlap from running jobs twice (HA-02).

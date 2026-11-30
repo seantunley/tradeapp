@@ -5,6 +5,9 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 [ha-inventory.md](ha-inventory.md) (snapshot at `cad8db6`) and the delta in [ha-gap-matrix.md](ha-gap-matrix.md)
 (at `edf391a`, with RR-22 to RR-27 fixed at `9b2ea92` and awaiting re-review).
 
+**Revision 4** (issue #40, HA-R17 to HA-R19): ADR-HA-6, the writer epoch is defence in depth, not fencing;
+ADR-HA-1's external fencing is mandatory.
+
 **Revision 3** (re-review of PR #39, issue #40):
 - ADR-HA-3: `clock_timestamp()` after the lock, single-statement acquire and renew, a final check before commit,
   crash recovery by the next holder (HA-R10); per-vendor retry budgets and no claimed Kredo create idempotency (HA-R11).
@@ -356,6 +359,13 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
    after every finding is resolved and re-verified against the records (RR-24)**. RR-24 and RR-26 await re-review; until
    the reviewer accepts them this policy stays proposed. Both states are read from the shared database marker, not a
    process flag. A new shared-state condition joins `degraded` only with the same property.
+2b. **The writer epoch is defence in depth, not fencing (HA-R17).** An isolated old writer reads its *own* epoch,
+   which still matches, so a database-local check can never prove it has lost authority. Fencing is external and
+   mandatory (ADR-HA-1): revoke its credentials, cut its network path, terminate its sessions, before promotion.
+   A writable logical standby must not pass readiness just because its local epoch matches: until it is promoted,
+   its application role is read-only (or not granted at all), so the write probe fails; and instances reach a writer
+   only through the single routing setting the failover runbook changes. Writer authority is enforced by those
+   controls, independently of anything the application checks.
 2a. **Draining.** On shutdown (SIGTERM), readiness turns 503 at once. The process keeps serving in-flight requests
    for a grace period at least as long as the router's probe interval plus its timeout, then stops. Background jobs
    stop taking new work and release their leases. The traffic manager must treat 503 on `ready` as "send no new
