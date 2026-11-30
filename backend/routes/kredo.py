@@ -670,6 +670,10 @@ async def kredo_vin_history(
         # Dealers may only look up VINs on their own dealership's submissions.
         if not is_admin and not await _can_access_submission(sub, current):
             raise HTTPException(403, "You cannot access this submission")
+        # A fresh (paid) lookup is the owning dealership's to order; a cover agent from another dealership may
+        # only see what the owner already ordered (RTE-19..28).
+        if not is_admin and not payload.cache_only and sub.get("dealership_id") != current.get("dealership_id"):
+            payload.cache_only = True
 
         cached = ((sub.get("reports") or {}).get("kredo_vin_history") or None)
         if cached and not payload.refresh:
@@ -724,20 +728,25 @@ async def kredo_vin_history(
         # `result_data` field so the valuation PDF can render the full
         # accident-and-claim details on its own page (the PDF renderer
         # skips report_orders rows whose `result_data` is None).
-        dealer_id = current.get("dealership_id")
+        dealership_id = current.get("dealership_id")
         existing_bill = await db.report_orders.find_one(
             {"submission_id": payload.submission_id, "type": "kredo_vin_history"}
         )
         if not existing_bill:
-            if not is_admin and dealer_id:
+            if not is_admin and dealership_id:
+                # A real charge (RTE-19..28): `dealer_id` holds the user and `dealership_id` the dealership (it
+                # used to put the dealership in `dealer_id`), and the amount reaches the wallet and invoices.
                 await db.report_orders.insert_one({
                     "id": str(uuid.uuid4()),
                     "submission_id": payload.submission_id,
-                    "dealer_id": dealer_id,
+                    "dealer_id": current["id"],
+                    "dealership_id": dealership_id,
                     "vin": vin,
                     "type": "kredo_vin_history",
-                    "name": "Accident / Claim History (Kredo VIN)",
+                    "name": "Accident / Claim History",
                     "cost_zar": KREDO_VIN_HISTORY_DEALER_COST_ZAR,
+                    "billing_charge_cents": int(round(float(KREDO_VIN_HISTORY_DEALER_COST_ZAR) * 100)),
+                    "vat_inclusive": False,
                     "status": "delivered",
                     "ordered_at": now,
                     "ordered_by": current["id"],
@@ -747,9 +756,11 @@ async def kredo_vin_history(
                 })
                 billed_amount = KREDO_VIN_HISTORY_DEALER_COST_ZAR
                 logger.info(
-                    "kredo_vin_history: billed R%s to dealer %s for sub %s",
-                    int(billed_amount), dealer_id, payload.submission_id,
+                    "kredo_vin_history: billed R%s to dealership %s for sub %s",
+                    int(billed_amount), dealership_id, payload.submission_id,
                 )
+                from routes.billing import _recompute_wallet
+                await _recompute_wallet(dealership_id)
         else:
             # Refresh / cache hit — keep the delivered `result_data`
             # up-to-date so the PDF always renders the latest fetch.
@@ -945,10 +956,38 @@ async def kredo_cartrust_order(
     if not vin or vin == "TBC":
         raise HTTPException(400, "Submission does not have a valid VIN")
 
-    # Guard: don't re-order if we already have a pending or completed report.
+    # Claim the order before calling Kredo (RTE-11): only one request can flip the report to "ordering", so a
+    # double tap can't pay Kredo twice. A report still "pending" after 24 h (Kredo never called back) can be
+    # ordered again, and an "ordering" claim older than 5 minutes (a crash mid-order) is released.
     existing = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
-    if existing and existing.get("status") in ("pending", "completed"):
-        return {"status": existing.get("status"), "report": existing}
+    now_dt = datetime.now(timezone.utc)
+    claim = await db.submissions.update_one(
+        {"id": payload.submission_id, "$or": [
+            {"reports.kredo_cartrust": {"$exists": False}},
+            {"reports.kredo_cartrust.status": {"$nin": ["pending", "completed", "ordering"]}},
+            {"reports.kredo_cartrust.status": "pending",
+             "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(hours=24)).isoformat()}},
+            {"reports.kredo_cartrust.status": "ordering",
+             "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
+        ]},
+        {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": now_utc(), "ordered_by_id": current["id"]}}},
+    )
+    if claim.matched_count == 0:
+        return {"status": (existing or {}).get("status"), "report": existing}
+    try:
+        return await _place_cartrust_order(payload, current, sub, vin)
+    except BaseException:
+        # The order wasn't placed: put the previous report state back so it can be retried.
+        if existing:
+            await db.submissions.update_one({"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering"},
+                                            {"$set": {"reports.kredo_cartrust": existing}})
+        else:
+            await db.submissions.update_one({"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering"},
+                                            {"$unset": {"reports.kredo_cartrust": ""}})
+        raise
+
+
+async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> dict:
 
     dealer_info = current.get("dealer_info") or {}
     licence_no = _extract_plate_from_license_disk(sub)

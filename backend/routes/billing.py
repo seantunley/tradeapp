@@ -112,11 +112,16 @@ router = APIRouter(prefix="/api", tags=["billing"])
 # and return rand as decimal (float) so the frontend can render as-is.
 # ---------------------------------------------------------------------------
 def zar_to_cents(v: Any) -> int:
+    """Rand to integer cents with exact decimal rounding (half up). Floats rounded R0.285 to 28c, and NaN or
+    infinity crashed with a 500 (RTE-19..28)."""
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
     try:
-        f = float(v)
-    except (TypeError, ValueError):
+        d = Decimal(str(v).strip())
+    except (InvalidOperation, ValueError):
+        raise HTTPException(400, "Invalid amount") from None
+    if not d.is_finite():
         raise HTTPException(400, "Invalid amount")
-    return int(round(f * 100))
+    return int((d * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def cents_to_zar(c: Any) -> float:
@@ -147,6 +152,20 @@ async def _next_ref(counter_key: str, prefix: str) -> str:
 # for cheap reads.
 # ---------------------------------------------------------------------------
 async def _recompute_wallet(dealership_id: str) -> dict:
+    """Recompute and store the wallet, one recompute per dealership at a time (RTE-16): two recomputes running
+    side by side could each read before the other's change and the slower one stored a stale balance. Under
+    the lock each recompute sees every change committed before it, so the last stored value is right.
+    ponytail: still sums the dealership's full history each time; keep a running ledger if that gets slow."""
+    pool = await _db.client._pool.get()
+    async with pool.acquire() as lock_conn:
+        await lock_conn.execute("SELECT pg_advisory_lock(hashtext($1))", "wallet:" + dealership_id)
+        try:
+            return await _recompute_wallet_unlocked(dealership_id)
+        finally:
+            await lock_conn.execute("SELECT pg_advisory_unlock(hashtext($1))", "wallet:" + dealership_id)
+
+
+async def _recompute_wallet_unlocked(dealership_id: str) -> dict:
     """Recompute wallet balance for a dealership from primary ledgers.
 
     Returns a dict with:
@@ -802,12 +821,14 @@ async def _invoice_line_items(dealership_id: str, start: datetime, end: datetime
                       "amount_cents": int(v["billing_charge_cents"]), "vat_inclusive": False})
     async for r in _db.report_orders.find(
         {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}, "delivered_at": window},
-        {"_id": 0, "id": 1, "submission_id": 1, "name": 1, "vin": 1, "billing_charge_cents": 1, "delivered_at": 1},
+        {"_id": 0, "id": 1, "submission_id": 1, "name": 1, "vin": 1, "billing_charge_cents": 1, "delivered_at": 1,
+         "type": 1, "vat_inclusive": 1},
     ).sort("delivered_at", 1):
-        lines.append({"type": "report", "source_id": r.get("id"), "submission_id": r.get("submission_id"),
+        lines.append({"type": "cover_fee" if r.get("type") == "cover_offer" else "report", "source_id": r.get("id"),
+                      "submission_id": r.get("submission_id"),
                       "charged_at": r.get("delivered_at"), "reference": None, "date": _local_date(r.get("delivered_at")),
                       "description": f"{r.get('name', 'Report')} · {r.get('vin', '')}".strip(),
-                      "amount_cents": int(r["billing_charge_cents"]), "vat_inclusive": False})
+                      "amount_cents": int(r["billing_charge_cents"]), "vat_inclusive": bool(r.get("vat_inclusive"))})
     return lines
 
 
@@ -890,6 +911,9 @@ async def ensure_billing_indexes() -> None:
     """Uniqueness the billing code relies on, enforced by the database. Called at startup.
     One invoice per dealership per period; one order per report type per submission."""
     await _db.dealer_invoices.create_index([("dealership_id", 1), ("period_start", 1)], unique=True, name="uniq_invoice_period")
+    # One cover per agent per car: a double tap can't place (and charge) two (RTE-10).
+    await _db.cover_offers.create_index([("submission_id", 1), ("agent_user_id", 1)], unique=True, name="uniq_cover_per_agent",
+                                        partialFilterExpression={"submission_id": {"$type": "string"}})
     for report_type in ("bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin"):
         await _db.report_orders.create_index(
             [("submission_id", 1)], unique=True, name=f"uniq_report_{report_type}",
@@ -1027,23 +1051,29 @@ async def admin_statement_pdf(
 
     events: list[tuple[str, str, str, int]] = []  # (iso_ts, kind, description, delta_cents)
     for pay in payments:
-        if pay.get("invoice_id"):
+        # The amount the wallet was credited (VAT on VAT-exclusive lines isn't wallet credit).
+        credit = int(pay.get("wallet_credit_cents", pay.get("amount_cents")) or 0)
+        if pay.get("kind") == "cover_fee":  # legacy: cover fees were once stored as negative payments
+            kind, desc = "Cover fee", pay.get("notes") or "Cover placed"
+        elif pay.get("invoice_id"):
             kind = "Payment (invoice)"
             desc = f"Payment received · ref {pay.get('bank_reference', '')} (against invoice)"
         else:
             kind = "Deposit top-up"
             desc = f"Deposit top-up · ref {pay.get('bank_reference', '')}"
-        events.append((pay.get("recorded_at") or "", kind, desc, +int(pay["amount_cents"])))
+        events.append((pay.get("recorded_at") or "", kind, desc, credit))
     for inv in invoices:
         events.append((inv.get("generated_at") or "", "Invoice raised", f"{inv['reference']} · {inv['period_label']}", 0))
     for rf in refunds:
         events.append((rf.get("recorded_at") or "", "Deposit refund", rf.get("reference", ""), -int(rf["amount_cents"])))
 
-    # Also, unbilled usage as an aggregated line so the balance ties up.
+    # Every charge on its own date (RTE-15: usage used to be one undated lump at today's date, so the running
+    # balance was wrong at every earlier date). Same lines and amounts the wallet and invoices use.
+    all_time = await _invoice_line_items(dealership_id, datetime(2000, 1, 1, tzinfo=SAST), datetime(2100, 1, 1, tzinfo=SAST))
+    kinds = {"submission": "Submission fee", "vin_report": "VIN report", "report": "Vehicle report", "cover_fee": "Cover fee"}
+    for li in all_time:
+        events.append((li.get("charged_at") or "", kinds.get(li["type"], "Charge"), li["description"], -int(li["amount_cents"])))
     wallet = await _recompute_wallet(dealership_id)
-    usage_cents = wallet["usage_cents"]
-    if usage_cents:
-        events.append((_now_utc(), "Cumulative usage debits", "Submissions + VIN report fees", -usage_cents))
 
     events.sort(key=lambda e: e[0])
     running = 0
@@ -1069,9 +1099,11 @@ async def admin_statement_pdf(
         f"<b>Wallet balance as at {date.today().isoformat()}: {_rand(wallet['balance_cents'])}</b>",
         styles["BodyText"],
     )]
-    pdf = _render_pdf("STATEMENT OF ACCOUNT", body, company, d)
+    pdf = await asyncio.to_thread(_render_pdf, "STATEMENT OF ACCOUNT", body, company, d)
+    # Header values must be latin-1: a name like "Société" crashed the download with a 500 (RTE-15).
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", d.get("name") or "dealership").strip("_") or "dealership"
     return Response(content=pdf, media_type="application/pdf", headers={
-        "Content-Disposition": f"inline; filename=statement_{d['name'].replace(' ','_')}_{date.today().isoformat()}.pdf",
+        "Content-Disposition": f"inline; filename=statement_{safe}_{date.today().isoformat()}.pdf",
     })
 
 

@@ -392,7 +392,12 @@ async def transfer_to_stock(
         "created_at": now_iso,
         "updated_at": now_iso,
     }
-    await db.stock_items.insert_one(doc)
+    try:
+        await db.stock_items.insert_one(doc)
+    except Exception as e:  # unique (submission_id): a double click lost the race (RTE-14)
+        if "duplicate" not in str(e).lower():
+            raise
+        raise HTTPException(409, "This vehicle is already in the stock list.")
 
     # Flag the submission so the vehicle-detail screen shows the badge
     # and locks the My Offer price.
@@ -621,7 +626,12 @@ async def mark_sold(
     if len(sold_at_val) == 10 and sold_at_val.count("-") == 2:
         sold_at_val = f"{sold_at_val}T00:00:00+00:00"
 
-    days_to_sell = _days_since(item.get("created_at"))
+    # Days from stocking to the sale date entered (a backdated sale used to count to today, RTE-19..28).
+    try:
+        days_to_sell = max(0, (datetime.fromisoformat(sold_at_val.replace("Z", "+00:00"))
+                                - datetime.fromisoformat(str(item.get("created_at")).replace("Z", "+00:00"))).days)
+    except (TypeError, ValueError):
+        days_to_sell = _days_since(item.get("created_at"))
     update = {
         "sold": True,
         "sold_at": sold_at_val,

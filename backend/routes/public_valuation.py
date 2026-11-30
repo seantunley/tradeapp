@@ -783,21 +783,38 @@ async def admin_deliver_public(sub_id: str, payload: DeliverIn, request: Request
         updates["delivered_whatsapp_at"] = now
         updates["last_whatsapp_message"] = wa_body
 
+    email_sent = None
     if "email" in payload.channels:
-        # Best-effort — the Resend email hook exists in
-        # server.py (`send_email_with_attachment` if available). We just
-        # log the intent here for the MVP; the frontend can also open a
-        # mailto: fallback.
-        updates["delivered_email_at"] = now
-        updates["last_email_subject"] = payload.email_subject or f"Your TradeAPP valuation for {sub['reference']}"
+        # Actually send it (RTE-13: this used to record the email as delivered without sending anything).
+        # Only a successful send is recorded as delivered; a failure is logged and reported to the admin.
+        from html import escape as _html_escape
+        from server import send_email
+        subject = payload.email_subject or f"Your TradeAPP valuation for {sub['reference']}"
+        body_text = (payload.email_body or "").replace("{{pdf_url}}", pdf_url)
+        if pdf_url not in body_text:
+            body_text += f"\n\nYour valuation: {pdf_url}"
+        html_body = "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px\">" + \
+            _html_escape(body_text).replace("\n", "<br/>") + "</div>"
+        to_addr = (sub.get("seller") or {}).get("email")
+        email_sent = bool(to_addr) and await send_email(to=to_addr, subject=subject, html=html_body)
+        updates["last_email_subject"] = subject
         updates["last_email_body"] = payload.email_body
+        if email_sent:
+            updates["delivered_email_at"] = now
+            updates["last_email_error"] = None
+        else:
+            updates["last_email_error"] = "No email address on the lead" if not to_addr else "Email could not be sent (see System Log)"
+            logger.error("Public valuation %s: valuation email not sent (%s)", sub["reference"], updates["last_email_error"])
 
-    await db.public_submissions.update_one(
-        {"id": sub["id"]}, {"$set": updates}
-    )
+    if updates:
+        await db.public_submissions.update_one(
+            {"id": sub["id"]}, {"$set": updates}
+        )
 
     return {
-        "delivered": True,
+        "email_sent": email_sent,
+        "email_error": updates.get("last_email_error"),
+        "delivered": bool(updates.get("delivered_whatsapp_at") or updates.get("delivered_email_at")),
         "pdf_url": pdf_url,
         "wa_number": sub["seller"]["phone"].lstrip("+"),
         "email": sub["seller"]["email"],

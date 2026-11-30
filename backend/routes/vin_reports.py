@@ -1095,7 +1095,13 @@ async def admin_list_report_orders(
         if from_:
             rng["$gte"] = from_
         if to:
-            rng["$lte"] = to
+            # A bare date means "up to and including that day": stored times like 2026-11-30T08:00 sort after
+            # "2026-11-30", so `$lte` dropped the whole last day (RTE-19..28).
+            if len(to) == 10:
+                from datetime import date as _date, timedelta as _td
+                rng["$lt"] = (_date.fromisoformat(to) + _td(days=1)).isoformat()
+            else:
+                rng["$lte"] = to
         vq["ordered_at"] = rng
     if dealership_id:
         vq["dealership_id"] = dealership_id
@@ -1116,7 +1122,13 @@ async def admin_list_report_orders(
         if from_:
             rng["$gte"] = from_
         if to:
-            rng["$lte"] = to
+            # A bare date means "up to and including that day": stored times like 2026-11-30T08:00 sort after
+            # "2026-11-30", so `$lte` dropped the whole last day (RTE-19..28).
+            if len(to) == 10:
+                from datetime import date as _date, timedelta as _td
+                rng["$lt"] = (_date.fromisoformat(to) + _td(days=1)).isoformat()
+            else:
+                rng["$lte"] = to
         rq["ordered_at"] = rng
     if vendor:
         # report_orders.type uses vendor-slug prefixes (`outvin_spec`,

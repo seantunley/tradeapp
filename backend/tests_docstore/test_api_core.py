@@ -124,6 +124,25 @@ def test_deal_rules_permissions_and_ai_access(monkeypatch):
     assert perms["is_manager"] is True and perms["is_cover_agent"] is True and perms["is_pricing_agent"] is True
 
 
+def test_cover_fee_invoiced_and_statement_itemised(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import billing
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"name": "Société Motors"}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"billing_charge_cents": 5000}})
+        await db.report_orders.insert_one({"id": "cv1", "type": "cover_offer", "dealership_id": "DB", "name": "Cover Offer · TA-9",
+                                           "billing_charge_cents": 1000, "vat_inclusive": True,
+                                           "delivered_at": "2026-11-05T08:00:00+00:00"})
+        lines = await billing._invoice_line_items("DB", *billing._period_bounds(2026, 11))
+        stmt = await api.get("/api/admin/dealerships/DB/statement.pdf", headers=auth(tokens["admin"]))
+        return lines, stmt, billing.zar_to_cents("0.285"), billing.zar_to_cents("1 000.10".replace(" ", ""))
+
+    lines, stmt, c1, c2 = run(monkeypatch, scenario)
+    cover = [li for li in lines if li["type"] == "cover_fee"]
+    assert cover and cover[0]["vat_inclusive"] is True and cover[0]["amount_cents"] == 1000
+    assert stmt.status_code == 200 and stmt.content[:5] == b"%PDF-"   # accented name no longer a 500
+    assert (c1, c2) == (29, 100010)                                     # exact decimal rounding
+
+
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
     monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)

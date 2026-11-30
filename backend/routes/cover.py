@@ -27,6 +27,8 @@ can re-import them for the non-cover code path that also references
 from __future__ import annotations
 
 import uuid
+
+from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -341,10 +343,9 @@ async def place_cover_offer(
 ):
     """Place OR update a binding cover offer.
 
-    Each call bills R10 to the agent's dealership on their next invoice —
-    including updates to an existing cover (the update is treated as a
-    fresh binding cover attempt with its own R10 charge). Previous prices
-    are pushed onto the offer's `history[]` for full auditability.
+    The FIRST cover an agent places on a car bills R10 (incl. VAT) to their dealership: debited from the
+    wallet and listed on the monthly invoice. Updating an existing cover is free. Previous prices are
+    pushed onto the offer's `history[]` for full auditability.
     """
     try:
         price = int(payload.get("price_zar") or 0)
@@ -427,17 +428,25 @@ async def place_cover_offer(
                 "reconditioning) are accurate."
             ),
         }
-        await db.cover_offers.insert_one(offer)
+        try:
+            await db.cover_offers.insert_one(offer)
+        except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
+            raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
         billing_note = f"Cover of R{price:,} placed on submission {sub.get('reference')}."
-    # Bill R10 to the pricing-agent — ONLY on the first-time cover
-    # placement (updates skip this via the early return above).
+    # Bill R10 to the agent's dealership — ONLY on the first-time cover placement (updates return early
+    # above). A proper charge (client decision 2026-11-30, RTE-10): VAT-inclusive like the R50 submission fee,
+    # debited from the wallet and listed on the monthly invoice and statement.
+    dealership_id_for_debit = current.get("dealership_id")
     await db.report_orders.insert_one({
         "id": str(uuid.uuid4()),
         "submission_id": sub_id,
         "dealer_id": current.get("id"),  # matches billing member_ids lookup
+        "dealership_id": dealership_id_for_debit,
         "type": "cover_offer",
         "name": f"Cover Offer · {sub.get('reference') or sub_id[:8]}",
         "cost_zar": COVER_OFFER_COST_ZAR,
+        "billing_charge_cents": int(round(COVER_OFFER_COST_ZAR * 100)) if dealership_id_for_debit else 0,
+        "vat_inclusive": True,
         "status": "delivered",
         "ordered_at": now_iso,
         "ordered_by": current["id"],
@@ -445,39 +454,7 @@ async def place_cover_offer(
         "note": billing_note,
         "cover_offer_id": cover_id,
     })
-    # -------- Phase 3a wallet debit (2026-09-08) --------
-    # Deduct COVER_OFFER_COST_ZAR from the agent dealership's wallet
-    # so /billing/my-summary reflects the R10 in real time. The
-    # `report_orders` insert above is retained but is orphaned re: the
-    # wallet ledger — `_recompute_wallet` (routes/billing.py:146-201)
-    # does NOT iterate `report_orders`. Wallet math is derived from
-    # dealer_payments (credits) - submissions.billing_charge_cents +
-    # vin_report_orders.billing_charge_cents (debits) - deposit_refunds.
-    # To get `_recompute_wallet` to treat a cover fee as a debit
-    # without editing billing.py we insert a `dealer_payments` doc
-    # with a NEGATIVE `amount_cents` — that's the only sign convention
-    # that lowers the balance through the existing recompute. Tagged
-    # `kind: "cover_fee"` for downstream reconciliation.
-    dealership_id_for_debit = current.get("dealership_id")
     if dealership_id_for_debit:
-        debit_cents = -int(COVER_OFFER_COST_ZAR * 100)
-        await db.dealer_payments.insert_one({
-            "id": str(uuid.uuid4()),
-            "dealership_id": dealership_id_for_debit,
-            "amount_cents": debit_cents,
-            "amount_zar": -COVER_OFFER_COST_ZAR,
-            "kind": "cover_fee",
-            "is_deposit": False,
-            "invoice_id": None,
-            "submission_id": sub_id,
-            "cover_id": cover_id,
-            "user_id": current["id"],
-            "recorded_at": now_iso,
-            "recorded_by": current["id"],
-            "payment_date": now.date().isoformat(),
-            "bank_reference": "",
-            "notes": billing_note,
-        })
         await _recompute_wallet_billing(dealership_id_for_debit)
     # Return the fresh cover doc so the UI can refresh without re-fetching.
     fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
@@ -712,7 +689,13 @@ async def admin_list_covers(
         if from_:
             rng["$gte"] = from_
         if to:
-            rng["$lte"] = to
+            # A bare date means "up to and including that day": stored times like 2026-11-30T08:00 sort after
+            # "2026-11-30", so `$lte` dropped the whole last day (RTE-19..28).
+            if len(to) == 10:
+                from datetime import date as _date, timedelta as _td
+                rng["$lt"] = (_date.fromisoformat(to) + _td(days=1)).isoformat()
+            else:
+                rng["$lte"] = to
         q["created_at"] = rng
     if agent_user_id:
         q["agent_user_id"] = agent_user_id

@@ -161,12 +161,18 @@ async def partner_vin_lookup(
     # -----------------------------------------------------------------
     limit_per_min = int(client.get("rate_limit_per_min") or 30)
     if limit_per_min > 0:
-        window_start_iso = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
-        recent = await db.partner_api_calls.count_documents({
+        # Reserve a slot first, then count (RTE-17): counting before recording let a burst of simultaneous
+        # requests all see room under the limit. A rejected request gives its slot back, so throttled calls
+        # don't extend the lock-out. Slots expire on their own (TTL index on `at`).
+        now_dt = datetime.now(timezone.utc)
+        await db.partner_api_rate.create_index("at", expireAfterSeconds=120)
+        await db.partner_api_rate.insert_one({"id": call_id, "client_id": client["id"], "at": now_dt})
+        recent = await db.partner_api_rate.count_documents({
             "client_id": client["id"],
-            "started_at": {"$gte": window_start_iso},
+            "at": {"$gte": now_dt - timedelta(seconds=60)},
         })
-        if recent >= limit_per_min:
+        if recent > limit_per_min:
+            await db.partner_api_rate.delete_one({"id": call_id})
             # Log the throttle so the admin can see them in the usage
             # audit trail. cost_billed_zar stays 0 — rejected calls are
             # never billed.
@@ -476,19 +482,17 @@ async def admin_partner_usage(
     if month:
         try:
             y, m = month.split("-")
-            start = datetime(int(y), int(m), 1, tzinfo=timezone.utc)
+            y, m = int(y), int(m)
         except Exception:
             raise HTTPException(400, "month must be YYYY-MM")
     else:
-        now = datetime.now(timezone.utc)
-        start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
-    # end = 1st of next month
-    end_m = start.month + 1
-    end_y = start.year
-    if end_m > 12:
-        end_m = 1
-        end_y += 1
-    end = datetime(end_y, end_m, 1, tzinfo=timezone.utc)
+        from routes.billing import SAST
+        local = datetime.now(SAST)
+        y, m = local.year, local.month
+    # The month runs 00:00 SAST on the 1st to the next 1st, like invoices (RTE-18).
+    from routes.billing import _period_bounds
+    start, end = _period_bounds(y, m)
+    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
     q = {"client_id": client_id, "started_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
     pipeline = [
