@@ -129,7 +129,7 @@ function RootNavigation() {
   useEffect(() => {
     if (loading) return;
     const inAuthGroup = segments[0] === "(auth)";
-    const inAppGroup = segments[0] === "(app)";
+    const inAppGroup = segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin");
     // Public, unauthenticated routes that are always accessible.
     const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support"]);
     const inPublic = PUBLIC_ROUTES.has(segments[0] || "");
