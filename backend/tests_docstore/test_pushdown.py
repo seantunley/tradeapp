@@ -42,18 +42,24 @@ FILTERS = [
     {"$and": [{"at": {"$gte": "2026-10"}}, {"n": {"$ne": 5}}]},
     {"id": {"$in": ["a", "c", "zz"]}},
     {"missing": {"$exists": False}, "n": {"$gte": 2}},
+    {"s": {"$lt": "ab"}},                       # "a\x00b" matches, but its jsonb copy reads "ab": SQL must let it through
+    {"s": {"$gte": "a", "$lte": "ab"}, "id": {"$ne": "k"}},
+    {"$or": [{"at": {"$lt": "2026-10-15"}}, {"s": {"$gt": "a"}}]},
     {},
 ]
 
-SORTS = [[("n", 1)], [("n", -1)], [("at", -1)], [("at", 1), ("n", -1)], [("deal.price", -1)], [("missing", 1)], [("s", 1)]]
+SORTS = [[("n", 1)], [("n", -1)], [("at", -1)], [("at", 1), ("n", -1)], [("deal.price", -1)], [("missing", 1)],
+         [("s", 1)], [("s", -1)]]
 SORT_FILTERS = FILTERS + [
     {"at": "2000-01-01"},                                                 # 450 rows, many ties: insertion order
     {"id": {"$in": ["b", "c", "e", "g", "h", "i", "z1", "z2"]}},          # numbers, strings, null and missing
     {"id": {"$in": ["j", "k", "l"]}},
+    {"id": {"$in": ["k", "l", "e", "a", "z3"]}},                          # strings and missing only: one-key fast path
 ]
 
 
-def test_pushdown_matches_full_scan(monkeypatch):
+@pytest.mark.parametrize("with_indexes", [False, True])
+def test_pushdown_matches_full_scan(monkeypatch, with_indexes):
     import docstore
     from docstore import AsyncIOMotorClient, _match, _sorted
     used = {"sql": 0, "python": 0}
@@ -66,13 +72,19 @@ def test_pushdown_matches_full_scan(monkeypatch):
     monkeypatch.setattr(docstore.Collection, "_sorted_matches", spy)
 
     async def go():
-        client = AsyncIOMotorClient(URL)
+        # With indexes, sequential scans are switched off so the planner takes the index paths even on a tiny table.
+        client = AsyncIOMotorClient(URL + ("&" if "?" in URL else "?") + "enable_seqscan=off" if with_indexes else URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
         coll = db.things
         try:
             # Enough filler that the batched limit path needs several batches.
             await coll.insert_many([{"id": f"z{i}", "n": i % 3, "at": "2000-01-01"} for i in range(450)])
             await coll.insert_many([dict(d) for d in DOCS])
+            if with_indexes:  # same results whichever plan Postgres picks
+                import query_indexes
+                monkeypatch.setattr(query_indexes, "QUERY_INDEXES", {"things": ["at", "s", "n"]})
+                assert len(await query_indexes.ensure_query_indexes(db)) == 11
+                assert await query_indexes.ensure_query_indexes(db) == []  # idempotent: nothing rebuilt
             everything = await coll.find({}, {"_id": 0}).to_list(None)
             problems = []
             for flt in FILTERS:

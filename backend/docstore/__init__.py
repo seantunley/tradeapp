@@ -43,7 +43,7 @@ from pymongo.errors import DuplicateKeyError, OperationFailure
 from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, UpdateResult
 
 from .aggregation import _aggregate
-from .query import _match, _pushable_scalar, _Where
+from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
 from .updates import _apply_update, _norm_sort, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
 from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's API)
@@ -288,10 +288,10 @@ class Collection:
                     )
         return pool
 
-    async def _select(self, flt, conn=None, for_update=False) -> list[tuple[str, dict]]:
+    async def _select(self, flt, conn=None, for_update=False, ordered=True) -> list[tuple[str, dict]]:
         w = _Where()
         where = w.filter(flt)
-        sql = f"SELECT _id, raw FROM {self._tbl}" + (f" WHERE {where}" if where else "") + " ORDER BY seq"
+        sql = f"SELECT _id, raw FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -339,7 +339,16 @@ class Collection:
             return None
         w = _Where()
         where = w.filter(flt)
-        odd, order = ["position(chr(92) || 'u0000' in raw) > 0"], []
+        base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
+        n_filter = len(w.args)
+        fast = None
+        if len(spec) == 1 and plain_field(spec[0][0]):
+            # Usual case: a date or name that is a string (or missing) on every candidate. Then Mongo's order is
+            # one plain key, which a query_indexes.py index serves directly (missing/null first when ascending).
+            f, direction = spec[0]
+            fast = (f"({not_string(f)} OR {NUL_ROWS})",
+                    f"{string_key(f)} " + ("DESC NULLS LAST" if direction < 0 else "ASC NULLS FIRST"))
+        odd, order = [NUL_ROWS], []
         for path, direction in spec:
             parts = path.split(".")
             p = f"{w.arg(parts)}::text[]"  # field names are parameters, never SQL text
@@ -350,22 +359,28 @@ class Collection:
             order += [f"CASE {typ} WHEN 'number' THEN 2 WHEN 'string' THEN 3 ELSE 1 END {d}",
                       f"CASE WHEN {typ} = 'number' THEN (doc #>> {p})::numeric END {d}",
                       f"(CASE WHEN {typ} = 'string' THEN doc #>> {p} END) COLLATE \"C\" {d}"]
-        base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
-        batch = max(need * 2, 200)
-        sql = f"SELECT raw {base} ORDER BY {', '.join(order)}, seq LIMIT {batch} OFFSET ${len(w.args) + 1}"
-        out: list[dict] = []
         pool = await self._conn_pool()
         async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
                                                   else c.transaction(isolation="repeatable_read", readonly=True)):
+            if fast and not await c.fetchval(f"SELECT 1 {base} AND {fast[0]} LIMIT 1", *w.args[:n_filter]):
+                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need)
             if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
                 return None
-            offset = 0
-            while len(out) < need:
-                rows = await c.fetch(sql, *w.args, offset)
-                out += [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
-                if len(rows) < batch:
-                    break
-                offset += batch
+            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need)
+
+    @staticmethod
+    async def _read_sorted(c, flt, base: str, args: list, order: str, need: int) -> list[dict]:
+        """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
+        batch = max(need * 2, 200)
+        sql = f"SELECT raw {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
+        out: list[dict] = []
+        offset = 0
+        while len(out) < need:
+            rows = await c.fetch(sql, *args, offset)
+            out += [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
+            if len(rows) < batch:
+                break
+            offset += batch
         return out[:need]
 
     # ---- reads
@@ -384,10 +399,18 @@ class Collection:
         where = w.filter(filter or {})
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
-            async with _acquire(pool) as c:
-                n = await c.fetchval(f"SELECT count(*) FROM {self._tbl}" + (f" WHERE {where}" if where else ""), *w.args)
+            base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
+            async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
+                                                      else c.transaction(isolation="repeatable_read", readonly=True)):
+                if not w.odd:
+                    n = await c.fetchval(f"SELECT count(*) {base}", *w.args)
+                else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
+                    odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
+                    n = await c.fetchval(f"SELECT count(*) {base} AND NOT {odd}", *w.args)
+                    n += sum(1 for r in await c.fetch(f"SELECT raw {base} AND {odd}", *w.args)
+                             if _match(_load(r["raw"]), filter or {}))
         else:
-            n = len(await self._select(filter or {}))
+            n = len(await self._select(filter or {}, ordered=False))  # a count needs no order
         n = max(0, n - (skip or 0))
         return min(n, limit) if limit else n
 

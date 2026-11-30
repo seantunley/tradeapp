@@ -167,15 +167,37 @@ def _pushable_scalar(v: Any) -> bool:
 
 _RANGE_SQL = {"$gt": ">", "$gte": ">=", "$lt": "<", "$lte": "<="}
 
+# Index-matchable SQL for a top-level field with a plain name (the only names inlined into SQL text; any other
+# path stays a parameter). query_indexes.py builds B-tree indexes on exactly these expressions, so they must
+# not change without changing the indexes.
+_PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}\Z")
+NUL_ROWS = "position(chr(92) || 'u0000' in raw) > 0"  # a string holding NUL: jsonb dropped it, raw has it
+
+
+def plain_field(key: str) -> bool:
+    return bool(_PLAIN.match(key)) and key != "_id"
+
+
+def string_key(field: str) -> str:
+    """The field's text when it is a string, compared byte-wise as Mongo does; NULL when missing or null."""
+    return f"((doc ->> '{field}') COLLATE \"C\")"
+
+
+def not_string(field: str) -> str:
+    """Rows whose value is neither a string nor null/missing: arrays, numbers, objects, dates, booleans."""
+    return f"(jsonb_typeof(doc -> '{field}') NOT IN ('string', 'null'))"
+
 
 class _Where:
     """Translate the parts of a filter SQL can narrow on. The SQL result is always a SUPERSET of the matches
     (rows are re-checked with _match in Python); `exact` stays True only while every clause was translated
-    with exactly Mongo's meaning, so the SQL alone can be trusted (used for count(*))."""
+    with exactly Mongo's meaning, so the SQL alone can be trusted (used for count(*)). `odd` lists conditions
+    for the rare rows where a string range can't be judged in SQL: exactness then holds for every other row."""
 
     def __init__(self):
         self.args: list[Any] = []
         self.exact = True
+        self.odd: list[str] = []
 
     def arg(self, v: Any) -> str:
         self.args.append(v)
@@ -216,10 +238,22 @@ class _Where:
         return (f"(jsonb_typeof(doc #> {path}) IS DISTINCT FROM '{typ}' OR "
                 f"CASE WHEN jsonb_typeof(doc #> {path}) = '{typ}' THEN {expr} {_RANGE_SQL[op]} {self.arg(value)} END)")
 
+    def string_range(self, field: str, ops: dict) -> str:
+        """All string range operators on a plain field as one index-usable clause. Only strings can match a string
+        range (Mongo compares like with like), so the SQL keeps strings in range plus the rows it can't judge:
+        other types (an array may hold a match) and NUL-bearing strings; the Python re-check decides those."""
+        cond = " AND ".join(f"{string_key(field)} {_RANGE_SQL[op]} {self.arg(v)}" for op, v in ops.items())
+        self.odd.append(f"{not_string(field)} OR {NUL_ROWS}")
+        return f"(({cond}) OR {not_string(field)} OR {NUL_ROWS})"
+
     def field(self, key: str, spec: Any) -> str | None:
         if not _is_ops(spec):
             return self.field_eq(key, spec)
         clauses = []
+        ranges = {op: v for op, v in spec.items() if op in _RANGE_SQL}
+        if ranges and plain_field(key) and all(isinstance(v, str) and "\x00" not in v for v in ranges.values()):
+            clauses.append(self.string_range(key, ranges))
+            spec = {op: v for op, v in spec.items() if op not in ranges}
         for op, arg in spec.items():
             mark = len(self.args)
             if op == "$eq":

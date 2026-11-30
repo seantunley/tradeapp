@@ -1,0 +1,103 @@
+"""Query indexes: what keeps lists and reports fast as the tables grow.
+
+The GIN index every table has already answers equality look-ups (by id, dealership, status, ...). Sorting by a
+date or name, and filtering on a date range, need a B-tree on that field; QUERY_INDEXES lists those fields (taken
+from the app's actual sorts and ranges). Each listed field gets:
+  - a B-tree on the field's string value, exactly docstore's sort and range expression (docstore.query.string_key),
+  - a small partial index on the rows where the field is not a string, so docstore's check "is every candidate a
+    string here?" (which decides whether the index order is Mongo's order) reads an index, not the table.
+Each listed table also gets a partial index on NUL-bearing rows, for the same check.
+
+Built with CREATE INDEX CONCURRENTLY (writes continue), in the background after start-up, by one instance at a
+time (advisory lock), and only the ones missing: once built, start-up costs a single catalogue query. An index
+left invalid by an interrupted build is dropped and rebuilt. They only add speed: a failure is logged and every
+query still returns the same results, just slower.
+"""
+import logging
+
+from docstore import _ident, _table_name
+from docstore.query import NUL_ROWS, not_string, string_key
+
+logger = logging.getLogger(__name__)
+
+QUERY_INDEXES = {
+    "submissions": ["created_at", "priced_at"],
+    "users": ["created_at"],
+    "dealerships": ["name", "created_at"],
+    "dealer_invoices": ["generated_at"],
+    "dealer_payments": ["recorded_at"],
+    "deposit_refunds": ["recorded_at"],
+    "cover_offers": ["created_at"],
+    "cover_declines": ["declined_at"],
+    "report_orders": ["ordered_at", "delivered_at"],
+    "vin_report_orders": ["ordered_at", "completed_at"],
+    "public_submissions": ["created_at", "deleted_at"],
+    "reward_redemptions": ["requested_at"],
+    "reward_ledger": ["at"],
+    "submission_drafts": ["updated_at"],
+    "partner_api_clients": ["created_at"],
+    "partner_api_calls": ["started_at"],
+    "password_resets": ["created_at"],
+    "push_tokens": ["updated_at"],
+}
+
+
+def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
+    """(name, CREATE statement with {tbl} for the table) for one collection: indexes, plus expression statistics
+    that tell the planner how rare non-string and NUL rows are (without them it guesses "many" and reads the
+    whole table instead of the small partial index)."""
+    base = _table_name(coll)[:24]
+    nul_expr = NUL_ROWS.rsplit(" > ", 1)[0]
+    specs = [(f"{base}__nul", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {NUL_ROWS}"),
+             (f"{base}__st_nul", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON ({nul_expr}) FROM {{tbl}}")]
+    for f in fields:
+        short = f[:30]
+        specs += [
+            (f"{base}__s_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({string_key(f)} ASC NULLS FIRST)"),
+            (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
+            (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
+        ]
+    return specs
+
+
+async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
+    """Build the missing query indexes; returns the names built."""
+    wanted = [(coll, name, sql) for coll, fields in QUERY_INDEXES.items() if only is None or coll in only
+              for name, sql in index_specs(coll, fields)]
+    pool = None
+    for coll in dict.fromkeys(c for c, _, _ in wanted):
+        pool = await db[coll]._conn_pool()  # creates the table if this database has never used it
+    if pool is None:
+        return []
+    built: list[str] = []
+    lock = f"query_indexes:{db._schema}"
+    async with pool.acquire() as conn:
+        if not await conn.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", lock):
+            logger.info("Query indexes: another instance is building them")
+            return built
+        try:
+            state = {r["relname"]: r["indisvalid"] for r in await conn.fetch(
+                "SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1", db._schema)}
+            state.update({r["stxname"]: True for r in await conn.fetch(
+                "SELECT s.stxname FROM pg_statistic_ext s JOIN pg_namespace n ON n.oid = s.stxnamespace "
+                "WHERE n.nspname = $1", db._schema)})
+            changed = set()
+            for coll, name, sql in wanted:
+                if state.get(name):
+                    continue
+                try:
+                    if name in state:  # invalid: an earlier concurrent build was interrupted
+                        await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {_ident(db._schema)}.{_ident(name)}")
+                    await conn.execute(sql.format(name=_ident(name), qname=f"{_ident(db._schema)}.{_ident(name)}", tbl=db[coll]._tbl))
+                    built.append(name)
+                    changed.add(coll)
+                except Exception as e:
+                    logger.error("Query index %s on %s not built (results unchanged, only slower): %s", name, coll, e)
+            for coll in changed:  # fill the new statistics now rather than at the next autovacuum
+                await conn.execute(f"ANALYZE {db[coll]._tbl}")
+        finally:
+            await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", lock)
+    if built:
+        logger.info("Query indexes built: %s", ", ".join(built))
+    return built

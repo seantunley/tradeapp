@@ -329,6 +329,16 @@ async def seed_data():
             "Refusing to start: required unique indexes could not be built: " + ", ".join(failed)
             + ". Remove the duplicates (scripts/find_duplicates.py, scripts/fix_duplicate_references.py) and restart."
         )
+    # Sort and date-range indexes (query_indexes.py): built in the background without blocking writes, only when
+    # missing, by one instance at a time. Speed only, so start-up doesn't wait for them.
+    from query_indexes import ensure_query_indexes
+
+    async def _query_indexes():
+        try:
+            await ensure_query_indexes(db)
+        except Exception:
+            logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
+    _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
 
     # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
     try:
