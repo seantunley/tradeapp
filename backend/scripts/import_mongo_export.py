@@ -172,7 +172,8 @@ async def _import(args, client, live, pool) -> int:
         raise Refused(2, f"'{live.name}' already has data: {_held(before)}. Re-run with --replace. Nothing was changed.")
 
     # Load and verify in a staging schema.
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    # Down to the microsecond: two runs in the same second must not collide on the backup or staging schema name.
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
     staging = client[f"{live.name}_staging_{stamp}"]
     try:
         for coll, docs in parsed:
