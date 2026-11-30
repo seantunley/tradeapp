@@ -62,6 +62,7 @@ export default function AppLayout() {
   if (Platform.OS === "web" && isAdmin && width >= 1024) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <Pressable onPress={() => router.push("/operations" as never)} style={{ padding: 12, backgroundColor: colors.paper }}><Text style={{ color: colors.primary, fontWeight: "600" }}>Operations Control Centre</Text></Pressable>
         <WebAdminDashboard
           onLogout={async () => {
             await logout();
