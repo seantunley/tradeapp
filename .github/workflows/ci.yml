@@ -80,6 +80,8 @@ jobs:
           n=$(npx tsc --noEmit -p tsconfig.json | grep -c "error TS" || true)
           echo "TypeScript errors: $n (allowed: $max)"
           test "$n" -le "$max"
+      - name: Screen smoke tests
+        run: npx jest --ci
       - name: Lint (ratchet)
         run: |
           max=$(jq .eslint_errors ../.github/quality-baseline.json)
