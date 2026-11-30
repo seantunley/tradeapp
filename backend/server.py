@@ -252,6 +252,8 @@ _init_billing(
 app.include_router(billing_router)
 
 
+from routes.operations import router as operations_router, observe as observe_operations
+api_router.include_router(operations_router)
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
 app.include_router(governance_router)
@@ -297,6 +299,20 @@ async def _no_cache_for_authed_api(request, call_next):
     if path.startswith("/api/") and has_auth:
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     return response
+
+
+@app.middleware("http")
+async def _operations_metrics(request, call_next):
+    from time import monotonic
+    start = monotonic()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/operations/"):
+            observe_operations(status, (monotonic() - start) * 1000)
 
 
 # ============ Startup seed ============
