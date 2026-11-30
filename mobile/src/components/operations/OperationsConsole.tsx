@@ -69,6 +69,7 @@ export function OperationsConsole(p:Props){
   const [filter,setFilter]=useState("All");
   const [reason,setReason]=useState("");
   const [closing,setClosing]=useState<string|null>(null);
+  const [gridWidth,setGridWidth]=useState(0);
   const d=p.data;
   const services=d?.services??[];
   const healthy=services.filter(s=>s.status==="healthy").length;
@@ -91,8 +92,8 @@ export function OperationsConsole(p:Props){
   const servicePanel=<Panel title="Service health" subtitle={healthy+" healthy · "+failed+" affected · "+unknown+" unverified"}>
     <View style={S.row}>{["All","Issues","Unknown"].map(v=><Btn key={v} label={(filter===v?"● ":"")+v} onPress={()=>setFilter(v)}/>)}</View>
     <TextInput accessibilityLabel="Filter services" placeholder="Find a service" placeholderTextColor={C.muted} value={search} onChangeText={setSearch} style={S.input}/>
-    {serviceRows.map(s=><View key={s.id} style={S.tableRow}><View style={{flex:1,gap:3}}><Text style={S.body}>{human(s.id)}</Text><Text style={S.small}>{s.source??"Local telemetry"}</Text></View><Text style={S.small}>{latency(s.latency_ms)}</Text><Tag value={s.status}/></View>)}
-    {!serviceRows.length&&<Text style={S.muted}>No matching service observations.</Text>}
+    {(page==="Overview"?serviceRows.slice(0,8):serviceRows).map(s=><View key={s.id} style={S.tableRow}><View style={{flex:1,gap:3}}><Text style={S.body}>{human(s.id)}</Text><Text style={S.small}>{s.source??"Local telemetry"}</Text></View><Text style={S.small}>{latency(s.latency_ms)}</Text><Tag value={s.status}/></View>)}
+    {!serviceRows.length&&<Text style={S.muted}>No matching service observations.</Text>}{page==="Overview"&&serviceRows.length>8&&<Btn label={"View all "+serviceRows.length+" matching services"} onPress={()=>navigate("Infrastructure")} icon="arrow-forward-outline"/>}
   </Panel>;
   const topology=<Panel title="Infrastructure topology" subtitle="Logical service roles · not a verified network map">
     <View style={S.node}><Ionicons name="cloud-outline" size={24} color={C.blue}/><Text style={S.body}>TradeApp application</Text><Tag value={services.find(s=>s.id==="api")?.status??"unknown"}/></View>
@@ -107,10 +108,10 @@ export function OperationsConsole(p:Props){
     {open.slice(0,3).map(i=><View key={i.id} style={S.tableRow}><Tag value={i.severity}/><Text style={[S.body,{flex:1}]}>{i.message}</Text></View>)}
     {!d?.incidents.length&&!open.length&&<Text style={S.muted}>No active observations in available data. Coverage may be incomplete.</Text>}
   </Panel>;
-  const availableWidth=width-(wide&&!noc?192:0)-(wide?32:24);
+  const availableWidth=gridWidth||Math.max(0,width-(wide&&!noc?192:0)-(wide?32:24));
   const metricColumns=availableWidth>=1020?6:availableWidth>=600?3:availableWidth>=310?2:1;
-  const metricWidth=Math.max(0,(availableWidth-(metricColumns-1)*8)/metricColumns);
-  const metricGrid=<View style={S.grid}>
+  const metricWidth=Math.max(0,Math.floor((availableWidth-(metricColumns-1)*8)/metricColumns));
+  const metricGrid=<View style={S.grid} onLayout={e=>setGridWidth(e.nativeEvent.layout.width)}>
     <Metric width={metricWidth} title="API latency · p95" value={latency(d?.api.p95_ms)} detail="Local request sample · last 60s" icon="speedometer-outline"/>
     <Metric width={metricWidth} title="Database response" value={latency(d?.database.latency_ms)} detail="Includes connection acquisition" icon="server-outline" accent={C.green}/>
     <Metric width={metricWidth} title="Server errors" value={num(d?.api.errors)} detail={num(d?.api.requests)+" sampled requests"} icon="warning-outline" accent={d?.api.errors?C.red:C.green}/>
