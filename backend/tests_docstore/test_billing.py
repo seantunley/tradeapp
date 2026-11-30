@@ -543,3 +543,34 @@ def test_backfill_reports_a_charge_billed_twice_on_one_invoice_and_restarts_clea
     status = run_with_db(monkeypatch, scenario)
     assert status["doubled"] == ["submission:s2 on INV-A and INV-A"]            # line 2 repeats line 0's charge
     assert [f["line_index"] for f in status["findings"]] == [2]                 # lines 0 and 1 were restart work
+
+
+def test_unbillable_charges_stay_on_a_durable_register_until_a_full_sweep_clears_them(monkeypatch):
+    """#37 RR-34: a charge for a dealership that no longer exists, and an older malformed charge, are registered
+    (not invoiced to nobody, not silently counted as done); a later daily run, which doesn't see old months, keeps
+    them; once fixed, the next full sweep invoices what it can and clears them."""
+    from datetime import datetime, timezone
+
+    async def scenario(billing, db):
+        await db.dealerships.insert_one({"id": "D1", "name": "A"})
+        await db.dealer_invoices.insert_one({"id": "first", "dealership_id": "D0", "period_start": "2026-01-01",
+                                             "supplement": 0, "line_items": []})
+        await db.submissions.insert_many([
+            {"id": "gone1", "dealership_id": "Dgone", "billing_charge_cents": 5000, "created_at": "2026-03-03T10:00:00+00:00"},
+            {"id": 5, "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-04-03T10:00:00+00:00"}])
+        jan10 = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 10, tzinfo=timezone.utc))
+        jan11 = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 11, tzinfo=timezone.utc))
+        register = (await billing.admin_reconcile_exceptions(current={"id": "adm"}))["open"]
+        await db.submissions.update_one({"id": "gone1"}, {"$set": {"dealership_id": "D1"}})   # reassigned by an admin
+        await db.submissions.delete_one({"id": 5})
+        feb2 = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 2, 2, tzinfo=timezone.utc))
+        billed = {a["source_id"] for a in await db.invoice_allocations.find({}, {"_id": 0}).to_list(None)}
+        return jan10, jan11, register, feb2, billed
+
+    jan10, jan11, register, feb2, billed = run_with_db(monkeypatch, scenario)
+    assert jan10["full"] is True and jan10["failed"] == 0 and jan10["open_exceptions"] == 2
+    assert jan11["full"] is False and jan11["malformed"] == [] and jan11["open_exceptions"] == 2   # not overwritten
+    assert len(register) == 2 and {e["_id"] for e in register} >= {"submissions:gone1"}
+    assert sorted(e["reason"] for e in register) == ["a charge with no usable id",
+                                                     "an uninvoiced charge for dealership 'Dgone', which doesn't exist"]
+    assert feb2["full"] is True and feb2["open_exceptions"] == 0 and "gone1" in billed

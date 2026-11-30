@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 PAGE = 500
 CURSOR = "reconcile_cursor"
+EXCEPTIONS = "billing_exceptions"  # the durable register of charges reconciliation can't invoice (#37 RR-34)
 # Where each kind of charge lives and the time that decides its invoice month (as billing._invoice_line_items).
 CHARGES = (("submissions", "created_at", {"retracted": {"$ne": True}}),
            ("vin_report_orders", "completed_at", {}),
@@ -34,15 +35,15 @@ def _kind(coll: str, doc: dict) -> str:
     return "cover_fee" if doc.get("type") == "cover_offer" else "report"
 
 
-async def _uninvoiced(b, start: datetime, end: datetime, malformed: list) -> AsyncIterator[str]:
+async def _uninvoiced(b, start: datetime, end: datetime, malformed: list, known: set) -> AsyncIterator[str]:
     """The dealership of each charge in [start, end) that no invoice has billed, read a page at a time. A charge
-    the pages can't key or bill (no string id, or no dealership) is added to `malformed` and reported, never
-    silently skipped (#37 RR-31)."""
+    the pages can't key or bill (no string id, no dealership, or a dealership that doesn't exist) is added to
+    `malformed` as (key, reason), never silently skipped (#37 RR-31, RR-34)."""
     window = {"$gte": b._utc_iso(start), "$lt": b._utc_iso(end)}
     for coll, field, extra in CHARGES:
         base = {"billing_charge_cents": {"$gt": 0}, field: window, **extra}
         async for d in b._db[coll].find({**base, "id": {"$not": {"$type": "string"}}}, {"_id": 1, "id": 1}).limit(100):
-            malformed.append(f"{coll}: a charge with no usable id ({d.get('_id')})")
+            malformed.append((f"{coll}:_id:{d.get('_id')}", "a charge with no usable id"))
         last = None
         while True:
             # Keyset on id: order within the month doesn't matter, and one sort key lets docstore sort in SQL on the
@@ -55,10 +56,12 @@ async def _uninvoiced(b, start: datetime, end: datetime, malformed: list) -> Asy
             for d, li in zip(page, lines):
                 if invoice_ledger.charge_key(li) in billed:
                     continue
-                if isinstance(d.get("dealership_id"), str) and d["dealership_id"]:
-                    yield d["dealership_id"]
+                did = d.get("dealership_id")
+                if isinstance(did, str) and did in known:
+                    yield did
                 else:
-                    malformed.append(f"{coll}:{d['id']}: an uninvoiced charge with no dealership")
+                    malformed.append((f"{coll}:{d['id']}", f"an uninvoiced charge for dealership {did!r}, which doesn't exist"
+                                      if did else "an uninvoiced charge with no dealership"))
             if len(page) < PAGE:
                 break
             last = page[-1].get("id")
@@ -92,9 +95,12 @@ async def reconcile_uninvoiced_charges(now: Optional[datetime] = None, full: Opt
     generated = failed = 0
     first_open = None
     malformed: list = []
+    started = b._now_utc()
+    # ponytail: every dealership id in memory, fine for thousands; query per charge if it ever grows past that
+    known = {d["id"] async for d in b._db.dealerships.find({}, {"_id": 0, "id": 1}) if isinstance(d.get("id"), str)}
     month = scan_from
     while month < end:
-        dealers = {d async for d in _uninvoiced(b, *b._period_bounds(month.year, month.month), malformed)}
+        dealers = {d async for d in _uninvoiced(b, *b._period_bounds(month.year, month.month), malformed, known)}
         for did in sorted(dealers):
             try:
                 if await b._create_invoice(did, month.year, month.month, "system:reconcile"):
@@ -107,21 +113,31 @@ async def reconcile_uninvoiced_charges(now: Optional[datetime] = None, full: Opt
     exceptions = cursor.get("exceptions", 0)
     if full:
         exceptions = 0
-        async for _ in _uninvoiced(b, datetime(2000, 1, 1, tzinfo=b.SAST), began, malformed):
+        async for _ in _uninvoiced(b, datetime(2000, 1, 1, tzinfo=b.SAST), began, malformed, known):
             exceptions += 1
+    # The register keeps each problem charge until a full sweep no longer finds it; a daily run, which sees only
+    # recent months, adds to it but never clears it (#37 RR-34).
+    for key, reason in malformed:
+        await b._db[EXCEPTIONS].update_one({"_id": key}, {"$set": {"reason": reason, "last_seen": started, "open": True},
+                                                          "$setOnInsert": {"first_seen": started}}, upsert=True)
+    if full and not failed:
+        await b._db[EXCEPTIONS].update_many({"open": True, "last_seen": {"$lt": started}},
+                                            {"$set": {"open": False, "cleared_at": started}})
+    open_count = await b._db[EXCEPTIONS].count_documents({"open": True})
     done = {"clean_before": (first_open or end).isoformat(), "exceptions": exceptions, "full": full,
-            "malformed": malformed[:50], "at": b._now_utc()}
+            "open_exceptions": open_count, "at": started}
     if full and not failed:
         done["full_sweep_month"] = this_month
     await b._db.billing_scheduler.update_one({"_id": CURSOR}, {"$set": done}, upsert=True)
-    if malformed:
-        logger.error("Invoice reconciliation found %s charges it can't invoice (no usable id or no dealership): %s",
-                     len(malformed), "; ".join(malformed[:10]))
+    if open_count:
+        logger.error("Invoice reconciliation: %s charges can't be invoiced (no usable id, or no existing dealership). "
+                     "See GET /api/admin/billing/reconcile-exceptions.", open_count)
     if generated or failed:
         logger.info("Invoice reconciliation: %s supplementary invoices, %s failed", generated, failed)
     if exceptions:
         logger.warning("%s charges dated before invoicing began (%s) are on no invoice and are not invoiced "
                        "automatically. Invoice their month from the admin billing page if they should be billed.",
                        exceptions, began.date().isoformat())
-    return {"generated": generated, "failed": failed, "exceptions": exceptions, "full": full, "malformed": malformed,
+    return {"generated": generated, "failed": failed, "exceptions": exceptions, "full": full,
+            "malformed": [f"{k}: {r}" for k, r in malformed], "open_exceptions": open_count,
             "from": scan_from.date().isoformat(), "to": end.date().isoformat()}

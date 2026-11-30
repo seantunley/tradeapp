@@ -1075,6 +1075,14 @@ class LedgerApprovalBody(BaseModel):
     note: str = Field(..., min_length=10, max_length=1000)
 
 
+@router.get("/admin/billing/reconcile-exceptions")
+async def admin_reconcile_exceptions(current: dict = Depends(_dep_require_admin)):
+    """Charges reconciliation can't invoice (no usable id, or no existing dealership), kept until a full sweep no
+    longer finds them (#37 RR-34)."""
+    from routes.billing_reconcile import EXCEPTIONS
+    return {"open": await _db[EXCEPTIONS].find({"open": True}).sort("first_seen", 1).to_list(500)}
+
+
 @router.post("/admin/billing/ledger/findings/{finding_id}/approvals")
 async def admin_ledger_approve(finding_id: str, body: LedgerApprovalBody, current: dict = Depends(_dep_require_admin)):
     try:
