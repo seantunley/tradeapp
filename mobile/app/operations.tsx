@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { apiFetch } from "@/src/api";
 
 type Snapshot = {
   observed_at: string; scope: string;
-  database: { status: string; latency_ms: number | null; size_bytes: number | null; pool_size?: number; pool_idle?: number; pool_max?: number };
+  database: { status: string; latency_ms: number | null; size_bytes: number | null; pool_size?: number; pool_idle?: number; pool_max?: number; stats?: Record<string, number> | null };
   api: { requests: number; errors: number; p95_ms: number | null; scope: string };
   services: { id: string; status: string }[];
   incidents: { severity: string; service: string; message: string }[];
   deployment: { version: string | null; region: string | null };
   modules: Record<string, { requests: number; errors: number }>;
   shared_status: string;
-  shared: { instances: { id: string; observed_at: string; stale: boolean }[]; incidents: { id: string; service: string; severity: string; message: string; acknowledged_at: string | null; resolved_at: string | null }[] } | null;
+  shared: { instances: { id: string; observed_at: string; stale: boolean }[]; incidents: { id: string; service: string; severity: string; message: string; acknowledged_at: string | null; resolved_at: string | null; notified_at?: string | null; last_attempt?: string | null }[] } | null;
 };
 
 export default function Operations() {
@@ -23,6 +23,9 @@ export default function Operations() {
   const [offline, setOffline] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<{instance: string; at: string; database_ms: number | null; api_p95_ms: number | null}[]>([]);
+  const [deploymentList, setDeploymentList] = useState<{status: string; items: {id: string; state: string; target: string; created_at_ms: number | null}[]} | null>(null);
+  const [reason, setReason] = useState("");
   useEffect(() => {
     if (user?.role !== "admin") return;
     let stopped = false;
@@ -42,6 +45,28 @@ export default function Operations() {
       }
     }
     refresh();
+    return () => { stopped = true; clearTimeout(timer); controller?.abort(); };
+  }, [user?.id, user?.role]);
+  useEffect(() => {
+    if (user?.role !== "admin") return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController;
+    async function refreshExtras() {
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      const [h, d] = await Promise.allSettled([
+        apiFetch("/api/operations/history", { signal: controller.signal }),
+        apiFetch("/api/operations/deployments", { signal: controller.signal }),
+      ]);
+      clearTimeout(timeout);
+      if (!stopped) {
+        setHistory(h.status === "fulfilled" ? h.value.points : []);
+        setDeploymentList(d.status === "fulfilled" ? d.value : null);
+        timer = setTimeout(refreshExtras, 60000);
+      }
+    }
+    refreshExtras();
     return () => { stopped = true; clearTimeout(timer); controller?.abort(); };
   }, [user?.id, user?.role]);
   if (user?.role !== "admin") return null;
@@ -64,6 +89,11 @@ export default function Operations() {
         <Text style={{ color: "#cbd5e1" }}>{title}</Text><Text style={{ color: "#fff", fontSize: 24, fontWeight: "600" }}>{value}</Text>
       </View>)}
     </View>
+    <Text style={{ color: "#fff", fontSize: 22 }}>Database diagnostics · cumulative counters</Text>
+    {Object.entries(data?.database.stats ?? {}).map(([key, value]) => <Text key={key} style={{ color: "#cbd5e1" }}>{key}: {value}</Text>)}
+    <Text style={{ color: "#fff", fontSize: 22 }}>Recent latency history · sampled each minute</Text>
+    {history.length === 0 && <Text style={{ color: "#cbd5e1" }}>History not available</Text>}
+    {history.slice(0, 20).map(point => <Text key={point.instance + point.at} style={{ color: "#cbd5e1" }}>{point.at} · {point.instance.slice(0,8)} · DB {label(point.database_ms," ms")} · API {label(point.api_p95_ms," ms")}</Text>)}
     <Text style={{ color: "#fff", fontSize: 22 }}>Service health</Text>
     {data?.services.map(service => <View key={service.id} style={{ flexDirection: "row", justifyContent: "space-between", padding: 12, backgroundColor: "#1e293b" }}>
       <Text style={{ color: "#fff" }}>{service.id}</Text><Text style={{ color: service.status === "healthy" ? "#86efac" : service.status === "failed" ? "#fca5a5" : "#fbbf24" }}>{service.status}</Text>
@@ -77,9 +107,19 @@ export default function Operations() {
     <Text style={{ color: "#cbd5e1" }}>Store: {data?.shared_status ?? "Unknown"}</Text>
     {data?.shared?.instances.map(instance => <Text key={instance.id} style={{ color: instance.stale ? "#fbbf24" : "#cbd5e1" }}>{instance.id.slice(0, 8)} · {instance.stale ? "Stale" : "Reporting"} · {instance.observed_at}</Text>)}
     <Text style={{ color: "#fff", fontSize: 22 }}>Incident history</Text>
+    <TextInput value={reason} onChangeText={setReason} placeholder="Reason to close a retired instance incident" placeholderTextColor="#94a3b8" maxLength={500} style={{ color: "#fff", padding: 12, borderWidth: 1, borderColor: "#475569" }} />
     {data?.shared?.incidents.map(incident => <View key={incident.id} style={{ backgroundColor: "#1e293b", padding: 12, gap: 8 }}>
       <Text style={{ color: "#fff" }}>{incident.severity} · {incident.message}</Text>
       <Text style={{ color: "#cbd5e1" }}>{incident.resolved_at ? "Resolved" : incident.acknowledged_at ? "Acknowledged" : "Open"}</Text>
+      <Text style={{ color: "#cbd5e1" }}>Alert: {incident.notified_at ? "Delivered" : incident.last_attempt ? "Attempted" : "Not confirmed"}</Text>
+      {!incident.resolved_at && <Pressable disabled={busy || reason.trim().length < 5} onPress={async () => {
+        setBusy(true); setActionMessage("");
+        try {
+          await apiFetch("/api/operations/incidents/close-retired", {method:"POST", body: JSON.stringify({incident_id:incident.id,reason:reason.trim()})});
+          setActionMessage("Retired incident closed."); setReason("");
+        } catch { setActionMessage("Closure refused or unavailable; active instances cannot be closed."); }
+        finally { setBusy(false); }
+      }}><Text style={{ color: "#93c5fd" }}>Close retired incident (requires reason)</Text></Pressable>}
       {!incident.resolved_at && !incident.acknowledged_at && <Pressable disabled={busy} onPress={async () => {
         setBusy(true); setActionMessage("");
         try {
@@ -92,6 +132,8 @@ export default function Operations() {
     <Text accessibilityLiveRegion="polite" style={{ color: "#cbd5e1" }}>{actionMessage}</Text>
     <Text style={{ color: "#fff", fontSize: 22 }}>Deployment</Text>
     <Text style={{ color: "#cbd5e1" }}>Version: {data?.deployment.version ?? "Unknown"} · Region: {data?.deployment.region ?? "Unknown"}</Text>
+    <Text style={{ color: "#cbd5e1" }}>Vercel inventory: {deploymentList?.status ?? "Unavailable"}</Text>
+    {deploymentList?.items.map(item => <Text key={item.id} style={{ color: item.state === "ERROR" ? "#fca5a5" : "#cbd5e1" }}>{item.target} · {item.state} · {item.created_at_ms ? new Date(item.created_at_ms).toISOString() : "Unknown time"} · {item.id}</Text>)}
     <Text style={{ color: "#94a3b8" }}>Failover, rollback and infrastructure mutations remain disabled pending provider provisioning and safety tests.</Text>
   </ScrollView>;
 }
