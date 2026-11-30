@@ -11,6 +11,9 @@ type Snapshot = {
   services: { id: string; status: string }[];
   incidents: { severity: string; service: string; message: string }[];
   deployment: { version: string | null; region: string | null };
+  modules: Record<string, { requests: number; errors: number }>;
+  shared_status: string;
+  shared: { instances: { id: string; observed_at: string; stale: boolean }[]; incidents: { id: string; service: string; severity: string; message: string; acknowledged_at: string | null; resolved_at: string | null }[] } | null;
 };
 
 export default function Operations() {
@@ -18,6 +21,8 @@ export default function Operations() {
   const router = useRouter();
   const [data, setData] = useState<Snapshot | null>(null);
   const [offline, setOffline] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (user?.role !== "admin") return;
     let stopped = false;
@@ -53,7 +58,7 @@ export default function Operations() {
     <Pressable onPress={() => router.replace("/(app)")}><Text style={{ color: "#93c5fd" }}>Back to TradeApp</Text></Pressable>
     <Text style={{ color: "#fff", fontSize: 30, fontWeight: "700" }}>Operations Control Centre</Text>
     <Text style={{ color: offline ? "#fca5a5" : "#cbd5e1" }}>{offline ? "Telemetry unavailable — health unknown" : data ? "Near-real-time · local instance · " + data.observed_at : "Connecting to telemetry…"}</Text>
-    <Text style={{ color: "#fbbf24" }}>WIP · Read-only · HA not verified</Text>
+    <Text style={{ color: "#fbbf24" }}>WIP · HA not verified</Text>
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
       {cards.map(([title, value]) => <View key={title} style={{ backgroundColor: "#1e293b", borderRadius: 10, padding: 18, minWidth: 180, flexGrow: 1 }}>
         <Text style={{ color: "#cbd5e1" }}>{title}</Text><Text style={{ color: "#fff", fontSize: 24, fontWeight: "600" }}>{value}</Text>
@@ -66,8 +71,27 @@ export default function Operations() {
     <Text style={{ color: "#fff", fontSize: 22 }}>Current observations</Text>
     <Text style={{ color: "#cbd5e1" }}>{data ? data.incidents.length ? "Potential issues detected" : "No issues in available local telemetry; coverage incomplete" : "Unknown"}</Text>
     {data?.incidents.map(item => <Text key={item.service} style={{ color: "#fca5a5" }}>{item.severity} · {item.message}</Text>)}
+    <Text style={{ color: "#fff", fontSize: 22 }}>Application modules · local instance</Text>
+    {Object.entries(data?.modules ?? {}).map(([name, counts]) => <Text key={name} style={{ color: counts.errors ? "#fca5a5" : "#cbd5e1" }}>{name} · {counts.requests} requests · {counts.errors} errors</Text>)}
+    <Text style={{ color: "#fff", fontSize: 22 }}>Shared infrastructure telemetry</Text>
+    <Text style={{ color: "#cbd5e1" }}>Store: {data?.shared_status ?? "Unknown"}</Text>
+    {data?.shared?.instances.map(instance => <Text key={instance.id} style={{ color: instance.stale ? "#fbbf24" : "#cbd5e1" }}>{instance.id.slice(0, 8)} · {instance.stale ? "Stale" : "Reporting"} · {instance.observed_at}</Text>)}
+    <Text style={{ color: "#fff", fontSize: 22 }}>Incident history</Text>
+    {data?.shared?.incidents.map(incident => <View key={incident.id} style={{ backgroundColor: "#1e293b", padding: 12, gap: 8 }}>
+      <Text style={{ color: "#fff" }}>{incident.severity} · {incident.message}</Text>
+      <Text style={{ color: "#cbd5e1" }}>{incident.resolved_at ? "Resolved" : incident.acknowledged_at ? "Acknowledged" : "Open"}</Text>
+      {!incident.resolved_at && !incident.acknowledged_at && <Pressable disabled={busy} onPress={async () => {
+        setBusy(true); setActionMessage("");
+        try {
+          await apiFetch("/api/operations/incidents/acknowledge", { method: "POST", body: JSON.stringify({ incident_id: incident.id }) });
+          setActionMessage("Acknowledged. Awaiting next telemetry refresh.");
+        } catch { setActionMessage("Acknowledgement not confirmed; refresh before retrying."); }
+        finally { setBusy(false); }
+      }}><Text style={{ color: "#93c5fd" }}>Acknowledge incident</Text></Pressable>}
+    </View>)}
+    <Text accessibilityLiveRegion="polite" style={{ color: "#cbd5e1" }}>{actionMessage}</Text>
     <Text style={{ color: "#fff", fontSize: 22 }}>Deployment</Text>
     <Text style={{ color: "#cbd5e1" }}>Version: {data?.deployment.version ?? "Unknown"} · Region: {data?.deployment.region ?? "Unknown"}</Text>
-    <Text style={{ color: "#94a3b8" }}>Failover, rollback and other write controls are disabled pending infrastructure and audit integration.</Text>
+    <Text style={{ color: "#94a3b8" }}>Failover, rollback and infrastructure mutations remain disabled pending provider provisioning and safety tests.</Text>
   </ScrollView>;
 }
