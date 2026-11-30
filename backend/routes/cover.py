@@ -37,6 +37,8 @@ from pydantic import BaseModel, Field
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from server import (
+    is_manager,
+    is_cover_agent,
     logger,
     db,
     get_current_user,
@@ -73,20 +75,36 @@ async def admin_toggle_pricing_agent(
     payload: dict,
     current: dict = Depends(require_admin),
 ):
-    """Admin-only toggle for a user's `is_pricing_agent` flag."""
+    """Legacy single toggle: grants or removes BOTH manager and cover-agent permissions."""
     enabled = bool(payload.get("enabled"))
     result = await db.users.update_one(
         {"id": user_id, "role": "dealer"},
-        {"$set": {"is_pricing_agent": enabled}},
+        {"$set": {"is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}},
     )
     if result.matched_count == 0:
         raise HTTPException(404, "Dealer user not found")
-    return {"ok": True, "user_id": user_id, "is_pricing_agent": enabled}
+    return {"ok": True, "user_id": user_id, "is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}
+
+
+@router.patch("/admin/users/{user_id}/permissions")
+async def admin_set_permissions(user_id: str, payload: dict, current: dict = Depends(require_admin)):
+    """Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}."""
+    updates = {k: bool(payload[k]) for k in ("is_manager", "is_cover_agent") if k in payload}
+    if not updates:
+        raise HTTPException(400, "Send is_manager and/or is_cover_agent.")
+    user = await db.users.find_one({"id": user_id, "role": "dealer"}, {"_id": 0})
+    if not user:
+        raise HTTPException(404, "Dealer user not found")
+    merged = {"is_manager": is_manager(user), "is_cover_agent": is_cover_agent(user), **updates}
+    merged["is_pricing_agent"] = merged["is_manager"] or merged["is_cover_agent"]  # kept for older app builds
+    await db.users.update_one({"id": user_id}, {"$set": merged})
+    return {"ok": True, "user_id": user_id, **merged}
 
 
 async def require_pricing_agent(current: dict = Depends(get_current_user)) -> dict:
-    if not current.get("is_pricing_agent"):
-        raise HTTPException(403, "This action is available to pricing agents only.")
+    """Give Cover endpoints: cover-agent permission."""
+    if not is_cover_agent(current):
+        raise HTTPException(403, "This action is available to cover agents only.")
     return current
 
 
@@ -551,7 +569,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     is_owner = sub.get("dealership_id") and sub["dealership_id"] == current.get("dealership_id")
     if not (is_admin or is_owner):
         # Pricing agent: only their own cover on this sub.
-        if current.get("is_pricing_agent"):
+        if is_cover_agent(current):
             own = await db.cover_offers.find_one(
                 {"submission_id": sub_id, "agent_user_id": current["id"]},
                 {"_id": 0},

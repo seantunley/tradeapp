@@ -36,6 +36,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from server import (
+    is_manager,
+    is_cover_agent,
     db,
     get_current_user,
     now_utc,
@@ -67,7 +69,7 @@ def _require_managerial(current: dict) -> None:
     manage on a dealer's behalf when supporting them."""
     if current.get("role") == "admin":
         return
-    if not current.get("is_pricing_agent"):
+    if not is_manager(current):
         raise HTTPException(
             403,
             "Managerial access required. Ask your dealership admin to enable it on your profile.",

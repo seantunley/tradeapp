@@ -85,6 +85,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from server import (
+    is_manager,
+    is_cover_agent,
     db,
     get_current_user,
     now_utc,
@@ -279,7 +281,7 @@ async def _can_write_stock(current: dict, item: dict) -> bool:
     """
     if current.get("role") == "admin":
         return True
-    if not current.get("is_pricing_agent"):
+    if not is_manager(current):
         return False
     my_dship = await _get_user_dealership_id(current)
     return (item.get("dealership_id") and item.get("dealership_id") == my_dship) or \
@@ -314,7 +316,7 @@ async def transfer_to_stock(
 
     # Caller must be managerial on this dealership (or admin).
     if current.get("role") != "admin":
-        if not current.get("is_pricing_agent"):
+        if not is_manager(current):
             raise HTTPException(403, "Only managerial users can transfer vehicles to stock.")
         my_dship = await _get_user_dealership_id(current)
         owner = sub.get("dealership_id")
@@ -434,7 +436,7 @@ async def untransfer_from_stock(
 
     # Managerial-only.
     if current.get("role") != "admin":
-        if not current.get("is_pricing_agent"):
+        if not is_manager(current):
             raise HTTPException(403, "Only managerial users can un-transfer stock.")
         my_dship = await _get_user_dealership_id(current)
         owner = sub.get("dealership_id")

@@ -180,7 +180,7 @@ export default function VehicleDetail() {
   // guard here, so the pre-Change-18 UX was: button spins, maybe fails
   // silently, dealer wonders why. Now we intercept client-side and show
   // a clear "contact your manager" alert BEFORE firing the API call.
-  const canOrderReports = isOwningDealer && !!((user as any)?.is_pricing_agent);
+  const canOrderReports = isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent);
 
   // Cross-platform alert — `Alert.alert` doesn't render on RN Web, so
   // fall back to the browser's native `window.alert` there. Native
@@ -2335,7 +2335,7 @@ export default function VehicleDetail() {
       | null
       | undefined;
     const canEditDealerOffer =
-      !isAdmin && isOwningDealer && !!((user as any)?.is_pricing_agent);
+      !isAdmin && isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent);
     const parsedDealerOffer = parseMoneyInput(dealOfferInput);
     const dealerOfferDirty =
       parsedDealerOffer !== null &&
@@ -3798,7 +3798,7 @@ export default function VehicleDetail() {
                   (() => {
                     const canEdit =
                       isAdmin ||
-                      (isOwningDealer && !!((user as any)?.is_pricing_agent));
+                      (isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent));
                     return (
                       <DealOutcomeCard
                         dealDone={effectiveDealDone}
@@ -4858,7 +4858,7 @@ export default function VehicleDetail() {
           (() => {
             const deal = (sub as any).deal as DealInfo | null | undefined;
             const canEditOffer =
-              !isAdmin && isOwningDealer && !!((user as any)?.is_pricing_agent);
+              !isAdmin && isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent);
             return (
               <DealerOfferCard
                 deal={deal}
@@ -5089,7 +5089,7 @@ export default function VehicleDetail() {
             routes are untouched but no longer called from the app. */}
         {!isCoverMode && (isAdmin || isOwningDealer) ? (
           (() => {
-            const canEdit = isAdmin || (isOwningDealer && !!((user as any)?.is_pricing_agent));
+            const canEdit = isAdmin || (isOwningDealer && !!((user as any)?.is_manager ?? (user as any)?.is_pricing_agent));
             return (
               <DealOutcomeCard
                 dealDone={effectiveDealDone}

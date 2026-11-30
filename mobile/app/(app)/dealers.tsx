@@ -21,6 +21,8 @@ type Dealer = {
   email: string;
   active?: boolean;
   is_pricing_agent?: boolean;
+  is_manager?: boolean;
+  is_cover_agent?: boolean;
   archived_at?: string | null;
   agreement_accepted_at?: string | null;
   dealer_info: { first_name: string; last_name: string; phone: string; job_title?: string | null };
@@ -357,17 +359,27 @@ export default function Dealers() {
     }
   };
 
+  // Two separate permissions (managerial rights in their own dealership; Give Cover on other dealerships).
+  // Users who only have the old combined flag hold both until an admin changes either.
+  const isManager = (d: Dealer) => !!(d.is_manager ?? d.is_pricing_agent);
+  const isCoverAgent = (d: Dealer) => !!(d.is_cover_agent ?? d.is_pricing_agent);
   const [savingPricingAgentId, setSavingPricingAgentId] = useState<string | null>(null);
-  const togglePricingAgent = async (dealer: Dealer, next: boolean) => {
+  const setPermission = async (dealer: Dealer, key: "is_manager" | "is_cover_agent", next: boolean) => {
     setSavingPricingAgentId(dealer.id);
     try {
-      await apiFetch(`/api/admin/users/${dealer.id}/pricing-agent`, {
+      const res = await apiFetch(`/api/admin/users/${dealer.id}/permissions`, {
         method: "PATCH",
-        body: JSON.stringify({ enabled: next }),
+        body: JSON.stringify({ [key]: next }),
       });
-      setDealers((prev) => prev.map((d) => (d.id === dealer.id ? { ...d, is_pricing_agent: next } : d)));
+      setDealers((prev) =>
+        prev.map((d) =>
+          d.id === dealer.id
+            ? { ...d, is_manager: res.is_manager, is_cover_agent: res.is_cover_agent, is_pricing_agent: res.is_pricing_agent }
+            : d,
+        ),
+      );
     } catch (e: any) {
-      showError(e.message || "Could not update managerial access");
+      showError(e.message || "Could not update access");
     } finally {
       setSavingPricingAgentId(null);
     }
@@ -650,18 +662,30 @@ export default function Dealers() {
                 )}
               </View>
               <View style={styles.activeCol}>
-                <Text style={styles.activeLabel}>
-                  {item.is_pricing_agent ? "MANAGERIAL" : "STANDARD"}
-                </Text>
+                <Text style={styles.activeLabel}>MANAGER</Text>
                 {savingPricingAgentId === item.id ? (
                   <ActivityIndicator size="small" color={colors.primary} />
                 ) : (
                   <Switch
-                    testID={`dealer-pricing-agent-toggle-${item.id}`}
-                    value={!!item.is_pricing_agent}
-                    onValueChange={(v) => togglePricingAgent(item, v)}
+                    testID={`dealer-manager-toggle-${item.id}`}
+                    value={isManager(item)}
+                    onValueChange={(v) => setPermission(item, "is_manager", v)}
                     trackColor={{ false: colors.border, true: colors.primary }}
-                    thumbColor={item.is_pricing_agent ? "#fff" : colors.textSecondary}
+                    thumbColor={isManager(item) ? "#fff" : colors.textSecondary}
+                  />
+                )}
+              </View>
+              <View style={styles.activeCol}>
+                <Text style={styles.activeLabel}>COVER AGENT</Text>
+                {savingPricingAgentId === item.id ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Switch
+                    testID={`dealer-cover-agent-toggle-${item.id}`}
+                    value={isCoverAgent(item)}
+                    onValueChange={(v) => setPermission(item, "is_cover_agent", v)}
+                    trackColor={{ false: colors.border, true: colors.primary }}
+                    thumbColor={isCoverAgent(item) ? "#fff" : colors.textSecondary}
                   />
                 )}
               </View>
@@ -924,7 +948,7 @@ export default function Dealers() {
         open={!!editingDealership}
         onClose={() => setEditingDealership(null)}
         dealership={editingDealership ? { id: editingDealership.id, name: editingDealership.name } : null}
-        onSaved={() => { load(); }}
+        onSaved={() => { load(showArchived); }}
       />
 
       {/* Add-user-to-existing-dealership modal (admin only). All users of a

@@ -283,7 +283,7 @@ export default function GiveCoverScreen() {
     }
   }, [load]);
 
-  if (!user?.is_pricing_agent) {
+  if (!(user?.is_cover_agent ?? user?.is_pricing_agent)) {
     return (
       <View style={[styles.blockedWrap, { backgroundColor: colors.bg }]}>
         <Ionicons name="lock-closed-outline" size={36} color={colors.textDisabled} />

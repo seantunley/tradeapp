@@ -366,7 +366,7 @@ export default function HomeScreen() {
   // the count without a manual pull-to-refresh.
   const [coversAvailable, setCoversAvailable] = useState<number | null>(null);
   const loadCoversAvailable = useCallback(async () => {
-    if (!user?.is_pricing_agent) {
+    if (!(user?.is_cover_agent ?? user?.is_pricing_agent)) {
       setCoversAvailable(null);
       return;
     }
@@ -383,7 +383,7 @@ export default function HomeScreen() {
     } catch {
       // Non-fatal — the tile just shows the base hint if the fetch fails.
     }
-  }, [user?.is_pricing_agent]);
+  }, [user?.is_cover_agent, user?.is_pricing_agent]);
   useEffect(() => { loadCoversAvailable(); }, [loadCoversAvailable]);
   useFocusEffect(useCallback(() => { loadCoversAvailable(); }, [loadCoversAvailable]));
 
@@ -487,7 +487,7 @@ export default function HomeScreen() {
     silver: "#D9DDE1",
   };
   const isAdmin = user?.role === "admin";
-  const isPricingAgent = !!user?.is_pricing_agent;
+  const isPricingAgent = !!(user?.is_cover_agent ?? user?.is_pricing_agent); // Give Cover permission
   const quickActions: QuickAction[] = isAdmin
     ? [
         { key: "dealers", label: "Dealers", hint: "Approve, edit & manage accounts", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },

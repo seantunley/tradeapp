@@ -100,6 +100,30 @@ def test_dealership_isolation_and_admin_only(monkeypatch):
     assert codes["admin audit log"] == 200
 
 
+def test_deal_rules_permissions_and_ai_access(monkeypatch):
+    async def scenario(api, tokens, db):
+        h = auth(tokens["b"])
+        no_manager = (await api.patch("/api/submissions/sub-b/deal", headers=h, json={"done": True})).status_code
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        sale_first = (await api.patch("/api/submissions/sub-b/deal", headers=h, json={"sale_price_zar": 100000})).status_code
+        nan = (await api.patch("/api/submissions/sub-b/deal", headers={**h, "Content-Type": "application/json"},
+                               content='{"done": true, "purchase_price_zar": NaN}')).status_code
+        ok = (await api.patch("/api/submissions/sub-b/deal", headers=h, json={"done": True, "purchase_price_zar": 90000})).status_code
+        # A cover agent from another dealership may read the car but not run AI tools on it.
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        agent_read = (await api.get("/api/submissions/sub-b", headers=auth(tokens["a"]))).status_code
+        agent_ai = (await api.post("/api/submissions/sub-b/market-analysis", headers=auth(tokens["a"]))).status_code
+        perms = (await api.patch("/api/admin/users/ua/permissions", headers=auth(tokens["admin"]), json={"is_manager": True})).json()
+        return no_manager, sale_first, nan, ok, agent_read, agent_ai, perms
+
+    no_manager, sale_first, nan, ok, agent_read, agent_ai, perms = run(monkeypatch, scenario)
+    assert no_manager == 403                     # manager permission required
+    assert sale_first == 400 and nan == 400      # no sale before purchase; NaN is a 400, not a 500
+    assert ok == 200
+    assert agent_read == 200 and agent_ai == 403
+    assert perms["is_manager"] is True and perms["is_cover_agent"] is True and perms["is_pricing_agent"] is True
+
+
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
     monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)

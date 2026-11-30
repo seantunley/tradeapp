@@ -39,6 +39,8 @@ from pydantic import BaseModel, EmailStr
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from server import (
+    is_manager,
+    is_cover_agent,
     agreement_is_current,
     db,
     get_current_user,
@@ -168,7 +170,9 @@ async def login(payload: LoginRequest):
             "dealership_id": dealership_id,
             "referral_code": referral_code,
             "referred_by": referred_by_payload,
-            "is_pricing_agent": bool(user.get("is_pricing_agent")),
+            "is_manager": is_manager(user),
+            "is_cover_agent": is_cover_agent(user),
+            "is_pricing_agent": is_manager(user) or is_cover_agent(user),  # older app builds
         },
     }
 
@@ -485,7 +489,9 @@ async def me(current: dict = Depends(get_current_user)):
                     "dealership": rb_dship_name,
                     "code": current.get("referred_by_code") or referrer.get("referral_code"),
                 }
-    current["is_pricing_agent"] = bool(current.get("is_pricing_agent"))
+    current["is_manager"] = is_manager(current)
+    current["is_cover_agent"] = is_cover_agent(current)
+    current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
     return {"user": current}
 
 
