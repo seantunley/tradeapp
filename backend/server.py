@@ -180,6 +180,7 @@ from routes.submission_edits import router as submission_edits_router
 from routes.drafts import router as drafts_router
 from routes.submissions import router as submissions_router
 from routes.account import router as account_router
+from routes.late_reports import router as late_reports_router
 from routes.app_info import router as app_info_router
 from routes.ads import router as ads_router
 from routes.rewards import router as rewards_router
@@ -214,6 +215,7 @@ api_router.include_router(submission_edits_router)
 api_router.include_router(drafts_router)
 api_router.include_router(submissions_router)
 api_router.include_router(account_router)
+api_router.include_router(late_reports_router)
 api_router.include_router(app_info_router)
 api_router.include_router(ads_router)
 api_router.include_router(rewards_router)

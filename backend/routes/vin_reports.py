@@ -469,7 +469,7 @@ async def order_vin_report(
     billed = billing_charge_cents > 0
     completed_at = now_utc()
     async with docstore.transaction(db):
-        await db.vin_report_orders.update_one(
+        done = await db.vin_report_orders.update_one(
             {"id": order_id, "status": "pending"},
             {"$set": {
                 "status": "completed",
@@ -481,7 +481,7 @@ async def order_vin_report(
             }},
         )
         # Mirror into report_orders, read by the dealer and admin billing views. Idempotent on the order id.
-        if dealer_id:
+        if dealer_id and done.matched_count:
             await db.report_orders.update_one(
                 {"vin_report_order_id": order_id},
                 {"$setOnInsert": {
@@ -505,6 +505,9 @@ async def order_vin_report(
                 }},
                 upsert=True,
             )
+    if not done.matched_count:
+        # Released uncharged while the vendor was answering (#37 RR-23): a stale completion never charges.
+        raise HTTPException(409, "This report took too long and was cancelled. You have not been charged; please order it again.")
     if dealer_id and billing_charge_cents:  # after commit; the wallet is derived, so a failure is caught up later
         try:
             from routes.billing import _recompute_wallet as _bill_recompute
@@ -538,7 +541,8 @@ async def my_orders(
     if current.get("role") != "admin":
         q["user_id"] = current["id"]
     cursor = db.vin_report_orders.find(q, {"_id": 0}).sort("ordered_at", -1).limit(limit)
-    rows = [r async for r in cursor]
+    from routes.late_reports import for_dealer
+    rows = [for_dealer(r, current) async for r in cursor]
     return {"orders": rows}
 
 
@@ -555,7 +559,8 @@ async def get_order(
         raise HTTPException(404, "Order not found")
     if current.get("role") != "admin" and row.get("user_id") != current["id"]:
         raise HTTPException(403, "You cannot access this order")
-    return {"order": row}
+    from routes.late_reports import for_dealer
+    return {"order": for_dealer(row, current)}
 
 
 # ---------------------------------------------------------------------------

@@ -268,7 +268,8 @@ async def release_stale_in_flight() -> int:
     """Release purchases cut off before their vendor answered (run by the scheduler), never charging them. A
     synchronous report or VIN order still in flight after IN_FLIGHT_SYNC_MINUTES is marked failed (VIN) or moved to
     the trash (reports), as a failed lookup would be. A CarTrust order with no callback after IN_FLIGHT_CARTRUST_DAYS
-    is marked expired and reported for an admin; a callback arriving later still completes it."""
+    is marked expired and reported for an admin. A completion arriving after release never charges blindly: a
+    synchronous one is refused, and a late CarTrust report is re-authorised or held (routes/late_reports.py, RR-23)."""
     import trash
     sync_cut, cartrust_cut = _in_flight_cutoffs()
     released = 0

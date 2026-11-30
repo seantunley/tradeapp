@@ -577,3 +577,35 @@ def test_push_payload_holds_no_account_data(monkeypatch):
     title, body, extra = sent[0]
     assert title == push_direct.NOTIFICATION_TITLE and body == push_direct.LOCK_SCREEN_BODY
     assert list(extra) == ["event_id"]                     # no title, message, amount, reference or link on the wire
+
+
+def test_stale_report_completions_never_charge(monkeypatch):
+    """#37 RR-23: a synchronous report whose order was released (uncharged) while the vendor was answering is
+    refused when it completes: no charge and no billing row, for VIN reports and reports on a submission."""
+    async def scenario(api, tokens, db):
+        await db.dealerships.update_many({"id": {"$in": ["DA", "DB"]}}, {"$set": {"pay_in_arrears": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Porsche", "vin": "WP0ZZZ99ZTS392124"}})
+
+        def released_on_insert(coll, release):
+            real = coll.insert_one
+
+            async def insert(doc, *a, **kw):
+                res = await real(doc, *a, **kw)
+                await release(doc["id"])       # release_stale_in_flight() lands while the vendor answers
+                return res
+            monkeypatch.setattr(coll, "insert_one", insert)
+        released_on_insert(db.vin_report_orders, lambda oid: db.vin_report_orders.update_one(
+            {"id": oid}, {"$set": {"status": "failed", "error": "Interrupted before the vendor answered; not charged."}}))
+        released_on_insert(db.report_orders, lambda oid: db.report_orders.delete_one({"id": oid}))
+        vin = await api.post("/api/vin-reports/order", headers=auth(tokens["a"]),
+                             json={"make": "Porsche", "vin": "WP0ZZZ99ZTS392124", "report_type": "porsche_vin"})
+        sub = await api.post("/api/submissions/sub-b/reports", headers=auth(tokens["b"]),
+                             json={"type": "porsche_vin", "accepted_charge": True})
+        orders = await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)
+        charged = await db.report_orders.count_documents({})
+        return vin.status_code, sub.status_code, orders, charged
+
+    vin, sub, orders, charged = run(monkeypatch, scenario)
+    assert vin == 409 and sub == 409
+    assert [o["status"] for o in orders] == ["failed"] and not orders[0].get("billing_charge_cents")
+    assert charged == 0                                                  # no billing row for either

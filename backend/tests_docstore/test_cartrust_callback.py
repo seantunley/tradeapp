@@ -172,3 +172,50 @@ def test_completion_is_set_once_and_charged_once(monkeypatch):
     assert after["completed_at"] == first["completed_at"] and after["billing_charge_cents"] == 10000
     assert after["result_data"]["pdf_url"] == "https://k/ok2.pdf"       # the ownership update refreshes the content
     assert charges == 1                                                  # one billing row, however many callbacks
+
+def test_late_report_after_release_is_reauthorised_or_held(monkeypatch):
+    """#37 RR-23: an order released uncharged (no callback for 7 days) whose report arrives later is charged only if
+    a new purchase would be allowed now; otherwise it is held, uncharged, until an admin charges or waives it."""
+    from routes import late_reports, vin_reports
+
+    async def scenario(db, callback):
+        await db.dealerships.insert_many([{"id": "D1", "name": "Spent"}, {"id": "D2", "name": "Funded"}])
+        await db.dealer_payments.insert_many([{"id": "p1", "dealership_id": "D1", "amount_cents": 10000, "wallet_credit_cents": 10000},
+                                              {"id": "p2", "dealership_id": "D2", "amount_cents": 50000, "wallet_credit_cents": 50000}])
+        # D1 spent the released R100 on something else before the late report arrived.
+        await db.report_orders.insert_one({"id": "spend", "dealership_id": "D1", "billing_charge_cents": 10000, "status": "delivered"})
+        await db.vin_report_orders.insert_many([order("A", "D1", "guid-a", "expired"), order("B", "D2", "guid-b", "expired"),
+                                                order("C", "D1", "guid-c", "expired")])
+        for guid in ("guid-a", "guid-b", "guid-c"):
+            await callback(client_guid=guid, download_url="https://k/ok.pdf", status="completed")
+        again = await callback(client_guid="guid-a", download_url="https://k/ok2.pdf", status="completed")  # stays held
+        await callback(client_guid="guid-a", status="failed")                                            # never demotes it
+        rows = {o["id"]: o for o in await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)}
+        held = (await late_reports.list_held(current={"id": "adm"}))["held"]
+        await db.vin_report_orders.update_one({"id": "A"}, {"$set": {"user_id": "u1"}})
+        dealer_view = (await vin_reports.get_order("A", current={"id": "u1", "role": "dealer"}))["order"]
+        admin_view = (await vin_reports.get_order("A", current={"id": "adm", "role": "admin"}))["order"]
+        waive = await late_reports.resolve_held("A", late_reports.ResolveBody(action="waive", note="Our delay"), current={"id": "adm"})
+        charge = await late_reports.resolve_held("C", late_reports.ResolveBody(action="charge", note="Agreed with dealer"),
+                                                 current={"id": "adm"})
+        twice = None
+        try:
+            await late_reports.resolve_held("C", late_reports.ResolveBody(action="waive", note="again"), current={"id": "adm"})
+        except Exception as e:
+            twice = getattr(e, "status_code", e)
+        after = {o["id"]: o for o in await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)}
+        charges = {r["id"] for r in await db.report_orders.find({"vin_report_order_id": {"$exists": True}}, {"_id": 0}).to_list(None)}
+        return again, rows, held, waive, charge, twice, after, charges, dealer_view, admin_view
+
+    again, rows, held, waive, charge, twice, after, charges, dealer_view, admin_view = run(monkeypatch, scenario)
+    assert "result_data" not in dealer_view and admin_view["result_data"]["pdf_b64"]   # held: not handed over unpaid
+    assert rows["B"]["status"] == "completed" and rows["B"]["billing_charge_cents"] == 10000   # funds available: charged
+    for oid in ("A", "C"):                                                                     # D1 has nothing left: held
+        assert rows[oid]["status"] == "late_held" and rows[oid]["billing_charge_cents"] == 0 and rows[oid]["billed"] is False
+    assert rows["A"]["result_data"]["pdf_url"] == "https://k/ok2.pdf"        # a later callback refreshes the held content only
+    assert sorted(h["id"] for h in held) == ["A", "C"] and "result_data" not in held[0]
+    assert waive == {"status": "completed", "charged": False} and after["A"]["billing_charge_cents"] == 0
+    assert after["A"]["late_resolution"]["note"] == "Our delay" and after["A"]["late_resolution"]["by"] == "adm"
+    assert charge == {"status": "completed", "charged": True} and after["C"]["billing_charge_cents"] == 10000
+    assert twice == 409
+    assert charges == {"B", "C"}                                             # billing rows only for what was charged

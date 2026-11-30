@@ -385,7 +385,10 @@ async def order_submission_report(
         "note": note,
         "mocked": False,
     }
-    await db.report_orders.update_one({"id": order_id}, {"$set": order})
+    done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
+    if not done.matched_count:
+        # Released uncharged while the vendor was answering (#37 RR-23): a stale completion never charges.
+        raise HTTPException(409, "This report took too long and was cancelled. You have not been charged; please order it again.")
     if dealership_id:
         try:
             from routes.billing import _recompute_wallet as _bill_recompute
