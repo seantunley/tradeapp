@@ -5,6 +5,7 @@ from starlette.middleware.cors import CORSMiddleware
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
 from pymongo.errors import DuplicateKeyError
 import governance
+import pdf_safety  # noqa: F401  (every PDF paragraph tolerates stray markup characters)
 import trash
 import os
 import re
@@ -337,6 +338,25 @@ REWARD_VOUCHER_PROVIDER = "Takealot"
 # Historical orders of those types keep rendering (see `_mock_report_data`
 # and the PDF branches further down), but the catalogue and the
 # ReportOrderCreate Literal reject any *new* orders with those types.
+# Bookkeeping fields every vendor result carries: they say nothing about the vehicle.
+_RESULT_META_KEYS = {
+    "status", "vin", "source", "fetched_at", "checked_at", "error", "message", "warnings", "make", "note", "vendor",
+    "provider", "cached", "option_counts", "unknown_codes", "url", "pdf_url", "country", "raw", "request_id",
+}
+
+
+def vendor_result_has_data(result) -> bool:
+    """True if a vendor answer holds any real value beyond bookkeeping. A lookup that "succeeds" with nothing
+    in it is not charged (client decision 2026-11-30, RPT-13)."""
+    def useful(v) -> bool:
+        if isinstance(v, dict):
+            return any(useful(x) for k, x in v.items() if k not in _RESULT_META_KEYS)
+        if isinstance(v, (list, tuple)):
+            return any(useful(x) for x in v)
+        return v not in (None, "", 0, False, [], {})
+    return isinstance(result, dict) and useful(result)
+
+
 # Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
 _LIVE_SUBMISSION_REPORTS = {"bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin"}
 
@@ -3950,35 +3970,8 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
         spec["option_counts"] = counts
         return spec
 
-    async def _bill_once_if_needed(vin_: str, dealer_id_: Optional[str]) -> None:
-        """Insert the R10 charge on `report_orders` at most once per
-        submission. Called from BOTH the cached and fresh paths so a
-        successful lookup always ends up billed exactly once — even if
-        the spec was cached before this billing rule existed."""
-        if not dealer_id_:
-            return
-        existing_bill = await db.report_orders.find_one(
-            {"submission_id": sub_id, "type": "bmw_options"},
-        )
-        if existing_bill:
-            return
-        now_ts = now_utc()
-        order = {
-            "id": str(uuid.uuid4()),
-            "submission_id": sub_id,
-            "dealer_id": dealer_id_,
-            "vin": vin_,
-            "type": "bmw_options",
-            "name": "BMW Factory Options",
-            "cost_zar": 10.0,
-            "status": "delivered",
-            "ordered_at": now_ts,
-            "ordered_by": current["id"],
-            "delivered_at": now_ts,
-            "note": "Factory-fitted options list fetched via Bimmervin for the supplied VIN.",
-        }
-        await db.report_orders.insert_one(order)
-        logger.info("bimmervin: billed R10 to dealer %s for sub %s", dealer_id_, sub_id)
+    # Admin lookups are TradeAPP's cost and are never billed to the dealer (client decision 2026-11-30, RPT-8:
+    # this used to write an R10 order the dealer hadn't agreed to, with no report data in it).
 
     # Cached OK snapshot for the same VIN? Return instantly. Cached error
     # snapshots still let the admin retry with a fresh Bimmervin call.
@@ -3988,10 +3981,6 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
         # Persist the refreshed descriptions too so the mobile GET picks
         # them up on its next load (single Mongo write, no external call).
         await db.submissions.update_one({"id": sub_id}, {"$set": {"bimmer_spec": enriched}})
-        # Bill R10 if we haven't yet for this submission (legacy caches
-        # captured before the billing rule existed still get charged the
-        # first time an admin views them, as agreed).
-        await _bill_once_if_needed(vin, sub.get("dealer_id"))
         return {"bimmer_spec": enriched, "cached": True}
 
     logger.info("bimmervin: fetching spec for sub=%s vin=%s (admin=%s)", sub_id, vin, current.get("email"))
@@ -4007,12 +3996,6 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
             {"id": sub_id},
             {"$set": {"bimmer_spec": spec}},
         )
-
-    # Bill R10 on the dealership when the fetch was successful. Handled
-    # through the same helper so cached + fresh both flow through one code
-    # path (and one idempotency check on `report_orders`).
-    if spec.get("status") == "ok":
-        await _bill_once_if_needed(vin, sub.get("dealer_id"))
 
     return {"bimmer_spec": spec, "cached": False}
 
@@ -4866,6 +4849,8 @@ async def order_submission_report(
             result_data = spec
             note = "Decoded from the Ferrari VIN structure — no external vendor call."
             mocked = False
+        if not vendor_result_has_data(result_data):
+            raise HTTPException(404, "Nothing was found for this VIN. You have not been charged.")
     except BaseException:
         await db.report_orders.delete_one({"id": order_id, "status": "processing"})
         raise
@@ -4971,6 +4956,8 @@ async def _build_valuation_pdf(
     import base64 as _b64
     from PIL import Image as PILImage
 
+    _prefetched = await _prefetch_pdf_images(sub)
+
     async def _fetch_image_bytes(uri: str) -> Optional[bytes]:
         """Return raw bytes for a Cloudinary URL or a base64 data-URL, or
         None if the URI is empty / unreachable."""
@@ -4981,10 +4968,11 @@ async def _build_valuation_pdf(
                 _, _, b64part = uri.partition(",")
                 return _b64.b64decode(b64part)
             if uri.startswith("http://") or uri.startswith("https://"):
-                async with httpx.AsyncClient(timeout=15.0) as cli:
-                    r = await cli.get(uri)
-                    r.raise_for_status()
-                    return r.content
+                if uri in _prefetched:
+                    return _prefetched[uri]
+                r = await _pdf_http().get(uri)
+                r.raise_for_status()
+                return r.content
         except Exception as e:
             logger.warning("PDF image fetch failed for %s: %s", uri[:80], e)
         return None
@@ -6176,7 +6164,7 @@ async def _build_valuation_pdf(
         if ma_wrap.get("model"):
             stamp_bits.append(f"Model: {ma_wrap['model']}")
         if ma.get("confidence"):
-            stamp_bits.append(f"Confidence: {ma['confidence'].upper()}")
+            stamp_bits.append(f"Confidence: {str(ma['confidence']).upper()}")  # AI may return a non-string
         if stamp_bits:
             story.append(Paragraph(" · ".join(stamp_bits), small))
             story.append(Spacer(1, 3))
@@ -6232,10 +6220,10 @@ async def _build_valuation_pdf(
                 story.append(Paragraph(f"•  {f}", small))
             story.append(Spacer(1, 3))
 
-        # Kredo alignment explanation.
+        # Market-guide alignment explanation (vendor names removed: white-label rule, RPT-15).
         if ma.get("kredo_alignment"):
-            story.append(Paragraph("<b>Kredo alignment</b>", body))
-            story.append(Paragraph(str(ma.get("kredo_alignment")), body))
+            story.append(Paragraph("<b>Market-guide alignment</b>", body))
+            story.append(Paragraph(pdf_safety.white_label(ma.get("kredo_alignment")), body))
             story.append(Spacer(1, 3))
 
         # Disclaimer — tiny grey text so admins know how the estimate was
@@ -6255,7 +6243,7 @@ async def _build_valuation_pdf(
             ["Tyre Spec", _P(tyre.get("tyre_spec") or "—")],
             ["Set of 4 Replacement", _P(_fmt_zar(tyre.get("total_replacement_estimate_zar")))],
             ["Fitment & Balance", _P(_fmt_zar(tyre.get("fitment_and_balance_zar")))],
-            ["Confidence", _P((tyre.get("confidence") or "—").upper())],
+            ["Confidence", _P(str(tyre.get("confidence") or "—").upper())],
         ]
         t_t = Table(tyre_rows, colWidths=[46 * mm, 140 * mm])
         t_t.setStyle(_row_style())
@@ -6926,6 +6914,8 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
     BLACK = rl_colors.HexColor("#000000")
     MUTED = rl_colors.HexColor("#666666")
 
+    _prefetched = await _prefetch_pdf_images(sub)
+
     async def _fetch(uri: str) -> Optional[bytes]:
         if not uri or not isinstance(uri, str):
             return None
@@ -6934,10 +6924,11 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
                 _, _, b64part = uri.partition(",")
                 return _b64.b64decode(b64part)
             if uri.startswith("http://") or uri.startswith("https://"):
-                async with httpx.AsyncClient(timeout=15.0) as cli:
-                    r = await cli.get(uri)
-                    r.raise_for_status()
-                    return r.content
+                if uri in _prefetched:
+                    return _prefetched[uri]
+                r = await _pdf_http().get(uri)
+                r.raise_for_status()
+                return r.content
         except Exception as e:
             logger.warning("recon PDF image fetch failed for %s: %s", uri[:80], e)
         return None
@@ -7182,9 +7173,10 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
 
     report_type = order.get("type") or "report"
     provider_map = {
-        "lightstone_verification": ("Lightstone", rl_colors.HexColor("#111111"), rl_colors.HexColor("#8ec7ff")),
-        "lightstone_repair":       ("Lightstone", rl_colors.HexColor("#111111"), rl_colors.HexColor("#f7c56e")),
-        "car_vertical":            ("carVertical", rl_colors.HexColor("#0f2540"), rl_colors.HexColor("#00b3ff")),
+        # White-label (RPT-15): the provider is never named on a TradeAPP document.
+        "lightstone_verification": ("TradeAPP", rl_colors.HexColor("#111111"), rl_colors.HexColor("#8ec7ff")),
+        "lightstone_repair":       ("TradeAPP", rl_colors.HexColor("#111111"), rl_colors.HexColor("#f7c56e")),
+        "car_vertical":            ("TradeAPP", rl_colors.HexColor("#0f2540"), rl_colors.HexColor("#00b3ff")),
     }
     provider_name, header_bg, accent = provider_map.get(
         report_type, ("Report", rl_colors.black, rl_colors.grey)
@@ -8189,6 +8181,8 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
     import base64 as _b64
     from PIL import Image as PILImage
 
+    _prefetched = await _prefetch_pdf_images(sub)
+
     async def _fetch_bytes(uri: Optional[str]) -> Optional[bytes]:
         if not uri or not isinstance(uri, str):
             return None
@@ -8197,10 +8191,11 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
                 _, _, b64part = uri.partition(",")
                 return _b64.b64decode(b64part)
             if uri.startswith("http://") or uri.startswith("https://"):
-                async with httpx.AsyncClient(timeout=15.0) as cli:
-                    r = await cli.get(uri)
-                    r.raise_for_status()
-                    return r.content
+                if uri in _prefetched:
+                    return _prefetched[uri]
+                r = await _pdf_http().get(uri)
+                r.raise_for_status()
+                return r.content
         except Exception as e:
             logger.warning("Profit PDF image fetch failed: %s", e)
         return None
@@ -8448,6 +8443,40 @@ async def download_profit_analysis_pdf(
     )
 
 
+
+
+# One HTTP client for PDF photo downloads, shared across requests (RPT-16: each photo used to open its own
+# client, one after another, with up to 15 s each).
+_PDF_HTTP_CLIENT: Optional[httpx.AsyncClient] = None
+
+
+def _pdf_http() -> httpx.AsyncClient:
+    global _PDF_HTTP_CLIENT
+    if _PDF_HTTP_CLIENT is None or _PDF_HTTP_CLIENT.is_closed:
+        _PDF_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(10.0), limits=httpx.Limits(max_connections=12))
+    return _PDF_HTTP_CLIENT
+
+
+async def _prefetch_pdf_images(sub: dict) -> dict:
+    """Download every photo a PDF may show, in parallel, so the builder waits for the slowest photo rather
+    than the sum of all of them. Missing or failed photos map to None (the builder skips them)."""
+    uris = [v for v in (sub.get("photos") or {}).values() if isinstance(v, str) and v.startswith(("http://", "https://"))]
+    for key in ("reconditioning_items", "recon_items"):
+        for item in sub.get(key) or []:
+            if isinstance(item, dict) and isinstance(item.get("photo"), str) and item["photo"].startswith(("http://", "https://")):
+                uris.append(item["photo"])
+    uris = list(dict.fromkeys(uris))
+
+    async def one(u):
+        try:
+            r = await _pdf_http().get(u)
+            r.raise_for_status()
+            return r.content
+        except Exception as e:
+            logger.warning("PDF image prefetch failed for %s: %s", u[:80], e)
+            return None
+
+    return dict(zip(uris, await asyncio.gather(*(one(u) for u in uris))))
 
 
 @api_router.get("/submissions/{sub_id}/valuation.pdf")
@@ -10443,8 +10472,11 @@ async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
             * cover fees   (R10 × initial cover placements)
             * advertising  (R1 000 × active advertising placements)
     """
+    # The month starts at 00:00 SAST on the 1st, like invoices (RPT-17..24: it used to start 2 h late, at UTC).
+    from routes.billing import SAST
     now = datetime.now(timezone.utc)
-    start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+    local_now = now.astimezone(SAST)
+    start = datetime(local_now.year, local_now.month, 1, tzinfo=SAST).astimezone(timezone.utc)
     start_iso = start.isoformat()
     now_iso = now.isoformat()
 

@@ -85,7 +85,7 @@ REPORT_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "kredo_service_history",
-        "label": "Service History (Kredo)",
+        "label": "Service History",
         # R175 excl VAT per Kredo's 2026-10-08 price email. Our wallet
         # ledger stores the amount exclusive — invoicing applies VAT
         # downstream.
@@ -104,7 +104,7 @@ REPORT_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "kredo_cartrust",
-        "label": "CarTrust NaTIS History",
+        "label": "NaTIS Ownership History",
         "cost_zar": 100,
         "blurb": "NaTIS-linked ownership history, colour, engine/chassis alignment and mileage timeline.",
         # CarTrust works for any registered SA vehicle regardless of make.
@@ -364,7 +364,8 @@ async def order_vin_report(
             raise RuntimeError(f"Report dispatcher missing for {entry['id']}")
     except KredoAPIError as e:
         logger.warning("order_vin_report: handled failure, continuing with: error = f'Kredo error: {e}'", exc_info=True)
-        error = f"Kredo error: {e}"
+        logger.warning("VIN report vendor call failed", exc_info=True)
+        error = "The report provider couldn't complete this lookup. You have not been charged."
     except HTTPException as e:
         # 4xx from client-side validation (missing plate, bad mileage,
         # decoder rejecting VIN etc) must propagate unchanged — those
@@ -419,9 +420,11 @@ async def order_vin_report(
     _vendor_status = None
     if isinstance(result, dict):
         _vendor_status = str(result.get("status") or "").lower().strip()
+    from server import vendor_result_has_data
     if (
         not result
         or (_vendor_status and _vendor_status not in {"ok", "success"})
+        or not vendor_result_has_data(result)  # "succeeded" with nothing in it: not charged (RPT-13)
     ):
         err_msg = "The vendor has no data for this VIN."
         if isinstance(result, dict):
@@ -557,6 +560,9 @@ async def get_order(
 # ---------------------------------------------------------------------------
 # GET /api/vin-reports/{order_id}/pdf — downloadable / previewable PDF
 # ---------------------------------------------------------------------------
+from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
+
+
 def _build_vin_report_pdf(order: dict) -> bytes:
     """Render a completed VIN report order as a single-file PDF.
 
@@ -590,7 +596,7 @@ def _build_vin_report_pdf(order: dict) -> bytes:
         buf, pagesize=A4,
         leftMargin=15 * mm, rightMargin=15 * mm,
         topMargin=12 * mm, bottomMargin=15 * mm,
-        title=f"{order.get('report_label') or 'VIN Report'} · {order.get('vin') or ''}",
+        title=f"{white_label(order.get('report_label')) or 'VIN Report'} · {order.get('vin') or ''}",
         author="TradeAPP",
     )
     story: list = []
@@ -599,7 +605,7 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     header_rows = [[
         Paragraph(
             "<font color='white' size='16'><b>TRADEAPP VIN REPORT</b></font><br/>"
-            f"<font color='white' size='10'>{order.get('report_label') or order.get('report_type') or ''}</font>",
+            f"<font color='white' size='10'>{white_label(order.get('report_label') or order.get('report_type'))}</font>",
             body,
         ),
         Paragraph(
@@ -634,7 +640,7 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     cost_display = f"R{cost}" if cost > 0 else "Free"
     meta = [
         [Paragraph("<b>MAKE</b>", small), Paragraph((order.get("make") or "—"), body)],
-        [Paragraph("<b>REPORT TYPE</b>", small), Paragraph(order.get("report_label") or order.get("report_type") or "—", body)],
+        [Paragraph("<b>REPORT TYPE</b>", small), Paragraph(white_label(order.get("report_label") or order.get("report_type")) or "—", body)],
         [Paragraph("<b>ORDERED BY</b>", small), Paragraph(order.get("ordered_by_name") or "—", body)],
         [Paragraph("<b>ORDERED AT</b>", small), Paragraph(ordered_at_display, body)],
         [Paragraph("<b>COST</b>", small), Paragraph(cost_display, body)],

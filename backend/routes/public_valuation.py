@@ -736,7 +736,7 @@ async def admin_public_market_values(sub_id: str, request: Request):
         logger.warning("admin_public_market_values: handled failure, continuing with: market_values = {'status': 'error', 'error': f'Kredo says: {", exc_info=True)
         market_values = {
             "status": "error",
-            "error": f"Kredo says: {e}",
+            "error": f"Market guide error: {e}",
             "fetched_at": now_iso,
         }
     except Exception as e:  # pragma: no cover

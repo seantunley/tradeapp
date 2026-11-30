@@ -439,8 +439,9 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
     except ValueError as e:  # the vehicle couldn't be mapped to Kredo's vocabulary
         mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc(), "unresolvable": True}
     except KredoAPIError as e:
-        logger.warning("_run_market_values_fetch: handled failure, continuing with: mv = {'status': 'error', 'error': str(e)[:240], 'fetched_at'", exc_info=True)
-        mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc()}
+        logger.warning("_run_market_values_fetch: market guide call failed", exc_info=True)
+        # The vendor's raw error stays in the system log; the user sees a plain message (RPT-17..24).
+        mv = {"status": "error", "error": "Market values are unavailable for this vehicle right now.", "fetched_at": now_utc()}
     except Exception as e:  # noqa: BLE001
         logger.warning("_run_market_values_fetch: handled failure, continuing with: mv = {'status': 'error', 'error': f'Unexpected market-value ", exc_info=True)
         mv = {

@@ -285,6 +285,10 @@ def decode_ferrari_vin(vin: str) -> dict[str, Any]:
     ambiguous = False
     cycle1_year = _MODEL_YEAR_CYCLE_1.get(p10)
     cycle2_year = _MODEL_YEAR_CYCLE_2.get(p10)
+    # A model year can't be in the future: '4' is 2004, not 2034 (RPT-12).
+    import datetime as _dt
+    if cycle2_year is not None and cycle2_year > _dt.date.today().year + 1:
+        cycle2_year = None
     era = (model_meta.get("era") or "").lower()
     prefers_modern = any(k in era for k in ("2010", "2011", "2012", "2013", "2014", "2015",
                                              "2016", "2017", "2018", "2019", "2020",

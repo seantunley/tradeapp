@@ -165,7 +165,7 @@ class KredoClient:
         logger.info("kredo_auth_ok client_id=%s expires_in=%ss", cached.client_id, 2 * 3600)
         return cached
 
-    async def _get_token(self, force_refresh: bool = False) -> str:
+    async def _get_token(self, force_refresh: bool = False, rejected: Optional[str] = None) -> str:
         if not force_refresh and self._valid():
             return self._token.token  # type: ignore[union-attr]
         async with self._lock:
@@ -173,6 +173,10 @@ class KredoClient:
             # were waiting on the lock.
             if not force_refresh and self._valid():
                 return self._token.token  # type: ignore[union-attr]
+            # A 401 retry only refreshes if the token it was rejected with is still current. If another
+            # call already refreshed, reuse that token: refreshing again would invalidate it (RPT-10).
+            if force_refresh and rejected and self._token and self._token.token != rejected and self._valid():
+                return self._token.token
             self._token = await self._authenticate()
             return self._token.token
 
@@ -198,7 +202,7 @@ class KredoClient:
 
         if r.status_code == 401:
             logger.warning("kredo_call_401 path=%s — refreshing token once", path)
-            token = await self._get_token(force_refresh=True)
+            token = await self._get_token(force_refresh=True, rejected=token)
             headers["authorizationToken"] = token
             try:
                 r = await self._http.post(path, headers=headers, json=payload)

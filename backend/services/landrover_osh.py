@@ -284,8 +284,29 @@ def parse_osh_home_page(html: str, vin: str) -> dict:
 # -----------------------------------------------------------------------------
 # Scraper
 # -----------------------------------------------------------------------------
-async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
-                              timeout_sec: int = 60) -> dict:
+# At most two Chromium scrapes at a time: each is a full browser, and unlimited parallel launches can exhaust
+# the server's memory (RPT-11).
+_SCRAPE_SLOTS = asyncio.Semaphore(2)
+_TOTAL_TIMEOUT_SEC = 90
+
+
+async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa", timeout_sec: int = 60) -> dict:
+    """Bounded wrapper: a free browser slot and the whole lookup (including any browser self-install) must
+    finish within _TOTAL_TIMEOUT_SEC, otherwise the dealer gets a clear error and is not charged (RPT-11:
+    a slow JLR site used to hold the request for ~170 s)."""
+    async def _run() -> dict:
+        async with _SCRAPE_SLOTS:
+            return await _fetch_landrover_osh(vin, country_label=country_label, timeout_sec=timeout_sec)
+    try:
+        return await asyncio.wait_for(_run(), timeout=_TOTAL_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        logger.warning("JLR service-history lookup timed out after %ss for vin=%s", _TOTAL_TIMEOUT_SEC, (vin or "")[:3] + "...")
+        return {"status": "error",
+                "error": "JLR's service-history site took too long to respond. Please try again in a few minutes."}
+
+
+async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
+                               timeout_sec: int = 60) -> dict:
     """Fetch service history for a Land Rover / Range Rover / Jaguar VIN.
 
     ``country_label`` is the visible-text label used to click the country
@@ -404,9 +425,11 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                 if "/home" not in result_url:
                     # Common failure: server 5xx or the VIN is unknown to JLR SA.
                     body_txt = (await page.inner_text("body"))[:300]
+                    # Vendor internals (URL, page body) go to the log, not to the dealer (RPT-17..24).
+                    logger.warning("JLR OSH no result page (URL=%s) body=%r", result_url, body_txt)
                     return {
                         "status": "error",
-                        "error": f"JLR OSH did not return a result page (URL={result_url}). Body: {body_txt!r}",
+                        "error": "JLR's service-history site didn't return a result for this VIN. Please try again later.",
                     }
 
                 html = await page.content()
