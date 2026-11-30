@@ -228,3 +228,47 @@ def test_import_guards_against_concurrent_writers_and_runs(tmp_path, monkeypatch
         assert importer(tmp_path, name, "--replace", app_env="prod").returncode == 4   # unknown APP_ENV
     finally:
         drop(name)
+
+def test_import_changes_no_rows_outside_the_export(tmp_path):
+    """#37 RR-25: the cut-over's rule migrations touch only imported collections, which the backup and manifest
+    cover. Invoices and push tokens left out of the export keep every row as it was, through import and rollback;
+    a table outside the export that can't carry its rule refuses the import instead of being "fixed"."""
+    from docstore import AsyncIOMotorClient
+    name = f"imp_{uuid.uuid4().hex[:8]}"
+
+    async def go():
+        server = AsyncIOMotorClient(URL)
+        db = server[name]
+        try:
+            await db.users.insert_one({"id": "u1", "email": "old@x.co"})
+            await db.dealer_invoices.insert_one({"id": "i1", "dealership_id": "D1", "period_start": "2026-01-01"})
+            await db.push_tokens.insert_many([{"device_token": "t1", "user_id": "u1", "updated_at": "2026-01-01"},
+                                              {"device_token": "t2", "user_id": "u1", "updated_at": "2026-01-02"}])
+            write(tmp_path, "users", [{"_id": "u2", "id": "u2", "email": "new@x.co"}])
+            done = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+            out = {"done": done.returncode, "invoice": await db.dealer_invoices.find_one({"id": "i1"}, {"_id": 0}),
+                   "tokens": await db.push_tokens.count_documents({})}
+            backup = done.stdout.split("--rollback ")[1].split()[0]
+            back = await asyncio.to_thread(importer, tmp_path, name, "--rollback", backup)
+            out.update(back=back.returncode, users=[u["email"] for u in await db.users.find({}).to_list(None)],
+                       invoice_after=await db.dealer_invoices.find_one({"id": "i1"}, {"_id": 0}))
+            # Now a duplicate binding outside the export, written before the rule existed (index dropped to allow it).
+            await db.push_tokens.drop_index("uniq_device_token")
+            await db.push_tokens.insert_one({"device_token": "t1", "user_id": "u9", "updated_at": "2026-02-01"})
+            refused = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+            out.update(refused=refused.returncode, refused_out=refused.stdout,
+                       tokens_after=await db.push_tokens.count_documents({}),
+                       users_after=[u["email"] for u in await db.users.find({}).to_list(None)])
+            return out
+        finally:
+            await server._pool.close()
+
+    try:
+        out = asyncio.run(go())
+        assert out["done"] == 0 and "supplement" not in out["invoice"] and out["tokens"] == 2
+        assert out["back"] == 0 and out["users"] == ["old@x.co"] and out["invoice_after"] == out["invoice"]
+        assert out["refused"] == 8 and "push_tokens.uniq_device_token. Nothing" in out["refused_out"]   # only the real one
+        assert "Not in the export: push_tokens. Start" in out["refused_out"]
+        assert out["tokens_after"] == 3 and out["users_after"] == ["old@x.co"]   # nothing deleted, nothing imported
+    finally:
+        drop(name)

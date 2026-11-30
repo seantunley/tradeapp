@@ -7,7 +7,10 @@ field don't block an index. These are required: start-up refuses to complete if 
 server.seed_data), because without them double charges and duplicate invoices become possible. Fix existing
 duplicates with scripts/find_duplicates.py and scripts/fix_duplicate_references.py.
 """
+import contextlib
 import logging
+
+import docstore
 
 logger = logging.getLogger(__name__)
 
@@ -45,24 +48,33 @@ UNIQUE_RULES = [
 ]
 
 
-async def ensure_unique_indexes(db) -> list[str]:
-    """Create every required index; returns the ones that could not be built (usually existing duplicates)."""
+async def ensure_unique_indexes(db, migrate: set[str] | None = None) -> list[str]:
+    """Create every required index; returns the ones that could not be built (usually existing duplicates).
+
+    Before that, two data migrations bring older rows in line with the rules. `migrate` limits them to those
+    collections: the importer passes the ones it imports, so it never changes rows outside its backup (#37 RR-25).
+    Index creation itself changes no rows."""
     failed = []
-    # Invoices issued before supplements existed are the regular invoice (0); the old two-field rule is replaced.
-    await db.dealer_invoices.update_many({"supplement": {"$exists": False}}, {"$set": {"supplement": 0}})
-    await db.dealer_invoices.drop_index("uniq_invoice_period")
-    # A device can only belong to one account: duplicate bindings (possible before the rule existed) keep the most
-    # recently registered one. Housekeeping rows, re-created at the app's next launch.
-    seen: set = set()
-    async for row in db.push_tokens.find({}, {"_id": 1, "device_token": 1}).sort("updated_at", -1):
-        if row.get("device_token") in seen:
-            await db.push_tokens.delete_one({"_id": row["_id"]})
-        seen.add(row.get("device_token"))
+    if migrate is None or "dealer_invoices" in migrate:
+        # Invoices issued before supplements existed are the regular invoice (0); the old two-field rule is replaced.
+        await db.dealer_invoices.update_many({"supplement": {"$exists": False}}, {"$set": {"supplement": 0}})
+        await db.dealer_invoices.drop_index("uniq_invoice_period")
+    if migrate is None or "push_tokens" in migrate:
+        # A device can only belong to one account: duplicate bindings (possible before the rule existed) keep the
+        # most recently registered one. Housekeeping rows, re-created at the app's next launch.
+        seen: set = set()
+        async for row in db.push_tokens.find({}, {"_id": 1, "device_token": 1}).sort("updated_at", -1):
+            if row.get("device_token") in seen:
+                await db.push_tokens.delete_one({"_id": row["_id"]})
+            seen.add(row.get("device_token"))
     specs = [(coll, [(field, 1)], f"uniq_{field}", {field: _STRING}) for coll, field in UNIQUE_FIELDS] + UNIQUE_RULES
     for coll, keys, name, partial in specs:
         extra = {"sparse": True} if partial == "sparse" else {"partialFilterExpression": partial} if partial else {}
         try:
-            await db[coll].create_index(keys, unique=True, name=name, **extra)
+            # Inside a transaction (the importer's cut-over) each index gets a savepoint, so one that can't be built
+            # doesn't abort the rest and only the real failures are reported.
+            async with (docstore.transaction(db) if docstore._TX_CONN.get() is not None else contextlib.nullcontext()):
+                await db[coll].create_index(keys, unique=True, name=name, **extra)
         except Exception as e:
             failed.append(f"{coll}.{name}")
             logger.error("Required unique index %s on %s not created: %s", name, coll, e)

@@ -255,15 +255,21 @@ async def _cut_over(args, live, staging, parsed, stamp: str, pool) -> None:
                 else:
                     await c.execute(f"ALTER TABLE {q(staging._schema, t)} SET SCHEMA {q(live._schema)}")
             # The required unique rules on the live tables, in this transaction (staging's indexes don't carry over to
-            # copied rows). A failure aborts the transaction, so nothing above is kept.
+            # copied rows). A failure aborts the transaction, so nothing above is kept. Their data migrations touch
+            # only the imported collections, whose rows the backup and manifest cover (#37 RR-25); a table outside
+            # the export is only checked, and left to the app's own start-up migration.
+            imported = {coll for coll, _ in parsed}
             token = docstore._TX_CONN.set(c)
             try:
-                failed = await ensure_unique_indexes(live)
+                failed = await ensure_unique_indexes(live, migrate=imported)
             finally:
                 docstore._TX_CONN.reset(token)
             if failed:
+                outside = sorted({f.split(".")[0] for f in failed} - imported)
                 raise Refused(8, "The live database can't carry these required unique rules after the import: "
-                                 f"{', '.join(failed)}. Nothing was changed.")
+                                 f"{', '.join(failed)}. Nothing was changed."
+                                 + (f" Not in the export: {', '.join(outside)}. Start the app once on this database "
+                                    "to migrate them, or include them in the export." if outside else ""))
             # Fingerprints last, after the rules' own adjustments, so a rollback compares against what went live.
             for t in exported:
                 await c.execute(f"INSERT INTO {q(backup, MANIFEST)} VALUES ($1, $2, $3)", t, t in existing,
