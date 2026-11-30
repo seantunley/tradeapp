@@ -127,9 +127,12 @@ def test_pdf_builders_return_pdfs(monkeypatch):
                "line_items": [{"date": "2026-11-02", "description": "TA-1 · 2020 VW Polo <b>&", "amount_cents": 5000, "vat_inclusive": True}],
                "subtotal_cents": 4348, "vat_cents": 652, "total_cents": 5000, "vat_rate_percent": 15.0}
         invoice_pdf = await asyncio.to_thread(billing._build_invoice_pdf, inv, {"name": "A Motors"}, await billing._get_company_settings())
+        await db.dealer_invoices.insert_one({**inv, "id": "inv1", "dealership_id": "DB"})
+        streamed = await api.get("/api/billing/my-invoice/inv1.pdf", headers=auth(tokens["b"]))
         valuation = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
-        return invoice_pdf, valuation
+        return invoice_pdf, streamed, valuation
 
-    invoice_pdf, valuation = run(monkeypatch, scenario)
+    invoice_pdf, streamed, valuation = run(monkeypatch, scenario)
     assert invoice_pdf[:5] == b"%PDF-"
+    assert streamed.status_code == 200 and streamed.content[:5] == b"%PDF-"  # through the endpoint, not just the builder
     assert valuation.status_code in (200, 302) and (valuation.status_code == 302 or valuation.content[:5] == b"%PDF-")

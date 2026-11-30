@@ -18,7 +18,7 @@ import bcrypt
 import jwt as pyjwt
 import httpx
 from pathlib import Path
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import Any, List, Optional, Literal, Dict
 from datetime import datetime, timezone, timedelta
 
@@ -163,6 +163,7 @@ def upload_image_to_cloudinary(
 def upload_photos_dict_to_cloudinary(
     photos: Optional[dict],
     sub_id: str,
+    folder: Optional[str] = None,
 ) -> Optional[dict]:
     """Upload every base64 photo in a submission's photos dict to Cloudinary
     and return a new dict with the same keys mapped to secure URLs."""
@@ -171,7 +172,7 @@ def upload_photos_dict_to_cloudinary(
     if not CLOUDINARY_ENABLED:
         return photos
     out: dict = {}
-    folder = f"fourbuy/submissions/{sub_id}"
+    folder = folder or f"fourbuy/submissions/{sub_id}"
     for key, val in photos.items():
         if _looks_like_base64_image(val):
             out[key] = upload_image_to_cloudinary(val, folder, public_id=str(key))
@@ -1014,11 +1015,16 @@ async def _ensure_dealership_for_user(user: dict) -> str:
         "created_at": now_utc(),
     }
     await db.dealerships.insert_one(doc)
-    await db.users.update_one(
-        {"id": user["id"]},
+    # Link only if nobody linked the user meanwhile; the loser of a race removes its unused dealership (CORE-8).
+    linked = await db.users.update_one(
+        {"id": user["id"], "dealership_id": {"$in": [None, ""]}},
         {"$set": {"dealership_id": dealership_id}},
     )
-    logger.info("Migrated user %s -> dealership %s (%s)", user.get("email"), dealership_id, doc["name"])
+    if linked.matched_count == 0:
+        await db.dealerships.delete_one({"id": dealership_id})
+        fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "dealership_id": 1}) or {}
+        return fresh.get("dealership_id")
+    logger.info("Migrated user %s -> dealership %s (%s)", user.get("id"), dealership_id, doc["name"])
     return dealership_id
 
 
@@ -1161,6 +1167,27 @@ class VehicleSubmission(BaseModel):
     # Reconditioning costs: list of {label: str, amount_zar: float}
     reconditioning_items: list[dict] = []
 
+    @field_validator("reconditioning_items")
+    @classmethod
+    def _recon_amounts(cls, items: list[dict]) -> list[dict]:
+        """Each amount must be a real, non-negative number of rand (CORE-18: text crashed the submission with a
+        500 and negative amounts reduced the recon total). '1 500,50'-style input is accepted and normalised."""
+        clean = []
+        for i, item in enumerate(items or []):
+            if not isinstance(item, dict):
+                raise ValueError(f"reconditioning item {i + 1} must be an object")
+            raw = item.get("amount_zar", 0)
+            if isinstance(raw, str):
+                raw = raw.replace(" ", "").replace("\u00a0", "").replace(",", ".") or "0"
+            try:
+                amount = float(raw if raw is not None else 0)
+            except (TypeError, ValueError):
+                raise ValueError(f"reconditioning item {i + 1}: amount must be a number") from None
+            if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
+                raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
+            clean.append({**item, "amount_zar": round(amount, 2)})
+        return clean
+
     # Factory Warranty & Maintenance Plan status (dealer-declared at
     # valuation time). Kept independent so a car can be under Maintenance
     # Plan but not Factory Warranty, or vice versa. `None` = not answered
@@ -1249,6 +1276,7 @@ async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
     cursor = db.submissions.find(
         {
             "status": "priced",
+            "retracted": {"$ne": True},  # a re-submitted car counts once (CORE-16)
             "priced_at": {"$gte": cutoff_iso},
         },
         {"_id": 0, "price": 1, "offer_to_dealer_zar": 1, "admin_pricing": 1, "priced_at": 1},
@@ -1263,11 +1291,11 @@ async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
         if amt is None:
             continue
         try:
-            total += int(amt)
+            total += float(amt)
             count += 1
         except (TypeError, ValueError):
             continue
-    return {"total_zar": total, "count": count, "since": cutoff_iso}
+    return {"total_zar": round(total, 2), "count": count, "since": cutoff_iso}
 
 
 @api_router.get("/stats/deal-outcomes")
@@ -1452,7 +1480,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
             "front_photo": _valid_front_photo(photos.get("front") or photos.get("side")),
             "sold": deal.get("sold") is True,
             "recon_cost_zar": deal.get("recon_cost_zar"),
-            "sold_price_zar": deal.get("sold_price_zar"),
+            "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)
             "profit_zar": _compute_deal_profit(deal).get("profit_zar"),
             "submitted_by_name": s.get("submitted_by_name"),
             # Auto-expired rows are ones the system closed on the
@@ -1552,7 +1580,7 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
         return buckets[key]
 
     cursor = db.submissions.find(
-        {"status": {"$ne": "pending"}},
+        {"status": {"$ne": "pending"}, "retracted": {"$ne": True}},  # same scope as the dealer view (CORE-16)
         {"_id": 0, "deal": 1, "dealership_id": 1, "dealer_id": 1, "dealer_name": 1, "company_name": 1},
     )
     async for s in cursor:
@@ -1581,7 +1609,7 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
                 b["sold"] += 1
                 p = _compute_deal_profit(deal).get("profit_zar")
                 if isinstance(p, (int, float)):
-                    b["gross_profit_zar"] += int(p)
+                    b["gross_profit_zar"] = round(b["gross_profit_zar"] + p, 2)
         elif done_val is False:
             b["no_deal"] += 1
         else:
@@ -1624,8 +1652,9 @@ async def register_push(body: RegisterPushBody, current: dict = Depends(get_curr
     try:
         import push_direct  # device tokens are stored in Postgres
         await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=body.device_token)
-    except Exception as e:
-        logger.warning(f"register-push error: {e}")
+    except Exception:
+        logger.exception("register-push failed")
+        raise HTTPException(503, "Push notifications could not be enabled right now. Please try again later.")
     return {"status": "registered"}
 
 
@@ -1705,6 +1734,36 @@ async def get_derivatives(model_id: str):
     return {"derivatives": derivatives}
 
 
+# /vehicles/options answers, keyed by the filters: the catalogue only changes on a reload or a visibility
+# edit, both of which clear this (CORE-12: every picker step used to read all ~28,000 catalogue rows).
+_VEHICLE_OPTIONS_CACHE: dict = {}
+
+
+async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int]:
+    """Swap the Kredo catalogue for `rows` (RPT-7). The new rows go in first and the old ones are removed
+    after, so the picker is never empty or half-loaded mid-reload; a lock stops two reloads interleaving.
+    Rows with a custom spec_source are kept."""
+    generation = str(uuid.uuid4())
+    for r in rows:
+        r["id"] = str(uuid.uuid4())
+        r["spec_source"] = "kredo"
+        r["spec_generation"] = generation
+    pool = await client._pool.get()
+    async with pool.acquire() as lock_conn:
+        await lock_conn.execute("SELECT pg_advisory_lock(hashtext('vehicle-specs-reload'))")
+        try:
+            inserted = 0
+            for i in range(0, len(rows), 2000):
+                inserted += len((await db.vehicle_specs.insert_many(rows[i:i + 2000])).inserted_ids)
+            deleted = (await db.vehicle_specs.delete_many(
+                {"spec_source": {"$in": ["mock", "kredo", None]}, "spec_generation": {"$ne": generation}}
+            )).deleted_count
+        finally:
+            await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('vehicle-specs-reload'))")
+    _VEHICLE_OPTIONS_CACHE.clear()
+    return deleted, inserted
+
+
 @api_router.get("/vehicles/options")
 async def vehicle_options(
     make: Optional[str] = None,
@@ -1745,10 +1804,13 @@ async def vehicle_options(
     if derivative:
         query["derivative"] = derivative
 
-    rows = await db.vehicle_specs.find(query, {"_id": 0}).to_list(50000)
+    is_admin = bool(current and current.get("role") == "admin")
+    cache_key = (tuple(sorted(query.items())), is_admin)
+    if cache_key in _VEHICLE_OPTIONS_CACHE:
+        return _VEHICLE_OPTIONS_CACHE[cache_key]
+    rows = await db.vehicle_specs.find(query, {"_id": 0}).to_list(None)
 
     # Apply the admin curation for non-admin callers.
-    is_admin = bool(current and current.get("role") == "admin")
     if not is_admin:
         settings = await _load_catalogue_settings()
         disabled_makes = set(settings.get("disabled_makes") or [])
@@ -1784,7 +1846,7 @@ async def vehicle_options(
         if d and c and d not in derivative_mm_codes:
             derivative_mm_codes[d] = str(c)
 
-    return {
+    result = {
         "makes": distinct_sorted("make"),
         "fuel_types": distinct_sorted("fuel_type"),
         "years": distinct_sorted("year_of_production", numeric=True),
@@ -1794,6 +1856,10 @@ async def vehicle_options(
         "derivative_mm_codes": derivative_mm_codes,
         "count": len(rows),
     }
+    if len(_VEHICLE_OPTIONS_CACHE) > 5000:  # bounded: filter combinations are finite but don't grow forever
+        _VEHICLE_OPTIONS_CACHE.clear()
+    _VEHICLE_OPTIONS_CACHE[cache_key] = result
+    return result
 
 
 # ============ Admin: Make/Model catalogue curation ============
@@ -1951,6 +2017,7 @@ async def admin_patch_makes_catalogue(
         if cleaned:
             disabled_models_clean[mk_clean] = cleaned
 
+    _VEHICLE_OPTIONS_CACHE.clear()  # visibility changed: picker answers must be rebuilt
     await db.catalogue_settings.update_one(
         {"_id": CATALOGUE_SETTINGS_ID},
         {"$set": {
@@ -2000,34 +2067,28 @@ def _parse_license_disk_string(raw: str) -> dict:
             out["vin"] = t.upper()
             break
 
-    # License Number (disc identifier printed on the paper disc, e.g.
-    # `ML37YVGP`). Format: 2 letters + 2 digits + 4 letters, 8 chars
-    # with no separators. This is distinct from the Vehicle Register
-    # Number (plate) — SA eNaTIS discs print BOTH as adjacent tokens.
-    licence_re = re.compile(r"^[A-Z]{2}\d{2}[A-Z]{4}$", re.I)
-    for t in tokens:
-        if licence_re.match(t):
-            out["licenseNumber"] = t.upper()
-            break
-
-    # Register Number (vehicle registration plate, e.g. `FGX388X`).
-    # Accept the common SA plate shapes:
-    #   • 7-char Gauteng       — `[A-Z]{3}\d{3}[A-Z]`
-    #   • Older provincial     — `[A-Z]{2,3}[- ]?\d{2,4}[- ]?[A-Z]{1,3}`
+    # Two identifiers, with the same meaning as the OCR path and the app (CORE-10):
+    #   • licenseNumber  = the number PLATE ("Licence no."): Gauteng `ML37YVGP`, or provincial shapes such as
+    #                      `CA 123-456` / `ND 12345`.
+    #   • registerNumber = the eNaTIS vehicle register number ("Vehicle register no."), `FGX388X`.
+    # Previously only the Gauteng shape counted as a plate and every other province's plate was filed as the
+    # register number, so non-Gauteng cars had no plate for TransUnion lookups.
+    register_re = re.compile(r"^[A-Z]{3}\d{3}[A-Z]$", re.I)                              # FGX388X
     plate_patterns = [
-        re.compile(r"^[A-Z]{3}\d{3}[A-Z]$", re.I),                       # FGX388X
-        re.compile(r"^[A-Z]{2,3}[- ]?\d{2,4}[- ]?[A-Z]{1,3}$", re.I),    # CA 123-456
+        re.compile(r"^[A-Z]{2}\d{2}[A-Z]{2}GP$", re.I),                                   # ML37YVGP (Gauteng)
+        re.compile(r"^[A-Z]{2,3}[- ]?\d{3}(?:[- ]?\d{1,3})?(?:[- ]?[A-Z]{1,3})?$", re.I),  # CA 123-456, ND 12345 (not X5)
     ]
     for t in tokens:
-        if t.upper() == (out.get("vin") or ""):
-            continue
-        if t.upper() == (out.get("licenseNumber") or ""):
+        if register_re.match(t) and t.upper() != (out.get("vin") or ""):
+            out["registerNumber"] = t.upper()
+            out["registration"] = out["registerNumber"]  # legacy alias
+            break
+    for t in tokens:
+        up = t.upper()
+        if up in (out.get("vin"), out.get("registerNumber")) or register_re.match(t):
             continue
         if any(pat.match(t) for pat in plate_patterns):
-            out["registerNumber"] = t.upper()
-            # Legacy alias — downstream code pre-dates the licence/register
-            # split; mirror for one release so nothing breaks.
-            out["registration"] = out["registerNumber"]
+            out["licenseNumber"] = up
             break
 
     # Dates — the SA disc barcode carries BOTH:
@@ -2099,8 +2160,8 @@ def _parse_license_disk_string(raw: str) -> dict:
         # Normalise double-spaces + case for membership check.
         candidate = " ".join(t.upper().split())
         if candidate in known_makes:
-            # Store title-case for display (e.g. "Land Rover").
-            out["make"] = candidate.title().replace("-", "-")
+            # Title-case for display ("Land Rover"), but acronym makes stay in capitals (BMW, VW, GWM).
+            out["make"] = candidate if candidate in {"BMW", "VW", "GWM", "MINI", "DS"} else candidate.title()
             make_idx = i
             break
 
@@ -2139,7 +2200,9 @@ def _parse_license_disk_string(raw: str) -> dict:
             vin_idx = tokens.index(out["vin"])
             if vin_idx + 1 < len(tokens):
                 cand = tokens[vin_idx + 1]
-                if 4 <= len(cand) <= 20 and cand.upper() != out["vin"]:
+                # Not a date, plate or register number that happens to follow the VIN.
+                if (4 <= len(cand) <= 20 and cand.upper() != out["vin"] and not date_re.match(cand)
+                        and cand.upper() not in (out.get("licenseNumber"), out.get("registerNumber"))):
                     out["engineNo"] = cand.upper()
         except ValueError:
             pass
@@ -2169,6 +2232,8 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
     if not raw:
         if not payload.image_base64:
             raise HTTPException(400, "Provide `image_base64` or `raw`.")
+        if len(payload.image_base64) > 15_000_000:  # ~11 MB image; a disc photo is far smaller (CORE-9)
+            raise HTTPException(413, "That photo is too large. Please retake it or use a smaller image.")
         # Strip any `data:image/...;base64,` prefix and decode.
         b64_full = payload.image_base64
         b64 = b64_full.split(",", 1)[1] if "," in b64_full else b64_full
@@ -2177,49 +2242,58 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
         except Exception:
             raise HTTPException(400, "image_base64 is not valid base64")
 
-        # ---- Stage 1: PDF-417 barcode decode ----
-        try:
-            import zxingcpp
-            from PIL import Image as PILImage, ImageOps
-            from io import BytesIO
-            pil_img = PILImage.open(BytesIO(img_bytes)).convert("RGB")
-            # Normalise iOS/Android EXIF rotation into pixel space before any
-            # decoder sees the image — Pillow's `.convert()` does NOT apply
-            # EXIF Orientation on its own, which left disc photos shot in
-            # portrait-on-landscape-sensor appearing sideways to zxing.
-            pil_img = ImageOps.exif_transpose(pil_img)
+        # ---- Stage 1: PDF-417 barcode decode (image work on a worker thread: CPU-bound) ----
+        def _decode_barcode(img_bytes):
+            try:
+                import zxingcpp
+                from PIL import Image as PILImage, ImageOps
+                from io import BytesIO
+                pil_img = PILImage.open(BytesIO(img_bytes)).convert("RGB")
+                # Normalise iOS/Android EXIF rotation into pixel space before any
+                # decoder sees the image — Pillow's `.convert()` does NOT apply
+                # EXIF Orientation on its own, which left disc photos shot in
+                # portrait-on-landscape-sensor appearing sideways to zxing.
+                pil_img = ImageOps.exif_transpose(pil_img)
 
-            def _try_barcode(img):
-                hits = zxingcpp.read_barcodes(img)
-                if hits:
-                    return hits
-                w, h = img.size
-                if max(w, h) < 1600:
-                    up = img.resize((w * 2, h * 2), PILImage.LANCZOS)
-                    hits = zxingcpp.read_barcodes(up)
+                def _try_barcode(img):
+                    hits = zxingcpp.read_barcodes(img)
                     if hits:
                         return hits
-                return []
+                    w, h = img.size
+                    if max(w, h) < 1600:
+                        up = img.resize((w * 2, h * 2), PILImage.LANCZOS)
+                        hits = zxingcpp.read_barcodes(up)
+                        if hits:
+                            return hits
+                    return []
 
-            # Try the image as-is, then rotate 90°/180°/270° until a PDF-417
-            # start pattern lines up with zxing's row scanner. Four passes
-            # of zxing on a resized disc photo takes ~40–60 ms total — far
-            # cheaper than falling through to the LLM OCR path.
-            results = _try_barcode(pil_img)
-            if not results:
-                for angle in (90, 180, 270):
-                    rotated = pil_img.rotate(angle, expand=True)
-                    results = _try_barcode(rotated)
-                    if results:
-                        break
-            if results:
-                pdf417 = [r for r in results if str(getattr(r, "format", "")).lower().replace("-", "") in ("pdf417", "pdf_417")]
-                chosen = (pdf417 or results)[0]
-                raw = chosen.text if hasattr(chosen, "text") else str(chosen)
-        except Exception:
-            logger.exception("zxing barcode decode threw; falling back to OCR")
+                # Try the image as-is, then rotate 90°/180°/270° until a PDF-417
+                # start pattern lines up with zxing's row scanner. Four passes
+                # of zxing on a resized disc photo takes ~40–60 ms total — far
+                # cheaper than falling through to the LLM OCR path.
+                results = _try_barcode(pil_img)
+                if not results:
+                    for angle in (90, 180, 270):
+                        rotated = pil_img.rotate(angle, expand=True)
+                        results = _try_barcode(rotated)
+                        if results:
+                            break
+                if results:
+                    pdf417 = [r for r in results if str(getattr(r, "format", "")).lower().replace("-", "") in ("pdf417", "pdf_417")]
+                    chosen = (pdf417 or results)[0]
+                    return chosen.text if hasattr(chosen, "text") else str(chosen)
+            except Exception:
+                logger.exception("zxing barcode decode threw; falling back to OCR")
+
+            return None
+
+        raw = await asyncio.to_thread(_decode_barcode, img_bytes)
 
         # ---- Stage 2: LLM vision OCR fallback ----
+        if not raw and not GEMINI_ENABLED:
+            # Without the AI text reader a clearer photo won't help: say what actually went wrong (CORE-21).
+            raise HTTPException(422, "No barcode was found on that photo, and reading the printed text isn't available "
+                                     "right now. Scan the barcode on the disc directly, or enter the details by hand.")
         if not raw:
             logger.info("No PDF-417 barcode detected — falling back to LLM OCR")
             ocr_used = True
@@ -2605,6 +2679,26 @@ async def resubmit_submission(
     base_ref = original.get("original_ref") or (original.get("reference") or "").split("-v")[0]
     if not base_ref:
         raise HTTPException(500, "Original submission missing reference")
+    # Claim the original first (CORE-6): only the request that flips `retracted` goes on, so a double tap
+    # can't create two -vN versions. Released again if anything below fails.
+    claim = await db.submissions.update_one(
+        {"id": original["id"], "retracted": {"$ne": True}},
+        {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
+    )
+    if claim.matched_count == 0:
+        raise HTTPException(409, "This submission is already being re-submitted.")
+    try:
+        return await _complete_resubmit(original, payload, current, new_id, base_ref, stock_item_id)
+    except BaseException:
+        await db.submissions.update_one(
+            {"id": original["id"], "resubmit_in_progress": new_id},
+            {"$set": {"retracted": False}, "$unset": {"retracted_at": "", "retracted_by": "", "resubmit_in_progress": ""}},
+        )
+        raise
+
+
+async def _complete_resubmit(original: dict, payload: "VehicleSubmission", current: dict, new_id: str, base_ref: str,
+                             stock_item_id: Optional[str]) -> dict:
     new_ref = await next_version_reference(base_ref)
     doc = await _build_submission_doc(
         payload, current, sub_id=new_id, reference=new_ref,
@@ -2635,7 +2729,7 @@ async def resubmit_submission(
         "replaced_by_id": new_id,
         "original_ref": base_ref,
     }
-    retract_unset: dict = {}
+    retract_unset: dict = {"resubmit_in_progress": ""}
     if stock_item_id:
         # Delete the (non-sold — checked above) stock item so it no
         # longer clutters the dealer's active Stock report.
@@ -2888,6 +2982,21 @@ async def _build_submission_doc(
     return doc
 
 
+# Large fields no list screen shows (embedded PDFs, vendor payloads, AI write-ups): left out of list reads so
+# a list doesn't load megabytes per car (CORE-11). The detail endpoint still returns everything.
+_LIST_EXCLUDE = {
+    "_id": 0, "reports.kredo_cartrust.pdf_b64": 0, "reports.kredo_cartrust.callback_payload": 0,
+    "market_values.pdf_base64": 0, "license_disk_data": 0, "license_disk_photo": 0,
+    "bimmer_spec": 0, "mb_spec": 0, "outvin_spec": 0, "landrover_osh": 0, "porsche_vin_decode": 0,
+    "ferrari_vin_decode": 0, "market_analysis": 0, "vehicle_insights": 0, "tyre_estimate": 0,
+}
+
+
+def _warn_if_capped(rows: list, cap: int, what: str) -> None:
+    if len(rows) >= cap:
+        logger.warning("%s hit its %s-record cap; older records were not returned (add paging)", what, cap)
+
+
 @api_router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
     # Fetch full docs so we can pluck just the front photo for the list card,
@@ -2904,7 +3013,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    subs = await db.submissions.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(1000)
+    _warn_if_capped(subs, 1000, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
     # Evaluations list. Retracted ones are the originals of an Edit &
     # Re-submit chain — they still exist for audit trail in /history but
@@ -3112,7 +3222,8 @@ async def submission_history(
     if status and status != "all":
         query["status"] = status
 
-    subs = await db.submissions.find(query, {"_id": 0}).sort("created_at", -1).to_list(4000)
+    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(4000)
+    _warn_if_capped(subs, 4000, "History")
 
     results = []
     for s in subs:
@@ -3185,24 +3296,29 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     if current.get("role") == "admin":
         raise HTTPException(403, "Drafts are dealer-only")
     now = now_utc()
-    # Upload any base64 photos in the draft's form-state to Cloudinary so the
-    # draft document itself stays small. We reuse the draft id (or generate
-    # one now for a brand-new draft) as the Cloudinary sub-folder so an
-    # updated draft overwrites its own images rather than piling up copies.
+    # Ownership first, before anything is uploaded: an id the caller doesn't own is refused outright.
+    existing = None
+    if payload.id:
+        existing = await db.submission_drafts.find_one({"id": payload.id, "dealer_id": current["id"]}, {"_id": 0})
+        if not existing:
+            raise HTTPException(404, "Draft not found")
+    # Upload any base64 photos so the draft document stays small. Drafts get their own folder per dealer,
+    # never the live submissions folder, so a draft can't overwrite a real submission's photos (H-03).
     draft_id = payload.id or str(uuid.uuid4())
+    draft_folder = f"fourbuy/drafts/{current['id']}/{draft_id}"
     data = dict(payload.data or {})
     if isinstance(data.get("photos"), dict):
-        data["photos"] = await asyncio.to_thread(upload_photos_dict_to_cloudinary, data["photos"], draft_id) or {}
+        data["photos"] = await asyncio.to_thread(upload_photos_dict_to_cloudinary, data["photos"], draft_id, draft_folder) or {}
     if _looks_like_base64_image(data.get("license_disk_data")):
         data["license_disk_data"] = await asyncio.to_thread(upload_image_to_cloudinary, 
             data["license_disk_data"],
-            folder=f"fourbuy/submissions/{draft_id}",
+            folder=draft_folder,
             public_id="license_disk",
         )
     # Recon items may carry an optional per-line base64 photo — upload them
     # so drafts stay small in Mongo too.
     if isinstance(data.get("recon_items"), list):
-        recon_folder = f"fourbuy/submissions/{draft_id}/recon"
+        recon_folder = f"{draft_folder}/recon"
         new_items: list[dict] = []
         for idx, item in enumerate(data["recon_items"] or []):
             if not isinstance(item, dict):
@@ -3217,12 +3333,7 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             new_items.append(clean)
         data["recon_items"] = new_items
     payload_data = data
-    if payload.id:
-        existing = await db.submission_drafts.find_one(
-            {"id": payload.id, "dealer_id": current["id"]}, {"_id": 0}
-        )
-        if not existing:
-            raise HTTPException(404, "Draft not found")
+    if existing:
         update = {
             "data": payload_data,
             "label": payload.label or existing.get("label"),
@@ -3272,18 +3383,8 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         raise HTTPException(404, "Submission not found")
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
-    # Prevent dealers from opening an archived submission from a stale link.
-    # Pricing agents accessing OTHER dealerships' submissions must not be
-    # blocked here — the whole point of Give Cover is that they can still
-    # place a binding cover on older/archived stock (and they need the
-    # detail page to update / review existing covers).
-    is_owner_dealer = (
-        current.get("role") == "dealer"
-        and sub.get("dealership_id")
-        and sub["dealership_id"] == await _get_user_dealership_id(current)
-    )
-    if is_owner_dealer and compute_bucket(sub) == "archived":
-        raise HTTPException(404, "Submission not found")
+    # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
+    # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
     # Lazy-fetch + cache Kredo market values (new list / retail / trade /
     # M&M code) — this only calls Kredo the FIRST time an admin or dealer
@@ -3543,8 +3644,11 @@ async def fetch_tu_values(
             # if the decoded year lies in the future, roll back 30 years.
             decoded = _VIN_YEAR_MAP.get(vin[9])
             if decoded is not None:
+                # Each code means two years 30 apart (S = 1995 or 2025). A future year is impossible; when both
+                # are possible, VIN position 7 decides as in ISO 3779 / NHTSA: a digit means the older cycle
+                # (CORE-17: a 1995-97 car used to be valued as a 2025-27 one).
                 this_year = datetime.now(timezone.utc).year
-                if decoded > this_year + 1:
+                if decoded > this_year + 1 or vin[6].isdigit():
                     decoded -= 30
                 manufacture_year = decoded
 
@@ -3673,24 +3777,27 @@ async def fetch_tu_values(
             if isinstance(vcd_rd, str) and vcd_rd.strip():
                 result_description = vcd_rd.strip()
 
-    fetched_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
-        "+00:00", "Z"
-    )
+    # One timestamp format everywhere (ISO with +00:00), so stored dates compare correctly as text (CORE-20).
+    fetched_at = now_utc()
 
     if sub is not None and payload.submission_id:
-        await db.submissions.update_one(
-            {"id": payload.submission_id},
-            {"$set": {
+        attempt = {
+            "tu_values_result_code": result_code,
+            "tu_values_result_description": result_description,
+            "tu_values_last_attempt_at": fetched_at,
+        }
+        if any(v is not None for v in (trade, retail, list_price)):
+            # Only a lookup that returned values replaces the stored ones; an empty or failed refresh no
+            # longer wipes a good valuation (CORE-17). Every change is on the audit trail.
+            attempt.update({
                 "tu_values_trade": trade,
                 "tu_values_retail": retail,
                 "tu_values_list_price": list_price,
                 "tu_values_mm_code": mm_code,
-                "tu_values_result_code": result_code,
-                "tu_values_result_description": result_description,
                 "tu_values_raw": data,
                 "tu_values_fetched_at": fetched_at,
-            }},
-        )
+            })
+        await db.submissions.update_one({"id": payload.submission_id}, {"$set": attempt})
 
     # ─── Catalogue enrichment (direct-form "Values Guide" lookups) ────
     # Kredo's VehicleValue envelope only returns financial figures +
@@ -4032,24 +4139,14 @@ async def admin_upload_flatfile(
         except Exception as e:
             logger.warning("Could not back up prior flat-file JSON: %s", e)
 
-    kredo_specs_path.write_text(_json.dumps(rows, ensure_ascii=False))
+    kredo_specs_path.write_text(_json.dumps(rows, ensure_ascii=False), encoding="utf-8")
 
     # Reseed the runtime collection so the app picks up the new
     # dictionary without a restart. Same behaviour as the existing
     # /admin/vehicle-specs/reseed endpoint — we only replace rows
     # tagged mock/kredo/null; anything with a custom spec_source is
     # preserved.
-    deleted = (await db.vehicle_specs.delete_many(
-        {"spec_source": {"$in": ["mock", "kredo", None]}}
-    )).deleted_count
-    for r in rows:
-        r["id"] = str(uuid.uuid4())
-        r["spec_source"] = "kredo"
-    BATCH = 2000
-    inserted = 0
-    for i in range(0, len(rows), BATCH):
-        result = await db.vehicle_specs.insert_many(rows[i:i + BATCH])
-        inserted += len(result.inserted_ids)
+    deleted, inserted = await _replace_kredo_specs(rows)
 
     logger.info(
         "Admin flat-file upload by %s: file=%s size=%d KB deleted=%d inserted=%d",
@@ -4080,19 +4177,9 @@ async def admin_vehicle_specs_reseed(current: dict = Depends(require_admin)):
     kredo_specs_path = Path(__file__).with_name("vehicle_specs_kredo.json")
     if not kredo_specs_path.exists():
         raise HTTPException(404, "vehicle_specs_kredo.json is not bundled with this build")
-    with open(kredo_specs_path) as f:
+    with open(kredo_specs_path, encoding="utf-8") as f:
         rows = _json.load(f)
-    deleted = (await db.vehicle_specs.delete_many(
-        {"spec_source": {"$in": ["mock", "kredo", None]}}
-    )).deleted_count
-    for r in rows:
-        r["id"] = str(uuid.uuid4())
-        r["spec_source"] = "kredo"
-    BATCH = 2000
-    inserted = 0
-    for i in range(0, len(rows), BATCH):
-        result = await db.vehicle_specs.insert_many(rows[i:i + BATCH])
-        inserted += len(result.inserted_ids)
+    deleted, inserted = await _replace_kredo_specs(rows)
     logger.info(
         "Admin reseed of vehicle_specs by %s: removed %s, inserted %s",
         current.get("email"), deleted, inserted,
@@ -10878,7 +10965,7 @@ async def _seed_and_migrate():
     async def _bootstrap_from_kredo() -> None:
         """First-boot bootstrap only — assumes an EMPTY collection."""
         import json as _json
-        with open(kredo_specs_path) as f:
+        with open(kredo_specs_path, encoding="utf-8") as f:
             rows = _json.load(f)
         for r in rows:
             r["id"] = str(uuid.uuid4())
