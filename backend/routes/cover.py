@@ -32,6 +32,7 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+import docstore
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -419,32 +420,35 @@ async def place_cover_offer(
                 "reconditioning) are accurate."
             ),
         }
-        try:
-            await db.cover_offers.insert_one(offer)
-        except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
-            raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
         billing_note = f"Cover of R{price:,} placed on submission {sub.get('reference')}."
     # Bill R10 to the agent's dealership — ONLY on the first-time cover placement (updates return early
     # above). A proper charge (client decision 2026-11-30, RTE-10): VAT-inclusive like the R50 submission fee,
     # debited from the wallet and listed on the monthly invoice and statement.
     dealership_id_for_debit = current.get("dealership_id")
-    await db.report_orders.insert_one({
-        "id": str(uuid.uuid4()),
-        "submission_id": sub_id,
-        "dealer_id": current.get("id"),  # matches billing member_ids lookup
-        "dealership_id": dealership_id_for_debit,
-        "type": "cover_offer",
-        "name": f"Cover Offer · {sub.get('reference') or sub_id[:8]}",
-        "cost_zar": COVER_OFFER_COST_ZAR,
-        "billing_charge_cents": int(round(COVER_OFFER_COST_ZAR * 100)) if dealership_id_for_debit else 0,
-        "vat_inclusive": True,
-        "status": "delivered",
-        "ordered_at": now_iso,
-        "ordered_by": current["id"],
-        "delivered_at": now_iso,
-        "note": billing_note,
-        "cover_offer_id": cover_id,
-    })
+    # The cover and its fee commit together: a failure can't leave a cover without its charge (a retry would
+    # then take the free-update path) or a charge without its cover (R32-4).
+    try:
+        async with docstore.transaction(db):
+            await db.cover_offers.insert_one(offer)
+            await db.report_orders.insert_one({
+                "id": str(uuid.uuid4()),
+                "submission_id": sub_id,
+                "dealer_id": current.get("id"),  # matches billing member_ids lookup
+                "dealership_id": dealership_id_for_debit,
+                "type": "cover_offer",
+                "name": f"Cover Offer · {sub.get('reference') or sub_id[:8]}",
+                "cost_zar": COVER_OFFER_COST_ZAR,
+                "billing_charge_cents": int(round(COVER_OFFER_COST_ZAR * 100)) if dealership_id_for_debit else 0,
+                "vat_inclusive": True,
+                "status": "delivered",
+                "ordered_at": now_iso,
+                "ordered_by": current["id"],
+                "delivered_at": now_iso,
+                "note": billing_note,
+                "cover_offer_id": cover_id,
+            })
+    except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
+        raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
     if dealership_id_for_debit:
         await _recompute_wallet_billing(dealership_id_for_debit)
     # Return the fresh cover doc so the UI can refresh without re-fetching.

@@ -224,3 +224,29 @@ def test_invoice_payments_are_idempotent_and_credit_exactly_the_debit(monkeypatc
     assert codes == [200, 200, 200, 200] and len(payments) == 3
     assert inv["total_paid_cents"] == 1000 and inv["status"] == "paid"
     assert sum(p["wallet_credit_cents"] for p in payments) == 870      # exactly the debit, no rounding drift
+
+def test_cover_and_its_fee_commit_together(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
+        a = auth(tokens["a"])
+        real_insert = type(db.report_orders).insert_one
+
+        async def failing_insert(self, doc, *args, **kw):
+            if doc.get("type") == "cover_offer":
+                raise RuntimeError("database went away between the two writes")
+            return await real_insert(self, doc, *args, **kw)
+        monkeypatch.setattr(type(db.report_orders), "insert_one", failing_insert)
+        try:
+            await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})
+        except RuntimeError:
+            pass
+        monkeypatch.setattr(type(db.report_orders), "insert_one", real_insert)
+        covers_after_crash = await db.cover_offers.count_documents({})
+        retry = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).json()
+        fees = await db.report_orders.count_documents({"type": "cover_offer"})
+        return covers_after_crash, retry, fees
+
+    covers_after_crash, retry, fees = run(monkeypatch, scenario)
+    assert covers_after_crash == 0                 # the crash left no cover behind
+    assert retry["billed_zar"] == 10 and fees == 1  # so the retry is a first placement and is charged once
