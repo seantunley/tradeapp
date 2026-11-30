@@ -1,7 +1,7 @@
 # HA plan: HA-02 to HA-07 and the active PR dependency map
 
 **Revision 4** (issue #40, HA-R16 to HA-R19): accepted as a documentation foundation only. Baseline:
-`fix/audit-findings` at `9c04f59`; PR #32 is on HOLD (section 1.2). **Revision 3** (HA-R9 to HA-R15).
+`fix/audit-findings` at `99607e3`; PR #32 is on HOLD (section 1.2). **Revision 3** (HA-R9 to HA-R15).
 #37 RR-1 to RR-21 are fixed; RR-22 to RR-27, from the re-review of `edf391a`, are fixed and **awaiting re-review**
 (section 1.2).
 
@@ -54,7 +54,7 @@ and PR #38.
 ### 1.2 Live blocker register: #37 (HA-R9, HA-R16)
 
 **PR #32 is on HOLD.** Nothing below is closed until the reviewer closes it; this plan treats none of it as
-resolved. Status as of the latest review (6116634587, at `7fea11c`) and the fixes pushed since (head `9c04f59`).
+resolved. Status as of the latest review (6116860941, at `9c04f59`: remediation conditionally accepted, integration recommended once the P2 items below are fixed or accepted by the owner) and the fixes pushed since (head `99607e3`).
 
 | Finding | Reviewer's status | Fix (commit) | Bearing on the HA PRs |
 |---|---|---|---|
@@ -69,14 +69,16 @@ resolved. Status as of the latest review (6116634587, at `7fea11c`) and the fixe
 | RR-30 ledger resolution integrity | Accepted | Serialised, canonical kind, amount and month (`fe5ad5a`) | — |
 | RR-31 full-sweep recovery | Accepted | Last successful full sweep persisted (`871fba2`) | HA-05b's job contract: retry until success |
 | RR-32 catalogue status vs gate | Accepted | One rule for both (`292dae1`) | HA-03 readiness reads `picking_blocked` |
-| RR-33 evidence override; same-invoice duplicate | Accepted as a manual control pending the owner's finance approvers; edge cases in RR-35 | Separate finance approval, line-indexed allocations (`a0dd25e`) | — |
+| RR-33 evidence override; same-invoice duplicate | Accepted as a manual control pending the owner's finance approvers | Separate finance approval, line-indexed allocations (`a0dd25e`) | — |
 | RR-34 orphan dealership; durable register | Partial; edge cases in RR-36 | Existence check, `billing_exceptions` register (`7fea11c`) | PR #38 shows the register |
-| RR-35 duplicate finding ids without line index; approval binding | Fixed; awaiting re-review | Line-indexed finding ids as primary keys; approvals bound to charge and amount, designated finance approvers (`1256e34`) | — |
-| RR-36 truncated malformed scan; undated charges | Fixed; awaiting re-review | No truncation; undated charges registered; only a complete sweep clears (`9c04f59`) | HA-05b's leased sweep keeps the complete-coverage rule |
+| RR-35 duplicate finding ids without line index; approval binding | Accepted | Line-indexed finding ids as primary keys; approvals bound to charge and amount, designated finance approvers (`1256e34`) | — |
+| RR-36 truncated malformed scan; undated charges | Accepted; residual in RR-37 | No truncation; undated charges registered (`9c04f59`) | — |
+| RR-37 (P2) real timestamp validity; closing entries the scan didn't cover | Fixed; awaiting re-review | Real-timestamp check; entries close only after a direct re-check of the record (`99607e3`) | HA-05b's leased sweep keeps the direct re-check rule |
+| RR-38 (P2) finance-approver designation by any admin | Fixed; awaiting re-review | Owners named in BILLING_OWNER_EMAILS only, never themselves, append-only record (`8d3f4eb`) | The owner must name the owners and approvers before enabling |
 
 ```mermaid
 flowchart LR
-  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at 9c04f59, HOLD]
+  PR3[PR 3 tradeapp-import] --> PR32[PR 32 fix/audit-findings at 99607e3, HOLD]
   PR32 --> HA02[HA-02 config + identity]
   PR32 --> OCC[PR 38 Operations Control Centre]
   HA02 --> HA03[HA-03 health, readiness, drain, logs]
@@ -247,7 +249,7 @@ There is no partial gate.
 4. **HA-05a and HA-05b:** every background loop under a database lease with fencing, the shared Kredo token, the
    outbox, and the picker cache keyed on the shared marker.
 5. **HA-07:** the two-process failure drills passed, with evidence in `ha-acceptance.md`.
-6. **#37 closed by the reviewer**, including every finding in the section 1.2 register (RR-22 to RR-36).
+6. **#37 closed by the reviewer**, including every finding in the section 1.2 register (RR-22 to RR-38).
 7. **Provider features and lease semantics validated in implementation (HA-R19):** the HA-04 and HA-05a tests run
    against the actual provider plan (pooler mode, connection limits, `clock_timestamp()` and row-lock behaviour,
    replica and DR features), not only a local PostgreSQL.
