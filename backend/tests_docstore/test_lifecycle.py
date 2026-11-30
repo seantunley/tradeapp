@@ -204,3 +204,23 @@ def test_vin_reports_ordered_by_an_admin_are_free(monkeypatch):
     assert admin_order["status"] == "completed" and admin_order["billing_charge_cents"] == 0 and admin_order["free_for_admin"]
     assert dealer_order["billing_charge_cents"] == 2000 and dealer_order["billed"] is True
     assert mirrors[admin_order["id"]]["billed"] is False and mirrors[dealer_order["id"]]["billed"] is True
+
+def test_invoice_payments_are_idempotent_and_credit_exactly_the_debit(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.dealer_invoices.insert_one({"id": "inv1", "dealership_id": "DA", "reference": "INV-000001",
+                                             "total_cents": 1000, "subtotal_cents": 870, "wallet_debit_cents": 870,
+                                             "total_paid_cents": 0, "status": "issued"})
+        admin = auth(tokens["admin"])
+        pay = lambda zar, key: api.post("/api/admin/dealerships/DA/payments", headers={**admin, "Idempotency-Key": key},
+                                         json={"amount_zar": zar, "payment_date": "2026-11-30", "bank_reference": "EFT",
+                                               "invoice_id": "inv1"})
+        codes = [(await pay(3.33, "k1")).status_code, (await pay(3.33, "k1")).status_code,   # the repeat is a no-op
+                 (await pay(3.33, "k2")).status_code, (await pay(3.34, "k3")).status_code]
+        payments = await db.dealer_payments.find({}, {"_id": 0}).to_list(None)
+        inv = await db.dealer_invoices.find_one({"id": "inv1"}, {"_id": 0})
+        return codes, payments, inv
+
+    codes, payments, inv = run(monkeypatch, scenario)
+    assert codes == [200, 200, 200, 200] and len(payments) == 3
+    assert inv["total_paid_cents"] == 1000 and inv["status"] == "paid"
+    assert sum(p["wallet_credit_cents"] for p in payments) == 870      # exactly the debit, no rounding drift

@@ -36,6 +36,7 @@ import uuid
 from datetime import datetime, timezone, timedelta, date
 from typing import Any, Optional
 
+import docstore
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr
 
@@ -494,6 +495,7 @@ async def admin_record_payment(
     dealership_id: str,
     payload: DealerPaymentCreate,
     current: dict = Depends(_dep_require_admin),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
 ):
     """Record that money has been received. Strict allocation is
     required — the admin must pick either an invoice this payment
@@ -517,6 +519,11 @@ async def admin_record_payment(
     amount_cents = zar_to_cents(payload.amount_zar)
     if amount_cents <= 0:
         raise HTTPException(400, "Amount must be > 0")
+    # A repeated submission (double click, retry after a timeout) returns the payment already recorded.
+    if idempotency_key:
+        prior = await _db.dealer_payments.find_one({"idempotency_key": idempotency_key}, {"_id": 0})
+        if prior:
+            return {"payment": prior, "duplicate": True}
 
     # If the payment is allocated to an invoice, load & validate it
     # up front so we can bail out cleanly on a bad id.
@@ -533,6 +540,7 @@ async def admin_record_payment(
     # the same moment can't overwrite each other, and an invoice can't be paid beyond what it's owed.
     invoice_after: Optional[dict] = None
     wallet_credit_cents = amount_cents
+    set_fields: dict = {}
     if invoice_doc:
         paid = int(invoice_doc.get("total_paid_cents") or 0)
         total = int(invoice_doc.get("total_cents") or 0)
@@ -545,15 +553,15 @@ async def admin_record_payment(
             )
         new_paid = paid + amount_cents
         status = "paid" if new_paid >= total else "partial"
-        set_fields: dict = {"total_paid_cents": new_paid, "status": status, "paid_at": _now_utc() if status == "paid" else None}
-        res = await _db.dealer_invoices.update_one({"id": payload.invoice_id, "total_paid_cents": invoice_doc.get("total_paid_cents")}, {"$set": set_fields})
-        if res.matched_count == 0:
-            raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.")
+        set_fields = {"total_paid_cents": new_paid, "status": status, "paid_at": _now_utc() if status == "paid" else None}
         invoice_after = {**invoice_doc, **set_fields}
         # Only the part of the invoice that was drawn from the wallet goes back onto it; VAT added on top
         # of VAT-exclusive lines is owed to SARS, not free usage. Older invoices: the subtotal was the debit.
+        # Allocated cumulatively: each payment credits the rounded share at its new paid total minus the share
+        # already credited, so partial payments always add up to exactly the original debit (no cent drift).
         wallet_debit = int(invoice_doc.get("wallet_debit_cents", invoice_doc.get("subtotal_cents") or 0))
-        wallet_credit_cents = int(round(amount_cents * wallet_debit / total)) if total else 0
+        share = (lambda p: int(round(p * wallet_debit / total)) if total else 0)
+        wallet_credit_cents = share(new_paid) - share(paid)
 
     doc = {
         "id": str(uuid.uuid4()),
@@ -569,7 +577,20 @@ async def admin_record_payment(
         "recorded_at": _now_utc(),
         "recorded_by": current["id"],
     }
-    await _db.dealer_payments.insert_one(doc)
+    if idempotency_key:
+        doc["idempotency_key"] = idempotency_key
+    # The invoice's paid total and the payment are one ledger entry: they commit together or not at all.
+    try:
+        async with docstore.transaction(_db):
+            if invoice_doc:
+                res = await _db.dealer_invoices.update_one(
+                    {"id": payload.invoice_id, "total_paid_cents": invoice_doc.get("total_paid_cents")}, {"$set": set_fields})
+                if res.matched_count == 0:
+                    raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.")
+            await _db.dealer_payments.insert_one(doc)
+    except DuplicateKeyError:  # the same submission raced in: return the one that won
+        prior = await _db.dealer_payments.find_one({"idempotency_key": idempotency_key}, {"_id": 0})
+        return {"payment": prior, "duplicate": True}
     await _recompute_wallet(dealership_id)
 
     # Auto re-email invoice on payment (per business rule Aug 2026):
