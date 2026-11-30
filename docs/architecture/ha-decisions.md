@@ -2,7 +2,14 @@
 
 All decisions are **Proposed**. They become Accepted only after review by a non-author and, where marked, a client
 decision. They describe target behaviour; nothing here is implemented in HA-01. Evidence is in
-[ha-inventory.md](ha-inventory.md).
+[ha-inventory.md](ha-inventory.md) (snapshot at `cad8db6`) and the delta in [ha-gap-matrix.md](ha-gap-matrix.md)
+(at `edf391a`).
+
+**Revision 2** (review of PR #39, issue #40):
+- ADR-HA-1: failover and replication feasibility (HA-R4).
+- ADR-HA-3: fencing and external effects (HA-R3).
+- ADR-HA-6: the readiness policy (HA-R5).
+- ADR-HA-7 (new): security and portability (HA-R7).
 
 ---
 
@@ -37,6 +44,34 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
    It is never triggered by a failing health probe (brief 3, 8.6).
 5. Backend instances are stateless with respect to correctness. Any state that must be shared moves to the writer:
    the Kredo token, job leases, cache invalidation (see the gap matrix, rows 1, 2 and 15).
+
+6. **What the provider actually offers decides the DR design (HA-R4).** Three different things must not be
+   confused, and none of them is assumed until verified against the Neon plan in use **[CLIENT]**:
+   - **Managed availability of the writer.** Neon separates compute from replicated storage; a failed compute is
+     restarted by Neon. This is provider-run, not a customer-controlled failover, and it protects against compute loss,
+     not region or provider loss.
+   - **Read replicas.** In Neon these are additional read-only computes on the *same* storage. They add read capacity;
+     they are **not** an independent copy, so they are not disaster recovery.
+   - **Independent DR copy.** Protection against loss of the region, the storage layer or the provider account needs a
+     copy outside it: scheduled `pg_dump` to independent encrypted storage, and/or logical replication to a database on
+     another provider. Restores from it are drilled.
+   No customer-controlled physical promotion and no synchronous standby are assumed. If the Client requires zero loss
+   of acknowledged payments (RPO 0), that requirement is raised with the provider before any design depends on it.
+7. **Failover, when there is a standby to fail over to, is an operator procedure with fencing enforced outside the
+   app:**
+   1. Stop writes on the old writer. Rotate its credentials and remove it from the network or allow-list, so a stale
+      instance cannot reconnect. Terminate its sessions.
+   2. Confirm the standby has applied everything the old writer acknowledged: compare the replication position (LSN)
+      where the mechanism exposes it, and reconcile otherwise.
+   3. Switch the single writer endpoint, rotating the credentials the instances use.
+   4. Run the integrity checks: required unique rules, the invoice ledger (no charge on two invoices), wallet totals
+      against the ledger, payments against invoices.
+   5. Reopen writes.
+   6. **Failback** is the same procedure in reverse, after resynchronising.
+
+   Financial transactions acknowledged on the old writer and missing from the new one are reconciled from the outbox,
+   the provider receipts and the bank, never guessed.
+8. **RPO and RTO stay provisional** until measured in drills ([ha-slo-and-operations.md](ha-slo-and-operations.md)).
 
 **Consequences**
 - Writes are bounded by one primary's capacity and by its region's latency. A second application region adds
@@ -110,14 +145,33 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
    compare-and-set at the consumer. Examples:
    - an invoice e-mail id is `invoice_id` + the kind of message;
    - a push event id is `event_id` + the device.
-4. **Durable leases with fencing.** A scheduled job runs only while it holds a lease row
-   `{_id: job_name, owner, token, expires_at}`.
-   - The lease is acquired and renewed with `find_one_and_update`: on expiry, or when the owner is itself.
-   - Every acquire increments `token`, which is the fencing token.
+4. **Durable leases with fencing, timed by the database clock (HA-R3).** A scheduled job runs only while it
+   holds a lease row `{_id: job_name, owner, token, expires_at}`.
+   - Expiry is always judged by the database's `now()`, never by an instance's clock. Clocks drift between
+     instances and providers.
+   - Acquire is a compare-and-set that succeeds only if the lease is free or `expires_at < now()`. It sets
+     `expires_at = now() + ttl` and increments `token`, the fencing token.
+   - Renew is conditional: `owner = me AND token = my_token AND expires_at > now()`. If the renew matches nothing,
+     the lease is lost.
+   - The worker stops at once and does not "finish the batch". It must renew between units of work: between
+     dealerships, never across a vendor call longer than the TTL.
 5. **Fencing at the write boundary.** A job's effects are written inside `docstore.transaction()`. That transaction
-   first calls `find_locked({"_id": job_name, "token": my_token})` on the lease. If the row is no longer ours, the
-   transaction aborts. A stale owner (paused, partitioned, or from an old deployment) therefore cannot commit, whatever
-   its in-memory state.
+   first calls `find_locked({"_id": job_name, "token": my_token, "expires_at": {"$gt": <db now>}})` on the lease. If the
+   row is no longer ours, or has expired, the transaction aborts. A stale owner (paused, partitioned, or from an old
+   deployment) therefore cannot commit, whatever its in-memory state.
+5a. **External effects are not fenced by the database, so each vendor gets an explicit rule.** An effect sent to a
+   provider can be accepted there while our acknowledgement is lost, for example in a crash between the provider's
+   200 and our commit. That attempt is recorded as `ambiguous`, never as `sent` or `failed`, and resolved per vendor:
+
+   | Vendor | Provider-side idempotency | Ambiguous attempt resolved by | Duplicate risk accepted |
+   |---|---|---|---|
+   | Resend (e-mail) | Idempotency key per message (to verify on the plan) | Retry with the same key, or look up by message id | None if the key is honoured; otherwise one duplicate e-mail |
+   | FCM / APNs (push) | None usable for dedup | Re-send | One duplicate notification. Harmless, because the payload carries only an opaque event id (RR-7) |
+   | Kredo / CarTrust orders | `client_guid` per order | Callback matching by `client_guid` (only that); poll the order status | None: a duplicate order is detected by `client_guid` |
+   | Other report vendors (BimmerVIN, MBTools, Outvin, JLR) | None | Treat as failed and uncharged after the in-flight limit (RR-16); log for reconciliation | The vendor may have charged TradeAPP; the dealer is never charged twice |
+
+   "One send, never two" is claimed only where the provider honours an idempotency key. Elsewhere the claim is
+   "at most one duplicate, never a lost charge or a double charge to the dealer".
 6. **The job contract:**
    - a stable job id;
    - an attempt counter and bounded retries with back-off;
@@ -138,6 +192,11 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 - The billing job is re-implemented only after #37 RR-1 and RR-2 have settled its logic. HA-05 must wrap their fix,
   not compete with it.
 - Lease expiry must exceed the longest batch step, or the job must renew between dealerships.
+- Tests (HA-05a, HA-07) run the workers as **separate OS processes** against one database:
+  - two holders: one runs;
+  - a paused holder: its commit is rejected after expiry;
+  - a crash between the provider accepting a send and our commit: the attempt is recorded as `ambiguous` and resolved
+    by the rule above.
 
 ---
 
@@ -238,28 +297,84 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 **Context**
 - There is no liveness or readiness endpoint today. `GET /api/` is static (`backend/routes/app_info.py:12-16`).
 - Start-up refuses to complete without the required unique indexes (`backend/server.py:325-331`).
-- RR-9 (commit `7c53eb4`) adds a process-local `CATALOGUE_STATE` "for the readiness check (HA-03)".
+- RR-9 (commit `7c53eb4`) first added a process-local state. **At `edf391a` it is the shared database marker,
+  read by `core.startup.catalogue_status()`** (`16dfc40`). Catalogue-dependent writes are gated while it is unverified
+  (`require_verified_catalogue`, `6f8e885`).
+- Invoicing can be paused by an unreconciled ledger (`BillingPaused`, `68e9ecb`).
 
 **Decision**
 
 | Endpoint | Auth | Checks | Response |
 |---|---|---|---|
 | `GET /api/health/live` | none | none (no I/O) | `200 {"status":"ok"}` |
-| `GET /api/health/ready` | none | 1. start-up finished in this process (flag set at the end of `seed_data`); 2. writer reachable: `SELECT 1`, with a pool-acquire timeout and a ~2 s statement timeout | `200 {"status":"ready"}`, or `503 {"status":"unavailable"}`. A `degraded` list of names only (no hosts, versions or errors) for non-gating issues |
+| `GET /api/health/ready` | none | 1. start-up finished in this process (flag set at the end of `seed_data`, which includes the required unique rules and migrations); 2. connected to the **writer**: `SELECT pg_is_in_recovery()` returns false (a bare `SELECT 1` also succeeds on a read-only replica), with a pool-acquire timeout and a ~2 s statement timeout; 3. not draining | `200 {"status":"ready"}`, or `503 {"status":"unavailable"}`. A `degraded` list of names only (no hosts, versions or errors) for non-gating issues |
 | `GET /api/admin/health` | `require_admin` | the above, plus pool usage, background-job leases, catalogue state (read from the `catalogue_versions` marker, not the process dict), integration on/off, deployment id and region | full detail, operator only |
 
 1. Readiness gates only on what makes **this instance** unable to serve safely: still starting, or the writer is
    unreachable or the pool is exhausted.
 2. Shared-state findings such as an unverified catalogue are reported as `degraded` and alerted. They do not fail
-   readiness: failing readiness on shared state takes every instance out at once, which is a cascading failure (brief
-   4.5). **Decision for review:** RR-9 asks to "gate readiness or remediate". This ADR proposes "remediate plus
-   degrade". The reviewer of #37 should confirm.
+   readiness, because failing readiness on shared state takes every instance out at once, which is a cascading
+   failure (brief 4.5). This is acceptable **only because** the affected writes fail safely on their own: picked-vehicle
+   submissions are refused while the catalogue is unverified (RR-20), and invoicing refuses while the ledger is
+   unreconciled (RR-18). Both states are read from the shared database marker, not a process flag. A new shared-state
+   condition joins `degraded` only with the same property.
+2a. **Draining.** On shutdown (SIGTERM), readiness turns 503 at once. The process keeps serving in-flight requests
+   for a grace period at least as long as the router's probe interval plus its timeout, then stops. Background jobs
+   stop taking new work and release their leases. The traffic manager must treat 503 on `ready` as "send no new
+   requests", not "the server is dead": liveness stays 200 while draining.
 3. Optional integrations (OpenAI, Gemini, Resend, Cloudinary, Kredo, push) are never readiness dependencies.
 4. Probes are bounded: no fan-out and a fixed timeout. Public responses contain no hostnames, connection strings,
    versions or error text.
 5. The platform liveness probe uses `/api/health/live`; the load balancer and deploy gate use `/api/health/ready`.
    Never promote a database because a probe fails (ADR-HA-1).
+6. **Stale metrics are shown as stale.** The admin and operations views (PR #38) show each value with its age, and
+   "unknown" when it is older than its freshness limit. An old "healthy" is never displayed as current.
 
 **Consequences**
 - HA-03 adds one route module and one start-up flag, which avoids the #37 files.
 - The catalogue state must be read from the database so that every instance agrees.
+
+---
+
+## ADR-HA-7: Security and portability across providers
+
+**Status:** Proposed (review of PR #39, HA-R7)
+
+**Context**
+- The caller's IP feeds rate limits, the partner allow-list and the audit trail. It is taken from our nearest trusted
+  proxy's `X-Forwarded-For` entry (`TRUSTED_PROXY_HOPS`, `backend/governance.py: client_ip`).
+- Sessions are HS256 JWTs with one secret and no `kid`.
+- Secrets are environment variables, and two push keys are file paths.
+- There is no container image yet. CI builds and tests from source.
+
+**Decision**
+1. **Trusted proxy boundaries.**
+   - Each provider documents its proxy chain, and `TRUSTED_PROXY_HOPS` is set to match it.
+   - Uvicorn's `--proxy-headers` is used only together with `--forwarded-allow-ips` set to the provider's proxy
+     addresses. The flag alone trusts any caller.
+   - A test sends forged `X-Forwarded-For` and `Forwarded` headers through each provider's chain and checks that the
+     recorded IP is the proxy's view (HA-06 portability job; the unit test exists in `test_lifecycle.py`).
+2. **Key rotation and revocation.**
+   - Tokens carry a `kid`. A new key signs at once, and the previous key only verifies, until a set deadline (the
+     session lifetime, 7 days today), after which it is removed.
+   - **A suspected compromise is not handled by rotation with a grace period.** The compromised key is removed
+     immediately, which signs everyone out. Targeted revocation (one user or device) uses a server-side deny list
+     keyed by token id.
+3. **Secret parity.** A check (HA-06) compares the *names*, never the values, of the secrets set on each provider
+   against `backend/.env.example`. The same names exist everywhere. Push keys are accepted as contents, not only as
+   file paths.
+4. **One API hostname and CORS.** Both providers serve the same API hostname, so the apps and the web bundle never
+   change. `CORS_ALLOWED_ORIGINS` is identical on both.
+5. **No personal data in logs or metrics.** The existing redaction applies to structured logs (HA-03). Metric labels
+   are bounded and never carry user ids, e-mails, phone numbers, VINs or references.
+6. **Build once, promote the digest.**
+   - The image is built once per commit and identified by its immutable digest (not a tag).
+   - An SBOM is produced and the image is scanned, failing on high or critical findings with the same dated-exception
+     rule as the dependency gates.
+   - The same digest is promoted to every provider.
+   - The portability job (build, start against PostgreSQL, wait for `ready`) is a **required gate before any standby
+     release**, not only a manual workflow.
+
+**Consequences**
+- HA-02 adds `kid` and the previous-key window. HA-06 adds the image, SBOM, scan, digest promotion and parity check.
+- Immediate revocation on compromise is an operator runbook step (`incident-response.md`, HA-07).

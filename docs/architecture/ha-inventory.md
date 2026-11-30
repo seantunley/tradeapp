@@ -1,5 +1,11 @@
 # HA-01 inventory: TradeAPP as it is today
 
+> **Historical snapshot (kept deliberately).** This inventory describes the code at `cad8db6`. PR #32 has since fixed
+> many of the findings it lists: payments and refunds, the PDF secret, invoice allocation, the wallet guard, the push
+> payload, the importer and the catalogue. **The current state is the "Delta at `edf391a`" section of the
+> [gap matrix](ha-gap-matrix.md)**; read that before relying on any finding below. The review of PR #39 (issue #40,
+> HA-R1) asked for this split.
+
 **Status:** HA-01 (documentation only; no runtime changes).
 **Code inspected:** branch `fix/audit-findings` at `cad8db6`, which is the head of PR #32 (under review, stacked on PR #3).
 **Brief:** *TradeApp: High Availability and Disaster Recovery Foundations*, section 2 (mandatory preflight).

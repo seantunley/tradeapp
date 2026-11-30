@@ -1,7 +1,9 @@
 # HA gap matrix
 
-Each row is one requirement of the brief (section number), set against the code at `cad8db6`. Evidence and detail are
-in [ha-inventory.md](ha-inventory.md); the PRs are described in [ha-plan.md](ha-plan.md).
+Each row is one requirement of the brief (section number), set against the code at `cad8db6` (the snapshot the
+inventory describes). **The [Delta at `edf391a`](#delta-at-edf391a) section below gives each row's status in the
+current code and adds the rows the later commits created.** Evidence and detail are in [ha-inventory.md](ha-inventory.md);
+the PRs are described in [ha-plan.md](ha-plan.md).
 
 **Priority**
 - **P0:** blocks running two or more backend instances safely. It is a release blocker for any HA topology.
@@ -42,6 +44,34 @@ or the same behaviour. "Files" means the PR must touch a file that #37 is editin
 | 27 | 4.6, 9 | Data residency and RPO for financial data undecided | Region choice and replication mode cannot be chosen | **Client** decision before infrastructure phases | — | P1 |
 | 28 | 8 | Importer can replace live data (`backend/scripts/import_mongo_export.py`) | Restore and cut-over tooling is not safe yet | HA-07 runbooks after #37 RR-6 | **RR-6** (files: `backend/scripts/import_mongo_export.py`) | P1 |
 
+## Delta at edf391a
+
+The status of every row in the current code (`fix/audit-findings` at `edf391a`, after #37 RR-1 to RR-21). Functions
+and commits are named instead of line numbers, because line numbers drift with every change.
+
+| Row | Status at `edf391a` | Changed by | Remaining gap | Priority now |
+|---|---|---|---|---|
+| 1 | Unchanged: the Kredo token is still per process. | — | As before. | **P0** |
+| 2 | INV numbers are taken inside the generation transaction, so a losing run no longer leaves a gap. Generation is serialised per dealership and period, and the invoice ledger (`core/invoice_ledger.py`) bills each charge once. The scheduler loop now also runs the daily reconciliation and `release_stale_in_flight()`. | `7b40616`, `7c24e40`, `2955c60` | Every loop still runs on every instance with no lease. Duplicate *invoices* are now impossible (ledger), but duplicate e-mails (row 3) and wasted work remain. The per-day marker is not a lease. | **P0** |
+| 3 | Unchanged: failed invoice e-mails are retried by every instance. | — | As before. | **P0** |
+| 4 | `_recompute_wallet` still takes a session advisory lock. Every lock added by #37 is transaction-scoped (`docstore.lock`): `spend_guard`, payments, refunds, invoice generation. These are safe behind a transaction-mode pooler. | `62fd02e`, `0d4677b`, `ed28901`, `7b40616` | Convert `_recompute_wallet` to a transaction-scoped lock (HA-04). | **P0** |
+| 5 | Unchanged: no acquire timeout or query deadline. | — | As before. | **P0** |
+| 6 | The catalogue status is the shared database marker (`core.startup.catalogue_status()`); there is no per-process state. Catalogue-dependent writes are gated while it is unverified (`require_verified_catalogue`). | `16dfc40`, `6f8e885` | Still no liveness or readiness endpoint. | **P0** |
+| 7 | The importer builds the required unique rules inside its cut-over. Start-up is unchanged. | `33b90e7` | The start-up build is still outside the start-up lock. | P1 |
+| 8–9 | Unchanged. | — | As before. | P1 |
+| 10–11 | RR-5 changed only the content refresh after a completion (verified fetch only; ownership never removed). | `6588832` | Replay window, receipt before processing, event dedup and reconciliation poll. | P1 |
+| 12 | **Resolved.** Payments require an `Idempotency-Key` bound to a payload fingerprint, under a per-key lock. The admin app keeps unconfirmed attempts on the device. | `0e72145`, `0d4677b` | HA-05a generalises `_prior_by_key` rather than writing a second scheme. | — |
+| 13 | **Resolved.** Refunds use the same scheme. | `ed28901` | — | — |
+| 14 | Push payloads are opaque: only an `event_id`, with details fetched by the signed-in recipient. Devices release themselves with a secret. One binding per device is enforced. | `c939545`, `8d5e108` | No outbox: a crash between commit and send still loses the notification. | P1 |
+| 15–16 | Unchanged. | — | As before. | P1 / P2 |
+| 17 | **Resolved.** Production refuses to start without a real `PUBLIC_PDF_SECRET`. CI sets a CI-only value. | `cff44f2`, `44f990e` | HA-02 no longer needs this item. | — |
+| 18 | `APP_ENV` is validated (an unknown value stops start-up). | `5478566` | Deployment identity, region and HA flags are still absent. | P1 |
+| 19–27 | Unchanged. | — | As before. | as before |
+| 28 | **Resolved for tooling.** Staged import, a locked cut-over that replaces only the exported collections, unique rules inside the cut-over, a run lock, and a rollback that refuses to lose later writes. | `433896f`, `c5733a7`, `33b90e7`, `edf391a` | HA-07's restore runbook can now cite it. A rehearsal on a production copy is still required. | P1 (rehearsal) |
+| **29** (new) | Each purchase check opens a second pooled connection for its consistent snapshot (`docstore.snapshot`) while the spend lock is held. | `2955c60` | Count it in the connection budget: up to two connections per concurrent purchase. | P1 |
+| **30** (new) | The invoice-ledger backfill runs once under the start-up lock. If it finds charges on two invoices or lines it can't identify, invoicing pauses (`BillingPaused`) until an admin confirms reconciliation. | `68e9ecb` | The admin health view should show "invoicing paused" (HA-03), and the operations page (PR #38) should too. | P1 |
+| **31** (new) | In-flight purchases expire: synchronous orders after 60 minutes, CarTrust after 7 days. They are released uncharged by the scheduler loop. | `2955c60` | It runs on every instance. This is harmless, because each release is a compare-and-set, but it should move under the job lease with row 2. | P2 |
+
 ## Already in place (reuse, do not rebuild)
 
 - Atomic multi-collection writes with audit: `docstore.transaction` (`backend/docstore/__init__.py:112-155`).
@@ -52,3 +82,10 @@ or the same behaviour. "Files" means the PR must touch a file that #37 is editin
   `backend/routes/public_valuation.py:245-262`, `backend/routes/auth.py:303-312`.
 - Request ids, audit trail and system log: `backend/governance.py`.
 - Fail-closed production checks: `backend/core/config.py:33-41`, `backend/routes/public_valuation.py:193-196`.
+- Added by #37 (at `edf391a`):
+  - `docstore.snapshot()`, a consistent read across collections;
+  - `_prior_by_key` in `routes/billing.py`, idempotency keys bound to a payload fingerprint (the reference for HA-05a);
+  - `spend_guard`, per-tenant serialisation of a check and its charge;
+  - `core/invoice_ledger.py`, a unique charge allocation (the consumer dedup key for the invoice job);
+  - `push_direct` events with a device secret;
+  - the importer's locked cut-over and its rollback.
