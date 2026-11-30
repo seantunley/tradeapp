@@ -69,11 +69,11 @@ async def agreement_accept(current: dict = Depends(get_current_user)):
 async def register_push(body: RegisterPushBody, current: dict = Depends(get_current_user)):
     try:
         import push_direct  # device tokens are stored in Postgres
-        await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=body.device_token)
+        secret = await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=body.device_token)
     except Exception:
         logger.exception("register-push failed")
         raise HTTPException(503, "Push notifications could not be enabled right now. Please try again later.")
-    return {"status": "registered"}
+    return {"status": "registered", "device_secret": secret}
 
 
 class UnregisterPushBody(BaseModel):
@@ -86,6 +86,33 @@ async def unregister_push(body: UnregisterPushBody, current: dict = Depends(get_
     Only removes the token if it is registered to the caller, so nobody can unsubscribe someone else."""
     res = await db.push_tokens.delete_one({"device_token": body.device_token, "user_id": current["id"]})
     return {"status": "unregistered" if res.deleted_count else "not_registered"}
+
+
+class ReleasePushBody(BaseModel):
+    device_token: str = Field(..., min_length=1, max_length=4096)
+    device_secret: str = Field(..., min_length=16, max_length=200)
+
+
+@router.post("/push/release")
+async def release_push(body: ReleasePushBody):
+    """Logout from a device, without needing a session (which may have expired while the phone was offline): the
+    device proves it is the one registered with the secret it was given then (#37 RR-7)."""
+    import push_direct
+    released = await push_direct.release(db, device_token=body.device_token, device_secret=body.device_secret)
+    return {"status": "released" if released else "not_registered"}
+
+
+@router.get("/push/events/{event_id}")
+async def push_event(event_id: str, current: dict = Depends(get_current_user)):
+    """The details behind a notification, for its recipient only: a notification delivered late, or to a phone now
+    signed in as someone else, shows nothing (#37 RR-7)."""
+    import push_direct
+    ev = await db[push_direct.EVENTS].find_one({"id": event_id}, {"_id": 0})
+    if not ev or current["id"] not in (ev.get("user_ids") or []):
+        raise HTTPException(404, "Notification not found")
+    data = ev.get("data") or {}
+    return {"title": data.get("title"), "message": data.get("message") or data.get("body"),
+            "action_url": data.get("action_url") or data.get("deeplink")}
 
 
 @router.get("/notifications/preferences")

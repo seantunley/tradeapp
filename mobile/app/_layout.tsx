@@ -13,6 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 
 LogBox.ignoreAllLogs(true);
@@ -176,29 +177,23 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (Platform.OS === "web") return;
-    const tapSub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = (response.notification.request.content.data as any) || {};
-      const url = data.deeplink || data.action_url;
-      if (!url) return;
-      if (typeof url === "string" && url.startsWith("http")) {
-        Linking.openURL(url);
-      } else {
-        router.push(url as any);
+    // A notification carries only an event id. Its details come from the server with the current session, so a
+    // notification delivered late, or to a phone now signed in as someone else, opens nothing (#37 RR-7).
+    const openNotification = async (response: Notifications.NotificationResponse | null) => {
+      const data = (response?.notification.request.content.data as any) || {};
+      if (!data.event_id) return;
+      try {
+        const ev = await apiFetch(`/api/push/events/${encodeURIComponent(String(data.event_id))}`);
+        const url = ev?.action_url;
+        if (typeof url !== "string" || !url) return;
+        if (url.startsWith("http")) Linking.openURL(url);
+        else router.push(url as any);
+      } catch {
+        // not for the account signed in now, or no longer available: nothing to open
       }
-    });
-
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (!response) return;
-      const data = (response.notification.request.content.data as any) || {};
-      const url = data.deeplink || data.action_url;
-      if (url) {
-        if (typeof url === "string" && url.startsWith("http")) {
-          Linking.openURL(url);
-        } else {
-          router.push(url as any);
-        }
-      }
-    });
+    };
+    const tapSub = Notifications.addNotificationResponseReceivedListener(openNotification);
+    Notifications.getLastNotificationResponseAsync().then(openNotification);
 
     // Denied-permission weekly nudge — when the user has denied push
     // permission and can no longer be re-prompted (`canAskAgain === false`),

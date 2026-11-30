@@ -264,6 +264,10 @@ class _Where:
                 else:
                     subs = [self.field_eq(key, a) for a in arg]
                     c = None if any(s is None for s in subs) else "(" + " OR ".join(subs) + ")"
+            elif op == "$not" and arg == {"$type": "string"} and plain_field(key):
+                # Not a string (missing, null or any other type): a superset, re-checked in Python like the rest.
+                c = f"(jsonb_typeof(doc -> '{key}') IS DISTINCT FROM 'string' OR {NUL_ROWS})"
+                self.exact = False
             elif op in _RANGE_SQL:
                 c = self.field_range(key, op, arg)
                 self.exact = False  # type-gated superset: rows of other types are left to the re-check

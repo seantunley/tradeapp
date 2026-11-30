@@ -10,7 +10,7 @@ import uuid
 from core.auth import hash_password
 from core.dealerships import _ensure_dealership_for_user
 
-from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, KREDO_SPECS_PATH, logger
+from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, IS_PRODUCTION, KREDO_SPECS_PATH, logger
 from core.db import db
 from core.util import _read_kredo_specs, now_utc
 
@@ -36,28 +36,63 @@ def _report_configuration() -> None:
         logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
 
 
-# Whether the loaded vehicle catalogue is known to be complete (read by the readiness check; #37 RR-9).
-CATALOGUE_STATE = {"verified": None, "detail": "not checked yet"}
+CATALOGUE_MARKER = {"_id": "vehicle_specs"}
+OBSERVED = {"observed_rows": "", "observed_digest": "", "unverified_reason": "", "checked_at": ""}
+
+
+def _trusted(m: dict) -> bool:
+    """A marker that records a complete load: verified, or from before the flag existed with its digest."""
+    return m.get("verified", bool(m.get("digest"))) is True
+
+
+def _picking_blocked(m: dict) -> bool:
+    """Whether catalogue-picked writes are refused. Production fails closed on anything but a trusted marker
+    (#37 RR-26); elsewhere only an explicit verified=false blocks, so the development mock catalogue works."""
+    return (not _trusted(m)) if IS_PRODUCTION else m.get("verified") is False
+
+
+async def catalogue_status() -> dict:
+    """Whether the loaded vehicle catalogue is the one last loaded completely, from the database marker, so every
+    server answers the same, including after another server's reload. Read by the readiness check (HA-03). Uses the
+    same rule as the write gate, so it shows exactly when catalogue-picked writes are blocked (#37 RR-32)."""
+    m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0}) or {}
+    trusted = _trusted(m)
+    return {"verified": trusted, "picking_blocked": _picking_blocked(m), "rows": m.get("rows"), "source": m.get("source"),
+            "reason": None if trusted else (m.get("unverified_reason")
+                                            or ("no catalogue has been loaded completely" if not m
+                                                else "the version marker records no complete load"))}
+
+
+async def require_verified_catalogue(feature: str) -> None:
+    """Gate a write that takes data from the catalogue (#37 RR-20): refused while the catalogue is flagged
+    unverified, so wrong or missing catalogue data can't be stored. Reads the shared marker each time, so a reload
+    on any server lifts it everywhere at once. In production it fails closed (#37 RR-26): only a marker recording a
+    complete load (verified, or from before the flag existed with its digest) allows it, so a missing or unknown
+    marker gates too. Elsewhere only an explicit verified=false gates, so the development mock catalogue works."""
+    m = await db.catalogue_versions.find_one(CATALOGUE_MARKER, {"_id": 0, "verified": 1, "digest": 1}) or {}
+    if _picking_blocked(m):
+        from fastapi import HTTPException
+        raise HTTPException(503, f"{feature} is unavailable while the vehicle catalogue is being verified. Use manual "
+                                 "entry instead, or try again later.")
 
 
 async def verify_catalogue() -> None:
     """Check the loaded Kredo catalogue against its version marker (row count and content digest), at start-up.
 
-    - Matches the marker: verified.
+    The marker's rows, digest and source always describe the last complete, trusted load; a check never replaces
+    them. What a failed check saw is stored beside them (observed_*), with verified=false (#37 RR-14).
+    - Matches the trusted digest: verified.
     - Differs, but the bundled file is what the marker recorded: reloaded from it, atomically (a repair).
     - No marker (loaded before markers existed, e.g. imported from Emergent): adopted when it equals the bundled
       file. Otherwise it may be a newer catalogue uploaded there, so it is never replaced automatically; it is
-      recorded as unverified and reported as an error at every start until an admin reloads it."""
+      flagged unverified and reported as an error at every start until an admin reloads it."""
     from routes.vehicles import _replace_kredo_specs, catalogue_digest
     loaded = await db.vehicle_specs.find({"spec_source": "kredo"}, {"_id": 0}).to_list(None)
     digest = catalogue_digest(loaded)
-    marker = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+    marker = await db.catalogue_versions.find_one(CATALOGUE_MARKER)
     if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
-        ok = marker.get("verified", True)
-        CATALOGUE_STATE.update(verified=ok, detail=f"{len(loaded)} rows match the marker ({marker.get('source')})")
-        if not ok:
-            logger.error("Vehicle catalogue is unverified (%s). Reload it with POST /api/admin/vehicle-specs/reseed "
-                         "or upload the correct file.", marker.get("source"))
+        if marker.get("verified") is False:  # back to the trusted catalogue (e.g. repaired by hand)
+            await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {"verified": True}, "$unset": OBSERVED})
         return
     bundled = []
     if KREDO_SPECS_PATH.exists():
@@ -66,23 +101,20 @@ async def verify_catalogue() -> None:
             r["spec_source"] = "kredo"
     bundled_digest = catalogue_digest(bundled) if bundled else None
     if marker is None and digest == bundled_digest:
-        await db.catalogue_versions.update_one({"_id": "vehicle_specs"}, {"$set": {
-            "rows": len(loaded), "digest": digest, "source": "bundled file (adopted at start-up)", "loaded_at": now_utc()}},
-            upsert=True)
-        CATALOGUE_STATE.update(verified=True, detail=f"{len(loaded)} rows equal the bundled file")
+        await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
+            "rows": len(loaded), "digest": digest, "source": "bundled file (adopted at start-up)", "verified": True,
+            "loaded_at": now_utc()}}, upsert=True)
         return
     if marker and marker.get("digest") == bundled_digest:
         _, inserted = await _replace_kredo_specs(bundled)
         logger.warning("Vehicle catalogue did not match its version marker (%s rows loaded, %s recorded); reloaded "
                        "%s rows from the bundled file.", len(loaded), marker.get("rows"), inserted)
-        CATALOGUE_STATE.update(verified=True, detail=f"repaired from the bundled file ({inserted} rows)")
         return
     reason = ("no version marker and it differs from the bundled file" if marker is None
               else "it does not match its version marker and the bundled file is a different catalogue")
-    await db.catalogue_versions.update_one({"_id": "vehicle_specs"}, {"$set": {
-        "rows": len(loaded), "digest": digest, "source": f"unverified at start-up: {reason}", "verified": False,
-        "loaded_at": now_utc()}}, upsert=True)
-    CATALOGUE_STATE.update(verified=False, detail=f"{len(loaded)} rows; {reason}")
+    await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
+        "verified": False, "observed_rows": len(loaded), "observed_digest": digest, "unverified_reason": reason,
+        "checked_at": now_utc()}}, upsert=True)
     logger.error("Vehicle catalogue is unverified (%s rows; %s). Reload it with POST /api/admin/vehicle-specs/reseed "
                  "or upload the correct file.", len(loaded), reason)
 
@@ -98,6 +130,10 @@ async def _merge_legacy_password_hash() -> None:
 
 
 async def _seed_and_migrate():
+    # Once per database (marker in `migrations`): allocations for invoices issued before the invoice ledger, so no
+    # charge already billed can be billed again (#37 RR-2).
+    from core import invoice_ledger
+    await invoice_ledger.backfill(db, now_utc())
     # Seed admin
     existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
     if not existing_admin:
@@ -197,7 +233,7 @@ async def _seed_and_migrate():
             await db.catalogue_versions.update_one(
                 {"_id": "vehicle_specs"},
                 {"$set": {"rows": len(rows), "digest": catalogue_digest(rows), "source": "bundled file", "verified": True,
-                          "loaded_at": now_utc()}},
+                          "loaded_at": now_utc()}, "$unset": OBSERVED},
                 upsert=True,
             )
         logger.info(f"Bootstrap-seeded {len(rows)} vehicle_specs rows from Kredo flatfile")
@@ -208,7 +244,6 @@ async def _seed_and_migrate():
             if total == 0:
                 # Empty collection → safe bootstrap. No delete required.
                 await _bootstrap_from_kredo()
-                CATALOGUE_STATE.update(verified=True, detail="seeded from the bundled file")
             else:
                 await verify_catalogue()
         elif total == 0:
@@ -220,6 +255,5 @@ async def _seed_and_migrate():
                     r["spec_source"] = "mock"
                 await db.vehicle_specs.insert_many(rows)
                 logger.info(f"Seeded {len(rows)} mock vehicle spec rows")
-    except Exception:
-        CATALOGUE_STATE.update(verified=False, detail="seed or check failed at start-up; see the system log")
+    except Exception:  # the marker still says what was last loaded completely; catalogue_status() reports it
         logger.exception("Vehicle catalogue seed or check failed at start-up")

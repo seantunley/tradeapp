@@ -155,6 +155,36 @@ async def transaction(db: "Database"):
                 _TX_CONN.reset(token)
 
 
+async def prepare(db: "Database", names) -> None:
+    """Create these collections' tables now, before a transaction: a collection's first use in a process otherwise
+    takes a second pooled connection for it, which a transaction holding the last one would wait on forever."""
+    for name in names:
+        await db[name]._conn_pool()
+
+
+async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[list[dict]]:
+    """The documents matching each (collection, filter), all read in ONE SQL statement, so every list reflects the
+    same committed state: PostgreSQL gives a statement one snapshot, even at READ COMMITTED. It runs on the caller's
+    transaction connection when there is one, so it never needs a second connection (#37 RR-22). As everywhere,
+    SQL only narrows the rows; every document is re-checked with Mongo semantics in Python."""
+    colls = [db[name] for name, _ in reads]
+    for c in colls:
+        pool = await c._conn_pool()
+    w = _Where()  # one builder for every part, so the $n placeholders stay distinct
+    parts = []
+    for i, (c, (_, flt)) in enumerate(zip(colls, reads)):
+        where = w.filter(flt)
+        parts.append(f"SELECT {i} AS part, seq, raw FROM {c._tbl}" + (f" WHERE {where}" if where else ""))
+    async with _acquire(pool) as conn:
+        rows = await conn.fetch(" UNION ALL ".join(parts) + " ORDER BY part, seq", *w.args)
+    out: list[list[dict]] = [[] for _ in reads]
+    for r in rows:
+        d = _load(r["raw"])
+        if _match(d, reads[r["part"]][1]):
+            out[r["part"]].append(d)
+    return out
+
+
 # ----------------------------------------------------------------------------- cursors
 
 class Cursor:
@@ -275,7 +305,9 @@ class Collection:
             audit = self.database[AUDIT_COLLECTION]
             if not audit._ready:  # create the audit table before a write needs it inside a transaction
                 await audit._conn_pool()
-        if self._ttl and time.monotonic() - self._last_purge > 60:
+        # Not inside a transaction: the purge takes its own connection, which a transaction holding the pool's last
+        # one would wait on forever (#37 RR-22). The next use outside one purges.
+        if self._ttl and _TX_CONN.get() is None and time.monotonic() - self._last_purge > 60:
             self._last_purge = time.monotonic()
             async with pool.acquire() as conn:
                 for field, secs in self._ttl:

@@ -91,7 +91,8 @@ async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int]:
         await db.catalogue_versions.update_one(
             {"_id": "vehicle_specs"},
             {"$set": {"rows": inserted, "digest": catalogue_digest(rows), "source": "reload", "verified": True,
-                      "loaded_at": now_utc()}},
+                      "loaded_at": now_utc()},
+             "$unset": {"observed_rows": "", "observed_digest": "", "unverified_reason": "", "checked_at": ""}},
             upsert=True,
         )
     _VEHICLE_OPTIONS_CACHE.clear()
@@ -427,6 +428,15 @@ async def admin_upload_flatfile(
         "inserted": inserted,
         "conversion_stats": stats,
     }
+
+
+@router.get("/admin/vehicle-specs/status")
+async def admin_vehicle_specs_status(current: dict = Depends(require_admin)):
+    """Whether the loaded catalogue is the one last loaded completely (shared by every server; #37 RR-20). While
+    it is not, picking a vehicle from the catalogue is refused (manual entry still works) and start-up logs an
+    error to the system log."""
+    from core.startup import catalogue_status
+    return await catalogue_status()
 
 
 @router.post("/admin/vehicle-specs/reseed")

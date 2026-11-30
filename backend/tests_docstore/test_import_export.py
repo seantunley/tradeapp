@@ -128,7 +128,10 @@ def test_import_cut_over_keeps_other_data_serves_running_servers_and_rolls_back(
             await db.users.insert_one({"id": "u3", "email": "after@x.co"})  # writes keep working after the cut-over
 
             backup = done.stdout.split("--rollback ")[1].split()[0]
-            back = await asyncio.to_thread(importer, tmp_path, name, "--rollback", backup)
+            kept = await asyncio.to_thread(importer, tmp_path, name, "--rollback", backup)   # would lose u3: refused
+            assert kept.returncode == 9 and "users" in kept.stdout
+            assert await db.users.count_documents({}) == 2
+            back = await asyncio.to_thread(importer, tmp_path, name, "--rollback", backup, "--discard-later-changes")
             assert back.returncode == 0, back.stdout + back.stderr
             assert [u["email"] for u in await db.users.find({}).to_list(None)] == ["old@x.co"]
             assert await db.notes.count_documents({}) == 0 and await db.trash.count_documents({}) == 1
@@ -139,5 +142,133 @@ def test_import_cut_over_keeps_other_data_serves_running_servers_and_rolls_back(
 
     try:
         asyncio.run(go())
+    finally:
+        drop(name)
+
+
+def test_unique_rules_are_validated_inside_the_cut_over(tmp_path):
+    """#37 RR-19: if the live database can't carry a required unique rule after the import, the whole cut-over is
+    rolled back: no imported data, no backup schema, the live data as it was."""
+    from docstore import AsyncIOMotorClient
+    name = f"imp_{uuid.uuid4().hex[:8]}"
+
+    async def go():
+        server = AsyncIOMotorClient(URL)
+        db = server[name]
+        try:
+            # Live data, written before any unique rule existed, that breaks one (two suppliers sharing one id).
+            await db.users.insert_one({"id": "u1", "email": "old@x.co"})
+            await db.suppliers.insert_many([{"id": "S1", "name": "A"}, {"id": "S1", "name": "B"}])
+            write(tmp_path, "users", [{"_id": "u2", "id": "u2", "email": "new@x.co"}])
+            r = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+            users = [u["email"] for u in await db.users.find({}).to_list(None)]
+            return r, users
+        finally:
+            await server._pool.close()
+
+    try:
+        r, users = asyncio.run(go())
+        assert r.returncode == 8 and "suppliers" in r.stdout and "Nothing was changed" in r.stdout
+        assert users == ["old@x.co"]                                       # the cut-over was rolled back
+        assert not [s for s in schemas(name) if "_backup_" in s or "_staging_" in s]   # nothing left behind
+    finally:
+        drop(name)
+
+
+def test_import_guards_against_concurrent_writers_and_runs(tmp_path, monkeypatch):
+    """#37 RR-13: emptiness re-checked under the cut-over locks; one run at a time; unknown APP_ENV refused; the
+    live tables get every required unique index even when they existed without them."""
+    import argparse
+    import importlib.util
+    import unique_indexes
+    from docstore import AsyncIOMotorClient
+    spec = importlib.util.spec_from_file_location("importer_mod", BACKEND / "scripts" / "import_mongo_export.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    name = f"imp_{uuid.uuid4().hex[:8]}"
+    write(tmp_path, "users", [{"_id": "u1", "id": "u1", "email": "a@x.co"}])
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        live, pool = client[name], await client._pool.get()
+        server = AsyncIOMotorClient(URL)                  # a running server writing during the import
+        real = unique_indexes.ensure_unique_indexes
+
+        async def writer_slips_in(db):
+            if db is not live:                            # while staging is verified, before the cut-over
+                await server[name].users.insert_one({"id": "w1", "email": "w@x.co"})
+            return await real(db)
+        monkeypatch.setattr(unique_indexes, "ensure_unique_indexes", writer_slips_in)
+        try:
+            args = argparse.Namespace(dir=str(tmp_path), replace=False, confirm_target="")
+            with pytest.raises(mod.Refused) as refused:
+                await mod._import(args, client, live, pool)
+            assert refused.value.args[0] == 2 and "received data during the import" in refused.value.args[1]
+            emails = [u["email"] for u in await server[name].users.find({}).to_list(None)]
+            assert emails == ["w@x.co"]                   # the writer's row survived; nothing was imported over it
+            monkeypatch.setattr(unique_indexes, "ensure_unique_indexes", real)
+
+            async with pool.acquire() as holder:         # another run in progress: refused
+                await holder.execute("SELECT pg_advisory_lock(hashtext($1))", f"import:{live._schema}")
+                busy = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+                await holder.execute("SELECT pg_advisory_unlock(hashtext($1))", f"import:{live._schema}")
+            assert busy.returncode == 7
+
+            ok = await asyncio.to_thread(importer, tmp_path, name, "--replace")   # live users had no unique indexes
+            assert ok.returncode == 0, ok.stdout + ok.stderr
+            async with pool.acquire() as c:
+                idx = {r["indexname"] for r in await c.fetch("SELECT indexname FROM pg_indexes WHERE schemaname = $1", live._schema)}
+            assert any(i.endswith("uniq_email") for i in idx) and any(i.endswith("uniq_id") for i in idx)
+        finally:
+            await server._pool.close()
+            await client._pool.close()
+
+    try:
+        asyncio.run(go())
+        assert importer(tmp_path, name, "--replace", app_env="prod").returncode == 4   # unknown APP_ENV
+    finally:
+        drop(name)
+
+def test_import_changes_no_rows_outside_the_export(tmp_path):
+    """#37 RR-25: the cut-over's rule migrations touch only imported collections, which the backup and manifest
+    cover. Invoices and push tokens left out of the export keep every row as it was, through import and rollback;
+    a table outside the export that can't carry its rule refuses the import instead of being "fixed"."""
+    from docstore import AsyncIOMotorClient
+    name = f"imp_{uuid.uuid4().hex[:8]}"
+
+    async def go():
+        server = AsyncIOMotorClient(URL)
+        db = server[name]
+        try:
+            await db.users.insert_one({"id": "u1", "email": "old@x.co"})
+            await db.dealer_invoices.insert_one({"id": "i1", "dealership_id": "D1", "period_start": "2026-01-01"})
+            await db.push_tokens.insert_many([{"device_token": "t1", "user_id": "u1", "updated_at": "2026-01-01"},
+                                              {"device_token": "t2", "user_id": "u1", "updated_at": "2026-01-02"}])
+            write(tmp_path, "users", [{"_id": "u2", "id": "u2", "email": "new@x.co"}])
+            done = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+            out = {"done": done.returncode, "invoice": await db.dealer_invoices.find_one({"id": "i1"}, {"_id": 0}),
+                   "tokens": await db.push_tokens.count_documents({})}
+            backup = done.stdout.split("--rollback ")[1].split()[0]
+            back = await asyncio.to_thread(importer, tmp_path, name, "--rollback", backup)
+            out.update(back=back.returncode, users=[u["email"] for u in await db.users.find({}).to_list(None)],
+                       invoice_after=await db.dealer_invoices.find_one({"id": "i1"}, {"_id": 0}))
+            # Now a duplicate binding outside the export, written before the rule existed (index dropped to allow it).
+            await db.push_tokens.drop_index("uniq_device_token")
+            await db.push_tokens.insert_one({"device_token": "t1", "user_id": "u9", "updated_at": "2026-02-01"})
+            refused = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+            out.update(refused=refused.returncode, refused_out=refused.stdout,
+                       tokens_after=await db.push_tokens.count_documents({}),
+                       users_after=[u["email"] for u in await db.users.find({}).to_list(None)])
+            return out
+        finally:
+            await server._pool.close()
+
+    try:
+        out = asyncio.run(go())
+        assert out["done"] == 0 and "supplement" not in out["invoice"] and out["tokens"] == 2
+        assert out["back"] == 0 and out["users"] == ["old@x.co"] and out["invoice_after"] == out["invoice"]
+        assert out["refused"] == 8 and "push_tokens.uniq_device_token. Nothing" in out["refused_out"]   # only the real one
+        assert "Not in the export: push_tokens. Start" in out["refused_out"]
+        assert out["tokens_after"] == 3 and out["users_after"] == ["old@x.co"]   # nothing deleted, nothing imported
     finally:
         drop(name)

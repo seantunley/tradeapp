@@ -13,7 +13,7 @@
  * confirmation modal so the admin can never accidentally raise a
  * DEP-NNNNNN or send an invoice.
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput,
   Modal, Pressable, Platform, Linking, Alert,
@@ -23,6 +23,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch, openAuthedPdf } from "@/src/api";
+import { clearUnconfirmed, isUnconfirmed, keepUnconfirmed, loadUnconfirmed, newAttemptKey, type MoneyAttempt } from "@/src/utils/moneyAttempt";
 import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };
@@ -581,6 +582,32 @@ function useForm<T extends Record<string, any>>(initial: T) {
   return { values, setValues, set, busy, setBusy };
 }
 
+type PaymentBody = { amount_zar: number; payment_date: string; bank_reference: string; notes?: string; invoice_id?: string; is_deposit?: boolean };
+type RefundBody = { amount_zar: number; refund_date: string; bank_reference: string; notes?: string };
+
+// The same payment or refund as the server compares them (notes don't count) reuses the unconfirmed key.
+const samePayment = (a: PaymentBody, b: PaymentBody) =>
+  JSON.stringify([a.amount_zar, a.payment_date, a.bank_reference.trim(), a.invoice_id || null, !!a.is_deposit]) ===
+  JSON.stringify([b.amount_zar, b.payment_date, b.bank_reference.trim(), b.invoice_id || null, !!b.is_deposit]);
+const sameRefund = (a: RefundBody, b: RefundBody) =>
+  JSON.stringify([a.amount_zar, a.refund_date, a.bank_reference.trim()]) ===
+  JSON.stringify([b.amount_zar, b.refund_date, b.bank_reference.trim()]);
+const UNCONFIRMED_MESSAGE = "The server didn't confirm this. Save again (now or later): it won't be recorded twice.";
+const RESUMED_MESSAGE = "A previous attempt didn't get an answer from the server. Save it again to finish: it won't be recorded twice.";
+
+/** What actually happened, from the server's answer (#37 RR-15). */
+function paymentOutcome(res: any, allocation: "invoice" | "deposit") {
+  if (res?.duplicate) return "This payment was already recorded; nothing was added.";
+  if (allocation === "deposit") return "Deposit top-up applied to the wallet.";
+  const email: Record<string, string> = {
+    sent: "The invoice was updated and e-mailed to the dealer's accounts contact.",
+    failed: "The invoice was updated, but the e-mail to the dealer failed. It is retried automatically.",
+    no_accounts_contact: "The invoice was updated. The dealership has no accounts e-mail, so nothing was sent.",
+    email_not_configured: "The invoice was updated. E-mail is not configured, so nothing was sent.",
+  };
+  return email[res?.invoice_email] || "The invoice was updated.";
+}
+
 function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors, styles }: any) {
   // "invoice" allocation is the default because in the new billing
   // model an admin is almost always recording a payment against a
@@ -592,16 +619,30 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
     allocation: (outstanding.length > 0 ? "invoice" : "deposit") as "invoice" | "deposit",
     invoice_id: outstanding[0]?.id || "",
   });
+  // A retry never records the payment twice; an unconfirmed attempt is offered again (src/utils/moneyAttempt).
+  const pendingStore = `billing.pending_payment.${dealership?.id}`;
+  const payKey = useRef("");
+  const pending = useRef<MoneyAttempt<PaymentBody> | null>(null);
   useEffect(() => {
-    if (open) {
-      const first = outstanding[0]?.id || "";
+    if (!open) return;
+    payKey.current = newAttemptKey();
+    pending.current = null;
+    const first = outstanding[0]?.id || "";
+    setValues({
+      amount_zar: "", payment_date: new Date().toISOString().slice(0, 10),
+      bank_reference: "", notes: "",
+      allocation: first ? "invoice" : "deposit",
+      invoice_id: first,
+    });
+    loadUnconfirmed<PaymentBody>(pendingStore).then((p) => {
+      if (!p) return;
+      pending.current = p;
       setValues({
-        amount_zar: "", payment_date: new Date().toISOString().slice(0, 10),
-        bank_reference: "", notes: "",
-        allocation: first ? "invoice" : "deposit",
-        invoice_id: first,
+        amount_zar: String(p.body.amount_zar), payment_date: p.body.payment_date, bank_reference: p.body.bank_reference,
+        notes: p.body.notes || "", allocation: p.body.invoice_id ? "invoice" : "deposit", invoice_id: p.body.invoice_id || "",
       });
-    }
+      Alert.alert("Payment not confirmed", RESUMED_MESSAGE);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const save = async () => {
@@ -613,27 +654,31 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
       return;
     }
     setBusy(true);
+    const body: PaymentBody = {
+      amount_zar: amt,
+      payment_date: values.payment_date,
+      bank_reference: values.bank_reference,
+      notes: values.notes,
+      ...(values.allocation === "invoice" ? { invoice_id: values.invoice_id } : { is_deposit: true }),
+    };
+    const key = pending.current && samePayment(pending.current.body, body) ? pending.current.key : payKey.current;
     try {
-      const body: any = {
-        amount_zar: amt,
-        payment_date: values.payment_date,
-        bank_reference: values.bank_reference,
-        notes: values.notes,
-      };
-      if (values.allocation === "invoice") body.invoice_id = values.invoice_id;
-      else body.is_deposit = true;
-      await apiFetch(`/api/admin/dealerships/${dealership.id}/payments`, {
-        method: "POST", body: JSON.stringify(body),
+      const res = await apiFetch(`/api/admin/dealerships/${dealership.id}/payments`, {
+        method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key },
       });
+      await clearUnconfirmed(pendingStore);
       onSaved(); onClose();
-      Alert.alert(
-        "Payment recorded",
-        values.allocation === "invoice"
-          ? "The invoice has been updated and the dealer emailed an updated statement."
-          : "Deposit top-up applied to the wallet.",
-      );
-    } catch (e: any) { Alert.alert("Failed", e?.message || ""); }
-    finally { setBusy(false); }
+      Alert.alert("Payment recorded", paymentOutcome(res, values.allocation));
+    } catch (e: any) {
+      if (isUnconfirmed(e)) {
+        await keepUnconfirmed(pendingStore, { key, body });
+        Alert.alert("Not confirmed", UNCONFIRMED_MESSAGE);
+      } else {
+        await clearUnconfirmed(pendingStore);
+        pending.current = null;
+        Alert.alert("Failed", e?.message || "");
+      }
+    } finally { setBusy(false); }
   };
   return (
     <MinimalModal open={open} onClose={onClose} title="Record Payment (received EFT)" styles={styles}>
@@ -687,18 +732,47 @@ function RefundModal({ open, onClose, dealership, onSaved, colors, styles }: any
   const { values, set, setValues, busy, setBusy } = useForm({
     amount_zar: "", refund_date: new Date().toISOString().slice(0, 10), bank_reference: "", notes: "",
   });
-  useEffect(() => { if (open) setValues({ amount_zar: "", refund_date: new Date().toISOString().slice(0, 10), bank_reference: "", notes: "" }); }, [open, setValues]);
+  // A retry never records the refund twice; an unconfirmed attempt is offered again (#37 RR-10).
+  const pendingStore = `billing.pending_refund.${dealership?.id}`;
+  const refundKey = useRef("");
+  const pending = useRef<MoneyAttempt<RefundBody> | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    refundKey.current = newAttemptKey();
+    pending.current = null;
+    setValues({ amount_zar: "", refund_date: new Date().toISOString().slice(0, 10), bank_reference: "", notes: "" });
+    loadUnconfirmed<RefundBody>(pendingStore).then((p) => {
+      if (!p) return;
+      pending.current = p;
+      setValues({ amount_zar: String(p.body.amount_zar), refund_date: p.body.refund_date,
+                  bank_reference: p.body.bank_reference, notes: p.body.notes || "" });
+      Alert.alert("Refund not confirmed", RESUMED_MESSAGE);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const save = async () => {
     const amt = parseFloat(values.amount_zar);
     if (!amt || amt <= 0) { Alert.alert("Enter a valid amount"); return; }
     setBusy(true);
+    const body: RefundBody = { amount_zar: amt, refund_date: values.refund_date, bank_reference: values.bank_reference, notes: values.notes };
+    const key = pending.current && sameRefund(pending.current.body, body) ? pending.current.key : refundKey.current;
     try {
-      await apiFetch(`/api/admin/dealerships/${dealership.id}/deposit-refund`, {
-        method: "POST", body: JSON.stringify({ amount_zar: amt, refund_date: values.refund_date, bank_reference: values.bank_reference, notes: values.notes }),
+      const res = await apiFetch(`/api/admin/dealerships/${dealership.id}/deposit-refund`, {
+        method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key },
       });
+      await clearUnconfirmed(pendingStore);
       onSaved(); onClose();
-    } catch (e: any) { Alert.alert("Failed", e?.message || ""); }
-    finally { setBusy(false); }
+      if (res?.duplicate) Alert.alert("Refund recorded", "This refund was already recorded; nothing was added.");
+    } catch (e: any) {
+      if (isUnconfirmed(e)) {
+        await keepUnconfirmed(pendingStore, { key, body });
+        Alert.alert("Not confirmed", UNCONFIRMED_MESSAGE);
+      } else {
+        await clearUnconfirmed(pendingStore);
+        pending.current = null;
+        Alert.alert("Failed", e?.message || "");
+      }
+    } finally { setBusy(false); }
   };
   return (
     <MinimalModal open={open} onClose={onClose} title="Refund Deposit" styles={styles}>

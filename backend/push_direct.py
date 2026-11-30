@@ -16,9 +16,11 @@ A platform without credentials is skipped with a log line.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
+import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -31,14 +33,29 @@ _fcm: dict = {}   # cached OAuth token + project id
 _apns: dict = {}  # cached provider JWT
 
 
-async def register(db, *, user_id: str, platform: str, device_token: str) -> None:
-    """One row per device; a device that signs in as another user moves to that user."""
+def _secret_hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+async def register(db, *, user_id: str, platform: str, device_token: str) -> str:
+    """One row per device; a device that signs in as another user moves to that user. Returns a new device secret
+    (only its hash is stored): with it the device can release itself later without a session, e.g. after logging
+    out while offline with a session that has since expired (#37 RR-7)."""
+    secret = secrets.token_urlsafe(32)
     await db.push_tokens.update_one(
         {"device_token": device_token},
-        {"$set": {"user_id": user_id, "platform": platform, "updated_at": datetime.now(timezone.utc).isoformat()},
+        {"$set": {"user_id": user_id, "platform": platform, "updated_at": datetime.now(timezone.utc).isoformat(),
+                  "secret_hash": _secret_hash(secret)},
          "$setOnInsert": {"created_at": datetime.now(timezone.utc).isoformat()}},
         upsert=True,
     )
+    return secret
+
+
+async def release(db, *, device_token: str, device_secret: str) -> bool:
+    """Stop all pushes to a device that proves it holds the secret it was given at registration."""
+    res = await db.push_tokens.delete_one({"device_token": device_token, "secret_hash": _secret_hash(device_secret)})
+    return bool(res.deleted_count)
 
 
 def _fcm_token() -> tuple[str, str] | None:
@@ -77,7 +94,7 @@ async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str
     if not auth:
         return None
     access, project = auth
-    # Same shape Expo's own push service uses, so expo-notifications exposes `data.action_url` on tap.
+    # Same shape Expo's own push service uses, so expo-notifications exposes `data.event_id` on tap.
     payload = {"message": {
         "token": token,
         "notification": {"title": title, "body": body},
@@ -116,21 +133,26 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
 # A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets
 # pushes: a phone that was handed over or left signed out stops receiving the old account's alerts.
 PUSH_BINDING_DAYS = 30
-# What a lock screen shows. The details (vehicle, amounts) travel only in the data payload, which the app
-# reads once it is open and signed in (PR #3 review, R3-2).
-LOCK_SCREEN_BODY = "Open TradeAPP to see the details."
+# What a notification shows and carries: nothing about the account. The title, message and link are stored as a
+# push event; the app fetches them with its current session, so they reach only a signed-in recipient, never a
+# lock screen, a notification log, or a phone now signed in as someone else (PR #3 R3-2; #37 RR-7).
+NOTIFICATION_TITLE = "TradeAPP"
+LOCK_SCREEN_BODY = "You have a new update. Open TradeAPP to see it."
+EVENTS = "push_events"
 
 
 async def send(db, user_ids: list[str], data: dict) -> None:
-    """data: {"title", "message", "action_url", ...} as built by server.send_push callers."""
+    """data: {"title", "message", "action_url", ...} as built by the send_push callers."""
     fresh_since = (datetime.now(timezone.utc) - timedelta(days=PUSH_BINDING_DAYS)).isoformat()
     rows = await db.push_tokens.find({"user_id": {"$in": list(user_ids)}, "updated_at": {"$gte": fresh_since}},
                                      {"_id": 0}).to_list(None)
     if not rows:
         return
-    title, body = str(data.get("title") or "TradeAPP"), LOCK_SCREEN_BODY
-    extra = {k: v for k, v in data.items() if k not in ("title", "message")}
-    extra["detail"] = str(data.get("message") or data.get("body") or "")
+    event = {"id": secrets.token_urlsafe(16), "user_ids": sorted({r["user_id"] for r in rows}),
+             "data": data, "created_at": datetime.now(timezone.utc)}  # a datetime: the 30-day expiry index reads it
+    await db[EVENTS].create_index("created_at", expireAfterSeconds=PUSH_BINDING_DAYS * 86400)  # in-process; no DB work
+    await db[EVENTS].insert_one(event)
+    title, body, extra = NOTIFICATION_TITLE, LOCK_SCREEN_BODY, {"event_id": event["id"]}
     skipped = set()
     async with httpx.AsyncClient(http2=True, timeout=10) as client:
         for row in rows:

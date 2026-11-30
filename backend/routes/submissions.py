@@ -77,6 +77,9 @@ async def create_submission(
         # NOTE: windscreen is no longer a required condition field. If the
         # windscreen is damaged the dealer records it as a reconditioning
         # line item ("Windscreen" category) instead.
+    if not payload.manual_entry:  # the vehicle comes from the catalogue: only while it is verified (#37 RR-20)
+        from core.startup import require_verified_catalogue
+        await require_verified_catalogue("Picking a vehicle from the catalogue")
     total_recon = sum((r.get("amount_zar", 0) or 0) for r in payload.reconditioning_items)
     sub_id = str(uuid.uuid4())
     reference = await next_reference_number()
@@ -91,8 +94,10 @@ async def create_submission(
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
+    from routes.billing import spend_guard
     try:
-        await db.submissions.insert_one(doc)
+        async with spend_guard(dealership_for_billing, "new submissions"):  # checked again, then charged, as one step
+            await db.submissions.insert_one(doc)
     except DuplicateKeyError:
         if not idempotency_key:
             raise
@@ -195,6 +200,9 @@ async def resubmit_submission(
                 raise HTTPException(400, f"{name.title()} condition must be 1-10")
         if not payload.service_history:
             raise HTTPException(400, "Service history is required")
+    if not payload.manual_entry:  # the vehicle comes from the catalogue: only while it is verified (#37 RR-20)
+        from core.startup import require_verified_catalogue
+        await require_verified_catalogue("Picking a vehicle from the catalogue")
 
     new_id = str(uuid.uuid4())
     base_ref = original.get("original_ref") or (original.get("reference") or "").split("-v")[0]
@@ -235,7 +243,9 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # Aug 2026: every re-submit is a fresh R50 charge (same rule as
     # a brand-new submission).
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
-    await db.submissions.insert_one(doc)
+    from routes.billing import spend_guard
+    async with spend_guard(doc.get("dealership_id"), "Edit & Re-submit"):  # checked again, then charged, as one step
+        await db.submissions.insert_one(doc)
 
     # Backfill `original_ref` on the retracted record so subsequent
     # -vN lookups (see `next_version_reference`) can find the whole
