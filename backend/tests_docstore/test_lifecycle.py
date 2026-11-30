@@ -311,6 +311,31 @@ def test_payment_keys_are_required_bound_to_the_payment_and_safe_under_races(mon
     assert out["payments"] == 3                          # k1, k3 and the legacy one
 
 
+def test_refunds_are_recorded_once_per_key(monkeypatch):
+    """#37 RR-10: deposit refunds carry a required key bound to the refund, like payments."""
+    import asyncio
+
+    async def scenario(api, tokens, db):
+        from unique_indexes import ensure_unique_indexes
+        assert await ensure_unique_indexes(db) == []
+        admin = auth(tokens["admin"])
+
+        def refund(zar, key=None):
+            return api.post("/api/admin/dealerships/DA/deposit-refund", headers={**admin, **({"Idempotency-Key": key} if key else {})},
+                            json={"amount_zar": zar, "refund_date": "2026-11-30", "bank_reference": "EFT-R"})
+        out = {"no_key": (await refund(50)).status_code}
+        same = await asyncio.gather(refund(50, "r1"), refund(50, "r1"), refund(50, "r1"))
+        out["same"] = sorted(r.status_code for r in same)
+        out["one_refund"] = len({r.json()["refund"]["id"] for r in same}) == 1
+        out["other_amount"] = (await refund(60, "r1")).status_code
+        out["refunds"] = await db.deposit_refunds.count_documents({})
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["no_key"] == 400 and out["same"] == [200, 200, 200] and out["one_refund"]
+    assert out["other_amount"] == 409 and out["refunds"] == 1
+
+
 def test_cover_and_its_fee_commit_together(monkeypatch):
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})

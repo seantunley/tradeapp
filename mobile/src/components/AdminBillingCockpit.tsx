@@ -23,7 +23,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch, openAuthedPdf } from "@/src/api";
-import { storage } from "@/src/utils/storage";
+import { clearUnconfirmed, isUnconfirmed, keepUnconfirmed, loadUnconfirmed, newAttemptKey, type MoneyAttempt } from "@/src/utils/moneyAttempt";
 import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };
@@ -582,18 +582,18 @@ function useForm<T extends Record<string, any>>(initial: T) {
   return { values, setValues, set, busy, setBusy };
 }
 
-type PendingPayment = {
-  key: string;
-  body: { amount_zar: number; payment_date: string; bank_reference: string; notes?: string; invoice_id?: string; is_deposit?: boolean };
-};
+type PaymentBody = { amount_zar: number; payment_date: string; bank_reference: string; notes?: string; invoice_id?: string; is_deposit?: boolean };
+type RefundBody = { amount_zar: number; refund_date: string; bank_reference: string; notes?: string };
 
-const newPaymentKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-
-function samePayment(a: PendingPayment["body"], b: PendingPayment["body"]) {
-  const k = (x: PendingPayment["body"]) =>
-    JSON.stringify([x.amount_zar, x.payment_date, x.bank_reference.trim(), x.invoice_id || null, !!x.is_deposit]);
-  return k(a) === k(b);
-}
+// The same payment or refund as the server compares them (notes don't count) reuses the unconfirmed key.
+const samePayment = (a: PaymentBody, b: PaymentBody) =>
+  JSON.stringify([a.amount_zar, a.payment_date, a.bank_reference.trim(), a.invoice_id || null, !!a.is_deposit]) ===
+  JSON.stringify([b.amount_zar, b.payment_date, b.bank_reference.trim(), b.invoice_id || null, !!b.is_deposit]);
+const sameRefund = (a: RefundBody, b: RefundBody) =>
+  JSON.stringify([a.amount_zar, a.refund_date, a.bank_reference.trim()]) ===
+  JSON.stringify([b.amount_zar, b.refund_date, b.bank_reference.trim()]);
+const UNCONFIRMED_MESSAGE = "The server didn't confirm this. Save again (now or later): it won't be recorded twice.";
+const RESUMED_MESSAGE = "A previous attempt didn't get an answer from the server. Save it again to finish: it won't be recorded twice.";
 
 /** What actually happened, from the server's answer (#37 RR-15). */
 function paymentOutcome(res: any, allocation: "invoice" | "deposit") {
@@ -619,16 +619,13 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
     allocation: (outstanding.length > 0 ? "invoice" : "deposit") as "invoice" | "deposit",
     invoice_id: outstanding[0]?.id || "",
   });
-  // Every attempt carries an idempotency key; the server records a payment once per key and refuses the key for
-  // different details (#37 RR-3). When an attempt ends without a definite answer (network error, server error),
-  // its key and details are kept on the device, and offered again the next time the form opens, even after an
-  // app restart, so resending can't record the payment twice (#37 RR-12).
+  // A retry never records the payment twice; an unconfirmed attempt is offered again (src/utils/moneyAttempt).
   const pendingStore = `billing.pending_payment.${dealership?.id}`;
   const payKey = useRef("");
-  const pending = useRef<PendingPayment | null>(null);
+  const pending = useRef<MoneyAttempt<PaymentBody> | null>(null);
   useEffect(() => {
     if (!open) return;
-    payKey.current = newPaymentKey();
+    payKey.current = newAttemptKey();
     pending.current = null;
     const first = outstanding[0]?.id || "";
     setValues({
@@ -637,20 +634,14 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
       allocation: first ? "invoice" : "deposit",
       invoice_id: first,
     });
-    storage.getItem<string>(pendingStore, "").then((raw) => {
-      if (!raw) return;
-      try {
-        const p = JSON.parse(raw) as PendingPayment;
-        pending.current = p;
-        setValues({
-          amount_zar: String(p.body.amount_zar), payment_date: p.body.payment_date, bank_reference: p.body.bank_reference,
-          notes: p.body.notes || "", allocation: p.body.invoice_id ? "invoice" : "deposit", invoice_id: p.body.invoice_id || "",
-        });
-        Alert.alert("Payment not confirmed",
-          "A previous attempt to record this payment didn't get an answer from the server. Save it again to finish: it won't be recorded twice.");
-      } catch {
-        storage.removeItem(pendingStore);
-      }
+    loadUnconfirmed<PaymentBody>(pendingStore).then((p) => {
+      if (!p) return;
+      pending.current = p;
+      setValues({
+        amount_zar: String(p.body.amount_zar), payment_date: p.body.payment_date, bank_reference: p.body.bank_reference,
+        notes: p.body.notes || "", allocation: p.body.invoice_id ? "invoice" : "deposit", invoice_id: p.body.invoice_id || "",
+      });
+      Alert.alert("Payment not confirmed", RESUMED_MESSAGE);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -663,29 +654,27 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
       return;
     }
     setBusy(true);
-    const body: PendingPayment["body"] = {
+    const body: PaymentBody = {
       amount_zar: amt,
       payment_date: values.payment_date,
       bank_reference: values.bank_reference,
       notes: values.notes,
       ...(values.allocation === "invoice" ? { invoice_id: values.invoice_id } : { is_deposit: true }),
     };
-    // The same payment (as the server compares it: notes don't count) reuses the unconfirmed attempt's key.
     const key = pending.current && samePayment(pending.current.body, body) ? pending.current.key : payKey.current;
     try {
       const res = await apiFetch(`/api/admin/dealerships/${dealership.id}/payments`, {
         method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key },
       });
-      await storage.removeItem(pendingStore);
+      await clearUnconfirmed(pendingStore);
       onSaved(); onClose();
       Alert.alert("Payment recorded", paymentOutcome(res, values.allocation));
     } catch (e: any) {
-      if (!e?.status || e.status >= 500) {  // no definite answer: keep the attempt so it can be finished safely
-        await storage.setItem(pendingStore, JSON.stringify({ key, body }));
-        Alert.alert("Not confirmed",
-          "The server didn't confirm this payment. Save again (now or later): it won't be recorded twice.");
+      if (isUnconfirmed(e)) {
+        await keepUnconfirmed(pendingStore, { key, body });
+        Alert.alert("Not confirmed", UNCONFIRMED_MESSAGE);
       } else {
-        await storage.removeItem(pendingStore);
+        await clearUnconfirmed(pendingStore);
         pending.current = null;
         Alert.alert("Failed", e?.message || "");
       }
@@ -743,18 +732,47 @@ function RefundModal({ open, onClose, dealership, onSaved, colors, styles }: any
   const { values, set, setValues, busy, setBusy } = useForm({
     amount_zar: "", refund_date: new Date().toISOString().slice(0, 10), bank_reference: "", notes: "",
   });
-  useEffect(() => { if (open) setValues({ amount_zar: "", refund_date: new Date().toISOString().slice(0, 10), bank_reference: "", notes: "" }); }, [open, setValues]);
+  // A retry never records the refund twice; an unconfirmed attempt is offered again (#37 RR-10).
+  const pendingStore = `billing.pending_refund.${dealership?.id}`;
+  const refundKey = useRef("");
+  const pending = useRef<MoneyAttempt<RefundBody> | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    refundKey.current = newAttemptKey();
+    pending.current = null;
+    setValues({ amount_zar: "", refund_date: new Date().toISOString().slice(0, 10), bank_reference: "", notes: "" });
+    loadUnconfirmed<RefundBody>(pendingStore).then((p) => {
+      if (!p) return;
+      pending.current = p;
+      setValues({ amount_zar: String(p.body.amount_zar), refund_date: p.body.refund_date,
+                  bank_reference: p.body.bank_reference, notes: p.body.notes || "" });
+      Alert.alert("Refund not confirmed", RESUMED_MESSAGE);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const save = async () => {
     const amt = parseFloat(values.amount_zar);
     if (!amt || amt <= 0) { Alert.alert("Enter a valid amount"); return; }
     setBusy(true);
+    const body: RefundBody = { amount_zar: amt, refund_date: values.refund_date, bank_reference: values.bank_reference, notes: values.notes };
+    const key = pending.current && sameRefund(pending.current.body, body) ? pending.current.key : refundKey.current;
     try {
-      await apiFetch(`/api/admin/dealerships/${dealership.id}/deposit-refund`, {
-        method: "POST", body: JSON.stringify({ amount_zar: amt, refund_date: values.refund_date, bank_reference: values.bank_reference, notes: values.notes }),
+      const res = await apiFetch(`/api/admin/dealerships/${dealership.id}/deposit-refund`, {
+        method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key },
       });
+      await clearUnconfirmed(pendingStore);
       onSaved(); onClose();
-    } catch (e: any) { Alert.alert("Failed", e?.message || ""); }
-    finally { setBusy(false); }
+      if (res?.duplicate) Alert.alert("Refund recorded", "This refund was already recorded; nothing was added.");
+    } catch (e: any) {
+      if (isUnconfirmed(e)) {
+        await keepUnconfirmed(pendingStore, { key, body });
+        Alert.alert("Not confirmed", UNCONFIRMED_MESSAGE);
+      } else {
+        await clearUnconfirmed(pendingStore);
+        pending.current = null;
+        Alert.alert("Failed", e?.message || "");
+      }
+    } finally { setBusy(false); }
   };
   return (
     <MinimalModal open={open} onClose={onClose} title="Refund Deposit" styles={styles}>

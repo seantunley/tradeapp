@@ -491,25 +491,34 @@ class DealerPaymentCreate(BaseModel):
     is_deposit: bool = False
 
 
-def _payment_fingerprint(dealership_id, amount_cents, invoice_id, is_deposit, payment_date, bank_reference) -> str:
-    """What makes two payment requests the same payment (free-text notes left out)."""
+def _fingerprint(*parts) -> str:
+    """What makes two money requests the same one (free-text notes are never part of it)."""
     import hashlib
-    parts = [dealership_id, int(amount_cents), invoice_id, bool(is_deposit), payment_date, (bank_reference or "").strip()]
-    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(list(parts), default=str).encode()).hexdigest()
+
+
+def _payment_fingerprint(dealership_id, amount_cents, invoice_id, is_deposit, payment_date, bank_reference) -> str:
+    return _fingerprint(dealership_id, int(amount_cents), invoice_id, bool(is_deposit), payment_date, (bank_reference or "").strip())
+
+
+def _refund_fingerprint(dealership_id, amount_cents, refund_date, bank_reference) -> str:
+    return _fingerprint("refund", dealership_id, int(amount_cents), refund_date, (bank_reference or "").strip())
+
+
+async def _prior_by_key(coll, key: str, fingerprint: str, stored_fingerprint) -> Optional[dict]:
+    """The record already made with this key, or None. The key used for different details (another dealership,
+    amount, invoice, date or reference) is refused rather than answered with an unrelated record. A record stored
+    before fingerprints existed is compared by its stored details (#37 RR-12)."""
+    prior = await coll.find_one({"idempotency_key": key}, {"_id": 0})
+    if prior and (prior.get("idempotency_fingerprint") or stored_fingerprint(prior)) != fingerprint:
+        raise HTTPException(409, "This Idempotency-Key was already used for a different request.")
+    return prior
 
 
 async def _prior_payment(key: str, fingerprint: str) -> Optional[dict]:
-    """The payment already recorded with this key, or None. The key used for different details (another
-    dealership, amount, invoice, date or reference) is refused rather than answered with an unrelated payment.
-    A payment stored before fingerprints existed is compared by its stored details (#37 RR-12)."""
-    prior = await _db.dealer_payments.find_one({"idempotency_key": key}, {"_id": 0})
-    if prior:
-        stored = prior.get("idempotency_fingerprint") or _payment_fingerprint(
-            prior.get("dealership_id"), prior.get("amount_cents") or 0, prior.get("invoice_id"), prior.get("is_deposit"),
-            prior.get("payment_date"), prior.get("bank_reference"))
-        if stored != fingerprint:
-            raise HTTPException(409, "This Idempotency-Key was already used for a different payment.")
-    return prior
+    return await _prior_by_key(_db.dealer_payments, key, fingerprint, lambda p: _payment_fingerprint(
+        p.get("dealership_id"), p.get("amount_cents") or 0, p.get("invoice_id"), p.get("is_deposit"),
+        p.get("payment_date"), p.get("bank_reference")))
 
 
 @router.post("/admin/dealerships/{dealership_id}/payments")
@@ -657,26 +666,40 @@ async def admin_record_deposit_refund(
     dealership_id: str,
     payload: DepositRefundCreate,
     current: dict = Depends(_dep_require_admin),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100),
 ):
+    """Record money paid back to a dealer. Like payments, every refund carries an idempotency key bound to its
+    details, so a retried request never records it twice (#37 RR-10)."""
     d = await _db.dealerships.find_one({"id": dealership_id})
     if not d:
         raise HTTPException(404, "Dealership not found")
     amount_cents = zar_to_cents(payload.amount_zar)
     if amount_cents <= 0:
         raise HTTPException(400, "Amount must be > 0")
-    doc = {
-        "id": str(uuid.uuid4()),
-        "reference": await _next_ref("ref_seq", "REF"),
-        "dealership_id": dealership_id,
-        "amount_cents": amount_cents,
-        "amount_zar": cents_to_zar(amount_cents),
-        "refund_date": payload.refund_date,
-        "bank_reference": (payload.bank_reference or "").strip(),
-        "notes": (payload.notes or "").strip(),
-        "recorded_at": _now_utc(),
-        "recorded_by": current["id"],
-    }
-    await _db.deposit_refunds.insert_one(doc)
+    if not idempotency_key:
+        raise HTTPException(400, "An Idempotency-Key header is required, so a retried request can't record the refund twice.")
+    fingerprint = _refund_fingerprint(dealership_id, amount_cents, payload.refund_date, payload.bank_reference)
+    async with docstore.transaction(_db):
+        await docstore.lock("deposit-refund:" + idempotency_key)
+        prior = await _prior_by_key(_db.deposit_refunds, idempotency_key, fingerprint, lambda p: _refund_fingerprint(
+            p.get("dealership_id"), p.get("amount_cents") or 0, p.get("refund_date"), p.get("bank_reference")))
+        if prior:
+            return {"refund": prior, "duplicate": True}
+        doc = {
+            "id": str(uuid.uuid4()),
+            "reference": await _next_ref("ref_seq", "REF"),
+            "dealership_id": dealership_id,
+            "amount_cents": amount_cents,
+            "amount_zar": cents_to_zar(amount_cents),
+            "refund_date": payload.refund_date,
+            "bank_reference": (payload.bank_reference or "").strip(),
+            "notes": (payload.notes or "").strip(),
+            "recorded_at": _now_utc(),
+            "recorded_by": current["id"],
+            "idempotency_key": idempotency_key,
+            "idempotency_fingerprint": fingerprint,
+        }
+        await _db.deposit_refunds.insert_one(doc)
     await _recompute_wallet(dealership_id)
     doc.pop("_id", None)
     return {"refund": doc}
