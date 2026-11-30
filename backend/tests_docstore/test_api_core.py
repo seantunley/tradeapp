@@ -79,6 +79,24 @@ def test_sign_in(monkeypatch):
     assert forged.status_code == 401 and none.status_code == 401
 
 
+def test_legacy_password_field_merged(monkeypatch):
+    async def scenario(api, tokens, db):
+        import server
+        legacy = await db.users.find_one({"id": "ua"})
+        await db.users.update_one({"id": "ua"}, {"$set": {"password_hashed": legacy["password_hash"]}, "$unset": {"password_hash": ""}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"password_hashed": "stale-duplicate"}})
+        before = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": "Correct-Horse-1"})).status_code
+        await server._merge_legacy_password_hash()
+        after = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": "Correct-Horse-1"})).status_code
+        b = (await api.post("/api/auth/login", json={"email": "b@example.com", "password": "Correct-Horse-1"})).status_code
+        left = await db.users.count_documents({"password_hashed": {"$exists": True}})
+        return before, after, b, left
+
+    before, after, b, left = run(monkeypatch, scenario)
+    assert before == 401 and after == 200      # the legacy-only account can sign in after the merge
+    assert b == 200 and left == 0              # the real hash wins over a duplicate; no copies remain
+
+
 def test_dealership_isolation_and_admin_only(monkeypatch):
     async def scenario(api, tokens, db):
         return {

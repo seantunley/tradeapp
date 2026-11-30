@@ -52,6 +52,20 @@ Test accounts come from the data you import; credentials are never stored in thi
 media-kit scripts read them from `TRADEAPP_TEST_ADMIN_PASSWORD`, `TRADEAPP_TEST_DAVE_PASSWORD` and
 `TRADEAPP_TEST_DEALER_PASSWORD`.
 
+## Data conventions
+
+- **Ownership.** `dealership_id` is the owning dealership. Every access check, report and billing total
+  uses it. On submissions and drafts, `dealer_id` is the user who created the record: older rows only have
+  `dealer_id`, so read the submitter as `submitted_by_user_id or dealer_id`. Per-person records (rewards,
+  push tokens, password resets) use `user_id`. Cover offers use `agent_user_id` and `agent_dealership_id`.
+- **Timestamps.** UTC ISO 8601 strings from `now_utc()` (`2026-11-30T09:15:00.123456+00:00`). They compare
+  correctly as text. Pure dates (`payment_date`, `period_start`, `last_service_date`) are `YYYY-MM-DD`.
+  Some imported rows end in `Z`; this only affects ordering within the same second.
+- **Money.** Billing stores integer cents (`*_cents`); other features store rands (`*_zar`). Convert with
+  `zar_to_cents()`. Don't mix the two in one calculation.
+- **Passwords.** Only `password_hash` (bcrypt). The legacy `password_hashed` copy is merged and removed at
+  start-up.
+
 ## Versioning and releases
 
 - One version number (SemVer) for the API, web, iOS and Android. It lives in `backend/app_version.py`,

@@ -772,7 +772,9 @@ def hash_password(pw: str) -> str:
     return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(10)).decode()
 
 
-def verify_password(pw: str, hashed: str) -> bool:
+def verify_password(pw: str, hashed: Optional[str]) -> bool:
+    if not hashed:  # an account with no password set can't sign in with one (and isn't a crash)
+        return False
     try:
         return bcrypt.checkpw(pw.encode(), hashed.encode())
     except Exception:
@@ -10904,6 +10906,16 @@ def _report_configuration() -> None:
         logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
 
 
+async def _merge_legacy_password_hash() -> None:
+    """One password field (ARCH-6). Nothing reads the legacy `password_hashed` copy, so an account that only had
+    it could not sign in: move it to `password_hash`, then remove the duplicate hash everywhere."""
+    async for u in db.users.find({"password_hashed": {"$exists": True}}, {"_id": 0, "id": 1, "password_hash": 1, "password_hashed": 1}):
+        fix: dict = {"$unset": {"password_hashed": ""}}
+        if not u.get("password_hash") and u.get("password_hashed"):
+            fix["$set"] = {"password_hash": u["password_hashed"]}
+        await db.users.update_one({"id": u["id"]}, fix)
+
+
 async def _seed_and_migrate():
     # Seed admin
     existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
@@ -10919,6 +10931,8 @@ async def _seed_and_migrate():
         }
         await db.users.insert_one(admin_doc)
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
+
+    await _merge_legacy_password_hash()
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups
