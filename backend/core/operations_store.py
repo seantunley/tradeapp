@@ -47,16 +47,12 @@ class OperationsStore:
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
                 active = {item["service"]: item for item in snapshot["incidents"]}
                 for service, item in active.items():
-                    key = INSTANCE + ":" + service
                     await conn.execute(
                         """INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
                         VALUES($1,$2,$3,$4,$5,now(),now())
-                        ON CONFLICT(id) DO UPDATE SET
-                        opened_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.opened_at ELSE now() END,
-                        acknowledged_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.acknowledged_at ELSE NULL END,
-                        notified_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.notified_at ELSE NULL END,
-                        resolved_at=NULL,last_seen=now(),severity=EXCLUDED.severity,message=EXCLUDED.message""",
-                        key,INSTANCE,service,item["severity"],item["message"])
+                        ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET
+                        last_seen=now(),severity=EXCLUDED.severity,message=EXCLUDED.message""",
+                        uuid.uuid4().hex,INSTANCE,service,item["severity"],item["message"])
                 healthy = [s["id"] for s in snapshot["services"] if s["status"] == "healthy"]
                 await conn.execute(
                     """UPDATE ops.incidents SET resolved_at=now() WHERE instance=$1
@@ -64,13 +60,9 @@ class OperationsStore:
                     INSTANCE, healthy, list(active))
                 # Stale heartbeats become incidents; never mark missing instances healthy.
                 await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
-                    SELECT instance||':heartbeat',instance,'heartbeat','P2','Instance heartbeat stale',now(),now()
+                    SELECT gen_random_uuid()::text,instance,'heartbeat','P2','Instance heartbeat stale',now(),now()
                     FROM ops.snapshots WHERE observed_at < now()-interval '20 seconds'
-                    ON CONFLICT(id) DO UPDATE SET last_seen=now(),
-                    opened_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.opened_at ELSE now() END,
-                    acknowledged_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.acknowledged_at ELSE NULL END,
-                    notified_at=CASE WHEN ops.incidents.resolved_at IS NULL THEN ops.incidents.notified_at ELSE NULL END,
-                    resolved_at=NULL""")
+                    ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET last_seen=now()""")
                 await conn.execute("""UPDATE ops.incidents SET resolved_at=now()
                     WHERE instance=$1 AND service='heartbeat' AND resolved_at IS NULL""", INSTANCE)
                 await conn.execute("DELETE FROM ops.snapshots WHERE observed_at < now()-interval '7 days'")
@@ -101,6 +93,17 @@ class OperationsStore:
                     await conn.execute("INSERT INTO ops.actions(incident_id,actor_id,action) VALUES($1,$2,'acknowledge')",
                                        incident_id,actor_id)
                 return row is not None
+
+    async def retire(self):
+        if self.pool is None:
+            return
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                await conn.execute("DELETE FROM ops.snapshots WHERE instance=$1", INSTANCE)
+                # Intentional shutdown is not proof of recovery. Leave existing service
+                # incidents open for operator review; avoid generating a stale heartbeat.
+                await conn.execute("UPDATE ops.incidents SET resolved_at=now() WHERE instance=$1 AND service='heartbeat' AND resolved_at IS NULL", INSTANCE)
 
     async def notify(self):
         url = os.getenv("OPS_ALERT_WEBHOOK_URL")
