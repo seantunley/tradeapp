@@ -174,6 +174,11 @@ def test_production_refuses_test_bypasses():
     r2 = subprocess.run([sys.executable, "-c", "import core.config"], env={**env, "APP_ENV": "development"},
                         capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     assert r2.returncode == 0, r2.stderr
+    # A typo is refused rather than treated as "not production" (#37 RR-8).
+    for typo in ("prod", "staging", "Production-1"):
+        r3 = subprocess.run([sys.executable, "-c", "import core.config"], env={**env, "APP_ENV": typo},
+                            capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        assert r3.returncode != 0 and "APP_ENV must be one of" in r3.stderr, typo
 
 
 def test_production_public_form_fails_closed_without_turnstile(monkeypatch):

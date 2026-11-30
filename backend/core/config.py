@@ -28,7 +28,10 @@ if not os.environ.get("CORS_ALLOWED_ORIGINS"):
 
 # Production unless told otherwise, so a forgotten setting can never switch a safety check off. Local runs
 # (npm run dev / test) set APP_ENV=development or test.
+APP_ENVS = ("production", "development", "test")
 APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
+if APP_ENV not in APP_ENVS:  # a typo ("prod", "production ") must not quietly switch production checks off
+    raise RuntimeError(f"APP_ENV must be one of {', '.join(APP_ENVS)}, not {APP_ENV!r}.")
 IS_PRODUCTION = APP_ENV == "production"
 _bypasses = [name for name, on in (
     ("TURNSTILE_TEST_BYPASS_TOKEN", bool(os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN", "").strip())),
