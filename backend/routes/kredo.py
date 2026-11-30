@@ -1347,60 +1347,37 @@ async def kredo_cartrust_callback(request: Request):
     )
     kredo_status = (payload.get("status") or "completed").lower()
 
-    # Locate the submission — matching strategy:
-    #  1. First, prefer a still-pending order for this VIN (the very
-    #     first callback in a report's lifecycle).
-    #  2. Otherwise, fall back to the client_guid on the original ack —
-    #     Kredo told us (Aug 2026) that the ownership feed can arrive
-    #     several minutes after the first callback and gets pushed as a
-    #     SECOND webhook against the same client_guid. Historically our
-    #     matcher required `status: pending` so we silently dropped
-    #     those updates. Now we also accept them when the report is
-    #     already `completed`, and refresh the stored PDF bytes.
-    sub = await db.submissions.find_one(
-        {"vin": vin, "reports.kredo_cartrust.status": "pending"}, {"_id": 0, "id": 1}
-    )
-    if not sub:
-        client_guid = payload.get("client_guid") or payload.get("clientGuid")
-        if client_guid:
-            sub = await db.submissions.find_one(
-                {"reports.kredo_cartrust.ack.client_guid": client_guid},
-                {"_id": 0, "id": 1},
-            )
-    if not sub and vin:
-        # Last-resort: any completed report for this VIN. Ownership feed
-        # updates from Kredo may lack a client_guid, so fall back to VIN
-        # alone (highest specificity we have on those payloads).
-        sub = await db.submissions.find_one(
-            {"vin": vin, "reports.kredo_cartrust.status": "completed"},
-            {"_id": 0, "id": 1},
-        )
-
-    # ------------------------------------------------------------------
-    # Second search path — standalone VIN Report orders (from the
-    # /vin-reports flow). These live in `db.vin_report_orders` and
-    # don't have an owning submission. Match strategy mirrors the
-    # submission path: pending row by VIN → client_guid → completed
-    # row by VIN as a last resort.
-    # ------------------------------------------------------------------
+    # Locate the order. The client_guid we sent with the order identifies it exactly, so it is tried
+    # first, on both submissions and standalone VIN-report orders. Only a callback without a client_guid
+    # falls back to the VIN, and only when exactly one order matches: two dealerships can order the
+    # same VIN, and a guess would hand one dealership's report to the other. Kredo's later ownership
+    # update for a report arrives as a second callback, so completed orders are matched too.
+    sub: Optional[dict] = None
     vin_order: Optional[dict] = None
-    if not sub:
-        vin_order = await db.vin_report_orders.find_one(
-            {"vin": vin, "report_type": "kredo_cartrust", "status": "pending"},
-            {"_id": 0, "id": 1},
+    client_guid = payload.get("client_guid") or payload.get("clientGuid")
+    if client_guid:
+        sub = await db.submissions.find_one(
+            {"reports.kredo_cartrust.ack.client_guid": client_guid}, {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1}
         )
-        if not vin_order:
-            client_guid = payload.get("client_guid") or payload.get("clientGuid")
-            if client_guid:
-                vin_order = await db.vin_report_orders.find_one(
-                    {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid},
-                    {"_id": 0, "id": 1},
-                )
-        if not vin_order and vin:
+        if not sub:
             vin_order = await db.vin_report_orders.find_one(
-                {"vin": vin, "report_type": "kredo_cartrust", "status": "completed"},
-                {"_id": 0, "id": 1},
+                {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid}, {"_id": 0, "id": 1, "status": 1}
             )
+    elif vin:
+        for wanted in ("pending", "completed"):
+            subs = await db.submissions.find(
+                {"vin": vin, "reports.kredo_cartrust.status": wanted}, {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1}
+            ).to_list(2)
+            orders = await db.vin_report_orders.find(
+                {"vin": vin, "report_type": "kredo_cartrust", "status": wanted}, {"_id": 0, "id": 1, "status": 1}
+            ).to_list(2)
+            if len(subs) + len(orders) == 1:
+                sub, vin_order = (subs or [None])[0], (orders or [None])[0]
+                break
+            if subs or orders:
+                logger.warning("cartrust_callback: %d %s orders for vin=%s and no client_guid; not guessing",
+                               len(subs) + len(orders), wanted, vin)
+                return {"ok": True, "matched": False, "reason": "ambiguous"}
 
     if not sub and not vin_order:
         logger.warning("cartrust_callback: no matching submission or vin-report order for vin=%s", vin)
@@ -1409,8 +1386,16 @@ async def kredo_cartrust_callback(request: Request):
     sub_id = sub["id"] if sub else None
     vin_order_id = vin_order["id"] if vin_order else None
     now = now_utc()
+    already_completed = (
+        ((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("status") == "completed"
+        or (vin_order or {}).get("status") == "completed"
+    )
 
     if kredo_status in ("failed", "error", "rejected"):
+        if already_completed:
+            logger.warning("cartrust_callback: failure callback for an already-completed report (sub=%s order=%s); ignored",
+                           sub_id, vin_order_id)
+            return {"ok": True, "matched": True, "status": "completed", "ignored": True}
         if sub_id:
             await db.submissions.update_one(
                 {"id": sub_id},
@@ -1440,14 +1425,21 @@ async def kredo_cartrust_callback(request: Request):
             fetch_error = f"{type(e).__name__}: {e}"
             logger.exception("cartrust_callback: fetch/host failed")
 
+    if already_completed and not fetched:
+        # e.g. an ownership update whose PDF couldn't be fetched: keep the delivered report as it is.
+        logger.warning("cartrust_callback: update for completed report not applied (sub=%s order=%s): %s",
+                       sub_id, vin_order_id, fetch_error or "no download_url")
+        return {"ok": True, "matched": True, "status": "completed", "ignored": True}
+
     set_updates: dict = {
-        "reports.kredo_cartrust.status": "completed" if fetched else "failed",
-        "reports.kredo_cartrust.completed_at": now,
         # Keep the original Kredo presigned URL for a short debug window.
         "reports.kredo_cartrust.pdf_url": download_url,
         "reports.kredo_cartrust.callback_payload": payload,
         "reports.kredo_cartrust.fetch_error": fetch_error,
     }
+    if not already_completed:
+        set_updates["reports.kredo_cartrust.status"] = "completed" if fetched else "failed"
+        set_updates["reports.kredo_cartrust.completed_at"] = now
     if fetched:
         set_updates["reports.kredo_cartrust.pdf_b64"] = fetched["pdf_b64"]
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
@@ -1520,14 +1512,15 @@ async def kredo_cartrust_callback(request: Request):
         order_row = await db.vin_report_orders.find_one({"id": vin_order_id}, {"_id": 0})
         cost_zar = 100  # CarTrust flat fee mirrored from vin_reports.REPORT_CATALOG
         billing_charge_cents = cost_zar * 100 if completed_ok else 0
-        vin_updates = {
-            "status": "completed" if completed_ok else "failed",
-            "result_data": result_data,
-            "completed_at": now,
-            "cost_zar": cost_zar if completed_ok else 0,
-            "billing_charge_cents": billing_charge_cents,
-            "billed": completed_ok,
-        }
+        vin_updates = {"result_data": result_data}
+        if not already_completed:  # status, charge and charge date are set once, on first completion
+            vin_updates.update({
+                "status": "completed" if completed_ok else "failed",
+                "completed_at": now,
+                "cost_zar": cost_zar if completed_ok else 0,
+                "billing_charge_cents": billing_charge_cents,
+                "billed": completed_ok,
+            })
         if not completed_ok:
             vin_updates["error"] = fetch_error or "Vendor could not deliver the PDF."
         await db.vin_report_orders.update_one({"id": vin_order_id}, {"$set": vin_updates})
