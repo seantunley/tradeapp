@@ -336,7 +336,9 @@ def test_wallet_check_is_fresh_counts_in_flight_and_serialises_purchases(monkeyp
         await db.submissions.delete_one({"id": "charged"})
 
         # A VIN order still in flight counts against the balance.
-        await db.vin_report_orders.insert_one({"id": "vo", "dealership_id": "DA", "status": "pending", "list_price_zar": 50})
+        from datetime import datetime, timezone
+        await db.vin_report_orders.insert_one({"id": "vo", "dealership_id": "DA", "status": "pending", "list_price_zar": 50,
+                                               "ordered_at": datetime.now(timezone.utc).isoformat()})
         out["in_flight"] = (await submit("k-flight")).status_code
         await db.vin_report_orders.update_one({"id": "vo"}, {"$set": {"status": "failed"}})
 
