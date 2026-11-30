@@ -3,6 +3,7 @@ from fastapi.responses import Response, RedirectResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
+from pymongo.errors import DuplicateKeyError
 import os
 import re
 import asyncio
@@ -307,6 +308,13 @@ def _resolve_make_icon_path(make_name: str | None) -> str | None:
 ARCHIVE_AFTER_DAYS = 30
 BILLING_FEE_ZAR = 50.0
 BILLING_SLA_HOURS = 24
+# The fee terms changed on this date (R50 incl. VAT on every submission, no 24-hour waiver). An acceptance
+# recorded before it was of the old terms, so the dealer is asked to accept the current ones again.
+AGREEMENT_TERMS_FROM = "2026-11-30T00:00:00+00:00"
+
+
+def agreement_is_current(accepted_at) -> bool:
+    return bool(accepted_at) and str(accepted_at) >= AGREEMENT_TERMS_FROM
 
 # ============ TradeAPP Rewards ============
 # 1 point per submission that becomes billable. 50 points redeems for a
@@ -326,6 +334,9 @@ REWARD_VOUCHER_PROVIDER = "Takealot"
 # Historical orders of those types keep rendering (see `_mock_report_data`
 # and the PDF branches further down), but the catalogue and the
 # ReportOrderCreate Literal reject any *new* orders with those types.
+# Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
+_LIVE_SUBMISSION_REPORTS = {"bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin"}
+
 REPORT_CATALOG = {
     # BMW-family VIN-linked report — sourced live from Bimmervin (BMW
     # factory order). Currently offered on BMW and MINI vehicles only.
@@ -1580,10 +1591,9 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
 async def agreement_status(current: dict = Depends(get_current_user)):
     user = await db.users.find_one({"id": current["id"]}, {"_id": 0, "password_hash": 0})
     return {
-        "accepted": bool(user and user.get("agreement_accepted_at")),
+        "accepted": agreement_is_current((user or {}).get("agreement_accepted_at")),
         "accepted_at": (user or {}).get("agreement_accepted_at"),
         "fee_zar": BILLING_FEE_ZAR,
-        "sla_hours": BILLING_SLA_HOURS,
     }
 
 
@@ -2439,12 +2449,12 @@ async def create_submission(payload: VehicleSubmission, current: dict = Depends(
         )
     # Must have accepted the one-time master agreement.
     user_doc = await db.users.find_one({"id": current["id"]}, {"agreement_accepted_at": 1})
-    if not user_doc or not user_doc.get("agreement_accepted_at"):
+    if not user_doc or not agreement_is_current(user_doc.get("agreement_accepted_at")):
         raise HTTPException(
             409,
             "You must accept the TradeAPP Pricing Agreement before submitting vehicles.",
         )
-    # Per-submission acceptance popup ("R50 incl. VAT / no fee if not priced within 24h").
+    # Per-submission acceptance popup ("R50 incl. VAT per submission").
     if not payload.billing_accepted:
         raise HTTPException(400, "Billing acceptance is required for each submission")
     # Suspension guard — block new submissions when the dealership's
@@ -4182,9 +4192,9 @@ async def admin_decline(
 ):
     """Mark a submission as DECLINED — TradeAPP will not make an offer.
 
-    The dealer is NOT charged (submission is not counted as priced) and sees
-    a standard message on the vehicle detail screen. The admin may attach
-    an internal note (not shown to the dealer).
+    The R50 submission fee still applies (every submission is charged on creation). The dealer sees
+    a standard message on the vehicle detail screen. The admin may attach an internal note (not shown
+    to the dealer).
     """
     sub = await db.submissions.find_one({"id": sub_id})
     if not sub:
@@ -4209,7 +4219,7 @@ async def admin_decline(
             recipients=[sub["dealer_id"]],
             data={
                 "title": "Valuation Update",
-                "message": f"We're unable to make an offer on your {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}. You will not be charged.",
+                "message": f"We're unable to make an offer on your {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}.",
                 "action_url": f"/vehicle/{sub_id}",
             },
         )
@@ -4538,221 +4548,244 @@ async def order_submission_report(
         if make not in [s.upper() for s in supported_makes]:
             raise HTTPException(400, f"This report is only available for {', '.join(supported_makes)} vehicles.")
 
+    if payload.type not in _LIVE_SUBMISSION_REPORTS:
+        # The remaining catalogue types only had a mock generator behind them: never sell mock data.
+        raise HTTPException(400, "This report can't be ordered here. Use VIN Reports for accident and claim history.")
     existing = await db.report_orders.find_one(
         {"submission_id": sub_id, "type": payload.type}
     )
     if existing:
         raise HTTPException(409, "This report has already been ordered for this submission")
+    dealership_id = sub.get("dealership_id") or await _get_user_dealership_id(current)
+    if dealership_id:
+        from routes.billing import assert_dealership_active as _assert_active_billing
+        await _assert_active_billing(dealership_id, feature="reports")
 
     now_ts = now_utc()
+    # Claim the order before calling the vendor: the unique (submission_id, type) index rejects a second
+    # tap, so a report is never fetched or charged twice. The claim is removed if the lookup fails.
+    order_id = str(uuid.uuid4())
+    try:
+        await db.report_orders.insert_one({
+            "id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
+            "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],
+        })
+    except DuplicateKeyError:
+        raise HTTPException(409, "This report has already been ordered for this submission")
 
-    # bmw_options is a LIVE Bimmervin lookup, not mock data. On failure we
-    # do NOT bill the dealer or create the order — we return a 502 so the
-    # dealer can retry when appropriate.
-    if payload.type == "bmw_options":
-        from services.bimmervin_client import fetch_bimmer_spec, describe_option_code
+    try:
+        # bmw_options is a LIVE Bimmervin lookup, not mock data. On failure we
+        # do NOT bill the dealer or create the order — we return a 502 so the
+        # dealer can retry when appropriate.
+        if payload.type == "bmw_options":
+            from services.bimmervin_client import fetch_bimmer_spec, describe_option_code
 
-        spec = await fetch_bimmer_spec(vin)
-        if spec.get("status") != "ok":
-            raise HTTPException(
-                502,
-                spec.get("error") or "Could not fetch BMW factory options — please try again.",
+            spec = await fetch_bimmer_spec(vin)
+            if spec.get("status") != "ok":
+                raise HTTPException(
+                    502,
+                    spec.get("error") or "Could not fetch BMW factory options — please try again.",
+                )
+
+            # Re-apply descriptions defensively (already done inside the client,
+            # but re-running keeps this endpoint safe if the client changes).
+            for o in spec.get("options") or []:
+                if o.get("code"):
+                    o["description"] = describe_option_code(o["code"])
+
+            # Also mirror the spec onto the submission for the mobile "Factory
+            # Fitted Vehicle Options" card and the valuation PDF.
+            await db.submissions.update_one(
+                {"id": sub_id},
+                {"$set": {"bimmer_spec": spec}},
             )
+            result_data = spec
+            note = "Sourced live from Bimmervin (BMW factory order data)."
+            mocked = False
+        elif payload.type == "mb_options":
+            # Mercedes-family VIN-linked report — LIVE mbtools.com lookup.
+            # Same "on-failure don't bill" contract as bmw_options / landrover_osh:
+            # errors bubble up and no order row is inserted.
+            #   - not_found → 404 with a friendly "no data available" message
+            #     so the mobile app renders a soft toast, not a red error.
+            #   - error     → 502 for auth / network / vendor failures.
+            from services.mbtools_client import fetch_mb_datacard
 
-        # Re-apply descriptions defensively (already done inside the client,
-        # but re-running keeps this endpoint safe if the client changes).
-        for o in spec.get("options") or []:
-            if o.get("code"):
-                o["description"] = describe_option_code(o["code"])
+            spec = await fetch_mb_datacard(vin)
+            if spec.get("status") == "not_found":
+                raise HTTPException(
+                    404,
+                    spec.get("error")
+                    or "No Mercedes factory data available for this VIN on mbtools yet.",
+                )
+            if spec.get("status") != "ok":
+                raise HTTPException(
+                    502,
+                    spec.get("error") or "Could not fetch Mercedes factory options — please try again.",
+                )
 
-        # Also mirror the spec onto the submission for the mobile "Factory
-        # Fitted Vehicle Options" card and the valuation PDF.
-        await db.submissions.update_one(
-            {"id": sub_id},
-            {"$set": {"bimmer_spec": spec}},
-        )
-        result_data = spec
-        note = "Sourced live from Bimmervin (BMW factory order data)."
-        mocked = False
-    elif payload.type == "mb_options":
-        # Mercedes-family VIN-linked report — LIVE mbtools.com lookup.
-        # Same "on-failure don't bill" contract as bmw_options / landrover_osh:
-        # errors bubble up and no order row is inserted.
-        #   - not_found → 404 with a friendly "no data available" message
-        #     so the mobile app renders a soft toast, not a red error.
-        #   - error     → 502 for auth / network / vendor failures.
-        from services.mbtools_client import fetch_mb_datacard
-
-        spec = await fetch_mb_datacard(vin)
-        if spec.get("status") == "not_found":
-            raise HTTPException(
-                404,
-                spec.get("error")
-                or "No Mercedes factory data available for this VIN on mbtools yet.",
+            # Mirror onto the submission so the mobile "Factory Fitted Vehicle
+            # Options" card, the valuation PDF, and the admin view can all
+            # find the payload without needing the report_orders row.
+            await db.submissions.update_one(
+                {"id": sub_id},
+                {"$set": {"mb_spec": spec}},
             )
-        if spec.get("status") != "ok":
-            raise HTTPException(
-                502,
-                spec.get("error") or "Could not fetch Mercedes factory options — please try again.",
-            )
+            result_data = spec
+            note = "Sourced live from mbtools.com (Mercedes-Benz factory build data)."
+            mocked = False
+        elif payload.type == "outvin_spec":
+            # Multi-make Outvin datacard (30+ manufacturers). Same
+            # on-failure-don't-bill contract as bmw_options / mb_options —
+            # errors bubble up and no order row is inserted.
+            #
+            # Two distinct failure modes matter here:
+            #   1. "not_found" — Outvin has no data on file for this VIN
+            #      (very common for grey imports, brand-new models, or VINs
+            #      Outvin's dataset hasn't picked up yet). We surface this
+            #      as a 404 with a friendly "no data available for this
+            #      model" message so the mobile app can render a soft toast
+            #      instead of a red error banner. NO CHARGE incurred.
+            #   2. "error" — auth / network / rate-limit / vendor 5xx.
+            #      Surface as 502 so the mobile app knows to prompt "try
+            #      again later". NO CHARGE incurred.
+            from services.outvin_client import fetch_outvin_spec
 
-        # Mirror onto the submission so the mobile "Factory Fitted Vehicle
-        # Options" card, the valuation PDF, and the admin view can all
-        # find the payload without needing the report_orders row.
-        await db.submissions.update_one(
-            {"id": sub_id},
-            {"$set": {"mb_spec": spec}},
-        )
-        result_data = spec
-        note = "Sourced live from mbtools.com (Mercedes-Benz factory build data)."
-        mocked = False
-    elif payload.type == "outvin_spec":
-        # Multi-make Outvin datacard (30+ manufacturers). Same
-        # on-failure-don't-bill contract as bmw_options / mb_options —
-        # errors bubble up and no order row is inserted.
-        #
-        # Two distinct failure modes matter here:
-        #   1. "not_found" — Outvin has no data on file for this VIN
-        #      (very common for grey imports, brand-new models, or VINs
-        #      Outvin's dataset hasn't picked up yet). We surface this
-        #      as a 404 with a friendly "no data available for this
-        #      model" message so the mobile app can render a soft toast
-        #      instead of a red error banner. NO CHARGE incurred.
-        #   2. "error" — auth / network / rate-limit / vendor 5xx.
-        #      Surface as 502 so the mobile app knows to prompt "try
-        #      again later". NO CHARGE incurred.
-        from services.outvin_client import fetch_outvin_spec
+            spec = await fetch_outvin_spec(vin)
+            if spec.get("status") == "not_found":
+                raise HTTPException(
+                    404,
+                    spec.get("error")
+                    or "No factory data available for this VIN on Outvin. "
+                    "Not all models are in their dataset yet — please try again in a few weeks.",
+                )
+            if spec.get("status") != "ok":
+                raise HTTPException(
+                    502,
+                    spec.get("error") or "Could not fetch Outvin vehicle specification — please try again.",
+                )
 
-        spec = await fetch_outvin_spec(vin)
-        if spec.get("status") == "not_found":
-            raise HTTPException(
-                404,
-                spec.get("error")
-                or "No factory data available for this VIN on Outvin. "
-                "Not all models are in their dataset yet — please try again in a few weeks.",
+            # Mirror onto the submission so the valuation PDF and the mobile
+            # "Factory Fitted Options" card can find the payload without
+            # needing to walk the report_orders collection.
+            await db.submissions.update_one(
+                {"id": sub_id},
+                {"$set": {"outvin_spec": spec}},
             )
-        if spec.get("status") != "ok":
-            raise HTTPException(
-                502,
-                spec.get("error") or "Could not fetch Outvin vehicle specification — please try again.",
-            )
+            result_data = spec
+            mkname = (spec.get("make") or sub.get("make_name") or "Vehicle").strip()
+            note = f"Sourced live from Outvin ({mkname} OEM VIN datacard)."
+            mocked = False
+        elif payload.type == "landrover_osh":
+            # Live JLR Online Service History scrape. Same "on-failure don't
+            # bill" contract as bmw_options — errors bubble up as 502 and
+            # nothing is inserted / charged.
+            from services.landrover_osh import fetch_landrover_osh
 
-        # Mirror onto the submission so the valuation PDF and the mobile
-        # "Factory Fitted Options" card can find the payload without
-        # needing to walk the report_orders collection.
-        await db.submissions.update_one(
-            {"id": sub_id},
-            {"$set": {"outvin_spec": spec}},
-        )
-        result_data = spec
-        mkname = (spec.get("make") or sub.get("make_name") or "Vehicle").strip()
-        note = f"Sourced live from Outvin ({mkname} OEM VIN datacard)."
-        mocked = False
-    elif payload.type == "landrover_osh":
-        # Live JLR Online Service History scrape. Same "on-failure don't
-        # bill" contract as bmw_options — errors bubble up as 502 and
-        # nothing is inserted / charged.
-        from services.landrover_osh import fetch_landrover_osh
+            spec = await fetch_landrover_osh(vin)
+            if spec.get("status") != "ok":
+                raise HTTPException(
+                    502,
+                    spec.get("error") or "Could not fetch JLR service history — please try again.",
+                )
+            # Mirror onto the submission so PDF / other future consumers can
+            # find the payload without going through the report_orders row.
+            await db.submissions.update_one(
+                {"id": sub_id},
+                {"$set": {"landrover_osh": spec}},
+            )
+            result_data = spec
+            note = "Sourced live from osh.landrover.com (JLR Online Service History)."
+            mocked = False
+        elif payload.type == "porsche_vin":
+            # Porsche VIN Decode — pure rule-based, zero external calls.
+            # Same "on-failure don't bill" contract as the other OEM
+            # reports: a malformed VIN or non-Porsche WMI returns a 400
+            # and no charge is incurred. Successful decodes are mirrored
+            # onto the submission so the valuation PDF and the mobile
+            # Porsche card render without needing to walk the report_orders
+            # collection.
+            from services.porsche_vin import decode_porsche_vin, is_porsche_supported_make
 
-        spec = await fetch_landrover_osh(vin)
-        if spec.get("status") != "ok":
-            raise HTTPException(
-                502,
-                spec.get("error") or "Could not fetch JLR service history — please try again.",
+            # Additional make guard — even though the catalog gates this to
+            # Porsche, admins ordering on behalf of a mis-tagged submission
+            # would otherwise burn a decode on non-Porsche data.
+            make_now = (sub.get("make_name") or sub.get("make") or "").strip()
+            if not is_porsche_supported_make(make_now):
+                raise HTTPException(
+                    400,
+                    "Porsche VIN Decode is only available on Porsche-make submissions.",
+                )
+            spec = decode_porsche_vin(vin)
+            if spec.get("status") != "ok":
+                raise HTTPException(
+                    400,
+                    spec.get("error") or "Could not decode this Porsche VIN.",
+                )
+            await db.submissions.update_one(
+                {"id": sub_id},
+                {"$set": {"porsche_vin_decode": spec}},
             )
-        # Mirror onto the submission so PDF / other future consumers can
-        # find the payload without going through the report_orders row.
-        await db.submissions.update_one(
-            {"id": sub_id},
-            {"$set": {"landrover_osh": spec}},
-        )
-        result_data = spec
-        note = "Sourced live from osh.landrover.com (JLR Online Service History)."
-        mocked = False
-    elif payload.type == "porsche_vin":
-        # Porsche VIN Decode — pure rule-based, zero external calls.
-        # Same "on-failure don't bill" contract as the other OEM
-        # reports: a malformed VIN or non-Porsche WMI returns a 400
-        # and no charge is incurred. Successful decodes are mirrored
-        # onto the submission so the valuation PDF and the mobile
-        # Porsche card render without needing to walk the report_orders
-        # collection.
-        from services.porsche_vin import decode_porsche_vin, is_porsche_supported_make
+            result_data = spec
+            note = "Decoded from the Porsche VIN structure — no external vendor call."
+            mocked = False
+        elif payload.type == "ferrari_vin":
+            # Ferrari VIN Decode — rule-based mirror of the Porsche flow.
+            # Same "on-failure don't bill" contract; the decoder handles
+            # both the "AA00" (older) and "00AA" (modern) VDS layouts and
+            # emits warnings for unknown model codes without failing.
+            from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 
-        # Additional make guard — even though the catalog gates this to
-        # Porsche, admins ordering on behalf of a mis-tagged submission
-        # would otherwise burn a decode on non-Porsche data.
-        make_now = (sub.get("make_name") or sub.get("make") or "").strip()
-        if not is_porsche_supported_make(make_now):
-            raise HTTPException(
-                400,
-                "Porsche VIN Decode is only available on Porsche-make submissions.",
+            make_now = (sub.get("make_name") or sub.get("make") or "").strip()
+            if not is_ferrari_supported_make(make_now):
+                raise HTTPException(
+                    400,
+                    "Ferrari VIN Decode is only available on Ferrari-make submissions.",
+                )
+            spec = decode_ferrari_vin(vin)
+            if spec.get("status") != "ok":
+                raise HTTPException(
+                    400,
+                    spec.get("error") or "Could not decode this Ferrari VIN.",
+                )
+            await db.submissions.update_one(
+                {"id": sub_id},
+                {"$set": {"ferrari_vin_decode": spec}},
             )
-        spec = decode_porsche_vin(vin)
-        if spec.get("status") != "ok":
-            raise HTTPException(
-                400,
-                spec.get("error") or "Could not decode this Porsche VIN.",
-            )
-        await db.submissions.update_one(
-            {"id": sub_id},
-            {"$set": {"porsche_vin_decode": spec}},
-        )
-        result_data = spec
-        note = "Decoded from the Porsche VIN structure — no external vendor call."
-        mocked = False
-    elif payload.type == "ferrari_vin":
-        # Ferrari VIN Decode — rule-based mirror of the Porsche flow.
-        # Same "on-failure don't bill" contract; the decoder handles
-        # both the "AA00" (older) and "00AA" (modern) VDS layouts and
-        # emits warnings for unknown model codes without failing.
-        from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
+            result_data = spec
+            note = "Decoded from the Ferrari VIN structure — no external vendor call."
+            mocked = False
+    except BaseException:
+        await db.report_orders.delete_one({"id": order_id, "status": "processing"})
+        raise
 
-        make_now = (sub.get("make_name") or sub.get("make") or "").strip()
-        if not is_ferrari_supported_make(make_now):
-            raise HTTPException(
-                400,
-                "Ferrari VIN Decode is only available on Ferrari-make submissions.",
-            )
-        spec = decode_ferrari_vin(vin)
-        if spec.get("status") != "ok":
-            raise HTTPException(
-                400,
-                spec.get("error") or "Could not decode this Ferrari VIN.",
-            )
-        await db.submissions.update_one(
-            {"id": sub_id},
-            {"$set": {"ferrari_vin_decode": spec}},
-        )
-        result_data = spec
-        note = "Decoded from the Ferrari VIN structure — no external vendor call."
-        mocked = False
-    else:
-        # MOCKED: real Lightstone / CarVertical APIs will replace this generator.
-        # For now the report is marked delivered immediately with a realistic payload
-        # so the dealer can see the shape of the final output.
-        result_data = _mock_report_data(payload.type, sub)
-        note = "MOCK DATA — this report was generated locally while the real provider APIs are being integrated."
-        mocked = True
-
+    delivered_at = now_utc()
     order = {
-        "id": str(uuid.uuid4()),
+        "id": order_id,
         "submission_id": sub_id,
         "dealer_id": sub["dealer_id"],
+        "dealership_id": dealership_id,
         "vin": vin,
         "type": payload.type,
         "name": catalog["name"],
         "cost_zar": catalog["cost_zar"],
+        # Debited from the wallet and invoiced (VAT-exclusive, like the other VIN-linked reports).
+        "billing_charge_cents": int(round(float(catalog["cost_zar"]) * 100)),
         "status": "delivered",
         "ordered_at": now_ts,
         "ordered_by": current["id"],
-        "delivered_at": now_ts,
+        "delivered_at": delivered_at,
         "result_data": result_data,
         "note": note,
-        "mocked": mocked,
+        "mocked": False,
     }
-    await db.report_orders.insert_one(order)
-    order.pop("_id", None)
+    await db.report_orders.update_one({"id": order_id}, {"$set": order})
+    if dealership_id:
+        try:
+            from routes.billing import _recompute_wallet as _bill_recompute
+            await _bill_recompute(dealership_id)
+        except Exception:
+            logger.exception("Wallet recompute after report order failed")
     return {"order": order}
 
 
@@ -10223,122 +10256,43 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
     return buf.getvalue()
 
 
+def _billing_month(month: Optional[str]) -> tuple[int, int]:
+    """`YYYY-MM`, or the current month in South African time."""
+    if month:
+        try:
+            year, mo = (int(x) for x in month.split("-", 1))
+            if 1 <= mo <= 12:
+                return year, mo
+        except ValueError:
+            pass
+        raise HTTPException(400, "month must be YYYY-MM")
+    from routes.billing import SAST
+    now = datetime.now(SAST)
+    return now.year, now.month
+
+
 @api_router.get("/billing/my")
 async def my_billing(
     month: Optional[str] = None,
     current: dict = Depends(get_current_user),
 ):
-    """Dealer-facing billing summary for the current dealer for a given month.
-
-    Attribution rules (same as admin billing):
-      - Submissions are billed in the month they were PRICED (priced_at).
-      - VIN reports are billed in the month they were ORDERED (ordered_at).
-      Cross-month scenarios: a car submitted in July but priced in August
-      appears on the August invoice; a report ordered in September for a car
-      priced in August appears on the September invoice.
-    """
+    """Dealer-facing summary of one month's charges: exactly what that month's invoice will carry.
+    Every submission is charged R50 incl. VAT when it is created; reports when they are delivered."""
     if current.get("role") == "admin":
-        # Admins should use /api/admin/billing which aggregates all dealers.
         raise HTTPException(400, "Admins should query /api/admin/billing")
-
-    if month:
-        try:
-            year, mo = [int(x) for x in month.split("-", 1)]
-            start = datetime(year, mo, 1, tzinfo=timezone.utc)
-        except Exception:
-            raise HTTPException(400, "month must be YYYY-MM")
-    else:
-        today = datetime.now(timezone.utc)
-        start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
-
-    if start.month == 12:
-        end = datetime(start.year + 1, 1, 1, tzinfo=timezone.utc)
-    else:
-        end = datetime(start.year, start.month + 1, 1, tzinfo=timezone.utc)
-
-    # Billing rolls up to the DEALERSHIP so every user of a dealership shares
-    # a single monthly bill. Fall-back to the legacy per-user dealer_id for
-    # the tiny handful of docs that pre-date the multi-user migration.
+    year, mo = _billing_month(month)
     dealership_id = await _get_user_dealership_id(current)
-    if dealership_id:
-        sub_query: dict = {"$or": [
-            {"dealership_id": dealership_id, "status": "priced"},
-            {"dealer_id": current["id"], "dealership_id": {"$in": [None, ""]}, "status": "priced"},
-        ]}
-    else:
-        sub_query = {"dealer_id": current["id"], "status": "priced"}
-
-    # Priced submissions for this dealership whose priced_at falls inside the window.
-    subs = await db.submissions.find(
-        sub_query,
-        {"_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
-         "year": 1, "created_at": 1, "priced_at": 1, "price": 1, "status": 1,
-         "submitted_by_name": 1, "submitted_by_job_title": 1},
-    ).to_list(20000)
-
-    items = []
-    priced_count = 0
-    billable_count = 0
-    for s in subs:
-        pa = parse_iso(s.get("priced_at"))
-        if not pa or not (start <= pa < end):
-            continue
-        priced_count += 1
-        billable = is_billable(s)
-        if billable:
-            billable_count += 1
-        items.append({
-            "id": s.get("id"),
-            "reference": s.get("reference"),
-            "vehicle": f"{s.get('year')} {s.get('make_name')} {s.get('model_name')}",
-            "price": s.get("price"),
-            "priced_at": s.get("priced_at"),
-            "created_at": s.get("created_at"),
-            "billable": billable,
-        })
-
-    # Report orders for this dealership whose ordered_at falls inside the window.
-    # `report_orders` stores `dealer_id` = the ordering user's id, so we
-    # look up every user in the dealership and match on that set.
-    if dealership_id:
-        member_ids = [u["id"] async for u in db.users.find({"dealership_id": dealership_id}, {"_id": 0, "id": 1})]
-        if not member_ids:
-            member_ids = [current["id"]]
-        order_query: dict = {"dealer_id": {"$in": member_ids}}
-    else:
-        order_query = {"dealer_id": current["id"]}
-    orders = await db.report_orders.find(order_query, {"_id": 0}).to_list(20000)
-
-    report_items = []
-    for r in orders:
-        oa = parse_iso(r.get("ordered_at"))
-        if not oa or not (start <= oa < end):
-            continue
-        report_items.append({
-            "type": r.get("type"),
-            "name": r.get("name"),
-            "cost_zar": r.get("cost_zar"),
-            "status": r.get("status"),
-            "ordered_at": r.get("ordered_at"),
-            "submission_id": r.get("submission_id"),
-            "vin": r.get("vin"),
-        })
-
-    submission_amount = round(billable_count * BILLING_FEE_ZAR, 2)
-    report_amount = round(sum(float(r.get("cost_zar") or 0) for r in report_items), 2)
-
+    if not dealership_id:
+        raise HTTPException(403, "Not linked to a dealership.")
+    from routes.billing import month_summary
+    summary = await month_summary(dealership_id, year, mo)
     return {
-        "month": f"{start.year:04d}-{start.month:02d}",
+        "month": f"{year:04d}-{mo:02d}",
         "fee_zar": BILLING_FEE_ZAR,
-        "sla_hours": BILLING_SLA_HOURS,
-        "priced_count": priced_count,
-        "billable_count": billable_count,
-        "submission_amount_zar": submission_amount,
-        "report_count": len(report_items),
-        "report_amount_zar": report_amount,
-        "amount_zar": round(submission_amount + report_amount, 2),
-        "items": items,
-        "report_items": report_items,
+        # Field names kept for the app; every submission is charged, so both counts are the same.
+        "priced_count": summary["submission_count"],
+        "billable_count": summary["submission_count"],
+        **summary,
     }
 
 
@@ -10347,199 +10301,45 @@ async def admin_billing(
     month: Optional[str] = None,   # YYYY-MM, defaults to current month
     current: dict = Depends(require_admin),
 ):
-    """Per-DEALERSHIP billing tally for a calendar month.
-
-    Every user of a dealership shares one bill. A submission counts as
-    billable when it was PRICED within 24 hours of being submitted (SLA).
-    Fee is R50 incl. VAT per billable submission. VIN report orders are
-    billed separately at their catalog price.
-    """
-    if month:
-        try:
-            year, mo = [int(x) for x in month.split("-", 1)]
-            start = datetime(year, mo, 1, tzinfo=timezone.utc)
-        except Exception:
-            raise HTTPException(400, "month must be YYYY-MM")
-    else:
-        today = datetime.now(timezone.utc)
-        start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
-    # Compute month-end boundary.
-    if start.month == 12:
-        end = datetime(start.year + 1, 1, 1, tzinfo=timezone.utc)
-    else:
-        end = datetime(start.year, start.month + 1, 1, tzinfo=timezone.utc)
-
-    # Pre-fetch users so we can map any submission/order back to its
-    # dealership if the doc itself lacks `dealership_id` (legacy fallback).
-    all_users = await db.users.find(
+    """Per-dealership summary of one month's charges, built from the same lines as the invoices."""
+    year, mo = _billing_month(month)
+    from routes.billing import month_summary
+    users = await db.users.find(
         {"role": "dealer"},
-        {"_id": 0, "id": 1, "email": 1, "dealer_info": 1, "company_info": 1,
-         "active": 1, "archived_at": 1, "dealership_id": 1},
-    ).to_list(20000)
-    users_by_id = {u["id"]: u for u in all_users}
-
-    def _dealership_of(sub_or_order: dict) -> Optional[str]:
-        """Return the dealership_id for a submission/order, falling back to
-        the submitting user's dealership_id if the doc doesn't carry one."""
-        did = sub_or_order.get("dealership_id")
-        if did:
-            return did
-        u = users_by_id.get(sub_or_order.get("dealer_id"))
-        return u.get("dealership_id") if u else None
-
-    # 1) Priced submissions in the window
-    all_subs = await db.submissions.find(
-        {"status": "priced"},
-        {"_id": 0, "id": 1, "dealer_id": 1, "dealership_id": 1, "reference": 1,
-         "make_name": 1, "model_name": 1, "year": 1, "created_at": 1,
-         "priced_at": 1, "price": 1, "status": 1,
-         "submitted_by_name": 1, "submitted_by_job_title": 1,
-         "submitted_by_user_id": 1},
-    ).to_list(20000)
-    by_group: dict = {}
-    for s in all_subs:
-        priced_at = parse_iso(s.get("priced_at"))
-        if not priced_at or not (start <= priced_at < end):
-            continue
-        gid = _dealership_of(s) or f"user:{s.get('dealer_id')}"
-        billable = is_billable(s)
-        row = by_group.setdefault(gid, {
-            "dealership_id": gid if not gid.startswith("user:") else None,
-            "priced_count": 0, "billable_count": 0, "items": [],
-            "reports": {"count": 0, "amount": 0.0, "items": []},
-        })
-        row["priced_count"] += 1
-        if billable:
-            row["billable_count"] += 1
-        row["items"].append({
-            "id": s.get("id"),
-            "reference": s.get("reference"),
-            "vehicle": f"{s.get('year')} {s.get('make_name')} {s.get('model_name')}",
-            "price": s.get("price"),
-            "priced_at": s.get("priced_at"),
-            "created_at": s.get("created_at"),
-            "billable": billable,
-            "submitted_by_name": s.get("submitted_by_name"),
-            "submitted_by_job_title": s.get("submitted_by_job_title"),
-        })
-
-    # 2) VIN report orders in the window
-    all_orders = await db.report_orders.find({}, {"_id": 0}).to_list(20000)
-    for r in all_orders:
-        ordered_at = parse_iso(r.get("ordered_at"))
-        if not ordered_at or not (start <= ordered_at < end):
-            continue
-        gid = _dealership_of(r) or f"user:{r.get('dealer_id')}"
-        row = by_group.setdefault(gid, {
-            "dealership_id": gid if not gid.startswith("user:") else None,
-            "priced_count": 0, "billable_count": 0, "items": [],
-            "reports": {"count": 0, "amount": 0.0, "items": []},
-        })
-        u = users_by_id.get(r.get("dealer_id")) or {}
-        u_info = u.get("dealer_info") or {}
-        row["reports"]["count"] += 1
-        row["reports"]["amount"] += float(r.get("cost_zar") or 0)
-        row["reports"]["items"].append({
-            "type": r.get("type"),
-            "name": r.get("name"),
-            "cost_zar": r.get("cost_zar"),
-            "status": r.get("status"),
-            "ordered_at": r.get("ordered_at"),
-            "submission_id": r.get("submission_id"),
-            "vin": r.get("vin"),
-            "ordered_by_name": (u_info.get("first_name", "") + " " + u_info.get("last_name", "")).strip() or None,
-            "ordered_by_job_title": u_info.get("job_title") or None,
-        })
-
-    # 3) Look up dealership docs for naming + member counts
-    real_ds_ids = [gid for gid in by_group.keys() if not gid.startswith("user:")]
-    ds_docs = await db.dealerships.find(
-        {"id": {"$in": real_ds_ids}}, {"_id": 0}
-    ).to_list(len(real_ds_ids)) if real_ds_ids else []
-    ds_by_id = {d["id"]: d for d in ds_docs}
-
+        {"_id": 0, "id": 1, "email": 1, "dealer_info": 1, "active": 1, "archived_at": 1, "dealership_id": 1},
+    ).to_list(None)
     rows = []
-    for gid, row in by_group.items():
-        submission_amount = row["billable_count"] * BILLING_FEE_ZAR
-        report_amount = row["reports"]["amount"]
-        # Resolve display info
-        if gid.startswith("user:"):
-            uid = gid.split(":", 1)[1]
-            u = users_by_id.get(uid) or {}
-            info = u.get("dealer_info") or {}
-            company = u.get("company_info") or {}
-            display_name = company.get("company_name") or (
-                f"{info.get('first_name','')} {info.get('last_name','')}".strip()
-            ) or "(deleted dealer)"
-            member_users = [{
-                "id": uid, "email": u.get("email"),
-                "name": f"{info.get('first_name','')} {info.get('last_name','')}".strip() or None,
-                "job_title": info.get("job_title"),
-                "active": u.get("active", True),
-                "archived": bool(u.get("archived_at")),
-            }] if u else []
-            active = u.get("active", True) if u else True
-            archived = bool(u.get("archived_at")) if u else False
-            legacy = True
-        else:
-            ds = ds_by_id.get(gid, {})
-            display_name = ds.get("name") or "(deleted dealership)"
-            members = [u for u in all_users if u.get("dealership_id") == gid]
-            member_users = [{
-                "id": m["id"], "email": m.get("email"),
-                "name": ((m.get("dealer_info") or {}).get("first_name", "") + " " + (m.get("dealer_info") or {}).get("last_name", "")).strip() or None,
-                "job_title": (m.get("dealer_info") or {}).get("job_title"),
-                "active": m.get("active", True),
-                "archived": bool(m.get("archived_at")),
-            } for m in members]
-            active = ds.get("active", True)
-            archived = False
-            legacy = False
+    # ponytail: three queries per dealership; fine for tens of dealerships, aggregate in SQL at hundreds.
+    async for ds in db.dealerships.find({}, {"_id": 0}):
+        summary = await month_summary(ds["id"], year, mo)
+        if not summary["items"] and not summary["report_items"]:
+            continue
+        members = [{
+            "id": m["id"], "email": m.get("email"),
+            "name": ((m.get("dealer_info") or {}).get("first_name", "") + " "
+                     + (m.get("dealer_info") or {}).get("last_name", "")).strip() or None,
+            "job_title": (m.get("dealer_info") or {}).get("job_title"),
+            "active": m.get("active", True),
+            "archived": bool(m.get("archived_at")),
+        } for m in users if m.get("dealership_id") == ds["id"]]
+        name = ds.get("name") or "(unnamed dealership)"
         rows.append({
-            "dealership_id": row["dealership_id"],
-            "dealership_name": display_name,
-            "company_name": display_name,          # backwards-compat alias for the UI
-            "user_count": len(member_users),
-            "users": member_users,
-            "priced_count": row["priced_count"],
-            "billable_count": row["billable_count"],
-            "items": row["items"],
-            "submission_amount_zar": round(submission_amount, 2),
-            "report_count": row["reports"]["count"],
-            "report_amount_zar": round(report_amount, 2),
-            "report_items": row["reports"]["items"],
-            "amount_zar": round(submission_amount + report_amount, 2),
-            "active": active,
-            "archived": archived,
-            "legacy": legacy,
+            "dealership_id": ds["id"], "dealership_name": name, "company_name": name,
+            "user_count": len(members), "users": members,
+            "priced_count": summary["submission_count"], "billable_count": summary["submission_count"],
+            "active": ds.get("active", True), "archived": False, "legacy": False,
+            **summary,
         })
-
     rows.sort(key=lambda r: r["amount_zar"], reverse=True)
-
-    total_billable = sum(r["billable_count"] for r in rows)
-    total_priced = sum(r["priced_count"] for r in rows)
-    total_report_count = sum(r.get("report_count", 0) for r in rows)
-    total_report_amount = sum(r.get("report_amount_zar", 0.0) for r in rows)
-    total_submission_amount = total_billable * BILLING_FEE_ZAR
-    total_zar = round(total_submission_amount + total_report_amount, 2)
-
+    totals = {k: sum(r[k] for r in rows) for k in ("priced_count", "billable_count", "report_count")}
+    for k in ("submission_amount_zar", "report_amount_zar", "vat_zar", "amount_zar"):
+        totals[k] = round(sum(r[k] for r in rows), 2)
     return {
-        "month": f"{start.year:04d}-{start.month:02d}",
+        "month": f"{year:04d}-{mo:02d}",
         "fee_zar": BILLING_FEE_ZAR,
-        "sla_hours": BILLING_SLA_HOURS,
-        "report_catalog": [
-            {"type": k, "name": v["name"], "cost_zar": v["cost_zar"]}
-            for k, v in REPORT_CATALOG.items()
-        ],
+        "report_catalog": [{"type": k, "name": v["name"], "cost_zar": v["cost_zar"]} for k, v in REPORT_CATALOG.items()],
         "rows": rows,
-        "totals": {
-            "priced_count": total_priced,
-            "billable_count": total_billable,
-            "submission_amount_zar": round(total_submission_amount, 2),
-            "report_count": total_report_count,
-            "report_amount_zar": round(total_report_amount, 2),
-            "amount_zar": total_zar,
-        },
+        "totals": totals,
     }
 
 
@@ -10827,6 +10627,10 @@ async def _no_cache_for_authed_api(request, call_next):
 
 
 # ============ Startup seed ============
+# Background tasks started at boot. Held here so they aren't garbage-collected mid-run, and cancelled on shutdown.
+_BACKGROUND_TASKS: set = set()
+
+
 @app.on_event("startup")
 async def seed_data():
     # Ensure Playwright chromium browser is installed for the JLR OSH scraper.
@@ -10835,14 +10639,20 @@ async def seed_data():
     # download completes before the first dealer orders a Land Rover report.
     try:
         from services.playwright_bootstrap import ensure_playwright_chromium
-        asyncio.create_task(ensure_playwright_chromium())
+        _BACKGROUND_TASKS.add(asyncio.create_task(ensure_playwright_chromium()))
     except Exception:
         logger.exception("Could not schedule Playwright chromium bootstrap")
 
-    # Kick off the monthly invoice scheduler — fires the batch on
-    # the 1st of each month for the prior month (see routes/billing.py).
+    # One invoice per dealership per period, enforced by the database (must exist before the scheduler runs).
     try:
-        _start_billing_scheduler()
+        from routes.billing import ensure_billing_indexes
+        await ensure_billing_indexes()
+    except Exception:
+        logger.exception("Could not create the billing indexes")
+
+    # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
+    try:
+        _BACKGROUND_TASKS.add(_start_billing_scheduler())
     except Exception:
         logger.exception("Could not start monthly invoice scheduler")
 
@@ -11085,6 +10895,9 @@ async def seed_data():
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    for task in _BACKGROUND_TASKS:
+        task.cancel()
+    await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
     await client._pool.close()
 
 

@@ -64,14 +64,10 @@ export default function AgreementModal() {
               <Text style={styles.term}>
                 • A fee of{" "}
                 <Text style={styles.strong}>R50 (fifty Rand) including VAT</Text>{" "}
-                is charged for every vehicle that we PRICE for you.
+                is charged for every vehicle you submit, when you submit it.
               </Text>
-
-              <Text style={styles.termHeading}>24-hour guarantee</Text>
               <Text style={styles.term}>
-                • If we do NOT return a price to you within{" "}
-                <Text style={styles.strong}>24 hours</Text> of your submission, the
-                fee is <Text style={styles.strong}>waived</Text> — no charge to you.
+                • The fee applies whether or not TradeAPP makes an offer on the vehicle.
               </Text>
 
               <Text style={styles.termHeading}>Billing</Text>

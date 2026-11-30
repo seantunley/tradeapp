@@ -4594,7 +4594,7 @@ export default function VehicleDetail() {
             <View style={{ flex: 1 }}>
               <Text style={styles.declinedLabel}>NO OFFER MADE</Text>
               <Text style={styles.declinedBody}>
-                We unfortunately are not able to make an offer on this vehicle. You will not be charged for the valuation.
+                We unfortunately are not able to make an offer on this vehicle.
               </Text>
               {sub.declined_at ? (
                 <Text style={styles.declinedMeta}>

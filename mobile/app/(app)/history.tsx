@@ -270,7 +270,7 @@ export default function HistoryScreen() {
             <Text style={styles.priceText}>{formatZAR(item.price)}</Text>
           ) : item.status === "declined" ? (
             <Text style={[styles.priceText, { color: colors.textSecondary, fontSize: 12 }]}>
-              Not charged
+              No offer
             </Text>
           ) : null}
         </View>

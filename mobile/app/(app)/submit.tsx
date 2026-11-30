@@ -2124,9 +2124,9 @@ export default function SubmitVehicle() {
             <View style={{ padding: spacing.md }}>
               <View style={styles.billFeeBox}>
                 <Text style={styles.billFeeAmount}>R50.00</Text>
-                <Text style={styles.billFeeCaption}>per priced submission · incl. VAT</Text>
+                <Text style={styles.billFeeCaption}>per submission · incl. VAT</Text>
               </View>
-              <Text style={styles.billNote}>No fee if TradeAPP does not return a price within 24 hours.</Text>
+              <Text style={styles.billNote}>Charged when you submit, whether or not TradeAPP makes an offer.</Text>
               <TouchableOpacity testID="billing-confirm-check" style={styles.billCheckRow} onPress={() => setBillingAckChecked((v) => !v)}>
                 <View style={[styles.checkbox, billingAckChecked && styles.checkboxOn]}>{billingAckChecked ? <Ionicons name="checkmark" size={14} color={colors.onPrimary} /> : null}</View>
                 <Text style={styles.checkText}>I agree to the R50 fee for this submission.</Text>

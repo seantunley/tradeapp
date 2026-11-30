@@ -39,6 +39,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, EmailStr
 
 from docstore import AsyncIOMotorDatabase
+from pymongo.errors import DuplicateKeyError
+from xml.sax.saxutils import escape as _xml_escape
 from reportlab.lib import colors as _rlcolors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -153,10 +155,11 @@ async def _recompute_wallet(dealership_id: str) -> dict:
       balance_cents        — credits - debits
     """
     # Credits: deposit payments + invoice payments (any recorded incoming money)
-    payments_cursor = _db.dealer_payments.find({"dealership_id": dealership_id}, {"_id": 0, "amount_cents": 1})
+    # Payments recorded before 2026-11-30 have no wallet_credit_cents and keep crediting their full amount.
+    payments_cursor = _db.dealer_payments.find({"dealership_id": dealership_id}, {"_id": 0, "amount_cents": 1, "wallet_credit_cents": 1})
     total_payments = 0
     async for p in payments_cursor:
-        total_payments += int(p.get("amount_cents") or 0)
+        total_payments += int(p.get("wallet_credit_cents", p.get("amount_cents")) or 0)
 
     # Debits (usage): every billable submission + every paid VIN report order
     total_usage = 0
@@ -172,6 +175,11 @@ async def _recompute_wallet(dealership_id: str) -> dict:
     )
     async for v in vin_cursor:
         total_usage += int(v.get("billing_charge_cents") or 0)
+    # Reports ordered on a submission (factory options, JLR history, VIN decodes)
+    async for r in _db.report_orders.find(
+        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}}, {"_id": 0, "billing_charge_cents": 1}
+    ):
+        total_usage += int(r.get("billing_charge_cents") or 0)
 
     # Debits (refunds): deposit refunds are money leaving the wallet
     refunds_cursor = _db.deposit_refunds.find({"dealership_id": dealership_id}, {"_id": 0, "amount_cents": 1})
@@ -263,7 +271,7 @@ async def _get_company_settings() -> dict:
         "bank_account_number": doc.get("bank_account_number") or "",
         "bank_branch_code": doc.get("bank_branch_code") or "",
         "bank_swift": doc.get("bank_swift") or "",
-        "vat_rate_percent": float(doc.get("vat_rate_percent") or 15.0),
+        "vat_rate_percent": 15.0 if doc.get("vat_rate_percent") is None else float(doc["vat_rate_percent"]),
     }
 
 
@@ -403,10 +411,7 @@ def _pdf_footer(story: list, company: dict) -> None:
     story.append(Paragraph("<br/>".join([l for l in bank_lines if l]), small))
 
 
-def _totals_table(subtotal_cents: int, vat_percent: float) -> tuple[Table, int, int, int]:
-    subtotal = subtotal_cents
-    vat = int(round(subtotal * (vat_percent / 100.0)))
-    total = subtotal + vat
+def _totals_table(subtotal: int, vat: int, total: int, vat_percent: float) -> Table:
     rows = [
         ["Subtotal", _rand(subtotal)],
         [f"VAT ({vat_percent:.0f}%)", _rand(vat)],
@@ -422,7 +427,7 @@ def _totals_table(subtotal_cents: int, vat_percent: float) -> tuple[Table, int, 
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("LINEBELOW", (0, 0), (-1, -2), 0.4, _rlcolors.HexColor("#E5E7EB")),
     ]))
-    return t, subtotal, vat, total
+    return t
 
 
 def _render_pdf(doc_title: str, story_body: list, company: dict, dealership: dict) -> bytes:
@@ -505,6 +510,32 @@ async def admin_record_payment(
         if not invoice_doc:
             raise HTTPException(404, "Invoice not found for this dealership.")
 
+    # Allocate to the invoice first, as a compare-and-set on the paid total, so two payments recorded at
+    # the same moment can't overwrite each other, and an invoice can't be paid beyond what it's owed.
+    invoice_after: Optional[dict] = None
+    wallet_credit_cents = amount_cents
+    if invoice_doc:
+        paid = int(invoice_doc.get("total_paid_cents") or 0)
+        total = int(invoice_doc.get("total_cents") or 0)
+        due = total - paid
+        if amount_cents > due:
+            raise HTTPException(
+                400,
+                f"This payment ({_rand(amount_cents)}) is more than the balance due on {invoice_doc['reference']} "
+                f"({_rand(max(due, 0))}). Record the balance against the invoice and the excess as a deposit top-up.",
+            )
+        new_paid = paid + amount_cents
+        status = "paid" if new_paid >= total else "partial"
+        set_fields: dict = {"total_paid_cents": new_paid, "status": status, "paid_at": _now_utc() if status == "paid" else None}
+        res = await _db.dealer_invoices.update_one({"id": payload.invoice_id, "total_paid_cents": invoice_doc.get("total_paid_cents")}, {"$set": set_fields})
+        if res.matched_count == 0:
+            raise HTTPException(409, "Another payment was just recorded against this invoice. Refresh and try again.")
+        invoice_after = {**invoice_doc, **set_fields}
+        # Only the part of the invoice that was drawn from the wallet goes back onto it; VAT added on top
+        # of VAT-exclusive lines is owed to SARS, not free usage. Older invoices: the subtotal was the debit.
+        wallet_debit = int(invoice_doc.get("wallet_debit_cents", invoice_doc.get("subtotal_cents") or 0))
+        wallet_credit_cents = int(round(amount_cents * wallet_debit / total)) if total else 0
+
     doc = {
         "id": str(uuid.uuid4()),
         "dealership_id": dealership_id,
@@ -515,27 +546,11 @@ async def admin_record_payment(
         "notes": (payload.notes or "").strip(),
         "invoice_id": payload.invoice_id,
         "is_deposit": bool(payload.is_deposit),
+        "wallet_credit_cents": wallet_credit_cents,
         "recorded_at": _now_utc(),
         "recorded_by": current["id"],
     }
     await _db.dealer_payments.insert_one(doc)
-
-    # Update the invoice's status/paid total if allocated to an invoice.
-    invoice_after: Optional[dict] = None
-    if invoice_doc:
-        new_paid = int(invoice_doc.get("total_paid_cents") or 0) + amount_cents
-        status = "paid" if new_paid >= int(invoice_doc.get("total_cents") or 0) else "partial"
-        set_fields: dict = {
-            "total_paid_cents": new_paid,
-            "status": status,
-            "paid_at": _now_utc() if status == "paid" else None,
-        }
-        await _db.dealer_invoices.update_one(
-            {"id": payload.invoice_id},
-            {"$set": set_fields},
-        )
-        invoice_after = {**invoice_doc, **set_fields}
-
     await _recompute_wallet(dealership_id)
 
     # Auto re-email invoice on payment (per business rule Aug 2026):
@@ -622,113 +637,17 @@ async def admin_generate_monthly_invoice(
     payload: InvoiceGenerateBody,
     current: dict = Depends(_dep_require_admin),
 ):
-    d = await _db.dealerships.find_one({"id": dealership_id})
-    if not d:
+    if not await _db.dealerships.find_one({"id": dealership_id}, {"_id": 1}):
         raise HTTPException(404, "Dealership not found")
     if payload.month < 1 or payload.month > 12:
         raise HTTPException(400, "Invalid month")
-    start = datetime(payload.year, payload.month, 1, tzinfo=timezone.utc)
-    if payload.month == 12:
-        end = datetime(payload.year + 1, 1, 1, tzinfo=timezone.utc)
-    else:
-        end = datetime(payload.year, payload.month + 1, 1, tzinfo=timezone.utc)
-
-    # Collect billable line items in the calendar month.
-    line_items: list[dict] = []
-    subtotal_cents = 0
-
-    # Submissions billed in that month (priced_at inside window)
-    subs_cursor = _db.submissions.find(
-        {
-            "dealership_id": dealership_id,
-            "retracted": {"$ne": True},
-            "billing_charge_cents": {"$gt": 0},
-            "priced_at": {"$gte": start.isoformat(), "$lt": end.isoformat()},
-        },
-        {"_id": 0, "reference": 1, "billing_charge_cents": 1, "make_name": 1, "model_name": 1, "year": 1, "priced_at": 1},
-    ).sort("priced_at", 1)
-    async for s in subs_cursor:
-        desc = f"{s.get('reference', '')} · {s.get('year', '')} {s.get('make_name', '')} {s.get('model_name', '')}"
-        line_items.append({
-            "type": "submission",
-            "reference": s.get("reference"),
-            "date": (s.get("priced_at") or "").split("T")[0],
-            "description": desc.strip(),
-            "amount_cents": int(s.get("billing_charge_cents") or 0),
-        })
-        subtotal_cents += int(s.get("billing_charge_cents") or 0)
-
-    # VIN report orders
-    vin_cursor = _db.vin_report_orders.find(
-        {
-            "dealership_id": dealership_id,
-            "billing_charge_cents": {"$gt": 0},
-            "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()},
-        },
-        {"_id": 0, "reference": 1, "report_type": 1, "vin": 1, "billing_charge_cents": 1, "created_at": 1},
-    ).sort("created_at", 1)
-    async for v in vin_cursor:
-        desc = f"VIN report ({v.get('report_type', '')}) · {v.get('vin', '')}"
-        line_items.append({
-            "type": "vin_report",
-            "reference": v.get("reference"),
-            "date": (v.get("created_at") or "").split("T")[0],
-            "description": desc.strip(),
-            "amount_cents": int(v.get("billing_charge_cents") or 0),
-        })
-        subtotal_cents += int(v.get("billing_charge_cents") or 0)
-
-    if subtotal_cents <= 0:
-        raise HTTPException(409, f"No billable activity in {start.strftime('%B %Y')}.")
-
-    company = await _get_company_settings()
-    vat_percent = float(company.get("vat_rate_percent") or 15.0)
-    vat_cents = int(round(subtotal_cents * (vat_percent / 100.0)))
-    total_cents = subtotal_cents + vat_cents
-
-    reference = await _next_ref("inv_seq", "INV")
-    doc = {
-        "id": str(uuid.uuid4()),
-        "reference": reference,
-        "dealership_id": dealership_id,
-        "period_start": start.date().isoformat(),
-        "period_end": (end - timedelta(days=1)).date().isoformat(),
-        "period_label": start.strftime("%B %Y"),
-        "line_items": line_items,
-        "subtotal_cents": subtotal_cents,
-        "vat_cents": vat_cents,
-        "vat_rate_percent": vat_percent,
-        "total_cents": total_cents,
-        "total_paid_cents": 0,
-        "status": "outstanding",
-        "generated_at": _now_utc(),
-        "generated_by": current["id"],
-    }
-    pdf_bytes = _build_invoice_pdf(doc, d, company)
-    # Cloudinary blocks raw PDFs by default (401 deny), so we skip
-    # the upload and rely on the streaming endpoint
-    # `/api/admin/dealerships/{id}/invoices/{id}.pdf` for in-app
-    # viewing. The PDF bytes are regenerated on demand from the
-    # persisted line items — cheap and always in sync with the
-    # current company branding.
-    await _db.dealer_invoices.insert_one(doc)
-
-    to_addr = payload.email_to or ((d.get("accounts_contact") or {}).get("email"))
-    if to_addr and _send_email:
-        try:
-            await _send_email(
-                to=to_addr,
-                subject=f"Invoice {reference} — {doc['period_label']} — {company['trading_name']}",
-                html=_invoice_email_html(doc, d, company, None),
-            )
-            await _db.dealer_invoices.update_one(
-                {"id": doc["id"]},
-                {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}},
-            )
-            doc["emailed_to"] = to_addr
-        except Exception as e:
-            logger.warning("Invoice email failed: %s", e)
-    doc.pop("_id", None)
+    label = datetime(payload.year, payload.month, 1).strftime("%B %Y")
+    period_start = _period_bounds(payload.year, payload.month)[0].date().isoformat()
+    if await _db.dealer_invoices.find_one({"dealership_id": dealership_id, "period_start": period_start}, {"_id": 1}):
+        raise HTTPException(409, f"{label} has already been invoiced for this dealership.")
+    doc = await _create_invoice(dealership_id, payload.year, payload.month, current["id"], email_to=payload.email_to)
+    if not doc:
+        raise HTTPException(409, f"No billable activity in {label}.")
     return {"invoice": doc}
 
 
@@ -821,109 +740,183 @@ async def dealer_invoice_pdf(
     return await _stream_invoice_pdf_response(invoice_id, dealership_id)
 
 
-async def _generate_invoice_for_dealer(dealership_id: str, year: int, month: int, current_user_id: str) -> Optional[dict]:
-    """Internal helper — creates the invoice doc + PDF + email in the
-    same way the admin endpoint does. Returns None when there is no
-    billable activity in the period (safe for the scheduler to call
-    for every dealership without spamming empty invoices). Extracted
-    so the monthly cron can reuse the exact same code path.
-    """
+# South Africa has no daylight saving: billing months run 00:00 SAST on the 1st to 00:00 SAST on the next 1st.
+SAST = timezone(timedelta(hours=2), "SAST")
+
+
+def _period_bounds(year: int, month: int) -> tuple[datetime, datetime]:
+    start = datetime(year, month, 1, tzinfo=SAST)
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=SAST)
+    return start, end
+
+
+def _utc_iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def _local_date(iso: Optional[str]) -> str:
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(SAST).date().isoformat()
+    except ValueError:
+        return str(iso or "")[:10]
+
+
+def _vat_rate(company: dict) -> float:
+    rate = company.get("vat_rate_percent")
+    return 15.0 if rate is None else float(rate)
+
+
+def _invoice_totals(line_items: list[dict], vat_percent: float) -> dict:
+    """Submission fees are priced VAT-inclusive (R50 incl. VAT); VIN reports are VAT-exclusive.
+    The wallet is debited each line's stored amount, so `wallet_debit_cents` is the most an
+    invoice payment may credit back to the wallet (VAT never becomes free usage)."""
+    incl = sum(li["amount_cents"] for li in line_items if li.get("vat_inclusive"))
+    excl = sum(li["amount_cents"] for li in line_items if not li.get("vat_inclusive"))
+    vat_on_excl = int(round(excl * vat_percent / 100))
+    vat = int(round(incl * vat_percent / (100 + vat_percent))) + vat_on_excl
+    total = incl + excl + vat_on_excl
+    return {"subtotal_cents": total - vat, "vat_cents": vat, "total_cents": total, "wallet_debit_cents": incl + excl}
+
+
+async def _invoice_line_items(dealership_id: str, start: datetime, end: datetime) -> list[dict]:
+    """Every charge falls in exactly one period, by the immutable time it was charged:
+    submissions when created (every submission is charged on creation), VIN reports when completed."""
+    window = {"$gte": _utc_iso(start), "$lt": _utc_iso(end)}
+    lines: list[dict] = []
+    async for s in _db.submissions.find(
+        {"dealership_id": dealership_id, "retracted": {"$ne": True}, "billing_charge_cents": {"$gt": 0}, "created_at": window},
+        {"_id": 0, "id": 1, "reference": 1, "billing_charge_cents": 1, "make_name": 1, "model_name": 1, "year": 1, "created_at": 1},
+    ).sort("created_at", 1):
+        desc = f"{s.get('reference', '')} · {s.get('year', '')} {s.get('make_name', '')} {s.get('model_name', '')}"
+        lines.append({"type": "submission", "source_id": s.get("id"), "charged_at": s.get("created_at"),
+                      "reference": s.get("reference"), "date": _local_date(s.get("created_at")),
+                      "description": desc.strip(), "amount_cents": int(s["billing_charge_cents"]), "vat_inclusive": True})
+    async for v in _db.vin_report_orders.find(
+        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}, "completed_at": window},
+        {"_id": 0, "id": 1, "reference": 1, "report_type": 1, "vin": 1, "billing_charge_cents": 1, "completed_at": 1},
+    ).sort("completed_at", 1):
+        lines.append({"type": "vin_report", "source_id": v.get("id"), "charged_at": v.get("completed_at"),
+                      "reference": v.get("reference"), "date": _local_date(v.get("completed_at")),
+                      "description": f"VIN report ({v.get('report_type', '')}) · {v.get('vin', '')}".strip(),
+                      "amount_cents": int(v["billing_charge_cents"]), "vat_inclusive": False})
+    async for r in _db.report_orders.find(
+        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0}, "delivered_at": window},
+        {"_id": 0, "id": 1, "submission_id": 1, "name": 1, "vin": 1, "billing_charge_cents": 1, "delivered_at": 1},
+    ).sort("delivered_at", 1):
+        lines.append({"type": "report", "source_id": r.get("id"), "submission_id": r.get("submission_id"),
+                      "charged_at": r.get("delivered_at"), "reference": None, "date": _local_date(r.get("delivered_at")),
+                      "description": f"{r.get('name', 'Report')} · {r.get('vin', '')}".strip(),
+                      "amount_cents": int(r["billing_charge_cents"]), "vat_inclusive": False})
+    return lines
+
+
+async def month_summary(dealership_id: str, year: int, month: int) -> dict:
+    """What a dealership is charged for one month, built from exactly the lines its invoice will carry.
+    Amounts are VAT-inclusive (submission fees as charged; VAT-exclusive reports grossed up)."""
+    start, end = _period_bounds(year, month)
+    lines = await _invoice_line_items(dealership_id, start, end)
+    totals = _invoice_totals(lines, _vat_rate(await _get_company_settings()))
+    subs = [li for li in lines if li["type"] == "submission"]
+    reports = [li for li in lines if li["type"] != "submission"]
+    sub_cents = sum(li["amount_cents"] for li in subs)
+    return {
+        "submission_count": len(subs),
+        "submission_amount_zar": cents_to_zar(sub_cents),
+        "report_count": len(reports),
+        "report_amount_zar": cents_to_zar(totals["total_cents"] - sub_cents),
+        "vat_zar": cents_to_zar(totals["vat_cents"]),
+        "amount_zar": cents_to_zar(totals["total_cents"]),
+        "items": [{"id": li["source_id"], "reference": li["reference"], "vehicle": li["description"].split(" · ", 1)[-1],
+                   "created_at": li["charged_at"], "fee_zar": cents_to_zar(li["amount_cents"]), "billable": True} for li in subs],
+        "report_items": [{"type": li["type"], "name": li["description"].split(" · ", 1)[0],
+                          "vin": li["description"].split(" · ", 1)[-1], "cost_zar": cents_to_zar(li["amount_cents"]),
+                          "status": "delivered", "ordered_at": li["charged_at"], "submission_id": li.get("submission_id")}
+                         for li in reports],
+    }
+
+
+async def _create_invoice(dealership_id: str, year: int, month: int, generated_by: str, email_to: Optional[str] = None) -> Optional[dict]:
+    """Create, store and email one dealership's invoice for one month. Returns None when the period is
+    already invoiced or has no billable activity. Shared by the admin endpoint and the monthly scheduler."""
     d = await _db.dealerships.find_one({"id": dealership_id})
     if not d:
         return None
-    start = datetime(year, month, 1, tzinfo=timezone.utc)
-    end = datetime(year + (1 if month == 12 else 0), 1 if month == 12 else month + 1, 1, tzinfo=timezone.utc)
-    # Skip if we've already generated an invoice for this period.
-    existing = await _db.dealer_invoices.find_one({
-        "dealership_id": dealership_id,
-        "period_start": start.date().isoformat(),
-    })
-    if existing:
+    start, end = _period_bounds(year, month)
+    if await _db.dealer_invoices.find_one({"dealership_id": dealership_id, "period_start": start.date().isoformat()}, {"_id": 1}):
         return None
-    line_items: list[dict] = []
-    subtotal_cents = 0
-    async for s in _db.submissions.find(
-        {"dealership_id": dealership_id, "retracted": {"$ne": True},
-         "billing_charge_cents": {"$gt": 0},
-         "priced_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}},
-        {"_id": 0, "reference": 1, "billing_charge_cents": 1, "make_name": 1, "model_name": 1, "year": 1, "priced_at": 1},
-    ).sort("priced_at", 1):
-        desc = f"{s.get('reference', '')} · {s.get('year', '')} {s.get('make_name', '')} {s.get('model_name', '')}"
-        line_items.append({"type": "submission", "reference": s.get("reference"),
-                           "date": (s.get("priced_at") or "").split("T")[0],
-                           "description": desc.strip(),
-                           "amount_cents": int(s.get("billing_charge_cents") or 0)})
-        subtotal_cents += int(s.get("billing_charge_cents") or 0)
-    async for v in _db.vin_report_orders.find(
-        {"dealership_id": dealership_id, "billing_charge_cents": {"$gt": 0},
-         "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}},
-        {"_id": 0, "reference": 1, "report_type": 1, "vin": 1, "billing_charge_cents": 1, "created_at": 1},
-    ).sort("created_at", 1):
-        line_items.append({"type": "vin_report", "reference": v.get("reference"),
-                           "date": (v.get("created_at") or "").split("T")[0],
-                           "description": f"VIN report ({v.get('report_type', '')}) · {v.get('vin', '')}".strip(),
-                           "amount_cents": int(v.get("billing_charge_cents") or 0)})
-        subtotal_cents += int(v.get("billing_charge_cents") or 0)
-    if subtotal_cents <= 0:
+    line_items = await _invoice_line_items(dealership_id, start, end)
+    if not line_items:
         return None
     company = await _get_company_settings()
-    vat_percent = float(company.get("vat_rate_percent") or 15.0)
-    vat_cents = int(round(subtotal_cents * (vat_percent / 100.0)))
-    total_cents = subtotal_cents + vat_cents
-    reference = await _next_ref("inv_seq", "INV")
+    vat_percent = _vat_rate(company)
     doc = {
-        "id": str(uuid.uuid4()), "reference": reference, "dealership_id": dealership_id,
+        "id": str(uuid.uuid4()),
+        "reference": await _next_ref("inv_seq", "INV"),
+        "dealership_id": dealership_id,
         "period_start": start.date().isoformat(),
         "period_end": (end - timedelta(days=1)).date().isoformat(),
         "period_label": start.strftime("%B %Y"),
         "line_items": line_items,
-        "subtotal_cents": subtotal_cents, "vat_cents": vat_cents,
-        "vat_rate_percent": vat_percent, "total_cents": total_cents,
-        "total_paid_cents": 0, "status": "outstanding",
-        "generated_at": _now_utc(), "generated_by": current_user_id,
+        **_invoice_totals(line_items, vat_percent),
+        "vat_rate_percent": vat_percent,
+        "total_paid_cents": 0,
+        "status": "outstanding",
+        "generated_at": _now_utc(),
+        "generated_by": generated_by,
     }
-    # PDF is regenerated on demand via the streaming endpoint; skip
-    # Cloudinary (raw PDFs are 401-blocked by default policy).
-    await _db.dealer_invoices.insert_one(doc)
-    to_addr = (d.get("accounts_contact") or {}).get("email")
+    # The PDF is rendered on demand from the stored line items (Cloudinary blocks raw PDFs).
+    try:
+        await _db.dealer_invoices.insert_one(doc)
+    except DuplicateKeyError:  # a concurrent run invoiced this period first (unique dealership + period index)
+        return None
+    to_addr = email_to or (d.get("accounts_contact") or {}).get("email")
     if to_addr and _send_email:
         try:
             await _send_email(
                 to=to_addr,
-                subject=f"Invoice {reference} — {doc['period_label']} — {company['trading_name']}",
+                subject=f"Invoice {doc['reference']} — {doc['period_label']} — {company['trading_name']}",
                 html=_invoice_email_html(doc, d, company, None),
             )
-            await _db.dealer_invoices.update_one({"id": doc["id"]},
-                {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}})
+            await _db.dealer_invoices.update_one({"id": doc["id"]}, {"$set": {"emailed_to": to_addr, "emailed_at": _now_utc()}})
             doc["emailed_to"] = to_addr
         except Exception as e:
             logger.warning("Invoice email failed: %s", e)
+    doc.pop("_id", None)
     return doc
 
 
-async def run_monthly_invoice_batch() -> dict:
-    """Called by the scheduler on the 1st of each month at 09:00 SAST.
-    Generates invoices for every dealership for the PRIOR calendar
-    month. Idempotent: `_generate_invoice_for_dealer` skips
-    dealerships that already have an invoice for the target period.
-    Also safely callable ad-hoc via `POST /admin/billing/run-monthly-batch`.
-    """
-    now = datetime.now(timezone.utc)
-    # Prior month
-    year, month = (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
+async def ensure_billing_indexes() -> None:
+    """Uniqueness the billing code relies on, enforced by the database. Called at startup.
+    One invoice per dealership per period; one order per report type per submission."""
+    await _db.dealer_invoices.create_index([("dealership_id", 1), ("period_start", 1)], unique=True, name="uniq_invoice_period")
+    for report_type in ("bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin"):
+        await _db.report_orders.create_index(
+            [("submission_id", 1)], unique=True, name=f"uniq_report_{report_type}",
+            partialFilterExpression={"type": report_type, "submission_id": {"$type": "string"}},
+        )
+
+
+async def run_monthly_invoice_batch(year: Optional[int] = None, month: Optional[int] = None) -> dict:
+    """Generate invoices for every dealership for one month (default: the prior calendar month, SAST).
+    Idempotent: `_create_invoice` skips dealerships already invoiced for the period. Run by the scheduler
+    and callable ad hoc via `POST /admin/billing/run-monthly-batch`."""
+    if year is None or month is None:
+        year, month = _prior_month_sast()
     generated = 0
     skipped = 0
+    failed = 0
     async for d in _db.dealerships.find({}, {"_id": 0, "id": 1}):
         try:
-            res = await _generate_invoice_for_dealer(d["id"], year, month, current_user_id="system:cron")
+            res = await _create_invoice(d["id"], year, month, "system:cron")
             if res:
                 generated += 1
             else:
                 skipped += 1
-        except Exception as e:
-            logger.warning("Monthly invoice for %s failed: %s", d["id"], e)
-    logger.info("Monthly invoice batch: %s generated, %s skipped (period=%s-%02d)", generated, skipped, year, month)
-    return {"generated": generated, "skipped": skipped, "year": year, "month": month}
+        except Exception:
+            failed += 1
+            logger.exception("Monthly invoice for %s failed", d["id"])
+    logger.info("Monthly invoice batch: %s generated, %s skipped, %s failed (period=%s-%02d)", generated, skipped, failed, year, month)
+    return {"generated": generated, "skipped": skipped, "failed": failed, "year": year, "month": month}
 
 
 @router.post("/admin/billing/run-monthly-batch")
@@ -953,7 +946,8 @@ def _build_invoice_pdf(invoice: dict, dealership: dict, company: dict) -> bytes:
     # Line items
     rows = [["#", "Date", "Description", "Amount"]]
     for i, li in enumerate(invoice["line_items"], 1):
-        rows.append([str(i), li["date"], Paragraph(li["description"], styles["BodyText"]), _rand(li["amount_cents"])])
+        desc = _xml_escape(li["description"]) + (" <i>(incl. VAT)</i>" if li.get("vat_inclusive") else "")
+        rows.append([str(i), li["date"], Paragraph(desc, styles["BodyText"]), _rand(li["amount_cents"])])
     items = Table(rows, colWidths=[10 * mm, 22 * mm, 118 * mm, 30 * mm], repeatRows=1)
     items.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), _rlcolors.HexColor("#0F172A")),
@@ -971,7 +965,8 @@ def _build_invoice_pdf(invoice: dict, dealership: dict, company: dict) -> bytes:
     ]))
     body.append(items)
     body.append(Spacer(1, 8))
-    totals, _, _, _ = _totals_table(invoice["subtotal_cents"], invoice.get("vat_rate_percent", 15.0))
+    # Render the stored figures: older invoices added VAT on top, newer ones extract it from VAT-inclusive fees.
+    totals = _totals_table(invoice["subtotal_cents"], invoice["vat_cents"], invoice["total_cents"], invoice.get("vat_rate_percent", 15.0))
     body.append(totals)
     body.append(Spacer(1, 12))
     body.append(Paragraph(
@@ -1000,7 +995,9 @@ def _invoice_email_html(invoice: dict, dealership: dict, company: dict, pdf_url:
   <h2 style="margin:0 0 10px;">Invoice {invoice['reference']}</h2>
   <p>Hello {contact_name},</p>
   <p>Please find your invoice for the period <b>{invoice['period_label']}</b> below.</p>
-  <p><b>Total due:</b> {_rand(invoice['total_cents'])}<br/>
+  <p><b>Invoice total:</b> {_rand(invoice['total_cents'])}<br/>
+     <b>Paid to date:</b> {_rand(invoice.get('total_paid_cents') or 0)}<br/>
+     <b>Balance due:</b> {_rand(max(0, invoice['total_cents'] - (invoice.get('total_paid_cents') or 0)))}<br/>
      <b>Reference to use:</b> {invoice['reference']}</p>
   {link}
   <p>Thanks,<br/>{company['trading_name']}<br/>Accounts</p>
@@ -1372,40 +1369,35 @@ __all__ = [
 import asyncio as _billing_asyncio  # avoid clashes with server.py imports
 
 
+def _prior_month_sast(now: Optional[datetime] = None) -> tuple[int, int]:
+    now = (now or datetime.now(timezone.utc)).astimezone(SAST)
+    return (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
+
+
 async def _monthly_scheduler_loop() -> None:
-    """Long-running task. Cancelled cleanly on FastAPI shutdown."""
+    """Long-running task, cancelled on shutdown. Every 15 minutes it checks whether last month's batch has
+    completed and runs it if not, so a server that was down on the 1st catches up when it comes back, and
+    dealerships that failed are retried. Safe on several instances at once: invoice creation is idempotent
+    per dealership and period (unique index), so the marker only saves repeated work."""
     logger.info("Monthly invoice scheduler started")
     while True:
         try:
-            now = datetime.now(timezone.utc)
-            # Only actually invoice on the 1st of the month. Prior
-            # month runs are stored under a `year-month` sentinel so
-            # a same-day restart doesn't fire the batch twice.
-            if now.day == 1:
-                prev_year, prev_month = (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1)
-                sentinel_key = f"monthly_invoice:{prev_year:04d}-{prev_month:02d}"
-                already = await _db.billing_scheduler.find_one({"_id": sentinel_key})
-                if not already:
-                    logger.info("Monthly invoice batch triggered by scheduler (period=%s-%02d)", prev_year, prev_month)
-                    try:
-                        result = await run_monthly_invoice_batch()
-                        await _db.billing_scheduler.update_one(
-                            {"_id": sentinel_key},
-                            {"$set": {"ran_at": _now_utc(), "result": result}},
-                            upsert=True,
-                        )
-                    except Exception as e:
-                        logger.exception("Monthly invoice batch failed: %s", e)
+            year, month = _prior_month_sast()
+            key = f"monthly_invoice:{year:04d}-{month:02d}"
+            marker = await _db.billing_scheduler.find_one({"_id": key}) or {}
+            if not marker.get("completed", "ran_at" in marker):  # markers written before 2026-11-30 mean it ran
+                logger.info("Monthly invoice batch triggered by scheduler (period=%s-%02d)", year, month)
+                result = await run_monthly_invoice_batch(year, month)
+                await _db.billing_scheduler.update_one(
+                    {"_id": key},
+                    {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
+                    upsert=True,
+                )
         except _billing_asyncio.CancelledError:
             raise
-        except Exception as e:
-            # Never let a bad iteration kill the loop.
-            logger.warning("Monthly scheduler iteration errored: %s", e)
-        # Sleep 15 minutes between polls. Cheap and reliable.
-        try:
-            await _billing_asyncio.sleep(15 * 60)
-        except _billing_asyncio.CancelledError:
-            raise
+        except Exception:
+            logger.exception("Monthly scheduler iteration errored")  # never let a bad iteration kill the loop
+        await _billing_asyncio.sleep(15 * 60)
 
 
 def start_monthly_invoice_scheduler() -> _billing_asyncio.Task:

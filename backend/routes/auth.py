@@ -38,6 +38,7 @@ from pydantic import BaseModel, EmailStr
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from server import (
+    agreement_is_current,
     db,
     get_current_user,
     verify_password,
@@ -151,7 +152,8 @@ async def login(payload: LoginRequest):
             "role": user["role"],
             "active": user.get("active", True),
             "archived_at": user.get("archived_at"),
-            "agreement_accepted_at": user.get("agreement_accepted_at"),
+            # Only an acceptance of the current terms counts; otherwise the app asks again.
+            "agreement_accepted_at": user.get("agreement_accepted_at") if agreement_is_current(user.get("agreement_accepted_at")) else None,
             "dealer_info": user.get("dealer_info"),
             "company_info": user.get("company_info"),
             "profile_pic": user.get("profile_pic"),
@@ -431,6 +433,8 @@ async def reset_password(payload: ResetPasswordRequest):
 async def me(current: dict = Depends(get_current_user)):
     # Include billing-related fields that the client uses to gate flows.
     current["active"] = current.get("active", True)
+    if not agreement_is_current(current.get("agreement_accepted_at")):
+        current["agreement_accepted_at"] = None  # accepted the old fee terms: the app asks again
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.

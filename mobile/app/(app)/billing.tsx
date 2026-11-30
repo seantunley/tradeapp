@@ -150,7 +150,6 @@ export default function BillingScreen() {
   );
 
   const feeZar = (isAdmin ? data?.fee_zar : myData?.fee_zar) ?? 50;
-  const slaHours = (isAdmin ? data?.sla_hours : myData?.sla_hours) ?? 24;
 
   // Unified totals — admin uses aggregated `totals`, dealer uses top-level fields.
   const totals = isAdmin
@@ -178,7 +177,7 @@ export default function BillingScreen() {
           <Text style={styles.title}>Billing</Text>
           <Text style={styles.sub}>
             {isAdmin
-              ? `R${feeZar} incl. VAT · SLA ${slaHours}h`
+              ? `R${feeZar} incl. VAT per submission`
               : "Your monthly invoice — submissions & VIN reports"}
           </Text>
         </View>
@@ -210,7 +209,7 @@ export default function BillingScreen() {
 
       <View style={styles.totalsRow}>
         <View style={styles.totalCard}>
-          <Text style={styles.totalLabel}>PRICED</Text>
+          <Text style={styles.totalLabel}>SUBMITTED</Text>
           <Text style={styles.totalValue}>{totals.priced_count}</Text>
         </View>
         <View style={styles.totalCard}>
@@ -233,7 +232,7 @@ export default function BillingScreen() {
           <Text style={styles.breakdownText}>
             Submissions <Text style={styles.breakdownValue}>R {(totals.submission_amount_zar ?? 0).toFixed(2)}</Text>
             {"  ·  "}
-            VIN Reports <Text style={styles.breakdownValue}>R {(totals.report_amount_zar ?? 0).toFixed(2)}</Text>
+            Reports incl. VAT <Text style={styles.breakdownValue}>R {(totals.report_amount_zar ?? 0).toFixed(2)}</Text>
           </Text>
         </View>
       ) : null}
@@ -269,7 +268,7 @@ export default function BillingScreen() {
                   <Ionicons name="cash-outline" size={54} color={colors.textDisabled} />
                   <Text style={styles.emptyTitle}>Nothing billable this month</Text>
                   <Text style={styles.emptyText}>
-                    Vehicles priced within 24 hours of submission will appear here.
+                    Submissions and reports charged this month will appear here.
                   </Text>
                 </View>
               ) : null}
@@ -319,7 +318,7 @@ export default function BillingScreen() {
                 <View style={styles.amountBox}>
                   <Text style={styles.amountValue}>R {row.amount_zar.toFixed(2)}</Text>
                   <Text style={styles.amountCaption}>
-                    {row.billable_count} of {row.priced_count} priced
+                    {row.billable_count} submission{row.billable_count === 1 ? "" : "s"}
                     {(row.report_count ?? 0) > 0
                       ? `  ·  ${row.report_count} report${row.report_count === 1 ? "" : "s"}`
                       : ""}
@@ -338,7 +337,7 @@ export default function BillingScreen() {
                   {row.items.length > 0 ? (
                     <>
                       <Text style={styles.itemsHeader}>
-                        Priced Submissions ({row.items.length})
+                        Submissions ({row.items.length})
                       </Text>
                       {row.items.map((it) => (
                         <View key={it.id} style={styles.item}>
@@ -347,9 +346,6 @@ export default function BillingScreen() {
                             <Text style={styles.itemVehicle}>{it.vehicle}</Text>
                             <Text style={styles.itemMeta}>
                               Submitted {new Date(it.created_at).toLocaleString()}
-                            </Text>
-                            <Text style={styles.itemMeta}>
-                              Priced {new Date(it.priced_at).toLocaleString()}
                             </Text>
                           </View>
                           <View
@@ -366,7 +362,7 @@ export default function BillingScreen() {
                                 { color: it.billable ? colors.neon : colors.warning },
                               ]}
                             >
-                              {it.billable ? "R50" : "WAIVED"}
+                              {`R${feeZar}`}
                             </Text>
                           </View>
                         </View>
@@ -404,7 +400,7 @@ export default function BillingScreen() {
                             <Text
                               style={[styles.itemBadgeText, { color: colors.neon }]}
                             >
-                              R{r.cost_zar.toFixed(0)}
+                              R{r.cost_zar.toFixed(0)} + VAT
                             </Text>
                           </View>
                         </View>
@@ -426,7 +422,7 @@ export default function BillingScreen() {
                   <Ionicons name="cash-outline" size={54} color={colors.textDisabled} />
                   <Text style={styles.emptyTitle}>Nothing billable this month</Text>
                   <Text style={styles.emptyText}>
-                    Vehicles priced this month (within {slaHours}h of submission) and any VIN reports you order will appear here.
+                    Every vehicle you submit this month (R{feeZar} incl. VAT each) and any reports you order will appear here.
                   </Text>
                 </View>
               ) : (
@@ -435,7 +431,7 @@ export default function BillingScreen() {
                   {(myData?.items || []).length > 0 ? (
                     <View style={styles.itemsBox}>
                       <Text style={styles.itemsHeader}>
-                        Priced Submissions ({myData?.items?.length ?? 0})
+                        Submissions ({myData?.items?.length ?? 0})
                       </Text>
                       {(myData?.items || []).map((it) => (
                         <View key={it.id} style={styles.item}>
@@ -444,9 +440,6 @@ export default function BillingScreen() {
                             <Text style={styles.itemVehicle}>{it.vehicle}</Text>
                             <Text style={styles.itemMeta}>
                               Submitted {new Date(it.created_at).toLocaleString()}
-                            </Text>
-                            <Text style={styles.itemMeta}>
-                              Priced {new Date(it.priced_at).toLocaleString()}
                             </Text>
                           </View>
                           <View
@@ -463,7 +456,7 @@ export default function BillingScreen() {
                                 { color: it.billable ? colors.neon : colors.warning },
                               ]}
                             >
-                              {it.billable ? `R${feeZar}` : "WAIVED"}
+                              {`R${feeZar}`}
                             </Text>
                           </View>
                         </View>
@@ -500,7 +493,7 @@ export default function BillingScreen() {
                             ]}
                           >
                             <Text style={[styles.itemBadgeText, { color: colors.neon }]}>
-                              R{r.cost_zar.toFixed(0)}
+                              R{r.cost_zar.toFixed(0)} + VAT
                             </Text>
                           </View>
                         </View>
