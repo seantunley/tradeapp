@@ -394,9 +394,17 @@ def _pushable_scalar(v: Any) -> bool:
     return isinstance(v, bool) or (isinstance(v, (int, float)) and v == v)
 
 
+_RANGE_SQL = {"$gt": ">", "$gte": ">=", "$lt": "<", "$lte": "<="}
+
+
 class _Where:
+    """Translate the parts of a filter SQL can narrow on. The SQL result is always a SUPERSET of the matches
+    (rows are re-checked with _match in Python); `exact` stays True only while every clause was translated
+    with exactly Mongo's meaning, so the SQL alone can be trusted (used for count(*))."""
+
     def __init__(self):
         self.args: list[Any] = []
+        self.exact = True
 
     def arg(self, v: Any) -> str:
         self.args.append(v)
@@ -406,12 +414,34 @@ class _Where:
         if key == "_id":
             if isinstance(value, (str, ObjectId)) or (isinstance(value, int) and not isinstance(value, bool)):
                 return f"_id = {self.arg(_key(value))}"
+            self.exact = False
             return None
         parts = key.split(".")
         if any(p.isdigit() or p.startswith("$") for p in parts) or len(parts) > 3 or not _pushable_scalar(value):
+            self.exact = False
             return None
+        if len(parts) > 1:
+            self.exact = False  # dotted paths through arrays: trust the Python re-check, not the SQL
         forms = _containment_forms(parts, value)
         return "(" + " OR ".join(f"doc @> {self.arg(json.dumps(f))}::jsonb" for f in forms) + ")"
+
+    def field_range(self, key: str, op: str, value: Any) -> str | None:
+        """$gt/$gte/$lt/$lte on a string (ISO dates) or number. Mongo only compares like with like, so the
+        SQL constrains rows whose value has that JSON type and lets every other row (missing, arrays,
+        other types) through to the Python re-check. Strings compare byte-wise (COLLATE "C"), as Mongo does."""
+        parts = key.split(".")
+        if key == "_id" or any(p.isdigit() or p.startswith("$") for p in parts) or len(parts) > 3:
+            return None
+        if isinstance(value, str) and "\x00" not in value:
+            typ = "string"
+        elif isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+            typ = "number"
+        else:
+            return None
+        path = f"{self.arg(parts)}::text[]"  # the path is a parameter too: field names never enter the SQL text
+        expr = f"(doc #>> {path}) COLLATE \"C\"" if typ == "string" else f"(doc #>> {path})::numeric"
+        return (f"(jsonb_typeof(doc #> {path}) IS DISTINCT FROM '{typ}' OR "
+                f"CASE WHEN jsonb_typeof(doc #> {path}) = '{typ}' THEN {expr} {_RANGE_SQL[op]} {self.arg(value)} END)")
 
     def field(self, key: str, spec: Any) -> str | None:
         if not _is_ops(spec):
@@ -427,8 +457,13 @@ class _Where:
                 else:
                     subs = [self.field_eq(key, a) for a in arg]
                     c = None if any(s is None for s in subs) else "(" + " OR ".join(subs) + ")"
+            elif op in _RANGE_SQL:
+                c = self.field_range(key, op, arg)
+                self.exact = False  # type-gated superset: rows of other types are left to the re-check
             else:
                 c = None
+            if c is None:
+                self.exact = False
             if c:
                 clauses.append(c)
             else:
@@ -449,13 +484,17 @@ class _Where:
                 if subs and all(subs):
                     clauses.append("(" + " OR ".join(subs) + ")")
                 else:
+                    self.exact = False
                     del self.args[mark:]  # one branch can't be narrowed, so the OR can't be either
             elif key.startswith("$"):
+                self.exact = False
                 continue
             else:
                 c = self.field(key, spec)
                 if c:
                     clauses.append(c)
+                else:
+                    self.exact = False
         return " AND ".join(clauses) if clauses else None
 
 
@@ -912,6 +951,10 @@ class Cursor:
         return self
 
     async def _docs(self) -> list:
+        if self._limit and not self._sort:
+            # Only the first skip+limit matches are needed: read in insertion-order batches and stop early.
+            docs = (await self._c._first_matches(self._flt, self._skip + self._limit))[self._skip:]
+            return [_project(d, self._proj) for d in docs]
         docs = [d for _, d in await self._c._select(self._flt)]
         if self._sort:
             docs = _sorted(docs, self._sort)
@@ -1031,6 +1074,29 @@ class Collection:
                 out.append((r["_id"], d))
         return out
 
+    async def _first_matches(self, flt, need: int) -> list[dict]:
+        """The first `need` documents matching `flt` in insertion order, fetched in batches."""
+        w = _Where()
+        where = w.filter(flt)
+        n = len(w.args)
+        batch = max(need * 2, 200)
+        sql = (f"SELECT seq, raw FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
+               + f" ORDER BY seq LIMIT {batch}")
+        out: list[dict] = []
+        last = 0
+        pool = await self._conn_pool()
+        async with pool.acquire() as c:
+            while len(out) < need:
+                rows = await c.fetch(sql, *w.args, last)
+                for r in rows:
+                    d = _load(r["raw"])
+                    if _match(d, flt):
+                        out.append(d)
+                if len(rows) < batch:
+                    break
+                last = rows[-1]["seq"]
+        return out[:need]
+
     # ---- reads
 
     def find(self, filter=None, projection=None, *, sort=None, skip=0, limit=0, **_ignored):
@@ -1043,7 +1109,14 @@ class Collection:
         return docs[0] if docs else None
 
     async def count_documents(self, filter=None, *, skip=0, limit=0, **_ignored):
-        n = len(await self._select(filter or {}))
+        w = _Where()
+        where = w.filter(filter or {})
+        if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
+            pool = await self._conn_pool()
+            async with pool.acquire() as c:
+                n = await c.fetchval(f"SELECT count(*) FROM {self._tbl}" + (f" WHERE {where}" if where else ""), *w.args)
+        else:
+            n = len(await self._select(filter or {}))
         n = max(0, n - (skip or 0))
         return min(n, limit) if limit else n
 
