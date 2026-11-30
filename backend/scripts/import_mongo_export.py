@@ -7,19 +7,26 @@ Load a MongoDB JSON export (db-export/<collection>.json, written with bson.json_
     npm run import-data -- --replace --confirm-target NAME   # required for a non-local or production target
     npm run import-data -- --rollback NAME_backup_<time>  # undo an import (same target rules)
 
-How it stays safe (PR #3 review R3-3; re-review #37 RR-6):
-  1. Preflight: every file is parsed before anything is touched; one bad file stops the run.
-  2. Without --replace, a database holding any data at all is refused.
-  3. Everything is loaded into a separate staging schema and verified there: each collection is read back and
+How it stays safe (PR #3 review R3-3; re-review #37 RR-6, RR-13):
+  1. One import or rollback at a time per database (a lock held for the whole run; a second one is refused).
+  2. Preflight: every file is parsed before anything is touched; one bad file stops the run.
+  3. Without --replace, a database holding any data at all is refused, checked again under the cut-over locks.
+  4. Everything is loaded into a separate staging schema and verified there: each collection is read back and
      compared byte for byte, and every required unique index is built. A mismatch or a duplicate stops the run
      with the live data untouched.
-  4. Cut-over is one transaction holding an exclusive lock on every table it replaces, so running servers wait
-     for it instead of writing in between, then carry on against the new data. Only the collections in the export
-     are replaced; any other live collection is left exactly as it is (and listed). The replaced data is copied
-     to <name>_backup_<time> first, with a manifest, so --rollback restores exactly what was there.
-  5. A non-local DATABASE_URL, or APP_ENV=production (the default) even on localhost or a tunnel, is refused
-     unless --confirm-target names the database.
-Freeze writes on the source (Emergent) before exporting: the export itself is the snapshot.
+  5. Cut-over is one transaction holding exclusive locks (every live table without --replace; every replaced
+     table with it), so running servers wait instead of writing in between, then carry on against the new data.
+     Only the collections in the export are replaced; any other live collection is left exactly as it is (and
+     listed). The replaced data is copied to <name>_backup_<time> first, with a manifest recording a fingerprint
+     of each table as imported. Afterwards the live tables are checked to carry every required unique index.
+  6. --rollback restores exactly what the import replaced. If a replaced table changed after the import (new
+     writes), it refuses and names the tables, unless --discard-later-changes says those writes may be lost.
+  7. A non-local DATABASE_URL, or APP_ENV=production (the default) even on localhost or a tunnel, is refused
+     unless --confirm-target names the database. An unknown APP_ENV is refused.
+
+Operating it on production: stop the app servers (or put them in maintenance) for the cut-over and any rollback,
+freeze writes on the source (Emergent) before exporting (the export is the snapshot), and rehearse the import and
+the rollback on a copy of production first.
 """
 import argparse
 import asyncio
@@ -38,6 +45,11 @@ from docstore import AsyncIOMotorClient, _LOAD, _table_name  # noqa: E402
 BACKEND = Path(__file__).resolve().parents[1]
 load_dotenv(BACKEND / ".env")
 MANIFEST = "_import_manifest"
+APP_ENVS = ("production", "development", "test")
+
+
+class Refused(Exception):
+    """Stop without changing anything: (exit code, message)."""
 
 
 def _is_local(url: str) -> bool:
@@ -55,6 +67,12 @@ async def _tables(c, schema: str) -> dict[str, int]:
     return {t: await c.fetchval(f"SELECT count(*) FROM {q(schema, t)}") for t in names if t != MANIFEST}
 
 
+async def _digest(c, schema: str, table: str) -> str:
+    """A fingerprint of a table's content: any insert, update or delete changes it."""
+    return await c.fetchval(
+        f"SELECT md5(coalesce(string_agg(_id || ':' || md5(raw), ',' ORDER BY seq), '')) FROM {q(schema, table)}")
+
+
 async def _replace_contents(c, dst: str, src: str, table: str) -> None:
     """dst.table gets exactly src.table's rows (same seq order), keeping its identity, indexes and grants, so
     sessions with cached plans on it keep working."""
@@ -64,16 +82,21 @@ async def _replace_contents(c, dst: str, src: str, table: str) -> None:
                     q(dst, table))
 
 
-async def rollback(pool, live: str, backup: str) -> int:
+async def rollback(pool, live: str, backup: str, discard_later: bool) -> int:
     async with pool.acquire() as c:
         if not await c.fetchval("SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2", backup, MANIFEST):
-            print(f"  x {backup} is not an import backup (no {MANIFEST}). Nothing was changed.")
-            return 6
+            raise Refused(6, f"{backup} is not an import backup (no {MANIFEST}). Nothing was changed.")
         async with c.transaction():
-            entries = sorted((r["table_name"], r["existed"]) for r in await c.fetch(f"SELECT table_name, existed FROM {q(backup, MANIFEST)}"))
-            for t, _ in entries:
+            entries = sorted((r["table_name"], r["existed"], r["after_digest"]) for r in
+                             await c.fetch(f"SELECT table_name, existed, after_digest FROM {q(backup, MANIFEST)}"))
+            for t, _, _ in entries:
                 await c.execute(f"LOCK TABLE {q(live, t)} IN ACCESS EXCLUSIVE MODE")
-            for t, existed in entries:
+            changed = [t for t, _, after in entries if await _digest(c, live, t) != after]
+            if changed and not discard_later:
+                raise Refused(9, "These collections changed after the import, and a rollback would lose those changes: "
+                                 f"{', '.join(changed)}. Nothing was changed. Re-run with --discard-later-changes to roll "
+                                 "back anyway.")
+            for t, existed, _ in entries:
                 if existed:
                     await _replace_contents(c, live, backup, t)
                 else:  # added by the import: emptied (not dropped, so running servers keep a valid table)
@@ -88,28 +111,43 @@ async def main() -> int:
     ap.add_argument("--replace", action="store_true")
     ap.add_argument("--confirm-target", default="", help="the database name; required for a non-local or production target")
     ap.add_argument("--rollback", default="", metavar="BACKUP_SCHEMA", help="undo an import using its backup schema")
+    ap.add_argument("--discard-later-changes", action="store_true", help="with --rollback: allow losing writes made after the import")
     args = ap.parse_args()
 
     url, name = os.environ["DATABASE_URL"], os.environ["DB_NAME"]
-    production = os.environ.get("APP_ENV", "production").strip().lower() == "production"
-    if (production or not _is_local(url)) and args.confirm_target != name:
-        why = "APP_ENV is production" if production else f"{urlparse(url).hostname} is not a local database"
+    app_env = os.environ.get("APP_ENV", "production").strip().lower()
+    if app_env not in APP_ENVS:
+        print(f"Refusing: APP_ENV must be one of {', '.join(APP_ENVS)}, not {app_env!r}.")
+        return 4
+    if (app_env == "production" or not _is_local(url)) and args.confirm_target != name:
+        why = "APP_ENV is production" if app_env == "production" else f"{urlparse(url).hostname} is not a local database"
         print(f"Refusing: {why}. Re-run with --confirm-target {name} if you really mean to change it.")
         return 4
 
     client = AsyncIOMotorClient(url)
     live = client[name]
     pool = await client._pool.get()
+    run_lock = f"import:{live._schema}"
     try:
-        if args.rollback:
-            return await rollback(pool, live._schema, args.rollback)
-        return await _import(args, client, live, pool)
+        async with pool.acquire() as holder:  # held for the whole run: one import or rollback at a time
+            if not await holder.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", run_lock):
+                print(f"Refusing: another import or rollback is running on '{name}'. Nothing was changed.")
+                return 7
+            try:
+                if args.rollback:
+                    return await rollback(pool, live._schema, args.rollback, args.discard_later_changes)
+                return await _import(args, client, live, pool)
+            except Refused as r:
+                print(f"  x {r.args[1]}")
+                return r.args[0]
+            finally:
+                await holder.execute("SELECT pg_advisory_unlock(hashtext($1))", run_lock)
     finally:
         await client._pool.close()
 
 
 async def _import(args, client, live, pool) -> int:
-    # 1. Preflight: parse everything first.
+    # Preflight: parse everything first.
     src = Path(args.dir)
     files = sorted(src.glob("*.json"))
     if not files:
@@ -124,15 +162,13 @@ async def _import(args, client, live, pool) -> int:
             return 5
     print(f"Preflight ok: {len(parsed)} collections, {sum(len(d) for _, d in parsed)} documents in {src}")
 
-    # 2. Without --replace, any existing data at all is refused.
+    # Without --replace, any existing data at all is refused (and checked again under the cut-over locks).
     async with pool.acquire() as c:
         before = await _tables(c, live._schema)
     if not args.replace and any(before.values()):
-        held = ", ".join(f"{t} ({n})" for t, n in sorted(before.items()) if n)
-        print(f"  ! '{live.name}' already has data: {held}. Re-run with --replace. Nothing was changed.")
-        return 2
+        raise Refused(2, f"'{live.name}' already has data: {_held(before)}. Re-run with --replace. Nothing was changed.")
 
-    # 3. Load and verify in a staging schema.
+    # Load and verify in a staging schema.
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
     staging = client[f"{live.name}_staging_{stamp}"]
     try:
@@ -152,40 +188,71 @@ async def _import(args, client, live, pool) -> int:
         if failed:
             raise RuntimeError(f"required unique indexes can't be built (duplicates in the export): {', '.join(failed)}")
         print("  ok required unique indexes")
+        await _cut_over(args, live, staging, parsed, stamp, pool)
+    except Refused:
+        await _drop(pool, staging._schema)
+        raise
     except Exception as e:
-        async with pool.acquire() as c:
-            await c.execute(f"DROP SCHEMA IF EXISTS {q(staging._schema)} CASCADE")
+        await _drop(pool, staging._schema)
         print(f"  x {e}. The live database was not touched.")
         return 3
+    await _drop(pool, staging._schema)
 
-    # 4. Cut-over: one transaction, exclusive locks, only the exported collections replaced, a backup first.
+    # The live tables must carry every required unique index: staging's indexes don't move with copied rows.
+    from unique_indexes import ensure_unique_indexes
+    missing = await ensure_unique_indexes(live)
+    backup = f"{live._schema}_backup_{stamp}"
+    rollback_cmd = f"npm run import-data -- --rollback {backup}" + (f" --confirm-target {live.name}" if args.confirm_target else "")
+    if missing:
+        print(f"  x Imported, but these required unique indexes could not be built on the live tables: {', '.join(missing)}. "
+              f"The server will refuse to start until they exist. To undo the import:\n  {rollback_cmd}")
+        return 8
+
+    kept = sorted(t for t, n in before.items() if n and t not in {_table_name(coll) for coll, _ in parsed})
+    print(f"Done: {sum(len(d) for _, d in parsed)} documents in {len(parsed)} collections are live in '{live.name}'.")
+    if kept:
+        print(f"Not in the export, left exactly as they were: {', '.join(kept)}.")
+    print(f"The replaced data is kept in schema '{backup}'. To undo this import:\n  {rollback_cmd}")
+    return 0
+
+
+def _held(tables: dict[str, int]) -> str:
+    return ", ".join(f"{t} ({n})" for t, n in sorted(tables.items()) if n)
+
+
+async def _drop(pool, schema: str) -> None:
+    async with pool.acquire() as c:
+        await c.execute(f"DROP SCHEMA IF EXISTS {q(schema)} CASCADE")
+
+
+async def _cut_over(args, live, staging, parsed, stamp: str, pool) -> None:
+    """One transaction under exclusive locks: back up and replace the exported collections, add new ones."""
     backup = f"{live._schema}_backup_{stamp}"
     exported = sorted({_table_name(coll) for coll, _ in parsed})
     async with pool.acquire() as c:
         async with c.transaction():
             await c.execute(f"CREATE SCHEMA IF NOT EXISTS {q(live._schema)}")
             existing = await _tables(c, live._schema)
-            for t in exported:
-                if t in existing:
-                    await c.execute(f"LOCK TABLE {q(live._schema, t)} IN ACCESS EXCLUSIVE MODE")
+            # Without --replace every live table is locked, so nothing can be written in between; then emptiness is
+            # checked again, now that no one can add a row (#37 RR-13).
+            for t in sorted(existing if not args.replace else [t for t in exported if t in existing]):
+                await c.execute(f"LOCK TABLE {q(live._schema, t)} IN ACCESS EXCLUSIVE MODE")
+            if not args.replace:
+                now = await _tables(c, live._schema)
+                if any(now.values()):
+                    raise Refused(2, f"'{live.name}' received data during the import: {_held(now)}. Nothing was changed. "
+                                     "Stop the app servers, then re-run (with --replace if that data should be replaced).")
             await c.execute(f"CREATE SCHEMA {q(backup)}")
-            await c.execute(f"CREATE TABLE {q(backup, MANIFEST)} (table_name text PRIMARY KEY, existed boolean NOT NULL)")
+            await c.execute(f"CREATE TABLE {q(backup, MANIFEST)} (table_name text PRIMARY KEY, existed boolean NOT NULL, "
+                            "after_digest text NOT NULL)")
             for t in exported:
-                await c.execute(f"INSERT INTO {q(backup, MANIFEST)} VALUES ($1, $2)", t, t in existing)
                 if t in existing:
                     await c.execute(f"CREATE TABLE {q(backup, t)} AS TABLE {q(live._schema, t)}")
                     await _replace_contents(c, live._schema, staging._schema, t)
                 else:
                     await c.execute(f"ALTER TABLE {q(staging._schema, t)} SET SCHEMA {q(live._schema)}")
-        await c.execute(f"DROP SCHEMA IF EXISTS {q(staging._schema)} CASCADE")
-
-    kept = sorted(t for t, n in before.items() if n and t not in exported)
-    print(f"Done: {sum(len(d) for _, d in parsed)} documents in {len(parsed)} collections are live in '{live.name}'.")
-    if kept:
-        print(f"Not in the export, left exactly as they were: {', '.join(kept)}.")
-    print(f"The replaced data is kept in schema '{backup}'. To undo this import:\n"
-          f"  npm run import-data -- --rollback {backup}" + (" --confirm-target " + live.name if args.confirm_target else ""))
-    return 0
+                await c.execute(f"INSERT INTO {q(backup, MANIFEST)} VALUES ($1, $2, $3)", t, t in existing,
+                                await _digest(c, live._schema, t))
 
 
 if __name__ == "__main__":
