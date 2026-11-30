@@ -16,4 +16,5 @@ CREATE TABLE IF NOT EXISTS ops.actions (
  at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ops_incident_last_seen ON ops.incidents(last_seen);
+CREATE UNIQUE INDEX IF NOT EXISTS ops_active_incident ON ops.incidents(instance,service) WHERE resolved_at IS NULL;
 COMMIT;
