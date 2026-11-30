@@ -18,7 +18,9 @@ How it stays safe (PR #3 review R3-3; re-review #37 RR-6, RR-13):
      table with it), so running servers wait instead of writing in between, then carry on against the new data.
      Only the collections in the export are replaced; any other live collection is left exactly as it is (and
      listed). The replaced data is copied to <name>_backup_<time> first, with a manifest recording a fingerprint
-     of each table as imported. Afterwards the live tables are checked to carry every required unique index.
+     of each table as imported. In the same transaction the live tables are given every required unique rule; if
+     one can't be built, all of it is rolled back (exit 8). Start-up migrations that run after an import count as
+     later changes for --rollback.
   6. --rollback restores exactly what the import replaced. If a replaced table changed after the import (new
      writes), it refuses and names the tables, unless --discard-later-changes says those writes may be lost.
   7. A non-local DATABASE_URL, or APP_ENV=production (the default) even on localhost or a tunnel, is refused
@@ -40,6 +42,7 @@ from bson import json_util
 from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import docstore  # noqa: E402
 from docstore import AsyncIOMotorClient, _LOAD, _table_name  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -198,15 +201,8 @@ async def _import(args, client, live, pool) -> int:
         return 3
     await _drop(pool, staging._schema)
 
-    # The live tables must carry every required unique index: staging's indexes don't move with copied rows.
-    from unique_indexes import ensure_unique_indexes
-    missing = await ensure_unique_indexes(live)
     backup = f"{live._schema}_backup_{stamp}"
     rollback_cmd = f"npm run import-data -- --rollback {backup}" + (f" --confirm-target {live.name}" if args.confirm_target else "")
-    if missing:
-        print(f"  x Imported, but these required unique indexes could not be built on the live tables: {', '.join(missing)}. "
-              f"The server will refuse to start until they exist. To undo the import:\n  {rollback_cmd}")
-        return 8
 
     kept = sorted(t for t, n in before.items() if n and t not in {_table_name(coll) for coll, _ in parsed})
     print(f"Done: {sum(len(d) for _, d in parsed)} documents in {len(parsed)} collections are live in '{live.name}'.")
@@ -226,9 +222,15 @@ async def _drop(pool, schema: str) -> None:
 
 
 async def _cut_over(args, live, staging, parsed, stamp: str, pool) -> None:
-    """One transaction under exclusive locks: back up and replace the exported collections, add new ones."""
+    """One transaction under exclusive locks: back up and replace the exported collections, add new ones, and make
+    the live tables carry every required unique rule. Any failure rolls all of it back (#37 RR-19)."""
+    from unique_indexes import UNIQUE_FIELDS, UNIQUE_RULES, ensure_unique_indexes
     backup = f"{live._schema}_backup_{stamp}"
     exported = sorted({_table_name(coll) for coll, _ in parsed})
+    # Every table the unique rules touch exists before the locks are taken, so building the rules inside the
+    # transaction needs no second connection (which would wait on those locks).
+    for coll in sorted({c for c, _ in UNIQUE_FIELDS} | {r[0] for r in UNIQUE_RULES}):
+        await live[coll]._conn_pool()
     async with pool.acquire() as c:
         async with c.transaction():
             await c.execute(f"CREATE SCHEMA IF NOT EXISTS {q(live._schema)}")
@@ -251,6 +253,18 @@ async def _cut_over(args, live, staging, parsed, stamp: str, pool) -> None:
                     await _replace_contents(c, live._schema, staging._schema, t)
                 else:
                     await c.execute(f"ALTER TABLE {q(staging._schema, t)} SET SCHEMA {q(live._schema)}")
+            # The required unique rules on the live tables, in this transaction (staging's indexes don't carry over to
+            # copied rows). A failure aborts the transaction, so nothing above is kept.
+            token = docstore._TX_CONN.set(c)
+            try:
+                failed = await ensure_unique_indexes(live)
+            finally:
+                docstore._TX_CONN.reset(token)
+            if failed:
+                raise Refused(8, "The live database can't carry these required unique rules after the import: "
+                                 f"{', '.join(failed)}. Nothing was changed.")
+            # Fingerprints last, after the rules' own adjustments, so a rollback compares against what went live.
+            for t in exported:
                 await c.execute(f"INSERT INTO {q(backup, MANIFEST)} VALUES ($1, $2, $3)", t, t in existing,
                                 await _digest(c, live._schema, t))
 

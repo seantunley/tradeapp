@@ -146,6 +146,35 @@ def test_import_cut_over_keeps_other_data_serves_running_servers_and_rolls_back(
         drop(name)
 
 
+def test_unique_rules_are_validated_inside_the_cut_over(tmp_path):
+    """#37 RR-19: if the live database can't carry a required unique rule after the import, the whole cut-over is
+    rolled back: no imported data, no backup schema, the live data as it was."""
+    from docstore import AsyncIOMotorClient
+    name = f"imp_{uuid.uuid4().hex[:8]}"
+
+    async def go():
+        server = AsyncIOMotorClient(URL)
+        db = server[name]
+        try:
+            # Live data, written before any unique rule existed, that breaks one (two suppliers sharing one id).
+            await db.users.insert_one({"id": "u1", "email": "old@x.co"})
+            await db.suppliers.insert_many([{"id": "S1", "name": "A"}, {"id": "S1", "name": "B"}])
+            write(tmp_path, "users", [{"_id": "u2", "id": "u2", "email": "new@x.co"}])
+            r = await asyncio.to_thread(importer, tmp_path, name, "--replace")
+            users = [u["email"] for u in await db.users.find({}).to_list(None)]
+            return r, users
+        finally:
+            await server._pool.close()
+
+    try:
+        r, users = asyncio.run(go())
+        assert r.returncode == 8 and "suppliers" in r.stdout and "Nothing was changed" in r.stdout
+        assert users == ["old@x.co"]                                       # the cut-over was rolled back
+        assert not [s for s in schemas(name) if "_backup_" in s or "_staging_" in s]   # nothing left behind
+    finally:
+        drop(name)
+
+
 def test_import_guards_against_concurrent_writers_and_runs(tmp_path, monkeypatch):
     """#37 RR-13: emptiness re-checked under the cut-over locks; one run at a time; unknown APP_ENV refused; the
     live tables get every required unique index even when they existed without them."""
