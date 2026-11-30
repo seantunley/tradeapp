@@ -61,10 +61,10 @@ export function ConfirmReportModal({
           </View>
           <Text style={styles.reportModalReport}>{report?.name}</Text>
           <Text style={styles.reportModalPrice}>
-            R{report?.cost_zar?.toFixed(0) ?? "0"}
+            R{report?.cost_zar?.toFixed(0) ?? "0"} excl. VAT
           </Text>
           <Text style={styles.reportModalBody}>
-            By continuing, you accept the charge of R{report?.cost_zar?.toFixed(0) ?? "0"}.
+            By continuing, you accept the charge of R{report?.cost_zar?.toFixed(0) ?? "0"} plus VAT.
             This amount will be added to your next TradeAPP invoice alongside the R50 valuation fee.
           </Text>
           <Text style={styles.reportModalBodySmall}>

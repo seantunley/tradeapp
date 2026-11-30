@@ -1859,7 +1859,7 @@ export default function VehicleDetail() {
       setConfirmReport(null);
       Alert.alert(
         "Report Ordered",
-        `${confirmReport.name} has been ordered. The charge of R${confirmReport.cost_zar.toFixed(0)} will be added to your next invoice. Results will populate once the provider responds.`
+        `${confirmReport.name} has been ordered. The charge of R${confirmReport.cost_zar.toFixed(0)} plus VAT will be added to your next invoice. Results will populate once the provider responds.`
       );
     } catch (e: any) {
       // 404 means the vendor reported "no data for this VIN" (not our

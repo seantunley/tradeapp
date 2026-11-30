@@ -289,7 +289,7 @@ export default function VinReportsNewScreen() {
       const notice = isPending
         ? "CarTrust order placed — Kredo delivers this report asynchronously (usually within 1–2 minutes). You will be billed only when the report lands."
         : cost > 0
-        ? `Report ready — you were billed R${cost}.`
+        ? `Report ready — you were billed R${cost} excl. VAT.`
         : "Report ready — no charge for this report.";
       // Clear the form so a fresh order can be placed immediately.
       setSelectedMake("");
@@ -367,7 +367,7 @@ export default function VinReportsNewScreen() {
                 </View>
                 <View style={styles.kvRow}>
                   <Text style={styles.kvLabel}>Cost</Text>
-                  <Text style={styles.kvValue}>{viewOrder.cost_zar ? `R${viewOrder.cost_zar}` : "Free"}</Text>
+                  <Text style={styles.kvValue}>{viewOrder.cost_zar ? `R${viewOrder.cost_zar} excl. VAT` : "Free"}</Text>
                 </View>
               </View>
 
@@ -537,7 +537,7 @@ export default function VinReportsNewScreen() {
                 <View style={{ alignItems: "flex-end", gap: 6, marginLeft: 8 }}>
                   <View style={[styles.costChip, { borderColor: colors.primary + "77", backgroundColor: colors.primary + "18" }]}>
                     <Text style={[styles.costChipTxt, { color: colors.primary }]}>
-                      {r.cost_zar > 0 ? `R${r.cost_zar}` : "FREE"}
+                      {r.cost_zar > 0 ? `R${r.cost_zar} excl. VAT` : "FREE"}
                     </Text>
                   </View>
                   {ordering === r.id ? (

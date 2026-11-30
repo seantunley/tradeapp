@@ -207,7 +207,7 @@ export function VinLinkedReportsCard({
                 <View key={t} style={styles.reportCard}>
                   <View style={{ flex: 1, marginRight: spacing.sm }}>
                     <Text style={styles.reportName}>{displayName}</Text>
-                    <Text style={styles.reportCost}>R{meta.cost_zar.toFixed(0)}</Text>
+                    <Text style={styles.reportCost}>R{meta.cost_zar.toFixed(0)} excl. VAT</Text>
                     {alreadyOrdered ? (
                       <View style={styles.reportStatusRow}>
                         <View
@@ -286,7 +286,7 @@ export function VinLinkedReportsCard({
             <View style={styles.reportCard} testID="cartrust-card">
               <View style={{ flex: 1, marginRight: spacing.sm }}>
                 <Text style={styles.reportName}>{reportCatalog.kredo_cartrust.name}</Text>
-                <Text style={styles.reportCost}>R{reportCatalog.kredo_cartrust.cost_zar.toFixed(0)}</Text>
+                <Text style={styles.reportCost}>R{reportCatalog.kredo_cartrust.cost_zar.toFixed(0)} excl. VAT</Text>
                 {cartrust ? (
                   <View style={styles.reportStatusRow}>
                     <View

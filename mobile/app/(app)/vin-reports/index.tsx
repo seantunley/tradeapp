@@ -115,7 +115,7 @@ export default function VinReportsScreen() {
             </Text>
           </View>
           <Text style={styles.costTxt}>
-            {o.cost_zar ? `R${o.cost_zar}` : "Free"}
+            {o.cost_zar ? `R${o.cost_zar} excl. VAT` : "Free"}
           </Text>
         </View>
       </TouchableOpacity>
