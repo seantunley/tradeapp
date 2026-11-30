@@ -22,13 +22,18 @@ def charge_key(line: dict) -> str:
     return f"{line.get('type')}:{line.get('source_id')}"
 
 
+LOOKUP_BATCH = 500
+
+
 async def already_invoiced(db, lines: list[dict]) -> set[str]:
-    """The keys among `lines` that some invoice has already billed."""
+    """The keys among `lines` that some invoice has already billed (looked up in bounded batches)."""
     keys = [charge_key(li) for li in lines]
-    if not keys:
-        return set()
-    rows = await db[ALLOCATIONS].find({"charge_key": {"$in": keys}}, {"_id": 0, "charge_key": 1}).to_list(None)
-    return {r["charge_key"] for r in rows}
+    billed: set[str] = set()
+    for i in range(0, len(keys), LOOKUP_BATCH):
+        rows = await db[ALLOCATIONS].find({"charge_key": {"$in": keys[i:i + LOOKUP_BATCH]}},
+                                          {"_id": 0, "charge_key": 1}).to_list(None)
+        billed |= {r["charge_key"] for r in rows}
+    return billed
 
 
 def allocation_rows(invoice: dict, lines: list[dict], now: str) -> list[dict]:

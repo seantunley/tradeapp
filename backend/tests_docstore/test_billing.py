@@ -99,17 +99,27 @@ def test_a_charge_is_never_billed_twice_and_late_charges_are_reconciled(monkeypa
     async def scenario(billing, db):
         await seed(db)
         now = datetime(2027, 1, 10, tzinfo=timezone.utc)
+        # Invoicing began in September 2025 (an invoice for another dealership marks it).
+        await db.dealer_invoices.insert_one({"id": "first-ever", "dealership_id": "D0", "period_start": "2025-09-01",
+                                             "supplement": 0, "line_items": []})
         await billing.run_monthly_invoice_batch(2026, 11)                  # November invoiced, marker completed
         await db.billing_scheduler.insert_one({"_id": "monthly_invoice:2026-11", "completed": True})
-        # A November charge arriving after November was invoiced, and a September one arriving two months late.
+        # Late arrivals: a November charge, a September one two months late, one 14 months old, and one from before
+        # invoicing began; plus 600 uninvoiced charges in one month (more than one look-up batch).
         await db.submissions.insert_many([
             {"id": "late-nov", "dealership_id": "D1", "reference": "TA-8", "billing_charge_cents": 5000,
              "created_at": "2026-11-28T10:00:00+00:00"},
             {"id": "late-sep", "dealership_id": "D1", "reference": "TA-9", "billing_charge_cents": 5000,
-             "created_at": "2026-09-15T10:00:00+00:00"}])
+             "created_at": "2026-09-15T10:00:00+00:00"},
+            {"id": "old-14", "dealership_id": "D1", "reference": "TA-7", "billing_charge_cents": 5000,
+             "created_at": "2025-10-15T10:00:00+00:00"},
+            {"id": "pre-invoicing", "dealership_id": "D1", "reference": "TA-6", "billing_charge_cents": 5000,
+             "created_at": "2025-06-10T10:00:00+00:00"}])
+        await db.submissions.insert_many([{"id": f"bulk{i}", "dealership_id": "D1", "billing_charge_cents": 5000,
+                                           "created_at": "2026-03-10T10:00:00+00:00"} for i in range(600)])
         first = await billing.reconcile_uninvoiced_charges(now=now)
         second = await billing.reconcile_uninvoiced_charges(now=now)       # nothing left: no new invoice
-        invoices = await db.dealer_invoices.find({}, {"_id": 0}).sort("generated_at", 1).to_list(None)
+        invoices = await db.dealer_invoices.find({"dealership_id": "D1"}, {"_id": 0}).sort("generated_at", 1).to_list(None)
         # A charge already billed (allocated to some invoice) is never billed again, even if its date moves.
         await db.submissions.update_one({"id": "late-sep"}, {"$set": {"created_at": "2026-12-01T10:00:00+00:00"}})
         dec = await billing._create_invoice("D1", 2026, 12, "admin")
@@ -120,7 +130,11 @@ def test_a_charge_is_never_billed_twice_and_late_charges_are_reconciled(monkeypa
     assert by_period[("2026-11-01", 1)] == ["late-nov"]
     assert by_period[("2026-09-01", 0)] == ["late-sep"]
     assert by_period[("2026-10-01", 0)] == ["s4"]                  # a month the batch never ran for is caught too
-    assert first["generated"] == 3 and second["generated"] == 0
+    assert by_period[("2025-10-01", 0)] == ["old-14"]              # 14 months old: no age limit
+    assert len(by_period[("2026-03-01", 0)]) == 600                # beyond one look-up batch
+    assert ("2025-06-01", 0) not in by_period                      # before invoicing began: not invoiced...
+    assert first["exceptions"] == 1 and first["from"] == "2025-09-01"   # ...but reported
+    assert first["generated"] == 5 and second["generated"] == 0
     assert dec is None
 
 

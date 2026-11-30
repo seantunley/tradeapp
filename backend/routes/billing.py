@@ -1126,9 +1126,6 @@ async def run_monthly_invoice_batch(year: Optional[int] = None, month: Optional[
     return {"generated": generated, "skipped": skipped, "failed": failed, "year": year, "month": month}
 
 
-RECONCILE_MONTHS = 13
-
-
 def _sast_month(iso: Optional[str]) -> Optional[tuple[int, int]]:
     try:
         t = datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(SAST)
@@ -1137,17 +1134,29 @@ def _sast_month(iso: Optional[str]) -> Optional[tuple[int, int]]:
         return None
 
 
-async def reconcile_uninvoiced_charges(months: int = RECONCILE_MONTHS, now: Optional[datetime] = None) -> dict:
-    """Invoice every charge from the last `months` completed months that no invoice has billed yet, whatever the
-    monthly markers say (#37 RR-1). Each goes on a supplementary invoice for its own month. Run daily by the
-    scheduler; the charge queries use the date indexes, and the ledger says exactly what is billed."""
+async def _invoicing_began() -> Optional[datetime]:
+    """The first month any invoice was issued for. Charges before it predate invoicing (e.g. imported history) and
+    are never invoiced automatically; they are reported instead."""
+    first = await _db.dealer_invoices.find({}, {"_id": 0, "period_start": 1}).sort("period_start", 1).limit(1).to_list(1)
+    if not first:
+        return None
+    d = date.fromisoformat(first[0]["period_start"])
+    return datetime(d.year, d.month, 1, tzinfo=SAST)
+
+
+async def reconcile_uninvoiced_charges(now: Optional[datetime] = None) -> dict:
+    """Invoice every charge that no invoice has billed yet, however old, from the month invoicing began up to the
+    last completed month, whatever the monthly markers say (#37 RR-1, RR-17). Each goes on a supplementary invoice
+    for its own month. Uninvoiced charges dated before invoicing began are counted and reported as exceptions for
+    an admin, never invoiced automatically. Run daily by the scheduler; the charge queries use the date indexes and
+    the ledger look-ups run in bounded batches."""
     now = (now or datetime.now(timezone.utc)).astimezone(SAST)
     end = datetime(now.year, now.month, 1, tzinfo=SAST)  # the current month is invoiced after it ends
-    y, m = now.year, now.month - months
-    while m < 1:
-        y, m = y - 1, m + 12
-    start = datetime(y, m, 1, tzinfo=SAST)
-    generated = failed = 0
+    start = await _invoicing_began()
+    if start is None:
+        return {"generated": 0, "failed": 0, "exceptions": 0, "from": None, "to": end.date().isoformat()}
+    epoch = datetime(2000, 1, 1, tzinfo=SAST)
+    generated = failed = exceptions = 0
     async for d in _db.dealerships.find({}, {"_id": 0, "id": 1}):
         lines = await _invoice_line_items(d["id"], start, end)
         billed = await invoice_ledger.already_invoiced(_db, lines)
@@ -1159,9 +1168,16 @@ async def reconcile_uninvoiced_charges(months: int = RECONCILE_MONTHS, now: Opti
             except Exception:
                 failed += 1
                 logger.exception("Reconciling uninvoiced charges for %s (%s-%02d) failed", d["id"], *period)
+        older = await _invoice_line_items(d["id"], epoch, start)
+        exceptions += len(older) - len(await invoice_ledger.already_invoiced(_db, older))
     if generated or failed:
         logger.info("Invoice reconciliation: %s supplementary invoices, %s failed", generated, failed)
-    return {"generated": generated, "failed": failed, "from": start.date().isoformat(), "to": end.date().isoformat()}
+    if exceptions:
+        logger.warning("%s charges dated before invoicing began (%s) are on no invoice and are not invoiced "
+                       "automatically. Invoice their month from the admin billing page if they should be billed.",
+                       exceptions, start.date().isoformat())
+    return {"generated": generated, "failed": failed, "exceptions": exceptions,
+            "from": start.date().isoformat(), "to": end.date().isoformat()}
 
 
 @router.post("/admin/billing/run-monthly-batch")
