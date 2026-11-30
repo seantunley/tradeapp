@@ -19,6 +19,20 @@ _probe_lock = asyncio.Lock()
 _probe_cache = None
 _size_cache = None
 _stats_cache = None
+_jobs = {}
+
+def register_job(name, task):
+    """Register long-running tasks only. Running means task exists, not job success."""
+    _jobs[name] = task
+
+
+def job_health():
+    jobs = []
+    for name, task in _jobs.items():
+        status = "failed" if task.done() else "running"
+        jobs.append({"id": name, "status": status})
+    return jobs
+
 
 def observe(status: int, elapsed_ms: float, module: str = 'other'):
     _samples.append((time.monotonic(), status, elapsed_ms, module))
@@ -78,6 +92,9 @@ async def collect():
     if api_degraded:
         incidents.append({"severity": "P2", "service": "api", "message": "Server errors or elevated latency in local sample window"})
     providers = await provider_health()
+    jobs = job_health()
+    if jobs:
+        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":"failed" if any(j["status"]=="failed" for j in jobs) else "unknown","source":"task existence only; execution outcomes not instrumented"}]
     for service in providers:
         if service["status"] == "failed":
             incidents.append({"severity": "P2", "service": service["id"], "message": "Configured service probe failed"})
@@ -87,7 +104,7 @@ async def collect():
             counts = modules.setdefault(module, {"requests": 0, "errors": 0})
             counts["requests"] += 1
             counts["errors"] += int(status >= 500)
-    return {"modules": modules, "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
+    return {"jobs": jobs, "modules": modules, "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
                          {"id": "database", "status": db["status"]}] + providers,
