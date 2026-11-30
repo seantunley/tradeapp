@@ -921,14 +921,18 @@ async def next_reference_number() -> str:
     counter is shared so numbering continues seamlessly (e.g. if the
     last Fourbuy-era ref was FB-000218, the next new one is TA-000219).
     """
-    result = await db.counters.find_one_and_update(
-        {"_id": "submission_ref"},
-        {"$inc": {"seq": 1}},
-        upsert=True,
-        return_document=True,
-    )
-    seq = result["seq"] if result else 1
-    return f"TA-{seq:06d}"
+    # Skip any number already in use (a reference was once set by hand, leaving the counter behind),
+    # so a new submission never collides with the unique reference index.
+    while True:
+        result = await db.counters.find_one_and_update(
+            {"_id": "submission_ref"},
+            {"$inc": {"seq": 1}},
+            upsert=True,
+            return_document=True,
+        )
+        ref = f"TA-{(result['seq'] if result else 1):06d}"
+        if not await db.submissions.find_one({"reference": ref}, {"_id": 1}):
+            return ref
 
 
 async def next_version_reference(base_ref: str) -> str:
@@ -9730,7 +9734,10 @@ async def admin_add_user_to_dealership(
         "created_at": now_utc(),
         "created_by_admin_id": current["id"],
     }
-    await db.users.insert_one(user_doc)
+    try:
+        await db.users.insert_one(user_doc)
+    except DuplicateKeyError:  # created at the same moment by another request (unique email index)
+        raise HTTPException(400, "Email already registered")
     user_doc.pop("password_hash", None)
     user_doc.pop("_id", None)
     return {"user": user_doc}
@@ -10649,6 +10656,9 @@ async def seed_data():
         await ensure_billing_indexes()
     except Exception:
         logger.exception("Could not create the billing indexes")
+    # Uniqueness the code assumes (ids, emails, references). Failures are logged, not fatal.
+    from unique_indexes import ensure_unique_indexes
+    await ensure_unique_indexes(db)
 
     # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
     try:
