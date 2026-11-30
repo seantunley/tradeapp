@@ -1,9 +1,10 @@
 import { Pressable } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text, ActivityIndicator, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { DealOutcomeCard } from "@/src/components/vehicle/DealOutcomeCard";
 import AdBlurbCard from "@/src/components/vehicle/AdBlurbCard";
 import { webStyles } from "@/src/features/vehicle/webStyles";
+import { SITE_META } from "@/src/features/vehicle/liveListingsNames";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 
 /** Right-column cards: deal tracking, outcome, offers and the advert blurb (desktop). */
@@ -51,66 +52,25 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                 <Text style={webStyles.cardBody}>
                   Compare live listings for this vehicle on AutoTrader, WeBuyCars and Cars.co.za, summarised here.
                 </Text>
-                <View
-                  style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}
-                >
-                  <Pressable
-                    testID="web-vehicle-live-autotrader"
-                    onPress={() => {
-                      setLiveListingsBrand("autotrader");
-                      setLiveListingsOpen(true);
-                    }}
-                    style={({ pressed }) => [
-                      webStyles.secondaryBtn,
-                      { flexDirection: "row", gap: 8, flex: 1, minWidth: 140 },
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <Text style={webStyles.secondaryBtnText}>AutoTrader</Text>
-                    <Ionicons
-                      name="stats-chart-outline"
-                      size={14}
-                      color="#F5F5F5"
-                    />
-                  </Pressable>
-                  <Pressable
-                    testID="web-vehicle-live-webuycars"
-                    onPress={() => {
-                      setLiveListingsBrand("webuycars");
-                      setLiveListingsOpen(true);
-                    }}
-                    style={({ pressed }) => [
-                      webStyles.secondaryBtn,
-                      { flexDirection: "row", gap: 8, flex: 1, minWidth: 140 },
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <Text style={webStyles.secondaryBtnText}>WeBuyCars</Text>
-                    <Ionicons
-                      name="stats-chart-outline"
-                      size={14}
-                      color="#F5F5F5"
-                    />
-                  </Pressable>
-                  <Pressable
-                    testID="web-vehicle-live-carscoza"
-                    onPress={() => {
-                      setLiveListingsBrand("carscoza");
-                      setLiveListingsOpen(true);
-                    }}
-                    style={({ pressed }) => [
-                      webStyles.secondaryBtn,
-                      { flexDirection: "row", gap: 8, flex: 1, minWidth: 140 },
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <Text style={webStyles.secondaryBtnText}>Cars.co.za</Text>
-                    <Ionicons
-                      name="stats-chart-outline"
-                      size={14}
-                      color="#F5F5F5"
-                    />
-                  </Pressable>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {(["autotrader", "webuycars", "carscoza"] as const).map((site) => (
+                    <Pressable
+                      key={site}
+                      testID={`web-vehicle-live-${site}`}
+                      onPress={() => {
+                        setLiveListingsBrand(site);
+                        setLiveListingsOpen(true);
+                      }}
+                      style={({ pressed }) => [
+                        webStyles.secondaryBtn,
+                        { flexDirection: "row", gap: 6, flex: 1, minWidth: 0, paddingHorizontal: 8 },
+                        pressed && { opacity: 0.85 },
+                      ]}
+                    >
+                      <Image source={SITE_META[site].logo} style={{ width: 18, height: 18, borderRadius: 4 }} />
+                      <Text style={webStyles.secondaryBtnText} numberOfLines={1}>{SITE_META[site].label}</Text>
+                    </Pressable>
+                  ))}
                 </View>
               </View>
 
