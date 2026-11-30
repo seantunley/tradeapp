@@ -94,8 +94,8 @@ def billed_cents(inv: dict, line: dict) -> int:
 
 
 async def _record(db, finding: dict) -> None:
-    try:  # deterministic ids: a restarted backfill finds its earlier findings already recorded
-        await db[FINDINGS].insert_one(finding)
+    try:  # deterministic ids as the primary key: a restarted backfill finds its earlier findings already recorded
+        await db[FINDINGS].insert_one({"_id": finding["id"], **finding})
     except DuplicateKeyError:
         pass
 
@@ -137,7 +137,8 @@ async def backfill(db, now: str) -> int:
                 restart = held.get("invoice_id") == inv["id"] and not repeated and held.get("line_index", n) == n
                 if not restart:
                     doubled.append(f"{row['charge_key']} on {held.get('invoice_reference')} and {inv.get('reference')}")
-                    await _record(db, {"id": f"dup:{row['charge_key']}:{inv['id']}", "kind": "doubled",
+                    # One finding per line: a charge three times on one invoice is two findings (#37 RR-35).
+                    await _record(db, {"id": f"dup:{row['charge_key']}:{inv['id']}:{n}", "kind": "doubled",
                                        "charge_key": row["charge_key"], "kept_on": held.get("invoice_reference"), **base})
     await db.migrations.insert_one({"_id": BACKFILL_MARKER, "at": now, "allocations": made, "doubled": doubled,
                                     "unresolved": unresolved, "reconciled": not (doubled or unresolved)})
@@ -167,18 +168,28 @@ async def ledger_status(db) -> dict:
     return status
 
 
-async def approve(db, finding_id: str, *, kind: str, document_reference: str, note: str, by: str, now: str) -> dict:
-    """A finance approval for one finding, recorded once and never edited (#37 RR-33): that the line's charge differs
-    from it for an approved reason (`adjustment`), or that the line bills no tracked charge (`not_a_charge`), with
-    the document it rests on. A resolution can rely on it only if someone else resolves: one person can't both
-    approve and apply an exception. Such resolutions are labelled manual, never verified."""
+async def approve(db, finding_id: str, *, kind: str, document_reference: str, note: str, by: str, now: str,
+                  charge_key: str | None = None, amount_cents: int | None = None) -> dict:
+    """A finance approval for one finding, recorded once and never edited (#37 RR-33, RR-35): that the line is
+    billed by one exact charge at one exact amount despite differing from it (`adjustment`: charge_key and the charge's
+    amount), or that the line, at its exact amount, bills no tracked charge (`not_a_charge`), with the document it
+    rests on. Only a designated finance approver (users.finance_approver, set by the owner) can approve, and a
+    resolution can rely on it only if someone else resolves. Such resolutions are labelled manual, never verified."""
     if kind not in APPROVAL_KINDS:
         raise Unverified(f"An approval is one of: {', '.join(APPROVAL_KINDS)}.")
     if len(document_reference.strip()) < 5 or len(note.strip()) < 10:
         raise Unverified("An approval needs the document it rests on and a note of what it approves.")
-    if not await db[FINDINGS].find_one({"id": finding_id}, {"_id": 1}):
+    if not await db.users.find_one({"id": by, "finance_approver": True}, {"_id": 1}):
+        raise Unverified("Only a designated finance approver can approve a ledger exception.")
+    f = await db[FINDINGS].find_one({"id": finding_id}, {"_id": 0})
+    if not f:
         raise Unverified("No such finding.")
+    if amount_cents is None or (kind == "adjustment" and not charge_key):
+        raise Unverified("An approval names exactly what it approves: the amount, and for an adjustment the charge.")
+    if kind == "not_a_charge" and int(amount_cents) != int(f.get("amount_cents") or 0):
+        raise Unverified("A not_a_charge approval must be for the line's exact amount.")
     doc = {"_id": f"approval:{finding_id}:{kind}", "finding_id": finding_id, "kind": kind,
+           "charge_key": charge_key if kind == "adjustment" else None, "amount_cents": int(amount_cents),
            "document_reference": document_reference.strip(), "note": note.strip(), "by": by, "at": now}
     try:
         await db[APPROVALS].insert_one(doc)
@@ -198,12 +209,20 @@ async def _refund_left(db, refund: dict, finding_id: str) -> int:
     return int(refund.get("amount_cents") or 0) - used
 
 
-async def _approval(db, f: dict, kind: str, how: dict) -> None:
-    """The finance approval this resolution relies on must exist for this finding and kind, and be someone else's."""
+async def _approval(db, f: dict, kind: str, how: dict, charge: dict | None = None) -> None:
+    """The finance approval this resolution relies on must exist for this finding and kind, approve exactly this
+    charge and amount (#37 RR-35), come from a designated finance approver, and be someone else's."""
     a = await db[APPROVALS].find_one({"_id": f"approval:{f['id']}:{kind}"})
     if not a:
         raise Unverified(f"This needs a finance approval ({kind}) for the finding, recorded with "
                          f"POST /api/admin/billing/ledger/findings/{f['id']}/approvals.")
+    if kind == "adjustment" and (a.get("charge_key") != how.get("charge_key")
+                                 or int(a.get("amount_cents", -1)) != int((charge or {}).get("billing_charge_cents") or 0)):
+        raise Unverified("The approval is for a different charge or amount.")
+    if kind == "not_a_charge" and int(a.get("amount_cents", -1)) != int(f.get("amount_cents") or 0):
+        raise Unverified("The approval is for a different amount.")
+    if not await db.users.find_one({"id": a.get("by"), "finance_approver": True}, {"_id": 1}):
+        raise Unverified("The approver is no longer a designated finance approver.")
     if a.get("by") == how.get("by"):
         raise Unverified("The approval must be someone else's: one person can't approve and apply an exception.")
 
@@ -232,7 +251,7 @@ async def _verify_allocation(db, f: dict, how: dict, recheck: bool) -> None:
         ("kind", f.get("line_type") in (None, ctype))) if not ok]
     if mismatch:
         try:
-            await _approval(db, f, "adjustment", how)
+            await _approval(db, f, "adjustment", how, charge)
         except Unverified as e:
             raise Unverified(f"The charge doesn't match the line ({', '.join(mismatch)}). {e}") from None
 

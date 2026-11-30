@@ -1073,6 +1073,9 @@ class LedgerApprovalBody(BaseModel):
     kind: Literal["adjustment", "not_a_charge"]
     document_reference: str = Field(..., min_length=5, max_length=300)
     note: str = Field(..., min_length=10, max_length=1000)
+    # Exactly what is approved (#37 RR-35): the amount in cents, and for an adjustment the charge it accepts.
+    amount_cents: int = Field(..., ge=0)
+    charge_key: Optional[str] = Field(None, max_length=200)
 
 
 @router.get("/admin/billing/reconcile-exceptions")
@@ -1083,11 +1086,27 @@ async def admin_reconcile_exceptions(current: dict = Depends(_dep_require_admin)
     return {"open": await _db[EXCEPTIONS].find({"open": True}).sort("first_seen", 1).to_list(500)}
 
 
+class FinanceApproverBody(BaseModel):
+    approver: bool
+
+
+@router.put("/admin/billing/finance-approvers/{user_id}")
+async def admin_set_finance_approver(user_id: str, body: FinanceApproverBody, current: dict = Depends(_dep_require_admin)):
+    """Designate (or remove) a finance approver for ledger exceptions, as the owner decides (#37 RR-35). Audited."""
+    res = await _db.users.update_one({"id": user_id}, {"$set": {"finance_approver": body.approver,
+                                                                "finance_approver_set_by": current["id"],
+                                                                "finance_approver_set_at": _now_utc()}})
+    if not res.matched_count:
+        raise HTTPException(404, "User not found")
+    return {"user_id": user_id, "finance_approver": body.approver}
+
+
 @router.post("/admin/billing/ledger/findings/{finding_id}/approvals")
 async def admin_ledger_approve(finding_id: str, body: LedgerApprovalBody, current: dict = Depends(_dep_require_admin)):
     try:
         return await invoice_ledger.approve(_db, finding_id, kind=body.kind, document_reference=body.document_reference,
-                                            note=body.note, by=current["id"], now=_now_utc())
+                                            note=body.note, by=current["id"], now=_now_utc(),
+                                            charge_key=body.charge_key, amount_cents=body.amount_cents)
     except invoice_ledger.Unverified as e:
         raise HTTPException(409, str(e))
 

@@ -166,8 +166,10 @@ def test_ledger_backfill_is_restart_safe_and_pauses_invoicing_until_reconciled(m
             if f["kind"] == "doubled":
                 how = {"resolution": "credited", "refund_id": "ref1", "reference": "Refunded INV-B line"}
             else:
+                await db.users.update_one({"id": "fin"}, {"$set": {"finance_approver": True}}, upsert=True)
                 await invoice_ledger.approve(db, f["id"], kind="not_a_charge", document_reference="E-mail 2026-09-01",
-                                             note="Agreed set-up fee, not a tracked charge", by="fin", now="t")
+                                             note="Agreed set-up fee, not a tracked charge", by="fin", now="t",
+                                             amount_cents=f["amount_cents"])
                 how = {"resolution": "not_a_charge", "reference": "Agreed set-up fee"}
             await invoice_ledger.resolve(db, f["id"], how, by="adm", now="t")
         out["confirm"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Checked with accounts", now="t")
@@ -455,10 +457,12 @@ def test_ledger_resolutions_must_match_the_charge_and_are_serialised(monkeypatch
                "cover": await attempt(line[3], resolution="allocated", charge_key="cover_fee:c1"),
                "mismatch": await attempt(line[2], resolution="allocated", charge_key="submission:s4"),
                "no evidence": await attempt(line[4], resolution="not_a_charge")}
+        await db.users.insert_many([{"id": "fin", "finance_approver": True}, {"id": "adm", "finance_approver": True}])
         await invoice_ledger.approve(db, line[2], kind="adjustment", document_reference="Credit memo CM-12",
-                                     note="Fee reduced by agreement", by="fin", now="t")
+                                     note="Fee reduced by agreement", by="fin", now="t",
+                                     charge_key="submission:s4", amount_cents=5000)
         await invoice_ledger.approve(db, line[4], kind="not_a_charge", document_reference="Signed quote Q-7",
-                                     note="Set-up fee, not a tracked charge", by="adm", now="t")
+                                     note="Set-up fee, not a tracked charge", by="adm", now="t", amount_cents=900)
         out["adjusted"] = await attempt(line[2], resolution="allocated", charge_key="submission:s4")
         out["self-approved"] = await attempt(line[4], resolution="not_a_charge")      # approved and applied by adm
         out["basis"] = (await db.invoice_ledger_findings.find_one({"id": line[2]}))["resolution"]["basis"]
@@ -574,3 +578,61 @@ def test_unbillable_charges_stay_on_a_durable_register_until_a_full_sweep_clears
     assert sorted(e["reason"] for e in register) == ["a charge with no usable id",
                                                      "an uninvoiced charge for dealership 'Dgone', which doesn't exist"]
     assert feb2["full"] is True and feb2["open_exceptions"] == 0 and "gone1" in billed
+
+
+
+def test_each_duplicated_line_is_its_own_finding_and_approvals_bind_exactly(monkeypatch):
+    """#37 RR-35: a charge three times on one invoice, or twice on a later invoice, gives one finding per extra line
+    (each needing its own credit), so sign-off can complete; a restart records nothing twice. An approval binds the
+    exact charge and amount and must come from a designated finance approver."""
+    from core import invoice_ledger
+    U = invoice_ledger.Unverified
+
+    async def scenario(billing, db):
+        await seed(db)
+        await db.users.insert_many([{"id": "fin", "finance_approver": True}, {"id": "clerk"}])
+        s2 = {"type": "submission", "source_id": "s2", "amount_cents": 5000, "vat_inclusive": True}
+        s1 = {**s2, "source_id": "s1"}
+        inv = lambda i, at, lines: {"id": i, "reference": f"INV-{i}", "dealership_id": "D1", "period_start": "2026-11-01",  # noqa: E731
+                                    "generated_at": at, "vat_rate_percent": 15, "line_items": lines}
+        await db.dealer_invoices.insert_many([inv("A", "2026-12-01a", [s2, s2, s2, s1]),
+                                              inv("B", "2026-12-01b", [s1, s1, {"type": "manual", "description": "x", "amount_cents": 700}])])
+        await invoice_ledger.backfill(db, "2026-12-01T00:00:00+00:00")
+        await db.migrations.delete_one({"_id": invoice_ledger.BACKFILL_MARKER})        # a restart re-runs it all
+        await invoice_ledger.backfill(db, "2026-12-01T00:00:00+00:00")
+        status = await invoice_ledger.ledger_status(db)
+        dups = sorted(f["id"] for f in status["findings"] if f["kind"] == "doubled")
+        manual = next(f["id"] for f in status["findings"] if f["kind"] == "unresolved")
+
+        async def attempt(fn, *a, **kw):
+            try:
+                await fn(*a, **kw)
+                return "ok"
+            except U as e:
+                return str(e)
+        approve = lambda fid, by, **kw: attempt(invoice_ledger.approve, db, fid, document_reference="Memo M-1",  # noqa: E731
+                                                note="Confirmed by finance", by=by, now="t", **kw)
+        resolve = lambda fid, **how: attempt(invoice_ledger.resolve, db, fid, {"reference": "Checked", **how},  # noqa: E731
+                                             by="adm", now="t")
+        out = {"dups": dups, "reported": len(status["doubled"]),
+               "clerk": await approve(manual, "clerk", kind="not_a_charge", amount_cents=700),
+               "wrong amount": await approve(manual, "fin", kind="not_a_charge", amount_cents=500),
+               "approved": await approve(manual, "fin", kind="not_a_charge", amount_cents=700)}
+        out["not a charge"] = await resolve(manual, resolution="not_a_charge")
+        await db.deposit_refunds.insert_many([{"id": f"r{i}", "dealership_id": "D1", "amount_cents": 5000,
+                                               "recorded_at": "2026-12-02"} for i in range(4)])
+        credits = [await resolve(d, resolution="credited", refund_id="r0") for d in dups]   # one refund, four lines
+        out["one refund"] = credits.count("ok")
+        for i, d in enumerate(dups):
+            if credits[i] != "ok":
+                await resolve(d, resolution="credited", refund_id=f"r{i}")
+        out["sign-off"] = await invoice_ledger.mark_reconciled(db, by="adm", note="Done", now="t")
+        return out
+
+    out = run_with_db(monkeypatch, scenario)
+    assert out["dups"] == ["dup:submission:s1:B:0", "dup:submission:s1:B:1", "dup:submission:s2:A:1", "dup:submission:s2:A:2"]
+    assert out["reported"] == 4                                   # every extra line, recorded once despite the restart
+    assert "designated finance approver" in out["clerk"] and "exact amount" in out["wrong amount"]
+    assert out["approved"] == "ok" and out["not a charge"] == "ok"
+    assert out["one refund"] == 1                                 # each duplicate needs its own credit
+    assert out["sign-off"] == []                                  # and with them all resolved, sign-off completes
