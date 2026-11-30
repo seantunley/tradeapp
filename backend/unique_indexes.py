@@ -26,6 +26,7 @@ UNIQUE_FIELDS = [
     ("dealer_payments", "idempotency_key"),  # one payment per recording attempt (R32-3)
     ("deposit_refunds", "idempotency_key"),  # one refund per recording attempt (#37 RR-10)
     ("invoice_allocations", "charge_key"),  # each charge billed on at most one invoice, ever (#37 RR-2)
+    ("push_tokens", "device_token"),  # one binding per device: concurrent first registrations can't duplicate (#37 RR-21)
 ]
 
 
@@ -50,6 +51,13 @@ async def ensure_unique_indexes(db) -> list[str]:
     # Invoices issued before supplements existed are the regular invoice (0); the old two-field rule is replaced.
     await db.dealer_invoices.update_many({"supplement": {"$exists": False}}, {"$set": {"supplement": 0}})
     await db.dealer_invoices.drop_index("uniq_invoice_period")
+    # A device can only belong to one account: duplicate bindings (possible before the rule existed) keep the most
+    # recently registered one. Housekeeping rows, re-created at the app's next launch.
+    seen: set = set()
+    async for row in db.push_tokens.find({}, {"_id": 1, "device_token": 1}).sort("updated_at", -1):
+        if row.get("device_token") in seen:
+            await db.push_tokens.delete_one({"_id": row["_id"]})
+        seen.add(row.get("device_token"))
     specs = [(coll, [(field, 1)], f"uniq_{field}", {field: _STRING}) for coll, field in UNIQUE_FIELDS] + UNIQUE_RULES
     for coll, keys, name, partial in specs:
         extra = {"sparse": True} if partial == "sparse" else {"partialFilterExpression": partial} if partial else {}

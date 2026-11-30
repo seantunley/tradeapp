@@ -505,6 +505,31 @@ def test_push_carries_nothing_and_devices_release_without_a_session(monkeypatch)
     assert after == []                                     # released: nothing more reaches that phone; stale skipped
 
 
+def test_push_device_has_one_binding(monkeypatch):
+    """#37 RR-21: concurrent first registrations of one device, and an account switch, leave one binding."""
+    import asyncio
+
+    async def scenario(api, tokens, db):
+        from unique_indexes import ensure_unique_indexes
+        await db.push_tokens.insert_many([  # duplicates from before the rule: the newest is kept
+            {"device_token": "dup", "user_id": "ua", "updated_at": "2026-01-01T00:00:00+00:00"},
+            {"device_token": "dup", "user_id": "ub", "updated_at": "2026-06-01T00:00:00+00:00"}])
+        assert await ensure_unique_indexes(db) == []
+        kept = await db.push_tokens.find({"device_token": "dup"}, {"_id": 0}).to_list(None)
+        reg = lambda who: api.post("/api/register-push", headers=auth(tokens[who]),  # noqa: E731
+                                   json={"platform": "android", "device_token": "new-phone"})
+        await asyncio.gather(*(reg("a") for _ in range(4)))                       # concurrent first registrations
+        first = await db.push_tokens.find({"device_token": "new-phone"}, {"_id": 0}).to_list(None)
+        await reg("b")                                                              # the phone switches account
+        after = await db.push_tokens.find({"device_token": "new-phone"}, {"_id": 0}).to_list(None)
+        return kept, first, after
+
+    kept, first, after = run(monkeypatch, scenario)
+    assert [k["user_id"] for k in kept] == ["ub"]
+    assert len(first) == 1 and first[0]["user_id"] == "ua"
+    assert len(after) == 1 and after[0]["user_id"] == "ub"
+
+
 def test_push_payload_holds_no_account_data(monkeypatch):
     import push_direct
     sent = []
