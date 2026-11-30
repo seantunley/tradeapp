@@ -20,7 +20,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import jwt
@@ -113,13 +113,24 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
     return True
 
 
+# A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets
+# pushes: a phone that was handed over or left signed out stops receiving the old account's alerts.
+PUSH_BINDING_DAYS = 30
+# What a lock screen shows. The details (vehicle, amounts) travel only in the data payload, which the app
+# reads once it is open and signed in (PR #3 review, R3-2).
+LOCK_SCREEN_BODY = "Open TradeAPP to see the details."
+
+
 async def send(db, user_ids: list[str], data: dict) -> None:
     """data: {"title", "message", "action_url", ...} as built by server.send_push callers."""
-    rows = await db.push_tokens.find({"user_id": {"$in": list(user_ids)}}, {"_id": 0}).to_list(None)
+    fresh_since = (datetime.now(timezone.utc) - timedelta(days=PUSH_BINDING_DAYS)).isoformat()
+    rows = await db.push_tokens.find({"user_id": {"$in": list(user_ids)}, "updated_at": {"$gte": fresh_since}},
+                                     {"_id": 0}).to_list(None)
     if not rows:
         return
-    title, body = str(data.get("title") or "TradeAPP"), str(data.get("message") or data.get("body") or "")
+    title, body = str(data.get("title") or "TradeAPP"), LOCK_SCREEN_BODY
     extra = {k: v for k, v in data.items() if k not in ("title", "message")}
+    extra["detail"] = str(data.get("message") or data.get("body") or "")
     skipped = set()
     async with httpx.AsyncClient(http2=True, timeout=10) as client:
         for row in rows:

@@ -287,3 +287,26 @@ def test_invoices_late_charges_email_delivery_and_issuer_snapshot(monkeypatch):
     assert again is None
     assert first["issuer"] and first["customer"]["id"] == "DB" and pdf.status_code == 200
     assert "Renamed" not in text   # an issued invoice keeps the issuer details it was issued with
+
+def test_push_hides_details_on_lock_screen_and_skips_stale_devices(monkeypatch):
+    import push_direct
+    sent = []
+
+    async def fake_fcm(client, token, title, body, extra):
+        sent.append((token, title, body, extra.get("detail")))
+        return True
+    monkeypatch.setattr(push_direct, "_send_fcm", fake_fcm)
+
+    async def scenario(api, tokens, db):
+        await db.push_tokens.insert_many([
+            {"device_token": "fresh", "user_id": "ua", "platform": "android", "updated_at": "2099-01-01T00:00:00+00:00"},
+            {"device_token": "stale", "user_id": "ua", "platform": "android", "updated_at": "2020-01-01T00:00:00+00:00"},
+        ])
+        await push_direct.send(db, ["ua"], {"title": "Price Offer Received",
+                                            "message": "Your 2019 Toyota Corolla has been priced at R185,000"})
+
+    run(monkeypatch, scenario)
+    assert [s[0] for s in sent] == ["fresh"]                              # a device not seen for 30 days gets nothing
+    token, title, body, detail = sent[0]
+    assert "R185" not in title + body and body == push_direct.LOCK_SCREEN_BODY   # lock screen shows no amounts
+    assert "R185,000" in detail                                          # the app still gets the details
