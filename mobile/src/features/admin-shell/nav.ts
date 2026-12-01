@@ -1,4 +1,5 @@
 import {
+  Activity,
   Building2,
   Car,
   Gift,
@@ -12,8 +13,8 @@ import {
 } from "lucide-react-native";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 
-/** Every place the admin sidebar can go. "governance" is its own route; the rest are cockpit views. */
-export type AdminDestination = CockpitView | "governance";
+/** Every place the admin sidebar can go. "governance" and "operations" are their own routes; the rest are cockpit views. */
+export type AdminDestination = CockpitView | "governance" | "operations";
 
 export type NavItem = { key: AdminDestination; label: string; icon: LucideIcon; testID: string };
 
@@ -43,6 +44,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "catalogue", label: "Make catalogue", icon: Car, testID: "cockpit-view-catalogue" },
       { key: "partner-api", label: "Partner API", icon: PlugZap, testID: "cockpit-view-partner-api" },
       { key: "governance", label: "Data governance", icon: ShieldCheck, testID: "web-admin-governance-link" },
+      { key: "operations", label: "Operations", icon: Activity, testID: "web-admin-operations-link" },
     ],
   },
 ];

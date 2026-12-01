@@ -58,6 +58,10 @@ export function AdminShell() {
 
   const navigate = useCallback(
     (to: AdminDestination) => {
+      if (to === "operations") {
+        router.push("/operations" as never); // the operations console is its own full-screen route
+        return;
+      }
       if (to === "governance") {
         if (!onGovernance) router.push("/(app)/governance");
         return;

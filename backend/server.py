@@ -1,3 +1,5 @@
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -34,6 +36,14 @@ from core.config import IS_PRODUCTION  # noqa: E402
 _API_DOCS = {"openapi_url": "/api/openapi.json", "docs_url": "/api/docs", "redoc_url": "/api/redoc"}
 app = FastAPI(**({name: None for name in _API_DOCS} if IS_PRODUCTION else _API_DOCS))
 api_router = APIRouter(prefix="/api")
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(request, exc):
+    """422 with what was wrong and where, without the submitted values: they may be secrets, and NaN or Infinity
+    can't be written as JSON (the default handler then failed with a 500)."""
+    return JSONResponse(status_code=422, content={"detail": [{k: e[k] for k in ("type", "loc", "msg") if k in e}
+                                                             for e in exc.errors()]})
 
 
 # ============ TradeAPP Rewards helpers ============
@@ -259,6 +269,17 @@ _init_billing(
 app.include_router(billing_router)
 
 
+from routes.operations import router as operations_router, collector_loop, register_job
+from core import ops_readiness  # noqa: E402
+api_router.include_router(operations_router)
+from core import ops_telemetry  # noqa: E402
+from routes.operations_insights import router as operations_insights_router  # noqa: E402
+api_router.include_router(operations_insights_router)
+from routes.operations_thresholds import router as operations_thresholds_router  # noqa: E402
+api_router.include_router(operations_thresholds_router)
+from routes.operations_status import router as operations_status_router  # noqa: E402
+api_router.include_router(operations_status_router)
+ops_telemetry.install_outbound()  # the data flows view: every outbound call, by provider
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
 app.include_router(governance_router)
@@ -325,6 +346,28 @@ async def _no_cache_for_authed_api(request, call_next):
     return response
 
 
+@app.middleware("http")
+async def _operations_metrics(request, call_next):
+    from time import monotonic
+    start = monotonic()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/operations/"):
+            route = request.scope.get("route")
+            template = getattr(route, "path", "")
+            if template and not template.startswith("/api/"):
+                template = "/api" + template  # the api router's routes carry their path without the mount prefix
+            # Only registered route templates, never user-supplied URLs or identifiers.
+            module = template.split("/")[2] if template.startswith("/api/") else "other"
+            elapsed = (monotonic() - start) * 1000
+            ops_telemetry.modules.add(module, status, elapsed)
+            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed)
+
+
 # ============ Startup seed ============
 # Background tasks started at boot. Held here so they aren't garbage-collected mid-run, and cancelled on shutdown.
 _BACKGROUND_TASKS: set = set()
@@ -335,7 +378,9 @@ async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
-    _BACKGROUND_TASKS.add(asyncio.create_task(trash.retention_loop(db), name="trash-retention"))
+    trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
+    _BACKGROUND_TASKS.add(trash_task)
+    register_job("trash_retention", trash_task)
     # Ensure Playwright chromium browser is installed for the JLR OSH scraper.
     # This runs as a background task so it never blocks startup — if the
     # browser is already present the check is instant, otherwise the
@@ -368,7 +413,9 @@ async def seed_data():
 
     # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
     try:
-        _BACKGROUND_TASKS.add(_start_billing_scheduler())
+        billing_task = _start_billing_scheduler()
+        _BACKGROUND_TASKS.add(billing_task)
+        register_job("billing_scheduler", billing_task)
     except Exception:
         logger.exception("Could not start monthly invoice scheduler")
 
@@ -383,10 +430,13 @@ async def seed_data():
             await _seed_and_migrate()
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
+    _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
+    ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
     await governance.flush()
     for task in _BACKGROUND_TASKS:
         task.cancel()

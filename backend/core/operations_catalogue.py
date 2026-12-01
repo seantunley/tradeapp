@@ -1,0 +1,78 @@
+"""Every service the operations console knows about, declared once (#96). Adding a service as TradeAPP grows is one
+entry here: the console lists it, places it in the topology from `depends_on`, and shows it as "planned" with what
+it still needs until it is switched on (`enabled_by`, an environment variable) and probed (OPS_HEALTH_ENDPOINTS,
+see operations_registry). Nothing is shown healthy that isn't measured."""
+from __future__ import annotations
+
+import os
+
+# group: where it sits in the topology (clients -> edge -> app -> data -> providers). measured_by: the providers
+# (core.ops_telemetry.PROVIDERS names) whose measured calls give the service its status.
+CATALOGUE: tuple[dict, ...] = (
+    {"id": "web", "name": "Web app", "group": "clients", "depends_on": ["api"]},
+    {"id": "mobile", "name": "Android and iOS apps", "group": "clients", "depends_on": ["api"]},
+    {"id": "edge", "name": "Cloudflare edge (WAF, rate limits)", "group": "edge", "depends_on": ["api"],
+     "enabled_by": "CLOUDFLARE_ZONE_ID", "needs": "Cloudflare Pro in front of the API (security module SD-5)"},
+    {"id": "api", "name": "API (FastAPI)", "group": "app", "depends_on": ["database"]},
+    {"id": "background_jobs", "name": "Background jobs", "group": "app", "depends_on": ["database"]},
+    {"id": "database", "name": "PostgreSQL (primary)", "group": "data", "depends_on": []},
+    {"id": "replication", "name": "Database replica (HA)", "group": "data", "depends_on": ["database"],
+     "enabled_by": "OPS_HA_ENABLED", "needs": "A streaming replica and failover (HA target, docs/architecture/ha-target.md)"},
+    {"id": "secondary_host", "name": "Secondary API host (HA)", "group": "app", "depends_on": ["database"],
+     "enabled_by": "OPS_HA_ENABLED", "needs": "A second API instance in another zone behind the edge"},
+    {"id": "backups", "name": "Backups and offline escrow", "group": "data", "depends_on": ["database"],
+     "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Backup job reporting its last good run (SD-4)"},
+    {"id": "storage", "name": "File storage", "group": "data", "depends_on": [], "measured_by": ["Storage"]},
+    {"id": "authentication", "name": "Sign-in, passkeys and MFA", "group": "app", "depends_on": ["database"]},
+    {"id": "billing", "name": "Billing and invoices", "group": "app", "depends_on": ["database"]},
+    {"id": "payments", "name": "Payments", "group": "providers", "depends_on": []},
+    {"id": "webhooks", "name": "Vendor webhooks (CarTrust)", "group": "providers", "depends_on": ["api"]},
+    {"id": "vehicle_reports", "name": "Vehicle data (Kredo, TransUnion, OEM)", "group": "providers", "depends_on": [],
+     "measured_by": ["Kredo", "TransUnion", "CarTrust", "AutoTrader", "Cars.co.za", "OutVIN", "Land Rover OSH", "MB Tools",
+                     "VIN Request"]},
+    {"id": "email", "name": "E-mail", "group": "providers", "depends_on": [], "measured_by": ["E-mail"]},
+    {"id": "push", "name": "Push notifications (FCM, APNs)", "group": "providers", "depends_on": [],
+     "measured_by": ["Google (FCM)", "Apple Push"]},
+    {"id": "ai", "name": "AI analysis", "group": "providers", "depends_on": [], "measured_by": ["OpenAI", "Anthropic"]},
+    {"id": "external_monitor", "name": "External uptime monitor", "group": "edge", "depends_on": ["api"],
+     "enabled_by": "OPS_EXTERNAL_MONITOR_URL", "needs": "An outside monitor watching /api/operations/live"},
+    {"id": "deployment", "name": "Deployments (Vercel, Railway)", "group": "app", "depends_on": [],
+     "measured_by": ["Vercel", "Railway"]},
+)
+
+IDS = tuple(s["id"] for s in CATALOGUE)
+
+
+def _on(value: str | None) -> bool:
+    """A yes/no switch: only 1, true, yes or on (any case) switch it on; "false", "0" or a typo leave it off."""
+    return (value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _switches() -> dict:
+    """The catalogue's switches, read by name so every variable the code reads is listed (tests/test_env_example).
+    A new `enabled_by` needs its line here and in .env.example."""
+    return {"CLOUDFLARE_ZONE_ID": os.getenv("CLOUDFLARE_ZONE_ID"), "OPS_HA_ENABLED": _on(os.getenv("OPS_HA_ENABLED")),
+            "OPS_BACKUP_STATUS_URL": os.getenv("OPS_BACKUP_STATUS_URL"),
+            "OPS_EXTERNAL_MONITOR_URL": os.getenv("OPS_EXTERNAL_MONITOR_URL")}
+
+
+def planned(service: dict) -> bool:
+    """Declared, but what it needs isn't switched on yet (for example HA before the replica exists)."""
+    if not service.get("enabled_by"):
+        return False
+    switches = _switches()
+    assert service["enabled_by"] in switches, f"add {service['enabled_by']} to _switches()"
+    return not switches[service["enabled_by"]]
+
+
+def topology(statuses: dict[str, dict]) -> dict:
+    """Nodes with their live status (or planned) and edges from depends_on, for the topology view."""
+    nodes = []
+    for s in CATALOGUE:
+        live = statuses.get(s["id"]) or {}
+        status = "planned" if planned(s) else live.get("status", "unknown")
+        nodes.append({"id": s["id"], "name": s["name"], "group": s["group"], "status": status,
+                      "source": live.get("source") or ("not built yet" if status == "planned" else "not monitored"),
+                      **({"needs": s["needs"]} if status == "planned" else {})})
+    edges = [{"from": s["id"], "to": d} for s in CATALOGUE for d in s["depends_on"]]
+    return {"nodes": nodes, "edges": edges}

@@ -289,3 +289,4 @@ async def require_admin(current: dict = Depends(get_current_user)) -> dict:
     if current.get("role") != "admin":
         raise HTTPException(403, "Admin access required")
     return current
+

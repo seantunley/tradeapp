@@ -52,6 +52,15 @@ describe("wide web admin layout", () => {
     expect(mockRouter.push).toHaveBeenCalledWith("/(app)/governance");
   });
 
+  test("the Operations Control Centre link sits beside Data Governance and opens it", async () => {
+    mockPath = "/";
+    const Layout = require("@/app/(app)/_layout").default;
+    await render(<Layout />);
+    expect(screen.getByTestId("web-admin-governance-link")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("web-admin-operations-link"));
+    expect(mockRouter.push).toHaveBeenCalledWith("/operations");
+  });
+
   test("on /governance the governance screen replaces the dashboard, with a way back", async () => {
     mockPath = "/governance";
     const Layout = require("@/app/(app)/_layout").default;
