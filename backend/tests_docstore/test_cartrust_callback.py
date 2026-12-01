@@ -30,6 +30,7 @@ def run(monkeypatch, scenario):
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
         use_test_db(monkeypatch, db)
+        await db.users.insert_one({"id": "adm", "email": "admin@example.com", "role": "admin", "active": True})
         monkeypatch.setattr(cartrust, "_verify_cartrust_signature", lambda *a, **k: True)
         monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fake_fetch)
         api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t")
@@ -51,6 +52,7 @@ def run(monkeypatch, scenario):
 
 
 VIN = "WVWZZZ1KZAW000001"
+ADMIN = {"id": "adm", "role": "admin", "_session": {"sv": 0}}  # a live admin session (re-checked under lock)
 
 
 def order(oid, dealership, guid, status="pending", age_days=0):
@@ -197,12 +199,12 @@ def test_late_report_after_release_is_reauthorised_or_held(monkeypatch):
         await db.vin_report_orders.update_one({"id": "A"}, {"$set": {"user_id": "u1"}})
         dealer_view = (await vin_reports.get_order("A", current={"id": "u1", "role": "dealer"}))["order"]
         admin_view = (await vin_reports.get_order("A", current={"id": "adm", "role": "admin"}))["order"]
-        waive = await late_reports.resolve_held("A", late_reports.ResolveBody(action="waive", note="Our delay"), current={"id": "adm"})
+        waive = await late_reports.resolve_held("A", late_reports.ResolveBody(action="waive", note="Our delay"), current=ADMIN)
         charge = await late_reports.resolve_held("C", late_reports.ResolveBody(action="charge", note="Agreed with dealer"),
-                                                 current={"id": "adm"})
+                                                 current=ADMIN)
         twice = None
         try:
-            await late_reports.resolve_held("C", late_reports.ResolveBody(action="waive", note="again"), current={"id": "adm"})
+            await late_reports.resolve_held("C", late_reports.ResolveBody(action="waive", note="again"), current=ADMIN)
         except Exception as e:
             twice = getattr(e, "status_code", e)
         after = {o["id"]: o for o in await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)}
@@ -262,7 +264,7 @@ def test_late_completion_is_decided_on_the_locked_current_reservation(monkeypatc
                 order_of_events.append("purchase commits")
         holder = asyncio.get_running_loop().create_task(purchase_holding_the_lock(), context=contextvars.Context())
         await asyncio.sleep(0.1)
-        await late_reports.resolve_held("F", late_reports.ResolveBody(action="charge", note="Agreed"), current={"id": "adm"})
+        await late_reports.resolve_held("F", late_reports.ResolveBody(action="charge", note="Agreed"), current=ADMIN)
         order_of_events.append("admin charge done")
         await holder
         return after_fail, rows, order_of_events

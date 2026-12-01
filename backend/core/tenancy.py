@@ -93,6 +93,35 @@ async def owns(user: dict, record: dict, write: Optional[bool] = None) -> bool:
     return bool(record.get("dealer_id")) and record.get("dealer_id") == user.get("id")
 
 
+async def _locked_self(user: dict) -> dict:
+    """Inside a transaction: the acting user's row, locked until it commits, if the account and this session are
+    still good (live, not security-locked or on hold; the session not ended or issued under another password)."""
+    from datetime import datetime, timezone
+
+    from core.auth import _epoch, password_version
+    from core.db import db
+    me = (await db.users.find_locked({"id": user.get("id")}) or [None])[0]
+    if not me or not live(me) or me.get("security_locked_at"):
+        raise HTTPException(403, "Your account is no longer active.")
+    if (me.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
+        raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
+    session = user.get("_session") or {}
+    ended = me.get("sessions_valid_from") or 0  # the time cut-off; sv is the session generation counter (#83)
+    if (ended and session.get("iat", 0) <= ended) or session.get("sv") != _epoch(me) \
+            or (session.get("pwv") and session["pwv"] != password_version(me.get("password_hash"))):
+        raise HTTPException(401, "You were signed out. Please sign in again.")
+    return me
+
+
+async def recheck_admin(user: dict) -> None:
+    """Inside an admin's money or dealership write (payments, deposit refunds, held late reports, dealership
+    changes): the same account and session checks as a purchase, on the locked row, and the role as stored now must
+    be admin. A demoted, locked or signed-out admin's request already under way can't move money or suspend a
+    dealership."""
+    if (await _locked_self(user)).get("role") != "admin":
+        raise HTTPException(403, "Admin access required")
+
+
 async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     """Inside a paid write's transaction (billing.spend_guard): may this session still charge this dealership?
     No dealership (nothing charged) passes only for a user whose role, read here under lock, is admin: a stale
@@ -112,22 +141,10 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     group (after the wallet-spend lock spend_guard took first). So two purchases never wait on each other in a
     cycle. A writer that locks these rows in another order can still meet one in a deadlock: PostgreSQL detects it
     and rolls one transaction back whole (an error, nothing charged), never a hang."""
-    from datetime import datetime, timezone
-
-    from core.auth import _epoch, password_version
     from core.db import db
     if user.get("view_all"):
         raise HTTPException(400, ALL_REFUSED)
-    me = (await db.users.find_locked({"id": user.get("id")}) or [None])[0]
-    if not me or not live(me) or me.get("security_locked_at"):
-        raise HTTPException(403, "Your account is no longer active.")
-    if (me.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
-        raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
-    session = user.get("_session") or {}
-    ended = me.get("sessions_valid_from") or 0  # the time cut-off; sv is the session generation counter (#83)
-    if (ended and session.get("iat", 0) <= ended) or session.get("sv") != _epoch(me) \
-            or (session.get("pwv") and session["pwv"] != password_version(me.get("password_hash"))):
-        raise HTTPException(401, "You were signed out. Please sign in again.")
+    me = await _locked_self(user)
     if me.get("role") == "admin":  # the role as it is now, not as the session says
         return
     if not dealership_id:

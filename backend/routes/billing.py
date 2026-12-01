@@ -40,6 +40,7 @@ from typing import Any, Literal, Optional
 
 import docstore
 from core import invoice_ledger
+from core.tenancy import recheck_admin
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr, Field
 
@@ -656,6 +657,7 @@ async def admin_record_payment(
     await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
     async with docstore.transaction(_db):
         await docstore.lock("dealer-payment:" + idempotency_key)
+        await recheck_admin(current)  # the admin as stored now, under lock
         prior = await _prior_payment(idempotency_key, fingerprint)
         if prior:
             return {"payment": prior, "duplicate": True}
@@ -777,6 +779,7 @@ async def admin_record_deposit_refund(
     await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
     async with docstore.transaction(_db):
         await docstore.lock("deposit-refund:" + idempotency_key)
+        await recheck_admin(current)
         prior = await _prior_by_key(_db.deposit_refunds, idempotency_key, fingerprint, lambda p: _refund_fingerprint(
             p.get("dealership_id"), p.get("amount_cents") or 0, p.get("refund_date"), p.get("bank_reference")))
         if prior:

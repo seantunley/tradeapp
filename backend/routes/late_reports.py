@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 import docstore
 from core.auth import require_admin
+from core.tenancy import recheck_admin
 from core.db import db
 from core.util import now_utc
 
@@ -87,6 +88,7 @@ async def resolve_held(order_id: str, body: ResolveBody, current: dict = Depends
     async with docstore.transaction(db):
         if charge and held.get("dealership_id"):  # serialised with purchases, wallet lock first as everywhere (RR-29)
             await docstore.lock("wallet-spend:" + held["dealership_id"])
+        await recheck_admin(current)  # after the wallet lock, the order every purchase takes
         order = await db.vin_report_orders.find_one_and_update(
             {"id": order_id, "status": LATE_HELD},
             {"$set": {"status": "completed", "completed_at": now, "cost_zar": fee, "billing_charge_cents": fee * 100,

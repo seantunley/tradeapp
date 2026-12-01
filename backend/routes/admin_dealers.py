@@ -18,6 +18,7 @@ from services.sa_id import validate_sa_id
 
 from core import login_guard
 from core.auth import end_sessions, hash_password, require_admin, validate_new_password
+from core.tenancy import recheck_admin
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.storage import upload_image_to_cloudinary
@@ -180,6 +181,7 @@ async def admin_update_dealership(
     await docstore.prepare(db, ("dealerships", "users"))
     async with docstore.transaction(db):  # waits for, and is seen by, a purchase in flight (tenancy.recheck_reach)
         await docstore.lock("wallet-spend:" + dealership_id)
+        await recheck_admin(current)  # wallet lock, then the admin row: the order purchases take
         await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
         # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
         # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
