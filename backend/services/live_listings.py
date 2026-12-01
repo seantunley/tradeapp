@@ -6,8 +6,10 @@ in the search page; WeBuyCars' page calls a JSON search service. If a site chang
 site reports "unavailable" with a link to open the search on the site itself; the others are unaffected.
 
 Outbound limits and the approved hosts are in live_listings_net. Every listing is validated before it counts:
-an approved HTTPS link, a plausible price, mileage and year within the search, so a changed or hostile page can't
-skew the summary or put a bad link in front of a dealer. LIVE_LISTINGS_ENABLED switches the reading off (each
+an approved HTTPS advert link that names the searched make and model, a year within the search, no other fuel or
+gearbox; prices and mileages only in formats that can't be misread. Whether each listing's fuel and gearbox were
+verified or just not stated is kept, and the counts say what was read, kept and dropped and why, beside the site's
+own total, so a summary never claims more than it read. LIVE_LISTINGS_ENABLED switches the reading off (each
 site then offers only the link to its own search); it is off in production unless set, pending the client's
 confirmation that reading these sites is permitted.
 """
@@ -23,7 +25,7 @@ import re
 import statistics
 import time
 from collections import Counter, OrderedDict
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from services import live_listings_net as net
 from services.live_listings_net import Busy, SiteUnavailable
@@ -31,7 +33,9 @@ from services.live_listings_net import Busy, SiteUnavailable
 SOURCES = ("autotrader", "webuycars", "carscoza")
 SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
 MAX_PAGES = 3          # up to ~75 listings per site; enough for a summary, light on the sites
-MAX_ROWS = 25 * MAX_PAGES
+MAX_ROWS = 25 * MAX_PAGES  # per site, after the pages are put together
+MAX_SEARCHES_IN_FLIGHT = 12  # fresh site searches running at once, all users: more wait for a cached answer
+FAILED_TTL_S = 120     # a site search that just failed is not retried for this long (the link is offered meanwhile)
 CACHE_TTL_S = 30 * 60
 CACHE_MAX = 500        # searches kept; the least recently used goes first
 DEADLINE_S = 25        # a whole site search, all pages
@@ -40,6 +44,8 @@ MILEAGE_KM = (0, 2_000_000)
 # ponytail: per-process cache and in-flight map; move to a shared store if the backend runs more than one replica.
 _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
 _inflight: dict[tuple, asyncio.Task] = {}
+_waiters: dict[tuple, int] = {}  # callers awaiting each in-flight search: the last to leave cancels it
+_failed: dict[tuple, tuple[float, str]] = {}  # key: (when, message)
 
 
 def enabled() -> bool:
@@ -49,24 +55,35 @@ def enabled() -> bool:
     return flag in ("1", "true", "yes") if flag else not production
 
 
+_GROUPED = re.compile(r"\d{1,3}(?:[ ,]\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?")  # 199 999 / 199,999 / 199999.00
+
+
 def _amount(v, low: int, high: int) -> int | None:
-    """A whole number of rand or km within a plausible range, else None: 'R 199 999.00' is 199999, never 19999900;
-    negative, infinite, empty or out-of-range values don't count."""
+    """A whole number of rand or km within a plausible range, else None. Only formats that can't be misread:
+    'R 199 999', 'R199,999', '199999.00', '82 778 km'. A decimal comma ('199999,00') is refused, never read as
+    19 999 900; negative, infinite, empty or out-of-range values don't count."""
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
         n = float(v)
     else:
-        t = re.sub(r"(?i)^(zar|r)|km$", "", re.sub(r"[\s,]", "", str(v or "")))  # spaces first, then R / km
-        if not re.fullmatch(r"\d+(\.\d+)?", t):
+        t = re.sub(r"(?i)^(zar|r)\s*|\s*km$", "", str(v or "").replace("\u00a0", " ").strip())
+        if not _GROUPED.fullmatch(t):
             return None
-        n = float(t)
+        n = float(t.replace(" ", "").replace(",", ""))
     if not math.isfinite(n) or not low <= n <= high:
         return None
     return round(n)
 
 
 def _year(v) -> int | None:
+    """A whole year: 2019 or "2019". A fractional or worded year is not a year."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float) and not v.is_integer():
+        return None
+    if isinstance(v, str) and not re.fullmatch(r"\s*\d{4}\s*", v):
+        return None
     return _amount(v, 1950, 2100)
 
 
@@ -82,12 +99,12 @@ def _listing(*, year, variant, price, mileage, colour, location, url, photo=None
              body=None, seller=None, note=None, site: str = "") -> dict | None:
     """One listing in our shape, or None when it can't be trusted: no approved HTTPS link to the advert. Values that
     fail their checks are left empty, so they don't enter the summary."""
-    link = net.safe_url(url, site) if site else (url if isinstance(url, str) else None)
+    link = net.safe_url(url, site, "page") if site else (url if isinstance(url, str) else None)
     if not link:
         return None
     return {"year": _year(year), "variant": _text(variant) or "", "price": _amount(price, *PRICE_ZAR),
             "mileage_km": _amount(mileage, *MILEAGE_KM), "colour": (_text(colour, 40) or "").title() or None,
-            "location": _text(location, 80), "url": link, "photo": net.safe_url(photo, site) if site else None,
+            "location": _text(location, 80), "url": link, "photo": net.safe_url(photo, site, "image") if site else None,
             "transmission": _text(transmission, 40), "fuel": _text(fuel, 40), "body": _text(body, 40),
             "seller": _text(seller), "note": _text(note)}
 
@@ -137,6 +154,21 @@ def fits(listing: dict, c: Criteria) -> bool:
     """A listing that states a different fuel or gearbox is left out (a site that ignores a filter can't widen it)."""
     fuel, gear = normalise_fuel(listing.get("fuel")), normalise_transmission(listing.get("transmission"))
     return not (c.fuel and fuel and fuel != c.fuel) and not (c.transmission and gear and gear != c.transmission)
+
+
+def criteria_verified(listing: dict, c: Criteria) -> bool:
+    """Whether the listing itself states the fuel and gearbox we searched for, rather than just not contradicting
+    them (fits): only verified listings are "the same car" on those criteria."""
+    return ((not c.fuel or normalise_fuel(listing.get("fuel")) == c.fuel)
+            and (not c.transmission or normalise_transmission(listing.get("transmission")) == c.transmission))
+
+
+def names_vehicle(url: str, make: str, model: str) -> bool:
+    """The advert's own link names the make and model we searched (each site's links carry them:
+    /car-for-sale/toyota/corolla/..., /for-sale/used/2019-toyota-corolla/..., /car-for-sale/Toyota/Corolla/...):
+    a result for another car, from a site that loosened the search, doesn't count."""
+    path = "-" + re.sub(r"[^a-z0-9]+", "-", urlsplit(url).path.lower()) + "-"
+    return f"-{_slug(make)}-{_slug(model)}-" in path
 
 
 def autotrader_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
@@ -192,7 +224,7 @@ def _count(v, default: int) -> int:
 async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
     listings, total, pages = [], 0, 1
     page = 1
-    while page <= min(pages, MAX_PAGES):
+    while page <= min(pages, MAX_PAGES) and len(listings) < MAX_ROWS:
         html = (await net.fetch("autotrader", "GET", autotrader_url(make, model, c, page))).decode("utf-8", "replace")
         got, total, pages = parse_autotrader(html)
         listings += got
@@ -293,7 +325,7 @@ async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int
     # Its totalPages is a zero-based last index, so page until we have them all (or hit MAX_PAGES).
     listings: list[dict] = []
     total, page = 1, 1
-    while len(listings) < total and page <= MAX_PAGES:
+    while len(listings) < min(total, MAX_ROWS) and page <= MAX_PAGES:
         html = (await net.fetch("carscoza", "GET", carscoza_url(make, model, c, page))).decode("utf-8", "replace")
         got, total = parse_carscoza(html)
         if not got:
@@ -328,12 +360,15 @@ def matches_derivative(variant: str, derivative: str) -> bool:
 
 
 def summarise(listings: list[dict]) -> dict:
+    """Figures with their denominators: `count` listings, of which `priced` have a price (the price figures) and
+    `with_mileage` a mileage (the mileage figures), and `verified` state our fuel and gearbox."""
     prices = sorted(x["price"] for x in listings if x["price"])
     kms = [x["mileage_km"] for x in listings if x["mileage_km"] is not None]
     priced = [x for x in listings if x["price"]]
     with_km = [x for x in listings if x["mileage_km"] is not None]
     return {
-        "count": len(listings),
+        "count": len(listings), "priced": len(priced), "with_mileage": len(with_km),
+        "verified": sum(1 for x in listings if x.get("verified")),
         "price": {"min": prices[0], "max": prices[-1], "avg": round(statistics.mean(prices)),
                   "median": round(statistics.median(prices))} if prices else None,
         "mileage_km": {"min": min(kms), "max": max(kms), "avg": round(statistics.mean(kms))} if kms else None,
@@ -364,15 +399,26 @@ def _remember(key, fetched: dict) -> None:
 
 async def _fetch(source: str, make: str, model: str, c: Criteria) -> dict:
     listings, total = await asyncio.wait_for(_FETCH[source](make, model, c), DEADLINE_S)
-    unique = list({x["url"]: x for x in listings}.values())  # the advert link is its identity; repeats count once
-    # A listing must be within the searched years and must not state another fuel or gearbox.
-    listings = [x for x in unique if x["year"] and c.year_from <= x["year"] <= c.year_to and fits(x, c)]
-    # Where we left out cars a site's own filter let through, its count would overstate the matches.
-    total = max(len(listings), total - (len(unique) - len(listings)))
-    return {"listings": listings, "total_on_site": total, "fetched_at": time.time()}
+    read = listings[:MAX_ROWS]  # the cap applies to the site as a whole, after its pages are put together
+    unique = list({x["url"]: x for x in read}.values())  # the advert link is its identity; repeats count once
+    left_out = {"duplicate": len(read) - len(unique), "other_vehicle": 0, "year": 0, "fuel_or_gearbox": 0}
+    kept = []
+    for x in unique:
+        if not names_vehicle(x["url"], make, model):
+            left_out["other_vehicle"] += 1
+        elif not (x["year"] and c.year_from <= x["year"] <= c.year_to):
+            left_out["year"] += 1
+        elif not fits(x, c):
+            left_out["fuel_or_gearbox"] += 1
+        else:
+            kept.append({**x, "verified": criteria_verified(x, c)})
+    # The site's own total is reported as the site gave it; what we read, kept and left out is said beside it.
+    return {"listings": kept, "total_on_site": total, "read": len(read), "left_out": left_out,
+            "fetched_at": time.time()}
 
 
-async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "") -> dict:
+async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
+                 dealership_id: Optional[str] = None) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them and for our
     derivative. Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
     url = _SEARCH_URL[source](make, model, c)
@@ -382,23 +428,44 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     key = (source, make.lower(), model.lower(), c)
     fetched = _cached(key)
     if fetched is None:
+        failed = _failed.get(key)
+        if failed and time.monotonic() - failed[0] < FAILED_TTL_S:  # just failed: don't hammer the site
+            return {**down, "message": failed[1]}
         task = _inflight.get(key)
         try:
             if task is None:  # the first asker fetches; everyone asking the same meanwhile shares that fetch
-                net.charge_user(user_id or "anonymous")
+                if len(_inflight) >= MAX_SEARCHES_IN_FLIGHT:  # admission before any work is started
+                    raise Busy("Live listings are busy. Please try again shortly.")
+                net.charge_search(user_id or "anonymous", dealership_id)
                 task = _inflight[key] = asyncio.ensure_future(_fetch(source, make, model, c))
                 task.add_done_callback(lambda _t, k=key: _inflight.pop(k, None))
-            fetched = await asyncio.shield(task)
+            _waiters[key] = _waiters.get(key, 0) + 1
+            try:
+                fetched = await asyncio.shield(task)
+            except asyncio.CancelledError:
+                if _waiters.get(key, 0) <= 1 and not task.done():
+                    task.cancel()  # the last caller left: stop the work, don't finish it for nobody
+                raise
+            finally:
+                _waiters[key] = _waiters.get(key, 1) - 1
+                if _waiters[key] <= 0:
+                    _waiters.pop(key, None)
             _remember(key, fetched)
+            _failed.pop(key, None)
         except Busy as e:
             return {**down, "message": str(e)}
         except asyncio.CancelledError:
             raise
         except Exception as e:  # a site's failure (refusal, timeout, odd page) must never become a 500
             reason = "it took too long" if isinstance(e, asyncio.TimeoutError) else "its page couldn't be read"
-            return {**down, "message": f"Couldn't read {SITE_NAMES[source]}'s results right now ({reason})."}
+            message = f"Couldn't read {SITE_NAMES[source]}'s results right now ({reason})."
+            _failed[key] = (time.monotonic(), message)
+            while len(_failed) > CACHE_MAX:
+                _failed.pop(next(iter(_failed)))
+            return {**down, "message": message}
     listings = [{**x, "exact": matches_derivative(x["variant"], derivative)} for x in fetched["listings"]]
     return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
-            "total_on_site": fetched["total_on_site"], "fetched_at": fetched["fetched_at"],
+            "total_on_site": fetched["total_on_site"], "read": fetched.get("read"),
+            "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"],
             "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
             "listings": sorted(listings, key=lambda x: (not x["exact"], x["price"] or 0))}

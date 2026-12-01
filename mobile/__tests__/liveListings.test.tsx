@@ -115,6 +115,24 @@ describe("live listings: review hardening (PR #60)", () => {
     expect(screen.getByText(/not sold prices or a valuation/)).toBeTruthy();
   });
 
+  test("a photo loads only from the site's own image host", async () => {
+    const { safeListingPhoto } = require("@/src/features/vehicle/liveListingsNames");
+    expect(safeListingPhoto("https://img-ik.cars.co.za/p.jpg", "carscoza")).toBe("https://img-ik.cars.co.za/p.jpg");
+    expect(safeListingPhoto("https://www.cars.co.za/p.jpg", "carscoza")).toBeNull();    // a page host, not a photo host
+    expect(safeListingPhoto("https://evil.example/p.jpg", "carscoza")).toBeNull();
+    expect(safeListingPhoto("http://img-ik.cars.co.za/p.jpg", "carscoza")).toBeNull();
+  });
+
+  test("a site that couldn't be read can be tried again", async () => {
+    mockApiFetch.mockResolvedValueOnce({ status: "unavailable", site: "Cars.co.za", search_url: "https://www.cars.co.za/usedcars/",
+      message: "Couldn't read Cars.co.za's results right now." });
+    mockApiFetch.mockResolvedValueOnce(OK);
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    await fireEvent.press(await screen.findByTestId("live-listings-retry"));
+    expect((await screen.findAllByTestId("live-listings-row")).length).toBeGreaterThan(0);
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+  });
+
   test("when the request itself fails, the site's own search is still offered", async () => {
     mockApiFetch.mockRejectedValue(new Error("Network request failed"));
     await render(<LiveListingsResults site="carscoza" {...props} />);
