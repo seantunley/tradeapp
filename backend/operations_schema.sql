@@ -38,4 +38,18 @@ CREATE TABLE IF NOT EXISTS ops.alert_events (
  claim_token text, sent_at timestamptz, dead_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS ops_alert_events_due ON ops.alert_events(next_attempt) WHERE sent_at IS NULL AND dead_at IS NULL;
+CREATE INDEX IF NOT EXISTS ops_alert_events_incident ON ops.alert_events(incident_id, id);
+-- The machine the raising server ran on: a local problem (disk, pool, its API, its jobs) handed over is adopted or
+-- closed only by that server's successor on the same machine, never by an unrelated server.
+ALTER TABLE ops.incidents ADD COLUMN IF NOT EXISTS host text;
+-- The server named as its replacement when it was handed over (NULL: the next one started on the same machine).
+ALTER TABLE ops.incidents ADD COLUMN IF NOT EXISTS successor text;
+-- Open incidents from before alert events existed, never sent: given their 'opened' event, so none is lost.
+INSERT INTO ops.alert_events(incident_id,kind,severity,service,instance,message)
+SELECT i.id,'opened',i.severity,i.service,i.instance,i.message FROM ops.incidents i
+WHERE i.resolved_at IS NULL AND i.notified_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ops.alert_events e WHERE e.incident_id=i.id);
+-- The schema version the application checks before it writes (core/operations_store.SCHEMA_VERSION).
+CREATE TABLE IF NOT EXISTS ops.meta (key text PRIMARY KEY, value text NOT NULL);
+INSERT INTO ops.meta VALUES ('schema_version','3') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value;
 COMMIT;

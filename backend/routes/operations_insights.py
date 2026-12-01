@@ -355,7 +355,7 @@ async def _certificates(hosts: list[str]) -> list[dict]:
                 result["read_at"] = time.time()  # how fresh it is, for the certificate alert
                 # A valid certificate has no status until graded (it depends on the thresholds), so .get, not [].
                 _cert_cache[host] = (time.monotonic(), result,
-                                     CERT_RETRY if result.get("status") == "not_measured" else CERT_EVERY)
+                                     CERT_RETRY if result.get("status") in ("not_measured", "fail") else CERT_EVERY)
     return [_cert_cache[h][1] for h in hosts]
 
 

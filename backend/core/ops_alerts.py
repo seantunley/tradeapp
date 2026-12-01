@@ -20,11 +20,13 @@ MIN_FOR_LATENCY = 5  # requests before the slowest 5% counts
 MIN_TO_CLEAR = 5  # requests or calls that must have succeeded before a rate is seen as fine
 CONFIRM = 2  # distinct consecutive readings that must agree before an incident opens or closes
 CERT_FRESH = 2 * 3600  # seconds a certificate reading stays usable
+EVIDENCE_FRESH = 900  # seconds after which an unrepeated reading no longer counts towards opening or closing
 
 
 def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows: list[dict], th: dict,
              pool_pct: float | None = None, disk_pct: float | None = None, certs: list[dict] = (),
-             reading: str | None = None, minute: str | None = None) -> tuple[list[dict], dict[str, str]]:
+             cert_hosts: list[str] = (), reading: str | None = None,
+             minute: str | None = None) -> tuple[list[dict], dict[str, str]]:
     """(incidents, clear): incidents carry severity, service, message and observation; clear maps each service
     positively seen to be fine to the observation that showed it. `reading`: this collection (for figures read
     fresh every time: jobs, pool, disk); `minute`: the current minute (for providers' rolling 5-minute counts)."""
@@ -55,7 +57,8 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
         parts.append(f"the slowest 5% took {p95:g} ms (critical {crit['api_p95_ms']:g} ms)")
     if parts:
         add("P2", "api", "In the last minute " + " and ".join(parts), api_obs)
-    elif n - errors >= MIN_TO_CLEAR:
+    elif (n >= MIN_TO_CLEAR and errors / n <= crit["api_error_rate"]
+          and (p95 is None or p95 <= crit["api_p95_ms"])):  # enough requests, and both the rate and speed fine
         clear["api"] = api_obs
 
     for probe in probes:
@@ -80,22 +83,25 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
         elif calls - failures >= MIN_TO_CLEAR and failures / calls < crit["provider_error_rate"]:
             clear[service] = minute
 
-    if pool_pct is not None:
+    if pool_pct is not None:  # read with the database check, so it is that check's reading
         if pool_pct >= crit["db_connections_pct"]:
             add("P2", "database_pool", f"This server's database connections are {pool_pct:.0f}% in use "
-                                       f"(critical {crit['db_connections_pct']:g}%)", reading)
+                                       f"(critical {crit['db_connections_pct']:g}%)", probe_obs)
         else:
-            clear["database_pool"] = reading
+            clear["database_pool"] = probe_obs
     if disk_pct is not None:
         if disk_pct >= crit["disk_pct"]:
             add("P2", "disk", f"The server's disk is {disk_pct:.0f}% full (critical {crit['disk_pct']:g}%)", reading)
         else:
             clear["disk"] = reading
 
-    fresh = [c for c in certs if c.get("read_at") is None or time.time() - c["read_at"] <= CERT_FRESH]
+    # Each configured host on its own: all must have a fresh valid reading before certificates count as fine; a
+    # host never read, or read too long ago, is unknown.
+    fresh = [c for c in certs if c.get("read_at") is not None and time.time() - c["read_at"] <= CERT_FRESH]
     invalid = [c for c in fresh if c.get("status") == "fail" and c.get("days_left") is None]
     expiring = [c for c in fresh if c.get("days_left") is not None and c["days_left"] <= crit["cert_days"]]
     cert_obs = "|".join(sorted(str(c.get("checked_at")) for c in fresh))
+    valid_hosts = {c["host"] for c in fresh if c.get("days_left") is not None}
     if invalid:
         add("P1", "certificates", "Certificate failed validation: " + ", ".join(
             f"{c['host']} ({c.get('detail')})" for c in invalid), cert_obs)
@@ -103,7 +109,7 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
         add("P2", "certificates", "Certificate expiring: " + ", ".join(
             f"{c['host']} in {c['days_left']} days" for c in expiring) + f" (critical {crit['cert_days']:g} days)",
             cert_obs)
-    elif fresh and all(c.get("days_left") is not None for c in fresh):
+    elif cert_hosts and set(cert_hosts) <= valid_hosts:
         clear["certificates"] = cert_obs
     return out, clear
 
@@ -115,12 +121,18 @@ class Evidence:
 
     def __init__(self, needed: int = CONFIRM) -> None:
         self.needed = needed
-        self.state: dict[str, tuple[str, str, int]] = {}  # service: (failing | clear, last observation, count)
+        self.state: dict[str, tuple[str, str, int, float]] = {}  # service: (kind, last observation, count, when)
 
-    def _see(self, service: str, kind: str, observation: str) -> int:
-        was_kind, last, count = self.state.get(service, ("", "", 0))
-        count = 1 if was_kind != kind else count + (observation != last)
-        self.state[service] = (kind, observation, count)
+    def _see(self, service: str, kind: str, observation: str, now: float | None = None) -> int:
+        now = time.monotonic() if now is None else now
+        was_kind, last, count, when = self.state.get(service, ("", "", 0, now))
+        if was_kind != kind or now - when > EVIDENCE_FRESH:  # changed, or too long without a reading: start again
+            count = 1
+        elif observation != last:
+            count += 1
+        else:
+            return count  # the same reading seen again: not new evidence, and its age isn't refreshed either
+        self.state[service] = (kind, observation, count, now)
         return count
 
     def update(self, incidents: list[dict], clear: dict[str, str]) -> tuple[list[dict], list[str]]:

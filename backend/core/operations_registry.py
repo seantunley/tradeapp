@@ -51,10 +51,10 @@ async def provider_health():
                 async with asyncio.timeout(3):
                     async with http.stream("GET", endpoint) as response:
                         code = response.status_code
-                return {"id": service, "status": "healthy" if 200 <= code < 300 else "failed",
+                return {"id": service, "status": "healthy" if 200 <= code < 300 else "failed", "checked_at": time.time(),
                         "source": "configured HTTPS probe", "latency_ms": round((time.monotonic()-start)*1000, 2)}
             except (httpx.HTTPError, asyncio.TimeoutError):
-                return {"id": service, "status": "failed", "source": "configured HTTPS probe"}
+                return {"id": service, "status": "failed", "source": "configured HTTPS probe", "checked_at": time.time()}
         async with httpx.AsyncClient(timeout=2, follow_redirects=False, trust_env=False,
                                      limits=httpx.Limits(max_connections=5)) as http:
             checked = await asyncio.gather(*(check(key, value, http) for key,value in endpoints.items()))

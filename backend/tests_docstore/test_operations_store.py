@@ -3,7 +3,7 @@ stopped reporting elsewhere raises a P3, and an operator can retire it (but neve
 import asyncio
 import json
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -120,7 +120,8 @@ def test_incident_lifecycle_and_alert_events(monkeypatch):
             api_id = await conn.fetchval("SELECT id FROM ops.incidents WHERE service='api' AND resolved_at IS NULL")
             await store.retire()
             out["handed over"] = await conn.fetchval("SELECT handed_over_at IS NOT NULL FROM ops.incidents WHERE id=$1", api_id)
-            monkeypatch.setattr(ops, "INSTANCE", "next-server")
+            monkeypatch.setattr(ops, "INSTANCE", "next-server")               # its successor on the same machine
+            monkeypatch.setattr(ops, "STARTED", datetime.now(timezone.utc))
             await store.publish(_snap(ops, [("P2", "api")]))
             out["adopted"] = await conn.fetchval("SELECT instance FROM ops.incidents WHERE id=$1 AND resolved_at IS NULL", api_id)
             out["api events"] = await _events(conn, api_id)
@@ -194,7 +195,7 @@ def test_alert_delivery_is_leased_retried_dead_lettered_and_never_double_marked(
         return out
 
     out = asyncio.run(run())
-    assert out["first"] == {"sent": 2, "failed": 0} and out["order"] == ["P1", "P2"] and out["keys unique"]
+    assert out["first"] == {"sent": 2, "failed": 0, "untried": 0} and out["order"] == ["P1", "P2"] and out["keys unique"]
     assert out["failing"]["failed"] == 1 and out["backed off"] and out["dead"]
     assert out["resent after lease"] and out["health"]["dead"] == 1 and out["health"]["pending"] == 0
 
@@ -271,3 +272,128 @@ def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):
         assert abs(total["api_p95_ms"] - 2000) / 2000 < 0.03    # merged: 100 of 200 at 2 s
 
     asyncio.run(run())
+
+
+def test_local_problems_go_only_to_the_successor_shared_ones_to_anyone(monkeypatch):
+    """Servers A and C on one machine, B on another. A raises a local problem (its disk) and a shared one (the
+    database), then shuts down. B, healthy and unrelated, can confirm the shared database recovered but says nothing
+    about A's disk; C, started after A on A's machine, is A's successor and can close it."""
+    import asyncpg
+    from core import operations_store as ops
+
+    def be(name, host, started):
+        monkeypatch.setattr(ops, "INSTANCE", name)
+        monkeypatch.setattr(ops, "IDENTITY", {**ops.IDENTITY, "id": name, "host": host})
+        monkeypatch.setattr(ops, "STARTED", started)
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        try:
+            be("A", "machine-1", datetime.now(timezone.utc))
+            await store.publish(_snap(ops, [("P2", "disk"), ("P1", "database")]))
+            await store.retire()
+            be("B", "machine-2", datetime.now(timezone.utc))
+            await store.publish(_snap(ops, cleared=["disk", "database"]))
+            state = {r["service"]: r["open"] for r in await conn.fetch(
+                "SELECT service, resolved_at IS NULL AS open FROM ops.incidents WHERE instance='A'")}
+            be("C", "machine-1", datetime.now(timezone.utc))
+            await store.publish(_snap(ops, cleared=["disk"]))
+            disk_after_c = await conn.fetchval("SELECT resolved_at IS NOT NULL FROM ops.incidents WHERE service='disk'")
+            return state, disk_after_c
+        finally:
+            await store.close()
+            await conn.close()
+
+    state, disk_after_c = asyncio.run(run())
+    assert state == {"disk": True, "database": False}          # B closed the shared one only
+    assert disk_after_c                                         # A's successor closed A's disk
+
+
+def test_events_in_order_per_incident_two_workers_and_untried_not_charged(monkeypatch):
+    import asyncpg
+    from core import ops_outbox
+    from core import operations_store as ops
+
+    seen, slow = [], {"s": 0.0}
+
+    class Fake:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json, headers):
+            await asyncio.sleep(slow["s"])
+            seen.append((json["incident"], json["event"], headers["Idempotency-Key"]))
+            return type("R", (), {"status_code": 200})()
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        out = {}
+        try:
+            await store.publish(_snap(ops, [("P2", "disk")]))
+            await store.publish(_snap(ops, cleared=["disk"]))                     # opened, then resolved
+            for i in range(6):
+                await store.publish(_snap(ops, [("P2", f"provider:P{i}")]))
+            await store.connect()
+            await asyncio.gather(*(ops_outbox.dispatch(store.pool, "https://a.example", "t", client=Fake) for _ in range(2)))
+            await asyncio.gather(*(ops_outbox.dispatch(store.pool, "https://a.example", "t", client=Fake) for _ in range(2)))
+            disk = [e for inc, e, _ in seen if e in ("opened", "resolved") and inc == seen[0][0]]
+            out["disk order"] = disk
+            out["each once"] = len(seen) == len({k for _, _, k in seen}) == 8
+            # A batch cut off by the deadline: the events it never tried aren't charged an attempt.
+            for i in range(4):
+                await store.publish(_snap(ops, [("P2", f"provider:Q{i}")]))
+            slow["s"] = 0.2
+            monkeypatch.setattr(ops_outbox, "DEADLINE", 0.3)
+            got = await ops_outbox.dispatch(store.pool, "https://a.example", "t", client=Fake)
+            out["cut off"] = got["untried"] > 0
+            out["untried uncharged"] = await conn.fetchval("""SELECT count(*) FROM ops.alert_events
+                WHERE service LIKE 'provider:Q%' AND sent_at IS NULL AND attempts=0""") == got["untried"]
+        finally:
+            await store.close()
+            await conn.close()
+        return out
+
+    out = asyncio.run(run())
+    assert out["disk order"] == ["opened", "resolved"] and out["each once"]
+    assert out["cut off"] and out["untried uncharged"]
+
+
+def test_an_older_schema_is_refused_not_written_to(monkeypatch):
+    import asyncpg
+    from core import operations_store as ops
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        await conn.execute("UPDATE ops.meta SET value='2' WHERE key='schema_version'")
+        store = ops.OperationsStore()
+        try:
+            try:
+                await store.publish(_snap(ops, [("P2", "disk")]))
+                refused = None
+            except ops.SchemaOutdated as e:
+                refused = str(e)
+            written = await conn.fetchval("SELECT count(*) FROM ops.incidents")
+            await conn.execute("UPDATE ops.meta SET value='3' WHERE key='schema_version'")
+            await store.publish(_snap(ops, [("P2", "disk")]))           # migrated: used again, no restart needed
+            after = await conn.fetchval("SELECT count(*) FROM ops.incidents")
+            return refused, written, after
+        finally:
+            await store.close()
+            await conn.close()
+
+    refused, written, after = asyncio.run(run())
+    assert refused and "version 2" in refused and written == 0 and after == 1

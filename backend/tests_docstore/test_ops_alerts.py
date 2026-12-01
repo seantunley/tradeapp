@@ -29,6 +29,8 @@ def test_no_traffic_or_no_reading_is_unknown_never_recovery():
     assert "api" not in clear and "database" not in clear
     _, clear = run(api={"requests": 30, "errors": 0, "p95_ms": 40, "minute": "m"})
     assert clear["api"] == "m" and clear["database"] == "1.0"
+    raised, clear = run(api={"requests": 9, "errors": 4, "p95_ms": 40, "minute": "m"})   # 44%: too few to alert,
+    assert "api" not in raised and "api" not in clear                                    # and far from fine
 
 
 def test_each_provider_alone_and_failure_classes():
@@ -50,9 +52,12 @@ def test_pool_disk_and_certificates_raise_and_clear():
     assert {"database_pool", "disk"} <= set(raised) and "a.example in 5 days" in raised["certificates"]["message"]
     invalid, _ = run(certs=[{"host": "c.example", "status": "fail", "detail": "SSLCertVerificationError", "read_at": now}])
     assert invalid["certificates"]["severity"] == "P1"
-    _, clear = run(pool_pct=40, disk_pct=40, certs=[{"host": "b.example", "days_left": 60, "read_at": now}])
+    good = [{"host": "b.example", "days_left": 60, "read_at": now}]
+    _, clear = run(pool_pct=40, disk_pct=40, certs=good, cert_hosts=["b.example"])
     assert {"database_pool", "disk", "certificates"} <= set(clear)
-    _, stale = run(certs=[{"host": "b.example", "days_left": 60, "read_at": now - 3 * 3600}])
+    _, missing = run(certs=good, cert_hosts=["b.example", "api.example"])
+    assert "certificates" not in missing                                           # one host never read: unknown
+    _, stale = run(certs=[{"host": "b.example", "days_left": 60, "read_at": now - 3 * 3600}], cert_hosts=["b.example"])
     assert "certificates" not in stale                                             # an old reading proves nothing
 
 
@@ -65,6 +70,9 @@ def test_evidence_needs_two_distinct_readings_to_open_and_to_close():
     assert ev.update([], {"database": "c"})[1] == []     # one good reading isn't recovery
     assert ev.update([], {})[1] == []                    # no reading: no change
     assert ev.update([], {"database": "d"})[1] == ["database"]
+    old = ops_alerts.Evidence()
+    old._see("disk", "failing", "r1", now=0)
+    assert old._see("disk", "failing", "r2", now=ops_alerts.EVIDENCE_FRESH + 1) == 1   # too long ago: starts again
 
 
 def test_a_valid_certificate_is_cached_and_graded_without_error(monkeypatch):

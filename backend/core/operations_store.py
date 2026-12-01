@@ -18,6 +18,7 @@ INSTANCE = uuid.uuid4().hex
 STARTED = datetime.now(timezone.utc)
 # Who this server process is, so a problem can say which server raised it and where it ran.
 IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat()}
+SCHEMA_VERSION = 3  # ops.meta schema_version that operations_schema.sql sets; older: nothing is written
 STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
 
 
@@ -52,12 +53,17 @@ SELECT s.*, p.b AS p95_bucket FROM s LEFT JOIN p ON p.instance IS NOT DISTINCT F
 ORDER BY s.at DESC, s.instance NULLS FIRST LIMIT $3"""
 
 
+class SchemaOutdated(RuntimeError):
+    """The operations database's schema is older than this code needs: refuse rather than fail half-way."""
+
+
 class OperationsStore:
     def __init__(self):
         self.pool = None
         self._connect_lock = asyncio.Lock()
         self.written_through = None  # the last minute of this server's history stored
         self.pruned_at = float("-inf")  # when the retention deletes last ran
+        self.schema_problem = None  # why this database can't be used yet (an older schema), or None
 
     async def connect(self):
         if not os.getenv("OPS_DATABASE_URL"):
@@ -66,6 +72,18 @@ class OperationsStore:
             if self.pool is None:
                 self.pool = await asyncpg.create_pool(os.environ["OPS_DATABASE_URL"], min_size=1, max_size=2,
                                                       timeout=3, command_timeout=3)
+                self.schema_problem = "unchecked"
+            if self.schema_problem:  # checked until the database is migrated, then never again
+                async with self.pool.acquire(timeout=2) as conn:
+                    try:
+                        version = await conn.fetchval("SELECT value FROM ops.meta WHERE key='schema_version'")
+                    except asyncpg.UndefinedTableError:
+                        version = None
+                self.schema_problem = None if version and int(version) >= SCHEMA_VERSION else (
+                    f"The operations database is at schema version {version or 'none'}; apply operations_schema.sql "
+                    f"(version {SCHEMA_VERSION}). Nothing is stored or sent until then.")
+        if self.schema_problem:
+            raise SchemaOutdated(self.schema_problem)
         return True
 
     async def close(self):
@@ -93,9 +111,9 @@ class OperationsStore:
                 active = {item["service"]: item for item in snapshot["incidents"]}
                 cleared = [s for s in snapshot.get("cleared", []) if s not in active]
                 for item in active.values():
-                    await lifecycle.raise_(conn, INSTANCE, item)
+                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], STARTED)
                 for service in cleared:
-                    await lifecycle.clear(conn, INSTANCE, service)
+                    await lifecycle.clear(conn, INSTANCE, service, IDENTITY["host"], STARTED)
                 await lifecycle.unconfirmed(conn, INSTANCE, list(active) + cleared)
                 # Replaced instances: one on this machine that went quiet before this one started was restarted (a
                 # reload, a crash and restart, a release on the same host). Its report goes; its open incidents are
@@ -106,7 +124,7 @@ class OperationsStore:
                     INSTANCE, IDENTITY["host"], STARTED)
                 if replaced:
                     await lifecycle.hand_over(conn, [r["instance"] for r in replaced], "system",
-                                              f"Replaced by server {INSTANCE[:6]} on the same machine")
+                                              f"Replaced by server {INSTANCE[:6]} on the same machine", successor=INSTANCE)
                 # A server that stopped reporting elsewhere raises a P3 and stays until an operator retires it: lost
                 # capacity never drops off the console on its own. Capacity against the expected count is its own
                 # incident (fleet_capacity).
@@ -128,6 +146,8 @@ class OperationsStore:
                 if time.monotonic() - self.pruned_at >= 60:  # retention once a minute, not every report
                     await conn.execute("DELETE FROM ops.history WHERE observed_at < now()-interval '7 days'")
                     await conn.execute("DELETE FROM ops.incidents WHERE resolved_at < now()-interval '90 days'")
+                    await conn.execute("DELETE FROM ops.alert_events WHERE (sent_at < now()-interval '30 days') "
+                                       "OR (dead_at < now()-interval '90 days')")
                     self.pruned_at = time.monotonic()
         if minutes:
             self.written_through = minutes[-1]["minute"]
@@ -200,7 +220,7 @@ class OperationsStore:
                                        incident_id,actor_id)
                 return row is not None
 
-    async def retire_servers(self, instances, actor_id, reason):
+    async def retire_servers(self, instances, actor_id, reason, incident_id=None):
         """An operator confirms these servers are gone (routes/operations: security operator, strong recent sign-in,
         re-checked under lock). All or nothing: refused (None) unless every one named is still not reporting, so a
         server that came back, or a list that changed since the operator looked, retires nothing. Their reports go
@@ -210,6 +230,11 @@ class OperationsStore:
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                # The incident the operator acted on, checked under the same lock as the retirement: still open and
+                # still this server's (not handed over or reopened elsewhere meanwhile).
+                if incident_id is not None and await conn.fetchval("""SELECT instance FROM ops.incidents
+                        WHERE id=$1 AND resolved_at IS NULL""", incident_id) != instances[0]:
+                    return None
                 live = await conn.fetchval(f"""SELECT count(*) FROM ops.snapshots WHERE instance=ANY($1::text[])
                     AND observed_at >= now()-interval '{STALE}'""", instances)
                 known = await conn.fetchval("""SELECT count(DISTINCT instance) FROM ops.incidents
@@ -218,13 +243,6 @@ class OperationsStore:
                     return None
                 await conn.execute("DELETE FROM ops.snapshots WHERE instance=ANY($1::text[])", instances)
                 return await lifecycle.retire(conn, list(instances), actor_id, reason)
-
-    async def instance_of(self, incident_id):
-        if not await self.connect():
-            return None
-        async with self.pool.acquire(timeout=2) as conn:
-            return await conn.fetchval("SELECT instance FROM ops.incidents WHERE id=$1 AND resolved_at IS NULL",
-                                       incident_id)
 
     async def retire(self):
         """This server is shutting down (a restart, a release): its report goes and its open incidents are handed
@@ -252,6 +270,12 @@ class OperationsStore:
                 "message": f"{live} of {expected} expected servers are reporting"})
         else:
             await lifecycle.clear(conn, "fleet", "capacity")
+
+    async def replay_failed_alerts(self) -> int:
+        if not await self.connect():
+            return 0
+        async with self.pool.acquire(timeout=2) as conn:
+            return await ops_outbox.replay_dead(conn)
 
     async def notify(self):
         """Sends due alert events (core/ops_outbox: durable, leased, retried, dead-lettered)."""
