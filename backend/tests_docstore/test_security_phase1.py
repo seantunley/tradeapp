@@ -189,7 +189,7 @@ def test_a_reset_racing_a_sign_in_keeps_the_new_password(monkeypatch):
         return status, (await db.users.find_one({"id": "ua"}))["password_hash"]
 
     status, final = run(monkeypatch, scenario)
-    assert status == 200 and final == "RESET"                  # the reset wins; the upgrade didn't overwrite it
+    assert status == 401 and final == "RESET"  # the reset wins: the upgrade didn't overwrite it, no session (#83)
 
 
 def test_reset_checks_the_link_before_the_password_and_is_rate_limited(monkeypatch):

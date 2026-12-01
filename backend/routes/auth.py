@@ -38,8 +38,9 @@ from pydantic import BaseModel, EmailStr, Field
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core import login_guard
-from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, get_current_user, hash_password, is_cover_agent, is_manager,
-                       needs_rehash, sign_download_grant, sign_token, validate_new_password, verify_password)
+from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
+                       hash_password, is_cover_agent, is_manager, needs_rehash, sign_download_grant, sign_session,
+                       validate_new_password, verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -100,8 +101,10 @@ async def login(payload: LoginRequest, request: Request):
             async with login_guard.hashing():
                 stronger = await asyncio.to_thread(hash_password, payload.password)
             # Only if the password hasn't changed meanwhile (a reset racing this sign-in must win).
-            await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
-                                      {"$set": {"password_hash": stronger}})
+            upgraded = await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
+                                                 {"$set": {"password_hash": stronger}})
+            if upgraded.modified_count:
+                user["password_hash"] = stronger
         except HTTPException:  # too busy: the upgrade waits for the next sign-in
             pass
     # Soft-deleted accounts (self-service deletion, 30-day tombstone)
@@ -116,12 +119,15 @@ async def login(payload: LoginRequest, request: Request):
                 403,
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
-        if user.get("active") is False:
+        dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
+        if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
-    token = sign_token(user["id"], user["email"], user["role"])
+    # Bound to the password just verified and the epoch read before it: a reset, sign-out or suspension landing
+    # after that read refuses this sign-in or ends the session (sign_session).
+    token = await sign_session(user)
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                             dealership_id=user.get("dealership_id"))
@@ -442,14 +448,15 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     new_hash = await asyncio.to_thread(hash_password, new_password)
     await db.users.update_one(
         {"id": user_id},
-        {"$set": {
+        # A reset signs the account out everywhere (a stolen session stops working).
+        end_sessions({"$set": {
             "password_hash": new_hash,
             # Reset lockout state so a locked account can log in again
             # immediately after a successful reset.
             "failed_login_count": 0,
             "account_locked_until": None,
             "password_updated_at": datetime.now(timezone.utc).isoformat(),
-        }},
+        }}),
     )
 
     return {"status": "ok", "message": "Password updated. You can now sign in."}
@@ -460,12 +467,14 @@ class DownloadGrantRequest(BaseModel):
 
 
 @router.post("/auth/download-grant")
-async def download_grant(payload: DownloadGrantRequest, current: dict = Depends(get_current_user)):
+async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends(current_session)):
     """A five-minute link token for one document path, for opening it outside the app (in-app browser, file
-    download). The endpoint itself still checks the user may see that document."""
+    download). It ends with the session that asked for it. The endpoint itself still checks the user may see that
+    document."""
     if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
         raise HTTPException(400, "Invalid path")
-    return {"token": sign_download_grant(current["id"], payload.path), "expires_in": DOWNLOAD_GRANT_SECONDS}
+    user, claims = session
+    return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
 @router.get("/auth/me")
