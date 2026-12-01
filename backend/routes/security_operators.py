@@ -1,0 +1,134 @@
+"""Who may act on threat detection's findings, and how they prove it (used by routes/security_ops.py).
+
+- Security operator: an admin with `security_operator: true`, granted or removed by another admin
+  (PUT /api/admin/users/{id}/security-operator, with a reason; never on yourself). Every security action needs it.
+- Strong, recent sign-in: the session's `amr` names a passkey ("hwk") or an authenticator code ("otp") and its
+  `auth_time` is within 10 minutes (core.auth.recent_strong_auth). There is no password fallback. Those claims are
+  issued by passkeys and MFA (#80); until #80 is merged no session carries them, so these actions are unavailable
+  (403 {"step_up": "mfa"}) rather than weakly protected.
+- Two-person rule (break-glass): acting on another admin needs a second operator's approval, given within the last
+  10 minutes for that target and action (POST /api/operations/security/approvals), used once, never your own.
+
+Inside the action's transaction the actor is re-read under a row lock: still an admin, still an operator, not
+locked, deleted or archived, and this session not ended. All security actions take one advisory lock, so they run
+one at a time."""
+from __future__ import annotations
+
+import contextlib
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Literal, Optional
+
+import jwt as pyjwt
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StringConstraints
+
+import docstore
+import governance
+from core.auth import password_version, recent_strong_auth, require_admin
+from core.config import JWT_SECRET
+from core.db import db
+
+router = APIRouter()
+
+APPROVALS = "security_approvals"
+APPROVAL_TTL = timedelta(minutes=10)
+STEP_UP = {"step_up": "mfa", "detail": "Confirm with your passkey or authenticator code"}
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+UserAction = Literal["lock", "unlock", "release", "sign-out"]
+
+
+def _token(request: Request) -> str:
+    return (request.headers.get("authorization") or "")[7:]
+
+
+def step_up(request: Request) -> Optional[JSONResponse]:
+    """None with a recent passkey or authenticator-code sign-in; otherwise the 403 that says so."""
+    return None if recent_strong_auth(_token(request)) else JSONResponse(STEP_UP, 403)
+
+
+@contextlib.asynccontextmanager
+async def operator_transaction(request: Request, current: dict, *, operator: bool = True):
+    """One transaction for the change and its audit record, with the actor re-checked under a row lock."""
+    await docstore.prepare(db, ["users", APPROVALS, governance.AUDIT_COLLECTION, "security_events"])
+    async with docstore.transaction(db):
+        await docstore.lock("security:actions")  # ponytail: all security actions one at a time; they are rare
+        me = (await db.users.find_locked({"id": current["id"]}) or [None])[0] or {}
+        claims = pyjwt.decode(_token(request), JWT_SECRET, algorithms=["HS256"])
+        if (me.get("role") != "admin" or me.get("security_locked_at") or me.get("deleted_at") or me.get("archived_at")
+                or (me.get("sessions_valid_from") and claims.get("iat", 0) <= me["sessions_valid_from"])
+                or (claims.get("pwv") and claims["pwv"] != password_version(me.get("password_hash")))):
+            raise HTTPException(403, "Your account can no longer do this. Sign in again.")
+        if operator and not me.get("security_operator"):
+            raise HTTPException(403, "Security operator permission is needed for this.")
+        yield
+
+
+async def use_approval(actor_id: str, approver_id: Optional[str], target_id: str, action: str) -> str:
+    """Inside operator_transaction: consume another operator's unexpired approval for exactly this target and action."""
+    if not approver_id:
+        raise HTTPException(409, "That is an admin account: a second security operator must approve this first.")
+    if approver_id == actor_id:
+        raise HTTPException(409, "You can't approve your own action; a second security operator must.")
+    now = datetime.now(timezone.utc).isoformat()
+    found = await db[APPROVALS].find_locked({"approver_id": approver_id, "target_id": target_id, "action": action,
+                                             "used_at": None, "expires_at": {"$gt": now}})
+    approver = (await db.users.find_locked({"id": approver_id}) or [None])[0] or {}
+    if not found or not approver.get("security_operator") or approver.get("role") != "admin" \
+            or approver.get("security_locked_at") or approver.get("deleted_at") or approver.get("archived_at"):
+        raise HTTPException(409, "No current approval from that operator for this action (approvals last 10 minutes).")
+    await db[APPROVALS].update_one({"id": found[0]["id"]}, {"$set": {"used_at": now, "used_by": actor_id}})
+    return found[0]["id"]
+
+
+class OperatorBody(BaseModel):
+    enabled: bool
+    reason: Reason
+
+
+@router.put("/api/admin/users/{user_id}/security-operator")
+async def set_security_operator(user_id: str, body: OperatorBody, request: Request, current: dict = Depends(require_admin)):
+    if user_id == current["id"]:
+        raise HTTPException(400, "You can't change your own security operator permission; another admin must.")
+    if (ask := step_up(request)) is not None:
+        return ask
+    async with operator_transaction(request, current, operator=False):
+        target = (await db.users.find_locked({"id": user_id}) or [None])[0]
+        if not target:
+            raise HTTPException(404, "User not found")
+        if body.enabled and target.get("role") != "admin":
+            raise HTTPException(409, "Only an admin can be a security operator.")
+        await db.users.update_one({"id": user_id}, {"$set": {
+            "security_operator": body.enabled, "security_operator_by": current["id"],
+            "security_operator_at": datetime.now(timezone.utc).isoformat()}})
+        await governance.record(f"security.operator_{'granted' if body.enabled else 'removed'}",
+                                f"Security operator {'granted to' if body.enabled else 'removed from'} {target.get('email')}",
+                                entity_type="users", entity_id=user_id, details={"reason": body.reason})
+    return {"ok": True, "user_id": user_id, "security_operator": body.enabled}
+
+
+class ApprovalBody(BaseModel):
+    target_id: str
+    action: UserAction
+    reason: Reason
+
+
+@router.post("/api/operations/security/approvals")
+async def approve(body: ApprovalBody, request: Request, current: dict = Depends(require_admin)):
+    """A second operator's approval for one action on one admin account, valid 10 minutes and used once."""
+    if body.target_id == current["id"]:
+        raise HTTPException(400, "You can't approve an action on your own account.")
+    if (ask := step_up(request)) is not None:
+        return ask
+    now = datetime.now(timezone.utc)
+    doc = {"id": uuid.uuid4().hex, "target_id": body.target_id, "action": body.action, "approver_id": current["id"],
+           "reason": body.reason, "at": now.isoformat(), "expires_at": (now + APPROVAL_TTL).isoformat(), "used_at": None}
+    async with operator_transaction(request, current):
+        if not await db.users.find_one({"id": body.target_id}, {"_id": 0, "id": 1}):
+            raise HTTPException(404, "User not found")
+        await db[APPROVALS].insert_one(dict(doc))
+        await governance.record("security.approval", f"Security: approved {body.action} on {body.target_id}",
+                                entity_type="users", entity_id=body.target_id,
+                                details={"reason": body.reason, "approval_id": doc["id"]})
+    return {"approval_id": doc["id"], "expires_at": doc["expires_at"]}
