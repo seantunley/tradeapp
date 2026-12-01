@@ -14,6 +14,31 @@ export function setUnauthorizedHandler(handler: ((reason?: string) => void) | nu
   onUnauthorized = handler;
 }
 
+// Dealer groups: the dealership a group manager is working in, or "all" (see features/groups). Sent with every
+// request; the server checks it is one of theirs and ignores it for everyone else.
+let actingDealership: string | null = null;
+const actingListeners = new Set<() => void>();
+export function getActingDealership() {
+  return actingDealership;
+}
+export function setActingDealership(id: string | null) {
+  if (id === actingDealership) return;
+  actingDealership = id;
+  actingListeners.forEach((l) => l());
+}
+// In "all" view the server accepts changes only for the dealership named, so a screen showing one record (a
+// vehicle) names that record's dealership for the changes made from it. Reads keep "all".
+let recordDealership: string | null = null;
+export function setRecordDealership(id: string | null) {
+  recordDealership = id;
+}
+export function subscribeActingDealership(listener: () => void) {
+  actingListeners.add(listener);
+  return () => {
+    actingListeners.delete(listener);
+  };
+}
+
 export async function apiFetch(path: string, options: RequestInit = {}) {
   const token = await storage.secureGet<string>(TOKEN_KEY, "");
   const headers: Record<string, string> = {
@@ -22,6 +47,9 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
     ...((options.headers as Record<string, string>) || {}),
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
+  const writing = (options.method || "GET").toUpperCase() !== "GET";
+  const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
+  if (forRequest && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = forRequest;
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
   const text = await res.text();
   let data: any = null;

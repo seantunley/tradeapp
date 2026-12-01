@@ -9,6 +9,7 @@ from core.auth import get_current_user, require_admin
 from core.config import BILLING_FEE_ZAR
 from core.db import db
 from core.dealerships import _get_user_dealership_id
+from core.tenancy import visible_dealerships
 from core.deals import _compute_deal_profit, auto_expire_pending_deal_outcomes
 from core.report_catalog import REPORT_CATALOG
 from core.storage import _valid_front_photo
@@ -115,7 +116,7 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
         if my_dship:
             query["$and"] = [{
                 "$or": [
-                    {"dealership_id": my_dship},
+                    {"dealership_id": await visible_dealerships(current)},
                     # Legacy submissions without dealership_id — fall back to
                     # the ownership check.
                     {"dealer_id": current.get("id")},
@@ -205,7 +206,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
         if my_dship:
             query["$and"].append({
                 "$or": [
-                    {"dealership_id": my_dship},
+                    {"dealership_id": await visible_dealerships(current)},
                     {"dealer_id": current.get("id")},
                 ],
             })

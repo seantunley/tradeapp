@@ -3,6 +3,9 @@ import os
 import sys
 
 os.environ.setdefault("APP_ENV", "test")  # tests are not production (see core.config)
+# What core.config requires, for test modules that import the app at load time (test_operations.py).
+for _key, _value in (("DB_NAME", "unused"), ("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only")):
+    os.environ.setdefault(_key, _value)
 
 
 def use_test_db(monkeypatch, db):

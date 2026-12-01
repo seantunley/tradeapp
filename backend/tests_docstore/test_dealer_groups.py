@@ -1,0 +1,335 @@
+"""Dealer groups: a group manager works across the group's dealerships from one login (all of them at once on list
+screens, or one at a time), and nobody else's isolation changes. Groups are managed by admins only."""
+from test_api_core import URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+
+
+def acting(token, dealership):
+    return {**auth(token), "X-Dealership-Id": dealership}
+
+
+def ids(resp):
+    return sorted(s["id"] for s in resp.json()["submissions"])
+
+
+def with_group(monkeypatch, scenario):
+    """Dealerships DA and DB (test_api_core) plus DC; a car in each; group "North" = DA + DB, run by user a."""
+    async def wrapped(api, tokens, db):
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        base = {"status": "priced", "year": 2021, "make_name": "Kia", "model_name": "Rio", "vin": "KNADN512AM0000001",
+                "created_at": "2026-11-20T00:00:00+00:00"}
+        await db.submissions.insert_many([{**base, "id": "sub-a", "reference": "TA-1", "dealership_id": "DA", "dealer_id": "ua"},
+                                          {**base, "id": "sub-c", "reference": "TA-3", "dealership_id": "DC", "dealer_id": "uc"}])
+        adm = auth(tokens["admin"])
+        g = (await api.post("/api/admin/dealer-groups", json={"name": "North", "dealership_ids": ["DA", "DB"]},
+                            headers=adm)).json()["group"]
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
+        return await scenario(api, tokens, db, g)
+    return run(monkeypatch, wrapped)
+
+
+def test_group_manager_sees_the_group_and_nothing_else(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        a = tokens["a"]
+        return {
+            "home": ids(await api.get("/api/submissions/my", headers=auth(a))),
+            "all": ids(await api.get("/api/submissions/my", headers=acting(a, "all"))),
+            "switched": ids(await api.get("/api/submissions/my", headers=acting(a, "DB"))),
+            "outside": (await api.get("/api/submissions/my", headers=acting(a, "DC"))).status_code,
+            "group car": (await api.get("/api/submissions/sub-b", headers=auth(a))).status_code,
+            "other car": (await api.get("/api/submissions/sub-c", headers=auth(a))).status_code,
+            "me": (await api.get("/api/auth/me", headers=auth(a))).json()["user"]["dealer_group"],
+        }
+
+    out = with_group(monkeypatch, scenario)
+    assert out["home"] == ["sub-a"]                     # no header: the home dealership
+    assert out["all"] == ["sub-a", "sub-b"]             # one window across the group
+    assert out["switched"] == ["sub-b"]                 # one dealership at a time
+    assert out["outside"] == 403                        # can't act for a dealership outside the group
+    assert out["group car"] == 200 and out["other car"] == 403
+    assert out["me"]["name"] == "North" and [d["id"] for d in out["me"]["dealerships"]] == ["DA", "DB"]
+
+
+def test_records_go_to_the_chosen_dealership(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        await api.post("/api/suppliers", json={"name": "Panel Pro"}, headers=acting(tokens["a"], "DB"))
+        return (await db.suppliers.find_one({"name": "Panel Pro"}))["dealership_id"]
+
+    assert with_group(monkeypatch, scenario) == "DB"
+
+
+def test_everyone_else_stays_isolated_and_removal_is_immediate(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        adm, b = auth(tokens["admin"]), tokens["b"]
+        out = {
+            # b (DB, not a group manager) can't see DA, and can't borrow a group header
+            "b sees DA car": (await api.get("/api/submissions/sub-a", headers=auth(b))).status_code,
+            "b header DA": ids(await api.get("/api/submissions/my", headers=acting(b, "DA"))),
+        }
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
+        out["after removal"] = (await api.get("/api/submissions/sub-b", headers=auth(tokens["a"]))).status_code
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
+        await api.patch(f"/api/admin/dealer-groups/{g['id']}", json={"dealership_ids": ["DA"]}, headers=adm)
+        out["dealership taken out"] = (await api.get("/api/submissions/sub-b", headers=auth(tokens["a"]))).status_code
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["b sees DA car"] == 403 and "sub-a" not in out["b header DA"]
+    assert out["after removal"] == 403 and out["dealership taken out"] == 403
+
+
+def test_a_group_never_covers_its_own_cars(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "agreement_accepted_at": "2026-12-01T00:00:00+00:00"}})
+        listed = await api.get("/api/cover/submissions", headers=auth(tokens["a"]))
+        own_group = (await api.post("/api/submissions/sub-b/covers", json={"price_zar": 1000},
+                                    headers=auth(tokens["a"]))).status_code
+        return listed.status_code, [s["id"] for s in listed.json().get("submissions", [])], own_group
+
+    status, listed, own_group = with_group(monkeypatch, scenario)
+    assert status == 200 and "sub-b" not in listed and "sub-a" not in listed
+    assert own_group == 403
+
+
+def test_groups_are_admin_only(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        a = auth(tokens["a"])
+        return [(await api.request(m, u, headers=a, json=body)).status_code for m, u, body in (
+            ("GET", "/api/admin/dealer-groups", None),
+            ("POST", "/api/admin/dealer-groups", {"name": "Mine", "dealership_ids": ["DC"]}),
+            ("PATCH", f"/api/admin/dealer-groups/{g['id']}", {"dealership_ids": ["DA", "DB", "DC"]}),
+            ("PUT", "/api/admin/users/ub/dealer-group", {"group_id": g["id"]}))]
+
+    assert with_group(monkeypatch, scenario) == [403, 403, 403, 403]
+
+
+# ---- PR #89 review: writes bound to the acting dealership, live dealerships only, serialised group changes
+import asyncio  # noqa: E402
+
+
+def test_changes_only_touch_the_acting_dealership(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        a, url = tokens["a"], "/api/submissions/sub-b/market-values/refresh"
+        out = {
+            "read B while acting A": (await api.get("/api/submissions/sub-b", headers=acting(a, "DA"))).status_code,
+            "change B while acting A": (await api.post(url, headers=acting(a, "DA"))).status_code,
+            "change B in all view": (await api.post(url, headers=acting(a, "all"))).status_code,
+            "change B while acting B": (await api.post(url, headers=acting(a, "DB"))).status_code,
+        }
+        before = await db.report_orders.count_documents({})
+        out["paid report on B while acting A"] = (await api.post(
+            "/api/submissions/sub-b/reports", json={"type": "bmw_options", "accepted_charge": True},
+            headers=acting(a, "DA"))).status_code
+        out["no charge recorded"] = await db.report_orders.count_documents({}) == before
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["read B while acting A"] == 200                       # reading spans the group
+    assert out["change B while acting A"] == 403 and out["change B in all view"] == 403
+    assert out["change B while acting B"] == 200
+    assert out["paid report on B while acting A"] == 403 and out["no charge recorded"]
+
+
+def test_only_live_dealerships_and_groups_count(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        a, adm, out = tokens["a"], auth(tokens["admin"]), {}
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": False}})
+        out["suspended member: read"] = (await api.get("/api/submissions/sub-b", headers=auth(a))).status_code
+        out["suspended member: act"] = (await api.get("/api/submissions/my", headers=acting(a, "DB"))).status_code
+        out["suspended member: listed"] = [d["id"] for d in (await api.get("/api/auth/me", headers=auth(a))).json()["user"]["dealer_group"]["dealerships"]]
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": True}})
+        out["add suspended dealership"] = (await api.patch(f"/api/admin/dealer-groups/{g['id']}",
+                                                           json={"dealership_ids": ["DA", "DB", "nope"]}, headers=adm)).status_code
+        await db.users.update_one({"id": "ub"}, {"$set": {"active": False}})
+        out["suspended user as manager"] = (await api.put("/api/admin/users/ub/dealer-group",
+                                                          json={"group_id": g["id"]}, headers=adm)).status_code
+        await api.delete(f"/api/admin/dealer-groups/{g['id']}", headers=adm)
+        out["deleted group: act"] = ids(await api.get("/api/submissions/my", headers=acting(a, "DB")))
+        out["deleted group: membership"] = (await db.users.find_one({"id": "ua"})).get("dealer_group_id")
+        entry = await db.trash.find_one({"collection": "dealer_groups"}, {"_id": 0, "id": 1})
+        await api.post(f"/api/admin/trash/{entry['id']}/restore", headers=adm)
+        out["restored group: membership"] = (await db.users.find_one({"id": "ua"})).get("dealer_group_id")
+        out["restored group: act"] = ids(await api.get("/api/submissions/my", headers=acting(a, "DB")))
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["suspended member: read"] == 403 and out["suspended member: act"] == 403
+    assert out["suspended member: listed"] == ["DA"]
+    assert out["add suspended dealership"] == 400 and out["suspended user as manager"] == 400
+    # No longer a group manager: the header is ignored and only their own dealership is shown.
+    assert out["deleted group: act"] == ["sub-a"] and out["deleted group: membership"] is None
+    assert out["restored group: membership"] is None and out["restored group: act"] == ["sub-a"]  # no revived reach
+
+
+def test_membership_and_deletion_are_serialised(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        adm = auth(tokens["admin"])
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
+        await asyncio.gather(api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm),
+                             api.delete(f"/api/admin/dealer-groups/{g['id']}", headers=adm))
+        member = (await db.users.find_one({"id": "ua"})).get("dealer_group_id")
+        group = await db.dealer_groups.find_one({"id": g["id"]})
+        return member, group
+
+    member, group = with_group(monkeypatch, scenario)
+    assert not (member and group is None)          # never a member of a group that no longer exists
+
+
+def test_exports_and_downloads_follow_the_group(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        await db.stock_items.insert_many([{"id": "st-a", "dealership_id": "DA", "make_name": "Kia", "sold": False},
+                                          {"id": "st-b", "dealership_id": "DB", "make_name": "Audi", "sold": False},
+                                          {"id": "st-c", "dealership_id": "DC", "make_name": "Opel", "sold": False}])
+        csv_all = (await api.get("/api/stock/export.csv", headers=acting(tokens["a"], "all"))).text
+        csv_b = (await api.get("/api/stock/export.csv", headers=acting(tokens["a"], "DB"))).text
+        grant = (await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-b/profit-analysis.pdf"},
+                                headers=auth(tokens["a"]))).json()
+        grant_c = await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-c/profit-analysis.pdf"},
+                                 headers=auth(tokens["a"]))
+        url = grant.get("url") or f"/api/submissions/sub-b/profit-analysis.pdf?access_token={grant.get('token')}"
+        return csv_all, csv_b, (await api.get(url)).status_code, grant_c
+
+    csv_all, csv_b, download, grant_c = with_group(monkeypatch, scenario)
+    assert "Kia" in csv_all and "Audi" in csv_all and "Opel" not in csv_all
+    assert "Audi" in csv_b and "Kia" not in csv_b
+    assert download != 403
+
+
+def test_all_view_names_no_dealership_for_a_change(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        r = await api.post("/api/suppliers", json={"name": "Panel Pro"}, headers=acting(tokens["a"], "all"))
+        return r.status_code, r.json().get("detail"), await db.suppliers.count_documents({"name": "Panel Pro"})
+
+    status, detail, created = with_group(monkeypatch, scenario)
+    assert status == 400 and "viewing only" in detail and created == 0   # never silently the home dealership
+
+
+def test_reads_never_start_a_lookup_for_another_dealership(monkeypatch):
+    from routes import submissions
+    looked_up = []
+
+    async def fake_lookup(sub, **_):
+        looked_up.append(sub["id"])
+        return {}
+    monkeypatch.setattr(submissions, "_ensure_market_values", fake_lookup)
+
+    async def scenario(api, tokens, db, g):
+        a = tokens["a"]
+        for headers in (acting(a, "DA"), acting(a, "all")):
+            assert (await api.get("/api/submissions/sub-b", headers=headers)).status_code == 200
+        before = list(looked_up)
+        await api.get("/api/submissions/sub-b", headers=acting(a, "DB"))
+        await api.get("/api/submissions/sub-a", headers=auth(a))
+        return before
+
+    before = with_group(monkeypatch, scenario)
+    assert before == []                                    # reading B as A, or in "all" view: no vendor call
+    assert looked_up == ["sub-b", "sub-a"]                 # acting as the car's own dealership: looked up
+
+
+def test_every_purchase_rechecks_who_is_buying():
+    """Every paid write goes through billing.spend_guard with the buyer, so recheck_reach runs in its transaction."""
+    import ast
+    import pathlib
+    calls = [n for p in pathlib.Path("routes").glob("*.py") for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "spend_guard"]
+    assert len(calls) >= 5 and all(len(c.args) + len(c.keywords) == 3 for c in calls)
+
+
+def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
+    """Every revocation, by any route, is seen by a purchase or waits for it (locked rows, core.tenancy)."""
+    async def scenario(api, tokens, db, g):
+        import time
+        from routes import billing
+        await db.dealerships.update_many({}, {"$set": {"pay_in_arrears": True}})  # wallet balance is not under test
+        adm = auth(tokens["admin"])
+        ua = await db.users.find_one({"id": "ua"})
+        from core.auth import password_version
+
+        def session():  # what sign-in attached when the request started: a group manager acting for DB
+            return {"id": "ua", "role": "dealer", "dealership_id": "DB", "dealership_ids": ["DA", "DB"],
+                    "dealer_group_id": g["id"], "_session": {"iat": time.time(), "sv": ua.get("session_gen") or 0,
+                                                             "pwv": password_version(ua["password_hash"])}}
+
+        async def buy(user=None, dealership="DB"):
+            try:
+                async with billing.spend_guard(dealership, "test", user or session()):
+                    return 200
+            except Exception as e:  # HTTPException
+                return getattr(e, "status_code", repr(e))
+
+        out = {"member": await buy(), "all view": await buy({**session(), "view_all": True}),
+               "group dealership not acted for": await buy(dealership="DA"),   # acting for DB: DA is refused
+               "dealer, no dealership": await buy(dealership=None),
+               "admin, nothing charged": await buy({"id": "adm", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, None),
+               # a session that still says admin, for a user who is a dealer now: checked as the dealer
+               "stale admin, no dealership": await buy({"id": "ub", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, None),
+               "stale admin, other dealership": await buy({"id": "ub", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, "DA"),
+               "stale admin, own dealership": await buy({"id": "ub", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, "DB")}
+        stale = session()
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
+        out["removed from group"] = await buy(stale)
+        # The next request after removal: an ordinary dealer acting for the home dealership.
+        out["own dealership still fine"] = await buy({**session(), "dealership_id": "DA", "dealership_ids": None,
+                                                      "dealer_group_id": None}, "DA")
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
+        await api.patch("/api/admin/dealerships/DB", json={"active": False}, headers=adm)
+        out["target suspended"] = await buy()
+        await api.patch("/api/admin/dealerships/DB", json={"active": True}, headers=adm)
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": False}})
+        out["home suspended"] = await buy()
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": True}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"security_hold_until": "2999-01-01T00:00:00+00:00"}})
+        out["security hold"] = await buy()
+        await db.users.update_one({"id": "ua"}, {"$unset": {"security_hold_until": ""},
+                                                 "$set": {"security_locked_at": "2026-12-01T09:00:00+00:00"}})
+        out["security lock"] = await buy()
+        await db.users.update_one({"id": "ua"}, {"$unset": {"security_locked_at": ""}})
+        stale = session()
+        await db.users.update_one({"id": "ua"}, {"$set": {"password_hash": "$2b$12$changed"}})
+        out["password changed"] = await buy(stale)
+        await db.users.update_one({"id": "ua"}, {"$set": {"password_hash": ua["password_hash"]}})
+
+        # Any revocation that starts while a purchase is in flight waits for it, and the next purchase is refused:
+        # a group removal (admin route), and a sign-out written straight to the user row (any route).
+        order = []
+
+        async def slow_purchase():
+            async with billing.spend_guard("DB", "test", session()):
+                await asyncio.sleep(0.3)
+                order.append("charged")
+
+        async def revoke():
+            await asyncio.sleep(0.1)
+            await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
+            order.append("removed")
+
+        async def sign_out():
+            await asyncio.sleep(0.1)
+            await db.users.update_one({"id": "ua"}, {"$set": {"sessions_valid_from": time.time()}})
+            order.append("signed out")
+
+        stale = session()
+        await asyncio.gather(slow_purchase(), revoke())
+        out["after removal"] = await buy(stale)
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
+        stale = session()
+        await asyncio.gather(slow_purchase(), sign_out())
+        out["order"] = order
+        out["after sign-out"] = await buy(stale)
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["member"] == 200 and out["all view"] == 400
+    assert out["group dealership not acted for"] == 403 and out["dealer, no dealership"] == 400
+    assert out["admin, nothing charged"] == 200
+    assert out["stale admin, no dealership"] == 400 and out["stale admin, other dealership"] == 403
+    assert out["stale admin, own dealership"] == 200
+    assert out["removed from group"] == 403 and out["own dealership still fine"] == 200
+    assert out["target suspended"] == 403 and out["home suspended"] == 403
+    assert out["security hold"] == 429 and out["security lock"] == 403 and out["password changed"] == 401
+    assert out["order"] == ["charged", "removed", "charged", "signed out"]
+    assert out["after removal"] == 403 and out["after sign-out"] == 401

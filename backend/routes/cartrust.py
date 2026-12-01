@@ -23,6 +23,7 @@ from services.kredo_support import _condition_label_from_score, _extract_plate_f
 from core.auth import get_current_user, get_user_flexible
 from core.config import IS_PRODUCTION, CLOUDINARY_ENABLED, logger
 from core.db import db
+from core.tenancy import owns
 from core.util import now_utc
 from core.vin import clean_vin
 
@@ -73,7 +74,7 @@ async def kredo_cartrust_order(
     if not sub:
         raise HTTPException(404, "Submission not found")
     # Access control — dealers only their own dealership.
-    if sub.get("dealership_id") != current.get("dealership_id"):
+    if not await owns(current, sub):
         raise HTTPException(403, "You cannot order a report for another dealership")
 
     vin = clean_vin(sub.get("vin"))

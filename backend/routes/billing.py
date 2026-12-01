@@ -40,6 +40,7 @@ from typing import Any, Literal, Optional
 
 import docstore
 from core import invoice_ledger
+from core.tenancy import recheck_admin
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, EmailStr, Field
 
@@ -94,15 +95,17 @@ def init_billing_module(
 # through to the server-side dependency callables stored by
 # `init_billing_module`, while still letting FastAPI resolve Header/Query
 # args via the shim's own signature.
-from fastapi import Header  # noqa: E402
+from fastapi import Header, Request  # noqa: E402
 
 
-async def _dep_current_user(authorization: Optional[str] = Header(None)) -> dict:
-    return await _get_current_user(authorization=authorization)
+async def _dep_current_user(request: Request, authorization: Optional[str] = Header(None),
+                            x_dealership_id: Optional[str] = Header(None)) -> dict:
+    # The dealership header too, so a group manager's billing screens follow the dealership they chose.
+    return await _get_current_user(request=request, authorization=authorization, x_dealership_id=x_dealership_id)
 
 
-async def _dep_require_admin(authorization: Optional[str] = Header(None)) -> dict:
-    user = await _get_current_user(authorization=authorization)
+async def _dep_require_admin(request: Request, authorization: Optional[str] = Header(None)) -> dict:
+    user = await _get_current_user(request=request, authorization=authorization)
     return await _require_admin(current=user)
 
 
@@ -327,7 +330,7 @@ async def assert_dealership_active(dealership_id: str, feature: str = "this feat
 
 
 # Read or written inside a guarded purchase: the wallet ledgers, plus what the purchase paths insert.
-SPEND_COLLECTIONS = ("dealerships", "dealer_payments", "submissions", "vin_report_orders", "report_orders",
+SPEND_COLLECTIONS = ("users", "dealer_groups", "dealerships", "dealer_payments", "submissions", "vin_report_orders", "report_orders",
                      "deposit_refunds", "cover_offers")
 # Everything a money transaction touches (payments, refunds, invoices): created before the transaction starts, since
 # a collection's first use in a process takes a connection of its own (#37 RR-28).
@@ -336,18 +339,22 @@ MONEY_COLLECTIONS = SPEND_COLLECTIONS + ("counters", "dealer_invoices", "invoice
 
 
 @contextlib.asynccontextmanager
-async def spend_guard(dealership_id: Optional[str], feature: str):
+async def spend_guard(dealership_id: Optional[str], feature: str, user: dict):
     """One purchase per dealership at a time (#37 RR-4). Inside the block the balance is checked fresh, under a
     lock held until the block's transaction commits, and the caller writes its charge (or its in-flight order) in
     the block. A second purchase waits, then sees the first one, so simultaneous purchases can't all pass a check
-    made before any of them was charged."""
-    if not dealership_id:
-        yield
-        return
+    made before any of them was charged. `user` (whoever is buying) is required: their right to charge this
+    dealership is checked again in the same transaction, on locked rows (core.tenancy.recheck_reach).
+    No dealership_id (nothing to charge) is allowed only for a user who is an admin as read there, under lock;
+    anyone else is refused (400) instead of buying unchecked."""
+    from core.tenancy import recheck_reach
     await docstore.prepare(_db, SPEND_COLLECTIONS)  # before the transaction takes its connection (#37 RR-22)
     async with docstore.transaction(_db):
-        await docstore.lock("wallet-spend:" + dealership_id)
-        await assert_dealership_active(dealership_id, feature)
+        if dealership_id:
+            await docstore.lock("wallet-spend:" + dealership_id)
+        await recheck_reach(user, dealership_id)
+        if dealership_id:
+            await assert_dealership_active(dealership_id, feature)
         yield
 
 
@@ -650,6 +657,7 @@ async def admin_record_payment(
     await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
     async with docstore.transaction(_db):
         await docstore.lock("dealer-payment:" + idempotency_key)
+        await recheck_admin(current)  # the admin as stored now, under lock
         prior = await _prior_payment(idempotency_key, fingerprint)
         if prior:
             return {"payment": prior, "duplicate": True}
@@ -771,6 +779,7 @@ async def admin_record_deposit_refund(
     await docstore.prepare(_db, MONEY_COLLECTIONS)  # before the transaction takes its connection (RR-28)
     async with docstore.transaction(_db):
         await docstore.lock("deposit-refund:" + idempotency_key)
+        await recheck_admin(current)
         prior = await _prior_by_key(_db.deposit_refunds, idempotency_key, fingerprint, lambda p: _refund_fingerprint(
             p.get("dealership_id"), p.get("amount_cents") or 0, p.get("refund_date"), p.get("bank_reference")))
         if prior:

@@ -23,6 +23,9 @@ export type User = {
   referral_code?: string | null;
   referred_by?: string | null;
   dealership?: { id: string; name: string; address?: string; active?: boolean } | null;
+  // Dealer groups: a group manager's dealerships (home first), and the group for the switcher.
+  dealership_ids?: string[];
+  dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string }[] } | null;
 };
 
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */

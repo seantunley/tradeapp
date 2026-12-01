@@ -134,7 +134,7 @@ async def kredo_vin_history(
             raise HTTPException(403, "You cannot access this submission")
         # A fresh (paid) lookup is the owning dealership's to order; a cover agent from another dealership may
         # only see what the owner already ordered (RTE-19..28).
-        if not is_admin and not payload.cache_only and sub.get("dealership_id") != current.get("dealership_id"):
+        if not is_admin and not payload.cache_only and not await owns(current, sub):
             payload.cache_only = True
 
         cached = ((sub.get("reports") or {}).get("kredo_vin_history") or None)

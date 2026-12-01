@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Submission, ReportOrder } from "@/src/types/vehicle";
 import { makeStyles } from "@/src/styles/vehicleDetail";
 import { useThemeColors } from "@/src/theme/ThemeContext";
-import { apiFetch } from "@/src/api";
+import { apiFetch, setRecordDealership } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { type TuValuesState } from "@/src/features/vehicle/vehicleTypes";
 
@@ -59,12 +59,20 @@ export function useVehicleCore() {
   // managerial (`is_pricing_agent`) users on that dealership can EDIT
   // it. Computed as a plain expression so it stays in sync with `sub`
   // on every render — hooks aren't needed here.
+  // Dealer groups: changes made from this screen are for this car's dealership (see api.ts).
+  const subDealership = sub?.dealership_id ?? null;
+  useEffect(() => {
+    setRecordDealership(subDealership);
+    return () => setRecordDealership(null);
+  }, [subDealership]);
   const isOwningDealer = !!(
     user?.role === "dealer" &&
     sub &&
     (
       ((sub.dealership_id) && (user.dealership_id) &&
         (sub.dealership_id === user.dealership_id)) ||
+      // a group manager owns every car in the group
+      (!!sub.dealership_id && (user.dealership_ids || []).includes(sub.dealership_id)) ||
       (sub.dealer_id && sub.dealer_id === user?.id)
     )
   );

@@ -13,6 +13,7 @@ from services.cartrust_ownership import _derive_ownership_status, _derive_owners
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.db import db
+from core.tenancy import owns
 
 router = APIRouter()
 
@@ -27,7 +28,7 @@ async def kredo_cartrust_status(
     if not sub:
         raise HTTPException(404, "Submission not found")
     if current.get("role") != "admin":
-        if sub.get("dealership_id") != current.get("dealership_id"):
+        if not await owns(current, sub):
             raise HTTPException(403, "You cannot view a report for another dealership")
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report:
@@ -188,7 +189,7 @@ async def kredo_cartrust_pdf(
     if not sub:
         raise HTTPException(404, "Submission not found")
     if current.get("role") != "admin":
-        if sub.get("dealership_id") != current.get("dealership_id"):
+        if not await owns(current, sub):
             raise HTTPException(403, "You cannot access this report")
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report or report.get("status") != "completed":

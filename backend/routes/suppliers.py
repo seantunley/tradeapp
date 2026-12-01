@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 from core.auth import is_manager, is_cover_agent, get_current_user
 from core.db import db
 from core.dealerships import _get_user_dealership_id
-from core.tenancy import owns
+from core.tenancy import owns, visible_dealerships
 from core.util import now_utc
 
 
@@ -116,7 +116,7 @@ async def list_suppliers(current: dict = Depends(get_current_user)):
         return {"suppliers": []}
 
     cursor = db.suppliers.find(
-        {"dealership_id": dealership_id, "deleted_at": {"$in": [None, False]}},
+        {"dealership_id": await visible_dealerships(current), "deleted_at": {"$in": [None, False]}},
         {"_id": 0},
     ).sort([("name", 1)])
     docs = await cursor.to_list(500)

@@ -1,0 +1,166 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { apiFetch } from "@/src/api";
+import { colors, radius, spacing } from "@/src/theme";
+import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
+import type { Dealer } from "@/src/features/dealers/model";
+
+type Group = {
+  id: string;
+  name: string;
+  dealership_ids: string[];
+  managers: { id: string; email: string; dealer_info?: { first_name?: string; last_name?: string } }[];
+};
+
+/**
+ * User Manager → Dealer groups: a group is a set of dealerships; its group managers sign in once and work across
+ * all of them (backend core/tenancy.py). Admin only.
+ */
+export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
+  visible: boolean;
+  onClose: () => void;
+  dealerships: DealershipStub[];
+  dealers: Dealer[];
+}) {
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [managerQuery, setManagerQuery] = useState<Record<string, string>>({});
+
+  const fetchGroups = () => apiFetch("/api/admin/dealer-groups").then((r: any) => (r?.groups || []) as Group[]);
+  const load = useCallback(async () => {
+    try {
+      setGroups(await fetchGroups());
+      setError(null);
+    } catch (e: any) {
+      setError(e?.message || "Could not load groups");
+    }
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
+    let live = true;
+    fetchGroups()
+      .then((g) => live && (setGroups(g), setError(null)))
+      .catch((e: any) => live && setError(e?.message || "Could not load groups"));
+    return () => {
+      live = false;
+    };
+  }, [visible]);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      await load();
+    } catch (e: any) {
+      setError(e?.message || "That didn't work");
+    }
+  };
+  const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  const dealershipChips = (selected: string[], onToggle: (id: string) => void, prefix: string) => (
+    <View style={s.wrap}>
+      {dealerships.map((d) => (
+        <Pressable key={d.id} testID={`${prefix}-${d.id}`} onPress={() => onToggle(d.id)}
+          style={[s.chip, selected.includes(d.id) && s.chipOn]}>
+          <Text style={[s.chipText, selected.includes(d.id) && s.chipTextOn]}>{d.name}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={s.backdrop}>
+        <View style={s.card} testID="dealer-groups-modal">
+          <View style={s.head}>
+            <Text style={s.title}>Dealer groups</Text>
+            <Pressable onPress={onClose} accessibilityRole="button" testID="dealer-groups-close">
+              <Text style={s.link}>Close</Text>
+            </Pressable>
+          </View>
+          <Text style={s.hint}>A group manager signs in once and works across every dealership in their group.</Text>
+          {error ? <Text style={s.error}>{error}</Text> : null}
+          <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ gap: spacing.md }}>
+            {groups.map((g) => {
+              const q = (managerQuery[g.id] || "").trim().toLowerCase();
+              const matches = q.length < 2 ? [] : dealers.filter((d) => d.email.toLowerCase().includes(q)
+                && !g.managers.some((m) => m.id === d.id)).slice(0, 5);
+              return (
+                <View key={g.id} style={s.group} testID={`group-${g.id}`}>
+                  <View style={s.head}>
+                    <Text style={s.groupName}>{g.name}</Text>
+                    <Pressable onPress={() => run(() => apiFetch(`/api/admin/dealer-groups/${g.id}`, { method: "DELETE" }))}>
+                      <Text style={s.danger}>Delete group</Text>
+                    </Pressable>
+                  </View>
+                  {dealershipChips(g.dealership_ids, (id) => run(() => apiFetch(`/api/admin/dealer-groups/${g.id}`, {
+                    method: "PATCH", body: JSON.stringify({ dealership_ids: toggle(g.dealership_ids, id) }),
+                  })), `group-${g.id}-dealership`)}
+                  <Text style={s.label}>Group managers</Text>
+                  {g.managers.length ? g.managers.map((m) => (
+                    <View key={m.id} style={s.head}>
+                      <Text style={s.body}>{m.email}</Text>
+                      <Pressable testID={`remove-manager-${m.id}`} onPress={() => run(() => apiFetch(
+                        `/api/admin/users/${m.id}/dealer-group`, { method: "PUT", body: JSON.stringify({ group_id: null }) }))}>
+                        <Text style={s.danger}>Remove</Text>
+                      </Pressable>
+                    </View>
+                  )) : <Text style={s.hint}>None yet.</Text>}
+                  <TextInput placeholder="Add a manager: type their e-mail" placeholderTextColor={colors.textSecondary}
+                    value={managerQuery[g.id] || ""} onChangeText={(t) => setManagerQuery({ ...managerQuery, [g.id]: t })}
+                    style={s.input} testID={`group-${g.id}-manager-search`} autoCapitalize="none" />
+                  {matches.map((d) => (
+                    <Pressable key={d.id} testID={`add-manager-${d.id}`} onPress={() => {
+                      setManagerQuery({ ...managerQuery, [g.id]: "" });
+                      run(() => apiFetch(`/api/admin/users/${d.id}/dealer-group`, { method: "PUT", body: JSON.stringify({ group_id: g.id }) }));
+                    }}>
+                      <Text style={s.link}>+ {d.email}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              );
+            })}
+            <View style={s.group}>
+              <Text style={s.groupName}>New group</Text>
+              <TextInput placeholder="Group name" placeholderTextColor={colors.textSecondary} value={name}
+                onChangeText={setName} style={s.input} testID="new-group-name" />
+              {dealershipChips(picked, (id) => setPicked(toggle(picked, id)), "new-group-dealership")}
+              <Pressable testID="new-group-create" disabled={!name.trim()} style={[s.button, !name.trim() && { opacity: 0.4 }]}
+                onPress={() => run(async () => {
+                  await apiFetch("/api/admin/dealer-groups", { method: "POST", body: JSON.stringify({ name, dealership_ids: picked }) });
+                  setName("");
+                  setPicked([]);
+                })}>
+                <Text style={s.buttonText}>Create group</Text>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const s = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: spacing.md },
+  card: { backgroundColor: colors.paper, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm, maxWidth: 720,
+    width: "100%", alignSelf: "center", borderWidth: 1, borderColor: colors.border },
+  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  title: { color: colors.text, fontSize: 18, fontWeight: "700" },
+  groupName: { color: colors.text, fontSize: 15, fontWeight: "700" },
+  group: { gap: spacing.sm, padding: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md },
+  hint: { color: colors.textSecondary, fontSize: 13 },
+  label: { color: colors.textSecondary, fontSize: 12, fontWeight: "600" },
+  body: { color: colors.text, fontSize: 14 },
+  link: { color: colors.primary, fontWeight: "600" },
+  danger: { color: "#F87171", fontWeight: "600" },
+  error: { color: "#F87171" },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  chip: { paddingHorizontal: spacing.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border },
+  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipText: { color: colors.text, fontSize: 13 },
+  chipTextOn: { color: colors.onPrimary, fontWeight: "600" },
+  input: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: spacing.sm, color: colors.text },
+  button: { backgroundColor: colors.primary, borderRadius: radius.sm, padding: spacing.sm, alignItems: "center" },
+  buttonText: { color: colors.onPrimary, fontWeight: "700" },
+});

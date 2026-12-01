@@ -7,6 +7,7 @@ import secrets
 import uuid
 from typing import Optional
 
+import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
@@ -17,6 +18,7 @@ from services.sa_id import validate_sa_id
 
 from core import login_guard
 from core.auth import end_sessions, hash_password, require_admin, validate_new_password
+from core.tenancy import recheck_admin
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.storage import upload_image_to_cloudinary
@@ -176,20 +178,20 @@ async def admin_update_dealership(
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
     updates["updated_at"] = now_utc()
-    await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
-    # If the admin toggled `active`, cascade to every user in the dealership
-    # so a single switch disables/enables the whole team's ability to log in.
-    # We DON'T touch users that are archived — archive is a stricter, opt-in
-    # state and shouldn't be reversed by a dealership toggle.
-    if "active" in updates:
-        # Re-enabling only restores users this switch disabled; a user an admin suspended individually stays
-        # suspended (DEAL-13..20: re-enabling a dealership used to reactivate everyone).
-        if updates["active"]:
+    await docstore.prepare(db, ("dealerships", "users"))
+    async with docstore.transaction(db):  # waits for, and is seen by, a purchase in flight (tenancy.recheck_reach)
+        await docstore.lock("wallet-spend:" + dealership_id)
+        await recheck_admin(current)  # wallet lock, then the admin row: the order purchases take
+        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
+        # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
+        # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
+        # restores users this switch disabled (DEAL-13..20).
+        if updates.get("active") is True:
             await db.users.update_many(
                 {"dealership_id": dealership_id, "disabled_by_dealership": True},
                 {"$set": {"active": True}, "$unset": {"disabled_by_dealership": ""}},
             )
-        else:
+        elif updates.get("active") is False:
             await db.users.update_many(
                 {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
                 end_sessions({"$set": {"active": False, "disabled_by_dealership": True}}),

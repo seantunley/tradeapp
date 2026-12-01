@@ -7,9 +7,12 @@ import { spacing } from "@/src/theme";
 import BrandLogo from "@/src/components/BrandLogo";
 import { useDealers } from "@/src/features/dealers/useDealers";
 import { DealersBody } from "@/src/features/dealers/sections/DealersBody";
+import { DealerGroupsModal } from "@/src/features/dealers/sections/DealerGroupsModal";
+import { useState } from "react";
 
 export default function Dealers() {
   const view = useDealers();
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const {
     styles,
     dealers,
@@ -63,6 +66,14 @@ export default function Dealers() {
             <Text style={[styles.archTglText, styles.archTglTextActive]}>New Dealership</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            testID="dealers-groups-btn"
+            onPress={() => setGroupsOpen(true)}
+            style={[styles.archTgl, Platform.OS === "web" && { backgroundColor: "#F6F6F4", borderColor: "#F6F6F4" }]}
+          >
+            <Ionicons name="git-network-outline" size={14} color="#000" />
+            <Text style={[styles.archTglText, styles.archTglTextActive]}>Dealer groups</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             testID="dealers-toggle-archived"
             onPress={() => {
               setLoading(true);
@@ -86,6 +97,8 @@ export default function Dealers() {
         </View>
       </View>
       <DealersBody view={view} />
+      <DealerGroupsModal visible={groupsOpen} onClose={() => setGroupsOpen(false)}
+        dealerships={view.allDealerships} dealers={dealers.filter((d) => !d.archived_at)} />
     </SafeAreaView>
   );
 }

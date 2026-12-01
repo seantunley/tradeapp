@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -75,6 +76,12 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
+    const forDealership = dealershipForNewRecord(); // dealer groups: which dealership this car is billed to
+    if (!forDealership) {
+      setBillingConfirmOpen(false);
+      setError("Choose which dealership this car is for (at the top of the form).");
+      return;
+    }
     submitInFlight.current = true;
     if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     setBillingConfirmOpen(false);
@@ -89,7 +96,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
         : "/api/submissions";
       const resp: any = await apiFetch(endpoint, {
         method: "POST",
-        headers: { "Idempotency-Key": submitKey.current },
+        headers: { ...forDealership, "Idempotency-Key": submitKey.current },
         body: JSON.stringify({
           make, fuel_type: fuelType, year_of_production: yearOfProduction, transmission,
           model, derivative, year_registered: yearRegistered,

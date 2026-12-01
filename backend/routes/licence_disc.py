@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from core.auth import get_current_user
 from core.config import logger
 from core.db import db
+from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
 from core.storage import upload_image_to_cloudinary
@@ -340,9 +341,7 @@ async def attach_license_disk(
     # Access: admin OR dealer on the owning dealership OR original submitter.
     role = current.get("role")
     if role != "admin":
-        owner_dship = sub.get("dealership_id")
-        my_dship = await _get_user_dealership_id(current)
-        if not (owner_dship and owner_dship == my_dship) and sub.get("dealer_id") != current.get("id"):
+        if not await owns(current, sub):
             raise HTTPException(403, "Only the submitting dealership can attach a licence disc.")
 
     existing_vin = clean_vin(sub.get("vin"))
