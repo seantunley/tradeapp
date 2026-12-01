@@ -95,8 +95,10 @@ async def login(payload: LoginRequest, request: Request):
         async with login_guard.hashing():
             stronger = await asyncio.to_thread(hash_password, payload.password)
         # Only if the password hasn't changed meanwhile (a reset racing this sign-in must win).
-        await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
-                                  {"$set": {"password_hash": stronger}})
+        upgraded = await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
+                                             {"$set": {"password_hash": stronger}})
+        if upgraded.modified_count:
+            user["password_hash"] = stronger
     # Soft-deleted accounts (self-service deletion, 30-day tombstone)
     # cannot log in — the sensitive Auth path fails ambiguously so we
     # never leak whether the email exists in the tombstone table.
@@ -109,12 +111,14 @@ async def login(payload: LoginRequest, request: Request):
                 403,
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
-        if user.get("active") is False:
+        dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
+        if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
-    token = sign_token(user["id"], user["email"], user["role"])
+    # Bound to the password just verified: a reset that lands after this check makes the session invalid.
+    token = sign_token(user["id"], user["email"], user["role"], password_hash=user["password_hash"])
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                             dealership_id=user.get("dealership_id"))

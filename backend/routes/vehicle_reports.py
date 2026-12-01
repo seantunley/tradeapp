@@ -89,6 +89,9 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
+    if not await owns(current, sub):  # a cover agent pricing the car: the allowlisted view (core/cover_view)
+        from core import cover_view
+        reports = cover_view.report_orders(reports, current["id"])
     return {"reports": reports}
 
 

@@ -192,7 +192,7 @@ async def admin_update_dealership(
         else:
             await db.users.update_many(
                 {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
-                {"$set": {"active": False, "disabled_by_dealership": True}},
+                {"$set": {"active": False, "disabled_by_dealership": True, **end_sessions()}},
             )
     fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     return {"dealership": fresh}
@@ -427,7 +427,9 @@ async def admin_toggle_dealer_active(
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
-    await db.users.update_one({"id": dealer_id}, {"$set": {"active": bool(payload.active)}})
+    # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
+    await db.users.update_one({"id": dealer_id}, {"$set": {"active": bool(payload.active),
+                                                           **({} if payload.active else end_sessions())}})
     return {"active": bool(payload.active)}
 
 
@@ -509,7 +511,7 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
     ts = now_utc()
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"archived_at": ts, "active": False}},
+        {"$set": {"archived_at": ts, "active": False, **end_sessions()}},
     )
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
     return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}

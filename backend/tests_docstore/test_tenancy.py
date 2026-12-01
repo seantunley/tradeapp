@@ -91,7 +91,17 @@ async def seed_b(db):
                                      # shown to cover agents by design (vehicle facts) or pending a client decision
                                      # (who submitted): no marker
                                      "company_name": "Beta Motors", "dealer_first_name": "Bea",
-                                     "market_analysis": {"note": "ok"}, "reconditioning_items": [{"item": "tyres"}]})
+                                     "market_analysis": {"note": "ok", "requested_by_email": MARK},
+                                     "reconditioning_items": [{"label": "tyres", "amount_zar": 4000,
+                                                               "supplier": {"contact_phone": MARK}}],
+                                     # private data nested inside vehicle data, and a field nobody has classified yet
+                                     "reports": {"kredo_cartrust": {"status": "completed", "vin": "WVWZZZ1KZAW000002",
+                                                                    "ordered_by_email": f"{MARK}@b.example",
+                                                                    "ordered_by_id": "ub", "cost_zar": 777777}},
+                                     "future_private_field": MARK})
+    await db.report_orders.insert_one({"id": "ro-b", "submission_id": SUB_B, "type": "bmw_options", "status": "delivered",
+                                       "ordered_by": "ub", "ordered_by_name": MARK, "dealer_id": "ub", "cost_zar": 777777,
+                                       "result_data": {"options": ["Sunroof"], "owner_email": MARK}})
     await db.stock_items.insert_one({"id": "stock-b", **b, "submission_id": SUB_B, "make_name": MARK, "sold": False})
     await db.suppliers.insert_one({"id": "sup-b", "dealership_id": "DB", "name": f"{MARK} Panel Beaters"})
     await db.drafts.insert_one({"id": "draft-b", **b, "data": {"note": MARK}})
@@ -185,6 +195,11 @@ def test_no_dealer_reaches_another_dealers_data(monkeypatch):
         return results, diff(before, await snapshot_b(db))
 
     results, changed = run_as_dealer_a(monkeypatch, scenario)
+    # Every route was called, and every route that takes a record id got past body validation to its own checks:
+    # a 422 there would mean the ownership check was never exercised, so it would prove nothing.
+    assert len({(m, p) for m, p, *_ in results}) > 100
+    unreached = sorted({(m, p) for m, p, who, code, _ in results if "{" in p and code == 422})
+    assert unreached == [], f"record routes stopped at validation (add a body or an OWNER_ONLY probe): {unreached}"
     leaks = [r for r in results if r[4]]
     opened = [r for r in results if "{" in r[1] and r[3] < 300 and not (r[2] == "agent" and (r[0], r[1]) in AGENT_MAY)]
     owner_only = [r for r in results if "owner-only" in r[2] and r[3] not in (403, 404)]
@@ -208,3 +223,21 @@ def test_ticker_is_anonymous_across_dealerships(monkeypatch):
     assert others and all(e["first_name"] == "A dealer" and not e["dealership_name"] for e in others)
     assert MARK not in json.dumps(entries) and SUB_B not in json.dumps(entries)
 
+
+
+def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
+    """The allowlist keeps the vehicle facts a cover agent prices from, and nothing private, at any depth."""
+    async def scenario(api, tokens, db):
+        detail = (await api.get(f"/api/submissions/{SUB_B}", headers=auth(tokens["agent"]))).json()["submission"]
+        cover = (await api.get(f"/api/cover/submissions/{SUB_B}", headers=auth(tokens["agent"]))).json()
+        return detail, cover
+
+    detail, cover = run_as_dealer_a(monkeypatch, scenario)
+    for view in (detail, cover):
+        text = json.dumps(view)
+        assert MARK not in text and "777777" not in text and "ordered_by" not in text
+    assert detail["vin"] == "WVWZZZ1KZAW000002" and detail["company_name"] == "Beta Motors"   # client decisions
+    assert detail["reconditioning_items"] == [{"label": "tyres", "amount_zar": 4000}]
+    assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
+    assert cover["report_orders"][0]["result_data"] == {"options": ["Sunroof"]}
+    assert "future_private_field" not in detail                  # unclassified fields stay private by default

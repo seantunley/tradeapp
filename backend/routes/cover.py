@@ -42,6 +42,7 @@ from pydantic import BaseModel, Field
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core import cover_view
 from core.tenancy import dealership_scope, owns
 from core.notifications import send_push_gated
 from core.util import now_utc
@@ -53,39 +54,14 @@ router = APIRouter()
 COVER_OFFER_COST_ZAR = 10.0
 
 
-# What a cover agent from another dealership must never see on a submission (tenancy, blind cover):
-_AGENT_HIDDEN = {
-    # TradeAPP's price and its history
-    "admin_pricing", "offer_to_dealer_zar", "fourbuy_offer_zar", "admin_notes", "admin_price_zar", "price",
-    "price_notes", "price_history", "priced_at", "priced_by", "declined_at", "declined_note",
-    # the owning dealer's own commercial data: their offer, deal, billing and stock
-    "deal", "deal_profit", "dealer_offer", "dealer_offer_zar", "billing_accepted", "billing_accepted_at",
-    "billing_charge_cents", "stock_item_id", "stock_number", "transferred_to_stock_at", "transferred_to_stock_by",
-    # contact details and staff/user ids of the owning dealership
-    "dealer_email", "dealer_phone", "dealer_id", "dealership_id", "submitted_by_user_id",
-    # other agents' covers
-    "covers", "cover_offers", "highest_cover_zar",
-}
-# ponytail: a denylist, so a new sensitive field must be added here; test_tenancy plants a marker in every
-# known sensitive field and fails if one reaches an agent. Switch to an allowlist if fields keep growing.
-
-
 def _sanitise_sub_for_pricing_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
-    """The submission as a cover agent from another dealership may see it: the vehicle (photos, condition,
-    reconditioning lines, warranty, reports, AI analysis, service history) without TradeAPP's price, the owner's
-    commercial data or contact details, or other agents' covers. Report orders lose who ordered them."""
-    out = {k: v for k, v in sub.items() if k not in _AGENT_HIDDEN}
-    if "report_orders" in out:
-        out["report_orders"] = _agent_report_orders(out["report_orders"], agent_id)
-    return out
+    """The submission as a cover agent from another dealership may see it: an explicit allowlist (core/cover_view)."""
+    return cover_view.for_cover_agent(sub, agent_id)
 
 
 def _agent_report_orders(reports: list, agent_id: Optional[str]) -> list:
     """Vehicle reports the owner ordered, without who ordered or paid; other agents' cover entries removed."""
-    keep = [r for r in reports or [] if r.get("type") != "cover_offer" or (agent_id and r.get("ordered_by") == agent_id)]
-    private = {"ordered_by", "ordered_by_name", "dealership_id", "dealer_id", "user_id", "charge_zar", "billed_zar",
-               "price_zar", "invoice_id"}
-    return [{k: v for k, v in r.items() if k not in private} for r in keep]
+    return cover_view.report_orders(reports, agent_id)
 
 
 @router.patch("/admin/users/{user_id}/pricing-agent")
