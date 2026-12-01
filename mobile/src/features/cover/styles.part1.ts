@@ -69,10 +69,9 @@ export const stylesPart1 = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.2,
-    // Explicit single line so long counts ("Cover given · 27") never
-    // wrap onto two lines even in narrow containers.
+    // Single line: the tab labels set numberOfLines={1}, which keeps long counts ("Cover given · 27") on one
+    // line on every platform, web included.
     flexShrink: 0,
-    whiteSpace: "nowrap" as any,
   },
   card: {
     flexDirection: "row",

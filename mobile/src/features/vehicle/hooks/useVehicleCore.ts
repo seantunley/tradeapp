@@ -129,9 +129,7 @@ export function useVehicleCore() {
   const [estimatingTyres, setEstimatingTyres] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // VIN reports & valuation PDF
-  const [orderingReportType, setOrderingReportType] = useState<
-    "lightstone_verification" | "lightstone_repair" | "car_vertical" | null
-  >(null);
+  const [orderingReportType, setOrderingReportType] = useState<ReportOrder["type"] | null>(null);
   const [confirmReport, setConfirmReport] = useState<
     { type: ReportOrder["type"]; name: string; cost_zar: number } | null
   >(null);

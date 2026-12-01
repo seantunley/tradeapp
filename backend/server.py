@@ -31,11 +31,8 @@ from core.util import (send_email, agreement_is_current, now_utc, parse_iso, is_
 
 # The API's own documentation maps every endpoint and field, so production doesn't publish it (SEC-07).
 from core.config import IS_PRODUCTION  # noqa: E402
-app = FastAPI(
-    openapi_url=None if IS_PRODUCTION else "/api/openapi.json",
-    docs_url=None if IS_PRODUCTION else "/api/docs",
-    redoc_url=None if IS_PRODUCTION else "/api/redoc",
-)
+_API_DOCS = {"openapi_url": "/api/openapi.json", "docs_url": "/api/docs", "redoc_url": "/api/redoc"}
+app = FastAPI(**({name: None for name in _API_DOCS} if IS_PRODUCTION else _API_DOCS))
 api_router = APIRouter(prefix="/api")
 
 
