@@ -92,6 +92,21 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
+STRONG_AUTH_SECONDS = 600
+
+
+def recent_strong_auth(token: str) -> bool:
+    """Did this session sign in within 10 minutes with a second factor? Read from the token's `auth_time` and `amr`
+    claims ("otp": authenticator code, "hwk": passkey), which sign-in adds with passkeys and MFA (#80). A token
+    without them answers False, and the caller asks for the password again instead."""
+    try:
+        claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except Exception:
+        return False
+    fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
+    return fresh and bool({"otp", "hwk"} & set(claims.get("amr") or []))
+
+
 DOWNLOAD_GRANT_SECONDS = 300
 
 
