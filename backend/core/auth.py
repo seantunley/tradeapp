@@ -96,6 +96,22 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
+STRONG_AUTH_SECONDS = 600
+
+
+def recent_strong_auth(token: str) -> bool:
+    """Did this session sign in within 10 minutes with a second factor? Read from the token's `auth_time` and `amr`
+    claims ("otp": authenticator code, "hwk": passkey), which sign-in adds with passkeys and MFA (#80). There is no
+    password fallback: until #80 is merged no session carries these claims, so whatever requires this is unavailable
+    rather than weakly protected."""
+    try:
+        claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except Exception:
+        return False
+    fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
+    return fresh and bool({"otp", "hwk"} & set(claims.get("amr") or []))
+
+
 def _epoch(user: dict) -> int:
     """The user's session generation: raised by one by every end_sessions(), never by anything else."""
     return int(user.get("session_gen") or 0)
@@ -179,6 +195,11 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
         dship = await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
         if dship and dship.get("active") is False:
             raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    # Threat detection (core/threat.py): a lock waits for an admin; a hold lapses by itself.
+    if user.get("security_locked_at"):
+        raise HTTPException(401, "This account is locked for security. Please contact TradeAPP.")
+    if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
+        raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
     governance.set_actor(user)
     return user, decoded
 

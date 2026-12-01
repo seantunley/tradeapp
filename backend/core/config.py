@@ -33,6 +33,11 @@ APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
 if APP_ENV not in APP_ENVS:  # a typo ("prod", "production ") must not quietly switch production checks off
     raise RuntimeError(f"APP_ENV must be one of {', '.join(APP_ENVS)}, not {APP_ENV!r}.")
 IS_PRODUCTION = APP_ENV == "production"
+# Threat detection (core/threat.py): "observe" (the default) records findings and restricts nobody; "enforce" also
+# throttles, holds and locks. Anything else stops start-up.
+THREAT_DETECTION_MODE = os.environ.get("THREAT_DETECTION_MODE", "observe").strip().lower()
+if THREAT_DETECTION_MODE not in ("observe", "enforce"):
+    raise RuntimeError(f"THREAT_DETECTION_MODE must be observe or enforce, not {THREAT_DETECTION_MODE!r}.")
 _bypasses = [name for name, on in (
     ("TURNSTILE_TEST_BYPASS_TOKEN", bool(os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN", "").strip())),
     ("KREDO_CARTRUST_SKIP_HMAC", os.environ.get("KREDO_CARTRUST_SKIP_HMAC", "").strip().lower() in ("1", "true", "yes")),
