@@ -37,7 +37,8 @@ from pydantic import BaseModel, Field
 
 from core.auth import is_manager, is_cover_agent, get_current_user
 from core.db import db
-from core.dealerships import _get_user_dealership_id, _can_access_submission
+from core.dealerships import _get_user_dealership_id
+from core.tenancy import owns
 from core.util import now_utc
 
 
@@ -222,13 +223,9 @@ async def assign_recon_supplier(
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if not await _can_access_submission(sub, current):
-        raise HTTPException(403, "Not your submission")
-
-    # Only owning-dealership managerial users can assign.
-    dealership_id = await _get_user_dealership_id(current)
-    if sub.get("dealership_id") != dealership_id and current.get("role") != "admin":
+    if not await owns(current, sub):
         raise HTTPException(403, "Only the owning dealership can assign suppliers")
+    dealership_id = sub.get("dealership_id")  # the supplier must belong to the car's dealership
 
     recon = list(sub.get("reconditioning_items") or [])
     if index < 0 or index >= len(recon):

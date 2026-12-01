@@ -133,7 +133,7 @@ def test_acknowledging_needs_an_operator_and_a_note_and_is_recorded(monkeypatch)
     not_operator, no_note, blank, stale, ok, again, shown, history, dealer = run(monkeypatch, scenario)
     assert not_operator.status_code == 403 and "operator" in not_operator.json()["detail"]
     assert no_note.status_code == 422 and blank.status_code == 422  # a note of spaces is no note
-    assert stale.status_code == 403  # re-checked on the locked row: this session is no longer current
+    assert stale.status_code in (401, 403)  # refused: by the session check (#83) or on the locked row
     assert ok.status_code == 200 and again.status_code == 409
     assert shown["acknowledged_by"] == "admin@example.com" and shown["acknowledged_note"] == "Sam is clearing logs"
     actions = history.json()["actions"]

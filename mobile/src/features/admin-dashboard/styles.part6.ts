@@ -1,7 +1,6 @@
 import { StyleSheet } from "react-native";
 import { spacing, radius, fonts } from "@/src/theme";
-import { type Palette } from "@/src/theme/ThemeContext";
-import { COCKPIT } from "@/src/features/admin-dashboard/helpers";
+import type { CockpitPalette as Palette } from "@/src/theme/cockpit";
 
 export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
   dealAdminRow: {
@@ -10,10 +9,10 @@ export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
     alignItems: "center",
     paddingVertical: 6,
     borderBottomWidth: 1,
-    borderBottomColor: COCKPIT.border,
+    borderBottomColor: colors.border,
   },
   dealAdminLbl: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 12,
   },
   dealAdminOutcome: {
@@ -33,13 +32,13 @@ export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
     letterSpacing: 1,
   },
   dealAdminVal: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 13,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   dealAdminMeta: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 10,
     marginTop: 2,
     marginBottom: 4,
@@ -53,7 +52,7 @@ export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
     alignItems: "center",
   },
   dealAdminPnlLbl: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1,
@@ -66,7 +65,7 @@ export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
     letterSpacing: -0.4,
   },
   dealAdminPnlMargin: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 12,
     fontWeight: "600",
   },
@@ -85,22 +84,22 @@ export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
     paddingVertical: 6,
     borderRadius: radius.sm,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     backgroundColor: "#000",
   },
   tyreSpecText: { color: "#fff", fontFamily: fonts.mono, fontSize: 13, fontWeight: "700", letterSpacing: 0.5 },
-  tyreRimText: { color: COCKPIT.textSecondary, fontSize: 12, fontWeight: "700", letterSpacing: 0.5 },
+  tyreRimText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700", letterSpacing: 0.5 },
   tyreTotalBox: {
     padding: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
-    backgroundColor: COCKPIT.bg,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
     marginBottom: spacing.md,
     alignItems: "center",
   },
-  tyreTotalLabel: { color: COCKPIT.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
-  tyreTotalValue: { color: COCKPIT.textPrimary, fontSize: 28, fontWeight: "800", fontFamily: fonts.number, fontVariant: ["tabular-nums"], letterSpacing: -0.3, marginTop: 4 },
+  tyreTotalLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+  tyreTotalValue: { color: colors.text, fontSize: 28, fontWeight: "800", fontFamily: fonts.number, fontVariant: ["tabular-nums"], letterSpacing: -0.3, marginTop: 4 },
   // ---- Batch B.5: 65/35 right-pane grid (web desktop ≥ 1024 only) ----
   // Pure structural wrappers; no palette or typography changes. Width
   // guard happens at the call site via `isWideGrid` so narrow web + any
@@ -134,8 +133,8 @@ export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
-    backgroundColor: COCKPIT.card,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -145,19 +144,19 @@ export const makeStylesPart6 = (colors: Palette) => StyleSheet.create({
     height: 40,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
-    backgroundColor: COCKPIT.bg,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
   },
   subDealerIdCompactName: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 13,
     fontWeight: "800",
   },
   subDealerIdCompactMeta: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 11,
     marginTop: 2,
   },

@@ -4,7 +4,7 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
-import WebAdminDashboard from "@/src/components/WebAdminDashboard";
+import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import AgreementModal from "@/src/components/AgreementModal";
 import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
 
@@ -58,40 +58,11 @@ export default function AppLayout() {
     { key: "profile", label: "Profile", icon: "person-outline", to: "/(app)/profile" },
   ];
 
-  // Wide-screen web admin cockpit. Data Governance (audit log, system log, trash) is its own screen: at this width
-  // every admin route used to show the dashboard, so it was unreachable. Selected, it replaces the dashboard.
+  // Wide-screen web admin cockpit: a left sidebar with every section (Data Governance included) beside it.
   if (Platform.OS === "web" && isAdmin && width >= 1024) {
-    const onGovernance = pathname.startsWith("/governance");
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
-        <View style={{ flexDirection: "row", gap: 16, padding: 12, backgroundColor: colors.paper }}>
-          <Pressable
-            testID="web-admin-operations-link"
-            accessibilityRole="link"
-            onPress={() => router.push("/operations" as never)}
-          >
-            <Text style={{ color: colors.primary, fontWeight: "600" }}>Operations</Text>
-          </Pressable>
-          <Pressable
-            testID="web-admin-governance-link"
-            accessibilityRole="link"
-            onPress={() => (onGovernance ? router.replace("/(app)") : router.push("/(app)/governance"))}
-          >
-            <Text style={{ color: colors.primary, fontWeight: "600" }}>
-              {onGovernance ? "← Back to dashboard" : "Data Governance"}
-            </Text>
-          </Pressable>
-        </View>
-        {onGovernance ? (
-          <Slot />
-        ) : (
-          <WebAdminDashboard
-            onLogout={async () => {
-              await logout();
-              router.replace("/(auth)/login");
-            }}
-          />
-        )}
+        <AdminShell />
         <AgreementModal />
       </View>
     );

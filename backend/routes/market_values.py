@@ -13,7 +13,7 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 from core.auth import get_current_user
 from core.config import logger
 from core.db import db
-from core.dealerships import _can_access_submission
+from core.tenancy import owns
 from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
 from core.vin import clean_vin
@@ -35,7 +35,7 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if not await _can_access_submission(sub, current):
+    if not await owns(current, sub):
         raise HTTPException(403, "Not authorized")
     existing = sub.get("market_values") or {}
     if isinstance(existing, dict) and existing.get("status") == "ok":
@@ -161,7 +161,7 @@ async def fetch_tu_values(
         sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0})
         if not sub:
             raise HTTPException(404, "Submission not found")
-        if not await _can_access_submission(sub, current):
+        if not await owns(current, sub):
             raise HTTPException(403, "Not authorized")
 
     if sub is not None:

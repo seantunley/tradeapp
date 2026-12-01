@@ -26,7 +26,7 @@ def auth_of(route: APIRoute) -> str:
         return "admin"
     if "require_pricing_agent" in names:
         return "cover agent"
-    if names & {"get_current_user", "get_user_flexible", "_dep_current_user"}:
+    if names & {"get_current_user", "get_user_flexible", "_dep_current_user", "current_session", "recent_session"}:
         return "signed in"
     if "require_partner" in names or any("partner" in n for n in names):
         return "partner key"

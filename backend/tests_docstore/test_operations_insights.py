@@ -79,7 +79,8 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
         import governance
         from routes import operations, operations_thresholds
         monkeypatch.setattr(governance, "_db", db)
-        url, plain = "/api/operations/thresholds", auth(tokens["admin"])
+        url = "/api/operations/thresholds"
+        plain = auth(_strong_token(minutes_ago=60))  # every admin has a second factor (#80): not a recent one
         password_hash = (await db.users.find_one({"id": "adm"}))["password_hash"]
         from core import ops_operator
         pwv = ops_operator.password_version(password_hash)

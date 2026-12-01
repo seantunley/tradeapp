@@ -18,3 +18,11 @@ def use_test_db(monkeypatch, db):
         if getattr(mod, "db", None) is app_db:
             monkeypatch.setattr(mod, "db", db)
     monkeypatch.setattr(billing, "_db", db)
+
+
+def pytest_runtest_logstart(nodeid, location):
+    """On CI, name each test as it starts (quiet mode prints a dot only once it finishes), so a hang names itself
+    in the log next to the faulthandler stack dump (PR #100)."""
+    if os.environ.get("CI"):
+        sys.__stderr__.write(f"START {nodeid}\n")
+        sys.__stderr__.flush()

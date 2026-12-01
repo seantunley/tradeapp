@@ -109,7 +109,7 @@ export function DealerList({ view }: { view: DealersVM }) {
                     </TouchableOpacity>
                   ) : null}
                   <Text style={[styles.groupToggleLabel, !g.dealership_active && styles.groupToggleLabelOff]}>
-                    {g.dealership_active ? "ACTIVE" : "DISABLED"}
+                    {g.dealership_active ? "Active" : "Disabled"}
                   </Text>
                   <Switch
                     testID={`group-toggle-${g.dealership_id}`}

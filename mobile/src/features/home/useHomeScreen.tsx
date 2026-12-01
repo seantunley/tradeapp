@@ -193,8 +193,9 @@ export function useHomeScreen() {
   const loadCoversTotal = useCallback(async () => {
     try {
       const r = await apiFetch("/api/stats/covers-30d");
-      const t = Number((r as any)?.total_zar);
-      if (Number.isFinite(t)) setCoversTotal30d(t);
+      // null until enough cars are in the total to keep individual dealers' prices private.
+      const t = (r as any)?.total_zar;
+      setCoversTotal30d(typeof t === "number" && Number.isFinite(t) ? t : null);
     } catch {
       // Non-fatal — the tile will simply hide the stat row on failure.
     }

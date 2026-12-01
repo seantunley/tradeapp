@@ -116,7 +116,7 @@ export function PriceUpdateModal({ screen }: { screen: WebAdminDashboardVM }) {
                 ) : (
                   <>
                     <Ionicons name="save-outline" size={16} color="#fff" />
-                    <Text style={styles.priceModalSaveText}>SAVE UPDATE</Text>
+                    <Text style={styles.priceModalSaveText}>Save update</Text>
                   </>
                 )}
               </TouchableOpacity>

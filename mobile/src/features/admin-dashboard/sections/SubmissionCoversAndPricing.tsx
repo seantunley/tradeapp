@@ -124,16 +124,16 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                   else if (doneVal === false) outcome = "no_deal";
                   const outcomeLabel =
                     outcome === "deal_done"
-                      ? "DEAL DONE"
+                      ? "Deal done"
                       : outcome === "no_deal"
-                        ? "NO DEAL DONE"
-                        : "PENDING OUTCOME";
+                        ? "No deal"
+                        : "Outcome pending";
                   const outcomePillStyle =
                     outcome === "deal_done"
-                      ? { backgroundColor: "#1F7A3A" }
+                      ? { backgroundColor: colors.ok }
                       : outcome === "no_deal"
-                        ? { backgroundColor: "#5A5A5F" }
-                        : { backgroundColor: "#B67900" };
+                        ? { backgroundColor: colors.textSecondary }
+                        : { backgroundColor: colors.warn };
                   const outcomeIcon: "checkmark-circle" | "close-circle" | "hourglass-outline" =
                     outcome === "deal_done"
                       ? "checkmark-circle"
@@ -144,11 +144,11 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                     <View style={styles.analysisBox} testID="admin-deal-tracking">
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
                         <Ionicons name="briefcase-outline" size={14} color={colors.text} />
-                        <Text style={styles.boxTitle}>DEAL TRACKING</Text>
+                        <Text style={styles.boxTitle}>Deal tracking</Text>
                         <View style={{ flex: 1 }} />
                         <View style={styles.dealReadPill}>
                           <Ionicons name="lock-closed" size={10} color={colors.textSecondary} />
-                          <Text style={styles.dealReadPillText}>ADMIN VIEW</Text>
+                          <Text style={styles.dealReadPillText}>Admin view</Text>
                         </View>
                       </View>
                       <View style={[styles.dealAdminOutcome, outcomePillStyle]}>
@@ -200,17 +200,17 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                           style={[
                             styles.dealAdminPnl,
                             selected.deal_profit.profit_zar >= 0
-                              ? { borderColor: "#1F7A3A66", backgroundColor: "#1F7A3A1A" }
-                              : { borderColor: "#B3261E66", backgroundColor: "#B3261E1A" },
+                              ? { borderColor: colors.ok, backgroundColor: colors.okBg }
+                              : { borderColor: colors.danger, backgroundColor: colors.dangerBg },
                           ]}
                         >
                           <Text style={styles.dealAdminPnlLbl}>
-                            {selected.deal_profit.profit_zar >= 0 ? "GROSS PROFIT" : "LOSS"}
+                            {selected.deal_profit.profit_zar >= 0 ? "Gross profit" : "LOSS"}
                           </Text>
                           <Text
                             style={[
                               styles.dealAdminPnlVal,
-                              { color: selected.deal_profit.profit_zar >= 0 ? "#1F7A3A" : "#B3261E" },
+                              { color: selected.deal_profit.profit_zar >= 0 ? colors.ok : colors.danger },
                             ]}
                           >
                             {fmtZar(selected.deal_profit.profit_zar)}
