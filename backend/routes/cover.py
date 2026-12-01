@@ -280,6 +280,8 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
+    from routes.submission_ai import current_ai_results
+    sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(

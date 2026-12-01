@@ -230,12 +230,22 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # stamp (generated before 183e077, imported, or from an older worker) or with any other stamp shows only its typed
 # numbers, however recent its date; regenerating it stamps it and brings its narrative back. A prompt change that
 # could let other text in gets a new version, added here only once checked.
-AI_PROMPT_VERSION = "vehicle-only-1"
-VERIFIED_PROMPTS = frozenset({AI_PROMPT_VERSION})
+# vehicle-only-2 (#108): the same prompt text as -1; the calls name their purpose and caller and record the provider
+# and model that answered. Rechecked: vehicle data only (no seller name, contact or ID; test_ai_hardening).
+# vehicle-only-3 (#108 round 2): the same prompt text again; what leaves is masked first (llm_compat.minimise:
+# e-mails, phone and ID numbers, the VIN serial), answers are held to strict formats, results saved under a lock.
+# vehicle-only-4 (#108 round 3): the system message and earlier replies are masked too, answers are cut to each
+# feature's exact schema (services/ai_schemas), and results are saved only for the same session and vehicle.
+# vehicle-only-5 (#108 round 4): same prompt text; results carry the fingerprint of the submission they were
+# built from (saved and reused only while it matches), and each feature's required fields are enforced.
+# vehicle-only-6 (#108 round 5): the fingerprint includes the delivered and OEM reports the prompts read.
+AI_PROMPT_VERSION = "vehicle-only-6"
+VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", "vehicle-only-5",
+                              AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
-AI_PROMPT_SOURCE = "f471835292a92f48"
+AI_PROMPT_SOURCE = "18e23451d89d6dc4"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
@@ -245,10 +255,12 @@ def _verified(v: Any) -> bool:
 
 def _ai(key: str, numeric: tuple[str, ...], **result: Field) -> Field:
     """`numeric`: the typed number fields kept for a write-up whose prompt is not verified."""
-    full = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400),
-                                                                     **result)})
-    legacy = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE,
-                                                                       **{k: result[k] for k in numeric})})
+    # inputs_unverified (made before input fingerprints) and insights' verified flag are kept so the cover agent
+    # sees the same warnings; the fingerprint itself and the provider are not.
+    full = _obj(generated_at=_date, model=_label(20), inputs_unverified=_bool,
+                **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400), **result)})
+    legacy = _obj(generated_at=_date, model=_label(20), inputs_unverified=_bool,
+                  **{key: _obj(confidence=_CONFIDENCE, **{k: result[k] for k in numeric})})
     return lambda v: (full if _verified(v) else legacy)(v)
 
 
@@ -269,7 +281,7 @@ _VEHICLE_INSIGHTS = _ai("insights", (),
                                            severity=_CONFIDENCE, year_range=_label(20)), 20),
                         common_issues=_list(_obj(title=_label(120), summary=_narrative(400),
                                                  typical_cost_zar=_label(40)), 20),
-                        buying_checklist=_list(_narrative(200), 20))
+                        buying_checklist=_list(_narrative(200), 20), verified=_bool)
 
 # The submission ---------------------------------------------------------------------------------------------
 _REPORT_STATUS = _obj(status=_label(20), vin=_VIN, ordered_at=_date, completed_at=_date)  # not who ordered or paid

@@ -40,6 +40,8 @@ type InsightsPayload = {
     buying_checklist?: string[];
     confidence?: Severity;
     disclaimer?: string;
+    /** false: model knowledge, not an official recall check (the server sets it). */
+    verified?: boolean;
     raw?: string;
   };
   generated_at?: string;
@@ -224,6 +226,11 @@ export default function VehicleInsightsCard({
             </View>
           ) : null}
 
+          {data?.verified === false ? (
+            <Text testID="ai-insights-unverified" style={{ color: colors.textSecondary, fontSize: 11, fontWeight: "600", marginTop: 4 }}>
+              {"From the AI model's general knowledge, not an official recall or service-bulletin check. Confirm with the manufacturer."}
+            </Text>
+          ) : null}
           {data?.disclaimer ? (
             <Text style={{ color: colors.textSecondary, fontSize: 10, fontStyle: "italic", marginTop: 4 }}>
               {data.disclaimer}
