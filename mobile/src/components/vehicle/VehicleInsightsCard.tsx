@@ -228,7 +228,7 @@ export default function VehicleInsightsCard({
 
           {data?.verified === false ? (
             <Text testID="ai-insights-unverified" style={{ color: colors.textSecondary, fontSize: 11, fontWeight: "600", marginTop: 4 }}>
-              From the AI model's general knowledge, not an official recall or service-bulletin check. Confirm with the manufacturer.
+              {"From the AI model's general knowledge, not an official recall or service-bulletin check. Confirm with the manufacturer."}
             </Text>
           ) : null}
           {data?.disclaimer ? (
