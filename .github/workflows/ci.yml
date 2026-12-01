@@ -133,6 +133,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Mobile dependencies (yarn audit, blocking on high/critical without an accepted exception)
+      - name: Audit gate tests (a failed or incomplete audit must never pass)
+        run: node --test .github/scripts/yarn-audit-gate.test.mjs
+      - name: Mobile dependencies and devDependencies (yarn audit, fail closed; blocking on high/critical without an accepted exception)
         working-directory: mobile
         run: node ../.github/scripts/yarn-audit-gate.mjs
