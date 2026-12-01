@@ -80,3 +80,19 @@ describe("User Manager: dealer groups panel", () => {
       && JSON.parse(o.body).dealership_ids[0] === "DB" && JSON.parse(o.body).name === "South")).toBe(true));
   });
 });
+
+describe("dealer groups: changes from a record screen", () => {
+  test("in All view, reads say all and changes name the record's dealership", async () => {
+    jest.restoreAllMocks();  // the panel test above spies on apiFetch
+    (global as any).fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => "{}" }));
+    api.setActingDealership("all");
+    api.setRecordDealership("DB");
+    await api.apiFetch("/api/submissions/sub-b");
+    await api.apiFetch("/api/submissions/sub-b/deal", { method: "PATCH", body: "{}" });
+    const calls = ((global as any).fetch as jest.Mock).mock.calls as any[];
+    expect(calls[0][1].headers["X-Dealership-Id"]).toBe("all");
+    expect(calls[1][1].headers["X-Dealership-Id"]).toBe("DB");
+    api.setRecordDealership(null);
+    api.setActingDealership(null);
+  });
+});

@@ -103,3 +103,95 @@ def test_groups_are_admin_only(monkeypatch):
             ("PUT", "/api/admin/users/ub/dealer-group", {"group_id": g["id"]}))]
 
     assert with_group(monkeypatch, scenario) == [403, 403, 403, 403]
+
+
+# ---- PR #89 review: writes bound to the acting dealership, live dealerships only, serialised group changes
+import asyncio  # noqa: E402
+
+
+def test_changes_only_touch_the_acting_dealership(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        a, url = tokens["a"], "/api/submissions/sub-b/market-values/refresh"
+        out = {
+            "read B while acting A": (await api.get("/api/submissions/sub-b", headers=acting(a, "DA"))).status_code,
+            "change B while acting A": (await api.post(url, headers=acting(a, "DA"))).status_code,
+            "change B in all view": (await api.post(url, headers=acting(a, "all"))).status_code,
+            "change B while acting B": (await api.post(url, headers=acting(a, "DB"))).status_code,
+        }
+        before = await db.report_orders.count_documents({})
+        out["paid report on B while acting A"] = (await api.post(
+            "/api/submissions/sub-b/reports", json={"type": "bmw_options", "accepted_charge": True},
+            headers=acting(a, "DA"))).status_code
+        out["no charge recorded"] = await db.report_orders.count_documents({}) == before
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["read B while acting A"] == 200                       # reading spans the group
+    assert out["change B while acting A"] == 403 and out["change B in all view"] == 403
+    assert out["change B while acting B"] == 200
+    assert out["paid report on B while acting A"] == 403 and out["no charge recorded"]
+
+
+def test_only_live_dealerships_and_groups_count(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        a, adm, out = tokens["a"], auth(tokens["admin"]), {}
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": False}})
+        out["suspended member: read"] = (await api.get("/api/submissions/sub-b", headers=auth(a))).status_code
+        out["suspended member: act"] = (await api.get("/api/submissions/my", headers=acting(a, "DB"))).status_code
+        out["suspended member: listed"] = [d["id"] for d in (await api.get("/api/auth/me", headers=auth(a))).json()["user"]["dealer_group"]["dealerships"]]
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": True}})
+        out["add suspended dealership"] = (await api.patch(f"/api/admin/dealer-groups/{g['id']}",
+                                                           json={"dealership_ids": ["DA", "DB", "nope"]}, headers=adm)).status_code
+        await db.users.update_one({"id": "ub"}, {"$set": {"active": False}})
+        out["suspended user as manager"] = (await api.put("/api/admin/users/ub/dealer-group",
+                                                          json={"group_id": g["id"]}, headers=adm)).status_code
+        await api.delete(f"/api/admin/dealer-groups/{g['id']}", headers=adm)
+        out["deleted group: act"] = ids(await api.get("/api/submissions/my", headers=acting(a, "DB")))
+        out["deleted group: membership"] = (await db.users.find_one({"id": "ua"})).get("dealer_group_id")
+        entry = await db.trash.find_one({"collection": "dealer_groups"}, {"_id": 0, "id": 1})
+        await api.post(f"/api/admin/trash/{entry['id']}/restore", headers=adm)
+        out["restored group: membership"] = (await db.users.find_one({"id": "ua"})).get("dealer_group_id")
+        out["restored group: act"] = ids(await api.get("/api/submissions/my", headers=acting(a, "DB")))
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["suspended member: read"] == 403 and out["suspended member: act"] == 403
+    assert out["suspended member: listed"] == ["DA"]
+    assert out["add suspended dealership"] == 400 and out["suspended user as manager"] == 400
+    # No longer a group manager: the header is ignored and only their own dealership is shown.
+    assert out["deleted group: act"] == ["sub-a"] and out["deleted group: membership"] is None
+    assert out["restored group: membership"] is None and out["restored group: act"] == ["sub-a"]  # no revived reach
+
+
+def test_membership_and_deletion_are_serialised(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        adm = auth(tokens["admin"])
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
+        await asyncio.gather(api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm),
+                             api.delete(f"/api/admin/dealer-groups/{g['id']}", headers=adm))
+        member = (await db.users.find_one({"id": "ua"})).get("dealer_group_id")
+        group = await db.dealer_groups.find_one({"id": g["id"]})
+        return member, group
+
+    member, group = with_group(monkeypatch, scenario)
+    assert not (member and group is None)          # never a member of a group that no longer exists
+
+
+def test_exports_and_downloads_follow_the_group(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        await db.stock_items.insert_many([{"id": "st-a", "dealership_id": "DA", "make_name": "Kia", "sold": False},
+                                          {"id": "st-b", "dealership_id": "DB", "make_name": "Audi", "sold": False},
+                                          {"id": "st-c", "dealership_id": "DC", "make_name": "Opel", "sold": False}])
+        csv_all = (await api.get("/api/stock/export.csv", headers=acting(tokens["a"], "all"))).text
+        csv_b = (await api.get("/api/stock/export.csv", headers=acting(tokens["a"], "DB"))).text
+        grant = (await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-b/profit-analysis.pdf"},
+                                headers=auth(tokens["a"]))).json()
+        grant_c = await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-c/profit-analysis.pdf"},
+                                 headers=auth(tokens["a"]))
+        url = grant.get("url") or f"/api/submissions/sub-b/profit-analysis.pdf?access_token={grant.get('token')}"
+        return csv_all, csv_b, (await api.get(url)).status_code, grant_c
+
+    csv_all, csv_b, download, grant_c = with_group(monkeypatch, scenario)
+    assert "Kia" in csv_all and "Audi" in csv_all and "Opel" not in csv_all
+    assert "Audi" in csv_b and "Kia" not in csv_b
+    assert download != 403

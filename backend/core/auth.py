@@ -104,7 +104,8 @@ def sign_download_grant(user_id: str, path: str) -> str:
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
-async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None) -> dict:
+async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
+                           writing: bool = False) -> dict:
     """The one place a token becomes a user, for every way of signing in. A token from a URL (`url_path` set)
     must be a download grant for exactly that path; a session token must come in the Authorization header.
     Deleted accounts are refused either way."""
@@ -149,7 +150,7 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting
         raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
-        await attach_group(user, acting)
+        await attach_group(user, acting, writing)
     governance.set_actor(user)
     return user
 
@@ -159,13 +160,14 @@ def end_sessions() -> dict:
     return {"sessions_valid_from": datetime.now(timezone.utc).timestamp()}
 
 
-async def get_current_user(authorization: Optional[str] = Header(None),
+async def get_current_user(request: Request, authorization: Optional[str] = Header(None),
                            x_dealership_id: Optional[str] = Header(None)) -> dict:
     """The signed-in user. A group manager's app names the dealership it is working in (X-Dealership-Id: an id, or
     "all" on list screens); anyone else's header is ignored."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing or invalid Authorization header")
-    return await _user_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id)
+    return await _user_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
+                                  writing=request.method not in ("GET", "HEAD", "OPTIONS"))
 
 
 async def _resolve_user_from_token(token: str) -> dict:

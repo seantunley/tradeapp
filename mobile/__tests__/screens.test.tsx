@@ -24,6 +24,7 @@ jest.mock("@/src/api", () => ({
   getActingDealership: () => null,
   setActingDealership: jest.fn(),
   subscribeActingDealership: () => () => {},
+  setRecordDealership: jest.fn(),
   buildAssetUrl: (p: string) => p,
   openAuthedPdf: jest.fn(),
   apiFetch: jest.fn(async (path: string) => {

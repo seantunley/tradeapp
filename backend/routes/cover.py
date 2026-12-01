@@ -43,7 +43,7 @@ from core.auth import is_manager, is_cover_agent, get_current_user, require_admi
 from core.config import logger
 from core.db import db
 from core import cover_view
-from core.tenancy import dealership_scope, owns
+from core.tenancy import dealership_scope, in_scope, owns
 from core.notifications import send_push_gated
 from core.util import now_utc
 
@@ -276,7 +276,7 @@ async def decline_cover_submission(
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if await owns(current, sub):
+    if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot decline your own stock.")
     await db.cover_declines.update_one(
         {"agent_user_id": current["id"], "submission_id": sub_id},
@@ -307,7 +307,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if await owns(current, sub):
+    if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
@@ -363,7 +363,7 @@ async def place_cover_offer(
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if await owns(current, sub):  # own dealership, or any dealership in the agent's group
+    if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     if current.get("dealership_id"):
         await _assert_active_billing(current["dealership_id"], feature="Give Cover")

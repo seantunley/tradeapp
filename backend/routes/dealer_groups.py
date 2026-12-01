@@ -8,6 +8,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+import docstore
 import governance
 import trash
 from core.auth import require_admin
@@ -32,12 +33,19 @@ class Membership(BaseModel):
 
 
 async def _checked_dealerships(ids: List[str]) -> List[str]:
+    """Existing, live dealerships only (not suspended, archived or deleted)."""
     ids = list(dict.fromkeys(ids))
-    found = {d["id"] for d in await db.dealerships.find({"id": {"$in": ids}}, {"_id": 0, "id": 1}).to_list(len(ids) or 1)}
-    missing = [i for i in ids if i not in found]
-    if missing:
-        raise HTTPException(400, f"Unknown dealership: {', '.join(missing[:5])}")
+    rows = await db.dealerships.find({"id": {"$in": ids}},
+                                     {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1}).to_list(len(ids) or 1)
+    live = {d["id"] for d in rows if d.get("active") is not False and not d.get("archived_at") and not d.get("deleted_at")}
+    bad = [i for i in ids if i not in live]
+    if bad:
+        raise HTTPException(400, f"Not a live dealership (unknown, suspended or archived): {', '.join(bad[:5])}")
     return ids
+
+
+def _lock_key(group_id: str) -> str:
+    return f"dealer-group:{group_id}"
 
 
 @router.get("/admin/dealer-groups")
@@ -70,35 +78,48 @@ async def update_group(group_id: str, payload: GroupPatch, current: dict = Depen
         updates["dealership_ids"] = await _checked_dealerships(payload.dealership_ids)
     if not updates:
         raise HTTPException(400, "Nothing to change")
-    r = await db.dealer_groups.update_one({"id": group_id}, {"$set": {**updates, "updated_at": now_utc()}})
-    if not r.matched_count:
-        raise HTTPException(404, "Group not found")
+    async with docstore.transaction(db):  # serialised with membership changes and deletion of this group
+        await docstore.lock(_lock_key(group_id))
+        r = await db.dealer_groups.update_one({"id": group_id}, {"$set": {**updates, "updated_at": now_utc()}})
+        if not r.matched_count:
+            raise HTTPException(404, "Group not found")
     return {"group": await db.dealer_groups.find_one({"id": group_id}, {"_id": 0})}
 
 
 @router.delete("/admin/dealer-groups/{group_id}")
 async def delete_group(group_id: str, current: dict = Depends(require_admin)):
-    group = await db.dealer_groups.find_one({"id": group_id}, {"_id": 0})
-    if not group:
-        raise HTTPException(404, "Group not found")
-    await db.users.update_many({"dealer_group_id": group_id}, {"$unset": {"dealer_group_id": ""}})
-    await trash.move_to_trash(db, "dealer_groups", {"id": group_id}, label=f"Dealer group {group['name']}",
-                              reason="Removed by an admin")
+    async with docstore.transaction(db):  # members lose the group in the same commit the group goes to the trash
+        await docstore.lock(_lock_key(group_id))
+        group = await db.dealer_groups.find_one({"id": group_id}, {"_id": 0})
+        if not group:
+            raise HTTPException(404, "Group not found")
+        await db.users.update_many({"dealer_group_id": group_id}, {"$unset": {"dealer_group_id": ""}})
+        await trash.move_to_trash(db, "dealer_groups", {"id": group_id}, label=f"Dealer group {group['name']}",
+                                  reason="Removed by an admin")
+        await governance.record("dealer_group.deleted", f"Dealer group {group['name']} deleted",
+                                entity_type="dealer_groups", entity_id=group_id)
+    # Restoring the group from the trash brings back the group, never its members: they were removed above.
     return {"status": "deleted"}
 
 
 @router.put("/admin/users/{user_id}/dealer-group")
 async def set_membership(user_id: str, payload: Membership, current: dict = Depends(require_admin)):
     """Make a dealer user a group manager (or stop them being one). Takes effect on their next request."""
-    user = await db.users.find_one({"id": user_id, "role": "dealer"}, {"_id": 0, "id": 1, "email": 1})
+    user = await db.users.find_one({"id": user_id, "role": "dealer"},
+                                   {"_id": 0, "id": 1, "email": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
     if not user:
         raise HTTPException(404, "Dealer user not found")
-    if payload.group_id:
-        if not await db.dealer_groups.find_one({"id": payload.group_id}, {"_id": 1}):
-            raise HTTPException(404, "Group not found")
-        await db.users.update_one({"id": user_id}, {"$set": {"dealer_group_id": payload.group_id}})
-    else:
-        await db.users.update_one({"id": user_id}, {"$unset": {"dealer_group_id": ""}})
-    await governance.record("dealer_group.membership", f"Dealer group for {user['email']}: {payload.group_id or 'none'}",
-                            entity_type="users", entity_id=user_id)
+    if payload.group_id and (user.get("active") is False or user.get("archived_at") or user.get("deleted_at")):
+        raise HTTPException(400, "A suspended or archived user can't be made a group manager.")
+    async with docstore.transaction(db):  # checked and changed under the group's lock, audited in the same commit
+        if payload.group_id:
+            await docstore.lock(_lock_key(payload.group_id))
+            if not await db.dealer_groups.find_one({"id": payload.group_id}, {"_id": 1}):
+                raise HTTPException(404, "Group not found")
+            await db.users.update_one({"id": user_id}, {"$set": {"dealer_group_id": payload.group_id}})
+        else:
+            await db.users.update_one({"id": user_id}, {"$unset": {"dealer_group_id": ""}})
+        await governance.record("dealer_group.membership",
+                                f"Dealer group for {user['email']}: {payload.group_id or 'none'}",
+                                entity_type="users", entity_id=user_id)
     return {"ok": True, "user_id": user_id, "group_id": payload.group_id}

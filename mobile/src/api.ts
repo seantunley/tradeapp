@@ -25,6 +25,12 @@ export function setActingDealership(id: string | null) {
   actingDealership = id;
   actingListeners.forEach((l) => l());
 }
+// In "all" view the server accepts changes only for the dealership named, so a screen showing one record (a
+// vehicle) names that record's dealership for the changes made from it. Reads keep "all".
+let recordDealership: string | null = null;
+export function setRecordDealership(id: string | null) {
+  recordDealership = id;
+}
 export function subscribeActingDealership(listener: () => void) {
   actingListeners.add(listener);
   return () => {
@@ -40,7 +46,9 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
     ...((options.headers as Record<string, string>) || {}),
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  if (actingDealership && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = actingDealership;
+  const writing = (options.method || "GET").toUpperCase() !== "GET";
+  const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
+  if (forRequest && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = forRequest;
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
   const text = await res.text();
   let data: any = null;

@@ -94,15 +94,17 @@ def init_billing_module(
 # through to the server-side dependency callables stored by
 # `init_billing_module`, while still letting FastAPI resolve Header/Query
 # args via the shim's own signature.
-from fastapi import Header  # noqa: E402
+from fastapi import Header, Request  # noqa: E402
 
 
-async def _dep_current_user(authorization: Optional[str] = Header(None)) -> dict:
-    return await _get_current_user(authorization=authorization)
+async def _dep_current_user(request: Request, authorization: Optional[str] = Header(None),
+                            x_dealership_id: Optional[str] = Header(None)) -> dict:
+    # The dealership header too, so a group manager's billing screens follow the dealership they chose.
+    return await _get_current_user(request=request, authorization=authorization, x_dealership_id=x_dealership_id)
 
 
-async def _dep_require_admin(authorization: Optional[str] = Header(None)) -> dict:
-    user = await _get_current_user(authorization=authorization)
+async def _dep_require_admin(request: Request, authorization: Optional[str] = Header(None)) -> dict:
+    user = await _get_current_user(request=request, authorization=authorization)
     return await _require_admin(current=user)
 
 
