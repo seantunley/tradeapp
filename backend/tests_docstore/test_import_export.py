@@ -272,3 +272,27 @@ def test_import_changes_no_rows_outside_the_export(tmp_path):
         assert out["tokens_after"] == 3 and out["users_after"] == ["old@x.co"]   # nothing deleted, nothing imported
     finally:
         drop(name)
+
+
+def test_imported_ai_write_ups_lose_their_prompt_stamp(tmp_path):
+    """Only this server stamps a write-up with the prompt that produced it: an export can't supply one (PR #79)."""
+    from docstore import AsyncIOMotorClient
+    name = f"imp_{uuid.uuid4().hex[:8]}"
+    stamped = {"prompt_version": "vehicle-only-1", "generated_at": "2027-01-01T00:00:00+00:00",
+               "analysis": {"year_positioning": "typed by someone"}}
+    write(tmp_path, "submissions", [{"_id": {"$oid": "6b0ee75116e336ac33db03ab"}, "id": "s1", "market_analysis": stamped, "tyre_estimate": dict(stamped),
+                                     "vehicle_insights": dict(stamped)}])
+    try:
+        res = importer(tmp_path, name)
+        assert res.returncode == 0, res.stdout + res.stderr
+
+        async def read():
+            client = AsyncIOMotorClient(URL)
+            doc = await client[name].submissions.find_one({"id": "s1"}, {"_id": 0})
+            await client._pool.close()
+            return doc
+        doc = asyncio.run(read())
+        for key in ("market_analysis", "tyre_estimate", "vehicle_insights"):
+            assert "prompt_version" not in doc[key] and doc[key]["generated_at"] == stamped["generated_at"], key
+    finally:
+        drop(name)
