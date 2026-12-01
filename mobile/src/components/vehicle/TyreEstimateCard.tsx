@@ -159,6 +159,9 @@ export function TyreEstimateCard({
             <Text style={styles.summary}>{tyreEstimate.estimate.raw}</Text>
           ) : null}
 
+          {tyreEstimate.inputs_unverified ? (
+            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.</Text>
+          ) : null}
           {tyreEstimate.estimate.disclaimer ? (
             <Text style={styles.disclaimer}>{tyreEstimate.estimate.disclaimer}</Text>
           ) : null}

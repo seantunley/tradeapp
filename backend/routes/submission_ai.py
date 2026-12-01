@@ -83,48 +83,66 @@ _AI_FIELDS = ("market_analysis", "market_analysis_at", "tyre_estimate", "tyre_es
               "vehicle_insights_at", "ad_blurb")
 
 
+# Bookkeeping that changes without any AI input changing (the PDF cache, the list bucket, view counters, the
+# report list attached for display): left out, so downloading a PDF never makes a result look stale.
+_NOT_INPUTS = {"photos", "_id", "report_orders_snapshot", "report_orders", "bucket", "updated_at", "last_viewed_at",
+               "view_count"}
+
+
 def _fingerprint(sub: dict) -> str:
-    """Everything an AI result could have been built from: the whole submission (vehicle, condition, reports,
-    market and recon data, owner) except the AI results themselves and the photos. Any change makes it differ."""
-    # report_orders_snapshot is the delivered reports, put on `sub` for the prompt: they are fingerprinted from
-    # their own collections by _input_fp, so a report delivered or corrected is caught even if `sub` isn't.
-    data = {k: v for k, v in sub.items() if k not in _AI_FIELDS and k not in ("photos", "_id", "report_orders_snapshot")}
+    """The submission's AI inputs: the whole record (vehicle, condition, market and recon data, owner) except the
+    AI results, the photos and bookkeeping. Any change to an input makes it differ."""
+    data = {k: v for k, v in sub.items()
+            if k not in _AI_FIELDS and k not in _NOT_INPUTS and not k.startswith("pdf_cache")}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
 _OEM_REPORTS = ["outvin", "bmw_options", "mb_options", "porsche_vin", "ferrari_vin"]
 
 
-async def _input_fp(sub: dict) -> str:
-    """Every input an AI result can depend on: the submission (_fingerprint) and the reports it reads from their
-    own collections: the submission's delivered report orders (market analysis) and the completed OEM reports for
-    its VIN (advert copy). A report delivered, corrected or added changes it."""
-    reports = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, {"_id": 0}).to_list(200)
-    vin = clean_vin(sub.get("vin"))
-    oem = (await db.vin_report_orders.find({"vin": vin, "status": "completed", "report_type": {"$in": _OEM_REPORTS}},
-                                           {"_id": 0}).to_list(50)) if vin and len(vin) >= 11 and vin != "TBC" else []
-    deps = [sorted(reports, key=lambda r: str(r.get("id"))), sorted(oem, key=lambda r: str(r.get("id")))]
-    blob = _fingerprint(sub) + json.dumps(deps, sort_keys=True, default=str)
+async def _reports(sub: dict) -> dict:
+    """THE report snapshot an AI result is built from and fingerprinted with, read once: the submission's delivered
+    report orders (market analysis) and the newest completed OEM report for its VIN (advert copy), in a fixed order.
+    The prompt uses exactly this, so what is hashed is what was sent. Unreadable: refused (503), never built with
+    the reports silently missing."""
+    try:
+        orders = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, {"_id": 0}).to_list(200)
+        vin = clean_vin(sub.get("vin"))
+        oem = (await db.vin_report_orders.find({"vin": vin, "status": "completed", "report_type": {"$in": _OEM_REPORTS}},
+                                               {"_id": 0}).to_list(200)) if vin and len(vin) >= 11 and vin != "TBC" else []
+    except Exception:
+        logger.warning("AI inputs: the reports for %s couldn't be read", sub.get("id"))
+        raise HTTPException(503, "The vehicle's reports couldn't be read just now, so the AI wasn't run. Try again.")
+    order = lambda r: (str(r.get("ordered_at") or r.get("completed_at") or ""), str(r.get("id")))  # noqa: E731
+    newest = max(oem, key=lambda r: (str(r.get("completed_at") or ""), str(r.get("id"))), default=None)
+    return {"report_orders": sorted(orders, key=order), "oem": newest}
+
+
+def _input_fp(sub: dict, reports: dict) -> str:
+    blob = _fingerprint(sub) + json.dumps(reports, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
 async def current_ai_results(view: dict) -> dict:
-    """For a read or an export: `view` (a submission as shown) without any stored AI result whose inputs have
-    changed since it was made: a stale valuation, estimate or advert is never shown or printed; regenerating brings
-    it back. One made before input fingerprints existed can't be checked: it is kept, marked inputs_unverified
-    (the cover-agent view of #79 still gates its narrative by prompt version). The fingerprint is taken from the
-    stored record, not `view`."""
+    """For every read or export of a submission (detail, cover view, valuation PDF): `view` without any stored AI
+    result whose inputs have changed since it was made, so a stale valuation, estimate or advert is never shown or
+    printed (regenerating brings it back). This is also what makes a report committed after a result was saved
+    harmless: the next read sees the changed inputs and drops the result. One made before input fingerprints can't
+    be checked: it is kept, marked inputs_unverified, and the app and PDF say so. Fails closed: no stored record, or
+    unreadable reports, and no AI result is shown."""
+    keys = [k for k in ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb") if isinstance(view.get(k), dict)]
+    if not keys:
+        return view  # nothing to check: no reads
     stored = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "photos": 0})
-    if not stored:
-        return view
-    fp = await _input_fp(stored)
-    for key in ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb"):
-        result = view.get(key)
-        if not isinstance(result, dict):
-            continue
-        if "input_fp" not in result:
+    try:
+        fp = _input_fp(stored, await _reports(stored)) if stored else None
+    except HTTPException:
+        fp = None
+    for key in keys:
+        result = view[key]
+        if fp is not None and "input_fp" not in result:
             view[key] = {**result, "inputs_unverified": True}
-        elif result["input_fp"] != fp:
+        elif fp is None or result["input_fp"] != fp:
             view.pop(key, None)
             view.pop(f"{key}_at", None)
     return view
@@ -151,7 +169,7 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
         await _require_ai_access(fresh, me)
         # Read inside this transaction: a report delivered, corrected or added (a new row) and committed during
         # the AI call is seen here, and the result is refused rather than saved against inputs it never saw.
-        if await _input_fp(fresh) != fp:
+        if _input_fp(fresh, await _reports(fresh)) != fp:
             raise HTTPException(409, "The vehicle's details or reports changed while the AI was working. Try again.")
         if any(fresh.get(k) != sub.get(k) for k in fields):
             raise HTTPException(409, "A newer result was saved while this one was being made. Reload to see it.")
@@ -171,23 +189,16 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     # Only the owning dealership or an admin: a cover agent from another dealership could otherwise run it
     # and overwrite the owner's stored analysis (DEAL-7).
     await _require_ai_access(sub, current)
-    fp = await _input_fp(sub)  # before anything is added to `sub` for the prompt
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
     cached = _recent_ai_result(sub.get("market_analysis"), current, fp)
     if cached:
         return cached
     if not OPENAI_ENABLED:
         raise HTTPException(500, "LLM key not configured")
 
-    # Look up delivered report orders so the prompt can factor in
-    # Kredo VIN history / accident data if a report was ordered.
-    try:
-        report_orders_list = await db.report_orders.find(
-            {"submission_id": sub_id, "status": "delivered"}, {"_id": 0}
-        ).to_list(50)
-        sub["report_orders_snapshot"] = report_orders_list
-    except Exception:
-        logger.warning("market_analysis: handled failure, continuing with: sub['report_orders_snapshot'] = []", exc_info=True)
-        sub["report_orders_snapshot"] = []
+    # The delivered report orders (Kredo VIN history, accident data), from the one snapshot the fingerprint hashed.
+    sub["report_orders_snapshot"] = ai_reports["report_orders"]
 
     system_prompt = (
         "You are a South African used-car market analyst. Your ONLY reference market is autotrader.co.za "
@@ -306,7 +317,8 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     # submissions — no longer admin-only. Non-owning dealers are still
     # blocked to keep LLM spend attributable.
     await _require_ai_access(sub, current)  # whole owning dealership, not just the submitter (DEAL-13..20)
-    fp = await _input_fp(sub)  # before anything is added to `sub` for the prompt
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
     cached = _recent_ai_result(sub.get("tyre_estimate"), current, fp)
     if cached:
         return cached
@@ -388,7 +400,8 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     if not sub:
         raise HTTPException(404, "Submission not found")
     await _require_ai_access(sub, current)
-    fp = await _input_fp(sub)  # before anything is added to `sub` for the prompt
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
     cached = _recent_ai_result(sub.get("vehicle_insights"), current, fp)
     if cached:
         return cached
@@ -481,7 +494,8 @@ async def submission_ad_blurb(
 
     # Return cached if fresh & caller didn't force refresh; a forced refresh is still limited by the cooldown.
     cached = sub.get("ad_blurb")
-    fp = await _input_fp(sub)  # before anything is added to `sub` for the prompt
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
     if cached and cached.get("input_fp") == fp and (not refresh or _recent_ai_result(cached, current, fp)):
         return cached
 
@@ -620,18 +634,7 @@ async def submission_ad_blurb(
     oem_report_type = None
     sub_vin = clean_vin(sub.get("vin"))
     if sub_vin and len(sub_vin) >= 11 and sub_vin != "TBC":
-        try:
-            latest_report = await db.vin_report_orders.find_one(
-                {
-                    "vin": sub_vin,
-                    "status": "completed",
-                    "report_type": {"$in": ["outvin", "bmw_options", "mb_options", "porsche_vin", "ferrari_vin"]},
-                },
-                sort=[("completed_at", -1)],
-            )
-        except Exception:
-            logger.exception("ad_blurb: vin_report_orders lookup failed for sub %s vin %s", sub_id, sub_vin)
-            latest_report = None
+        latest_report = ai_reports["oem"]  # the one snapshot the fingerprint hashed
         if latest_report:
             oem_report_type = latest_report.get("report_type")
             vin_report_feats = _extract_oem_features(oem_report_type, latest_report.get("result_data"))

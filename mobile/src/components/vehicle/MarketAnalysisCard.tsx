@@ -179,6 +179,9 @@ export function MarketAnalysisCard({
             <Text style={styles.summary}>{analysis.analysis.raw}</Text>
           ) : null}
 
+          {analysis.inputs_unverified ? (
+            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.</Text>
+          ) : null}
           {analysis.analysis.disclaimer ? (
             <Text style={styles.disclaimer}>{analysis.analysis.disclaimer}</Text>
           ) : null}

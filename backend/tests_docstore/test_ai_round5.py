@@ -37,7 +37,7 @@ def test_a_report_delivered_during_the_call_stops_the_save(monkeypatch, fake, pa
 
 def test_a_report_corrected_after_a_result_hides_it_everywhere(monkeypatch, fake):
     async def scenario(api, tokens, db):
-        await db.submissions.insert_one(dict(SUB))
+        await db.submissions.insert_one({**SUB, "market_values": {"status": "ok", "retail": 210000}})  # already fetched
         await db.report_orders.insert_one({"id": "r1", "submission_id": "sub-r", "status": "delivered",
                                            "result": {"accidents": 0}})
         fake_api(monkeypatch, [])

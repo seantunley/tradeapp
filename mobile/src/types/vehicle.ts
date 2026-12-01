@@ -109,6 +109,8 @@ export type TyreEstimate = {
 
 export type TyreEstimatePayload = {
   estimate: TyreEstimate;
+  /** Made before input fingerprints: its inputs can't be confirmed (the server marks it). */
+  inputs_unverified?: boolean;
   rim_size?: number | null;
   generated_at: string;
   model: string;
@@ -132,6 +134,8 @@ export type MarketAnalysis = {
 
 export type MarketAnalysisPayload = {
   analysis: MarketAnalysis;
+  /** Made before input fingerprints: its inputs can't be confirmed (the server marks it). */
+  inputs_unverified?: boolean;
   generated_at: string;
   model: string;
 };

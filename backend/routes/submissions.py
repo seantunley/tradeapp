@@ -563,8 +563,6 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
-    from routes.submission_ai import current_ai_results
-    sub = await current_ai_results(sub)  # never show an AI result whose inputs changed since it was made
     # Lazy-fetch + cache Kredo market values (new list / retail / trade /
     # M&M code) — this only calls Kredo the FIRST time an admin or dealer
     # opens the submission; subsequent GETs are instant. Errors are
@@ -574,6 +572,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
             await _ensure_market_values(sub)
     except Exception as e:  # ultra-defensive; helper already swallows errors
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)
+    # After the market values are filled in (they are AI inputs): never show an AI result whose inputs changed.
+    from routes.submission_ai import current_ai_results
+    sub = await current_ai_results(sub)
     # Attach report orders (dealer-visible list of ordered VIN reports).
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
