@@ -172,7 +172,9 @@ export function useHomeScreen() {
   // desktop, narrow web and native. See TuValuesGuideModal.tsx for
   // the full UX + backend contract (direct form of /api/kredo/tu-values).
   const [tuGuideOpen, setTuGuideOpen] = useState(false);
-  const heroTime = useEvent(heroPlayer, "timeUpdate", { currentTime: 0 });
+  const heroTime = useEvent(heroPlayer, "timeUpdate", {
+    currentTime: 0, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0,
+  });
   useEffect(() => {
     if (heroPaused.current) return;
     if (heroTime?.currentTime && heroTime.currentTime >= HERO_FREEZE_AT) {

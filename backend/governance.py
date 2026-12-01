@@ -350,7 +350,9 @@ class GovernanceMiddleware:
             if not status["sent"]:
                 body = ('{"detail":"Something went wrong. Reference: %s"}' % ctx["request_id"]).encode()
                 await send({"type": "http.response.start", "status": 500,
-                            "headers": [(b"content-type", b"application/json"), (b"x-request-id", ctx["request_id"].encode())]})
+                            "headers": [(b"content-type", b"application/json"), (b"x-request-id", ctx["request_id"].encode()),
+                                        (b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
+                                        (b"cache-control", b"no-store")]})
                 await send({"type": "http.response.body", "body": body})
         finally:
             try:
