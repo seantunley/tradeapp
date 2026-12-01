@@ -72,13 +72,33 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
         return False
 
 
-def sign_token(user_id: str, email: str, role: str) -> str:
+SECOND_FACTORS = {"otp", "hwk"}  # an authenticator-app or recovery code; a passkey
+STEP_UP_SECONDS = 600  # changing sign-in factors needs a password or factor checked this recently
+STEP_UP = "Confirm it's you to change your sign-in settings."
+
+
+def password_version(password_hash: Optional[str]) -> str:
+    """A short fingerprint of the password a session was issued under (never the hash itself)."""
+    import hashlib
+    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
+
+
+def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
+               amr=("pwd",), auth_time: Optional[float] = None) -> str:
+    """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
+    last checked (a step-up renews it)."""
+    now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
         "email": email,
         "role": role,
-        "exp": datetime.now(timezone.utc) + timedelta(seconds=JWT_EXPIRES_IN),
+        "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
+        "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
+        "amr": sorted(set(amr)),
+        "auth_time": auth_time or now.timestamp(),
     }
+    if password_hash is not None:  # bound to the password: any later change of password ends this session
+        payload["pwv"] = password_version(password_hash)
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
@@ -88,15 +108,17 @@ DOWNLOAD_GRANT_SECONDS = 300
 def sign_download_grant(user_id: str, path: str) -> str:
     """A five-minute token for one GET path, for downloads that open outside the app (an in-app browser can't
     send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them."""
-    payload = {"sub": user_id, "typ": "download", "path": path,
-               "exp": datetime.now(timezone.utc) + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+    now = datetime.now(timezone.utc)
+    payload = {"sub": user_id, "typ": "download", "path": path, "iat": now.timestamp(),
+               "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
-async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:
-    """The one place a token becomes a user, for every way of signing in. A token from a URL (`url_path` set)
-    must be a download grant for exactly that path; a session token must come in the Authorization header.
-    Deleted accounts are refused either way."""
+async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> tuple[dict, dict]:
+    """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
+    (`url_path` set) must be a download grant for exactly that path; a session token must come in the
+    Authorization header. Deleted accounts are refused either way, and so are admin or manager sessions signed
+    in without a second factor (older sessions, or a dealer since made a manager)."""
     try:
         decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.ExpiredSignatureError:
@@ -108,21 +130,61 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
             raise HTTPException(401, "This link is not valid here. Open the document again from the app.")
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
-    elif decoded.get("typ") or decoded.get("type"):  # a password-reset link token is not a session (it would skip MFA)
+    elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
         raise HTTPException(401, "Invalid token")
-    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0, "password_hash": 0})
+    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
+    password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, "User not found")
     if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
         raise HTTPException(401, "Account has been deleted")
+    # Suspending or archiving an account, or changing its password, takes effect on sessions already open, not
+    # only at the next sign-in. Admins can't be suspended from the User Manager.
+    if user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False):
+        raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    # At or before: a token issued in the same clock tick as a sign-out counts as signed out (Windows clocks tick
+    # in ~15 ms steps, so equal times happen).
+    if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
+        raise HTTPException(401, "You were signed out. Please sign in again.")
+    if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
+        raise HTTPException(401, "Your password was changed. Please sign in again.")
+    # A suspended dealership suspends every member, whatever their own flag says (checked here, centrally).
+    if user.get("role") == "dealer" and user.get("dealership_id"):
+        dship = await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
+        if dship and dship.get("active") is False:
+            raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    if decoded.get("typ") != "download" and second_factor_required(user) and not SECOND_FACTORS & set(decoded.get("amr") or ()):
+        raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     governance.set_actor(user)
-    return user
+    return user, decoded
+
+
+async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:
+    return (await _session_from_token(token, url_path=url_path))[0]
+
+
+def end_sessions() -> dict:
+    """The $set that signs a user out everywhere: every token issued before now stops working."""
+    return {"sessions_valid_from": datetime.now(timezone.utc).timestamp()}
+
+
+async def current_session(authorization: Optional[str] = Header(None)) -> tuple[dict, dict]:
+    """The user and the session token's claims."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing or invalid Authorization header")
+    return await _session_from_token(authorization.split(" ", 1)[1])
 
 
 async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(401, "Missing or invalid Authorization header")
-    return await _user_from_token(authorization.split(" ", 1)[1])
+    return (await current_session(authorization))[0]
+
+
+async def recent_session(session: tuple[dict, dict] = Depends(current_session)) -> tuple[dict, dict]:
+    """For changing sign-in factors: a password or factor checked in the last 10 minutes, else 428 and the app
+    asks for one (POST /auth/step-up), so a stolen session alone can't add or remove factors."""
+    if datetime.now(timezone.utc).timestamp() - float(session[1].get("auth_time") or 0) > STEP_UP_SECONDS:
+        raise HTTPException(428, STEP_UP)
+    return session
 
 
 async def _resolve_user_from_token(token: str) -> dict:
@@ -149,6 +211,11 @@ async def get_user_flexible(
 def is_manager(user: dict) -> bool:
     """Managerial rights inside the user's OWN dealership: deal tracking, stock, suppliers, dealer offers."""
     return bool(user.get("is_manager", user.get("is_pricing_agent")))
+
+
+def second_factor_required(user: dict) -> bool:
+    """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app."""
+    return user.get("role") == "admin" or is_manager(user) or bool(user.get("dealer_group_id"))
 
 
 def is_cover_agent(user: dict) -> bool:

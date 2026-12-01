@@ -89,6 +89,12 @@ WEBAUTHN_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("WEBAUTHN_ORIG
 if IS_PRODUCTION and (not WEBAUTHN_RP_ID or not WEBAUTHN_ORIGINS or any(not o.startswith("https://") for o in WEBAUTHN_ORIGINS)):
     raise RuntimeError("In production WEBAUTHN_RP_ID (e.g. tradeapp.co.za) and WEBAUTHN_ORIGINS (comma-separated "
                        "https:// addresses of the web app) are required.")
+# Encrypts authenticator-app secrets at rest: a Fernet key (32 random bytes, base64), separate from JWT_SECRET so
+# either can be rotated alone. Production refuses to start without it; a local run derives one (core.mfa).
+MFA_ENCRYPTION_KEY = os.environ.get("MFA_ENCRYPTION_KEY", "").strip()
+if IS_PRODUCTION and not MFA_ENCRYPTION_KEY:
+    raise RuntimeError("In production MFA_ENCRYPTION_KEY is required (generate one with: python -c \"from "
+                       "cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\").")
 
 
 # ============ Cloudinary (image hosting) ============

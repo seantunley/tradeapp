@@ -94,16 +94,18 @@ async def login(payload: LoginRequest, request: Request):
         async with login_guard.hashing():
             stronger = await asyncio.to_thread(hash_password, payload.password)
         # Only if the password hasn't changed meanwhile (a reset racing this sign-in must win).
-        await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
-                                  {"$set": {"password_hash": stronger}})
-    check_can_sign_in(user)
+        upgraded = await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
+                                             {"$set": {"password_hash": stronger}})
+        if upgraded.modified_count:
+            user["password_hash"] = stronger
+    await check_can_sign_in(user)
     if mfa.required(user):  # admins and managers: a password alone never gives a session
         return await mfa.second_step(user)
     return await issue_session(user)
 
 
-def check_can_sign_in(user: dict) -> None:
-    """Every way of signing in: deleted, archived and suspended accounts are refused."""
+async def check_can_sign_in(user: dict) -> None:
+    """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
         raise HTTPException(401, "Invalid email or password")
@@ -114,20 +116,26 @@ def check_can_sign_in(user: dict) -> None:
                 403,
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
-        if user.get("active") is False:
+        dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
+        if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
 
 
+AMR = {"password": ("pwd",), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
+
+
 async def issue_session(user: dict, method: str = "password") -> dict:
-    """The session token and user payload, once every step of signing in has passed."""
+    """The session token and user payload, once every step of signing in has passed. `user` is the full record
+    just read, so the session is bound to the current password (pwv)."""
     import governance
-    check_can_sign_in(user)
+    await check_can_sign_in(user)
     await login_guard.clear(user["email"])
     await login_guard.clear(f"mfa:{user['id']}")
-    token = sign_token(user["id"], user["email"], user["role"])
+    token = sign_token(user["id"], user["email"], user["role"], password_hash=user.get("password_hash"),
+                       amr=AMR.get(method, ("pwd", "otp")))
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                             dealership_id=user.get("dealership_id"), details={"method": method})

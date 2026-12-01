@@ -64,8 +64,7 @@ async def register(user: dict, challenge_id: str, credential: dict, name: str) -
            "name": (name or "").strip()[:60] or "Passkey", "backed_up": v.credential_backed_up,
            "transports": [t for t in (credential.get("response") or {}).get("transports") or [] if isinstance(t, str)][:6],
            "created_at": _now(), "last_used_at": None}
-    await db.passkeys.create_index("credential_id", unique=True)
-    try:
+    try:  # the unique index on credential_id is created once (mfa._ready, run by registration_options)
         await db.passkeys.insert_one(doc)
     except DuplicateKeyError:
         raise HTTPException(409, "This passkey is already registered.")

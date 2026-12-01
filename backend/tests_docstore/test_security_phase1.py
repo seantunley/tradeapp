@@ -110,7 +110,8 @@ def test_security_headers_and_cors(monkeypatch):
 def _production_import(database_url, **extra):
     env = {**os.environ, "APP_ENV": "production", "DATABASE_URL": database_url, "DB_NAME": "unused",
            "JWT_SECRET": "x" * 64, "ADMIN_PASSWORD": "a-long-admin-password", "PUBLIC_PDF_SECRET": "y" * 64,
-           "WEBAUTHN_RP_ID": "tradeapp.co.za", "WEBAUTHN_ORIGINS": "https://www.tradeapp.co.za", **extra}
+           "WEBAUTHN_RP_ID": "tradeapp.co.za", "WEBAUTHN_ORIGINS": "https://www.tradeapp.co.za",
+           "MFA_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=", **extra}
     for k in ("TURNSTILE_TEST_BYPASS_TOKEN", "KREDO_CARTRUST_SKIP_HMAC"):
         env.pop(k, None)
     code = "import server; print(server.app.docs_url, server.app.openapi_url)"
@@ -129,6 +130,10 @@ def test_production_requires_database_tls_and_hides_docs():
     http_origin = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full",
                                      WEBAUTHN_ORIGINS="http://www.tradeapp.co.za")
     assert http_origin.returncode != 0 and "WEBAUTHN_ORIGINS" in http_origin.stderr
+    no_mfa_key = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full", MFA_ENCRYPTION_KEY="")
+    assert no_mfa_key.returncode != 0 and "MFA_ENCRYPTION_KEY" in no_mfa_key.stderr
+    bad_mfa_key = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full", MFA_ENCRYPTION_KEY="short")
+    assert bad_mfa_key.returncode != 0 and "Fernet key" in bad_mfa_key.stderr
 
 
 # ---- PR #74 review: atomic limits, timing, reset order and limits, rehash race, TLS, one notice per window

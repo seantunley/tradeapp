@@ -171,7 +171,7 @@ def test_wrong_codes_lock_the_code_step(monkeypatch):
         from core import mfa
         await mfa.start_totp({"id": "adm", "email": "admin@example.com"})
         rec = await db.user_mfa.find_one({"user_id": "adm"})
-        secret = base64.b32encode(mfa._FERNET.decrypt(rec["pending_totp_secret"].encode())).decode().rstrip("=")
+        secret = base64.b32encode(mfa._open(rec["pending_totp_secret"])).decode().rstrip("=")
         await mfa.confirm_totp({"id": "adm", "email": "admin@example.com"}, code(secret, -1))
         t = (await login(api, "admin@example.com")).json()["ticket"]
         wrong = [(await api.post("/api/auth/mfa/verify", json={"ticket": t, "code": "123456"})).status_code for _ in range(5)]
@@ -206,23 +206,26 @@ def test_last_factor_refused_and_admin_reset_audited(monkeypatch):
         _setup(monkeypatch, db)
         await db.users.insert_one({"id": "adm2", "email": "admin2@example.com", "role": "admin"})
         import server
-        other_admin = auth(server.sign_token("adm2", "admin2@example.com", "admin"))
-        out = {}
+        other_admin = auth(server.sign_token("adm2", "admin2@example.com", "admin", amr=("pwd", "otp")))
+        out, tok = {}, dict(tokens)
         for who in ("admin", "a"):
-            h = auth(tokens[who])
-            s = (await api.post("/api/auth/mfa/totp/setup", headers=h)).json()
-            await api.post("/api/auth/mfa/totp/confirm", headers=h, json={"code": code(s["secret"])})
-            out[who] = await api.delete("/api/auth/mfa/totp", headers=h)
+            s = (await api.post("/api/auth/mfa/totp/setup", headers=auth(tok[who]))).json()
+            done = await api.post("/api/auth/mfa/totp/confirm", headers=auth(tok[who]), json={"code": code(s["secret"])})
+            out[f"{who}_old_session"] = await api.get("/api/auth/me", headers=auth(tok[who]))  # ended by the change
+            tok[who] = done.json()["token"]  # this device carries on with a new one
+            out[who] = await api.delete("/api/auth/mfa/totp", headers=auth(tok[who]))
+        tok["a"] = out["a"].json()["token"]
         device = Authenticator()
-        h = auth(tokens["admin"])
+        h = auth(tok["admin"])
         o = (await api.post("/api/auth/passkeys/register/options", headers=h)).json()
         pk = (await api.post("/api/auth/passkeys/register/verify", headers=h, json={
             "challenge_id": o["challenge_id"], "credential": device.register(o["options"])})).json()["passkey"]
         out["totp_with_passkey"] = await api.delete("/api/auth/mfa/totp", headers=h)
+        h = auth(out["totp_with_passkey"].json()["token"])
         out["last_passkey"] = await api.delete(f"/api/auth/passkeys/{pk['id']}", headers=h)
         out["password_with_passkey_only"] = await login(api, "admin@example.com")
         out["self_reset"] = await api.delete("/api/admin/users/adm/mfa", headers=h)
-        out["dealer_reset"] = await api.delete("/api/admin/users/adm/mfa", headers=auth(tokens["a"]))
+        out["dealer_reset"] = await api.delete("/api/admin/users/adm/mfa", headers=auth(tok["a"]))
         out["reset"] = await api.delete("/api/admin/users/adm/mfa", headers=other_admin)
         out["after_reset"] = (await login(api, "admin@example.com")).json()
         out["audit"] = await db.audit_events.find_one({"event": "auth.mfa_reset"})
@@ -230,6 +233,7 @@ def test_last_factor_refused_and_admin_reset_audited(monkeypatch):
 
     out = run(monkeypatch, scenario)
     assert out["admin"].status_code == 409  # an admin's only factor
+    assert out["admin_old_session"].status_code == 401 and out["a_old_session"].status_code == 401
     assert out["a"].status_code == 200  # a dealer may remove theirs
     assert out["totp_with_passkey"].status_code == 200  # the passkey remains
     assert out["last_passkey"].status_code == 409

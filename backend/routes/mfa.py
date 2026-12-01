@@ -1,15 +1,22 @@
 """Authenticator-app (TOTP) routes: the sign-in code step, forced set-up for admins and managers who have no second
-factor yet, set-up and removal from the security settings, and an admin's reset of someone else's factors."""
+factor yet, step-up, set-up and removal from the security settings, and an admin's reset of someone else's factors.
+
+Every code (and step-up password) counts towards a per-account limit, "mfa:<user id>" (login_guard: 5 in 15
+minutes; 20 per address across all keys). Changing factors needs a recent password or factor (core.auth
+recent_session; POST /auth/step-up renews it) and ends every other session: this device gets a new token."""
 from __future__ import annotations
+
+import asyncio
+from typing import Optional
 
 import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import login_guard, mfa
-from core.auth import get_current_user, require_admin
+from core.auth import current_session, recent_session, sign_token, verify_password
 from core.db import db
-from routes.auth import issue_session
+from routes.auth import check_can_sign_in, issue_session
 
 router = APIRouter()
 
@@ -26,29 +33,50 @@ class Code(BaseModel):
     code: str = Field(max_length=40)
 
 
+class StepUp(BaseModel):
+    code: Optional[str] = Field(None, max_length=40)
+    password: Optional[str] = Field(None, max_length=200)
+
+
+async def _limit(user: dict, request: Request) -> tuple[str, str]:
+    key, ip = f"mfa:{user['id']}", governance.request_ip(request) or "unknown"
+    await login_guard.reserve(key, ip)
+    return key, ip
+
+
+async def renewed(session: tuple[dict, dict], mark: float) -> str:
+    """A new token for this device after its sessions were ended at `mark`: same methods, same step-up time."""
+    user, claims = session
+    rec = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
+    await mfa.after(mark)
+    return sign_token(user["id"], user["email"], user["role"], password_hash=rec.get("password_hash"),
+                      amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"))
+
+
 async def _ticket_user(ticket: str, kind: str) -> dict:
+    """The ticket's user, re-read now: still allowed to sign in, and nothing reset or ended since it was issued."""
     t = await mfa.peek_challenge(ticket, kind)
     user = t and await db.users.find_one({"id": t["user_id"]})
     # An enrolment ticket only sets up a FIRST factor: once one exists, it can't be used to replace it.
-    if not user or (kind == "mfa_enrol" and any(await mfa.factors(user["id"]))):
-        raise HTTPException(401, "Your sign-in has expired. Enter your e-mail and password again.")
+    if (not user or t.get("epoch", 0) != mfa.epoch(user)
+            or (kind == "mfa_enrol" and any(await mfa.factors(user["id"])))):
+        raise HTTPException(401, mfa.EXPIRED)
+    await check_can_sign_in(user)
     return user
 
 
 @router.post("/auth/mfa/verify")
 async def verify_code(payload: TicketCode, request: Request):
-    """Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes
-    are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys)."""
+    """Step two for an admin or manager: a code from their authenticator app, or a recovery code."""
     user = await _ticket_user(payload.ticket, "mfa_code")
-    ip, key = governance.request_ip(request) or "unknown", f"mfa:{user['id']}"
-    await login_guard.reserve(key, ip)
+    key, ip = await _limit(user, request)
     kind = await mfa.check_code(user, payload.code)
     if not kind:
         await governance.record("auth.mfa_code_failed", "Wrong sign-in code", entity_type="users", entity_id=user["id"])
         await login_guard.failed(key, ip, user)
         raise HTTPException(401, "That code isn't right. Try the current code from your authenticator app.")
     if not await mfa.take_challenge(payload.ticket, "mfa_code"):  # used once, even by two requests at the same time
-        raise HTTPException(401, "Your sign-in has expired. Enter your e-mail and password again.")
+        raise HTTPException(401, mfa.EXPIRED)
     if kind == "recovery":
         await governance.record("auth.recovery_code_used", "Signed in with a recovery code", entity_type="users",
                                 entity_id=user["id"])
@@ -56,59 +84,103 @@ async def verify_code(payload: TicketCode, request: Request):
 
 
 @router.post("/auth/mfa/enrol/start")
-async def forced_enrol_start(payload: Ticket):
+async def forced_enrol_start(payload: Ticket, request: Request):
     """An admin or manager with no second factor, straight after their password: set up an authenticator app."""
     user = await _ticket_user(payload.ticket, "mfa_enrol")
+    await _limit(user, request)
     return await mfa.start_totp(user)
 
 
 @router.post("/auth/mfa/enrol/confirm")
-async def forced_enrol_confirm(payload: TicketCode):
+async def forced_enrol_confirm(payload: TicketCode, request: Request):
     user = await _ticket_user(payload.ticket, "mfa_enrol")
-    codes = await mfa.confirm_totp(user, payload.code)
+    key, ip = await _limit(user, request)
+    try:
+        codes, mark = await mfa.confirm_totp(user, payload.code)
+    except HTTPException:
+        await login_guard.failed(key, ip, user)
+        raise
     if not await mfa.take_challenge(payload.ticket, "mfa_enrol"):
-        raise HTTPException(401, "Your sign-in has expired. Enter your e-mail and password again.")
+        raise HTTPException(401, mfa.EXPIRED)
+    await mfa.after(mark)
+    user = await db.users.find_one({"id": user["id"]})  # re-read: its epoch just changed
     return {**await issue_session(user, "totp_enrolment"), "recovery_codes": codes}
 
 
+@router.post("/auth/step-up")
+async def step_up(payload: StepUp, request: Request, session: tuple = Depends(current_session)):
+    """Confirm it's you before changing sign-in factors: a code if you have an authenticator app, otherwise your
+    password. Passkey-only accounts sign in with the passkey again instead. Returns a renewed token."""
+    user, claims = session
+    has_totp, passkeys = await mfa.factors(user["id"])
+    if not has_totp and passkeys:
+        raise HTTPException(400, "Sign in again with your passkey to change these settings.")
+    key, ip = await _limit(user, request)
+    rec = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
+    if has_totp:
+        ok, method = bool(payload.code) and bool(await mfa.check_code(user, payload.code)), "otp"
+    else:
+        async with login_guard.hashing():
+            ok = bool(payload.password) and await asyncio.to_thread(verify_password, payload.password, rec.get("password_hash"))
+        method = "pwd"
+    if not ok:  # 400, not 401: a wrong answer here mustn't sign the app out
+        await governance.record("auth.step_up_failed", "Wrong code or password confirming a settings change",
+                                entity_type="users", entity_id=user["id"])
+        await login_guard.failed(key, ip, user)
+        raise HTTPException(400, "That code isn't right." if has_totp else "That password isn't right.")
+    await login_guard.clear(key)
+    return {"token": sign_token(user["id"], user["email"], user["role"], password_hash=rec.get("password_hash"),
+                                amr=[*(claims.get("amr") or ()), method])}
+
+
 @router.get("/auth/mfa")
-async def my_factors(current: dict = Depends(get_current_user)):
-    rec = await mfa.get(current["id"])
-    return {"required": mfa.required(current), "totp": bool(rec.get("totp_secret")),
+async def my_factors(session: tuple = Depends(current_session)):
+    user = session[0]
+    rec = await mfa.get(user["id"])
+    return {"required": mfa.required(user), "totp": bool(rec.get("totp_secret")),
             "recovery_codes_left": len(rec.get("recovery_code_hashes") or []),
-            "passkeys": await db.passkeys.count_documents({"user_id": current["id"]})}
+            "passkeys": await db.passkeys.count_documents({"user_id": user["id"]})}
 
 
 @router.post("/auth/mfa/totp/setup")
-async def totp_setup(current: dict = Depends(get_current_user)):
-    return await mfa.start_totp(current)
+async def totp_setup(session: tuple = Depends(recent_session)):
+    return await mfa.start_totp(session[0])  # the pending secret carries the step-up on to confirm
 
 
 @router.post("/auth/mfa/totp/confirm")
-async def totp_confirm(payload: Code, current: dict = Depends(get_current_user)):
-    return {"recovery_codes": await mfa.confirm_totp(current, payload.code)}
+async def totp_confirm(payload: Code, request: Request, session: tuple = Depends(current_session)):
+    """Sets up or replaces the app; every other session ends and this device gets a new token."""
+    key, ip = await _limit(session[0], request)
+    try:
+        codes, mark = await mfa.confirm_totp(session[0], payload.code)
+    except HTTPException:
+        await login_guard.failed(key, ip, session[0])
+        raise
+    await login_guard.clear(key)
+    return {"recovery_codes": codes, "token": await renewed(session, mark)}
 
 
 @router.delete("/auth/mfa/totp")
-async def totp_remove(current: dict = Depends(get_current_user)):
-    await mfa.refuse_if_last(current, removing="totp")
-    await mfa.remove_totp(current["id"])
-    await governance.record("auth.totp_removed", "Authenticator app removed", entity_type="users", entity_id=current["id"])
-    return {"ok": True}
+async def totp_remove(session: tuple = Depends(recent_session)):
+    _, mark = await mfa.remove_factor(session[0])
+    return {"ok": True, "token": await renewed(session, mark)}
 
 
 @router.delete("/admin/users/{user_id}/mfa")
-async def admin_reset_factors(user_id: str, admin: dict = Depends(require_admin)):
-    """For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app. An
-    admin or manager then sets one up again straight after their next password sign-in."""
+async def admin_reset_factors(user_id: str, session: tuple = Depends(recent_session)):
+    """For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and
+    ends their sessions, sign-in tickets and challenges, together. An admin or manager then sets one up again
+    straight after their next password sign-in. The admin needs a recent step-up too."""
+    admin = session[0]
+    if admin.get("role") != "admin":
+        raise HTTPException(403, "Admin access required")
     if user_id == admin["id"]:
         raise HTTPException(403, "Another admin has to reset your own sign-in factors.")
     target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "dealership_id": 1})
     if not target:
         raise HTTPException(404, "User not found")
-    removed = (await db.passkeys.delete_many({"user_id": user_id})).deleted_count
-    await mfa.remove_totp(user_id)
-    await governance.record("auth.mfa_reset", f"Sign-in factors reset for {target['email']}", entity_type="users",
-                            entity_id=user_id, dealership_id=target.get("dealership_id"),
+    removed = await mfa.reset(user_id)
+    await governance.record("auth.mfa_reset", f"Sign-in factors reset for {target['email']}; every session ended",
+                            entity_type="users", entity_id=user_id, dealership_id=target.get("dealership_id"),
                             details={"passkeys_removed": removed})
     return {"ok": True, "passkeys_removed": removed}

@@ -1,16 +1,20 @@
-"""Passkey routes: sign in with a passkey alone, and list / add (named) / remove your own passkeys (core.passkeys)."""
+"""Passkey routes: sign in with a passkey alone, and list / add (named) / remove your own passkeys (core.passkeys).
+Unfinished passkey sign-ins are limited per address (login_guard: 5 in 15 minutes); each verify uses up one of
+those challenges, so verifying is limited by the same count. Adding or removing a passkey needs a recent password
+or factor (step-up)."""
 from __future__ import annotations
 
 from typing import Any
 
 import governance
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from core import mfa, passkeys
-from core.auth import get_current_user
+from core import login_guard, mfa, passkeys
+from core.auth import get_current_user, recent_session
 from core.db import db
 from routes.auth import issue_session
+from routes.mfa import renewed
 
 router = APIRouter()
 
@@ -24,15 +28,23 @@ class NewPasskey(PasskeyResponse):
     name: str = Field("", max_length=60)
 
 
+def _key(request: Request) -> tuple[str, str]:
+    ip = governance.request_ip(request) or "unknown"
+    return f"passkey:{ip}", ip
+
+
 @router.post("/auth/passkey/options")
-async def passkey_sign_in_options():
+async def passkey_sign_in_options(request: Request):
+    await login_guard.reserve(*_key(request))  # stays counted until a passkey sign-in from here succeeds
     return await passkeys.authentication_options()
 
 
 @router.post("/auth/passkey/verify")
-async def passkey_sign_in(payload: PasskeyResponse):
+async def passkey_sign_in(payload: PasskeyResponse, request: Request):
     user = await passkeys.authenticate(payload.challenge_id, payload.credential)
-    return await issue_session(user, "passkey")
+    session = await issue_session(user, "passkey")
+    await login_guard.clear(_key(request)[0])
+    return session
 
 
 @router.get("/auth/passkeys")
@@ -42,8 +54,8 @@ async def my_passkeys(current: dict = Depends(get_current_user)):
 
 
 @router.post("/auth/passkeys/register/options")
-async def passkey_register_options(current: dict = Depends(get_current_user)):
-    return await passkeys.registration_options(current)
+async def passkey_register_options(session: tuple = Depends(recent_session)):
+    return await passkeys.registration_options(session[0])  # the challenge (3 minutes) carries the step-up on
 
 
 @router.post("/auth/passkeys/register/verify")
@@ -55,12 +67,7 @@ async def passkey_register(payload: NewPasskey, current: dict = Depends(get_curr
 
 
 @router.delete("/auth/passkeys/{passkey_id}")
-async def remove_passkey(passkey_id: str, current: dict = Depends(get_current_user)):
-    pk = await db.passkeys.find_one({"id": passkey_id, "user_id": current["id"]}, {"_id": 0})
-    if not pk:
-        raise HTTPException(404, "Passkey not found")
-    await mfa.refuse_if_last(current, removing="passkey")
-    await db.passkeys.delete_one({"id": passkey_id, "user_id": current["id"]})
-    await governance.record("auth.passkey_removed", f"Passkey removed: {pk.get('name')}", entity_type="users",
-                            entity_id=current["id"], details={"passkey_id": passkey_id})
-    return {"ok": True}
+async def remove_passkey(passkey_id: str, session: tuple = Depends(recent_session)):
+    """Ends every session of the account; this device gets a new one (`token`)."""
+    _, mark = await mfa.remove_factor(session[0], passkey_id)
+    return {"ok": True, "token": await renewed(session, mark)}

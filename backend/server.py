@@ -300,7 +300,8 @@ async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
     has_auth = any(k.lower() == "authorization" for k in request.headers.keys())
-    if path.startswith("/api/") and has_auth:
+    # Sign-in responses carry sessions, tickets, authenticator secrets and recovery codes, often without a header.
+    if path.startswith("/api/") and has_auth or path.startswith("/api/auth/"):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.
