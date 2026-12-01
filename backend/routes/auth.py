@@ -37,10 +37,10 @@ from pydantic import BaseModel, EmailStr, Field
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from core import login_guard
+from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
-                       hash_password, is_cover_agent, is_manager, needs_rehash, sign_download_grant, sign_session,
-                       validate_new_password, verify_password)
+                       hash_password, is_cover_agent, is_manager, needs_rehash, password_version,
+                       sign_download_grant, validate_new_password, verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -95,7 +95,7 @@ async def login(payload: LoginRequest, request: Request):
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
         await login_guard.failed(email, ip, user, attempt)
         raise HTTPException(401, "Invalid email or password")
-    await login_guard.clear(email, attempt)
+    await login_guard.done(attempt)  # the right password: not a guess to count (failures clear at issue_session)
     if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
         try:
             async with login_guard.hashing():
@@ -107,9 +107,15 @@ async def login(payload: LoginRequest, request: Request):
                 user["password_hash"] = stronger
         except HTTPException:  # too busy: the upgrade waits for the next sign-in
             pass
-    # Soft-deleted accounts (self-service deletion, 30-day tombstone)
-    # cannot log in — the sensitive Auth path fails ambiguously so we
-    # never leak whether the email exists in the tombstone table.
+    await check_can_sign_in(user)
+    if mfa.required(user):  # admins and managers: a password alone never gives a session
+        return await mfa.second_step(user)
+    return await issue_session(user)
+
+
+async def check_can_sign_in(user: dict) -> None:
+    """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
+    # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
         raise HTTPException(401, "Invalid email or password")
     # Suspended or archived dealers cannot log in. Admins are always allowed.
@@ -125,12 +131,30 @@ async def login(payload: LoginRequest, request: Request):
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
-    # Bound to the password just verified and the epoch read before it: a reset, sign-out or suspension landing
-    # after that read refuses this sign-in or ends the session (sign_session).
-    token = await sign_session(user)
+
+
+AMR = {"password": ("pwd",), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
+
+
+async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
+                        pwv: Optional[str] = None, passkey_id: Optional[str] = None) -> dict:
+    """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
+    session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
+    read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
+    per-user lock and binds the token to them."""
+    import governance
+    await check_can_sign_in(user)
+    token, user = await mfa.issue_token(
+        user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+        pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+        amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+        passkey_id=passkey_id)
+    await check_can_sign_in(user)  # as it is now, not as it was read
+    await login_guard.clear(user["email"])
+    await login_guard.clear(f"mfa:{user['id']}")
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"))
+                            dealership_id=user.get("dealership_id"), details={"method": method})
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None

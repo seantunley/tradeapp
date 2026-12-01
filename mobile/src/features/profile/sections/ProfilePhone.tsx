@@ -1,6 +1,7 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image, ActivityIndicator } from "react-native";
 import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
+import SecuritySection from "@/src/features/profile/SecuritySection";
 import { Ionicons } from "@expo/vector-icons";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
 
@@ -313,6 +314,8 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
           {user?.role !== "admin" ? (
             <NotificationPreferencesSection colors={colors} />
           ) : null}
+
+          <SecuritySection colors={colors} />
 
           <TouchableOpacity
             testID="logout-button"

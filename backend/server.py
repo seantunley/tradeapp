@@ -194,6 +194,8 @@ from routes.cover import (  # noqa: F401 — _sanitise_sub_for_pricing_agent use
     require_pricing_agent,
 )
 from routes.auth import router as auth_router
+from routes.mfa import router as mfa_router
+from routes.passkeys import router as passkeys_router
 from routes.public_valuation import router as public_valuation_router
 from routes.suppliers import router as suppliers_router
 from routes.stock import router as stock_router
@@ -224,6 +226,8 @@ api_router.include_router(cartrust_router)
 api_router.include_router(cartrust_reports_router)
 api_router.include_router(cover_router)
 api_router.include_router(auth_router)
+api_router.include_router(mfa_router)
+api_router.include_router(passkeys_router)
 api_router.include_router(public_valuation_router)
 api_router.include_router(suppliers_router)
 api_router.include_router(stock_router)
@@ -303,7 +307,8 @@ async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
     has_auth = any(k.lower() == "authorization" for k in request.headers.keys())
-    if path.startswith("/api/") and has_auth:
+    # Sign-in responses carry sessions, tickets, authenticator secrets and recovery codes, often without a header.
+    if path.startswith("/api/") and has_auth or path.startswith("/api/auth/"):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.
