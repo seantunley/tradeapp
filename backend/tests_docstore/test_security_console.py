@@ -9,6 +9,12 @@ from test_api_core import URL, auth, pytestmark  # noqa: F401  (pytestmark: skip
 from test_threat import CONFIRM, as_dealer, detection_on, passkey, strong, with_governance  # noqa: F401
 
 USERS = "/api/operations/security/users"
+APPROVE = "/api/operations/security/approvals"
+
+
+def approval(action, reason="r"):
+    """adm3's approval for adm to take `action` on adm2."""
+    return {"target_id": "adm2", "action": action, "actor_id": "adm", "reason": reason}
 
 
 async def add_admin(db, uid, operator=True):
@@ -92,41 +98,124 @@ def test_another_admin_needs_a_second_operators_approval(monkeypatch):
         self_lock = (await api.post(f"{USERS}/adm/lock", headers=strong(), json=CONFIRM)).status_code
         unapproved = (await api.post(lock, headers=strong(), json=CONFIRM)).status_code
         # Approving yourself: neither approving an action on your own account, nor naming yourself as the second.
-        own_account = (await api.post("/api/operations/security/approvals", headers=strong("adm2"),
-                                      json={"target_id": "adm2", "action": "lock", "reason": "r"})).status_code
-        await api.post("/api/operations/security/approvals", headers=strong(),
-                       json={"target_id": "adm2", "action": "lock", "reason": "r"})
+        own_account = (await api.post(APPROVE, headers=strong("adm2"), json=approval("lock"))).status_code
+        own_action = (await api.post(APPROVE, headers=strong(), json=approval("lock"))).status_code  # adm, for adm
         self_approved = (await api.post(lock, headers=strong(), json={**CONFIRM, "second_approver_id": "adm"})).status_code
-        weak_approval = (await api.post("/api/operations/security/approvals", headers=auth(tokens["admin"]),
-                                        json={"target_id": "adm2", "action": "lock", "reason": "r"})).status_code
-        ok = await api.post("/api/operations/security/approvals", headers=strong("adm3"),
-                            json={"target_id": "adm2", "action": "sign-out", "reason": "compromised laptop"})
+        weak_approval = (await api.post(APPROVE, headers=auth(tokens["admin"]),
+                                        json={**approval("lock"), "actor_id": "adm3"})).status_code
+        ok = await api.post(APPROVE, headers=strong("adm3"), json=approval("sign-out", reason="compromised laptop"))
         wrong_action = (await api.post(lock, headers=strong(), json={**CONFIRM, "second_approver_id": "adm3"})).status_code
         signout = f"{USERS}/adm2/sign-out"
         approved = (await api.post(signout, headers=strong(), json={**CONFIRM, "second_approver_id": "adm3"})).status_code
         reused = (await api.post(signout, headers=strong(), json={**CONFIRM, "second_approver_id": "adm3"})).status_code
-        await api.post("/api/operations/security/approvals", headers=strong("adm3"),
-                       json={"target_id": "adm2", "action": "lock", "reason": "r"})
-        await db.security_approvals.update_many({}, {"$set": {"expires_at": "2026-01-01T00:00:00+00:00"}})
-        expired = (await api.post(lock, headers=strong(), json={**CONFIRM, "second_approver_id": "adm3"})).status_code
         audit = await db.audit_events.find_one({"event": "security.sign-out"}, {"_id": 0})
-        return self_lock, unapproved, own_account, self_approved, weak_approval, ok, wrong_action, approved, reused, expired, audit
+        return (self_lock, unapproved, own_account, own_action, self_approved, weak_approval, ok, wrong_action, approved,
+                reused, audit)
 
-    (self_lock, unapproved, own_account, self_approved, weak_approval, ok, wrong_action, approved, reused, expired,
+    (self_lock, unapproved, own_account, own_action, self_approved, weak_approval, ok, wrong_action, approved, reused,
      audit) = with_governance(monkeypatch, scenario)
-    assert self_lock == 400 and unapproved == 409 and own_account == 400 and self_approved == 409
-    assert weak_approval == 403 and ok.status_code == 200
-    assert wrong_action == 409 and approved == 200 and reused == 409 and expired == 409
+    assert self_lock == 400 and unapproved == 409 and own_account == 400 and own_action == 400 and self_approved == 409
+    assert weak_approval == 403 and ok.status_code == 200 and ok.json()["actor_id"] == "adm"
+    assert wrong_action == 409 and approved == 200 and reused == 409
     assert audit["details"]["second_approver_id"] == "adm3" and audit["details"]["approval_id"] == ok.json()["approval_id"]
+
+
+def test_an_approval_is_for_one_actor_one_approver_session_and_expires(monkeypatch):
+    async def scenario(api, tokens, db):
+        for uid in ("adm2", "adm3", "adm4"):
+            await add_admin(db, uid)
+        lock, body = f"{USERS}/adm2/lock", {**CONFIRM, "second_approver_id": "adm3"}
+        await api.post(APPROVE, headers=strong("adm3"), json=approval("lock"))  # for adm to act
+        other_actor = (await api.post(lock, headers=strong("adm4"), json=body)).status_code
+        # The approver signs out (or is signed out) after approving: the approval goes with that session.
+        await db.users.update_one({"id": "adm3"}, {"$set": {"sessions_valid_from": time.time() + 1}})
+        signed_out = (await api.post(lock, headers=strong(), json=body)).status_code
+        await db.users.update_one({"id": "adm3"}, {"$unset": {"sessions_valid_from": ""}})
+        await api.post(APPROVE, headers=strong("adm3"), json=approval("lock"))
+        await db.users.update_one({"id": "adm3"}, {"$set": {"password_hash": "changed"}})
+        new_password = (await api.post(lock, headers=strong(), json=body)).status_code
+        await db.users.update_one({"id": "adm3"}, {"$unset": {"password_hash": ""}})
+        await db.security_approvals.delete_many({})
+        await api.post(APPROVE, headers=strong("adm3"), json=approval("lock"))
+        await db.security_approvals.update_many({}, {"$set": {"expires_at": time.time() - 1}})
+        expired = (await api.post(lock, headers=strong(), json=body)).status_code
+        left = await db.security_approvals.count_documents({})
+        await api.post(APPROVE, headers=strong("adm3"), json=approval("lock"))
+        still_good = (await api.post(lock, headers=strong(), json=body)).status_code
+        return other_actor, signed_out, new_password, expired, left, still_good
+
+    other_actor, signed_out, new_password, expired, left, still_good = with_governance(monkeypatch, scenario)
+    assert other_actor == 409 and signed_out == 409 and new_password == 409
+    assert expired == 409 and left == 0  # refused, and deleted even though the refusal rolled back
+    assert still_good == 200
+
+
+def test_the_actor_is_checked_again_under_the_lock(monkeypatch):
+    """Anything that changes between the pre-checks (session, step-up) and the lock refuses: the sign-in going
+    stale, a hold, a lock, a sign-out or a password change committed by someone else in that gap."""
+    import docstore
+    import core.auth
+    from datetime import datetime, timedelta, timezone
+
+    class Later(datetime):  # 20 seconds on
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(seconds=20)
+
+    async def scenario(api, tokens, db):
+        real_lock, gap = docstore.lock, {}
+
+        async def lock_after_gap(key):
+            if gap.get("change"):  # committed on another connection, before this transaction's lock and re-read
+                outside = docstore._TX_CONN.set(None)
+                try:
+                    await gap.pop("change")()
+                finally:
+                    docstore._TX_CONN.reset(outside)
+            await real_lock(key)
+
+        monkeypatch.setattr(docstore, "lock", lock_after_gap)
+        adm = await db.users.find_one({"id": "adm"}, {"_id": 0})
+        pwv = core.auth.password_version(adm.get("password_hash"))
+        later = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+        async def attempt(change, age=0):
+            gap["change"] = change
+            r = await api.post(f"{USERS}/ua/sign-out", headers=strong(age=age, pwv=pwv), json=CONFIRM)
+            await db.users.update_one({"id": "adm"}, {"$set": {"password_hash": adm.get("password_hash")},
+                                                      "$unset": {"security_hold_until": "", "security_locked_at": "",
+                                                                 "sessions_valid_from": ""}})
+            return r.status_code
+
+        def set_adm(**fields):
+            return lambda: db.users.update_one({"id": "adm"}, {"$set": fields})
+
+        async def clock_moves():
+            monkeypatch.setattr(core.auth, "datetime", Later)
+
+        out = {"control": await attempt(None)}
+        out["auth_time lapses"] = await attempt(clock_moves, age=590)
+        monkeypatch.setattr(core.auth, "datetime", datetime)
+        out["held"] = await attempt(set_adm(security_hold_until=later))
+        out["locked"] = await attempt(set_adm(security_locked_at="2026-12-01T00:00:00+00:00"))
+        out["signed out"] = await attempt(set_adm(sessions_valid_from=time.time() + 1))
+        out["password changed"] = await attempt(set_adm(password_hash="changed"))
+        out["no longer operator"] = await attempt(set_adm(security_operator=False))
+        out["audited"] = await db.audit_events.count_documents({"event": "security.sign-out"})
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert out.pop("control") == 200 and out.pop("audited") == 1
+    assert out == {k: 403 for k in out}, out
 
 
 def test_two_admins_locking_each_other_at_once_never_both_win(monkeypatch):
     async def scenario(api, tokens, db):
         await add_admin(db, "adm2")
         await add_admin(db, "adm3")
-        for target in ("adm", "adm2"):
-            await api.post("/api/operations/security/approvals", headers=strong("adm3"),
-                           json={"target_id": target, "action": "lock", "reason": "r"})
+        for target, actor in (("adm", "adm2"), ("adm2", "adm")):
+            await api.post(APPROVE, headers=strong("adm3"),
+                           json={"target_id": target, "action": "lock", "actor_id": actor, "reason": "r"})
         body = {**CONFIRM, "second_approver_id": "adm3"}
         race = await asyncio.gather(api.post(f"{USERS}/adm2/lock", headers=strong("adm"), json=body),
                                     api.post(f"{USERS}/adm/lock", headers=strong("adm2"), json=body))
