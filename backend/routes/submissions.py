@@ -463,7 +463,8 @@ async def recent_submissions_ticker(
             "model": str(model),
             "derivative": str(s.get("derivative_name") or ""),
             "action": "cover" if s.get("seeking_cover") else "trade",
-            "created_at": str(created),
+            # Another dealership's entry shows only the hour, so it can't be matched to a car by its exact time.
+            "created_at": str(created) if mine else str(created)[:13] + ":00:00+00:00",
         })
 
     for p in public_docs:
