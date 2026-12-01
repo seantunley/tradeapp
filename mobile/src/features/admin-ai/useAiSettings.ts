@@ -83,8 +83,12 @@ export function useAiSettings() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const n = ++loads.current;
+    apiFetch("/api/admin/ai").then(
+      (s: AiStatus) => n === loads.current && setStatus(s),
+      (e: unknown) => n === loads.current && setLoadError(message(e)),
+    );
+  }, []);
 
   // Poll while this session's sign-in waits for approval at OpenAI, including one resumed after a reload.
   const login = status?.chatgpt.login;

@@ -32,9 +32,9 @@ _breaker: dict[str, dict] = {}  # provider: {"failures": n, "open_until": ts}
 _pruned_hour = 0
 
 
-def _limit(name: str, default: int) -> int:
+def _limit(value: Optional[str], default: int) -> int:
     try:
-        return max(1, int(os.environ.get(name, default)))
+        return max(1, int(value or default))
     except ValueError:
         return default
 
@@ -60,9 +60,9 @@ async def admitted(provider: str, user_id: Optional[str], dealership_id: Optiona
     if hour != _pruned_hour:
         _pruned_hour = hour
         await db[COLLECTION].delete_many({"hour": {"$lt": hour - KEEP_HOURS}})
-    for scope, key, limit in (("user", user_id, _limit("AI_LIMIT_USER_HOUR", 30)),
-                              ("dealership", dealership_id, _limit("AI_LIMIT_DEALERSHIP_HOUR", 120)),
-                              ("total", "all", _limit("AI_LIMIT_TOTAL_HOUR", 600))):
+    for scope, key, limit in (("user", user_id, _limit(os.environ.get("AI_LIMIT_USER_HOUR"), 30)),
+                              ("dealership", dealership_id, _limit(os.environ.get("AI_LIMIT_DEALERSHIP_HOUR"), 120)),
+                              ("total", "all", _limit(os.environ.get("AI_LIMIT_TOTAL_HOUR"), 600))):
         if key and await _count(scope, key, hour) > limit:
             raise AiUnavailable(f"the hourly AI limit for this {'account' if scope == 'user' else scope} is reached "
                                 f"({limit} an hour). It resets on the hour.")

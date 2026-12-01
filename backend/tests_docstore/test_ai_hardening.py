@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `
 
 def second_admin_token():
     import server
-    return server.sign_token("adm2", "admin2@example.com", "admin")
+    return server.sign_token("adm2", "admin2@example.com", "admin", amr=("pwd", "otp"))  # admins have a factor (#80)
 
 
 async def add_second_admin(db):
@@ -49,7 +49,7 @@ def test_a_second_factor_session_must_have_checked_it_recently(monkeypatch, fake
     def session(age):
         now = time.time()
         return pyjwt.encode({"sub": "adm", "email": "admin@example.com", "role": "admin", "iat": now, "exp": now + 3600,
-                             "amr": ["pwd", "otp"], "auth_time": now - age}, JWT_SECRET, algorithm="HS256")
+                             "amr": ["pwd", "otp"], "auth_time": now - age, "sv": 0}, JWT_SECRET, algorithm="HS256")
 
     async def scenario(api, tokens, db):
         old = await api.post("/api/admin/ai/chatgpt/start", json=PASSWORD, headers=auth(session(3600)))

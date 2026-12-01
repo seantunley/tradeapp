@@ -80,9 +80,8 @@ def _parse_ai_json(text: str, label: str, numeric: tuple = ()) -> dict:
 
 
 def _provenance(chat: LlmChat) -> dict:
-    """What really produced a stored AI result: the provider and model that answered, and the checked prompt version
-    (core/cover_view.VERIFIED_PROMPTS: a cover agent sees narrative only from a verified version)."""
-    return {"provider": chat.provider_used, "model": chat.model_used, "prompt_version": AI_PROMPT_VERSION}
+    """What really answered a stored AI result: the provider and model (stamped beside its prompt_version)."""
+    return {"provider": chat.provider_used, "model": chat.model_used}
 
 
 @router.post("/submissions/{sub_id}/market-analysis")
@@ -208,6 +207,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         "analysis": analysis,
         "generated_at": now_utc(),
         **_provenance(chat),
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -289,6 +289,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         "rim_size": None,  # rim size no longer captured on the submission form
         "generated_at": now_utc(),
         **_provenance(chat),
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -366,6 +367,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
         "insights": insights,
         "generated_at": now_utc(),
         **_provenance(chat),
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -677,6 +679,7 @@ async def submission_ad_blurb(
         "whatsapp": parsed.get("whatsapp") or "",
         "generated_at": now_utc(),
         **_provenance(chat),
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},

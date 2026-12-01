@@ -2,7 +2,7 @@
  * The AI page's confirmation: the admin re-enters their password before any change to the AI (the server checks
  * it again, under its lock). A wrong password, or any refusal, is shown here and the dialog stays open.
  */
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Modal, Pressable, Text, TextInput, View } from "react-native";
 import { Button, useAdminUi } from "@/src/features/admin-shell/ui";
 import type { PasswordAsk } from "./useAiSettings";
@@ -13,11 +13,12 @@ export function PasswordConfirm({ ask, onClose }: { ask: PasswordAsk | null; onC
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  const close = () => {  // reset here, not in an effect: the next request opens a clean dialog
     setPassword("");
     setError(null);
     setBusy(false);
-  }, [ask]);
+    onClose();
+  };
 
   const submit = async () => {
     if (!ask || !password || busy) return;
@@ -25,7 +26,7 @@ export function PasswordConfirm({ ask, onClose }: { ask: PasswordAsk | null; onC
     setError(null);
     try {
       await ask.run(password);
-      onClose();
+      close();
     } catch (e) {
       setError((e instanceof Error && e.message) || "That didn't work. Try again.");
       setBusy(false);
@@ -33,8 +34,8 @@ export function PasswordConfirm({ ask, onClose }: { ask: PasswordAsk | null; onC
   };
 
   return (
-    <Modal visible={!!ask} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 16 }}>
+    <Modal visible={!!ask} transparent animationType="fade" onRequestClose={close}>
+      <Pressable onPress={close} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 16 }}>
         <Pressable onPress={(e) => e.stopPropagation?.()} testID="ai-password-dialog" accessibilityViewIsModal
           style={{ backgroundColor: c.card, borderRadius: 12, padding: 20, width: "100%", maxWidth: 420, gap: 12 }}>
           <Text style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>{ask?.title}</Text>
@@ -45,7 +46,7 @@ export function PasswordConfirm({ ask, onClose }: { ask: PasswordAsk | null; onC
             style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 10, color: c.text, fontSize: 15 }} />
           {error ? <Text testID="ai-password-error" accessibilityRole="alert" style={{ color: c.danger, fontSize: 13 }}>{error}</Text> : null}
           <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
-            <Button label="Back" onPress={onClose} disabled={busy} />
+            <Button label="Back" onPress={close} disabled={busy} />
             <Button testID="ai-password-confirm" variant="primary" label={ask?.confirmLabel || "Confirm"}
               disabled={!password} loading={busy} onPress={submit} />
           </View>
