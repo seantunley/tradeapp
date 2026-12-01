@@ -7,7 +7,10 @@ never see TradeAPP's price, the owner's own offer, deal, billing or stock data, 
 who ordered or paid for a report, or other agents' covers.
 
 Free-form vendor and AI payloads (report results, analysis text) have no fixed schema, so they pass through `_scrub`,
-which drops any key that names personal or commercial data at any depth."""
+which drops any key that names personal or commercial data at any depth, and every string anywhere in the view passes
+through `_text`, which hides e-mail addresses, phone numbers, ID numbers and long account-style digit runs whatever
+key they sit under. Photo slots are the six known ones and must hold an image address. Raw upstream error text is
+never passed on."""
 from __future__ import annotations
 
 import re
@@ -19,7 +22,21 @@ _PRIVATE_KEY = re.compile(r"e-?mail|phone|cell|mobile|id_?number|identity|owner|
                           r"user_?id|ordered_by|invoice|billing|charge|cost|paid|wallet|price_?history|offer", re.I)
 
 
+# Contact details and identifiers inside free text, whatever key they sit under (PR #79 re-review).
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+_DIGITS = re.compile(r"\+?\d[\d\s().-]{7,}\d")  # phone numbers, ID numbers, bank and VAT numbers: 9+ digits
+PHOTO_SLOTS = ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior")
+
+
+def _text(v: str) -> str:
+    def digits(m: re.Match) -> str:
+        return "[hidden]" if sum(c.isdigit() for c in m.group(0)) >= 9 else m.group(0)
+    return _DIGITS.sub(digits, _EMAIL.sub("[hidden]", v[:5000]))
+
+
 def _scalar(v: Any) -> Any:
+    if isinstance(v, str):
+        return _text(v)
     return v if isinstance(v, _SCALAR) else None
 
 
@@ -50,23 +67,34 @@ def _each(f: Callable[[Any], Any]) -> Callable[[Any], Any]:
     return lambda v: [x for x in (f(i) for i in v[:200]) if x is not None] if isinstance(v, list) else None
 
 
-def _strings(v: Any) -> Any:  # photo slots -> URL, or a list of URLs
+def _image(x: Any) -> bool:
+    return isinstance(x, str) and (x.startswith("https://") or x.startswith("data:image/"))
+
+
+def _photos(v: Any) -> Any:  # the six known slots, each an image address
+    if not isinstance(v, dict):
+        return None
+    return {k: v[k] for k in PHOTO_SLOTS if _image(v.get(k))}
+
+
+def _images(v: Any) -> Any:  # a list of image addresses (or a dict of them)
     if isinstance(v, dict):
-        return {k: x for k, x in v.items() if isinstance(k, str) and isinstance(x, str)}
-    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else None
+        v = list(v.values())
+    return [x for x in v if _image(x)][:50] if isinstance(v, list) else None
 
 
 _REPORT = _fields("status", "vin", "ordered_at", "completed_at")           # who ordered it and what it cost: never
 _NESTED = {
-    "photos": _strings,
-    "paint_evidence": _strings,
+    "photos": _photos,
+    "paint_evidence": _images,
     "accident_damage_types": lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else None,
     "variant_manufacture_range": _fields("min", "max"),
-    "reconditioning_items": _each(_fields("label", "category", "amount_zar", "photo", nested={"photos": _strings})),
+    "reconditioning_items": _each(_fields("label", "category", "amount_zar", nested={"photo": lambda x: x if _image(x) else None,
+                                                                                    "photos": _images})),
     "market_values": _fields("status", "source", "fetched_at", "mm_code", "resolved_make", "resolved_model",
                              "resolved_derivative", "resolved_year", "new_list_price_zar", "retail_price_zar",
                              "trade_price_zar", "market_price_zar", "adjusted_retail_zar", "input_mileage",
-                             "input_condition", "error", "unresolvable"),
+                             "input_condition", "unresolvable"),  # no raw upstream error text
     "reports": lambda v: {k: _REPORT(r) for k, r in v.items() if isinstance(k, str)} if isinstance(v, dict) else None,
     "market_analysis": _scrub, "vehicle_insights": _scrub, "tyre_estimate": _scrub,
     "landrover_osh": _scrub, "outvin_spec": _scrub,
@@ -79,6 +107,7 @@ _SCALARS = {
     "exterior_condition", "interior_condition", "mechanical_condition", "history_condition", "tyre_condition",
     "windscreen_condition", "paint_quality", "accident_damage", "factory_warranty", "factory_warranty_status",
     "maintenance_plan_status", "service_plan_status", "service_history", "last_service_date", "last_service_mileage",
+    # (free text such as service_history passes through _text like every other string)
     "registered_after_discontinued", "manual_entry",
     # who submitted it (client decision)
     "company_name", "dealer_first_name", "dealer_name", "submitted_by_name", "submitted_by_job_title",

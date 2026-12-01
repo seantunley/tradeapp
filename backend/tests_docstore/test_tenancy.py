@@ -91,7 +91,13 @@ async def seed_b(db):
                                      # shown to cover agents by design (vehicle facts) or pending a client decision
                                      # (who submitted): no marker
                                      "company_name": "Beta Motors", "dealer_first_name": "Bea",
-                                     "market_analysis": {"note": "ok", "requested_by_email": MARK},
+                                     "market_analysis": {"note": "ok", "requested_by_email": MARK,
+                                                         # private details inside free text under innocuous keys
+                                                         "summary": "Owner: call 082 123 4567 or bea@beta.example, "
+                                                                    "ID 8001015009087. Clean Polo, full history."},
+                                     "photos": {"front": "https://img.example/front.jpg", "front_quarter": "javascript:x",
+                                                "selfie_of_owner": "https://img.example/me.jpg"},
+                                     "market_values": {"status": "error", "error": f"{MARK} upstream says no"},
                                      "reconditioning_items": [{"label": "tyres", "amount_zar": 4000,
                                                                "supplier": {"contact_phone": MARK}}],
                                      # private data nested inside vehicle data, and a field nobody has classified yet
@@ -241,3 +247,8 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
     assert cover["report_orders"][0]["result_data"] == {"options": ["Sunroof"]}
     assert "future_private_field" not in detail                  # unclassified fields stay private by default
+    summary = detail["market_analysis"]["summary"]
+    assert "082" not in summary and "@" not in summary and "8001015009087" not in summary
+    assert "Clean Polo, full history." in summary                 # the vehicle facts in the text remain
+    assert detail["photos"] == {"front": "https://img.example/front.jpg"}   # known slots, image addresses only
+    assert detail["market_values"] == {"status": "error"}         # no raw upstream error text
