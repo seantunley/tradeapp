@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from core.config import logger
+# Dealer answers reach the prompt only as the app's fixed choices: the write-up is shown to cover agents from
+# other dealerships (core/cover_view), so nothing a dealer typed may be echoed into it.
+from core.cover_view import ACCIDENT_TYPES, RECON_CATEGORIES, SERVICE_HISTORY
 
 
 # ============ Market analysis (AI) ============
@@ -156,7 +159,7 @@ def _market_analysis_context(sub: dict) -> str:
     )
 
     # -- Service history (dealer-declared) --------------------------------
-    if sub.get("service_history"):
+    if sub.get("service_history") in SERVICE_HISTORY:
         lines.append(f"- Service history (declared): {sub['service_history']}")
     if sub.get("last_service_date"):
         lines.append(f"- Last service date: {sub['last_service_date']}")
@@ -171,7 +174,7 @@ def _market_analysis_context(sub: dict) -> str:
     else:
         lines.append("- Paint evidence: None reported")
     if sub.get("accident_damage"):
-        types = sub.get("accident_damage_types") or []
+        types = [t for t in sub.get("accident_damage_types") or [] if t in ACCIDENT_TYPES]
         lines.append(
             f"- Dealer-declared accident damage: Yes ({', '.join(types) if types else 'unspecified'})"
         )
@@ -185,7 +188,7 @@ def _market_analysis_context(sub: dict) -> str:
         cat_lines = []
         for r in recon_items:
             amt = r.get("amount_zar") or 0
-            lbl = r.get("category") or r.get("label") or "Other"
+            lbl = next((x for x in (r.get("category"), r.get("label")) if x in RECON_CATEGORIES), "Other")
             if amt:
                 cat_lines.append(f"{lbl} {_zar(amt)}")
         cat_str = ", ".join(cat_lines) if cat_lines else "no line items"
