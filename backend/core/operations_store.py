@@ -1,0 +1,288 @@
+"""Optional independent operations store. Never provisions tables at runtime."""
+import asyncio
+import json
+import os
+import socket
+import time
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+import asyncpg
+import httpx
+
+from core import ops_lifecycle as lifecycle, ops_outbox
+from core.ops_telemetry import bucket_ms
+
+INSTANCE = uuid.uuid4().hex
+STARTED = datetime.now(timezone.utc)
+# Who this server process is, so a problem can say which server raised it and where it ran.
+IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat()}
+SCHEMA_VERSION = 3  # ops.meta schema_version that operations_schema.sql sets; older: nothing is written
+STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
+
+
+def _summary(snapshot: dict) -> dict:
+    """A stopped server's last report, cut to what the console explains it with: who it was, its jobs, its API and
+    database figures. The per-route and per-provider tables stay out, so the 5-second poll doesn't grow with them."""
+    return {k: snapshot[k] for k in ("instance", "jobs", "api", "database", "observed_at") if k in snapshot}
+
+HISTORY_ROWS = 20000
+# Per (server, bucket) and per bucket across servers (GROUPING SETS: instance NULL). The p95 walks the merged
+# histogram buckets in order to the one holding the 95th percentile request.
+HISTORY_SQL = """
+WITH m AS (
+  SELECT instance, date_bin(make_interval(mins => $2), observed_at, timestamptz '2000-01-01') AS at, payload
+  FROM ops.history WHERE observed_at > now() - make_interval(hours => $1) AND payload ? 'minute'),
+h AS (
+  SELECT instance, at, kv.key::int AS b, sum(kv.value::bigint) AS n
+  FROM m, jsonb_each_text(m.payload->'hist') kv GROUP BY GROUPING SETS ((instance, at, kv.key), (at, kv.key))),
+c AS (
+  SELECT instance, at, b, sum(n) OVER (PARTITION BY instance, at ORDER BY b) AS cum,
+         sum(n) OVER (PARTITION BY instance, at) AS total FROM h),
+p AS (
+  SELECT DISTINCT ON (instance, at) instance, at, b FROM c WHERE cum >= ceil(total * 0.95) ORDER BY instance, at, b),
+s AS (
+  SELECT instance, at, count(DISTINCT payload->>'minute') AS minutes_reported, count(*) AS instance_minutes,
+         count(DISTINCT instance) AS servers,
+         sum((payload->>'requests')::bigint) AS requests, sum((payload->>'errors')::bigint) AS errors,
+         avg((payload->>'database_ms')::float) AS database_ms, max((payload->>'db_size_bytes')::bigint) AS db_size_bytes,
+         avg((payload->>'connections')::float) AS connections
+  FROM m GROUP BY GROUPING SETS ((instance, at), (at)))
+SELECT s.*, p.b AS p95_bucket FROM s LEFT JOIN p ON p.instance IS NOT DISTINCT FROM s.instance AND p.at = s.at
+ORDER BY s.at DESC, s.instance NULLS FIRST LIMIT $3"""
+
+
+class SchemaOutdated(RuntimeError):
+    """The operations database's schema is older than this code needs: refuse rather than fail half-way."""
+
+
+class OperationsStore:
+    def __init__(self):
+        self.pool = None
+        self._connect_lock = asyncio.Lock()
+        self.written_through = None  # the last minute of this server's history stored
+        self.pruned_at = float("-inf")  # when the retention deletes last ran
+        self.schema_problem = None  # why this database can't be used yet (an older schema), or None
+
+    async def connect(self):
+        if not os.getenv("OPS_DATABASE_URL"):
+            return False
+        async with self._connect_lock:
+            if self.pool is None:
+                self.pool = await asyncpg.create_pool(os.environ["OPS_DATABASE_URL"], min_size=1, max_size=2,
+                                                      timeout=3, command_timeout=3)
+                self.schema_problem = "unchecked"
+            if self.schema_problem:  # checked until the database is migrated, then never again
+                async with self.pool.acquire(timeout=2) as conn:
+                    try:
+                        version = await conn.fetchval("SELECT value FROM ops.meta WHERE key='schema_version'")
+                    except asyncpg.UndefinedTableError:
+                        version = None
+                self.schema_problem = None if version and int(version) >= SCHEMA_VERSION else (
+                    f"The operations database is at schema version {version or 'none'}; apply operations_schema.sql "
+                    f"(version {SCHEMA_VERSION}). Nothing is stored or sent until then.")
+        if self.schema_problem:
+            raise SchemaOutdated(self.schema_problem)
+        return True
+
+    async def close(self):
+        if self.pool:
+            try:
+                await asyncio.wait_for(self.pool.close(), 3)
+            except asyncio.TimeoutError:
+                self.pool.terminate()
+            self.pool = None
+
+    async def publish(self, snapshot, minutes=()):
+        """The latest snapshot, its incidents, and complete minutes of history (routes/operations.history_minutes)."""
+        if not await self.connect():
+            return
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                await conn.execute(
+                    """INSERT INTO ops.snapshots(instance, observed_at, payload)
+                    VALUES($1,now(),$2::jsonb) ON CONFLICT(instance) DO UPDATE
+                    SET observed_at=EXCLUDED.observed_at,payload=EXCLUDED.payload""",
+                    INSTANCE, json.dumps(snapshot))
+                # This server's confirmed conditions (core/ops_alerts.Evidence) and its confirmed recoveries; a
+                # service with neither is unknown: its incident stays open, marked unconfirmed (ops_lifecycle).
+                active = {item["service"]: item for item in snapshot["incidents"]}
+                cleared = [s for s in snapshot.get("cleared", []) if s not in active]
+                for item in active.values():
+                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], STARTED)
+                for service in cleared:
+                    await lifecycle.clear(conn, INSTANCE, service, IDENTITY["host"], STARTED)
+                await lifecycle.unconfirmed(conn, INSTANCE, list(active) + cleared)
+                # Replaced instances: one on this machine that went quiet before this one started was restarted (a
+                # reload, a crash and restart, a release on the same host). Its report goes; its open incidents are
+                # handed over to this server, which adopts them if the problem continues or confirms recovery.
+                replaced = await conn.fetch(f"""DELETE FROM ops.snapshots WHERE instance<>$1
+                        AND observed_at < now()-interval '{STALE}' AND observed_at < $3
+                        AND payload->'instance'->>'host' = $2 RETURNING instance""",
+                    INSTANCE, IDENTITY["host"], STARTED)
+                if replaced:
+                    await lifecycle.hand_over(conn, [r["instance"] for r in replaced], "system",
+                                              f"Replaced by server {INSTANCE[:6]} on the same machine", successor=INSTANCE)
+                # A server that stopped reporting elsewhere raises a P3 and stays until an operator retires it: lost
+                # capacity never drops off the console on its own. Capacity against the expected count is its own
+                # incident (fleet_capacity).
+                beats = await conn.fetch(f"""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
+                    SELECT gen_random_uuid()::text,instance,'heartbeat','P3','Instance heartbeat stale',now(),now()
+                    FROM ops.snapshots WHERE observed_at < now()-interval '{STALE}'
+                    ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET last_seen=now()
+                    RETURNING id, (xmax = 0) AS inserted""")
+                for row in beats:
+                    if row["inserted"]:
+                        await lifecycle.event(conn, row["id"], "opened")
+                await lifecycle.clear(conn, INSTANCE, "heartbeat")
+                await self._capacity(conn)
+                if minutes:
+                    await conn.executemany("""INSERT INTO ops.history(instance,observed_at,payload)
+                        VALUES($1,to_timestamp($2::bigint*60),$3::jsonb)
+                        ON CONFLICT(instance,observed_at) DO UPDATE SET payload=EXCLUDED.payload""",
+                        [(INSTANCE, m["minute"], json.dumps(m)) for m in minutes])
+                if time.monotonic() - self.pruned_at >= 60:  # retention once a minute, not every report
+                    await conn.execute("DELETE FROM ops.history WHERE observed_at < now()-interval '7 days'")
+                    await conn.execute("DELETE FROM ops.incidents WHERE resolved_at < now()-interval '90 days'")
+                    await conn.execute("DELETE FROM ops.alert_events WHERE (sent_at < now()-interval '30 days') "
+                                       "OR (dead_at < now()-interval '90 days')")
+                    self.pruned_at = time.monotonic()
+        if minutes:
+            self.written_through = minutes[-1]["minute"]
+
+    async def history(self, hours=1):
+        """Stored minutes in buckets of max(1, hours*60/360) minutes, newest first: per server (points) and all
+        servers together (totals). Requests and errors are exact sums of complete minutes; p95 is the percentile of
+        the whole bucket from the merged histograms (within 2%), not an average of minutes. coverage: the share of
+        the expected server-minutes that were reported (each server seen in the bucket, every minute of it), so a
+        partial bucket, an outage or one server missing minutes shows as such; the database figures belong to the
+        latest minute of each write (minutes filled in after an outage carry none); a bucket with no
+        report is absent (unknown), never zero. None when the store is not configured."""
+        if not await self.connect():
+            return None
+        step = max(1, hours * 60 // 360)
+        async with self.pool.acquire(timeout=2) as conn:
+            rows = await conn.fetch(HISTORY_SQL, hours, step, HISTORY_ROWS + 1)
+        out = {"points": [], "totals": [], "minutes": step, "truncated": len(rows) > HISTORY_ROWS,
+               # There is no inventory of servers that should exist: coverage is of those that reported in the bucket.
+               "coverage_basis": "observed"}
+        for r in rows[:HISTORY_ROWS]:
+            minutes = r["minutes_reported"]
+            point = {"at": r["at"].isoformat(), "minutes": step, "coverage": round(r["instance_minutes"] / (step * (r["servers"] or 1)), 3),
+                     "requests": r["requests"], "errors": r["errors"],
+                     "requests_per_minute": round(r["requests"] / minutes, 2) if r["requests"] is not None else None,
+                     "errors_per_minute": round(r["errors"] / minutes, 2) if r["errors"] is not None else None,
+                     "api_p95_ms": bucket_ms(r["p95_bucket"]) if r["p95_bucket"] is not None else None,
+                     **{k: (round(r[k], 2) if isinstance(r[k], float) else r[k])
+                        for k in ("database_ms", "db_size_bytes", "connections")}}
+            if r["instance"] is None:
+                out["totals"].append({**point, "servers": r["servers"]})
+            else:
+                out["points"].append({"instance": r["instance"], **point})
+        return out
+
+    async def read(self):
+        if not await self.connect():
+            return None
+        async with self.pool.acquire(timeout=2) as conn:
+            rows = await conn.fetch(f"""SELECT instance, observed_at, payload,
+                observed_at < now()-interval '{STALE}' AS stale FROM ops.snapshots
+                ORDER BY observed_at DESC LIMIT 100""")
+            # Each incident's alert state from its latest event: sent (notified_at), being retried (last_attempt),
+            # or given up on (alert_failed).
+            incidents = await conn.fetch("""SELECT i.id,i.instance,i.service,i.severity,i.message,i.opened_at,
+                    i.last_seen,i.acknowledged_at,i.resolved_at,i.handed_over_at,i.unconfirmed_since,
+                    e.sent_at AS notified_at, CASE WHEN e.attempts > 0 AND e.sent_at IS NULL THEN e.next_attempt END
+                    AS last_attempt, e.dead_at IS NOT NULL AS alert_failed
+                FROM ops.incidents i LEFT JOIN LATERAL (SELECT sent_at, attempts, next_attempt, dead_at
+                    FROM ops.alert_events WHERE incident_id=i.id ORDER BY id DESC LIMIT 1) e ON true
+                ORDER BY (i.resolved_at IS NULL) DESC, i.last_seen DESC LIMIT 100""")
+            outbox = await ops_outbox.health(conn)
+        return {"instances":[{"id":r["instance"],"observed_at":r["observed_at"].isoformat(),
+                             "stale":r["stale"],"snapshot":_summary(json.loads(r["payload"])) if r["stale"]
+                             else json.loads(r["payload"])} for r in rows],
+                "incidents":[{k:v.isoformat() if hasattr(v,"isoformat") else v for k,v in dict(r).items()} for r in incidents],
+                "outbox": outbox}
+
+    async def acknowledge(self, incident_id, actor_id):
+        """Policy: any admin may acknowledge. It records that someone is on it; it never closes or silences an
+        incident, and a later change (worse, reopened) is still sent."""
+        if not await self.connect():
+            return False
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow("""UPDATE ops.incidents SET acknowledged_at=now()
+                    WHERE id=$1 AND resolved_at IS NULL AND acknowledged_at IS NULL RETURNING id""",incident_id)
+                if row:
+                    await conn.execute("INSERT INTO ops.actions(incident_id,actor_id,action) VALUES($1,$2,'acknowledge')",
+                                       incident_id,actor_id)
+                return row is not None
+
+    async def retire_servers(self, instances, actor_id, reason, incident_id=None):
+        """An operator confirms these servers are gone (routes/operations: security operator, strong recent sign-in,
+        re-checked under lock). All or nothing: refused (None) unless every one named is still not reporting, so a
+        server that came back, or a list that changed since the operator looked, retires nothing. Their reports go
+        and everything they raised closes ('retired', sent), with the reason. Returns how many incidents closed."""
+        if not instances or not await self.connect():
+            return None
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                # The incident the operator acted on, checked under the same lock as the retirement: still open and
+                # still this server's (not handed over or reopened elsewhere meanwhile).
+                if incident_id is not None and await conn.fetchval("""SELECT instance FROM ops.incidents
+                        WHERE id=$1 AND resolved_at IS NULL""", incident_id) != instances[0]:
+                    return None
+                live = await conn.fetchval(f"""SELECT count(*) FROM ops.snapshots WHERE instance=ANY($1::text[])
+                    AND observed_at >= now()-interval '{STALE}'""", instances)
+                known = await conn.fetchval("""SELECT count(DISTINCT instance) FROM ops.incidents
+                    WHERE instance=ANY($1::text[]) AND resolved_at IS NULL""", instances)
+                if live or known != len(set(instances)):
+                    return None
+                await conn.execute("DELETE FROM ops.snapshots WHERE instance=ANY($1::text[])", instances)
+                return await lifecycle.retire(conn, list(instances), actor_id, reason)
+
+    async def retire(self):
+        """This server is shutting down (a restart, a release): its report goes and its open incidents are handed
+        over, not closed. Its replacement adopts them if the problem continues, or confirms recovery; closing them on
+        shutdown would hide an outage that outlives the server."""
+        if self.pool is None:
+            return
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                await conn.execute("DELETE FROM ops.snapshots WHERE instance=$1", INSTANCE)
+                await lifecycle.hand_over(conn, [INSTANCE], "system", "Server shut down (restart or release)")
+
+    async def _capacity(self, conn):
+        """With OPS_EXPECTED_INSTANCES set: fewer servers reporting than expected is an incident (P1 at half or
+        fewer), cleared when they are back. Without it there is no expected count, and the console says so."""
+        raw = (os.getenv("OPS_EXPECTED_INSTANCES") or "").strip()
+        if not raw.isdigit() or int(raw) < 1:
+            return
+        expected = int(raw)
+        live = await conn.fetchval(f"SELECT count(*) FROM ops.snapshots WHERE observed_at >= now()-interval '{STALE}'")
+        if live < expected:
+            await lifecycle.raise_(conn, "fleet", {
+                "service": "capacity", "severity": "P1" if live * 2 <= expected else "P2",
+                "message": f"{live} of {expected} expected servers are reporting"})
+        else:
+            await lifecycle.clear(conn, "fleet", "capacity")
+
+    async def replay_failed_alerts(self) -> int:
+        if not await self.connect():
+            return 0
+        async with self.pool.acquire(timeout=2) as conn:
+            return await ops_outbox.replay_dead(conn)
+
+    async def notify(self):
+        """Sends due alert events (core/ops_outbox: durable, leased, retried, dead-lettered)."""
+        url = os.getenv("OPS_ALERT_WEBHOOK_URL")
+        secret = os.getenv("OPS_ALERT_WEBHOOK_TOKEN")
+        if not url or not secret or urlsplit(url).scheme != "https" or not await self.connect():
+            return None
+        return await ops_outbox.dispatch(self.pool, url, secret, client=httpx.AsyncClient)
+
+store = OperationsStore()

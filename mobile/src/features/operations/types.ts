@@ -1,0 +1,79 @@
+/** Shapes returned by /api/operations/* (backend/routes/operations.py). */
+import type { MeterRow } from "./noc/types";
+
+export type ServiceStatus = { id: string; status: string; source?: string; latency_ms?: number };
+
+export type Observation = { severity: string; service: string; message: string };
+
+export type StoredIncident = {
+  id: string;
+  /** The server instance that raised it. */
+  instance?: string;
+  service: string;
+  severity: string;
+  message: string;
+  opened_at?: string | null;
+  last_seen?: string | null;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  notified_at?: string | null;
+  last_attempt?: string | null;
+  /** Its latest alert was given up on after repeated failures (dead-lettered). */
+  alert_failed?: boolean;
+  /** The server that raised it shut down or was replaced; its replacement adopts it or confirms recovery. */
+  handed_over_at?: string | null;
+  /** Not seen since then, but recovery not yet confirmed (no traffic, no reading). */
+  unconfirmed_since?: string | null;
+};
+
+/** A server process: which one, on which machine, since when. Missing from reports made before it was added. */
+export type Identity = { id: string; host: string; pid: number; started_at: string };
+
+/** A server's last report, as kept in the operations store. */
+export type Instance = { id: string; observed_at: string; stale: boolean; snapshot?: Partial<Snapshot> };
+
+export type Snapshot = {
+  /** The server that answered. */
+  instance?: Identity;
+  observed_at: string;
+  scope: string;
+  database: {
+    status: string;
+    latency_ms: number | null;
+    size_bytes: number | null;
+    pool_size?: number;
+    pool_idle?: number;
+    pool_max?: number;
+    stats?: Record<string, number> | null;
+  };
+  /** The last complete minute; requests null: this server was not running for all of it (unknown). */
+  api: { requests: number | null; errors: number | null; p95_ms: number | null; scope: string; minute?: string };
+  /** The critical levels the server raised this snapshot's incidents at (the shared thresholds). */
+  limits?: { api_p95_ms: number; api_error_rate: number; db_latency_ms: number };
+  services: ServiceStatus[];
+  incidents: Observation[];
+  deployment: { version: string | null; region: string | null };
+  /** error: the exception class a failed job ended with. */
+  jobs: { id: string; status: string; error?: string }[];
+  modules: Record<string, { requests: number; errors: number }>;
+  /** Per route over the last minute (core/ops_telemetry.py). */
+  endpoints?: MeterRow[];
+  /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
+  shared_status: string;
+  /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */
+  alerting?: { store: boolean; webhook: boolean; preview?: boolean };
+  /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */
+  features?: { security: boolean };
+  shared: { instances: Instance[]; incidents: StoredIncident[];
+    /** Alert delivery: events waiting, the oldest one's wait, and how many were given up on in 7 days. */
+    outbox?: { pending: number; oldest_seconds: number | null; dead: number } } | null;
+};
+
+export type HistoryPoint = { instance: string; at: string; database_ms: number | null; api_p95_ms: number | null };
+
+export type Deployments = {
+  status: string;
+  items: { id: string; state: string; target: string; created_at_ms: number | null }[];
+};
+
+export type IncidentAction = "acknowledge" | "close-retired";

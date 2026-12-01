@@ -1,0 +1,145 @@
+/**
+ * Operations console, NOC views (#96): each detail view shows what the server measured, colours follow the shared
+ * thresholds, a planned service (HA) is shown as planned, the wall display opens and closes, and threshold changes
+ * need a reason and are sent to the server.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+
+const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+
+const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
+const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
+let mockStored: any;
+
+const minute = (i: number, requests: number, errors = 0) =>
+  ({ at: new Date(Date.parse("2026-12-01T10:00:00Z") + i * 60000).toISOString(), requests, server_errors: errors, p95_ms: 40 + i });
+const row = (key: string, over: object = {}) => ({ key, requests: 30, per_minute: 6, client_errors: 0, server_errors: 0, error_rate: 0,
+  p50_ms: 20, p95_ms: 45, p99_ms: 90, last_server_error: null, ...over });
+const RESPONSES: Record<string, any> = {
+  "/api/operations/endpoints": { scope: "this instance", accuracy: "percentiles within 2% (log buckets); counts exact", minutes: 5,
+    rows: [row("GET /api/auth/me"), row("POST /api/submissions", { server_errors: 3, error_rate: 0.1, p95_ms: 950 })],
+    series: [minute(0, 10), minute(1, 12, 1), minute(2, 9)] },
+  "/api/operations/topology": { nodes: [
+    { id: "api", name: "API (FastAPI)", group: "app", status: "healthy", source: "measured" },
+    { id: "database", name: "PostgreSQL (primary)", group: "data", status: "healthy", source: "probe" },
+    { id: "replication", name: "Database replica (HA)", group: "data", status: "planned", source: "not built yet", needs: "A streaming replica and failover" },
+    { id: "backups", name: "Backups and offline escrow", group: "data", status: "planned", source: "not built yet", needs: "Backup job reporting its last good run" }],
+    edges: [{ from: "api", to: "database" }], flows: [] },
+  "/api/operations/flows": { scope: "this instance", accuracy: "x", minutes: 5, inbound: { requests: 60, per_minute: 12, server_errors: 3 },
+    outbound: [row("Kredo", { requests: 10, per_minute: 2, server_errors: 2, error_rate: 0.2 })],
+    series: { api: [minute(0, 10)], providers: { Kredo: [minute(0, 2, 1)] } } },
+  "/api/operations/database": { connections: { by_state: { active: 3, idle: 6 }, total: 9, max: 10, pool: { size: 5, idle: 2, max: 10 } },
+    running: [{ pid: 7, state: "active", wait_event_type: "Lock", wait_event: "tuple", seconds: 2, query: { statement: "UPDATE users SET name = ? WHERE id = ?", id: "a1" } }],
+    complete: true, age_seconds: 1, waiting_locks: 0, cache_hit_ratio: 0.99, deadlocks: 0, commits: 1000, rollbacks: 2, temp_bytes: 0,
+    size: { bytes: 80e6, limit_bytes: null, limit_source: "not configured" }, tables: [{ name: "submissions", bytes: 1e6, rows: 100, dead_rows: 1 }],
+    replication: { status: "measured", replicas: [] }, instance_disk: { total_bytes: 100, used_bytes: 50, free_bytes: 50 } },
+  "/api/operations/encryption": { checked_at: "2026-12-01T10:00:00Z", checks: [
+    { id: "database_in_transit", label: "Database connection encrypted (TLS)", status: "ok", detail: "TLSv1.3" },
+    { id: "mfa_key", label: "MFA secret encryption key loaded", status: "fail" }] },
+  "/api/operations/history": { hours: 12, status: "available", minutes: 2, points: [], totals: [] },
+};
+function respond(path: string, options?: any) {
+  if (options?.method === "PATCH") return mockStored.patch ?? Promise.resolve({ thresholds: DEFAULT_THRESHOLDS, revision: 4 });
+  if (path.startsWith("/api/operations/thresholds")) return Promise.resolve(mockStored);
+  const key = Object.keys(RESPONSES).find((k) => path.startsWith(k));
+  return key ? Promise.resolve(RESPONSES[key]) : Promise.reject(new Error(`unexpected ${path}`));
+}
+
+const ops = () => ({
+  phase: "live", receivedAt: Date.now(), history: [], deployments: null, busy: false, notice: null, refresh: jest.fn(), act: jest.fn(), retireStopped: jest.fn(),
+  data: { observed_at: "2026-12-01T10:00:00Z", scope: "local", database: { status: "healthy", latency_ms: 3, size_bytes: 1, pool_size: 5, pool_idle: 2, pool_max: 10 },
+    api: { requests: 10, errors: 0, p95_ms: 40, scope: "x" }, services: [{ id: "api", status: "healthy" }, { id: "database", status: "healthy" }],
+    incidents: [], deployment: { version: null, region: null }, jobs: [], modules: {}, shared_status: "not_configured", shared: null },
+});
+
+describe("operations NOC views", () => {
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+    mockStored = { thresholds: DEFAULT_THRESHOLDS, revision: 3, can_change: true };
+    mockApiFetch.mockImplementation(respond);
+  });
+
+  test("endpoints: routes listed, the failing one marked, drill-down opens its series", async () => {
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-endpoints"));
+    await waitFor(() => expect(screen.getByTestId("endpoint-POST /api/submissions")).toBeTruthy());
+    expect(screen.getByText("1 route failing")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("endpoint-POST /api/submissions"));
+    await waitFor(() => expect(mockApiFetch.mock.calls.some(([p]) => p.includes("key=POST%20%2Fapi%2Fsubmissions"))).toBe(true));
+  });
+
+  test("topology: HA is shown as planned with what it needs; the failing provider flow is listed", async () => {
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-topology"));
+    await waitFor(() => expect(screen.getByTestId("topology-replication")).toBeTruthy());
+    expect(screen.getByText("Needs: A streaming replica and failover")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("API → Kredo")).toBeTruthy());
+  });
+
+  test("database, encryption and backups show what was measured, and backups say planned, not healthy", async () => {
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-database"));
+    await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
+    expect(screen.getByText(/plan limit not configured/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ops-nav-protection"));
+    await waitFor(() => expect(screen.getByTestId("enc-mfa_key")).toBeTruthy());
+    expect(screen.getByText("Failing")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("backups-planned")).toBeTruthy());
+  });
+
+  test("runbooks open their steps and lead to the view that shows the problem", async () => {
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-runbooks"));
+    await fireEvent.press(screen.getByTestId("runbook-database"));
+    expect(screen.getByText(/connections against the maximum/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Open the view"));
+    await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
+  });
+
+  test("the wall display opens full screen and closes again", async () => {
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    expect(screen.getByTestId("noc-wall")).toBeTruthy();
+    expect(screen.getByText("TRADEAPP · NETWORK OPERATIONS")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("noc-exit"));
+    expect(screen.queryByTestId("noc-wall")).toBeNull();
+  });
+
+  test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));
+    await fireEvent.changeText(await screen.findByTestId("th-api_p95_ms-warn"), "400");
+    expect(screen.getByTestId("th-save").props.accessibilityState?.disabled).toBe(true);
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Tighter target for launch");
+    await fireEvent.press(screen.getByTestId("th-save"));
+    await waitFor(() => expect(mockApiFetch.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(true));
+    const body = JSON.parse(mockApiFetch.mock.calls.find(([, o]) => o?.method === "PATCH")![1].body);
+    expect(body).toEqual({ revision: 3, values: { api_p95_ms: { warn: 400, crit: 800 } }, reason: "Tighter target for launch" });
+  });
+
+  test("a change someone else beat is not saved and says so; a level past its range can't be saved", async () => {
+    mockStored.patch = Promise.reject(Object.assign(new Error("conflict"), { status: 409 }));
+    mockStored.patch.catch(() => undefined);
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));
+    await fireEvent.changeText(await screen.findByTestId("th-api_error_rate-crit"), "7");
+    expect(screen.getByText("Between 0 and 1")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("th-api_error_rate-crit"), "0.2");
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Noisy provider week");
+    await fireEvent.press(screen.getByTestId("th-save"));
+    expect(await screen.findByText(/someone else changed the levels/)).toBeTruthy();
+  });
+
+  test("an admin who is not an operator sees the levels read only", async () => {
+    mockStored.can_change = false;
+    mockStored.change_needs = "mfa";
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));
+    expect(await screen.findByTestId("th-api_p95_ms-warn")).toBeTruthy();
+    expect(screen.queryByTestId("th-save")).toBeNull();
+    expect(screen.getByText(/passkey or authenticator code/)).toBeTruthy();
+  });
+});

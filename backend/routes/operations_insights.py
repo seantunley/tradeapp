@@ -1,0 +1,375 @@
+"""Operations console detail (#96): endpoints, data flows, database internals and encryption status. Admin only,
+read only, never cached by the browser. Every figure says where it comes from; anything that can't be measured
+from here is reported as not measured, never guessed."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import importlib.util
+import hmac
+import math
+import os
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+import asyncpg
+from fastapi import APIRouter, Depends, Query, Request, Response
+
+from core import ops_telemetry
+from core.auth import require_admin
+from core.db import client
+
+router = APIRouter(prefix="/operations", tags=["operations"])
+_cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, seconds it stays fresh)
+
+
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.get("/endpoints")
+async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
+                    key: str | None = Query(None, max_length=300), _admin: dict = Depends(require_admin)):
+    """Every API route seen in the window: rate, 4xx, 5xx, error rate, p50/p95/p99, last server error. With `key`,
+    that route's per-minute series for the drill-down."""
+    _no_store(response)
+    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "minutes": minutes,
+            "rows": ops_telemetry.endpoints.summary(minutes),
+            "series": ops_telemetry.endpoints.series(key)}
+
+
+@router.get("/flows")
+async def flows(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
+                _admin: dict = Depends(require_admin)):
+    """Data flows: clients -> API (all routes) -> database, and API -> each outside provider it called."""
+    _no_store(response)
+    api = ops_telemetry.endpoints.summary(minutes)
+    total = sum(r["requests"] for r in api)
+    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
+            "minutes": minutes, "inbound": {"requests": total, "per_minute": round(total / minutes, 1),
+                        "server_errors": sum(r["server_errors"] for r in api)},
+            "outbound": ops_telemetry.outbound.summary(minutes),
+            "series": {"api": ops_telemetry.endpoints.series(), "providers": {
+                r["key"]: ops_telemetry.outbound.series(r["key"]) for r in ops_telemetry.outbound.summary(minutes)}}}
+
+
+@router.get("/topology")
+async def topology(response: Response, _admin: dict = Depends(require_admin)):
+    """Every declared service (core.operations_catalogue) with its live or planned status, the edges between them,
+    and the measured traffic on the API's outbound flows."""
+    _no_store(response)
+    from core.operations_catalogue import topology as build
+    from routes.operations import collect
+    from routes.operations_thresholds import effective
+    snap = await collect()
+    flows = ops_telemetry.outbound.summary(5)
+    th, _ = await effective()
+    graph = build(measured_statuses(snap, flows, th))
+    graph["flows"] = flows
+    return graph
+
+
+_RANK = {"failed": 3, "degraded": 2, "healthy": 1, "unknown": 0}
+
+
+def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict]:
+    """Each service's status and what it rests on. The API from its last complete minute of requests; the database
+    from its 5-second probe; a service with providers (operations_catalogue `measured_by`) from their measured calls
+    over the last 5 minutes against the provider thresholds. A configured health probe counts too: the worse of the
+    two wins. No calls is said as such, never shown as healthy or as "not monitored"."""
+    from core.operations_catalogue import CATALOGUE
+    out = {s["id"]: dict(s) for s in snap["services"]}
+    api, db = snap["api"], snap["database"]
+    out["api"] = {**out.get("api", {}), "source": (
+        f"measured: {api['requests']} requests in the last minute, {api['errors'] or 0} server errors"
+        + (f", slowest 5% {api['p95_ms']:g} ms" if api.get("p95_ms") is not None else "")
+        if api.get("requests") else "no app requests in the last complete minute (the console's own are not counted)")}
+    out["database"] = {**out.get("database", {}), "source": (
+        f"probed every 5 s: answered in {db['latency_ms']:g} ms" if db.get("latency_ms") is not None
+        else "probed every 5 s: no answer")}
+    warn_rate, crit_rate = th["provider_error_rate"]["warn"], th["provider_error_rate"]["crit"]
+    warn_ms, crit_ms = th["provider_p95_ms"]["warn"], th["provider_p95_ms"]["crit"]
+
+    def one(r: dict) -> str:
+        """One provider on its own (404 "no data" is an answer; failures are server errors, no answer, refusals)."""
+        rate, p95 = r.get("failures", 0) / r["requests"], r["p95_ms"] or 0
+        return ("failed" if rate >= crit_rate else "degraded" if rate >= warn_rate or p95 > warn_ms else "healthy")
+
+    for service in CATALOGUE:
+        names = service.get("measured_by")
+        if not names:
+            continue
+        rows = [r for r in flows if r["key"] in names and r["requests"]]
+        if not rows:
+            measured = {"status": "unknown", "source": "no calls in the last 5 minutes"}
+        else:
+            # The card takes its worst provider's status: one busy healthy provider can't hide another that is down.
+            states = {r["key"]: one(r) for r in rows}
+            status = max(states.values(), key=lambda s: _RANK[s])
+            who = ", ".join(f"{r['key']} {r.get('failures', 0)} of {r['requests']} failed ({states[r['key']]})" for r in rows)
+            worst_ms = max((r["p95_ms"] or 0) for r in rows)
+            measured = {"status": status, "source": f"measured in 5 min: {who}; worst provider's slowest 5% "
+                                                    f"{worst_ms:g} ms (warning {warn_ms:g}, critical {crit_ms:g})"}
+        probe = out.get(service["id"])
+        if probe and probe.get("source") == "configured HTTPS probe":
+            worse = probe if _RANK.get(probe["status"], 0) > _RANK[measured["status"]] else measured
+            measured = {**worse, "source": measured["source"] + "; health probe " + probe["status"]}
+        if not (probe and probe.get("status") == "planned"):
+            out[service["id"]] = measured
+    return out
+
+
+@router.get("/database")
+async def database(response: Response, _admin: dict = Depends(require_admin)):
+    """Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables,
+    replication, and size against the plan limit (OPS_DB_SIZE_LIMIT_GB). One run at a time for every admin, at
+    most every DB_EVERY seconds, on one connection, within DB_DEADLINE seconds; a figure that didn't arrive in time
+    is None (unknown). Statements are shown as fingerprints: literals, numbers and comments removed."""
+    global _db_cache
+    _no_store(response)
+    async with _db_lock:
+        if _db_cache is None or time.monotonic() - _db_cache[0] >= DB_EVERY:
+            _db_cache = (time.monotonic(), await _database_now())
+    return {**_db_cache[1], "age_seconds": round(time.monotonic() - _db_cache[0], 1)}
+
+
+DB_EVERY, DB_DEADLINE, TABLES_EVERY = 10, 4.0, 300
+_db_lock = asyncio.Lock()
+_db_cache: tuple[float, dict] | None = None
+_tables_cache: tuple[float, list] | None = None
+# Anything that can carry a value: quoted or dollar-quoted strings (to the end when the text was cut off), numbers,
+# comments. Backslash escapes count as part of a string, so `E'it\'s'` can't end it early (over-removal is safe).
+_LITERAL = re.compile(r"\$(\w*)\$.*?(?:\$\1\$|\Z)|'(?:[^'\\]|''|\\.)*(?:'|\Z)|\b\d+(?:\.\d+)?\b|--[^\n]*|/\*.*?(?:\*/|\Z)",
+                      re.S)
+
+
+OPERATIONS = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "BEGIN", "COMMIT", "ROLLBACK", "COPY",
+                        "CREATE", "ALTER", "DROP", "VACUUM", "ANALYZE", "LOCK", "SET", "SHOW", "FETCH", "DECLARE"})
+_ID_KEY = secrets.token_bytes(32)  # per process: an id matches readings from this server, and can't be guessed back
+
+
+def fingerprint(sql: str | None) -> dict | None:
+    """What kind of statement it is and an id to match the same statement across readings. No text of it is
+    returned: a regular expression is not an SQL parser, so a quoted identifier, nested comment or cut-off token
+    could still carry a value. The id is a keyed hash of the statement with its values removed."""
+    if not sql:
+        return None
+    shape = re.sub(r"\s+", " ", _LITERAL.sub("?", sql)).strip()
+    shape = re.sub(r"\(\s*\?(?:\s*,\s*\?)+\s*\)", "(?)", shape)  # IN (?, ?, ?) -> IN (?): one id per statement
+    word = (re.match(r"[A-Za-z]+", shape) or [""])[0].upper()
+    return {"operation": word if word in OPERATIONS else "OTHER",
+            "id": hmac.new(_ID_KEY, shape.encode(), hashlib.sha256).hexdigest()[:12]}
+
+
+async def _database_now() -> dict:
+    """Every figure within DB_DEADLINE of wall time, whatever it waits on (the pool, a connection, a lock, a query):
+    at the deadline the reading is cut off, its connection released, and what arrived is returned."""
+    out: dict = {"connections": None, "running": None, "waiting_locks": None, "cache_hit_ratio": None,
+                 "deadlocks": None, "commits": None, "rollbacks": None, "temp_bytes": None, "tables": None,
+                 "replication": {"status": "unknown", "replicas": []}, "instance_disk": _disk(),
+                 "size": {"bytes": None, **_size_limit()}}
+    try:
+        await asyncio.wait_for(_fill(out), DB_DEADLINE + 0.25)
+    except (asyncio.TimeoutError, TimeoutError):
+        pass
+    out.pop("_stats", None)
+    out["complete"] = all(out[k] is not None for k in ("connections", "running", "waiting_locks", "cache_hit_ratio", "tables"))
+    return out
+
+
+async def _fill(out: dict) -> None:
+    deadline = time.monotonic() + DB_DEADLINE
+    left = lambda: deadline - time.monotonic()  # noqa: E731
+    try:
+        pool = await client._pool.get()
+        out["pool"] = {"size": pool.get_size(), "idle": pool.get_idle_size(), "max": pool.get_max_size()}
+        async with pool.acquire(timeout=min(1.5, left())) as conn:
+            async def fetch(sql, one=False):
+                if left() < 0.2:
+                    raise TimeoutError
+                return await (conn.fetchrow if one else conn.fetch)(sql, timeout=min(1.5, left()))
+
+            async def field(name, read):
+                try:
+                    out[name] = await read()
+                except Exception:  # timed out, not permitted: unknown
+                    pass
+
+            async def connections():
+                by_state = {r["state"] or "background": r["n"] for r in await fetch(
+                    "SELECT state, count(*) AS n FROM pg_stat_activity WHERE datname = current_database() GROUP BY state")}
+                limit = await fetch("SELECT current_setting('max_connections')::int AS n", one=True)
+                return {"by_state": by_state, "total": sum(by_state.values()), "max": limit["n"], "pool": out.get("pool")}
+
+            async def running():
+                rows = await fetch("""
+                    SELECT pid, state, wait_event_type, wait_event, extract(epoch FROM now() - query_start)::float AS seconds,
+                           query
+                    FROM pg_stat_activity WHERE datname = current_database() AND state <> 'idle' AND pid <> pg_backend_pid()
+                    ORDER BY query_start LIMIT 10""")
+                return [{**{k: r[k] for k in ("pid", "state", "wait_event_type", "wait_event", "seconds")},
+                         "query": fingerprint(r["query"])} for r in rows]
+
+            async def stats():
+                row = await fetch("""SELECT blks_hit, blks_read, deadlocks, xact_commit, xact_rollback, temp_bytes,
+                        pg_database_size(current_database()) AS size_bytes
+                    FROM pg_stat_database WHERE datname = current_database()""", one=True)
+                reads = (row["blks_hit"] or 0) + (row["blks_read"] or 0)
+                out.update(cache_hit_ratio=round(row["blks_hit"] / reads, 4) if reads else None, deadlocks=row["deadlocks"],
+                           commits=row["xact_commit"], rollbacks=row["xact_rollback"], temp_bytes=row["temp_bytes"])
+                out["size"]["bytes"] = row["size_bytes"]
+
+            async def tables():
+                global _tables_cache
+                if _tables_cache is None or time.monotonic() - _tables_cache[0] >= TABLES_EVERY:
+                    _tables_cache = (time.monotonic(), [dict(r) for r in await fetch("""
+                        SELECT relname AS name, pg_total_relation_size(relid) AS bytes, n_live_tup AS rows,
+                               n_dead_tup AS dead_rows
+                        FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10""")])
+                return _tables_cache[1]
+
+            async def replication():
+                try:
+                    rows = await fetch("""SELECT application_name, state, sync_state,
+                        extract(epoch FROM replay_lag)::float AS replay_lag_seconds FROM pg_stat_replication""")
+                except asyncpg.InsufficientPrivilegeError:
+                    return {"status": "not_permitted", "replicas": []}
+                # A managed provider (Neon) runs its replicas where this user can't see them: none visible proves nothing.
+                return {"status": "measured" if rows else "none_visible", "replicas": [dict(r) for r in rows]}
+
+            await field("connections", connections)
+            await field("running", running)
+            await field("waiting_locks", lambda: conn.fetchval("SELECT count(*) FROM pg_locks WHERE NOT granted",
+                                                               timeout=max(0.1, min(1.5, left()))))
+            await field("_stats", stats)
+            await field("tables", tables)
+            await field("replication", replication)
+    except Exception:  # no connection within the deadline: everything stays unknown
+        pass
+
+
+def _size_limit() -> dict:
+    raw = (os.getenv("OPS_DB_SIZE_LIMIT_GB") or "").strip()
+    try:
+        gb = float(raw) if raw else 0.0
+    except ValueError:
+        gb = -1.0
+    if not math.isfinite(gb) or gb < 0:
+        return {"limit_bytes": None, "limit_source": "OPS_DB_SIZE_LIMIT_GB is not a number of gigabytes"}
+    return {"limit_bytes": int(gb * 1024 ** 3) or None, "limit_source": "OPS_DB_SIZE_LIMIT_GB" if gb else "not configured"}
+
+
+def _disk() -> dict:
+    """The API instance's own disk (container volume), not the database's."""
+    try:
+        u = shutil.disk_usage("/")
+        return {"total_bytes": u.total, "used_bytes": u.used, "free_bytes": u.free}
+    except OSError:
+        return {"status": "not_measured"}
+
+
+@router.get("/encryption")
+async def encryption(request: Request, response: Response, _admin: dict = Depends(require_admin)):
+    """What is encrypted, checked from here: the database connection's TLS, keys present (never their values),
+    and certificate expiry for the public hosts. At-rest encryption is the provider's and is reported as such.
+    Certificates are read at most hourly, one refresh at a time, within CERT_DEADLINE seconds; each says when."""
+    _no_store(response)
+    db_tls: dict = {"ssl": None}
+    try:
+        pool = await client._pool.get()
+        async with pool.acquire(timeout=1.5) as conn:
+            row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
+        db_tls = dict(row) if row else db_tls
+    except Exception:
+        db_tls = {"ssl": None, "unknown": True}
+    hosts, invalid = _public_hosts()
+    api_host = (request.url.hostname or "").lower()  # the API's own host, as the console reached it
+    if request.url.scheme == "https" and _HOST.match(api_host) and api_host not in hosts:
+        hosts.append(api_host)
+    from routes.operations_thresholds import effective
+    th, _ = await effective()
+    certs = [_graded(c, th["cert_days"]) for c in await _certificates(hosts)]
+    mfa = importlib.util.find_spec("core.mfa") is not None  # two-factor sign-in arrives with PR #80
+    checks = [
+        {"id": "database_in_transit", "label": "Database connection encrypted (TLS, to the database or its pooler)",
+         "status": "not_measured" if db_tls.get("unknown") else "ok" if db_tls.get("ssl") else "fail",
+         "detail": "The database did not answer in time" if db_tls.get("unknown")
+         else f"{db_tls.get('version')} {db_tls.get('cipher')}" if db_tls.get("ssl") else "Plain connection"},
+        {"id": "database_at_rest", "label": "Database encrypted at rest", "status": "provider",
+         "detail": "Managed by the database provider; not verifiable from the application"},
+        {"id": "mfa_key", "label": "MFA secret encryption key loaded",
+         **({"status": "ok" if os.getenv("MFA_ENCRYPTION_KEY") else "fail"} if mfa else
+            {"status": "not_measured", "detail": "Two-factor sign-in is not on this server yet (PR #80)"})},
+        {"id": "jwt_secret", "label": "Session signing secret at least 32 characters",
+         "status": "ok" if len(os.getenv("JWT_SECRET") or "") >= 32 else "fail"},
+        *({"id": f"certificate:{c['host']}", "label": f"Certificate {c['host']}", **c} for c in certs),
+        *({"id": "certificate_hosts", "label": "Certificate host list", "status": "fail",
+           "detail": f"Not a host name, skipped: {', '.join(invalid)}"} for _ in invalid[:1]),
+    ]
+    if not hosts:
+        checks.append({"id": "certificates", "label": "Public certificates", "status": "not_measured",
+                       "detail": "Checked in production, or set OPS_TLS_HOSTS"})
+    return {"checked_at": datetime.now(timezone.utc).isoformat(), "checks": checks}
+
+
+_HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+CERT_EVERY, CERT_RETRY, CERT_DEADLINE = 3600, 300, 6.0
+_cert_lock = asyncio.Lock()
+
+
+def _public_hosts() -> tuple[list[str], list[str]]:
+    """Host names to check (at most 10) and any configured entries that aren't host names (IPs, ports, URLs)."""
+    explicit = [h.strip().lower() for h in (os.getenv("OPS_TLS_HOSTS") or "").split(",") if h.strip()]
+    if explicit or os.getenv("APP_ENV", "production") != "production":
+        names = explicit
+    else:
+        origins = os.getenv("CORS_ALLOWED_ORIGINS", "https://www.tradeapp.co.za,https://tradeapp.co.za").split(",")
+        names = [(urlsplit(o.strip()).hostname or "") for o in origins if o.strip().startswith("https://")]
+    return [h for h in names if _HOST.match(h)][:10], [h for h in names if not _HOST.match(h)][:10]
+
+
+async def _certificates(hosts: list[str]) -> list[dict]:
+    async with _cert_lock:  # one refresh at a time, however many admins are looking
+        due = [h for h in hosts if h not in _cert_cache or time.monotonic() - _cert_cache[h][0] >= _cert_cache[h][2]]
+        if due:
+            tasks = [asyncio.ensure_future(asyncio.to_thread(_read_certificate, h)) for h in due]
+            done, _ = await asyncio.wait(tasks, timeout=CERT_DEADLINE)
+            for host, task in zip(due, tasks):
+                if task in done and task.exception() is None:
+                    result = task.result()
+                elif task in done and isinstance(task.exception(), (ssl.SSLError, ssl.CertificateError)):
+                    result = {"host": host, "status": "fail", "detail": type(task.exception()).__name__}  # bad chain
+                elif task in done:  # DNS or network: unknown, tried again in CERT_RETRY, never cached as failing
+                    result = {"host": host, "status": "not_measured",
+                              "detail": f"Not reached ({type(task.exception()).__name__}); trying again shortly"}
+                else:
+                    task.add_done_callback(lambda t: t.exception())  # the thread finishes on its own; nothing waits
+                    result = {"host": host, "status": "not_measured", "detail": f"No answer within {CERT_DEADLINE:g} s"}
+                result["checked_at"] = datetime.now(timezone.utc).isoformat()
+                result["read_at"] = time.time()  # how fresh it is, for the certificate alert
+                # A valid certificate has no status until graded (it depends on the thresholds), so .get, not [].
+                _cert_cache[host] = (time.monotonic(), result,
+                                     CERT_RETRY if result.get("status") in ("not_measured", "fail") else CERT_EVERY)
+    return [_cert_cache[h][1] for h in hosts]
+
+
+def _read_certificate(host: str) -> dict:
+    ctx = ssl.create_default_context()  # verifies the chain and that the certificate names this host
+    with socket.create_connection((host, 443), timeout=3) as sock, ctx.wrap_socket(sock, server_hostname=host) as s:
+        expires = ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
+    days = int((expires - time.time()) // 86400)
+    return {"host": host, "detail": f"Valid, expires in {days} days", "days_left": days}
+
+
+def _graded(cert: dict, levels: dict) -> dict:
+    """A certificate's status from the cert_days thresholds in force (not fixed numbers)."""
+    if cert.get("days_left") is None:
+        return cert
+    days = cert["days_left"]
+    return {**cert, "status": "fail" if days <= levels["crit"] else "warn" if days <= levels["warn"] else "ok"}

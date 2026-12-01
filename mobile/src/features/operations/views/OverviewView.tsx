@@ -1,0 +1,203 @@
+import React from "react";
+import { Text, View } from "react-native";
+import { type as typeScale } from "@/src/theme";
+import { LatencyChart, Sparkline } from "../LatencyChart";
+import { formatClock, parseTime, serviceGroups, type Headline, type Issue, type Vital } from "../model";
+import type { OperationsData } from "../useOperationsData";
+import { Button, Card, Row, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, useTone } from "../ui";
+import { IssueRow } from "./IssueRow";
+
+const SHOWN_ISSUES = 4;
+
+function VitalCell({ vital, index, columns }: { vital: Vital; index: number; columns: number }) {
+  const roomy = columns > 2;
+  const { s, c } = useOpsStyles();
+  const alert = vital.level === "warn" || vital.level === "down";
+  return (
+    <View
+      style={{
+        width: (100 / columns + "%") as `${number}%`,
+        padding: roomy ? 16 : 14,
+        gap: 4,
+        borderLeftWidth: index % columns ? 1 : 0,
+        borderTopWidth: index >= columns ? 1 : 0,
+        borderColor: c.border,
+      }}
+    >
+      <Text style={s.meta}>{vital.label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 8 }}>
+        <Text
+          numberOfLines={1}
+          style={[
+            s.number,
+            { fontSize: roomy ? 26 : 22, fontWeight: "700", letterSpacing: -0.4, color: alert ? c.danger : c.text },
+          ]}
+        >
+          {vital.value}
+        </Text>
+        {roomy ? (
+          <View style={{ paddingBottom: 6 }}>
+            <Sparkline values={vital.trend} color={alert ? c.danger : c.textSecondary} />
+          </View>
+        ) : null}
+      </View>
+      <Text style={[s.meta, alert && { color: c.danger }]}>{vital.note}</Text>
+    </View>
+  );
+}
+
+export function OverviewView({
+  ops,
+  head,
+  issues,
+  vitals,
+  onOpenIncidents,
+  onOpenView,
+}: {
+  ops: OperationsData;
+  head: Headline;
+  issues: Issue[];
+  vitals: Vital[];
+  onOpenIncidents: () => void;
+  onOpenView: (view: string) => void;
+}) {
+  const { s, c } = useOpsStyles();
+  const { wide, compact } = useLayout();
+  const { data } = ops;
+  const nowMs = parseTime(data?.observed_at);
+  const { monitored, unmonitored } = serviceGroups(data);
+  const tone = useTone()(head.level);
+
+  return (
+    <View style={{ gap: 16 }}>
+      <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 10 : 16,
+        paddingHorizontal: compact ? 12 : 18, borderRadius: 12, borderLeftWidth: 6, borderLeftColor: tone.color,
+        backgroundColor: head.level === "none" ? c.card : tint(tone.color, 0.14) }}>
+        <View style={{ paddingTop: compact ? 9 : 12 }}>
+          <StatusMark level={head.level} size={14} />
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              typeScale.hero,
+              { fontSize: compact ? 24 : 30, letterSpacing: -0.5, color: head.level === "none" ? c.text : tone.color },
+            ]}
+          >
+            {head.title}
+          </Text>
+          <Text style={[s.hint, { fontSize: 14 }]}>{head.detail}</Text>
+        </View>
+      </View>
+
+      {data?.alerting && (!data.alerting.store || !data.alerting.webhook) ? (
+        <View style={[s.card, { borderColor: c.warning, borderLeftWidth: 6, backgroundColor: tint(c.warning, 0.12), padding: 14, gap: 2 }]}>
+          <Text style={[s.bodyStrong, { color: c.warning }]}>
+            {!data.alerting.store ? "Alerts are off on this server" : "Problems are recorded, but nobody is alerted"}
+          </Text>
+          <Text style={s.hint}>
+            {!data.alerting.store
+              ? "The operations store (OPS_DATABASE_URL) is not set: no incident is kept and no alert is sent. What you see here is live only."
+              : "No alert webhook is set (OPS_ALERT_WEBHOOK_URL and OPS_ALERT_WEBHOOK_TOKEN): incidents are listed here, but no one is paged."}
+          </Text>
+        </View>
+      ) : null}
+
+      {(() => {
+        const box = data?.shared?.outbox;
+        const late = box && ((box.oldest_seconds ?? 0) > 120 || box.dead > 0);
+        return late ? (
+          <View style={[s.card, { borderColor: c.danger, borderLeftWidth: 6, backgroundColor: tint(c.danger, 0.12), padding: 14, gap: 2 }]}>
+            <Text style={[s.bodyStrong, { color: c.danger }]}>Alerts are not getting through</Text>
+            <Text style={s.hint}>
+              {box!.dead ? box!.dead + " alert" + (box!.dead === 1 ? " was" : "s were") + " given up on after repeated failures this week. " : ""}
+              {box!.pending ? box!.pending + " waiting, the oldest for " + Math.round((box!.oldest_seconds ?? 0) / 60) + " min. " : ""}
+              Check the alert webhook (OPS_ALERT_WEBHOOK_URL) and the receiving service.
+            </Text>
+          </View>
+        ) : null;
+      })()}
+      {data?.alerting?.preview ? (
+        <Text style={[s.meta, { color: c.info }]}>
+          Preview: these alerts are not yet watched from outside. Keep an independent uptime monitor in place until they are.
+        </Text>
+      ) : null}
+
+      {ops.phase === "stale" ? (
+        <View style={[s.card, { borderColor: c.danger, padding: 14, gap: 2 }]}>
+          <Text style={[s.bodyStrong, { color: c.danger }]}>This page has stopped updating</Text>
+          <Text style={s.hint}>
+            The server is not answering. What you see is the last reading, from {formatClock(ops.receivedAt, true)}.
+            Retrying every few seconds.
+          </Text>
+        </View>
+      ) : null}
+
+      {issues.length ? (
+        <Card style={{ borderColor: c.danger }}>
+          <View style={{ marginTop: -11, marginBottom: -11 }}>
+            {issues.slice(0, SHOWN_ISSUES).map((issue, i) => (
+              <IssueRow
+                key={issue.key}
+                issue={issue}
+                data={data}
+                nowMs={nowMs}
+                first={i === 0}
+                busy={ops.busy}
+                onAction={ops.act}
+                onOpenView={onOpenView}
+              />
+            ))}
+            {issues.length > SHOWN_ISSUES ? (
+              <Row>
+                <Button label={"View all " + issues.length + " problems"} onPress={onOpenIncidents} />
+              </Row>
+            ) : null}
+          </View>
+        </Card>
+      ) : null}
+
+      {data ? (
+        <>
+          <View style={[s.card, { flexDirection: "row", flexWrap: "wrap" }]}>
+            {vitals.map((v, i) => (
+              <VitalCell key={v.key} vital={v} index={i} columns={compact ? 2 : 4} />
+            ))}
+          </View>
+
+          <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
+            <View style={wide ? { flex: 5, minWidth: 0 } : { alignSelf: "stretch" }}>
+              <LatencyChart history={ops.history} endMs={nowMs} storeOn={data.shared_status === "available"} />
+            </View>
+            <View style={wide ? { flex: 3, minWidth: 0 } : { alignSelf: "stretch" }}>
+              <Card title="Services">
+                <View style={{ marginTop: -6 }}>
+                  {monitored.map((svc, i) => (
+                    <Row key={svc.id} first={i === 0}>
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <Text style={s.body}>{svc.name}</Text>
+                        <Text style={s.meta}>{svc.detail}</Text>
+                      </View>
+                      <StatusLabel
+                        level={svc.level}
+                        label={svc.level === "ok" ? "Working" : svc.level === "warn" ? "Slow" : "Down"}
+                      />
+                    </Row>
+                  ))}
+                  {unmonitored.length ? (
+                    <Row first={!monitored.length}>
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Text style={[s.body, { color: c.textSecondary }]}>{unmonitored.length} not monitored</Text>
+                        <Text style={s.meta}>{unmonitored.join(", ")}</Text>
+                      </View>
+                    </Row>
+                  ) : null}
+                </View>
+              </Card>
+            </View>
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
