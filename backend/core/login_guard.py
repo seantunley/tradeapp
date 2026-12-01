@@ -29,14 +29,25 @@ _hashing: dict = {}
 _notices: set = set()
 
 
+_ready_lock: dict = {}
+
+
 async def _ready() -> None:
-    """The time-to-live and unique indexes, created once (not on every attempt)."""
+    """The time-to-live and unique indexes, created once (not on every attempt). One request creates them while any
+    others arriving at the same moment wait: Postgres can refuse simultaneous CREATE INDEX IF NOT EXISTS."""
     global _indexed_for
-    if _indexed_for is not db:
-        await db.login_failures.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
-        await db.login_lock_notices.create_index("id", unique=True)
-        await db.login_lock_notices.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
-        _indexed_for = db
+    if _indexed_for is db:
+        return
+    loop = asyncio.get_running_loop()
+    if loop not in _ready_lock:
+        _ready_lock.clear()
+        _ready_lock[loop] = asyncio.Lock()
+    async with _ready_lock[loop]:
+        if _indexed_for is not db:
+            await db.login_failures.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
+            await db.login_lock_notices.create_index("id", unique=True)
+            await db.login_lock_notices.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
+            _indexed_for = db
 
 
 def hashing() -> asyncio.Semaphore:
