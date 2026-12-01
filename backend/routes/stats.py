@@ -17,6 +17,9 @@ from core.util import is_billable, parse_iso
 router = APIRouter()
 
 
+MIN_AGGREGATE = 10  # cars, before a cross-dealer total is shown
+
+
 @router.get("/stats/covers-30d")
 async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
     """Sum of TradeAPP Cover Prices given to dealers in the last 30 days.
@@ -28,7 +31,10 @@ async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
     Auth is required (uses `get_current_user`) so the number stays behind
     the login wall.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    # Whole days before today, rounded to R10 000: the figure changes at most once a day, so watching it can't
+    # reveal what one car was priced at (no differencing), on top of the minimum number of cars.
+    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    cutoff = today - timedelta(days=30)
     cutoff_iso = cutoff.isoformat()
     total = 0
     count = 0
@@ -36,7 +42,7 @@ async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
         {
             "status": "priced",
             "retracted": {"$ne": True},  # a re-submitted car counts once (CORE-16)
-            "priced_at": {"$gte": cutoff_iso},
+            "priced_at": {"$gte": cutoff_iso, "$lt": today.isoformat()},
         },
         {"_id": 0, "price": 1, "offer_to_dealer_zar": 1, "admin_pricing": 1, "priced_at": 1},
     )
@@ -54,7 +60,11 @@ async def public_covers_last_30_days(current: dict = Depends(get_current_user)):
             count += 1
         except (TypeError, ValueError):
             continue
-    return {"total_zar": round(total, 2), "count": count, "since": cutoff_iso}
+    # With only a few cars in it the total gives away individual dealers' prices, so it is hidden until it is a
+    # real aggregate (tenancy). The app hides the figure when total_zar is null.
+    if count < MIN_AGGREGATE:
+        return {"total_zar": None, "count": count, "since": cutoff_iso}
+    return {"total_zar": round(total, -4), "count": count, "since": cutoff_iso}
 
 
 @router.get("/stats/deal-outcomes")
