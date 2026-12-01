@@ -159,7 +159,11 @@ async def start_login(who: dict) -> dict:
     started = time.time()
     async with locked():
         await _actor_ok(who)
-        generation = (await ai_settings.load())["generation"] + 1
+        doc = await ai_settings.load()
+        if len(backlog(doc)) >= BACKLOG_MAX:  # again under the lock: another disconnect may have filled it
+            raise ChatGptError("Too many old ChatGPT sign-ins are still waiting to be revoked at OpenAI. Retry "
+                               "revoking them before signing in again.")
+        generation = doc["generation"] + 1
         await ai_settings.save({"chatgpt_login": {
             "started_ts": started, "started_at": _iso(started), "started_by": who["user"]["id"],
             "started_by_email": who["user"].get("email"), "session": who["session"], "generation": generation,
@@ -333,8 +337,13 @@ async def drain_backlog(who: Optional[dict] = None) -> int:
     pending = backlog(await ai_settings.load())
     deadline, results = time.monotonic() + DRAIN_SEC, []
     for t in pending:
-        if t.get("tries", 0) < REVOKE_TRIES and time.monotonic() < deadline:
-            results.append((t, await _revoke(t)))
+        left_s = deadline - time.monotonic()
+        if t.get("tries", 0) < REVOKE_TRIES and left_s > 0:
+            try:
+                results.append((t, await asyncio.wait_for(_revoke(t), left_s)))
+            except asyncio.TimeoutError:
+                results.append((t, False))  # out of time: counted as a try, kept
+                break
     if not results:
         return len(pending)
     done = [t for t, ok in results if ok]

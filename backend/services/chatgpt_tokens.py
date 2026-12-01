@@ -36,7 +36,8 @@ SIGN_IN_AGAIN = "ChatGPT sign-in expired. An admin must sign in again (cockpit >
 def _check_owner(conn: dict, expect: Optional[tuple]) -> None:
     """The connection must still be the one the request was routed on (owner and generation): otherwise another
     operator reconnected in between, and this request must not run on their subscription."""
-    if expect is not None and (not expect[0] or (conn.get("connected_by"), conn.get("generation")) != expect):
+    if expect is not None and (not expect[0] or expect[1] is None
+                               or (conn.get("connected_by"), conn.get("generation")) != expect):
         raise AiUnavailable("the ChatGPT connection changed while this request was starting. Try again.")
 
 
@@ -58,10 +59,9 @@ async def access_token(force_refresh: bool = False, expect: Optional[tuple] = No
         return tokens["access"], conn.get("account_id")
 
     for _ in range(WAIT_STEPS):
-        lease, conn, latest = await _take_lease(tokens["access"])
+        lease, conn, latest = await _take_lease(tokens["access"], expect)
         if lease == "interrupted":
             raise AiUnavailable(SIGN_IN_AGAIN)
-        _check_owner(conn, expect)
         if latest["access"] != tokens["access"] and not proto.needs_refresh(conn.get("expires_ts")):
             return latest["access"], conn.get("account_id")  # another worker renewed it meanwhile
         if lease:
@@ -72,9 +72,10 @@ async def access_token(force_refresh: bool = False, expect: Optional[tuple] = No
     raise AiUnavailable("the ChatGPT sign-in is being renewed. Try again in a moment.")
 
 
-async def _take_lease(seen_access: str) -> tuple[Optional[dict], dict, dict]:
+async def _take_lease(seen_access: str, expect: Optional[tuple] = None) -> tuple[Optional[dict], dict, dict]:
     async with chatgpt_auth.locked():
         conn = (await ai_settings.load()).get("chatgpt") or {}
+        _check_owner(conn, expect)  # first: a request routed on another connection reads and writes nothing here
         latest = ai_settings.decrypt(conn.get("token_enc"))
         if not latest:
             raise AiUnavailable("ChatGPT was disconnected.")

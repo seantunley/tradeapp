@@ -46,9 +46,8 @@ def text(limit: int):
 def texts(items: int, limit: int):
     one = text(limit)
 
-    def check(v):
-        out = [t for t in (one(x) for x in v[:items]) if t] if isinstance(v, list) else None
-        return out or None
+    def check(v):  # a list (possibly empty: "none") of texts; anything else is not an answer
+        return [t for t in (one(x) for x in v[:items]) if t] if isinstance(v, list) else None
     return check
 
 
@@ -68,10 +67,12 @@ def money_range(v):
     return got
 
 
-def items(limit: int, schema: dict):
+def items(limit: int, schema: dict, required: tuple = ()):
+    """A list (possibly empty: "none known") of objects cut to `schema`; one lacking a `required` field is dropped."""
     def check(v):
-        out = [o for o in (shape(x, schema) for x in v[:limit]) if o] if isinstance(v, list) else None
-        return out or None
+        if not isinstance(v, list):
+            return None
+        return [o for o in (shape(x, schema) for x in v[:limit]) if o and all(k in o for k in required)]
     return check
 
 
@@ -83,7 +84,7 @@ def shape(value, schema: dict) -> Optional[dict]:
     for key, check in schema.items():
         if key in value:
             got = check(value[key])
-            if got is not None:
+            if got is not None:  # an empty list is kept: it says "none", which is an answer
                 out[key] = got
     return out or None
 
@@ -103,12 +104,20 @@ SCHEMAS: dict[str, dict] = {
     },
     "vehicle_insights": {
         "recalls": items(10, {"title": text(120), "summary": text(600), "severity": choice(*CONFIDENCE),
-                              "year_range": text(40)}),
-        "common_issues": items(10, {"title": text(120), "summary": text(600), "typical_cost_zar": text(60)}),
+                              "year_range": text(40)}, required=("title", "summary")),
+        "common_issues": items(10, {"title": text(120), "summary": text(600), "typical_cost_zar": text(60)},
+                               required=("title", "summary")),
         "buying_checklist": texts(12, 200), "confidence": choice(*CONFIDENCE), "disclaimer": text(400),
     },
     "ad_blurb": {
         "headline": text(200), "highlights": texts(10, 200), "facebook": text(3000), "autotrader": text(3000),
         "whatsapp": text(3000),
     },
+}
+
+REQUIRED: dict[str, tuple] = {
+    "market_analysis": ("retail_price_estimate_zar",),
+    "tyre_estimate": ("total_replacement_estimate_zar",),
+    "vehicle_insights": ("recalls", "common_issues", "buying_checklist"),
+    "ad_blurb": ("headline", "facebook"),
 }

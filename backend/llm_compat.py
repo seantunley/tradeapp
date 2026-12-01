@@ -137,6 +137,8 @@ class LlmChat:
             if not ai_settings.subscription_enabled():
                 raise AiUnavailable("ChatGPT subscription mode is switched off on this server. Choose the OpenAI API "
                                     "key (cockpit > AI).")
+            if conn.get("generation") is None:  # a connection from before generations: reconnect it
+                raise AiUnavailable("the ChatGPT connection needs reconnecting (cockpit > AI).")
             provider = "chatgpt"
             # The connection this request was routed on: if another operator reconnects before its token is
             # fetched, the request is refused, never sent on someone else's subscription.
@@ -194,17 +196,16 @@ class LlmChat:
                 model=model, messages=messages, max_completion_tokens=self.max_tokens or DEFAULT_MAX_TOKENS),
                 API_TIMEOUT_SEC)
         except asyncio.TimeoutError:
-            await _close(client)
             ai_guard.failed("openai_api")
             raise AiUnavailable(f"the OpenAI API did not answer within {API_TIMEOUT_SEC} seconds.") from None
         except Exception as e:  # the SDK's errors carry the provider's text: only the status is kept
-            await _close(client)
             status = getattr(e, "status_code", None)
             retry = getattr(getattr(e, "response", None), "headers", {}).get("retry-after") if status == 429 else None
             if status == 429 or status is None or status >= 500:
                 ai_guard.failed("openai_api", retry_after=float(retry) if retry and retry.isdigit() else None)
             raise AiUnavailable(f"the OpenAI API refused the request ({status or 'unreachable'}).") from None
-        await _close(client)
+        finally:
+            await _close(client)  # every path, cancellation included
         choice = resp.choices[0]
         if getattr(choice, "finish_reason", None) == "length":
             raise AiUnavailable("the AI's answer was cut off before it finished.")

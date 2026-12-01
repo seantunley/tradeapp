@@ -236,12 +236,14 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # e-mails, phone and ID numbers, the VIN serial), answers are held to strict formats, results saved under a lock.
 # vehicle-only-4 (#108 round 3): the system message and earlier replies are masked too, answers are cut to each
 # feature's exact schema (services/ai_schemas), and results are saved only for the same session and vehicle.
-AI_PROMPT_VERSION = "vehicle-only-4"
-VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", AI_PROMPT_VERSION})
+# vehicle-only-5 (#108 round 4): same prompt text; results carry the fingerprint of the submission they were
+# built from (saved and reused only while it matches), and each feature's required fields are enforced.
+AI_PROMPT_VERSION = "vehicle-only-5"
+VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
-AI_PROMPT_SOURCE = "8a19e7bdddb0bcaa"
+AI_PROMPT_SOURCE = "62ebb91253bc3fdf"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 

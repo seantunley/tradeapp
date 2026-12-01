@@ -336,6 +336,12 @@ async def seed_data():
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
     _BACKGROUND_TASKS.add(asyncio.create_task(trash.retention_loop(db), name="trash-retention"))
+    try:  # the AI configuration a production deployment must have (services/ai_settings.check_deployment)
+        from services import ai_settings as _ai_settings
+        if (problem := await _ai_settings.check_deployment()):
+            logger.error("AI configuration: %s", problem)
+    except Exception:
+        logger.warning("AI configuration could not be checked at startup")
     # Ensure Playwright chromium browser is installed for the JLR OSH scraper.
     # This runs as a background task so it never blocks startup — if the
     # browser is already present the check is instant, otherwise the

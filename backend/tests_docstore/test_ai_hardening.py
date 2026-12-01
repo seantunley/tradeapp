@@ -30,6 +30,12 @@ async def add_second_admin(db):
                                "active": True, "security_operator": True})
 
 
+# An answer every feature's schema accepts (services/ai_schemas.REQUIRED): what a well-behaved model returns.
+VALID = {"headline": "Clean Polo", "facebook": "For sale", "recalls": [], "common_issues": [],
+         "buying_checklist": ["Check the service book"], "retail_price_estimate_zar": 200000,
+         "total_replacement_estimate_zar": 8000}
+
+
 def fake_api(monkeypatch, used, on_call=None):
     """The OpenAI API (the API-key provider), faked: records each call's model."""
     import openai
@@ -43,7 +49,7 @@ def fake_api(monkeypatch, used, on_call=None):
             used.append(model)
             if on_call:
                 await on_call()
-            msg = type("M", (), {"content": json.dumps({"summary": "from the api"}), "refusal": None})
+            msg = type("M", (), {"content": json.dumps(VALID), "refusal": None})
             return type("R", (), {"model": model, "choices": [type("C", (), {"message": msg, "finish_reason": "stop"})]})
 
     monkeypatch.setattr(openai, "AsyncOpenAI", FakeAsyncOpenAI)
@@ -398,7 +404,7 @@ def test_personal_details_are_masked_and_the_answering_model_is_recorded(monkeyp
         await connect(api, tokens, fake, db)
         await choose(api, tokens, db, provider="chatgpt")
         fake.responses = lambda req: httpx.Response(200, text=sse(
-            {"type": "response.output_text.delta", "delta": json.dumps({"summary": "fine"})},
+            {"type": "response.output_text.delta", "delta": json.dumps(VALID)},
             {"type": "response.completed", "response": {"model": "gpt-6-sol-2026-11-20", "output": []}}))
         await db.submissions.insert_one({
             "id": "sub-p", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo",
@@ -411,7 +417,7 @@ def test_personal_details_are_masked_and_the_answering_model_is_recorded(monkeyp
     res, stored = run(monkeypatch, scenario)
     assert res.status_code == 200, res.text
     assert stored["provider"] == "chatgpt" and stored["model"] == "gpt-6-sol-2026-11-20"  # what answered, not asked
-    assert stored["prompt_version"] == "vehicle-only-4"
+    assert stored["prompt_version"] == "vehicle-only-5"
     sent = fake.requests_to("/codex/responses")[-1].content.decode()
     for personal in ("Thandi", "8001015009087", "082 123 4567", "thandi@example.com", "AW000001"):
         assert personal not in sent, personal
@@ -440,6 +446,7 @@ def test_answers_in_the_wrong_shape_are_not_stored(monkeypatch, fake):
     for name in ("decimal comma", "negative", "not json"):
         assert out[name].status_code == 502, name
     assert "ad_blurb" not in doc
+    assert out["good"].status_code == 200, out["good"].text
     analysis = out["good"].json()["analysis"]
     assert analysis["retail_price_estimate_zar"] == 199000 and "recon_impact_zar" not in analysis
 

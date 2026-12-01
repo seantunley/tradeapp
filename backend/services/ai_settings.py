@@ -140,3 +140,17 @@ def model_options(provider: str) -> list[dict]:
 
 def model_ids(provider: str) -> list[str]:
     return [m["id"] for m in model_options(provider)]
+
+
+async def check_deployment() -> Optional[str]:
+    """At startup: in production the provider must be the API key. A settings document carried over from a test
+    database with "chatgpt" chosen would refuse its owner's requests, so say so loudly (cockpit > AI fixes it)."""
+    if not config.IS_PRODUCTION:
+        return None
+    doc = await load()
+    if doc["provider"] == "chatgpt":
+        return ("AI provider is set to the ChatGPT subscription, which production refuses: choose the OpenAI API key "
+                "in cockpit > AI.")
+    if not os.environ.get("OPENAI_API_KEY"):
+        return "OPENAI_API_KEY is not set: the AI features report unavailable until it is."
+    return None
