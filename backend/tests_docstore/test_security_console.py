@@ -5,7 +5,7 @@ in the audit record. The overview pages without skipping findings that share a t
 import asyncio
 import time
 
-from test_api_core import URL, auth, pytestmark  # noqa: F401  (pytestmark: skip without a database)
+from test_api_core import URL, pytestmark  # noqa: F401  (pytestmark: skip without a database)
 from test_threat import CONFIRM, as_dealer, detection_on, passkey, strong, with_governance  # noqa: F401
 
 USERS = "/api/operations/security/users"
