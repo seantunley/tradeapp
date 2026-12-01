@@ -104,7 +104,10 @@ def test_acknowledging_needs_an_operator_and_a_note_and_is_recorded(monkeypatch)
         from routes import operations, operations_status
         monkeypatch.setattr(operations, "store", store)
         monkeypatch.setattr(operations_status, "store", store)
-        admin = auth(tokens["admin"])
+        from core import ops_operator
+        from test_operations_insights import _strong_token
+        pwv = ops_operator.password_version((await db.users.find_one({"id": "adm"}))["password_hash"])
+        admin = auth(_strong_token(pwv=pwv))  # a current session: generation and password version (#83, #74)
         try:
             await store.publish(_snap(ops, [("P2", "disk")]))
             iid = (await store.read())["incidents"][0]["id"]
@@ -112,6 +115,10 @@ def test_acknowledging_needs_an_operator_and_a_note_and_is_recorded(monkeypatch)
                                           json={"incident_id": iid, "note": "on it"}, headers=admin)
             await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
             no_note = await api.post("/api/operations/incidents/acknowledge", json={"incident_id": iid}, headers=admin)
+            blank = await api.post("/api/operations/incidents/acknowledge", json={"incident_id": iid, "note": "     "},
+                                   headers=admin)
+            stale = await api.post("/api/operations/incidents/acknowledge", json={"incident_id": iid, "note": "on it"},
+                                   headers=auth(_strong_token(pwv="not-the-current-password")))
             ok = await api.post("/api/operations/incidents/acknowledge",
                                 json={"incident_id": iid, "note": "Sam is clearing logs"}, headers=admin)
             again = await api.post("/api/operations/incidents/acknowledge",
@@ -119,13 +126,15 @@ def test_acknowledging_needs_an_operator_and_a_note_and_is_recorded(monkeypatch)
             shown = (await store.read())["incidents"][0]
             history = await api.get(f"/api/operations/incidents/{iid}/actions", headers=admin)
             dealer = await api.get(f"/api/operations/incidents/{iid}/actions", headers=auth(tokens["a"]))
-            return not_operator, no_note, ok, again, shown, history, dealer
+            return not_operator, no_note, blank, stale, ok, again, shown, history, dealer
         finally:
             await store.close()
 
-    not_operator, no_note, ok, again, shown, history, dealer = run(monkeypatch, scenario)
+    not_operator, no_note, blank, stale, ok, again, shown, history, dealer = run(monkeypatch, scenario)
     assert not_operator.status_code == 403 and "operator" in not_operator.json()["detail"]
-    assert no_note.status_code == 422 and ok.status_code == 200 and again.status_code == 409
+    assert no_note.status_code == 422 and blank.status_code == 422  # a note of spaces is no note
+    assert stale.status_code == 403  # re-checked on the locked row: this session is no longer current
+    assert ok.status_code == 200 and again.status_code == 409
     assert shown["acknowledged_by"] == "admin@example.com" and shown["acknowledged_note"] == "Sam is clearing logs"
     actions = history.json()["actions"]
     assert actions[0]["action"] == "acknowledge" and actions[0]["actor_id"] == "adm" and actions[0]["at"]

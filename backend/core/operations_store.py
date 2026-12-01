@@ -6,6 +6,7 @@ import socket
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from urllib.parse import urlsplit
 
 import asyncpg
@@ -20,6 +21,7 @@ STARTED = datetime.now(timezone.utc)
 IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat(),
             "region": os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION") or None,
             "version": (os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("APP_VERSION") or "")[:12] or None}
+SCHEMA_RECHECK_S = 600  # the schema and grants are checked again this often, not only until the first success
 SCHEMA_VERSION = 4  # ops.meta schema_version that operations_schema.sql sets; older: nothing is written
 STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
 # What the runtime role must be able to do (review of #38, P2-9): checked at connect, so a role missing a grant is
@@ -65,10 +67,62 @@ class SchemaOutdated(RuntimeError):
 
 def _same_database(a: str, b: str) -> bool:
     """Whether two connection strings name the same database (host, port and name): the operations store must be
-    independent of the business database, or it fails with it (review of #38, P2-9)."""
+    independent of the business database, or it fails with it (review of #38, P2-9). Aliases are caught at connect
+    (_independence)."""
     x, y = urlsplit(a), urlsplit(b)
     return ((x.hostname or "").lower(), x.port or 5432, x.path.strip("/")) == \
         ((y.hostname or "").lower(), y.port or 5432, y.path.strip("/"))
+
+
+def _url_problem(url: str) -> Optional[str]:
+    if os.getenv("DATABASE_URL") and _same_database(url, os.environ["DATABASE_URL"]):
+        return ("OPS_DATABASE_URL points at the business database. The operations store must be a separate database, "
+                "or it goes down with the business data it watches.")
+    if os.getenv("APP_ENV", "production").strip().lower() == "production" and "sslmode=verify-full" not in url:
+        return "In production OPS_DATABASE_URL must use sslmode=verify-full (TLS with the certificate checked)."
+    return None
+
+
+_WHERE = "SELECT pg_postmaster_start_time() AS started, inet_server_addr()::text AS addr, inet_server_port() AS port, current_database() AS db"
+
+
+async def _independence(conn) -> str:
+    """Compare the server the operations store reached with the business database's, by what the servers say about
+    themselves (start time, address, port, database), not by hostnames, which a pooler or alias can disguise."""
+    try:
+        from core.db import client
+        pool = await client._pool.get()
+        async with pool.acquire(timeout=2) as biz:
+            theirs = dict(await biz.fetchrow(_WHERE))
+        ours = dict(await conn.fetchrow(_WHERE))
+    except Exception:
+        return "unknown"
+    same_server = (ours["started"], ours["addr"], ours["port"]) == (theirs["started"], theirs["addr"], theirs["port"])
+    if same_server and ours["db"] == theirs["db"]:
+        return "same_database"
+    return "same_server" if same_server else "separate"
+
+
+async def _schema_problem(conn) -> Optional[str]:
+    try:
+        if not await conn.fetchval("SELECT has_schema_privilege('ops', 'USAGE')"):
+            return "The operations database role can't use the ops schema. GRANT USAGE ON SCHEMA ops to it."
+        version = await conn.fetchval("SELECT value FROM ops.meta WHERE key='schema_version'")
+    except asyncpg.UndefinedTableError:
+        version = None
+    except (asyncpg.InsufficientPrivilegeError, asyncpg.InvalidSchemaNameError):
+        return "The operations database role can't read ops.meta (the schema version). GRANT SELECT on it."
+    if not version or int(version) < SCHEMA_VERSION:
+        return (f"The operations database is at schema version {version or 'none'}; apply operations_schema.sql "
+                f"(version {SCHEMA_VERSION}). Nothing is stored or sent until then.")
+    missing = await conn.fetchval("""SELECT array_agg(t) FROM unnest($1::text[]) t
+        WHERE NOT (has_table_privilege(t, 'SELECT') AND has_table_privilege(t, 'INSERT')
+            AND has_table_privilege(t, 'UPDATE') AND has_table_privilege(t, 'DELETE'))""",
+                                  list(WRITES))  # each on its own: a comma list is true if ANY one is held
+    if missing:
+        return (f"The operations database role can't read and write {', '.join(missing)}. "
+                "Grant SELECT, INSERT, UPDATE, DELETE on them to the runtime role.")
+    return None
 
 
 class OperationsStore:
@@ -79,38 +133,37 @@ class OperationsStore:
         self.pruned_at = float("-inf")  # when the retention deletes last ran
         self.schema_problem = None  # why this database can't be used yet (an older schema), or None
         self.clock_offset = timedelta(0)  # the database's clock minus this server's, measured at connect
+        self.schema_checked_at = float("-inf")
+        self.independence = None  # separate / same_server / same_database / unknown (vs the business database)
 
     async def connect(self):
-        if not os.getenv("OPS_DATABASE_URL"):
+        """The pool, once the operations database is known to be usable: a separate database (not the business one,
+        even through another hostname or a pooler), over verified TLS in production, at the schema version this code
+        needs, with the role able to use the schema, read the version and read/write every table. Re-checked every
+        SCHEMA_RECHECK_S, not only until the first success. A separate database on the same server is allowed but
+        reported (`independence`): it is not a separate outage domain."""
+        url = os.getenv("OPS_DATABASE_URL")
+        if not url:
             return False
-        if os.getenv("DATABASE_URL") and _same_database(os.environ["OPS_DATABASE_URL"], os.environ["DATABASE_URL"]):
-            self.schema_problem = ("OPS_DATABASE_URL points at the business database. The operations store must be a "
-                                   "separate database, or it goes down with the business data it watches.")
-            raise SchemaOutdated(self.schema_problem)
+        problem = _url_problem(url)
+        if problem:
+            self.schema_problem = problem
+            raise SchemaOutdated(problem)
         async with self._connect_lock:
             if self.pool is None:
-                self.pool = await asyncpg.create_pool(os.environ["OPS_DATABASE_URL"], min_size=1, max_size=2,
-                                                      timeout=3, command_timeout=3)
-                self.schema_problem = "unchecked"
+                self.pool = await asyncpg.create_pool(url, min_size=1, max_size=2, timeout=3, command_timeout=3)
+                self.schema_problem, self.schema_checked_at = "unchecked", float("-inf")
                 async with self.pool.acquire(timeout=2) as conn:
                     self.clock_offset = await conn.fetchval("SELECT now()") - datetime.now(timezone.utc)
-            if self.schema_problem:  # checked until the database is migrated, then never again
+                    self.independence = await _independence(conn)
+                if self.independence == "same_database":
+                    self.schema_problem = ("OPS_DATABASE_URL reaches the business database (through another address). "
+                                           "The operations store must be a separate database.")
+            if self.independence != "same_database" and (
+                    self.schema_problem or time.monotonic() - self.schema_checked_at > SCHEMA_RECHECK_S):
                 async with self.pool.acquire(timeout=2) as conn:
-                    try:
-                        version = await conn.fetchval("SELECT value FROM ops.meta WHERE key='schema_version'")
-                    except asyncpg.UndefinedTableError:
-                        version = None
-                    self.schema_problem = None if version and int(version) >= SCHEMA_VERSION else (
-                        f"The operations database is at schema version {version or 'none'}; apply operations_schema.sql "
-                        f"(version {SCHEMA_VERSION}). Nothing is stored or sent until then.")
-                    if not self.schema_problem:
-                        missing = await conn.fetchval("""SELECT array_agg(t) FROM unnest($1::text[]) t
-                            WHERE NOT (has_table_privilege(t, 'SELECT') AND has_table_privilege(t, 'INSERT')
-                                AND has_table_privilege(t, 'UPDATE') AND has_table_privilege(t, 'DELETE'))""",
-                            list(WRITES))  # each on its own: a comma list is true if ANY one is held
-                        if missing:
-                            self.schema_problem = (f"The operations database role can't read and write {', '.join(missing)}. "
-                                                   "Grant SELECT, INSERT, UPDATE, DELETE on them to the runtime role.")
+                    self.schema_problem = await _schema_problem(conn)
+                self.schema_checked_at = time.monotonic()
         if self.schema_problem:
             raise SchemaOutdated(self.schema_problem)
         return True
@@ -242,7 +295,7 @@ class OperationsStore:
                              "stale":r["stale"],"snapshot":_summary(json.loads(r["payload"])) if r["stale"]
                              else json.loads(r["payload"])} for r in rows],
                 "incidents":[{k:v.isoformat() if hasattr(v,"isoformat") else v for k,v in dict(r).items()} for r in incidents],
-                "open_total": open_total, "outbox": outbox}
+                "open_total": open_total, "outbox": outbox, "independence": self.independence}
 
     async def acknowledge(self, incident_id, actor_id, actor_email=None, note=None):
         """An operations operator says someone is on it, and why (routes/operations: the operator flag and a note).

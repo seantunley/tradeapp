@@ -61,7 +61,9 @@ def test_store_failure_and_authorization(monkeypatch):
         monkeypatch.setenv("OPS_DATABASE_URL","unused")
         app.dependency_overrides[require_admin] = lambda: {"id":"admin","role":"admin","security_operator":True}
         with patch.object(operations.store,"acknowledge",AsyncMock(return_value=False)):
-            assert client.post("/operations/incidents/acknowledge",json={"incident_id":"a","note":"on it"}).status_code == 409
+            # No current operator row or session behind this override: refused on the locked re-check (the full
+            # path, 200/409, is test_operations_status.test_acknowledging_needs_an_operator_and_a_note_and_is_recorded).
+            assert client.post("/operations/incidents/acknowledge",json={"incident_id":"a","note":"on it"}).status_code == 403
 
 
 def test_probe_configuration(monkeypatch):

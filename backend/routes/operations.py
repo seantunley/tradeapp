@@ -6,12 +6,14 @@ import shutil
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query, Response, HTTPException
+from typing import Annotated, Optional
+
+from fastapi import APIRouter, Depends, Header, Query, Response, HTTPException
 from core import ops_alerts, ops_operator, ops_telemetry
 from core.operations_store import IDENTITY, SchemaOutdated, store
 from core.operations_registry import provider_health
 from core.operations_deployments import deployments
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from core.auth import require_admin
 from core.db import client
 
@@ -246,22 +248,33 @@ class Acknowledgement(BaseModel):
 
 
 class AcknowledgeBody(Acknowledgement):
-    note: str = Field(min_length=3, max_length=500)  # who is on it and what they are doing, for the record
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]  # who and what, for the record
 
 
 @router.post("/incidents/acknowledge")
-async def acknowledge(body: AcknowledgeBody, current: dict = Depends(require_admin)):
+async def acknowledge(body: AcknowledgeBody, current: dict = Depends(require_admin),
+                      authorization: Optional[str] = Header(None)):
     """An operations operator (an admin granted `security_operator`, the one operator model) says someone is on
-    it, with a note; recorded with who and when, and shown on the incident (review of #38, P2-10)."""
+    it, with a note; recorded with who and when, and shown on the incident (review of #38, P2-10). The operator is
+    checked at the door and again on their locked row with this session (ops_operator), so access removed, a lock
+    or a sign-out in between is honoured. Acknowledging never silences or closes an incident."""
     if not current.get("security_operator"):
         raise HTTPException(403, "Only an operations operator can acknowledge incidents. Ask another admin to grant "
                                  "you operator access.")
     if not os.getenv("OPS_DATABASE_URL"):
         raise HTTPException(503, "Operations store not configured")
-    try:
-        changed = await store.acknowledge(body.incident_id, str(current["id"]), current.get("email"), body.note.strip())
-    except Exception:
-        raise HTTPException(503, "Operations store unavailable") from None
+    claims = ops_operator.claims_of(authorization)
+    import docstore
+    from core.db import db
+    await docstore.prepare(db, ["users"])
+    async with docstore.transaction(db):
+        me = (await db.users.find_locked({"id": current["id"]}) or [None])[0]
+        if not ops_operator.usable(me) or not ops_operator.session_current(me, claims):
+            raise HTTPException(403, "Your operator access or session has changed. Sign in again and retry.")
+        try:
+            changed = await store.acknowledge(body.incident_id, str(current["id"]), current.get("email"), body.note)
+        except Exception:
+            raise HTTPException(503, "Operations store unavailable") from None
     if not changed:
         raise HTTPException(409, "Incident already acknowledged, resolved or missing")
     return {"acknowledged": True}
