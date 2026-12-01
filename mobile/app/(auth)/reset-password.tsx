@@ -47,8 +47,8 @@ export default function ResetPasswordScreen() {
       setError("This reset link is missing its token. Please open the link from your email again.");
       return;
     }
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 12) {
+      setError("Password must be at least 12 characters.");
       return;
     }
     if (password !== confirmPassword) {
@@ -106,7 +106,7 @@ export default function ResetPasswordScreen() {
               <>
                 <Text style={[styles.title, { color: colors.text }]}>Choose a new password</Text>
                 <Text style={[styles.hint, { color: colors.textSecondary }]}>
-                  Enter your new password below. It must be at least 6 characters.
+                  Enter your new password below. It must be at least 12 characters.
                 </Text>
 
                 {!hasToken ? (
@@ -134,7 +134,7 @@ export default function ResetPasswordScreen() {
                       setPassword(v);
                       if (error) setError(null);
                     }}
-                    placeholder="At least 6 characters"
+                    placeholder="At least 12 characters"
                     placeholderTextColor={colors.textDisabled}
                     autoCapitalize="none"
                     autoCorrect={false}

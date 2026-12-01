@@ -56,6 +56,8 @@ jobs:
           test -z "$out"
       - name: Import the app (catches missing modules and config errors)
         working-directory: backend
+        env:  # production mode (the default) requires a TLS-verified database URL; importing doesn't connect
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test?sslmode=verify-full
         run: .venv/bin/python -c "import server; print('routes:', len(server.app.routes))"
       - name: Postgres layer tests
         working-directory: backend

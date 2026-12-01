@@ -44,6 +44,10 @@ if IS_PRODUCTION and _bypasses:
     )
 
 DATABASE_URL = os.environ['DATABASE_URL']  # postgresql://...
+# Production talks to the database only over TLS with the server's certificate checked (SEC-10), so a copied or
+# mistyped connection string can't send queries and passwords in the clear.
+if IS_PRODUCTION and "sslmode=verify-full" not in DATABASE_URL:
+    raise RuntimeError("In production DATABASE_URL must end with ?sslmode=verify-full (TLS with the certificate checked).")
 DB_NAME = os.environ['DB_NAME']
 # JWT signing secret MUST come from the environment — no fallback,
 # because a predictable "dev_secret" default in production would
@@ -66,6 +70,8 @@ if not ADMIN_PASSWORD:
         "ADMIN_PASSWORD environment variable is required. Set it in "
         "backend/.env (dev) or the deployment env panel (prod) before starting the API."
     )
+if IS_PRODUCTION and len(ADMIN_PASSWORD) < 12:  # the seeded admin follows the same rule as every password (SEC-08)
+    raise RuntimeError("ADMIN_PASSWORD must be at least 12 characters in production.")
 
 
 # ============ Cloudinary (image hosting) ============

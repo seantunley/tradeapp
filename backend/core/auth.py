@@ -13,8 +13,49 @@ from core.config import JWT_EXPIRES_IN, JWT_SECRET, logger
 from core.db import db
 
 
+BCRYPT_ROUNDS = 12
+MIN_PASSWORD = 12
+MAX_PASSWORD_BYTES = 72  # bcrypt ignores (4.x) or refuses (5.x) anything longer
+
+
 def hash_password(pw: str) -> str:
-    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(10)).decode()
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(BCRYPT_ROUNDS)).decode()
+
+
+def needs_rehash(hashed: str) -> bool:
+    """True for a hash made with a lower cost than today's (SEC-12); it is replaced at the next sign-in."""
+    try:
+        return int(hashed.split("$")[2]) < BCRYPT_ROUNDS
+    except (IndexError, ValueError):
+        return False
+
+
+async def _breached(pw: str) -> bool:
+    """Is this password in a known breach? Have I Been Pwned's range API is sent only the first 5 characters of
+    the SHA-1 (k-anonymity), never the password. If the service can't be reached the password is allowed."""
+    import hashlib
+
+    import httpx
+    digest = hashlib.sha1(pw.encode()).hexdigest().upper()
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            r = await client.get(f"https://api.pwnedpasswords.com/range/{digest[:5]}", headers={"Add-Padding": "true"})
+        r.raise_for_status()
+    except Exception:
+        logger.warning("Breached-password check unavailable; password allowed", exc_info=True)
+        return False
+    return any(line.split(":")[0] == digest[5:] and not line.endswith(":0") for line in r.text.splitlines())
+
+
+async def validate_new_password(pw: str) -> None:
+    """Every place a password is set (SEC-08): at least 12 characters, within bcrypt's limit, not breached."""
+    if len(pw) < MIN_PASSWORD:
+        raise HTTPException(400, f"Password must be at least {MIN_PASSWORD} characters.")
+    if len(pw.encode()) > MAX_PASSWORD_BYTES:
+        raise HTTPException(400, "Password is too long (72 bytes at most).")
+    from core.config import APP_ENV
+    if APP_ENV != "test" and await _breached(pw):
+        raise HTTPException(400, "This password has appeared in a data breach. Please choose a different one.")
 
 
 def verify_password(pw: str, hashed: Optional[str]) -> bool:
