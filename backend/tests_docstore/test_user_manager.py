@@ -44,9 +44,9 @@ def test_suspend_archive_and_password_reset_end_open_sessions(monkeypatch):
 
     out = run(monkeypatch, scenario)
     assert out["suspended"] == (401, 403)             # open session ended, sign-in refused
-    assert out["reactivated"] == (200, 200)
+    assert out["reactivated"] == (401, 200)            # a fresh sign-in is needed: the old session stays ended
     assert out["dealership suspended"] == (401, 403)  # every user of the dealership
-    assert out["dealership reactivated"] == (200, 200)
+    assert out["dealership reactivated"] == (401, 200)
     assert out["archived"] == (401, 403, False)       # hidden from the list too
     assert out["restored"] == (200,)
     assert out["password reset"] == (401, 401, 200)
@@ -128,3 +128,65 @@ def test_user_manager_is_admin_only(monkeypatch):
         return opened
 
     assert run(monkeypatch, scenario) == []
+
+
+# ---- PR #83 review: revocation survives restore, credential-bound sessions, central dealership state
+def test_restoring_never_revives_old_sessions(monkeypatch):
+    async def scenario(api, tokens, db):
+        adm, old_a, old_b, out = auth(tokens["admin"]), tokens["a"], tokens["b"], {}
+        await api.post("/api/admin/dealers/ua/active", json={"active": False}, headers=adm)
+        await api.post("/api/admin/dealers/ua/active", json={"active": True}, headers=adm)
+        out["reactivated, old token"] = await me(api, old_a)
+        fresh = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": GOOD})).json()["token"]
+        await api.post("/api/admin/dealers/ua/archive", headers=adm)
+        await api.post("/api/admin/dealers/ua/restore", headers=adm)
+        out["restored, old token"] = await me(api, fresh)
+        await api.patch("/api/admin/dealerships/DB", json={"active": False}, headers=adm)
+        await api.patch("/api/admin/dealerships/DB", json={"active": True}, headers=adm)
+        out["dealership back, old token"] = await me(api, old_b)
+        out["fresh sign-in works"] = await login(api, "b@example.com", GOOD)
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["reactivated, old token"] == 401 and out["restored, old token"] == 401
+    assert out["dealership back, old token"] == 401 and out["fresh sign-in works"] == 200
+
+
+def test_sessions_are_bound_to_the_password_they_were_issued_under(monkeypatch):
+    async def scenario(api, tokens, db):
+        token = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": GOOD})).json()["token"]
+        before = await me(api, token)
+        # a reset that lands just after this sign-in verified the old password (no sessions_valid_from change)
+        await db.users.update_one({"id": "ua"}, {"$set": {"password_hash": "$2b$12$someoneelsesnewhashxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}})
+        return before, await me(api, token)
+
+    before, after = run(monkeypatch, scenario)
+    assert before == 200 and after == 401
+
+
+def test_download_grants_and_reset_links(monkeypatch):
+    import jwt as pyjwt
+    from core.config import JWT_SECRET
+
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        await api.post("/api/admin/dealers/ua/password", json={"new_password": NEW}, headers=adm)
+        fresh = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": NEW})).json()["token"]
+        grant = (await api.post("/api/auth/download-grant", json={"path": "/api/my-dealership/invoice-details.pdf"},
+                                headers=auth(fresh))).json()
+        url = grant.get("url") or f"/api/my-dealership/invoice-details.pdf?access_token={grant.get('token')}"
+        downloaded = (await api.get(url)).status_code
+        reset_like = pyjwt.encode({"sub": "ua", "type": "pwreset", "jti": "x"}, JWT_SECRET, algorithm="HS256")
+        return downloaded, await me(api, reset_like)
+
+    downloaded, reset_as_session = run(monkeypatch, scenario)
+    assert downloaded != 401 and reset_as_session == 401
+
+
+def test_a_suspended_dealership_blocks_members_whatever_their_own_flag(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": False}})   # member flag still active
+        return await me(api, tokens["b"]), await login(api, "b@example.com", GOOD)
+
+    session, signin = run(monkeypatch, scenario)
+    assert session == 401 and signin in (401, 403)

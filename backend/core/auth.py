@@ -72,7 +72,13 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
         return False
 
 
-def sign_token(user_id: str, email: str, role: str) -> str:
+def password_version(password_hash: Optional[str]) -> str:
+    """A short fingerprint of the password a session was issued under (never the hash itself)."""
+    import hashlib
+    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
+
+
+def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
@@ -81,6 +87,8 @@ def sign_token(user_id: str, email: str, role: str) -> str:
         "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
         "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
     }
+    if password_hash is not None:  # bound to the password: any later change of password ends this session
+        payload["pwv"] = password_version(password_hash)
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
@@ -90,8 +98,9 @@ DOWNLOAD_GRANT_SECONDS = 300
 def sign_download_grant(user_id: str, path: str) -> str:
     """A five-minute token for one GET path, for downloads that open outside the app (an in-app browser can't
     send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them."""
-    payload = {"sub": user_id, "typ": "download", "path": path,
-               "exp": datetime.now(timezone.utc) + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+    now = datetime.now(timezone.utc)
+    payload = {"sub": user_id, "typ": "download", "path": path, "iat": now.timestamp(),
+               "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
@@ -110,7 +119,10 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
             raise HTTPException(401, "This link is not valid here. Open the document again from the app.")
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
-    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0, "password_hash": 0})
+    elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
+        raise HTTPException(401, "Invalid token")
+    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
+    password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, "User not found")
     if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
@@ -119,8 +131,17 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
     # only at the next sign-in. Admins can't be suspended from the User Manager.
     if user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False):
         raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
-    if decoded.get("iat", 0) < (user.get("sessions_valid_from") or 0):
+    # At or before: a token issued in the same clock tick as a sign-out counts as signed out (Windows clocks tick
+    # in ~15 ms steps, so equal times happen).
+    if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
         raise HTTPException(401, "You were signed out. Please sign in again.")
+    if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
+        raise HTTPException(401, "Your password was changed. Please sign in again.")
+    # A suspended dealership suspends every member, whatever their own flag says (checked here, centrally).
+    if user.get("role") == "dealer" and user.get("dealership_id"):
+        dship = await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
+        if dship and dship.get("active") is False:
+            raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
     governance.set_actor(user)
     return user
 
