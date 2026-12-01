@@ -80,24 +80,32 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
 async def login(payload: LoginRequest, request: Request):
     import governance
     email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
-    await login_guard.reserve(email, ip)  # recorded before the check, so a burst can't all slip under the limit
+    attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
     user = await db.users.find_one({"email": email})
-    async with login_guard.hashing():
-        # An unknown e-mail costs the same bcrypt work as a known one, so timing doesn't reveal who has an account.
-        ok = await asyncio.to_thread(verify_password, payload.password, (user or {}).get("password_hash") or DUMMY_HASH)
+    try:
+        async with login_guard.hashing():
+            # An unknown e-mail costs the same bcrypt work as a known one, so timing doesn't reveal who has an account.
+            ok = await asyncio.to_thread(verify_password, payload.password, (user or {}).get("password_hash") or DUMMY_HASH)
+    except HTTPException:  # too busy to check: no password was tried, so the attempt doesn't count
+        await login_guard.done(attempt)
+        raise
     if not user or not ok:
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
-        await login_guard.failed(email, ip, user)
+        await login_guard.failed(email, ip, user, attempt)
         raise HTTPException(401, "Invalid email or password")
+    await login_guard.done(attempt)  # the right password: not a guess to count (failures clear at issue_session)
     if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
-        async with login_guard.hashing():
-            stronger = await asyncio.to_thread(hash_password, payload.password)
-        # Only if the password hasn't changed meanwhile (a reset racing this sign-in must win).
-        upgraded = await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
-                                             {"$set": {"password_hash": stronger}})
-        if upgraded.modified_count:
-            user["password_hash"] = stronger
+        try:
+            async with login_guard.hashing():
+                stronger = await asyncio.to_thread(hash_password, payload.password)
+            # Only if the password hasn't changed meanwhile (a reset racing this sign-in must win).
+            upgraded = await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
+                                                 {"$set": {"password_hash": stronger}})
+            if upgraded.modified_count:
+                user["password_hash"] = stronger
+        except HTTPException:  # too busy: the upgrade waits for the next sign-in
+            pass
     await check_can_sign_in(user)
     if mfa.required(user):  # admins and managers: a password alone never gives a session
         return await mfa.second_step(user)
@@ -414,7 +422,7 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     """
     import governance
     attempt_key = "reset:" + (governance.request_ip(request) or "unknown")
-    await login_guard.reserve(attempt_key, governance.request_ip(request) or "unknown")
+    attempt = await login_guard.reserve(attempt_key, governance.request_ip(request) or "unknown")
     new_password = (payload.new_password or "").strip()
     try:
         decoded = pyjwt.decode(payload.token, JWT_SECRET, algorithms=["HS256"])
@@ -442,7 +450,7 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     if not user:
         raise HTTPException(400, "Account no longer exists.")
     await login_guard.clear(user["email"])
-    await login_guard.clear(attempt_key)
+    await login_guard.clear(attempt_key, attempt)
 
     # Atomically mark the jti consumed BEFORE writing the new hash so a
     # race between two clicks can't set two different passwords.

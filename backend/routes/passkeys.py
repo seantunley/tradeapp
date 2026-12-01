@@ -35,7 +35,9 @@ def _key(request: Request) -> tuple[str, str]:
 
 @router.post("/auth/passkey/options")
 async def passkey_sign_in_options(request: Request):
-    await login_guard.reserve(*_key(request))  # stays counted until a passkey sign-in from here succeeds
+    key, ip = _key(request)
+    attempt = await login_guard.reserve(key, ip)
+    await login_guard.failed(key, ip, None, attempt)  # stays counted until a passkey sign-in from here succeeds
     return await passkeys.authentication_options()
 
 

@@ -38,10 +38,16 @@ class StepUp(BaseModel):
     password: Optional[str] = Field(None, max_length=200)
 
 
-async def _limit(user: dict, request: Request) -> tuple[str, str]:
+async def _limit(user: dict, request: Request) -> tuple[str, str, str]:
+    """(rate-limit key, address, attempt id). The key is "mfa:<user id>", never an address to write to."""
     key, ip = f"mfa:{user['id']}", governance.request_ip(request) or "unknown"
-    await login_guard.reserve(key, ip)
-    return key, ip
+    return key, ip, await login_guard.reserve(key, ip)
+
+
+async def _failed(user: dict, limit: tuple[str, str, str]) -> None:
+    """A wrong code or password: counted against the key; a lock notice goes to the account's own e-mail."""
+    key, ip, attempt = limit
+    await login_guard.failed(key, ip, user, attempt, notify_email=user["email"])
 
 
 async def renewed(session: tuple[dict, dict], mark: float) -> str:
@@ -69,14 +75,15 @@ async def _ticket_user(ticket: str, kind: str) -> dict:
 async def verify_code(payload: TicketCode, request: Request):
     """Step two for an admin or manager: a code from their authenticator app, or a recovery code."""
     user = await _ticket_user(payload.ticket, "mfa_code")
-    key, ip = await _limit(user, request)
+    limit = await _limit(user, request)
     kind = await mfa.check_code(user, payload.code)
     if not kind:
         await governance.record("auth.mfa_code_failed", "Wrong sign-in code", entity_type="users", entity_id=user["id"])
-        await login_guard.failed(key, ip, user)
+        await _failed(user, limit)
         raise HTTPException(401, "That code isn't right. Try the current code from your authenticator app.")
     if not await mfa.take_challenge(payload.ticket, "mfa_code"):  # used once, even by two requests at the same time
         raise HTTPException(401, mfa.EXPIRED)
+    await login_guard.done(limit[2])
     if kind == "recovery":
         await governance.record("auth.recovery_code_used", "Signed in with a recovery code", entity_type="users",
                                 entity_id=user["id"])
@@ -87,21 +94,23 @@ async def verify_code(payload: TicketCode, request: Request):
 async def forced_enrol_start(payload: Ticket, request: Request):
     """An admin or manager with no second factor, straight after their password: set up an authenticator app."""
     user = await _ticket_user(payload.ticket, "mfa_enrol")
-    await _limit(user, request)
+    key, ip, attempt = await _limit(user, request)
+    await login_guard.failed(key, ip, None, attempt)  # counts until the set-up succeeds (issue_session clears it)
     return await mfa.start_totp(user)
 
 
 @router.post("/auth/mfa/enrol/confirm")
 async def forced_enrol_confirm(payload: TicketCode, request: Request):
     user = await _ticket_user(payload.ticket, "mfa_enrol")
-    key, ip = await _limit(user, request)
+    limit = await _limit(user, request)
     try:
         codes, mark = await mfa.confirm_totp(user, payload.code)
     except HTTPException:
-        await login_guard.failed(key, ip, user)
+        await _failed(user, limit)
         raise
     if not await mfa.take_challenge(payload.ticket, "mfa_enrol"):
         raise HTTPException(401, mfa.EXPIRED)
+    await login_guard.done(limit[2])
     await mfa.after(mark)
     user = await db.users.find_one({"id": user["id"]})  # re-read: its epoch just changed
     return {**await issue_session(user, "totp_enrolment"), "recovery_codes": codes}
@@ -115,7 +124,7 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
     has_totp, passkeys = await mfa.factors(user["id"])
     if not has_totp and passkeys:
         raise HTTPException(400, "Sign in again with your passkey to change these settings.")
-    key, ip = await _limit(user, request)
+    limit = await _limit(user, request)
     rec = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
     if has_totp:
         ok, method = bool(payload.code) and bool(await mfa.check_code(user, payload.code)), "otp"
@@ -126,9 +135,9 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
     if not ok:  # 400, not 401: a wrong answer here mustn't sign the app out
         await governance.record("auth.step_up_failed", "Wrong code or password confirming a settings change",
                                 entity_type="users", entity_id=user["id"])
-        await login_guard.failed(key, ip, user)
+        await _failed(user, limit)
         raise HTTPException(400, "That code isn't right." if has_totp else "That password isn't right.")
-    await login_guard.clear(key)
+    await login_guard.clear(limit[0], limit[2])
     return {"token": sign_token(user["id"], user["email"], user["role"], password_hash=rec.get("password_hash"),
                                 amr=[*(claims.get("amr") or ()), method])}
 
@@ -150,13 +159,13 @@ async def totp_setup(session: tuple = Depends(recent_session)):
 @router.post("/auth/mfa/totp/confirm")
 async def totp_confirm(payload: Code, request: Request, session: tuple = Depends(current_session)):
     """Sets up or replaces the app; every other session ends and this device gets a new token."""
-    key, ip = await _limit(session[0], request)
+    limit = await _limit(session[0], request)
     try:
         codes, mark = await mfa.confirm_totp(session[0], payload.code)
     except HTTPException:
-        await login_guard.failed(key, ip, session[0])
+        await _failed(session[0], limit)
         raise
-    await login_guard.clear(key)
+    await login_guard.clear(limit[0], limit[2])
     return {"recovery_codes": codes, "token": await renewed(session, mark)}
 
 
