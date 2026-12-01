@@ -3,27 +3,47 @@ import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Banknote, Car, CircleCheck, Download, Gift, Inbox, PauseCircle, RefreshCw } from "lucide-react-native";
 import { apiFetch } from "@/src/api";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import { Badge, Button, Card, EmptyState, ICON_STROKE, PageHeader, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ICON_STROKE,
+  PageHeader,
+  formatRand,
+  useAdminUi,
+  useNow,
+} from "@/src/features/admin-shell/ui";
 import { buildTasks, waited, type BillingRow, type TaskKind } from "./tasks";
 
-const TASK_ICON: Record<TaskKind, typeof Inbox> = { price: Inbox, vouchers: Gift, invoices: Banknote, suspended: PauseCircle };
+const TASK_ICON: Record<TaskKind, typeof Inbox> = {
+  price: Inbox,
+  vouchers: Gift,
+  invoices: Banknote,
+  suspended: PauseCircle,
+};
 
 /** Pending voucher requests and each dealer's billing state: the parts of the to-do list the dashboard doesn't load. */
 function useAttentionData() {
   const [vouchers, setVouchers] = useState<number | null>(null);
   const [billing, setBilling] = useState<BillingRow[] | null>(null);
-  const load = useCallback(async () => {
-    const [v, b] = await Promise.allSettled([
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void Promise.allSettled([
       apiFetch("/api/admin/reward-redemptions?status=pending"),
       apiFetch("/api/admin/billing/overview"),
-    ]);
-    if (v.status === "fulfilled") setVouchers(Number(v.value?.pending_count ?? v.value?.redemptions?.length ?? 0));
-    if (b.status === "fulfilled" && Array.isArray(b.value?.dealerships)) setBilling(b.value.dealerships);
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  return { vouchers, billing, reload: load };
+    ]).then(([v, b]) => {
+      if (!live) return;
+      if (v.status === "fulfilled") setVouchers(Number(v.value?.pending_count ?? v.value?.redemptions?.length ?? 0));
+      if (b.status === "fulfilled" && Array.isArray(b.value?.dealerships)) setBilling(b.value.dealerships);
+    });
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  const reload = useCallback(() => setVersion((n) => n + 1), []);
+  return { vouchers, billing, reload };
 }
 
 function today(): string {
@@ -37,14 +57,21 @@ function today(): string {
 /** The admin's start page: what needs doing first, then this month's figures, then the queue itself. */
 export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
-  const { setView, setSelectedId, incomingTotal, homeIncomingRows, mtd, mtdLoading, loadMtd, exportCsv, loading } = screen;
+  const { setView, setSelectedId, incomingTotal, homeIncomingRows, mtd, mtdLoading, loadMtd, exportCsv, loading } =
+    screen;
   const { vouchers, billing, reload } = useAttentionData();
-  const nowMs = Date.now();
+  const nowMs = useNow();
   const oldest = useMemo(() => {
     const times = homeIncomingRows.map((r) => r.submitted_at || r.created_at).filter(Boolean) as string[];
     return times.sort()[0] ?? null;
   }, [homeIncomingRows]);
-  const tasks = buildTasks({ incoming: incomingTotal, oldestIncomingAt: oldest, pendingVouchers: vouchers, billing, nowMs });
+  const tasks = buildTasks({
+    incoming: incomingTotal,
+    oldestIncomingAt: oldest,
+    pendingVouchers: vouchers,
+    billing,
+    nowMs,
+  });
 
   const figures = [
     { label: "Cars priced", value: String(mtd?.evaluations?.priced_count ?? 0) },
@@ -71,7 +98,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
                 icon={RefreshCw}
                 accessibilityLabel="Refresh"
                 onPress={() => {
-                  void reload();
+                  reload();
                   loadMtd();
                 }}
               />
@@ -88,42 +115,113 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
                 <View
                   key={t.kind}
                   testID={`overview-task-${t.kind}`}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 18, paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 14,
+                    paddingHorizontal: 18,
+                    paddingVertical: 14,
+                    borderTopWidth: i ? 1 : 0,
+                    borderTopColor: c.border,
+                  }}
                 >
-                  <View style={{ width: 36, height: 36, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: t.urgent ? c.dangerBg : c.cardElev }}>
+                  <View
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 9,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: t.urgent ? c.dangerBg : c.cardElev,
+                    }}
+                  >
                     <Icon size={18} strokeWidth={ICON_STROKE} color={t.urgent ? c.danger : c.text} />
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={{ color: c.text, fontSize: 15, fontWeight: "600" }}>{t.title}</Text>
                     <Text style={{ color: c.textSecondary, fontSize: 13 }}>{t.detail}</Text>
                   </View>
-                  <Button label={t.action} variant={t.urgent ? "primary" : "secondary"} onPress={() => setView(t.to)} testID={`overview-task-${t.kind}-go`} />
+                  <Button
+                    label={t.action}
+                    variant={t.urgent ? "primary" : "secondary"}
+                    onPress={() => setView(t.to)}
+                    testID={`overview-task-${t.kind}-go`}
+                  />
                 </View>
               );
             })
           ) : (
-            <EmptyState icon={CircleCheck} title="Nothing needs you right now" detail="No cars to price, no voucher requests, and every dealer is paid up." />
+            <EmptyState
+              icon={CircleCheck}
+              title="Nothing needs you right now"
+              detail="No cars to price, no voucher requests, and every dealer is paid up."
+            />
           )}
         </Card>
 
         <Card
           title="This month"
-          description={mtd?.period?.month ? "Since 1 " + new Date(mtd.period.start).toLocaleDateString("en-ZA", { month: "long" }) : undefined}
-          actions={<Button label="Open billing" size="small" onPress={() => setView("billing")} testID="cockpit-home-mtd-open-billing" />}
+          description={
+            mtd?.period?.month
+              ? "Since 1 " + new Date(mtd.period.start).toLocaleDateString("en-ZA", { month: "long" })
+              : undefined
+          }
+          actions={
+            <Button
+              label="Open billing"
+              size="small"
+              onPress={() => setView("billing")}
+              testID="cockpit-home-mtd-open-billing"
+            />
+          }
           flush
         >
-          <View style={{ flexDirection: "row", flexWrap: "wrap", borderTopWidth: 1, borderTopColor: c.border, opacity: mtdLoading ? 0.6 : 1 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              borderTopWidth: 1,
+              borderTopColor: c.border,
+              opacity: mtdLoading ? 0.6 : 1,
+            }}
+          >
             {figures.map((f, i) => (
-              <View key={f.label} style={{ flexGrow: 1, flexBasis: 180, paddingHorizontal: 18, paddingVertical: 16, borderLeftWidth: i ? 1 : 0, borderLeftColor: c.border, gap: 4 }}>
+              <View
+                key={f.label}
+                style={{
+                  flexGrow: 1,
+                  flexBasis: 180,
+                  paddingHorizontal: 18,
+                  paddingVertical: 16,
+                  borderLeftWidth: i ? 1 : 0,
+                  borderLeftColor: c.border,
+                  gap: 4,
+                }}
+              >
                 <Text style={s.label}>{f.label}</Text>
-                <Text style={{ color: c.text, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{f.value}</Text>
+                <Text style={{ color: c.text, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+                  {f.value}
+                </Text>
               </View>
             ))}
           </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 20, paddingHorizontal: 18, paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border }}>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: 20,
+              paddingHorizontal: 18,
+              paddingVertical: 12,
+              borderTopWidth: 1,
+              borderTopColor: c.border,
+            }}
+          >
             {breakdown.map(([label, v]) => (
               <Text key={label} style={{ color: c.textSecondary, fontSize: 13 }}>
-                {label} <Text style={{ color: c.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{formatRand(v ?? 0)}</Text>
+                {label}{" "}
+                <Text style={{ color: c.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+                  {formatRand(v ?? 0)}
+                </Text>
               </Text>
             ))}
           </View>
@@ -133,7 +231,14 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
           title="Waiting for a price"
           description={incomingTotal ? "Newest first. Select one to open it." : undefined}
           actions={
-            incomingTotal ? <Button label={"View all " + incomingTotal} size="small" onPress={() => setView("submissions")} testID="cockpit-home-view-all-subs" /> : undefined
+            incomingTotal ? (
+              <Button
+                label={"View all " + incomingTotal}
+                size="small"
+                onPress={() => setView("submissions")}
+                testID="cockpit-home-view-all-subs"
+              />
+            ) : undefined
           }
           flush
         >
@@ -143,7 +248,12 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
             homeIncomingRows.map((r) => {
               const wait = waited(r.submitted_at || r.created_at, nowMs);
               const car = [r.year, r.make_name, r.model_name].filter(Boolean).join(" ") || r.reference || "Vehicle";
-              const sub = [r.derivative_name, typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : ""].filter(Boolean).join(", ");
+              const sub = [
+                r.derivative_name,
+                typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : "",
+              ]
+                .filter(Boolean)
+                .join(", ");
               return (
                 <Pressable
                   key={r.id}
@@ -154,11 +264,29 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
                     setSelectedId(r.id);
                   }}
                   style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
-                    { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 18, paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border },
+                    {
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 14,
+                      paddingHorizontal: 18,
+                      paddingVertical: 12,
+                      borderTopWidth: 1,
+                      borderTopColor: c.border,
+                    },
                     hovered && { backgroundColor: c.cardElev },
                   ]}
                 >
-                  <View style={{ width: 56, height: 40, borderRadius: 6, overflow: "hidden", backgroundColor: c.cardElev, alignItems: "center", justifyContent: "center" }}>
+                  <View
+                    style={{
+                      width: 56,
+                      height: 40,
+                      borderRadius: 6,
+                      overflow: "hidden",
+                      backgroundColor: c.cardElev,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
                     {r.front_photo ? (
                       <Image source={{ uri: r.front_photo }} style={{ width: 56, height: 40 }} resizeMode="cover" />
                     ) : (

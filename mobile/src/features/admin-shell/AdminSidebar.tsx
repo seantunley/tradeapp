@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react-native";
 import { BRAND, type Palette } from "@/src/theme";
@@ -18,7 +18,14 @@ const STROKE = 1.75;
 
 function makeStyles(c: Palette) {
   return StyleSheet.create({
-    root: { backgroundColor: c.paper, borderRightWidth: 1, borderRightColor: c.border, paddingVertical: 16 },
+    root: {
+      backgroundColor: c.paper,
+      borderRightWidth: 1,
+      borderRightColor: c.border,
+      paddingVertical: 16,
+      zIndex: 10,
+      overflow: "visible",
+    },
     head: {
       flexDirection: "row",
       alignItems: "center",
@@ -75,6 +82,17 @@ function makeStyles(c: Palette) {
     avatarText: { color: c.text, fontSize: 12, fontWeight: "700" },
     whoName: { color: c.text, fontSize: 13, fontWeight: "600" },
     whoMail: { color: c.textSecondary, fontSize: 12 },
+    tooltip: {
+      position: "absolute",
+      left: 52,
+      top: 5,
+      zIndex: 50,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 6,
+      backgroundColor: c.text,
+    },
+    tooltipText: { color: c.bg, fontSize: 13, fontWeight: "600", whiteSpace: "nowrap" } as object,
     iconBtn: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   });
 }
@@ -102,8 +120,11 @@ function NavRow({
 }) {
   const Icon = item.icon;
   const color = danger ? c.danger : active ? c.text : c.textSecondary;
+  const [hover, setHover] = useState(false);
   return (
     <Pressable
+      onHoverIn={() => setHover(true)}
+      onHoverOut={() => setHover(false)}
       testID={item.testID}
       accessibilityRole="link"
       accessibilityLabel={count ? `${item.label}, ${count} waiting` : item.label}
@@ -122,6 +143,12 @@ function NavRow({
         <Text numberOfLines={1} style={[s.itemText, active && s.itemTextActive, danger && { color: c.danger }]}>
           {item.label}
         </Text>
+      ) : null}
+      {collapsed && hover ? (
+        // Collapsed to icons: the label appears beside the icon on hover.
+        <View pointerEvents="none" style={s.tooltip}>
+          <Text style={s.tooltipText}>{count ? `${item.label} (${count})` : item.label}</Text>
+        </View>
       ) : null}
       {count ? (
         collapsed ? (

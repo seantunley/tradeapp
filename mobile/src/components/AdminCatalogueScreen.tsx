@@ -171,11 +171,10 @@ export default function AdminCatalogueScreen() {
   const [show, setShow] = useState<"all" | "hidden" | "offered">("all");
   // A make counts as hidden when the make itself, or any of its models, is switched off.
   const isHidden = (mk: { enabled: boolean; models: { enabled: boolean }[] }) => !mk.enabled || mk.models.some((m) => !m.enabled);
-  const hiddenCount = useMemo(() => (data ? data.makes.filter(isHidden).length : 0), [data]);
+  const hiddenCount = useMemo(() => (data?.makes ?? []).filter(isHidden).length, [data]);
   const filteredMakes = useMemo(() => {
-    if (!data) return [];
     const q = search.trim().toLowerCase();
-    return data.makes.filter((mk) => {
+    return (data?.makes ?? []).filter((mk) => {
       if (show === "hidden" && !isHidden(mk)) return false;
       if (show === "offered" && !mk.enabled) return false;
       if (!q) return true;
@@ -224,7 +223,7 @@ export default function AdminCatalogueScreen() {
     <AdminPage testID="admin-catalogue">
       <PageHeader
         title="Make catalogue"
-        description={`${data.enabled_makes} of ${data.total_makes} makes are offered to dealers when they submit a car. Switch a make or model off to remove it from their list.`}
+        description={`${data.enabled_makes ?? 0} of ${data.total_makes ?? 0} makes are offered to dealers when they submit a car. Switch a make or model off to remove it from their list.`}
         actions={
           <>
             {saving ? <Badge label="Saving" tone="info" /> : null}
@@ -240,9 +239,9 @@ export default function AdminCatalogueScreen() {
             value={show}
             onChange={setShow}
             options={[
-              { value: "all", label: "All makes", count: data.total_makes, testID: "catalogue-show-all" },
+              { value: "all", label: "All makes", count: data.total_makes ?? 0, testID: "catalogue-show-all" },
               { value: "hidden", label: "Hidden", count: hiddenCount, testID: "catalogue-show-hidden" },
-              { value: "offered", label: "Offered", count: data.enabled_makes, testID: "catalogue-show-offered" },
+              { value: "offered", label: "Offered", count: data.enabled_makes ?? 0, testID: "catalogue-show-offered" },
             ]}
           />
         </View>

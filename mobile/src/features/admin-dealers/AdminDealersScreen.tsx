@@ -46,7 +46,13 @@ export default function AdminDealersScreen() {
                 setShowArchived((v) => !v);
               }}
             />
-            <Button testID="dealers-new-dealership-btn" icon={Plus} label="New dealer" variant="primary" onPress={newDealership} />
+            <Button
+              testID="dealers-new-dealership-btn"
+              icon={Plus}
+              label="New dealer"
+              variant="primary"
+              onPress={newDealership}
+            />
           </>
         }
       />

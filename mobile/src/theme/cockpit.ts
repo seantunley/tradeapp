@@ -21,7 +21,10 @@ export type CockpitPalette = Palette & {
   dangerBg: string;
 };
 
-const STATUS: Record<ThemeMode, Pick<CockpitPalette, "ok" | "okBg" | "warn" | "warnBg" | "info" | "infoBg" | "dangerBg">> = {
+const STATUS: Record<
+  ThemeMode,
+  Pick<CockpitPalette, "ok" | "okBg" | "warn" | "warnBg" | "info" | "infoBg" | "dangerBg">
+> = {
   dark: {
     ok: "#4ADE80",
     okBg: "rgba(74,222,128,0.12)",

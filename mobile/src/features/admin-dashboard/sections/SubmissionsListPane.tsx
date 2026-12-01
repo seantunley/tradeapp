@@ -3,7 +3,7 @@ import { Car, EyeOff, Search } from "lucide-react-native";
 import { type Bucket } from "@/src/features/admin-dashboard/types";
 import { _resolveSubMmCode } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import { Badge, ICON_STROKE, Tabs, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
+import { Badge, ICON_STROKE, Tabs, formatRand, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
 import { waited } from "@/src/features/admin-overview/tasks";
 
 const EMPTY: Record<Bucket, string> = {
@@ -16,11 +16,21 @@ const EMPTY: Record<Bucket, string> = {
 export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM }) {
   const { c } = useAdminUi();
   const { loading, setSelectedId, width, search, setSearch, bucket, counts, setBucket, filtered, selectedId } = screen;
-  const nowMs = Date.now();
+  const nowMs = useNow();
   return (
-    <View style={{ width: Math.max(320, Math.min(400, width * 0.26)), borderRightWidth: 1, borderRightColor: c.border, backgroundColor: c.paper }}>
+    <View
+      style={{
+        width: Math.max(320, Math.min(400, width * 0.26)),
+        borderRightWidth: 1,
+        borderRightColor: c.border,
+        backgroundColor: c.paper,
+      }}
+    >
       <View style={{ paddingHorizontal: 20, paddingTop: 24, gap: 14 }}>
-        <Text accessibilityRole="header" style={{ color: c.text, fontSize: 24, fontWeight: "700", letterSpacing: -0.3 }}>
+        <Text
+          accessibilityRole="header"
+          style={{ color: c.text, fontSize: 24, fontWeight: "700", letterSpacing: -0.3 }}
+        >
           Submissions
         </Text>
         <View
@@ -63,14 +73,20 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
       {loading ? (
         <ActivityIndicator style={{ marginTop: 40 }} color={c.textSecondary} />
       ) : filtered.length === 0 ? (
-        <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20, padding: 20 }}>{search ? "No submissions match “" + search + "”." : EMPTY[bucket]}</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20, padding: 20 }}>
+          {search ? "No submissions match “" + search + "”." : EMPTY[bucket]}
+        </Text>
       ) : (
         <ScrollView style={{ marginTop: -16 }}>
           {filtered.map((s) => {
             const active = s.id === selectedId;
             const car = [s.year, s.make_name, s.model_name].filter(Boolean).join(" ") || "Vehicle details missing";
             const mm = _resolveSubMmCode(s);
-            const sub = [s.derivative_name, typeof s.mileage === "number" ? s.mileage.toLocaleString("en-ZA") + " km" : null, mm ? "M&M " + mm : null]
+            const sub = [
+              s.derivative_name,
+              typeof s.mileage === "number" ? s.mileage.toLocaleString("en-ZA") + " km" : null,
+              mm ? "M&M " + mm : null,
+            ]
               .filter(Boolean)
               .join(", ");
             const dealer = [s.dealer_name, s.company_name].filter(Boolean).join(", ");
@@ -83,13 +99,42 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                 accessibilityState={{ selected: active }}
                 onPress={() => setSelectedId(s.id)}
                 style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
-                  { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: c.border },
+                  {
+                    flexDirection: "row",
+                    gap: 12,
+                    paddingHorizontal: 20,
+                    paddingVertical: 14,
+                    borderBottomWidth: 1,
+                    borderBottomColor: c.border,
+                  },
                   hovered && { backgroundColor: c.card },
                   active && { backgroundColor: c.cardElev },
                 ]}
               >
-                {active ? <View style={{ position: "absolute", left: 0, top: 10, bottom: 10, width: 3, borderRadius: 2, backgroundColor: c.text }} /> : null}
-                <View style={{ width: 64, height: 48, borderRadius: 6, overflow: "hidden", backgroundColor: c.card, alignItems: "center", justifyContent: "center" }}>
+                {active ? (
+                  <View
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      top: 10,
+                      bottom: 10,
+                      width: 3,
+                      borderRadius: 2,
+                      backgroundColor: c.text,
+                    }}
+                  />
+                ) : null}
+                <View
+                  style={{
+                    width: 64,
+                    height: 48,
+                    borderRadius: 6,
+                    overflow: "hidden",
+                    backgroundColor: c.card,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
                   {s.front_photo ? (
                     <Image source={{ uri: s.front_photo }} style={{ width: 64, height: 48 }} resizeMode="cover" />
                   ) : (
@@ -101,7 +146,9 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                     <Text numberOfLines={1} style={{ flex: 1, color: c.text, fontSize: 14, fontWeight: "600" }}>
                       {car}
                     </Text>
-                    <Text style={{ color: c.textSecondary, fontSize: 12, fontVariant: ["tabular-nums"] }}>{s.reference}</Text>
+                    <Text style={{ color: c.textSecondary, fontSize: 12, fontVariant: ["tabular-nums"] }}>
+                      {s.reference}
+                    </Text>
                   </View>
                   {sub ? (
                     <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 13 }}>
@@ -120,7 +167,17 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                       <Badge label={wait ? "Waiting " + wait : "Waiting"} tone="warn" />
                     )}
                     {s.unseen ? (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: c.dangerBg }}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 4,
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                          backgroundColor: c.dangerBg,
+                        }}
+                      >
                         <EyeOff size={12} strokeWidth={2} color={c.danger} />
                         <Text style={{ color: c.danger, fontSize: 12, fontWeight: "600" }}>Not seen in person</Text>
                       </View>

@@ -3,7 +3,17 @@
  * buttons, status badges, tabs, cards, sortable tables and empty states. Colours come from the cockpit palette.
  */
 import React, { useMemo } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { ArrowDown, ArrowUp, ChevronsUpDown, type LucideIcon } from "lucide-react-native";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 
@@ -27,24 +37,71 @@ function makeStyles(c: CockpitPalette) {
     },
     buttonSmall: { minHeight: 30, paddingHorizontal: 10, gap: 6 },
     buttonText: { fontSize: 13, fontWeight: "600" },
-    badge: { flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+    badge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      alignSelf: "flex-start",
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+    },
     badgeDot: { width: 6, height: 6, borderRadius: 3 },
     badgeText: { fontSize: 12, fontWeight: "600" },
     tabs: { flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: c.border, marginBottom: 16 },
-    tab: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 4, paddingVertical: 10, marginRight: 16, borderBottomWidth: 2, borderBottomColor: "transparent", marginBottom: -1 },
+    tab: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      paddingHorizontal: 4,
+      paddingVertical: 10,
+      marginRight: 16,
+      borderBottomWidth: 2,
+      borderBottomColor: "transparent",
+      marginBottom: -1,
+    },
     tabActive: { borderBottomColor: c.text },
     tabText: { color: c.textSecondary, fontSize: 14, fontWeight: "500" },
     tabTextActive: { color: c.text, fontWeight: "600" },
-    count: { minWidth: 20, paddingHorizontal: 6, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: c.cardElev },
+    count: {
+      minWidth: 20,
+      paddingHorizontal: 6,
+      height: 18,
+      borderRadius: 9,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.cardElev,
+    },
     countText: { color: c.textSecondary, fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
     card: { backgroundColor: c.card, borderWidth: 1, borderColor: c.border, borderRadius: 12 },
-    cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 12 },
+    cardHead: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 12,
+      paddingHorizontal: 18,
+      paddingTop: 16,
+      paddingBottom: 12,
+    },
     cardTitle: { color: c.text, fontSize: 15, fontWeight: "600" },
     cardDescription: { color: c.textSecondary, fontSize: 13, lineHeight: 18, marginTop: 2 },
     cardBody: { paddingHorizontal: 18, paddingBottom: 16 },
-    th: { flexDirection: "row", alignItems: "center", paddingVertical: 10, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: c.border },
+    th: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
+    },
     thText: { color: c.textSecondary, fontSize: 12, fontWeight: "600" },
-    tr: { flexDirection: "row", alignItems: "center", minHeight: 48, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
+    tr: {
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: 48,
+      paddingHorizontal: 14,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.border,
+    },
     trHover: { backgroundColor: c.cardElev },
     trSelected: { backgroundColor: c.cardElev },
     td: { color: c.text, fontSize: 14 },
@@ -62,7 +119,15 @@ export function useAdminUi() {
 }
 
 /** The one header every cockpit screen uses: title, one-line description, actions on the right. */
-export function PageHeader({ title, description, actions }: { title: string; description?: React.ReactNode; actions?: React.ReactNode }) {
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
   const { s } = useAdminUi();
   return (
     <View style={s.header}>
@@ -241,7 +306,17 @@ export function Card({
   );
 }
 
-export function EmptyState({ icon: Icon, title, detail, action }: { icon: LucideIcon; title: string; detail?: string; action?: React.ReactNode }) {
+export function EmptyState({
+  icon: Icon,
+  title,
+  detail,
+  action,
+}: {
+  icon: LucideIcon;
+  title: string;
+  detail?: string;
+  action?: React.ReactNode;
+}) {
   const { c, s } = useAdminUi();
   return (
     <View style={s.empty}>
@@ -349,9 +424,25 @@ export function Table<Row>({
             accessibilityRole="button"
             accessibilityState={{ selected }}
             onPress={() => onRowPress(row)}
-            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [s.tr, hovered && s.trHover, selected && s.trSelected]}
+            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
+              s.tr,
+              hovered && s.trHover,
+              selected && s.trSelected,
+            ]}
           >
-            {selected ? <View style={{ position: "absolute", left: 0, top: 8, bottom: 8, width: 3, borderRadius: 2, backgroundColor: c.text }} /> : null}
+            {selected ? (
+              <View
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 8,
+                  bottom: 8,
+                  width: 3,
+                  borderRadius: 2,
+                  backgroundColor: c.text,
+                }}
+              />
+            ) : null}
             {content}
           </Pressable>
         ) : (
@@ -368,19 +459,37 @@ export function Table<Row>({
 export function formatRand(value: number | null | undefined, decimals = 0): string {
   if (value == null || !Number.isFinite(value)) return "—";
   const sign = value < 0 ? "−" : "";
-  return sign + "R " + Math.abs(value).toLocaleString("en-ZA", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return (
+    sign +
+    "R " +
+    Math.abs(value).toLocaleString("en-ZA", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  );
 }
 
 /**
  * The page frame every cockpit screen sits in: the same padding and maximum width everywhere. With `scroll` the
  * whole page scrolls; without it the screen manages its own scrolling (for lists that fill the height).
  */
-export function AdminPage({ children, scroll, testID }: { children: React.ReactNode; scroll?: boolean; testID?: string }) {
+export function AdminPage({
+  children,
+  scroll,
+  testID,
+}: {
+  children: React.ReactNode;
+  scroll?: boolean;
+  testID?: string;
+}) {
   const { c } = useAdminUi();
   const pad = Platform.OS === "web" ? 32 : 16;
-  const inner = <View style={{ width: "100%", maxWidth: 1200, alignSelf: "center", flex: scroll ? undefined : 1 }}>{children}</View>;
+  const inner = (
+    <View style={{ width: "100%", maxWidth: 1200, alignSelf: "center", flex: scroll ? undefined : 1 }}>{children}</View>
+  );
   return scroll ? (
-    <ScrollView testID={testID} style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: pad, paddingBottom: 56 }}>
+    <ScrollView
+      testID={testID}
+      style={{ flex: 1, backgroundColor: c.bg }}
+      contentContainerStyle={{ padding: pad, paddingBottom: 56 }}
+    >
       {inner}
     </ScrollView>
   ) : (
@@ -388,4 +497,14 @@ export function AdminPage({ children, scroll, testID }: { children: React.ReactN
       {inner}
     </View>
   );
+}
+
+/** The current time, refreshed every `everyMs`, for "waiting 3 h" labels (keeps render pure). */
+export function useNow(everyMs = 60000): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
 }

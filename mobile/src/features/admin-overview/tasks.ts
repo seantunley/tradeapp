@@ -99,7 +99,10 @@ export function buildTasks({
     tasks.push({
       kind: "suspended",
       title: plural(suspended.length, "dealer") + " suspended",
-      detail: names.join(", ") + (more > 0 ? " and " + more + " more" : "") + ". Their wallet is empty, so they can't submit.",
+      detail:
+        names.join(", ") +
+        (more > 0 ? " and " + more + " more" : "") +
+        ". Their wallet is empty, so they can't submit.",
       action: "Open billing",
       to: "billing",
       urgent: false,

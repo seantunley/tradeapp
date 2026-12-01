@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { HandCoins } from "lucide-react-native";
@@ -21,11 +21,13 @@ type Tab = "vehicle" | "photos" | "reports" | "deal";
 export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
   const { c } = useAdminUi();
   const { selected, isWideGrid, coverOffers } = screen;
-  const [tab, setTab] = useState<Tab>("vehicle");
+  // The tab belongs to one submission: opening another starts on "Vehicle" again.
+  const [picked, setPicked] = useState<{ id?: string; tab: Tab }>({ tab: "vehicle" });
+  const tab: Tab = picked.id === selected?.id ? picked.tab : "vehicle";
+  const setTab = (next: Tab) => setPicked({ id: selected?.id, tab: next });
   // Side-by-side only when there is room for both columns; otherwise the price panel goes first, above the tabs.
   const [areaWidth, setAreaWidth] = useState(0);
   const sideBySide = isWideGrid && areaWidth >= 940;
-  useEffect(() => setTab("vehicle"), [selected?.id]);
   if (!selected) return null;
   const photoCount = Object.values(selected.photos ?? {}).filter(Boolean).length;
 
@@ -40,7 +42,12 @@ export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
           { value: "vehicle", label: "Vehicle", testID: "admin-detail-tab-vehicle" },
           { value: "photos", label: "Photos", count: photoCount, testID: "admin-detail-tab-photos" },
           { value: "reports", label: "Reports and market", testID: "admin-detail-tab-reports" },
-          { value: "deal", label: "Covers and deal", count: coverOffers?.length || undefined, testID: "admin-detail-tab-deal" },
+          {
+            value: "deal",
+            label: "Covers and deal",
+            count: coverOffers?.length || undefined,
+            testID: "admin-detail-tab-deal",
+          },
         ]}
       />
       {tab === "vehicle" ? (
@@ -61,7 +68,11 @@ export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
           <SubmissionCoversAndPricing screen={screen} />
         ) : (
           <Card>
-            <EmptyState icon={HandCoins} title="No cover offers yet" detail="Offers from other dealers to cover this car, and the deal's outcome, appear here." />
+            <EmptyState
+              icon={HandCoins}
+              title="No cover offers yet"
+              detail="Offers from other dealers to cover this car, and the deal's outcome, appear here."
+            />
           </Card>
         )
       ) : null}
@@ -72,12 +83,18 @@ export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 64 }}>
-      <View style={{ width: "100%", maxWidth: 1280, alignSelf: "center" }} onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}>
+      <View
+        style={{ width: "100%", maxWidth: 1280, alignSelf: "center" }}
+        onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}
+      >
         <SubmissionHeader screen={screen} />
         {sideBySide ? (
           <View style={{ flexDirection: "row", gap: 24, alignItems: "flex-start", marginTop: 20 }}>
             <View style={{ flex: 1, minWidth: 0 }}>{content}</View>
-            <View testID="admin-price-panel" style={[{ width: 340, gap: 16 }, { position: "sticky", top: 0 } as object]}>
+            <View
+              testID="admin-price-panel"
+              style={[{ width: 340, gap: 16 }, { position: "sticky", top: 0 } as object]}
+            >
               <SubmissionRightRail screen={screen} />
             </View>
           </View>

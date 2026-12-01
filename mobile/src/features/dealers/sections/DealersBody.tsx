@@ -8,7 +8,17 @@ import { InviteUserModal } from "./InviteUserModal";
 
 /** The dealer list and every dealer modal: shared by the app's Dealers screen and the admin cockpit's. */
 export function DealersBody({ view }: { view: DealersVM }) {
-  const { load, showArchived, editing, setEditing, setDealers, editingDealership, setEditingDealership, photoTarget, setPhotoTarget } = view;
+  const {
+    load,
+    showArchived,
+    editing,
+    setEditing,
+    setDealers,
+    editingDealership,
+    setEditingDealership,
+    photoTarget,
+    setPhotoTarget,
+  } = view;
   return (
     <>
       <DealerList view={view} />
@@ -29,7 +39,9 @@ export function DealersBody({ view }: { view: DealersVM }) {
         open={!!editingDealership}
         onClose={() => setEditingDealership(null)}
         dealership={editingDealership ? { id: editingDealership.id, name: editingDealership.name } : null}
-        onSaved={() => { load(showArchived); }}
+        onSaved={() => {
+          load(showArchived);
+        }}
       />
 
       {/* Add-user-to-existing-dealership modal (admin only). All users of a
@@ -57,10 +69,8 @@ export function DealersBody({ view }: { view: DealersVM }) {
         onSaved={(fresh) => {
           setDealers((prev) =>
             prev.map((d) =>
-              d.id === fresh.id
-                ? { ...d, profile_pic: fresh.profile_pic, cover_photo: fresh.cover_photo }
-                : d
-            )
+              d.id === fresh.id ? { ...d, profile_pic: fresh.profile_pic, cover_photo: fresh.cover_photo } : d,
+            ),
           );
           setPhotoTarget(null);
         }}
