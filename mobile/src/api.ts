@@ -8,8 +8,9 @@ export const TOKEN_KEY = "app.auth.token";
 
 // Called when the server rejects the session (401) mid-use, so the app returns to the login screen
 // instead of every call failing. Registered by AuthProvider.
-let onUnauthorized: (() => void) | null = null;
-export function setUnauthorizedHandler(handler: (() => void) | null) {
+// It gets the server's reason (e.g. "Sign in again with your passkey or authenticator code.") to show there.
+let onUnauthorized: ((reason?: string) => void) | null = null;
+export function setUnauthorizedHandler(handler: ((reason?: string) => void) | null) {
   onUnauthorized = handler;
 }
 
@@ -58,7 +59,7 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
     data = { raw: text };
   }
   if (!res.ok) {
-    if (res.status === 401 && token && !path.startsWith("/api/auth/login")) onUnauthorized?.();
+    if (res.status === 401 && token && !path.startsWith("/api/auth/login")) onUnauthorized?.(data?.detail);
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).data = data;

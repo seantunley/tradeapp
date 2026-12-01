@@ -51,11 +51,11 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
               </Text>
               {isArchived ? (
                 <View style={styles.archivedPill}>
-                  <Text style={styles.archivedPillText}>ARCHIVED</Text>
+                  <Text style={styles.archivedPillText}>Archived</Text>
                 </View>
               ) : !isActive ? (
                 <View style={styles.suspendPill}>
-                  <Text style={styles.suspendPillText}>SUSPENDED</Text>
+                  <Text style={styles.suspendPillText}>Suspended</Text>
                 </View>
               ) : null}
             </View>
@@ -161,7 +161,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
                 )}
               </View>
               <View style={styles.activeCol}>
-                <Text style={styles.activeLabel}>MANAGER</Text>
+                <Text style={styles.activeLabel}>Manager</Text>
                 {savingPricingAgentId === item.id ? (
                   <ActivityIndicator size="small" color={colors.primary} />
                 ) : (
@@ -175,7 +175,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
                 )}
               </View>
               <View style={styles.activeCol}>
-                <Text style={styles.activeLabel}>COVER AGENT</Text>
+                <Text style={styles.activeLabel}>Cover agent</Text>
                 {savingPricingAgentId === item.id ? (
                   <ActivityIndicator size="small" color={colors.primary} />
                 ) : (

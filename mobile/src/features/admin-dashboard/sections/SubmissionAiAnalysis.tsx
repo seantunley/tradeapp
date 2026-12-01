@@ -21,7 +21,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
       {/* Market analysis */}
               <View style={styles.analysisBox}>
                 <View style={styles.priceBoxHeader}>
-                  <Text style={styles.boxTitle}>AI MARKET ANALYSIS</Text>
+                  <Text style={styles.boxTitle}>AI market analysis</Text>
                   <TouchableOpacity
                     testID="admin-analyse-button"
                     style={[styles.analyseBtn, analysing && { opacity: 0.6 }]}
@@ -34,7 +34,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                       <>
                         <Ionicons name="sparkles" size={13} color={colors.primary} />
                         <Text style={styles.analyseBtnText}>
-                          {selected.market_analysis ? "REFRESH" : "ANALYSE"}
+                          {selected.market_analysis ? "Refresh" : "Analyse"}
                         </Text>
                       </>
                     )}
@@ -53,7 +53,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                               i === 1 && { backgroundColor: colors.accent + "18" },
                             ]}
                           >
-                            <Text style={styles.rangeLabel}>{k.toUpperCase()}</Text>
+                            <Text style={styles.rangeLabel}>{k[0].toUpperCase() + k.slice(1)}</Text>
                             <Text
                               style={[
                                 styles.rangeValue,
@@ -72,7 +72,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                     <View style={styles.tradeSplit}>
                       {selected.market_analysis.analysis.trade_price_estimate_zar ? (
                         <View style={styles.tradeCell}>
-                          <Text style={styles.rangeLabel}>TRADE</Text>
+                          <Text style={styles.rangeLabel}>Trade</Text>
                           <Text style={[styles.rangeValue, { color: colors.success }]}>
                             R{" "}
                             {selected.market_analysis.analysis.trade_price_estimate_zar.toLocaleString()}
@@ -81,7 +81,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                       ) : null}
                       {selected.market_analysis.analysis.retail_price_estimate_zar ? (
                         <View style={styles.tradeCell}>
-                          <Text style={styles.rangeLabel}>RETAIL</Text>
+                          <Text style={styles.rangeLabel}>Retail</Text>
                           <Text style={[styles.rangeValue, { color: colors.success }]}>
                             R{" "}
                             {selected.market_analysis.analysis.retail_price_estimate_zar.toLocaleString()}
@@ -96,7 +96,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                     ) : null}
                     {selected.market_analysis.analysis.key_factors?.length ? (
                       <View style={{ marginTop: spacing.sm, gap: 4 }}>
-                        <Text style={styles.factorTitle}>KEY FACTORS</Text>
+                        <Text style={styles.factorTitle}>Key factors</Text>
                         {selected.market_analysis.analysis.key_factors.map((f, i) => (
                           <View key={i} style={styles.factorRow}>
                             <Ionicons name="checkmark-circle" size={13} color={colors.primary} />
@@ -122,7 +122,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
               {/* Tyre Replacement Estimate */}
               <View style={styles.analysisBox}>
                 <View style={styles.analysisHeader}>
-                  <Text style={styles.boxTitle}>TYRE REPLACEMENT ESTIMATE</Text>
+                  <Text style={styles.boxTitle}>Tyre replacement estimate</Text>
                   <TouchableOpacity
                     testID="admin-tyre-estimate-button"
                     style={[styles.analyseBtn, estimatingTyres && { opacity: 0.6 }]}
@@ -135,7 +135,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                       <>
                         <Ionicons name="disc-outline" size={14} color={colors.primary} />
                         <Text style={styles.analyseBtnText}>
-                          {selected.tyre_estimate ? "REFRESH" : "ESTIMATE"}
+                          {selected.tyre_estimate ? "Refresh" : "Estimate"}
                         </Text>
                       </>
                     )}
@@ -168,19 +168,19 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                     {selected.tyre_estimate.estimate.set_of_four_zar ? (
                       <View style={styles.rangeBox}>
                         <View style={styles.rangeCell}>
-                          <Text style={styles.rangeLabel}>SET LOW</Text>
+                          <Text style={styles.rangeLabel}>Set low</Text>
                           <Text style={styles.rangeValue}>
                             R {selected.tyre_estimate.estimate.set_of_four_zar.low.toLocaleString()}
                           </Text>
                         </View>
                         <View style={[styles.rangeCell, { backgroundColor: colors.accent + "18" }]}>
-                          <Text style={styles.rangeLabel}>TYPICAL</Text>
+                          <Text style={styles.rangeLabel}>Typical</Text>
                           <Text style={[styles.rangeValue, { color: colors.accent }]}>
                             R {selected.tyre_estimate.estimate.set_of_four_zar.typical.toLocaleString()}
                           </Text>
                         </View>
                         <View style={styles.rangeCell}>
-                          <Text style={styles.rangeLabel}>SET HIGH</Text>
+                          <Text style={styles.rangeLabel}>Set high</Text>
                           <Text style={styles.rangeValue}>
                             R {selected.tyre_estimate.estimate.set_of_four_zar.high.toLocaleString()}
                           </Text>
@@ -191,7 +191,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                     <View style={styles.tradeSplit}>
                       {selected.tyre_estimate.estimate.per_tyre_range_zar ? (
                         <View style={styles.tradeCell}>
-                          <Text style={styles.rangeLabel}>PER TYRE</Text>
+                          <Text style={styles.rangeLabel}>Per tyre</Text>
                           <Text style={styles.rangeValue}>
                             R {selected.tyre_estimate.estimate.per_tyre_range_zar.typical.toLocaleString()}
                           </Text>
@@ -199,7 +199,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                       ) : null}
                       {selected.tyre_estimate.estimate.fitment_and_balance_zar ? (
                         <View style={styles.tradeCell}>
-                          <Text style={styles.rangeLabel}>FITMENT & BALANCE</Text>
+                          <Text style={styles.rangeLabel}>Fitment & balance</Text>
                           <Text style={styles.rangeValue}>
                             R {selected.tyre_estimate.estimate.fitment_and_balance_zar.toLocaleString()}
                           </Text>
@@ -209,7 +209,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
 
                     {selected.tyre_estimate.estimate.recommended_brands?.length ? (
                       <View style={{ marginTop: spacing.sm, gap: 4 }}>
-                        <Text style={styles.factorTitle}>RECOMMENDED BRANDS</Text>
+                        <Text style={styles.factorTitle}>Recommended brands</Text>
                         {selected.tyre_estimate.estimate.recommended_brands.map((b, i) => (
                           <View key={i} style={styles.factorRow}>
                             <Ionicons name="checkmark-circle" size={13} color={colors.primary} />

@@ -63,7 +63,12 @@ const SCREENS: [string, () => React.ComponentType][] = [
   ["profile", () => require("@/app/(app)/profile").default],
   ["dealers", () => require("@/app/(app)/dealers").default],
   ["cover", () => require("@/app/(app)/cover").default],
-  ["public leads (admin)", () => require("@/src/components/AdminPublicLeadsScreen").default],
+  ["dealers (admin cockpit)", () => require("@/src/features/admin-dealers/AdminDealersScreen").default],
+  ["billing (admin cockpit)", () => require("@/src/components/AdminBillingCockpit").default],
+  ["rewards (admin cockpit)", () => require("@/src/components/AdminRewardsScreen").default],
+  ["advertising (admin cockpit)", () => require("@/src/components/AdminAdvertisingScreen").default],
+  ["make catalogue (admin cockpit)", () => require("@/src/components/AdminCatalogueScreen").default],
+  ["partner API (admin cockpit)", () => require("@/src/components/AdminPartnerApiScreen").default],
 ];
 
 describe.each([

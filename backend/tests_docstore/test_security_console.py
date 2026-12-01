@@ -5,7 +5,7 @@ in the audit record. The overview pages without skipping findings that share a t
 import asyncio
 import time
 
-from test_api_core import URL, auth, pytestmark  # noqa: F401  (pytestmark: skip without a database)
+from test_api_core import URL, pytestmark  # noqa: F401  (pytestmark: skip without a database)
 from test_threat import CONFIRM, as_dealer, detection_on, passkey, strong, with_governance  # noqa: F401
 
 USERS = "/api/operations/security/users"
@@ -41,7 +41,7 @@ def test_actions_need_a_reason_and_a_recent_passkey_or_authenticator_code(monkey
         blank = (await api.post(url, headers=strong(), json={"reason": "  "})).status_code
         too_long = (await api.post(url, headers=strong(), json={"reason": "x" * 501})).status_code
         # A password session, even with the right password sent again, is not enough: there is no fallback.
-        password = await api.post(url, headers=auth(tokens["admin"]), json={**CONFIRM, "password": "Correct-Horse-1"})
+        password = await api.post(url, headers=strong(age=3600), json={**CONFIRM, "password": "Correct-Horse-1"})
         old = (await api.post(url, headers=strong(age=3600), json=CONFIRM)).status_code
         pwd_amr = (await api.post(url, headers=strong(amr=("pwd",)), json=CONFIRM)).status_code
         otp = (await api.post(url, headers=strong(amr=("pwd", "otp")), json=CONFIRM)).status_code
@@ -53,7 +53,8 @@ def test_actions_need_a_reason_and_a_recent_passkey_or_authenticator_code(monkey
     assert no_body == 422 and blank == 422 and too_long == 422
     assert password.status_code == 403 and password.json() == {"step_up": "mfa",
                                                                 "detail": "Confirm with your passkey or authenticator code"}
-    assert old == 403 and pwd_amr == 403 and otp == 200 and hwk == 200
+    assert old == 403 and otp == 200 and hwk == 200
+    assert pwd_amr == 401  # an admin session without a second factor isn't a session at all (#80)
     assert len(audited) == 2 and audited[0]["details"]["reason"] == CONFIRM["reason"]
 
 
@@ -64,7 +65,7 @@ def test_only_a_security_operator_acts_and_a_revoked_one_is_refused_at_once(monk
         # Granting: another admin, strong sign-in, a reason; never yourself; only to an admin.
         own = (await api.put("/api/admin/users/adm/security-operator", headers=strong(),
                              json={"enabled": False, "reason": "r"})).status_code
-        weak = (await api.put("/api/admin/users/adm2/security-operator", headers=auth(tokens["admin"]),
+        weak = (await api.put("/api/admin/users/adm2/security-operator", headers=strong(age=3600),
                               json={"enabled": True, "reason": "r"})).status_code
         dealer = (await api.put("/api/admin/users/ua/security-operator", headers=strong(),
                                 json={"enabled": True, "reason": "r"})).status_code
@@ -101,7 +102,7 @@ def test_another_admin_needs_a_second_operators_approval(monkeypatch):
         own_account = (await api.post(APPROVE, headers=strong("adm2"), json=approval("lock"))).status_code
         own_action = (await api.post(APPROVE, headers=strong(), json=approval("lock"))).status_code  # adm, for adm
         self_approved = (await api.post(lock, headers=strong(), json={**CONFIRM, "second_approver_id": "adm"})).status_code
-        weak_approval = (await api.post(APPROVE, headers=auth(tokens["admin"]),
+        weak_approval = (await api.post(APPROVE, headers=strong(age=3600),
                                         json={**approval("lock"), "actor_id": "adm3"})).status_code
         ok = await api.post(APPROVE, headers=strong("adm3"), json=approval("sign-out", reason="compromised laptop"))
         wrong_action = (await api.post(lock, headers=strong(), json={**CONFIRM, "second_approver_id": "adm3"})).status_code
@@ -233,7 +234,7 @@ def test_closing_a_finding_needs_a_reason_and_strong_sign_in_and_is_audited(monk
                                              "severity": "medium", "status": "open", "path": "/api/x", "ip": "1.2.3.4"})
         url = "/api/operations/security/events/e1/close"
         no_reason = (await api.post(url, headers=strong())).status_code
-        weak = (await api.post(url, headers=auth(tokens["admin"]), json=CONFIRM)).status_code
+        weak = (await api.post(url, headers=strong(age=3600), json=CONFIRM)).status_code
         ok = (await api.post(url, headers=strong(), json=CONFIRM)).status_code
         again = (await api.post(url, headers=strong(), json=CONFIRM)).status_code
         ev = await db.security_events.find_one({"id": "e1"}, {"_id": 0})

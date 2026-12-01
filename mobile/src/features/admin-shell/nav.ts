@@ -1,0 +1,48 @@
+import {
+  Building2,
+  Car,
+  Gift,
+  Inbox,
+  LayoutDashboard,
+  Megaphone,
+  PlugZap,
+  ShieldCheck,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react-native";
+import type { CockpitView } from "@/src/features/admin-dashboard/types";
+
+/** Every place the admin sidebar can go. "governance" is its own route; the rest are cockpit views. */
+export type AdminDestination = CockpitView | "governance";
+
+export type NavItem = { key: AdminDestination; label: string; icon: LucideIcon; testID: string };
+
+export type NavGroup = { label: string; items: NavItem[] };
+
+/** Grouped by the job: the daily trade desk first, money next, set-up last. */
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Trade desk",
+    items: [
+      { key: "home", label: "Overview", icon: LayoutDashboard, testID: "cockpit-view-home" },
+      { key: "submissions", label: "Submissions", icon: Inbox, testID: "cockpit-view-submissions" },
+      { key: "dealers", label: "Dealers", icon: Building2, testID: "cockpit-view-dealers" },
+    ],
+  },
+  {
+    label: "Money",
+    items: [
+      { key: "billing", label: "Billing", icon: Wallet, testID: "cockpit-view-billing" },
+      { key: "rewards", label: "Rewards", icon: Gift, testID: "cockpit-view-rewards" },
+      { key: "ads", label: "Advertising", icon: Megaphone, testID: "cockpit-view-ads" },
+    ],
+  },
+  {
+    label: "Set-up",
+    items: [
+      { key: "catalogue", label: "Make catalogue", icon: Car, testID: "cockpit-view-catalogue" },
+      { key: "partner-api", label: "Partner API", icon: PlugZap, testID: "cockpit-view-partner-api" },
+      { key: "governance", label: "Data governance", icon: ShieldCheck, testID: "web-admin-governance-link" },
+    ],
+  },
+];

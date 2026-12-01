@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { getPasskey } from "@/src/utils/webauthn";
 
 export type User = {
   id: string;
@@ -27,10 +28,19 @@ export type User = {
   dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string }[] } | null;
 };
 
+/** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */
+export type SecondStep = { method: "totp" | "enrol"; ticket: string };
+
 type AuthContextType = {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Why the app was signed out (the server's reason), shown on the sign-in screen. */
+  notice: string | null;
+  /** Null when signed in; a SecondStep when a code is needed first. */
+  login: (email: string, password: string) => Promise<SecondStep | null>;
+  passkeyLogin: () => Promise<void>;
+  /** Store a session the server issued (after the code step) and enter the app. */
+  finishSignIn: (data: { token: string; user: User }) => Promise<void>;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
   markAgreementAccepted: (at: string) => void;
@@ -77,6 +87,7 @@ async function releasePendingPush(): Promise<void> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const registerForPush = useCallback(async () => {
     if (Platform.OS === "web") return;
@@ -115,6 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         break;
       } catch (e: any) {
         if (e?.status === 401) {
+          setNotice(e?.message || null);
           await storage.secureRemove(TOKEN_KEY);
           break;
         }
@@ -125,8 +137,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((reason) => {
       storage.secureRemove(TOKEN_KEY);
+      setNotice(reason || null);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
@@ -136,14 +149,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     bootstrap();
   }, [bootstrap]);
 
-  const login = async (email: string, password: string) => {
+  const finishSignIn = async (data: { token: string; user: User }) => {
+    await storage.secureSet(TOKEN_KEY, data.token);
+    setNotice(null);
+    setUser(data.user);
+    registerForPush();
+  };
+
+  const login = async (email: string, password: string): Promise<SecondStep | null> => {
     const data = await apiFetch("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    await storage.secureSet(TOKEN_KEY, data.token);
-    setUser(data.user);
-    registerForPush();
+    if (data.mfa_required) return { method: data.method, ticket: data.ticket };
+    await finishSignIn(data);
+    return null;
+  };
+
+  const passkeyLogin = async () => {
+    const { challenge_id, options } = await apiFetch("/api/auth/passkey/options", { method: "POST" });
+    const credential = await getPasskey(options);
+    await finishSignIn(await apiFetch("/api/auth/passkey/verify", {
+      method: "POST",
+      body: JSON.stringify({ challenge_id, credential }),
+    }));
   };
 
   const register = async (payload: any) => {
@@ -191,7 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, markAgreementAccepted, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, markAgreementAccepted, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

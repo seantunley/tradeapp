@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regenerate after changing endpoints. Interactive documentation: `<backend>/docs`.
 
-173 operations. Access: public, signed in (any user), cover agent, admin, partner key.
+188 operations. Access: public, signed in (any user), cover agent, admin, partner key.
 
 ## admin/ads
 
@@ -164,6 +164,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
+| DELETE | `/api/admin/users/{user_id}/mfa` | admin | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
 | PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
 | PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
 
@@ -202,8 +203,22 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
 | GET | `/api/auth/me` | signed in |  |
 | PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
+| GET | `/api/auth/mfa` | signed in | Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one. |
+| POST | `/api/auth/mfa/enrol/confirm` | public | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
+| POST | `/api/auth/mfa/enrol/start` | public | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |
+| DELETE | `/api/auth/mfa/totp` | signed in | Removes the authenticator app (not an admin's or manager's last factor). Needs a recent step-up (428); ends every other session and returns this device's new `token`. |
+| POST | `/api/auth/mfa/totp/confirm` | signed in | Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other session ends and this device gets a new `token`. Needs a recent step-up (428); a set-up from another session, older than 10 minutes, or from before the sessions were ended is refused (409). Rate limited per account. |
+| POST | `/api/auth/mfa/totp/setup` | signed in | A new pending authenticator secret. Needs a recent step-up (428). |
+| POST | `/api/auth/mfa/verify` | public | Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys). |
+| POST | `/api/auth/passkey/options` | public | A passkey sign-in challenge. Limited per address (5 unfinished in 15 minutes); each verify uses one. |
+| POST | `/api/auth/passkey/verify` | public |  |
+| GET | `/api/auth/passkeys` | signed in |  |
+| DELETE | `/api/auth/passkeys/{passkey_id}` | signed in | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
+| POST | `/api/auth/passkeys/register/options` | signed in | Starts adding a passkey. Needs a recent step-up (428). |
+| POST | `/api/auth/passkeys/register/verify` | signed in |  |
 | POST | `/api/auth/register` | public | Public self-registration is disabled. |
 | POST | `/api/auth/reset-password` | public | Consume a reset token and set the new password. Enforces: • JWT signature + type + expiry • jti has not already been consumed (single-use) • Minimum password le |
+| POST | `/api/auth/step-up` | signed in | Confirm it's you before changing sign-in factors: a code if you have an authenticator app, otherwise your password. Passkey-only accounts sign in with the passkey again instead. Returns a renewed token. |
 
 ## billing
 

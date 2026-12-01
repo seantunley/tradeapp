@@ -72,6 +72,11 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
         return False
 
 
+SECOND_FACTORS = {"otp", "hwk"}  # an authenticator-app or recovery code; a passkey
+STEP_UP_SECONDS = 600  # changing sign-in factors needs a password or factor checked this recently
+STEP_UP = "Confirm it's you to change your sign-in settings."
+
+
 def password_version(password_hash: Optional[str]) -> str:
     """A short fingerprint of the password a session was issued under (never the hash itself)."""
     import hashlib
@@ -79,9 +84,13 @@ def password_version(password_hash: Optional[str]) -> str:
 
 
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
+               amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
                epoch: int = 0) -> str:
-    """A session. `password_hash` binds it to that password (pwv), `epoch` to the user's session generation when
-    the sign-in was checked (sv): a change of either, at any moment after, ends it (see sign_session)."""
+    """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
+    last checked (a step-up renews it). `pwv` (or `password_hash`) binds it to a password, `epoch` to the user's
+    session generation at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token).
+    `sid` is random per token: what a pending factor set-up is bound to (never the issue time, which can repeat)."""
+    import secrets
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
@@ -90,9 +99,14 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
         "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
         "sv": epoch,
+        "sid": secrets.token_urlsafe(16),
+        "amr": sorted(set(amr)),
+        "auth_time": auth_time or now.timestamp(),
     }
     if password_hash is not None:  # bound to the password: any later change of password ends this session
         payload["pwv"] = password_version(password_hash)
+    if pwv is not None:
+        payload["pwv"] = pwv
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
@@ -101,35 +115,19 @@ STRONG_AUTH_SECONDS = 600
 
 def recent_strong_auth(token: str) -> bool:
     """Did this session sign in within 10 minutes with a second factor? Read from the token's `auth_time` and `amr`
-    claims ("otp": authenticator code, "hwk": passkey), which sign-in adds with passkeys and MFA (#80). There is no
-    password fallback: until #80 is merged no session carries these claims, so whatever requires this is unavailable
-    rather than weakly protected."""
+    claims ("otp": authenticator code, "hwk": passkey), which sign-in sets (core.mfa.issue_token). There is no
+    password fallback."""
     try:
         claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except Exception:
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
-    return fresh and bool({"otp", "hwk"} & set(claims.get("amr") or []))
+    return fresh and bool(SECOND_FACTORS & set(claims.get("amr") or []))
 
 
 def _epoch(user: dict) -> int:
     """The user's session generation: raised by one by every end_sessions(), never by anything else."""
     return int(user.get("session_gen") or 0)
-
-
-async def sign_session(user: dict) -> str:
-    """A session for `user`, the record read BEFORE its password was checked, carrying the hash that was verified.
-    The account is read again just before signing: a different password, or sessions ended, or the account
-    suspended, archived or deleted since that read, and it is refused (401). The token is bound to the verified
-    password and to the generation of that first read (pwv, sv), so a reset or sign-out committing at any moment
-    after it (even between this re-read and the signature) ends the session too, whatever the clocks say."""
-    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0}) or {}
-    if (fresh.get("password_hash") != user.get("password_hash") or _epoch(fresh) != _epoch(user)
-            or fresh.get("deleted_at") or fresh.get("archived_at")
-            or (fresh.get("role") != "admin" and fresh.get("active") is False)):
-        raise HTTPException(401, "Your account changed while signing in. Please sign in again.")
-    return sign_token(user["id"], user["email"], user["role"], password_hash=user["password_hash"],
-                      epoch=_epoch(user))
 
 
 DOWNLOAD_GRANT_SECONDS = 300
@@ -158,7 +156,8 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
-    sessions alike. A group manager's acting dealership is attached here (core.tenancy.attach_group)."""
+    sessions alike, and admin or manager sessions signed in without a second factor are refused (older sessions,
+    or a dealer since made a manager). A group manager's acting dealership is attached here (core.tenancy.attach_group)."""
     try:
         decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.ExpiredSignatureError:
@@ -176,12 +175,9 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, "User not found")
-    if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
-        raise HTTPException(401, "Account has been deleted")
-    # Suspending or archiving an account, or changing its password, takes effect on sessions already open, not
-    # only at the next sign-in. Admins can't be suspended from the User Manager.
-    if user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False):
-        raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    refused = account_refusal(user, await home_dealership(user))
+    if refused:
+        raise refused
     # At or before: a token issued in the same clock tick as a sign-out counts as signed out (Windows clocks tick
     # in ~15 ms steps, so equal times happen).
     if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
@@ -192,22 +188,41 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
-    # A suspended dealership suspends every member, whatever their own flag says (checked here, centrally).
-    if user.get("role") == "dealer" and user.get("dealership_id"):
-        dship = await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
-        if dship and dship.get("active") is False:
-            raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
-    # Threat detection (core/threat.py): a lock waits for an admin; a hold lapses by itself.
-    if user.get("security_locked_at"):
-        raise HTTPException(401, "This account is locked for security. Please contact TradeAPP.")
-    if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
-        raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
+    if decoded.get("typ") != "download" and second_factor_required(user) and not SECOND_FACTORS & set(decoded.get("amr") or ()):
+        raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv")}
     governance.set_actor(user)
     return user, decoded
+
+
+def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPException]:
+    """Why this account may not act now, or None. The one rule for every request (_session_from_token) and, under
+    the row locks, for every sign-in and factor change (core.mfa.hold), so the two can't drift apart.
+    Suspending or archiving an account takes effect on sessions already open; admins can't be suspended from the
+    User Manager. A suspended home dealership suspends every member, whatever their own flag says. Threat detection
+    (PR #85): a lock waits for an admin; a hold lapses by itself."""
+    if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
+        return HTTPException(401, "Account has been deleted")
+    if (user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False)
+            or (user.get("role") == "dealer" and dealership is not None and dealership.get("active") is False)):
+        return HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    if user.get("security_locked_at"):
+        return HTTPException(401, "This account is locked for security. Please contact TradeAPP.")
+    if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
+        return HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
+    return None
+
+
+async def home_dealership(user: dict, *, locked: bool = False) -> Optional[dict]:
+    """A dealer's own dealership (None for others). `locked`: inside a transaction, its row locked until it commits."""
+    if user.get("role") != "dealer" or not user.get("dealership_id"):
+        return None
+    if locked:
+        return (await db.dealerships.find_locked({"id": user["dealership_id"]}) or [None])[0]
+    return await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
 
 
 def end_sessions(update: Optional[dict] = None) -> dict:
@@ -237,6 +252,14 @@ async def get_current_user(request: Request, authorization: Optional[str] = Head
     return (await current_session(request, authorization, x_dealership_id))[0]
 
 
+async def recent_session(session: tuple[dict, dict] = Depends(current_session)) -> tuple[dict, dict]:
+    """For changing sign-in factors: a password or factor checked in the last 10 minutes, else 428 and the app
+    asks for one (POST /auth/step-up), so a stolen session alone can't add or remove factors."""
+    if datetime.now(timezone.utc).timestamp() - float(session[1].get("auth_time") or 0) > STEP_UP_SECONDS:
+        raise HTTPException(428, STEP_UP)
+    return session
+
+
 async def _resolve_user_from_token(token: str) -> dict:
     """A session token from the Authorization header (kept for callers that read the header themselves)."""
     return await _user_from_token(token)
@@ -261,6 +284,11 @@ async def get_user_flexible(
 def is_manager(user: dict) -> bool:
     """Managerial rights inside the user's OWN dealership: deal tracking, stock, suppliers, dealer offers."""
     return bool(user.get("is_manager", user.get("is_pricing_agent")))
+
+
+def second_factor_required(user: dict) -> bool:
+    """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app."""
+    return user.get("role") == "admin" or is_manager(user) or bool(user.get("dealer_group_id"))
 
 
 def is_cover_agent(user: dict) -> bool:

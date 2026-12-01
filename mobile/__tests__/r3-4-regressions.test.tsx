@@ -185,6 +185,30 @@ test("billing form fields: edited company details are saved as typed", async () 
   expect(JSON.parse(calls("PUT")[0][1]!.body!)).toEqual({ trading_name: "TradeAPP (Pty) Ltd", vat_rate_percent: 15.5 });
 });
 
+test("billing overview: Load more follows the cursor and the notice keeps incomplete totals", async () => {
+  const row = (id: string, extra = {}) => ({ id, name: id, wallet_balance_zar: 1, wallet_usage_zar: 0, wallet_credits_zar: 0, suspended: false, ...extra });
+  mockRoute = (path) => {
+    if (path === "/api/admin/billing/overview")
+      return { dealerships: [row("A", { totals_complete: false, malformed_invoice_count: 2 })], total: 2, truncated: true,
+               next: { name: "A", id: "A" }, malformed_invoices: 2, orphan_invoices: 1 };
+    if (path === "/api/admin/billing/overview?after_name=A&after_id=A")
+      return { dealerships: [row("B")], total: 2, truncated: false, next: null, malformed_invoices: 2, orphan_invoices: 1 };
+    if (path.endsWith("/billing-summary"))
+      return { dealership: { id: "A", name: "A" }, wallet: { balance_zar: 1, credits_zar: 0, usage_zar: 0, refunds_zar: 0, suspended: false }, invoices: [], payments: [], refunds: [] };
+    return {};
+  };
+  const Cockpit = require("@/src/components/AdminBillingCockpit").default;
+  await render(<Cockpit />);
+  expect(await screen.findByText(/Showing 1 of 2 dealerships\..*2 unpaid invoice.*1 unpaid invoice/)).toBeTruthy();
+  expect(screen.getByText("Unknown  +2 invalid")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("billing-load-more"));
+  await waitFor(() => expect(screen.getByTestId("billing-row-B")).toBeTruthy());
+  expect(screen.getByTestId("billing-row-A")).toBeTruthy();                       // appended, not replaced
+  expect(screen.queryByTestId("billing-load-more")).toBeNull();
+  expect(screen.getByTestId("billing-overview-notice").props.children).not.toMatch(/Showing/);
+  expect(screen.getByTestId("billing-overview-notice").props.children).toMatch(/not in the totals/);
+});
+
 test("home hero video: no fullscreen, and it freezes on the logo frame", async () => {
   mockPlayer.pause.mockClear();
   mockHeroTime = { currentTime: 0 };

@@ -113,15 +113,18 @@ async def reserve(key: str, ip: str) -> str:
     return attempt
 
 
-async def failed(email: str, ip: str, user: dict | None, attempt: str | None = None) -> None:
-    """The reserved attempt becomes a failure. On reaching the limit, the owner is told once per window."""
+async def failed(key: str, ip: str, user: dict | None, attempt: str | None = None,
+                 notify_email: str | None = None) -> None:
+    """The reserved attempt becomes a failure. On reaching the limit, the owner is told once per window, at
+    `notify_email` (the account's address) when the key isn't one, such as "mfa:<user id>"."""
     if attempt:
         await db.login_failures.update_one({"id": attempt}, {"$set": {"state": "failed"}})
-    if not user or await _count(email=email) < MAX_PER_EMAIL:
+    if not user or await _count(email=key) < MAX_PER_EMAIL:
         return
+    email = notify_email or key
     bucket = int(datetime.now(timezone.utc).timestamp() // WINDOW.total_seconds())
     try:  # the unique notice id makes "once per window" hold however many requests race here
-        await db.login_lock_notices.insert_one({"id": f"{email}:{bucket}", "at": datetime.now(timezone.utc)})
+        await db.login_lock_notices.insert_one({"id": f"{key}:{bucket}", "at": datetime.now(timezone.utc)})
     except Exception:
         return
     import governance

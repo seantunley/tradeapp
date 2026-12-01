@@ -1,0 +1,177 @@
+"""The #60 re-review's findings: every outbound hop checked and charged, a refusal stops the queue, Retry-After
+as a date, bounded budget records, dealership budgets, admission before work, a short memory of failures, work
+cancelled when every caller has gone, rows capped per site, and listings that must name the searched car, with
+honest counts and figures in formats that can't be misread."""
+import asyncio
+import time
+from collections import OrderedDict, deque
+
+import httpx
+import pytest
+
+from services import live_listings as ll
+from services import live_listings_net as net
+
+Y = ll.Criteria(2019, 2019)
+CAR = "https://www.cars.co.za/for-sale/used/2019-toyota-corolla/"
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "1")
+    for mod, name, value in ((ll, "_cache", OrderedDict()), (ll, "_inflight", {}), (ll, "_waiters", {}),
+                             (ll, "_failed", {}), (net, "_budgets", {}), (net, "_blocked_until", {}),
+                             (net, "_global", deque()), (net, "_sems", {})):
+        monkeypatch.setattr(mod, name, value)
+
+
+def transport(monkeypatch, handler):
+    """The sites, faked: `handler(request)` answers; every request is recorded."""
+    sent = []
+
+    async def handle(req):
+        sent.append(req)
+        return await handler(req) if asyncio.iscoroutinefunction(handler) else handler(req)
+
+    monkeypatch.setattr(net, "_http", httpx.AsyncClient(transport=httpx.MockTransport(handle), follow_redirects=False))
+    return sent
+
+
+def row(**kw):
+    base = dict(year=2019, variant="1.8 Prestige", price=200000, mileage=80000, colour="White", location=None,
+                url=CAR + "1", site="carscoza")
+    return ll._listing(**{**base, **kw})
+
+
+# ----------------------------------------------------------------------------- outbound
+
+def test_a_refusal_stops_the_queued_requests_too(monkeypatch):
+    monkeypatch.setattr(net, "PER_SITE_CONCURRENCY", 1)
+
+    async def refuse(req):
+        await asyncio.sleep(0.05)
+        return httpx.Response(429, headers={"retry-after": "120"})
+
+    sent = transport(monkeypatch, refuse)
+
+    async def both():
+        return await asyncio.gather(*(net.fetch("carscoza", "GET", "https://www.cars.co.za/usedcars/") for _ in range(2)),
+                                    return_exceptions=True)
+
+    out = asyncio.run(both())
+    assert all(isinstance(e, net.SiteUnavailable) for e in out)
+    assert len(sent) == 1  # the queued request saw the rest period when its turn came, and sent nothing
+
+
+def test_every_redirect_hop_is_charged(monkeypatch):
+    monkeypatch.setattr(net, "GLOBAL_PER_HOUR", 2)
+    sent = transport(monkeypatch, lambda req: httpx.Response(302, headers={"location": "/usedcars/?p=" + str(len(req.url.query))}))
+    with pytest.raises(net.Busy):
+        asyncio.run(net.fetch("carscoza", "GET", "https://www.cars.co.za/usedcars/"))
+    assert len(sent) == 2  # two hops spent the budget; the third was never sent
+
+
+def test_retry_after_as_seconds_or_a_date_within_bounds():
+    assert net.retry_after("120") == 120
+    assert net.retry_after("Wed, 21 Oct 2099 07:28:00 GMT") == net.MAX_BACKOFF_S  # honoured up to a day
+    assert net.retry_after("Wed, 21 Oct 2015 07:28:00 GMT") == 1                  # already past
+    assert net.retry_after("soon") == net.BACKOFF_S and net.retry_after(None) == net.BACKOFF_S
+
+
+def test_budget_records_are_pruned_and_dealerships_have_a_budget(monkeypatch):
+    monkeypatch.setattr(net, "MAX_TRACKED", 10)
+    monkeypatch.setattr(net, "USER_SEARCHES", (20, 0.01))
+    monkeypatch.setattr(net, "DEALERSHIP_SEARCHES", (60, 0.01))
+    for i in range(40):
+        net.charge_search(f"u{i}", None)
+    time.sleep(0.02)
+    net.charge_search("last", None)
+    assert len(net._budgets) <= 11  # inactive ones were dropped
+
+    monkeypatch.setattr(net, "USER_SEARCHES", (20, 600))
+    monkeypatch.setattr(net, "DEALERSHIP_SEARCHES", (2, 600))
+    net.charge_search("a", "D1")
+    net.charge_search("b", "D1")
+    with pytest.raises(net.Busy) as busy:
+        net.charge_search("c", "D1")
+    assert "dealership" in str(busy.value)
+    assert not net._budgets.get("user:c")  # refused for the dealership: the user's own budget isn't charged
+
+
+def test_the_client_ignores_proxy_settings_and_hosts_are_kept_by_kind():
+    assert net.client().trust_env is False
+    assert net.safe_url("https://img-ik.cars.co.za/p.jpg", "carscoza", "image")
+    assert net.safe_url("https://www.cars.co.za/p.jpg", "carscoza", "image") is None   # a page host isn't a photo host
+    assert net.safe_url("https://img-ik.cars.co.za/x", "carscoza", "page") is None     # nor a photo host an advert
+
+
+# ----------------------------------------------------------------------------- searches
+
+def test_admission_failures_remembered_and_cancellation(monkeypatch):
+    monkeypatch.setattr(ll, "MAX_SEARCHES_IN_FLIGHT", 1)
+    started, cancelled, calls = [], [], []
+
+    async def slow(make, model, c):
+        started.append(model)
+        try:
+            await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            cancelled.append(model)
+            raise
+        return [], 0
+
+    async def broken(make, model, c):
+        calls.append(model)
+        raise ll.SiteUnavailable("captcha")
+
+    monkeypatch.setitem(ll._FETCH, "carscoza", slow)
+    monkeypatch.setitem(ll._FETCH, "autotrader", broken)
+
+    async def scenario():
+        first = asyncio.ensure_future(ll.search("carscoza", "Toyota", "Corolla", Y))
+        await asyncio.sleep(0.05)
+        busy = await ll.search("carscoza", "Toyota", "Auris", Y)       # another search: over the in-flight cap
+        first.cancel()                                                  # the only caller leaves
+        await asyncio.sleep(0.05)
+        down1 = await ll.search("autotrader", "Toyota", "Corolla", Y)
+        down2 = await ll.search("autotrader", "Toyota", "Corolla", Y)  # within FAILED_TTL_S: not retried
+        return busy, down1, down2
+
+    busy, down1, down2 = asyncio.run(scenario())
+    assert "busy" in busy["message"] and started == ["Corolla"]
+    assert cancelled == ["Corolla"]                                     # no work finished for nobody
+    assert down1["status"] == down2["status"] == "unavailable" and len(calls) == 1
+
+
+def test_rows_are_capped_per_site_after_the_pages_are_joined(monkeypatch):
+    async def many(make, model, c):
+        return [row(url=CAR + str(i)) for i in range(225)], 500
+    monkeypatch.setitem(ll._FETCH, "carscoza", many)
+    out = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", Y))
+    assert out["read"] == ll.MAX_ROWS == len(out["listings"]) and out["total_on_site"] == 500
+
+
+def test_only_the_searched_car_counts_and_unknown_criteria_are_marked(monkeypatch):
+    async def mixed(make, model, c):
+        return [row(url=CAR + "1", fuel="Petrol", transmission="Automatic"),            # verified
+                row(url=CAR + "2"),                                                     # fuel, gearbox unstated
+                row(url="https://www.cars.co.za/for-sale/used/2019-toyota-auris/3"),     # another model
+                row(url=CAR + "4", price="199999,00")], 4                                # unpriced: kept, not in prices
+    monkeypatch.setitem(ll._FETCH, "carscoza", mixed)
+    out = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", ll.Criteria(2019, 2019, "Petrol", "Automatic")))
+    s = out["summary"]
+    assert s["count"] == 3 and s["priced"] == 2 and s["verified"] == 1
+    assert out["left_out"]["other_vehicle"] == 1 and out["total_on_site"] == 4
+    assert [x["verified"] for x in out["listings"] if x["url"].endswith("/1")] == [True]
+
+
+def test_figures_only_in_formats_that_cannot_be_misread():
+    assert ll._amount("199999,00", *ll.PRICE_ZAR) is None                 # a decimal comma is refused
+    assert ll._amount("R 199 999", *ll.PRICE_ZAR) == 199999
+    assert ll._amount("R229 990", *ll.PRICE_ZAR) == 229990
+    assert ll._amount("R199,999.00", *ll.PRICE_ZAR) == 199999
+    assert ll._amount("82 778 km", *ll.MILEAGE_KM) == 82778
+    assert ll._year(2019) == 2019 and ll._year("2019") == 2019
+    assert ll._year(2019.5) is None and ll._year("2019/20") is None
+    assert ll.names_vehicle(CAR + "1", "Toyota", "Corolla") and not ll.names_vehicle(CAR + "1", "Toyota", "Auris")
+    assert ll.names_vehicle("https://www.autotrader.co.za/car-for-sale/mercedes-benz/c-class/x/1", "Mercedes-Benz", "C-Class")

@@ -4,14 +4,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
-import DealerPhotosModal from "@/src/components/DealerPhotosModal";
 import BrandLogo from "@/src/components/BrandLogo";
-import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
-import { EditDealerModal } from "@/src/features/dealers/EditDealerModal";
 import { useDealers } from "@/src/features/dealers/useDealers";
-import { CreateDealershipModal } from "@/src/features/dealers/sections/CreateDealershipModal";
-import { InviteUserModal } from "@/src/features/dealers/sections/InviteUserModal";
-import { DealerList } from "@/src/features/dealers/sections/DealerList";
+import { DealersBody } from "@/src/features/dealers/sections/DealersBody";
 import { DealerGroupsModal } from "@/src/features/dealers/sections/DealerGroupsModal";
 import { useState } from "react";
 
@@ -31,14 +26,6 @@ export default function Dealers() {
     setLoading,
     setShowArchived,
     colors,
-    setEditingDealership,
-    load,
-    editing,
-    setEditing,
-    setDealers,
-    editingDealership,
-    photoTarget,
-    setPhotoTarget,
   } = view;
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -72,7 +59,7 @@ export default function Dealers() {
               // Web admin cockpit CTA parity with Batch A/B/C1 — ivory
               // ground instead of success-green (which COCKPIT_PALETTE
               // reserves for "status: active" semantics).
-              Platform.OS === "web" && { backgroundColor: "#F6F6F4", borderColor: "#F6F6F4" },
+              Platform.OS === "web" && { backgroundColor: colors.text, borderColor: colors.text },
             ]}
           >
             <Ionicons name="add-circle" size={14} color="#000" />
@@ -95,7 +82,7 @@ export default function Dealers() {
             style={[
               styles.archTgl,
               showArchived && styles.archTglActive,
-              Platform.OS === "web" && showArchived && { backgroundColor: "#F6F6F4", borderColor: "#F6F6F4" },
+              Platform.OS === "web" && showArchived && { backgroundColor: colors.text, borderColor: colors.text },
             ]}
           >
             <Ionicons
@@ -109,62 +96,9 @@ export default function Dealers() {
           </TouchableOpacity>
         </View>
       </View>
-      <DealerList view={view} />
+      <DealersBody view={view} />
       <DealerGroupsModal visible={groupsOpen} onClose={() => setGroupsOpen(false)}
         dealerships={view.allDealerships} dealers={dealers.filter((d) => !d.archived_at)} />
-
-      <EditDealerModal
-        dealer={editing}
-        onClose={() => setEditing(null)}
-        onSaved={(fresh) => {
-          setDealers((prev) => prev.map((d) => (d.id === fresh.id ? { ...d, ...fresh } : d)));
-          setEditing(null);
-        }}
-      />
-
-      {/* Edit DEALERSHIP details (name, address, VAT, accounts contact).
-          Reused shared component — same modal shown in the Billing
-          Cockpit. */}
-      <EditDealershipDetailsModal
-        open={!!editingDealership}
-        onClose={() => setEditingDealership(null)}
-        dealership={editingDealership ? { id: editingDealership.id, name: editingDealership.name } : null}
-        onSaved={() => { load(showArchived); }}
-      />
-
-      {/* Add-user-to-existing-dealership modal (admin only). All users of a
-          dealership are equal — they share submissions & billing. */}
-      <InviteUserModal view={view} />
-
-      {/* Create-new-dealership modal — admin-only quick onboarding. On success
-          we immediately open the Add-User modal for the freshly-created
-          dealership so the whole "new dealership + first user" flow feels
-          like a single step. */}
-      <CreateDealershipModal view={view} />
-
-      <DealerPhotosModal
-        dealer={
-          photoTarget
-            ? {
-                id: photoTarget.id,
-                name: `${photoTarget.dealer_info.first_name} ${photoTarget.dealer_info.last_name}`,
-                profile_pic: photoTarget.profile_pic,
-                cover_photo: photoTarget.cover_photo,
-              }
-            : null
-        }
-        onClose={() => setPhotoTarget(null)}
-        onSaved={(fresh) => {
-          setDealers((prev) =>
-            prev.map((d) =>
-              d.id === fresh.id
-                ? { ...d, profile_pic: fresh.profile_pic, cover_photo: fresh.cover_photo }
-                : d
-            )
-          );
-          setPhotoTarget(null);
-        }}
-      />
     </SafeAreaView>
   );
 }
