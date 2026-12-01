@@ -31,13 +31,15 @@ def job_health():
     TRASH_RETENTION_DAYS=0, the default) or was cancelled on shutdown is "stopped", not a failure."""
     jobs = []
     for name, task in _jobs.items():
+        error = None
         if not task.done():
             status = "running"
         elif not task.cancelled() and task.exception() is not None:
             status = "failed"
+            error = type(task.exception()).__name__  # the class only: messages can carry connection strings
         else:
             status = "stopped"
-        jobs.append({"id": name, "status": status})
+        jobs.append({"id": name, "status": status, **({"error": error} if error else {})})
     return jobs
 
 
@@ -112,7 +114,8 @@ async def collect():
             counts["requests"] += 1
             counts["errors"] += int(status >= 500)
     from core import ops_telemetry
-    return {"jobs": jobs, "modules": modules,
+    from core.operations_store import IDENTITY
+    return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
             "endpoints": ops_telemetry.endpoints.summary(1)[:30], "flows": ops_telemetry.outbound.summary(1), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
@@ -203,16 +206,17 @@ class RetiredClosure(Acknowledgement):
 
 @router.post("/incidents/close-retired")
 async def close_retired(body: RetiredClosure, current: dict = Depends(require_admin)):
+    """Retire the server that raised this incident (it has stopped reporting): closes everything it raised."""
     reason = body.reason.strip()
     if len(reason) < 5:
         raise HTTPException(422, "Reason required")
     try:
-        changed = await store.resolve_retired(body.incident_id, str(current["id"]), reason)
+        closed = await store.retire_instance(body.incident_id, str(current["id"]), reason)
     except Exception:
         raise HTTPException(503, "Operations store unavailable") from None
-    if not changed:
-        raise HTTPException(409, "Incident is not open or instance is still registered")
-    return {"closed": True}
+    if not closed:
+        raise HTTPException(409, "Incident is not open, or the server that raised it is still reporting")
+    return {"closed": closed}
 
 
 @router.get("/deployments")

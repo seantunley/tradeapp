@@ -102,6 +102,8 @@ export type Issue = {
   openedAt: number | null;
   /** Set when the incident is stored, which is what makes it possible to acknowledge or close it. */
   incidentId: string | null;
+  /** The server instance that raised it (for a heartbeat: the one that stopped). */
+  instance: string | null;
   acknowledged: boolean;
   /** Whether the on-call alert went out. null when alerts do not apply (the incident is not stored). */
   alert: "sent" | "retrying" | "not sent" | null;
@@ -136,6 +138,7 @@ function fromStored(i: StoredIncident): Issue {
     severity: i.severity,
     openedAt: parseTime(i.opened_at),
     incidentId: i.id,
+    instance: i.instance ?? null,
     acknowledged: !!i.acknowledged_at,
     alert: i.notified_at ? "sent" : i.last_attempt ? "retrying" : "not sent",
   };
@@ -163,6 +166,7 @@ export function currentIssues(data: Snapshot | null): Issue[] {
       severity: o.severity,
       openedAt: null,
       incidentId: null,
+      instance: data.instance?.id ?? null,
       acknowledged: false,
       alert: null,
     });

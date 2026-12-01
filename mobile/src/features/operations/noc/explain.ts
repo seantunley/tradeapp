@@ -1,0 +1,194 @@
+/**
+ * What an incident means, the evidence behind it and what to do, from the report of the server that raised it.
+ * Pure, so the wording is tested without rendering. Keep the steps in line with runbooks.ts and the Operations
+ * Centre document, section 7.
+ */
+import { LIMITS, formatDateTime, formatMs, formatNumber, formatSpan, parseTime, serviceName, type Issue } from "../model";
+import type { Identity, Instance, Snapshot } from "../types";
+
+export type Explanation = {
+  /** One or two sentences: what is wrong and what it affects. */
+  meaning: string;
+  /** Facts from the servers' reports. */
+  evidence: string[];
+  /** What to do, in order. */
+  steps: string[];
+  /** The console view that shows the problem, and its label. */
+  view?: { id: string; label: string };
+  /** The server that raised it has stopped reporting, so it can be retired here (closing all it raised). */
+  retirable: boolean;
+};
+
+const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", billing_scheduler: "Billing schedule" };
+const LOGS = "the hosting dashboard (Railway: API service, then Logs)";
+
+function serverLabel(id: string | null | undefined, who?: Identity): string {
+  if (!id) return "an unknown server";
+  return "server " + id.slice(0, 6) + (who ? " on " + who.host + " (process " + who.pid + ")" : "");
+}
+
+/** The server this page is talking to, and the one that raised the incident (its last report). */
+function context(issue: Issue, data: Snapshot | null) {
+  const instances: Instance[] = data?.shared?.instances ?? [];
+  const current = data?.instance;
+  const live = !issue.instance || issue.instance === current?.id;
+  const raiser = instances.find((i) => i.id === issue.instance);
+  const report: Partial<Snapshot> | null | undefined = live ? data : raiser?.snapshot;
+  const gone = !live && (!raiser || raiser.stale);
+  return { current, raiser, report, live, gone, who: report?.instance as Identity | undefined };
+}
+
+function heartbeat(issue: Issue, data: Snapshot | null, nowMs: number | null): Explanation {
+  const { current, raiser, who, gone } = context(issue, data);
+  const last = parseTime(raiser?.observed_at);
+  const started = parseTime(who?.started_at);
+  const currentStarted = parseTime(current?.started_at);
+  const evidence = [
+    "Stopped: " + serverLabel(issue.instance, who) + (started != null ? ", started " + formatDateTime(started) : "") + ".",
+    last != null
+      ? "Last report " + formatDateTime(last) + (nowMs != null ? ", " + formatSpan(last, nowMs) + " ago" : "") + "."
+      : "Its last report has already been removed.",
+    "Serving now: " + serverLabel(current?.id, current) + (currentStarted != null ? ", started " + formatDateTime(currentStarted) : "") + ".",
+  ];
+  if (!who) evidence.push("The stopped server ran a version that did not report its machine, so it was not retired automatically.");
+  if (last != null && currentStarted != null && currentStarted > last)
+    evidence.push("The server serving now started after this one went quiet: it most likely replaced it.");
+  return {
+    meaning:
+      "Every running copy of the API server reports every 5 seconds; this one has stopped. The site is not down " +
+      "because of it (another server answered this page), but there is one server fewer to share the load.",
+    evidence,
+    steps: [
+      "Restarted or replaced by a release (see Infrastructure, releases)? Retire it below: this closes it and anything else it raised.",
+      "Not restarted by anyone? It crashed or hung. Open " + LOGS + " at the time of its last report and look for the error or an out-of-memory stop.",
+      "Several servers stopping the same way: restart the API service, raise it as P1 and keep the logs.",
+      "A restarted server on the same machine retires the one it replaced by itself; this only stays open when it could not tell.",
+    ],
+    view: { id: "infrastructure", label: "Open Infrastructure" },
+    retirable: gone,
+  };
+}
+
+function api(report: Partial<Snapshot> | null | undefined, label: string): Pick<Explanation, "meaning" | "evidence" | "steps" | "view"> {
+  const a = report?.api;
+  const evidence: string[] = [];
+  if (a) {
+    evidence.push(
+      label + ", last minute: " + formatNumber(a.requests) + " requests, " + formatNumber(a.errors) +
+        " failed with a server error, slowest 5% took " + formatMs(a.p95_ms) + " (limit " + LIMITS.apiMs + " ms).",
+    );
+  }
+  const rows = report?.endpoints ?? [];
+  const failing = rows.filter((r) => r.server_errors > 0).sort((x, y) => y.server_errors - x.server_errors).slice(0, 3);
+  const slow = rows.filter((r) => (r.p95_ms ?? 0) > LIMITS.apiMs).sort((x, y) => (y.p95_ms ?? 0) - (x.p95_ms ?? 0)).slice(0, 3);
+  for (const r of failing) {
+    const at = parseTime(r.last_server_error);
+    evidence.push(r.key + ": " + r.server_errors + " of " + r.requests + " failed" + (at != null ? ", last at " + formatDateTime(at) : "") + ".");
+  }
+  for (const r of slow) if (!failing.includes(r)) evidence.push(r.key + ": slowest 5% took " + formatMs(r.p95_ms) + ".");
+  if (a && !a.errors && (a.p95_ms == null || a.p95_ms <= LIMITS.apiMs))
+    evidence.push("Nothing failed or was slow in the last minute. It closes on the next healthy minute with traffic.");
+  return {
+    meaning:
+      "Requests to the API failed with a server error (5xx), or the slowest 5% took longer than " + LIMITS.apiMs +
+      " ms. Users see errors or a slow app on the routes listed.",
+    evidence,
+    steps: [
+      "Endpoints view: the route with the most server errors, and the minute it started.",
+      "A release just before that minute (Infrastructure, releases) is the likely cause: roll it back from the hosting dashboard.",
+      "A route that calls an outside provider failing together with it (Topology & flows): follow the provider outage runbook.",
+      "One route slow: Database view, for long queries and waiting locks.",
+      "The error behind each failed request is in " + LOGS + ".",
+    ],
+    view: { id: "endpoints", label: "Open Endpoints" },
+  };
+}
+
+function database(issue: Issue, report: Partial<Snapshot> | null | undefined, label: string) {
+  const d = report?.database;
+  const failed = issue.title === "The database is not responding";
+  const used = d?.pool_size != null && d.pool_idle != null ? d.pool_size - d.pool_idle : null;
+  const evidence = [
+    label + ": " + (d?.status === "failed" ? "the last test query got no answer within 3 seconds" : "test query answered in " + formatMs(d?.latency_ms) + " (limit " + LIMITS.databaseMs + " ms)") + ".",
+  ];
+  if (used != null && d?.pool_max) evidence.push("Connections from this server: " + used + " of " + d.pool_max + " in use.");
+  return {
+    meaning: failed
+      ? "The server could not reach the main database. Anything that reads or saves data fails until it answers."
+      : "The main database is answering slowly. Every page that reads or saves data is slower.",
+    evidence,
+    steps: [
+      "Database view: connections against the maximum, waiting locks and the longest queries.",
+      "Connections exhausted: cancel the longest idle-in-transaction sessions.",
+      "Check the database provider's status page (Neon).",
+      "Once the database answers again, restart the API service if errors continue.",
+      "Record the cause on the incident.",
+    ],
+    view: { id: "database", label: "Open Database" },
+  };
+}
+
+function jobs(report: Partial<Snapshot> | null | undefined, label: string) {
+  const failed = (report?.jobs ?? []).filter((j) => j.status === "failed");
+  return {
+    meaning:
+      "Background jobs (trash clean-up, the billing schedule) run inside the API server. One stopped with an error " +
+      "and does not run again until that server restarts.",
+    evidence: failed.length
+      ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) + " stopped with " + (j.error ?? "an error") + ".")
+      : [label + ": no job is failing in its latest report."],
+    steps: [
+      "Find the error in " + LOGS + ": search for the job's name.",
+      "Fix its cause if it is data or configuration.",
+      "Restart the API service (Railway: API service, then Restart). The job starts again with the server.",
+      "This closes when the new server reports the job running.",
+    ],
+    view: { id: "performance", label: "Open Performance" },
+  };
+}
+
+function provider(issue: Issue, report: Partial<Snapshot> | null | undefined, label: string) {
+  const svc = report?.services?.find((s) => s.id === issue.service);
+  const name = serviceName(issue.service);
+  return {
+    meaning: name + "'s health check did not answer, or answered with an error. Features that depend on it fail or wait.",
+    evidence: [label + ": " + (svc?.latency_ms != null ? "answered in " + formatMs(svc.latency_ms) : "no answer") + (svc?.source ? " (" + svc.source + ")" : "") + "."],
+    steps: [
+      "Topology & flows: confirm which provider and how many calls fail.",
+      "Check that provider's status page; contact them and record their reference.",
+      "Failed paid lookups are not charged.",
+      "If it lasts, tell dealers through the status banner.",
+    ],
+    view: { id: "topology", label: "Open Topology & flows" },
+  };
+}
+
+export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number | null): Explanation {
+  if (issue.service === "heartbeat") return heartbeat(issue, data, nowMs);
+  const { report, who, gone, raiser, live } = context(issue, data);
+  const label = live ? "Serving server" : serverLabel(issue.instance, who);
+  const body =
+    issue.service === "api" ? api(report, label)
+      : issue.service === "database" ? database(issue, report, label)
+        : issue.service === "background_jobs" ? jobs(report, label)
+          : provider(issue, report, label);
+  if (!gone) return { ...body, retirable: false };
+  // Raised by a server that has stopped: what the server running now sees decides whether it is still real.
+  const last = parseTime(raiser?.observed_at);
+  const stillSeen = (data?.incidents ?? []).some((o) => o.service === issue.service);
+  return {
+    ...body,
+    evidence: [
+      "Raised by " + serverLabel(issue.instance, who) + ", which stopped reporting" + (last != null ? " at " + formatDateTime(last) : "") + ". These are its last figures.",
+      stillSeen ? "The server running now sees the same problem, and has raised its own." : "The server running now does not see this problem.",
+      ...body.evidence,
+    ],
+    steps: [
+      stillSeen
+        ? "Work on the copy raised by the server running now; retire the stopped server below to close this one."
+        : "Retire the stopped server below: this closes this and anything else it raised. Nothing is lost: the server running now raises its own if it comes back.",
+      ...body.steps,
+    ],
+    retirable: true,
+  };
+}

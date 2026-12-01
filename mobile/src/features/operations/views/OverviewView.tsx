@@ -52,12 +52,14 @@ export function OverviewView({
   issues,
   vitals,
   onOpenIncidents,
+  onOpenView,
 }: {
   ops: OperationsData;
   head: Headline;
   issues: Issue[];
   vitals: Vital[];
   onOpenIncidents: () => void;
+  onOpenView: (view: string) => void;
 }) {
   const { s, c } = useOpsStyles();
   const { wide, compact } = useLayout();
@@ -103,10 +105,12 @@ export function OverviewView({
               <IssueRow
                 key={issue.key}
                 issue={issue}
+                data={data}
                 nowMs={nowMs}
                 first={i === 0}
                 busy={ops.busy}
                 onAction={ops.act}
+                onOpenView={onOpenView}
               />
             ))}
             {issues.length > SHOWN_ISSUES ? (

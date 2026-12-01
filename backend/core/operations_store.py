@@ -2,13 +2,19 @@
 import asyncio
 import json
 import os
+import socket
 import uuid
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import asyncpg
 import httpx
 
 INSTANCE = uuid.uuid4().hex
+STARTED = datetime.now(timezone.utc)
+# Who this server process is, so a problem can say which server raised it and where it ran.
+IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat()}
+STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
 
 class OperationsStore:
     def __init__(self):
@@ -57,10 +63,24 @@ class OperationsStore:
                     """UPDATE ops.incidents SET resolved_at=now() WHERE instance=$1
                     AND service=ANY($2::text[]) AND NOT(service=ANY($3::text[])) AND resolved_at IS NULL""",
                     INSTANCE, healthy, list(active))
-                # Stale heartbeats become incidents; never mark missing instances healthy.
-                await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
-                    SELECT gen_random_uuid()::text,instance,'heartbeat','P2','Instance heartbeat stale',now(),now()
-                    FROM ops.snapshots WHERE observed_at < now()-interval '20 seconds'
+                # Replaced instances: one on this machine that went quiet before this one started was restarted
+                # (a reload, a crash and restart, a release on the same host). This instance now watches what it
+                # watched and raises its own incidents for anything still wrong, so the old one is retired and
+                # everything it raised is closed, with the reason recorded.
+                await conn.execute(f"""WITH gone AS (DELETE FROM ops.snapshots WHERE instance<>$1
+                        AND observed_at < now()-interval '{STALE}' AND observed_at < $3
+                        AND payload->'instance'->>'host' = $2 RETURNING instance),
+                    closed AS (UPDATE ops.incidents SET resolved_at=now() WHERE resolved_at IS NULL
+                        AND instance IN (SELECT instance FROM gone) RETURNING id)
+                    INSERT INTO ops.actions(incident_id,actor_id,action,reason)
+                    SELECT id,'system','replaced',$4 FROM closed""",
+                    INSTANCE, IDENTITY["host"], STARTED,
+                    f"Replaced by server {INSTANCE[:6]} on the same machine, started {STARTED:%Y-%m-%d %H:%M:%S} UTC")
+                # Other stale heartbeats become incidents; never mark missing instances healthy. P3: whoever writes
+                # this is running, so the API is up; capacity is down by one instance.
+                await conn.execute(f"""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
+                    SELECT gen_random_uuid()::text,instance,'heartbeat','P3','Instance heartbeat stale',now(),now()
+                    FROM ops.snapshots WHERE observed_at < now()-interval '{STALE}'
                     ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET last_seen=now()""")
                 await conn.execute("""UPDATE ops.incidents SET resolved_at=now()
                     WHERE instance=$1 AND service='heartbeat' AND resolved_at IS NULL""", INSTANCE)
@@ -97,10 +117,10 @@ class OperationsStore:
         if not await self.connect():
             return None
         async with self.pool.acquire(timeout=2) as conn:
-            rows = await conn.fetch("""SELECT instance, observed_at, payload,
-                observed_at < now()-interval '20 seconds' AS stale FROM ops.snapshots
+            rows = await conn.fetch(f"""SELECT instance, observed_at, payload,
+                observed_at < now()-interval '{STALE}' AS stale FROM ops.snapshots
                 ORDER BY observed_at DESC LIMIT 100""")
-            incidents = await conn.fetch("""SELECT id,service,severity,message,opened_at,last_seen,
+            incidents = await conn.fetch("""SELECT id,instance,service,severity,message,opened_at,last_seen,
                 acknowledged_at,resolved_at,notified_at,last_attempt FROM ops.incidents ORDER BY
                 (resolved_at IS NULL) DESC,last_seen DESC LIMIT 100""")
         return {"instances":[{"id":r["instance"],"observed_at":r["observed_at"].isoformat(),
@@ -119,18 +139,27 @@ class OperationsStore:
                                        incident_id,actor_id)
                 return row is not None
 
-    async def resolve_retired(self, incident_id, actor_id, reason):
+    async def retire_instance(self, incident_id, actor_id, reason):
+        """An operator confirms that the server which raised this incident is gone (it has stopped reporting, or
+        never will again). Its last report is removed and every incident it raised is closed, each with the reason.
+        Refused (0) while that server is still reporting: a live server's problems close when they clear. If a
+        retired server was only paused, its next report registers it again."""
         if not await self.connect():
-            return False
+            return 0
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
-                row = await conn.fetchrow("""UPDATE ops.incidents i SET resolved_at=now()
-                    WHERE i.id=$1 AND i.resolved_at IS NULL AND NOT EXISTS
-                    (SELECT 1 FROM ops.snapshots s WHERE s.instance=i.instance) RETURNING id""",incident_id)
-                if row:
-                    await conn.execute("INSERT INTO ops.actions(incident_id,actor_id,action,reason) VALUES($1,$2,'close_retired',$3)",incident_id,actor_id,reason)
-                return row is not None
+                instance = await conn.fetchval(f"""SELECT i.instance FROM ops.incidents i
+                    WHERE i.id=$1 AND i.resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM ops.snapshots s
+                    WHERE s.instance=i.instance AND s.observed_at >= now()-interval '{STALE}')""", incident_id)
+                if instance is None:
+                    return 0
+                await conn.execute("DELETE FROM ops.snapshots WHERE instance=$1", instance)
+                closed = await conn.fetch("""UPDATE ops.incidents SET resolved_at=now()
+                    WHERE instance=$1 AND resolved_at IS NULL RETURNING id""", instance)
+                await conn.executemany("""INSERT INTO ops.actions(incident_id,actor_id,action,reason)
+                    VALUES($1,$2,'retire_instance',$3)""", [(r["id"], actor_id, reason) for r in closed])
+                return len(closed)
 
     async def retire(self):
         if self.pool is None:

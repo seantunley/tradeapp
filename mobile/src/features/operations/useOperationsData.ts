@@ -103,7 +103,10 @@ export function useOperationsData(enabled: boolean): OperationsData {
         method: "POST",
         body: JSON.stringify({ incident_id: incidentId, ...(reason ? { reason } : {}) }),
       });
-      setNotice({ tone: "ok", text: kind === "acknowledge" ? "Incident acknowledged." : "Incident closed." });
+      setNotice({
+        tone: "ok",
+        text: kind === "acknowledge" ? "Incident acknowledged." : "Server retired; everything it raised is closed.",
+      });
       setRefreshKey((k) => k + 1);
     } catch {
       setNotice({
@@ -111,7 +114,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
         text:
           kind === "acknowledge"
             ? "Could not acknowledge. It may already be acknowledged or resolved."
-            : "Could not close. The server instance that raised it is still registered.",
+            : "Could not retire it: that server is reporting again, or the incident is already closed.",
       });
     } finally {
       setBusy(false);

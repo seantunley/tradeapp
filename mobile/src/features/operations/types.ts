@@ -1,10 +1,14 @@
 /** Shapes returned by /api/operations/* (backend/routes/operations.py). */
+import type { MeterRow } from "./noc/types";
+
 export type ServiceStatus = { id: string; status: string; source?: string; latency_ms?: number };
 
 export type Observation = { severity: string; service: string; message: string };
 
 export type StoredIncident = {
   id: string;
+  /** The server instance that raised it. */
+  instance?: string;
   service: string;
   severity: string;
   message: string;
@@ -16,9 +20,15 @@ export type StoredIncident = {
   last_attempt?: string | null;
 };
 
-export type Instance = { id: string; observed_at: string; stale: boolean };
+/** A server process: which one, on which machine, since when. Missing from reports made before it was added. */
+export type Identity = { id: string; host: string; pid: number; started_at: string };
+
+/** A server's last report, as kept in the operations store. */
+export type Instance = { id: string; observed_at: string; stale: boolean; snapshot?: Partial<Snapshot> };
 
 export type Snapshot = {
+  /** The server that answered. */
+  instance?: Identity;
   observed_at: string;
   scope: string;
   database: {
@@ -34,8 +44,11 @@ export type Snapshot = {
   services: ServiceStatus[];
   incidents: Observation[];
   deployment: { version: string | null; region: string | null };
-  jobs: { id: string; status: string }[];
+  /** error: the exception class a failed job ended with. */
+  jobs: { id: string; status: string; error?: string }[];
   modules: Record<string, { requests: number; errors: number }>;
+  /** Per route over the last minute (core/ops_telemetry.py). */
+  endpoints?: MeterRow[];
   /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
   shared_status: string;
   shared: { instances: Instance[]; incidents: StoredIncident[] } | null;

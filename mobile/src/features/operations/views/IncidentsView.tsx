@@ -13,7 +13,15 @@ import type { OperationsData } from "../useOperationsData";
 import { Card, Empty, Row, Segmented, StatusMark, useOpsStyles } from "../ui";
 import { IssueRow } from "./IssueRow";
 
-export function IncidentsView({ ops, issues }: { ops: OperationsData; issues: Issue[] }) {
+export function IncidentsView({
+  ops,
+  issues,
+  onOpenView,
+}: {
+  ops: OperationsData;
+  issues: Issue[];
+  onOpenView: (view: string) => void;
+}) {
   const { s, c } = useOpsStyles();
   const [show, setShow] = useState<"open" | "resolved">("open");
   const { data } = ops;
@@ -65,11 +73,12 @@ export function IncidentsView({ ops, issues }: { ops: OperationsData; issues: Is
                 <IssueRow
                   key={issue.key}
                   issue={issue}
+                  data={data}
                   nowMs={nowMs}
                   first={i === 0}
                   busy={ops.busy}
-                  manage
                   onAction={ops.act}
+                  onOpenView={onOpenView}
                 />
               ))}
             </View>

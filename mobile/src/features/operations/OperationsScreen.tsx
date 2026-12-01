@@ -91,8 +91,8 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
 
   const content = (
     <>
-      {view === "overview" ? <OverviewView ops={ops} head={head} issues={issues} vitals={vitalSigns} onOpenIncidents={() => setView("incidents")} /> : null}
-      {view === "incidents" ? <IncidentsView ops={ops} issues={issues} /> : null}
+      {view === "overview" ? <OverviewView ops={ops} head={head} issues={issues} vitals={vitalSigns} onOpenIncidents={() => setView("incidents")} onOpenView={open} /> : null}
+      {view === "incidents" ? <IncidentsView ops={ops} issues={issues} onOpenView={open} /> : null}
       {view === "endpoints" ? <EndpointsView /> : null}
       {view === "topology" ? <TopologyView /> : null}
       {view === "database" ? <DatabaseView /> : null}
