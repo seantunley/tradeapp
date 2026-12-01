@@ -53,11 +53,11 @@ class ChatGptError(RuntimeError):
         self.revoked = revoked
 
 
+CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"  # OpenAI's public Codex sign-in client, as the CRM uses; not a secret
+
+
 def _client_id() -> str:
-    value = os.environ.get("CHATGPT_OAUTH_CLIENT_ID", "").strip()
-    if not value:
-        raise AiConfigError("ChatGPT sign-in is not configured: CHATGPT_OAUTH_CLIENT_ID is not set.")
-    return value
+    return os.environ.get("CHATGPT_OAUTH_CLIENT_ID", "").strip() or CODEX_CLIENT_ID
 
 
 def http(timeout: float = 30) -> httpx.AsyncClient:
@@ -262,7 +262,7 @@ async def _token_request(form: dict, previous: Optional[dict] = None) -> dict:
 
 async def _revoke(tokens: dict) -> bool:
     refresh = tokens.get("refresh")
-    payload = ({"token": refresh, "token_type_hint": "refresh_token", "client_id": os.environ.get("CHATGPT_OAUTH_CLIENT_ID", "")}
+    payload = ({"token": refresh, "token_type_hint": "refresh_token", "client_id": _client_id()}
                if refresh else {"token": tokens.get("access"), "token_type_hint": "access_token"})
     try:
         async with http(timeout=10) as h:

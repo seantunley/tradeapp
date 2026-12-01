@@ -60,7 +60,7 @@ def _status(doc: dict) -> dict:
                       "expires_at": chatgpt_auth._iso(pending["started_ts"] + chatgpt_auth.LOGIN_TTL_SEC)} if pending else None,
         },
         "config": {"can_store_tokens": ai_settings.encryption_ready(),
-                   "sign_in_configured": bool(os.environ.get("CHATGPT_OAUTH_CLIENT_ID", "").strip())},
+                   "sign_in_configured": True},
     }
 
 
