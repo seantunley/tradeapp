@@ -32,7 +32,7 @@ def jpeg_with_exif(text):
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-AI_AT = {"generated_at": "2026-11-30T09:00:00.123456+00:00", "model": "gpt-5.2", "requested_by_email": MARK}
+AI_AT = {"generated_at": "2026-12-01T10:00:00.123456+00:00", "model": "gpt-5.2", "requested_by_email": MARK}
 MARKET_ANALYSIS = {**AI_AT, "analysis": {  # routes/submission_ai.py market_analysis
     "estimated_market_range_zar": {"low": 180000, "high": 260000, "typical": 215000},
     "retail_price_estimate_zar": 215000, "trade_price_estimate_zar": 183000, "margin_pct": 15, "confidence": "medium",
@@ -357,8 +357,8 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     # TradeAPP's AI write-ups: typed numbers and classified narrative only
     ma = detail["market_analysis"]
     assert set(ma) == {"generated_at", "model", "analysis"}
-    assert set(ma["analysis"]) == {"estimated_market_range_zar", "retail_price_estimate_zar", "trade_price_estimate_zar",
-                                   "margin_pct", "confidence", "year_positioning", "key_factors"}
+    assert set(ma["analysis"]) == {"estimated_market_range_zar", "retail_price_estimate_zar", "confidence",
+                                   "year_positioning", "key_factors"}   # AI trade price and margin: hidden (SD-7)
     assert ma["analysis"]["key_factors"] == ["Full service history"]
     narrative = ma["analysis"]["year_positioning"]
     assert len(narrative) <= 600 and narrative.startswith("2020 Polos list around R230 000")
@@ -382,6 +382,62 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
                                 "details": "Annual service"}]
     assert "result_data" not in by_type["lightstone_verification"]
     assert {r["type"] for r in reports} == set(by_type)
+
+
+def _config_env():  # core.config needs these when this test runs alone
+    for k in ("JWT_SECRET", "ADMIN_PASSWORD"):
+        os.environ.setdefault(k, "test-only")
+    os.environ.setdefault("DB_NAME", "unused")
+
+
+def test_ai_write_ups_from_before_the_prompt_fix_show_numbers_only():
+    """A write-up generated before the prompt fix may echo dealer-typed text: only its typed numbers reach a cover
+    agent. One generated after it keeps its narrative. The AI trade price and margin never do (SD-7, unconfirmed)."""
+    _config_env()
+    from core.cover_view import AI_PROMPT_FIX_AT, for_cover_agent
+    before = {"generated_at": "2026-12-01T09:10:08+00:00", "model": "gpt-5.2"}
+    after = {"generated_at": AI_PROMPT_FIX_AT.isoformat(), "model": "gpt-5.2"}
+    sub = {"market_analysis": {**before, "analysis": MARKET_ANALYSIS["analysis"]},
+           "tyre_estimate": {**before, "estimate": TYRE_ESTIMATE["estimate"]},
+           "vehicle_insights": {**before, "insights": VEHICLE_INSIGHTS["insights"]}}
+    old = for_cover_agent(sub)
+    assert old["market_analysis"]["analysis"] == {"estimated_market_range_zar": {"low": 180000, "high": 260000,
+                                                                                  "typical": 215000},
+                                                  "retail_price_estimate_zar": 215000, "confidence": "medium"}
+    assert old["tyre_estimate"]["estimate"] == {"set_of_four_zar": {"low": 4800, "high": 7600, "typical": 6000},
+                                                "total_replacement_estimate_zar": 6800, "confidence": "high"}
+    assert old["vehicle_insights"]["insights"] == {}
+    undated = for_cover_agent({"market_analysis": {"analysis": MARKET_ANALYSIS["analysis"]}})
+    assert "year_positioning" not in undated["market_analysis"]["analysis"]       # no date: treated as old
+    new = for_cover_agent({"market_analysis": {**after, "analysis": MARKET_ANALYSIS["analysis"]}})["market_analysis"]
+    assert "year_positioning" in new["analysis"] and "key_factors" in new["analysis"]
+    for view in (old, new):
+        assert "trade_price_estimate_zar" not in json.dumps(view) and "margin_pct" not in json.dumps(view)
+
+
+def test_inline_photos_are_bounded_before_decoding(monkeypatch):
+    """A small file declaring a huge image is refused from its header, never decoded; an oversized output is
+    dropped."""
+    _config_env()
+    import base64
+    import io
+    from PIL import Image, ImageFile
+    from core import cover_view
+
+    def png(w, h):
+        buf = io.BytesIO()
+        Image.new("1", (w, h)).save(buf, "PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    bomb = png(6000, 5000)                                    # 30 megapixels in a few kilobytes
+    assert len(bomb) < 100_000
+    decoded = []
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda self: decoded.append(1))
+    assert cover_view._image(bomb) is None and decoded == []  # refused before any pixel was decoded
+    monkeypatch.undo()
+    assert cover_view._image(png(100, 100)).startswith("data:image/png;base64,")
+    monkeypatch.setattr(cover_view, "MAX_INLINE_BYTES", 10)
+    assert cover_view._image(png(100, 100)) is None          # output over the cap: dropped
 
 
 def test_market_analysis_prompt_carries_vehicle_data_only():

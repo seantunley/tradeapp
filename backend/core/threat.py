@@ -19,9 +19,11 @@ a throttle refuses the key (429) for THROTTLE_S before any handler runs, and onl
 admin is never restricted automatically, in either mode.
 
 Evidence before action: the finding is written first and any lock or hold in the same transaction, so a restriction
-never exists without its record; if the finding can't be written, nobody is restricted. Critical and high findings
-are always written. Low and medium ones are capped at MAX_EVENTS_PER_MINUTE per process; the rest are counted, logged
-as errors, and one "dropped" finding with the count is written when the minute rolls over. An address is only ever restricted for requests nobody is signed in on:
+never exists without its record; if the finding can't be written, nobody is restricted. Writes are bounded per process
+a minute: MAX_URGENT_PER_MINUTE critical and high findings, MAX_EVENTS_PER_MINUTE low and medium ones, so a flood of
+distinct keys can't write unbounded rows. A dropped finding is not acted on either. The first drop of each signal in a
+minute is logged as an error at once; when the minute rolls over (on the next API request) one "dropped" finding
+(high) is written with the count per signal. An address is only ever restricted for requests nobody is signed in on:
 many people can share one address (an office or mobile network), and signed-in requests are keyed by the user.
 
 Scope: ONE backend replica. The windows, throttles, address blocks and the write cap are per process, in memory,
@@ -53,7 +55,8 @@ HOLD = timedelta(minutes=15)  # automation corroborated by probing or breadth
 SEVERITY = {"honeypot": "critical", "probing": "high", "breadth": "medium", "rate": "medium", "automation": "low"}
 RETENTION_DAYS = 90
 MAX_KEYS = 20000  # windows, and throttles/blocks, each
-MAX_EVENTS_PER_MINUTE = 60  # low and medium findings written per process a minute; critical and high always are
+MAX_EVENTS_PER_MINUTE = 60  # low and medium findings written per process a minute
+MAX_URGENT_PER_MINUTE = 600  # critical and high: far higher, but still bounded
 
 # Paths nothing in TradeAPP calls. Only something exploring the API finds them (robots.txt lists /api/internal/).
 HONEYPOTS = re.compile(r"^/api/(internal|debug|v2|backup|export-all|admin/export|\.env|graphql|wp-)", re.I)
@@ -71,7 +74,7 @@ IGNORED = re.compile(r"^/api/(auth/login|auth/passkey|auth/mfa|operations/(ready
 # adding replicas (events, holds and locks are already shared).
 _seen: dict[str, dict] = {}  # key -> window; least recently used first
 _blocked: dict[str, float] = {}  # key ("ip:<address>" or a user id) -> refused until (epoch seconds)
-_state = {"swept": 0.0, "minute": 0, "written": 0, "dropped": 0}
+_state = {"swept": 0.0, "minute": 0, "written": 0, "urgent": 0, "dropped": {}}  # dropped: signal -> count
 _indexed_for = None
 
 
@@ -177,13 +180,13 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) 
     elif signal == "automation":
         action = "recorded (a user agent alone is not acted on)"
     elif signal == "honeypot" and uid:
-        restrict, action = {"security_locked_at": at.isoformat(), **end_sessions()}, "locked"
+        restrict, action = end_sessions({"$set": {"security_locked_at": at.isoformat()}}), "locked"
     elif signal == "honeypot":
         block_s, action = ADDRESS_BLOCK_S, f"address blocked {ADDRESS_BLOCK_S // 60} minutes (signed-in users unaffected)"
     else:
         block_s, action = THROTTLE_S, f"throttled {THROTTLE_S // 60} minutes"
         if corroborated and uid and signal in ("probing", "breadth"):
-            restrict = {"security_hold_until": (at + HOLD).isoformat()}
+            restrict = {"$set": {"security_hold_until": (at + HOLD).isoformat()}}
             sev, action = "high", f"{action}; account held 15 minutes (script or AI agent)"
     if MODE != "enforce" and (restrict or block_s):
         restrict, block_s, action = None, 0, f"observed only (enforce mode would have: {action})"
@@ -191,13 +194,13 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) 
              "path": ctx["path"][:300], "method": ctx.get("method"), "ip": ctx["ip"],
              "user_agent": (ctx.get("user_agent") or "")[:200], "user_id": uid, "role": actor.get("role"),
              "dealership_id": actor.get("dealership_id"), "request_id": ctx.get("request_id"), "status": "open"}
-    if not await _may_write(db, sev, now):
+    if not await _may_write(db, sev, signal, now):
         return event  # not recorded, so not acted on either; counted in the next "dropped" finding
     await _ready(db)
     async with docstore.transaction(db):
         await db[EVENTS].insert_one(dict(event))
         if restrict:
-            await db.users.update_one({"id": uid}, {"$set": restrict})
+            await db.users.update_one({"id": uid}, restrict)  # a whole update (end_sessions wraps one)
     if block_s:
         block(key, block_s, now)  # this server's throttle, only once the finding is stored
     logger.warning("security: %s (%s) by %s from %s on %s -> %s", signal, sev, uid or "anonymous", mask_ip(ctx["ip"]),
@@ -205,34 +208,43 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) 
     return event
 
 
-async def _may_write(db, severity: str, now: float) -> bool:
-    """Critical and high: always. Low and medium: at most MAX_EVENTS_PER_MINUTE a minute (a flood from many addresses
-    can't flood the table); the rest are counted, and when the minute rolls over one finding says how many."""
-    minute = int(now // 60)
-    if minute != _state["minute"]:
-        dropped = _state["dropped"]
-        _state.update(minute=minute, written=0, dropped=0)
-        if dropped:
-            await _record_dropped(db, dropped)
-    if severity in ("critical", "high"):
-        return True
-    if _state["written"] >= MAX_EVENTS_PER_MINUTE:
-        _state["dropped"] += 1
+async def _may_write(db, severity: str, signal: str, now: float) -> bool:
+    """At most MAX_URGENT_PER_MINUTE critical and high and MAX_EVENTS_PER_MINUTE low and medium findings a minute
+    (a flood of distinct keys can't flood the table); the rest are counted per signal for the "dropped" finding."""
+    await roll_minute(db, now)
+    urgent = severity in ("critical", "high")
+    bucket, cap = ("urgent", MAX_URGENT_PER_MINUTE) if urgent else ("written", MAX_EVENTS_PER_MINUTE)
+    if _state[bucket] >= cap:
+        if signal not in _state["dropped"]:  # once per signal a minute
+            logger.error("security: over %d %s findings this minute; dropping %s (counted, recorded next minute)",
+                         cap, "critical/high" if urgent else "low/medium", signal)
+        _state["dropped"][signal] = _state["dropped"].get(signal, 0) + 1
         return False
-    _state["written"] += 1
+    _state[bucket] += 1
     return True
 
 
-async def _record_dropped(db, dropped: int) -> None:
-    logger.error("security: %d low or medium findings not recorded (over %d a minute)", dropped, MAX_EVENTS_PER_MINUTE)
+async def roll_minute(db, now: float) -> None:
+    """On the first finding or request of a new minute: write the last minute's dropped counts, once."""
+    minute = int(now // 60)
+    if minute != _state["minute"]:
+        dropped = _state["dropped"]
+        _state.update(minute=minute, written=0, urgent=0, dropped={})
+        if dropped:
+            await _record_dropped(db, dropped)
+
+
+async def _record_dropped(db, dropped: dict) -> None:
+    total = sum(dropped.values())
+    logger.error("security: %d findings not recorded last minute (over the per-minute cap): %s", total, dropped)
     try:
         await _ready(db)
         await db[EVENTS].insert_one({
-            "id": uuid.uuid4().hex, "at": datetime.now(timezone.utc), "signal": "dropped", "severity": "medium",
-            "action": f"{dropped} low or medium findings not recorded (over {MAX_EVENTS_PER_MINUTE} a minute)",
-            "path": "", "ip": "", "status": "open", "dropped": dropped})
+            "id": uuid.uuid4().hex, "at": datetime.now(timezone.utc), "signal": "dropped", "severity": "high",
+            "action": f"{total} findings not recorded (over the per-minute cap): {dropped}",
+            "path": "", "ip": "", "status": "open", "dropped": dropped, "dropped_total": total})
     except Exception:
-        logger.exception("security: could not record that %d findings were dropped", dropped)
+        logger.exception("security: could not record that %d findings were dropped", total)
 
 
 async def _ready(db) -> None:
@@ -272,6 +284,7 @@ class ThreatMiddleware:
         if not path.startswith("/api/") or IGNORED.search(path):
             return await self.app(scope, receive, send)
         sweep(now)
+        await roll_minute(self.db(), now)  # a flood that stops still gets its "dropped" record (never raises)
         key = _token_sub(scope) or f"ip:{ctx['ip']}"  # signed in: never the address, which others may share
         if blocked(key, now):
             return await _respond(send, 429, b'{"detail":"Too many requests. Please try again in a few minutes."}')

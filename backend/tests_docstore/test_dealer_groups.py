@@ -251,7 +251,7 @@ def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
 
         def session():  # what sign-in attached when the request started: a group manager acting for DB
             return {"id": "ua", "role": "dealer", "dealership_id": "DB", "dealership_ids": ["DA", "DB"],
-                    "dealer_group_id": g["id"], "_session": {"iat": time.time(), "sv": ua.get("sessions_valid_from") or 0,
+                    "dealer_group_id": g["id"], "_session": {"iat": time.time(), "sv": ua.get("session_gen") or 0,
                                                              "pwv": password_version(ua["password_hash"])}}
 
         async def buy(user=None, dealership="DB"):
@@ -264,11 +264,11 @@ def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
         out = {"member": await buy(), "all view": await buy({**session(), "view_all": True}),
                "group dealership not acted for": await buy(dealership="DA"),   # acting for DB: DA is refused
                "dealer, no dealership": await buy(dealership=None),
-               "admin, nothing charged": await buy({"id": "adm", "role": "admin"}, None),
+               "admin, nothing charged": await buy({"id": "adm", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, None),
                # a session that still says admin, for a user who is a dealer now: checked as the dealer
-               "stale admin, no dealership": await buy({"id": "ub", "role": "admin"}, None),
-               "stale admin, other dealership": await buy({"id": "ub", "role": "admin"}, "DA"),
-               "stale admin, own dealership": await buy({"id": "ub", "role": "admin"}, "DB")}
+               "stale admin, no dealership": await buy({"id": "ub", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, None),
+               "stale admin, other dealership": await buy({"id": "ub", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, "DA"),
+               "stale admin, own dealership": await buy({"id": "ub", "role": "admin", "_session": {"iat": time.time(), "sv": 0}}, "DB")}
         stale = session()
         await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
         out["removed from group"] = await buy(stale)

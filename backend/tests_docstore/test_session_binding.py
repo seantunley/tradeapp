@@ -35,12 +35,12 @@ def test_a_reset_or_suspension_during_sign_in_refuses_it(monkeypatch):
     async def scenario(api, tokens, db):
         loop, new_hash = asyncio.get_running_loop(), await asyncio.to_thread(hash_password, NEW)
         real = _during_check(monkeypatch, loop, lambda: db.users.update_one(
-            {"id": "ua"}, {"$set": {"password_hash": new_hash, **end_sessions()}}))
+            {"id": "ua"}, end_sessions({"$set": {"password_hash": new_hash}})))
         reset = await _login(api)
         monkeypatch.setattr(auth_routes, "verify_password", real)
         await asyncio.sleep(0.05)
         _during_check(monkeypatch, loop, lambda: db.users.update_one(
-            {"id": "ua"}, {"$set": {"active": False, **end_sessions()}}))
+            {"id": "ua"}, end_sessions({"$set": {"active": False}})))
         suspended = await _login(api, NEW)
         return reset.status_code, suspended.status_code
 
@@ -55,14 +55,14 @@ def test_a_sign_out_committing_after_the_signature_still_ends_the_session(monkey
         monkeypatch.setattr(governance, "_db", db)
         marks, real_record = [], governance.record
         # The sign-out's time is taken while the password is checked; it is written only after the token is signed,
-        # so the token's issue time is later than the sign-out's: only the epoch binding (sv) can end it.
+        # so the token's issue time is later than the sign-out's: only the generation binding (sv) can end it.
         async def sign_out_starts():
             marks.append(end_sessions())
         _during_check(monkeypatch, asyncio.get_running_loop(), sign_out_starts)
 
         async def record(event, *a, **k):
             if event == "auth.login" and marks:
-                await db.users.update_one({"id": "ua"}, {"$set": marks.pop()})
+                await db.users.update_one({"id": "ua"}, marks.pop())
             return await real_record(event, *a, **k)
         monkeypatch.setattr(governance, "record", record)
         signed = await _login(api)
@@ -96,9 +96,56 @@ def test_grants_end_with_the_session_that_issued_them(monkeypatch):
         session = (await _login(api, NEW)).json()["token"]
         mark = end_sessions()  # a sign-out that started before the grant was issued and commits after it
         g = await grant(api, session)
-        await db.users.update_one({"id": "ua"}, {"$set": mark})
+        await db.users.update_one({"id": "ua"}, mark)
         r["signed_out"] = await opens(g)
         return r
 
     r = run(monkeypatch, scenario)
     assert r == {"fresh": "ua", "password_changed": 401, "signed_out": 401}
+
+
+def test_two_revocations_in_one_clock_tick_each_end_sessions(monkeypatch):
+    """PR #83 re-review: the second sign-out reads the same clock as the first (same tick, or a clock stepped
+    back), so its time cut-off ends nothing new; the session generation still ends the session signed in between."""
+    from datetime import datetime, timedelta, timezone
+
+    import core.auth as core_auth
+    clock = [datetime.now(timezone.utc)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+    monkeypatch.setattr(core_auth, "datetime", Clock)
+
+    async def scenario(api, tokens, db):
+        async def me(token):
+            return (await api.get("/api/auth/me", headers=auth(token))).status_code
+
+        async def sign_out():
+            await db.users.update_one({"id": "ua"}, core_auth.end_sessions())
+        first = (await _login(api)).json()["token"]
+        await sign_out()
+        clock[0] += timedelta(milliseconds=5)
+        between = (await _login(api)).json()["token"]
+        before = await me(between)
+        clock[0] -= timedelta(milliseconds=5)  # the second sign-out lands in the first one's tick
+        await sign_out()
+        gen = (await db.users.find_one({"id": "ua"}))["session_gen"]
+        return await me(first), before, await me(between), gen
+
+    assert run(monkeypatch, scenario) == (401, 200, 401, 2)
+
+
+def test_tokens_without_a_session_generation_are_refused(monkeypatch):
+    """Tokens from before session generations (no integer sv) are refused, so none outlives a later revocation."""
+    import jwt
+    from core.config import JWT_SECRET
+
+    async def scenario(api, tokens, db):
+        claims = jwt.decode(tokens["a"], JWT_SECRET, algorithms=["HS256"])
+        legacy = [jwt.encode({k: v for k, v in claims.items() if k != "sv"}, JWT_SECRET, algorithm="HS256"),
+                  jwt.encode({**claims, "sv": 1764547200.25}, JWT_SECRET, algorithm="HS256")]
+        return [(await api.get("/api/auth/me", headers=auth(t))).status_code for t in [tokens["a"], *legacy]]
+
+    assert run(monkeypatch, scenario) == [200, 401, 401]

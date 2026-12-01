@@ -33,7 +33,7 @@ def detection_on(monkeypatch):
     monkeypatch.setattr(threat, "MODE", "enforce")  # observe, the default, is tested on its own
     for d in (threat._seen, threat._blocked):
         d.clear()
-    threat._state.update(swept=0.0, minute=0, written=0, dropped=0)
+    threat._state.update(swept=0.0, minute=0, written=0, urgent=0, dropped={})
     yield
     for d in (threat._seen, threat._blocked):
         d.clear()
@@ -52,13 +52,14 @@ def with_governance(monkeypatch, scenario):
     return run(monkeypatch, wrapped)
 
 
-def passkey(sub, age=0, amr=("hwk",)):
+def passkey(sub, age=0, amr=("hwk",), **claims):
     """A session token as passkey sign-in (#80) issues it: `auth_time` and `amr` claims, signed `age` seconds ago."""
     import jwt
     from core.config import JWT_SECRET
     now = time.time()
+    claims.setdefault("sv", 0)  # the account's session generation (#83): 0 until its sessions are first ended
     return jwt.encode({"sub": sub, "role": "admin", "iat": now, "exp": now + 3600, "auth_time": now - age,
-                       "amr": list(amr)}, JWT_SECRET, algorithm="HS256")
+                       "amr": list(amr), **claims}, JWT_SECRET, algorithm="HS256")
 
 
 def strong(sub="adm", **k):
@@ -228,11 +229,15 @@ def test_state_stays_bounded_under_high_cardinality(monkeypatch):
     assert threat.mask_ip("203.0.113.10") == "203.0.113.x" and threat.mask_ip("2001:db8:1:2::5") == "2001:db8:1:x"
 
 
-def test_critical_findings_always_written_and_dropped_ones_counted(monkeypatch):
-    """Low and medium findings are capped a minute; critical and high never are, and nothing dropped goes unrecorded:
-    when the minute rolls over one finding says how many were dropped."""
+def test_a_critical_flood_is_bounded_and_what_is_dropped_is_recorded(monkeypatch):
+    """Writes are capped a minute, critical and high far higher than low and medium, so a flood of distinct tripwire
+    keys can't write unbounded rows. Nothing dropped goes unrecorded: the first drop is logged as an error at once, and
+    the next request after the minute rolls over writes one durable "dropped" finding with the count per signal."""
     from core import threat
     monkeypatch.setattr(threat, "MAX_EVENTS_PER_MINUTE", 3)
+    monkeypatch.setattr(threat, "MAX_URGENT_PER_MINUTE", 4)
+    errors = []
+    monkeypatch.setattr(threat.logger, "error", lambda *a, **k: errors.append(a))
     clock = [time.time() // 60 * 60 + 1]  # fixed, early in a minute, so the minute can't roll over by itself
     import types
     monkeypatch.setattr(threat, "time", types.SimpleNamespace(time=lambda: clock[0]))
@@ -241,18 +246,21 @@ def test_critical_findings_always_written_and_dropped_ones_counted(monkeypatch):
         for n in range(5):  # low: 3 written, 2 dropped
             await threat.act(db, {"path": "/api/x", "ip": "10.0.0.1", "actor": {"id": f"u{n}", "role": "dealer"}},
                              f"u{n}", "automation")
-        for n in range(6):  # critical: all written, all blocked
+        for n in range(50):  # critical, each from a new address: 4 written (and blocked), 46 dropped
             await api.get("/api/internal/x", headers={"X-Forwarded-For": f"198.51.100.{n}"})
-        blocked = {(await api.get("/api/app-config", headers={"X-Forwarded-For": f"198.51.100.{n}"})).status_code
-                   for n in range(6)}
-        clock[0] += 60  # the minute rolls over; the next finding writes the count
-        await threat.act(db, {"path": "/api/x", "ip": "10.0.0.1", "actor": {"id": "u9", "role": "dealer"}}, "u9", "automation")
+        blocked = [(await api.get("/api/app-config", headers={"X-Forwarded-For": f"198.51.100.{n}"})).status_code
+                   for n in range(50)].count(429)
+        logged_at_once = len(errors)
+        clock[0] += 60  # the minute rolls over; any request (no new finding needed) writes the counts
+        await api.get("/api/app-config", headers={"X-Forwarded-For": "192.0.2.1"})
         counts = {s: await db.security_events.count_documents({"signal": s}) for s in ("automation", "honeypot", "dropped")}
-        return counts, blocked, await db.security_events.find_one({"signal": "dropped"}, {"_id": 0})
+        return counts, blocked, logged_at_once, await db.security_events.find_one({"signal": "dropped"}, {"_id": 0})
 
-    counts, blocked, dropped = with_governance(monkeypatch, scenario)
-    assert counts == {"automation": 4, "honeypot": 6, "dropped": 1} and blocked == {429}
-    assert dropped["dropped"] == 2 and dropped["status"] == "open"
+    counts, blocked, logged_at_once, dropped = with_governance(monkeypatch, scenario)
+    assert counts == {"automation": 3, "honeypot": 4, "dropped": 1} and blocked == 4  # unrecorded is not acted on
+    assert dropped["dropped"] == {"automation": 2, "honeypot": 46} and dropped["dropped_total"] == 48
+    assert dropped["status"] == "open" and dropped["severity"] == "high"
+    assert logged_at_once == 2 and len(errors) == 3  # one per signal at once, one when recorded
 
 
 def test_a_repeated_tripwire_is_one_finding_a_window(monkeypatch):

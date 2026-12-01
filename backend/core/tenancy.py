@@ -105,8 +105,8 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     (suspension, archive), and the group (its dealerships, its deletion). Every revocation, whichever route makes it,
     writes one of these rows, so it either committed before this check and is seen, or waits for the row lock until
     the purchase has committed. One protocol, no per-route lock to forget. The session itself is checked as on
-    every request: ended (sessions_valid_from, sv) or issued under another password (pwv) refuses. An MFA change
-    ends sessions (sessions_valid_from), so it is caught here too.
+    every request: ended (the session generation sv, or the sessions_valid_from cut-off) or issued under another
+    password (pwv) refuses; a session without sv is refused. An MFA change ends sessions, so it is caught here too.
 
     Lock order, the same in every purchase: the user row, then the dealerships one by one sorted by id, then the
     group (after the wallet-spend lock spend_guard took first). So two purchases never wait on each other in a
@@ -114,7 +114,7 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     and rolls one transaction back whole (an error, nothing charged), never a hang."""
     from datetime import datetime, timezone
 
-    from core.auth import password_version
+    from core.auth import _epoch, password_version
     from core.db import db
     if user.get("view_all"):
         raise HTTPException(400, ALL_REFUSED)
@@ -124,8 +124,8 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     if (me.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
         raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
     session = user.get("_session") or {}
-    ended = me.get("sessions_valid_from") or 0
-    if (ended and session.get("iat", 0) <= ended) or (session.get("sv") is not None and session["sv"] != ended) \
+    ended = me.get("sessions_valid_from") or 0  # the time cut-off; sv is the session generation counter (#83)
+    if (ended and session.get("iat", 0) <= ended) or session.get("sv") != _epoch(me) \
             or (session.get("pwv") and session["pwv"] != password_version(me.get("password_hash"))):
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if me.get("role") == "admin":  # the role as it is now, not as the session says

@@ -108,13 +108,12 @@ async def security_user_action(user_id: str, action: UserAction, body: ActionBod
     if (ask := step_up(request)) is not None:
         return ask
     now = datetime.now(timezone.utc).isoformat()
-    changes = {
-        "lock": ({"security_locked_at": now, **end_sessions()}, {}),
-        "unlock": ({}, {"security_locked_at": "", "security_hold_until": ""}),
-        "release": ({}, {"security_hold_until": ""}),
-        "sign-out": (end_sessions(), {}),
+    update = {  # end_sessions() wraps a whole update: it adds the session generation and time cut-off (#83)
+        "lock": end_sessions({"$set": {"security_locked_at": now}}),
+        "unlock": {"$unset": {"security_locked_at": "", "security_hold_until": ""}},
+        "release": {"$unset": {"security_hold_until": ""}},
+        "sign-out": end_sessions(),
     }[action]
-    update = {k: v for k, v in (("$set", changes[0]), ("$unset", changes[1])) if v}
     async with operator_transaction(request, current):
         user = (await db.users.find_locked({"id": user_id}) or [None])[0]
         if not user:

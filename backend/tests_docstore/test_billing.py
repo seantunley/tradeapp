@@ -291,7 +291,7 @@ def test_guarded_purchases_never_deadlock_the_pool(monkeypatch):
                                                "wallet_credit_cents": 100000} for i in range(3)])
 
         async def buy(n, dealership):
-            async with billing.spend_guard(dealership, "reports", {"id": "adm", "role": "admin"}):
+            async with billing.spend_guard(dealership, "reports", {"id": "adm", "role": "admin", "_session": {"iat": 9e9, "sv": 0}}):
                 await db.report_orders.insert_one({"id": f"r{n}", "dealership_id": dealership, "type": "t",
                                                    "billing_charge_cents": 1000, "status": "delivered"})
         await asyncio.wait_for(buy(0, "D0"), 15)                               # pool of one: no second connection
