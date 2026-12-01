@@ -501,6 +501,11 @@ async def me(current: dict = Depends(get_current_user)):
                     "dealership": rb_dship_name,
                     "code": current.get("referred_by_code") or referrer.get("referral_code"),
                 }
+    if current.get("dealership_ids"):  # a group manager: the dealerships the app lets them switch between
+        names = {d["id"]: d.get("name") for d in await db.dealerships.find(
+            {"id": {"$in": current["dealership_ids"]}}, {"_id": 0, "id": 1, "name": 1}).to_list(100)}
+        current["dealer_group"] = {"id": current["dealer_group_id"], "name": current.get("dealer_group_name"),
+                                   "dealerships": [{"id": i, "name": names.get(i) or i} for i in current["dealership_ids"]]}
     current["is_manager"] = is_manager(current)
     current["is_cover_agent"] = is_cover_agent(current)
     current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds

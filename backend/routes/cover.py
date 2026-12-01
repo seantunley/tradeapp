@@ -42,6 +42,7 @@ from pydantic import BaseModel, Field
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core.tenancy import dealership_scope, owns
 from core.notifications import send_push_gated
 from core.util import now_utc
 
@@ -144,7 +145,7 @@ async def list_declined_cover_submissions(
         because the list endpoint auto-clears the decline, but we belt-
         and-braces filter here too)
     """
-    my_dealership = current.get("dealership_id")
+    my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
@@ -159,7 +160,7 @@ async def list_declined_cover_submissions(
         {
             "id": {"$in": sub_ids},
             "status": {"$in": ["pending", "priced"]},
-            "dealership_id": {"$ne": my_dealership},
+            "dealership_id": {"$nin": my_dealerships},
         },
         {
             "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
@@ -213,7 +214,7 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
     are also hidden — unless they've placed a cover on it since (in
     which case the decline is auto-cleared server-side).
     """
-    my_dealership = current.get("dealership_id")
+    my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     # Load the set of submission ids this agent has declined. We keep
     # this in a dedicated collection so undecline / audit is trivial.
     declined_docs = await db.cover_declines.find(
@@ -224,7 +225,7 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
     cursor = db.submissions.find(
         {
             "status": {"$in": ["pending", "priced"]},
-            "dealership_id": {"$ne": my_dealership},
+            "dealership_id": {"$nin": my_dealerships},
         },
         {
             "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
@@ -299,7 +300,7 @@ async def decline_cover_submission(
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if sub.get("dealership_id") == current.get("dealership_id"):
+    if await owns(current, sub):
         raise HTTPException(403, "You cannot decline your own stock.")
     await db.cover_declines.update_one(
         {"agent_user_id": current["id"], "submission_id": sub_id},
@@ -330,7 +331,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if sub.get("dealership_id") == current.get("dealership_id"):
+    if await owns(current, sub):
         raise HTTPException(403, "You cannot cover your own stock.")
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
@@ -383,13 +384,13 @@ async def place_cover_offer(
         assert_dealership_active as _assert_active_billing,
         _recompute_wallet as _recompute_wallet_billing,
     )
-    if current.get("dealership_id"):
-        await _assert_active_billing(current["dealership_id"], feature="Give Cover")
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if sub.get("dealership_id") == current.get("dealership_id"):
+    if await owns(current, sub):  # own dealership, or any dealership in the agent's group
         raise HTTPException(403, "You cannot cover your own stock.")
+    if current.get("dealership_id"):
+        await _assert_active_billing(current["dealership_id"], feature="Give Cover")
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     note = (payload.get("note") or "").strip() or None
@@ -559,7 +560,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     if not sub:
         raise HTTPException(404, "Submission not found")
     is_admin = current.get("role") == "admin"
-    is_owner = sub.get("dealership_id") and sub["dealership_id"] == current.get("dealership_id")
+    is_owner = await owns(current, sub)
     if not (is_admin or is_owner):
         # Pricing agent: only their own cover on this sub.
         if is_cover_agent(current):

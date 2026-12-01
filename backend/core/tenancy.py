@@ -3,6 +3,9 @@ answers the same way and wider access (dealer groups) is added here, not in each
 
 - TradeAPP admins: every dealership (scope None).
 - Dealer users: their own dealership.
+- Group managers (a dealer user with dealer_group_id): their own dealership plus every dealership in the group.
+  They act for one of them at a time (the app's X-Dealership-Id header, checked in attach_group), so records
+  they create and bill go to that dealership, or view all of them at once ("all") on list screens.
 Cover agents' blind read of other dealerships' submissions is a separate, narrower rule
 (core.dealerships._can_access_submission) used only where the response hides the owner and TradeAPP's price."""
 from __future__ import annotations
@@ -18,8 +21,34 @@ async def dealership_scope(user: dict) -> Optional[frozenset[str]]:
     """None means every dealership. Otherwise the dealerships this user acts for (possibly none)."""
     if user.get("role") == "admin":
         return None
+    if user.get("dealership_ids"):
+        return frozenset(user["dealership_ids"])
     own = await _get_user_dealership_id(user)
     return frozenset([own]) if own else frozenset()
+
+
+async def visible_dealerships(user: dict):
+    """The `dealership_id` value for a list query: the acting dealership, or all of a group manager's dealerships
+    when they view them together. Admins are handled by the caller (no filter)."""
+    if user.get("view_all") and user.get("dealership_ids"):
+        return {"$in": list(user["dealership_ids"])}
+    return await _get_user_dealership_id(user)
+
+
+async def attach_group(user: dict, acting: Optional[str]) -> None:
+    """For a group manager: the group's dealerships, and the one this request acts for. Called for every request
+    by core.auth, so removing someone from a group or a dealership from a group applies at once."""
+    from core.db import db
+    home = user.get("dealership_id")
+    group = await db.dealer_groups.find_one({"id": user["dealer_group_id"]}, {"_id": 0, "dealership_ids": 1, "name": 1})
+    ids = list(dict.fromkeys([d for d in [home, *((group or {}).get("dealership_ids") or [])] if d]))
+    user.update(dealership_ids=ids, home_dealership_id=home, dealer_group_name=(group or {}).get("name"))
+    if acting == "all":
+        user["view_all"] = True
+    elif acting and acting != home:
+        if acting not in ids:
+            raise HTTPException(403, "That dealership is not one of yours.")
+        user["dealership_id"] = acting
 
 
 async def owns(user: dict, record: dict) -> bool:

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from core.auth import get_current_user, is_manager
 from core.db import db
+from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
 from core.deals import _compute_deal_profit, _sanitise_deal_int
 
@@ -54,9 +55,7 @@ async def update_submission_deal(
     if not sub:
         raise HTTPException(404, "Submission not found")
 
-    owner_dship = sub.get("dealership_id")
-    my_dship = await _get_user_dealership_id(current)
-    if not (owner_dship and owner_dship == my_dship) and sub.get("dealer_id") != current.get("id"):
+    if not await owns(current, sub):
         raise HTTPException(403, "Only dealers on the vehicle's dealership can update deal tracking.")
 
     prev = sub.get("deal") or {}
@@ -219,12 +218,8 @@ async def patch_submission_identity(
     # identity-related patch endpoints.
     role = current.get("role")
     if role != "admin":
-        owner_dship = sub.get("dealership_id")
-        my_dship = await _get_user_dealership_id(current)
-        if not (owner_dship and owner_dship == my_dship) and sub.get("dealer_id") != current.get("id"):
-            raise HTTPException(
-                403, "Only the submitting dealership can edit this submission.",
-            )
+        if not await owns(current, sub):
+            raise HTTPException(403, "Only the submitting dealership can edit this submission.")
 
     # Normalise + validate each candidate field. Server-side validation
     # is authoritative; the client's `textTransform: "uppercase"` is a

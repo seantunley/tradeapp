@@ -89,12 +89,8 @@ async def _can_access_submission(sub: dict, user: dict) -> bool:
     Falls back to the legacy `dealer_id == user.id` check for
     pre-migration submissions that don't yet carry a `dealership_id`.
     """
-    if user.get("role") == "admin":
-        return True
-    if sub.get("dealership_id"):
-        if sub["dealership_id"] == await _get_user_dealership_id(user):
-            return True
-    elif sub.get("dealer_id") == user.get("id"):
+    from core.tenancy import owns  # the owner rule, dealer groups included (core.tenancy imports this module)
+    if await owns(user, sub):
         return True
     # Pricing agents: cross-dealership read-only access for cover placement.
     if is_cover_agent(user):

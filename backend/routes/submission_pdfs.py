@@ -33,10 +33,7 @@ async def download_profit_analysis_pdf(
     if not sub:
         raise HTTPException(404, "Submission not found")
     if current.get("role") != "admin":
-        my_dship = await _get_user_dealership_id(current)
-        same_dship = sub.get("dealership_id") and sub.get("dealership_id") == my_dship
-        legacy_owner = sub.get("dealer_id") == current.get("id")
-        if not (same_dship or legacy_owner):
+        if not await owns(current, sub):
             raise HTTPException(403, "Not authorized")
     deal = sub.get("deal") or {}
     profit = _compute_deal_profit(deal)

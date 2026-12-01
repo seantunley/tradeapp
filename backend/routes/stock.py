@@ -87,6 +87,7 @@ from pydantic import BaseModel, Field
 from core.auth import is_manager, is_cover_agent, get_current_user
 from core.db import db
 from core.dealerships import _get_user_dealership_id
+from core.tenancy import owns, visible_dealerships
 from core.deals import _sanitise_deal_int
 from core.util import now_utc
 
@@ -200,7 +201,7 @@ async def _scope_query(current: dict) -> dict:
     if my_dship:
         return {
             "$or": [
-                {"dealership_id": my_dship},
+                {"dealership_id": await visible_dealerships(current)},
                 {"dealer_id": current.get("id")},
             ]
         }
@@ -279,9 +280,7 @@ async def _can_write_stock(current: dict, item: dict) -> bool:
         return True
     if not is_manager(current):
         return False
-    my_dship = await _get_user_dealership_id(current)
-    return (item.get("dealership_id") and item.get("dealership_id") == my_dship) or \
-        item.get("dealer_id") == current.get("id")
+    return await owns(current, item)
 
 
 # ==================== Transfer / Un-transfer ====================
@@ -314,9 +313,7 @@ async def transfer_to_stock(
     if current.get("role") != "admin":
         if not is_manager(current):
             raise HTTPException(403, "Only managerial users can transfer vehicles to stock.")
-        my_dship = await _get_user_dealership_id(current)
-        owner = sub.get("dealership_id")
-        if not (owner and owner == my_dship) and sub.get("dealer_id") != current.get("id"):
+        if not await owns(current, sub):
             raise HTTPException(403, "You can only transfer submissions from your dealership.")
 
     # Rule 1 — must have a committed price we can transfer against.
@@ -439,9 +436,7 @@ async def untransfer_from_stock(
     if current.get("role") != "admin":
         if not is_manager(current):
             raise HTTPException(403, "Only managerial users can un-transfer stock.")
-        my_dship = await _get_user_dealership_id(current)
-        owner = sub.get("dealership_id")
-        if not (owner and owner == my_dship) and sub.get("dealer_id") != current.get("id"):
+        if not await owns(current, sub):
             raise HTTPException(403, "You can only un-transfer stock from your dealership.")
 
     if stock and stock.get("sold") is True:
