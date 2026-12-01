@@ -48,7 +48,7 @@ export function ProtectionView() {
             <Text style={s.body}>{`Needs: ${backups.needs}.`}</Text>
             <Text style={s.meta}>
               Until the backup job reports, this shows planned, never healthy. Decided: Railway backups plus an offline escrow copy
-              (Security Architecture SD-4); the runbook "Backup missed or old" applies.
+              (Security Architecture SD-4); the runbook “Backup missed or old” applies.
             </Text>
           </View>
         ) : backups ? (

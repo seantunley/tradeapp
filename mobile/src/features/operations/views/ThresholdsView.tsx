@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { formatDateTime, parseTime } from "../model";
 import { useThresholds } from "../noc/shared";
-import { MEASURE_LABEL, type Thresholds } from "../noc/thresholds";
+import { MEASURE_LABEL } from "../noc/thresholds";
 import { Button, Card, useOpsStyles } from "../ui";
 
 type Draft = Record<string, { warn: string; crit: string }>;
@@ -12,25 +12,23 @@ type Draft = Record<string, { warn: string; crit: string }>;
 export function ThresholdsView() {
   const { s, c } = useOpsStyles();
   const { th, meta } = useThresholds();
-  const [draft, setDraft] = useState<Draft>({});
+  const [draft, setDraft] = useState<Draft>({}); // only what was typed; everything else shows the stored level
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => {
-    setDraft(Object.fromEntries(Object.entries(th).map(([k, v]) => [k, { warn: String(v.warn), crit: String(v.crit) }])));
-  }, [th]);
-  const changed = Object.entries(draft).filter(([k, v]) => th[k] && (Number(v.warn) !== th[k].warn || Number(v.crit) !== th[k].crit));
-  const invalid = Object.entries(draft).some(([, v]) => !Number.isFinite(Number(v.warn)) || !Number.isFinite(Number(v.crit)) || v.warn === "" || v.crit === "");
+  const value = (k: string, f: "warn" | "crit") => draft[k]?.[f] ?? String(th[k][f]);
+  const keys = Object.keys(th);
+  const changed = keys.filter((k) => Number(value(k, "warn")) !== th[k].warn || Number(value(k, "crit")) !== th[k].crit);
+  const invalid = keys.some((k) => (["warn", "crit"] as const).some((f) => value(k, f) === "" || !Number.isFinite(Number(value(k, f)))));
 
   async function save() {
     setBusy(true);
     setOutcome(null);
     try {
-      const values = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, { warn: Number(v.warn), crit: Number(v.crit) }]));
-      const res = (await apiFetch("/api/operations/thresholds", { method: "PUT", body: JSON.stringify({ values, reason }) })) as { thresholds: Thresholds };
-      setOutcome({ ok: true, text: `Saved: ${changed.length} level${changed.length === 1 ? "" : "s"} changed.` });
-      setReason("");
-      setDraft(Object.fromEntries(Object.entries(res.thresholds).map(([k, v]) => [k, { warn: String(v.warn), crit: String(v.crit) }])));
+      const values = Object.fromEntries(keys.map((k) => [k, { warn: Number(value(k, "warn")), crit: Number(value(k, "crit")) }]));
+      await apiFetch("/api/operations/thresholds", { method: "PUT", body: JSON.stringify({ values, reason }) });
+      setOutcome({ ok: true, text: `Saved: ${changed.length} level${changed.length === 1 ? "" : "s"} changed. Every operator sees them within a minute.` });
+      setReason(""); // the typed values stay on screen until the stored ones arrive with the same numbers
     } catch (e: any) {
       setOutcome({ ok: false, text: `Not saved. ${e?.message ?? ""}` });
     } finally {
@@ -38,8 +36,8 @@ export function ThresholdsView() {
     }
   }
   const input = (k: string, f: "warn" | "crit") => (
-    <TextInput testID={`th-${k}-${f}`} value={draft[k]?.[f] ?? ""} keyboardType="decimal-pad" accessibilityLabel={`${MEASURE_LABEL[k] ?? k} ${f === "warn" ? "warning" : "critical"} level`}
-      onChangeText={(v) => setDraft((d) => ({ ...d, [k]: { ...d[k], [f]: v } }))}
+    <TextInput testID={`th-${k}-${f}`} value={value(k, f)} keyboardType="decimal-pad" accessibilityLabel={`${MEASURE_LABEL[k] ?? k} ${f === "warn" ? "warning" : "critical"} level`}
+      onChangeText={(v) => setDraft((d) => ({ ...d, [k]: { warn: value(k, "warn"), crit: value(k, "crit"), [f]: v } }))}
       style={[s.body, s.number, { width: 100, borderWidth: 1, borderColor: f === "warn" ? c.warning : c.danger, borderRadius: 8, paddingHorizontal: 8, minHeight: 34, textAlign: "right" }]} />
   );
 

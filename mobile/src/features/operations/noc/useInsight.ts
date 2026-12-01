@@ -11,7 +11,8 @@ export type Insight<T> = { data: T | null; failing: boolean; receivedAt: number 
  * failing, so a view never goes blank when the server stops answering. `path` null: not polling.
  */
 export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> {
-  const [state, setState] = useState<Insight<T>>({ data: null, failing: false, receivedAt: null });
+  // Each reading remembers the path it answers, so a view never shows another path's reading.
+  const [state, setState] = useState<Insight<T> & { path: string | null }>({ path: null, data: null, failing: false, receivedAt: null });
   useEffect(() => {
     if (!path) return;
     let stopped = false;
@@ -22,15 +23,14 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
       const timeout = setTimeout(() => controller?.abort(), TIMEOUT_MS);
       try {
         const data = (await apiFetch(path!, { signal: controller.signal })) as T;
-        if (!stopped) setState({ data, failing: false, receivedAt: Date.now() });
+        if (!stopped) setState({ path, data, failing: false, receivedAt: Date.now() });
       } catch {
-        if (!stopped) setState((s) => ({ ...s, failing: true }));
+        if (!stopped) setState((s) => (s.path === path ? { ...s, failing: true } : { path, data: null, failing: true, receivedAt: null }));
       } finally {
         clearTimeout(timeout);
         if (!stopped) timer = setTimeout(poll, everyMs);
       }
     }
-    setState((s) => ({ ...s, data: null, receivedAt: null })); // a new path: never show another path's reading
     poll();
     return () => {
       stopped = true;
@@ -38,5 +38,5 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
       controller?.abort();
     };
   }, [path, everyMs]);
-  return state;
+  return state.path === path ? state : { data: null, failing: false, receivedAt: null };
 }

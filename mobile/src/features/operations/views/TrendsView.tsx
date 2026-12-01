@@ -33,7 +33,7 @@ export function TrendsView() {
   const { th } = useThresholds();
   const [hours, setHours] = useState(6);
   const got = useInsight<HistoryRange>(`/api/operations/history?hours=${Math.min(168, hours * 2)}`, 60000);
-  const end = got.receivedAt ?? Date.now();
+  const end = got.receivedAt ?? 0; // the time of the reading on screen (no reading: nothing is drawn)
   const start = end - hours * 3600000;
   const charts = useMemo(() => {
     const pts = got.data?.points ?? [];
