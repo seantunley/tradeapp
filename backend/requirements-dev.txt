@@ -207,6 +207,8 @@ requests==2.34.2
     #   -r requirements.txt
     #   google-auth
     #   google-genai
+segno==1.6.6
+    # via -r requirements.txt
 six==1.17.0
     # via
     #   -r requirements.txt
