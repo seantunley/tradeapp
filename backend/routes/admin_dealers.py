@@ -3,18 +3,20 @@ from __future__ import annotations
 
 import asyncio
 import re
+import secrets
 import uuid
 from typing import Optional
 
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr
 from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
-from core.auth import hash_password, require_admin
+from core import login_guard
+from core.auth import hash_password, require_admin, validate_new_password
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.storage import upload_image_to_cloudinary
@@ -38,7 +40,7 @@ class DealerEditRequest(BaseModel):
 
 
 class DealerPasswordReset(BaseModel):
-    new_password: str = Field(min_length=6)
+    new_password: Optional[str] = None  # empty: the server generates a strong one and returns it once
 
 
 class DealerActiveToggle(BaseModel):
@@ -209,6 +211,7 @@ async def admin_add_user_to_dealership(
     existing = await db.users.find_one({"email": payload.email.lower()})
     if existing:
         raise HTTPException(409, "Email already registered")
+    await validate_new_password(payload.password)
 
     # SA ID — 13 digits + valid date of birth + Luhn checksum.
     ok, msg = validate_sa_id(payload.sa_id_number)
@@ -404,11 +407,15 @@ async def admin_reset_dealer_password(
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
+    new_password = payload.new_password or secrets.token_urlsafe(12)  # 16 characters, 96 random bits
+    if payload.new_password:
+        await validate_new_password(new_password)
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"password_hash": await asyncio.to_thread(hash_password, payload.new_password)}},
+        {"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}},
     )
-    return {"status": "password_reset"}
+    await login_guard.clear(user["email"])
+    return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
 
 
 @router.post("/admin/dealers/{dealer_id}/active")
