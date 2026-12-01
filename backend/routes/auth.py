@@ -448,15 +448,15 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     new_hash = await asyncio.to_thread(hash_password, new_password)
     await db.users.update_one(
         {"id": user_id},
-        {"$set": {
+        # A reset signs the account out everywhere (a stolen session stops working).
+        end_sessions({"$set": {
             "password_hash": new_hash,
             # Reset lockout state so a locked account can log in again
             # immediately after a successful reset.
             "failed_login_count": 0,
             "account_locked_until": None,
             "password_updated_at": datetime.now(timezone.utc).isoformat(),
-            **end_sessions(),  # a reset signs the account out everywhere (a stolen session stops working)
-        }},
+        }}),
     )
 
     return {"status": "ok", "message": "Password updated. You can now sign in."}
