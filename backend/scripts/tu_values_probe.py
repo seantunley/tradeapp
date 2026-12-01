@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Throwaway: hit POST https://api.kredo.co.za/public/tu_values with the
 sample body from Dave's TU_Values_API_Test_Report, using the existing
-Kredo auth pattern (x-api-key + authorizationToken bearer from the
-identity host). Prints the full response JSON and basic timing info so
+Kredo auth pattern (x-api-key + authorizationToken, signed in on the
+same host). Prints the full response JSON and basic timing info so
 we can confirm the monetary field names before building the production
 route.
 
@@ -26,7 +26,6 @@ except Exception:
 import httpx  # noqa: E402
 
 BASE_URL = os.environ.get("KREDO_BASE_URL", "https://api.kredo.co.za").rstrip("/")
-IDENTITY_URL = (os.environ.get("KREDO_IDENTITY_BASE_URL") or BASE_URL).rstrip("/")
 API_KEY = os.environ.get("KREDO_API_KEY")
 USERNAME = os.environ.get("KREDO_USERNAME")
 PASSWORD = os.environ.get("KREDO_PASSWORD")
@@ -73,20 +72,19 @@ def main():
         print("ERROR: KREDO_API_KEY / KREDO_USERNAME / KREDO_PASSWORD not set in backend/.env", file=sys.stderr)
         sys.exit(2)
 
-    print(f"Identity host : {IDENTITY_URL}")
-    print(f"Data host     : {BASE_URL}")
+    print(f"Kredo host : {BASE_URL}")
     print()
 
     with httpx.Client(timeout=httpx.Timeout(60.0, connect=5.0)) as http:
         # ---- Auth ----
         t0 = time.time()
         r = http.post(
-            f"{IDENTITY_URL}/private/client/user/auth",
+            f"{BASE_URL}/private/client/user/auth",
             headers={"x-api-key": API_KEY, "Content-Type": "application/json"},
             json={"username": USERNAME, "password": PASSWORD},
         )
         auth_ms = int((time.time() - t0) * 1000)
-        print(f"[auth] POST {IDENTITY_URL}/private/client/user/auth -> HTTP {r.status_code}  ({auth_ms} ms)")
+        print(f"[auth] POST {BASE_URL}/private/client/user/auth -> HTTP {r.status_code}  ({auth_ms} ms)")
         if r.is_error:
             print(f"[auth] body: {r.text[:800]}")
             sys.exit(3)
@@ -158,8 +156,8 @@ def main():
             print("  (none found in top-level `data`; search deeper if needed)")
 
         print()
-        print("Auth header that worked: `x-api-key` + `authorizationToken` (bearer from "
-              "identity host). Same as /api/kredo/value.")
+        print("Auth header that worked: `x-api-key` + `authorizationToken` (signed in on the "
+              "same host). Same as /api/kredo/value.")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput,
   Modal, Pressable, Platform, Linking, Alert,
+  type KeyboardTypeOptions, type StyleProp, type ViewStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -883,7 +884,20 @@ function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
   );
 }
 
-function FormField({ label, value, onChangeText, keyboardType, multiline, placeholder, styles, style }: any) {
+type CockpitStyles = ReturnType<typeof makeStyles>;
+
+type FormFieldProps = {
+  label: string;
+  value: unknown;
+  onChangeText: (text: string) => void;
+  keyboardType?: KeyboardTypeOptions;
+  multiline?: boolean;
+  placeholder?: string;
+  styles: CockpitStyles;
+  style?: StyleProp<ViewStyle>;
+};
+
+function FormField({ label, value, onChangeText, keyboardType, multiline, placeholder, styles, style }: FormFieldProps) {
   const colors = useCockpitColors();
   return (
     <View style={[{ marginBottom: 10 }, style]}>
@@ -901,7 +915,15 @@ function FormField({ label, value, onChangeText, keyboardType, multiline, placeh
   );
 }
 
-function ChoiceList({ label, items, value, onChange, styles }: any) {
+type ChoiceListProps = {
+  label: string;
+  items: { id: string; label: string }[];
+  value: string;
+  onChange: (id: string) => void;
+  styles: CockpitStyles;
+};
+
+function ChoiceList({ label, items, value, onChange, styles }: ChoiceListProps) {
   const colors = useCockpitColors();
   return (
     <View style={{ marginTop: 6 }}>
@@ -909,7 +931,7 @@ function ChoiceList({ label, items, value, onChange, styles }: any) {
       <ScrollView style={{ maxHeight: 160 }}>
         {items.length === 0 ? (
           <Text style={styles.muted}>Nothing to match.</Text>
-        ) : items.map((it: any) => (
+        ) : items.map((it) => (
           <TouchableOpacity
             key={it.id}
             style={[styles.choiceRow, value === it.id && styles.choiceRowActive]}

@@ -50,7 +50,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     // R100 billing row into `report_orders`, and updates the cache. We
     // then refetch the submission so `sub.report_orders` includes the
     // new row and the card flips from "Order" to "View" instantly.
-    if ((confirmReport.type as string) === "kredo_vin_history") {
+    if (confirmReport.type === "kredo_vin_history") {
       setConfirmReport(null);
       setOrderingReportType("kredo_vin_history");
       try {
