@@ -5,7 +5,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Response, HTTPException
+from fastapi import APIRouter, Depends, Query, Response, HTTPException
 from core.operations_store import store
 from core.operations_registry import provider_health
 from core.operations_deployments import deployments
@@ -111,7 +111,9 @@ async def collect():
             counts = modules.setdefault(module, {"requests": 0, "errors": 0})
             counts["requests"] += 1
             counts["errors"] += int(status >= 500)
-    return {"jobs": jobs, "modules": modules, "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
+    from core import ops_telemetry
+    return {"jobs": jobs, "modules": modules,
+            "endpoints": ops_telemetry.endpoints.summary(1)[:30], "flows": ops_telemetry.outbound.summary(1), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
                          {"id": "database", "status": db["status"]}] + providers,
@@ -186,10 +188,11 @@ async def ready(response: Response):
 
 
 @router.get("/history")
-async def history(response: Response, _admin: dict = Depends(require_admin)):
+async def history(response: Response, hours: int = Query(1, ge=1, le=168), _admin: dict = Depends(require_admin)):
+    """Stored minutes for the last `hours` (up to 7 days), averaged into at most ~360 points per instance."""
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        return {"points": await store.history()}
+        return {"hours": hours, "points": await store.history(hours)}
     except Exception:
         raise HTTPException(503, "Operations history unavailable") from None
 

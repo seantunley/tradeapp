@@ -256,6 +256,10 @@ app.include_router(billing_router)
 
 from routes.operations import router as operations_router, observe as observe_operations, collector_loop, register_job
 api_router.include_router(operations_router)
+from core import ops_telemetry  # noqa: E402
+from routes.operations_insights import router as operations_insights_router  # noqa: E402
+api_router.include_router(operations_insights_router)
+ops_telemetry.install_outbound()  # the data flows view: every outbound call, by provider
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
 app.include_router(governance_router)
@@ -316,9 +320,13 @@ async def _operations_metrics(request, call_next):
         if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/operations/"):
             route = request.scope.get("route")
             template = getattr(route, "path", "")
+            if template and not template.startswith("/api/"):
+                template = "/api" + template  # the api router's routes carry their path without the mount prefix
             # Only registered route templates, never user-supplied URLs or identifiers.
             module = template.split("/")[2] if template.startswith("/api/") else "other"
-            observe_operations(status, (monotonic() - start) * 1000, module)
+            elapsed = (monotonic() - start) * 1000
+            observe_operations(status, elapsed, module)
+            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed)
 
 
 # ============ Startup seed ============

@@ -8,9 +8,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-DEFAULT_SERVICES = ("replication", "secondary_host", "external_monitor", "background_jobs",
-                    "storage", "authentication", "billing", "payments", "webhooks",
-                    "vehicle_reports", "email", "push", "ai", "deployment")
+from core.operations_catalogue import CATALOGUE, planned
+
+# Measured elsewhere (the request meter and the database probe) or not a server-side service.
+DEFAULT_SERVICES = tuple(s["id"] for s in CATALOGUE if s["id"] not in ("api", "database", "web", "mobile"))
+_PLANNED = {s["id"]: s for s in CATALOGUE}
 _cache = None
 _lock = asyncio.Lock()
 
@@ -56,7 +58,8 @@ async def provider_health():
         async with httpx.AsyncClient(timeout=2, follow_redirects=False, trust_env=False,
                                      limits=httpx.Limits(max_connections=5)) as http:
             checked = await asyncio.gather(*(check(key, value, http) for key,value in endpoints.items()))
-        services = [{"id": key, "status": "unknown", "source": "not monitored"}
+        services = [{"id": key, "status": "planned", "source": "not built yet", "needs": _PLANNED[key]["needs"]}
+                    if planned(_PLANNED[key]) else {"id": key, "status": "unknown", "source": "not monitored"}
                     for key in DEFAULT_SERVICES if key not in endpoints] + checked
         if invalid:
             services.append({"id": "probe_configuration", "status": "failed", "source": "invalid configuration"})

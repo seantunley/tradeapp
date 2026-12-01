@@ -71,15 +71,27 @@ class OperationsStore:
                 await conn.execute("DELETE FROM ops.snapshots WHERE observed_at < now()-interval '7 days'")
                 await conn.execute("DELETE FROM ops.incidents WHERE resolved_at < now()-interval '90 days'")
 
-    async def history(self):
+    async def history(self, hours=1):
+        """Per instance, minutes averaged into buckets of max(1, hours*60/360) minutes, newest first. Requests and
+        errors are summed over the bucket (exact); latencies and sizes are averaged."""
         if not await self.connect():
             return []
+        step = max(1, hours * 60 // 360)
         async with self.pool.acquire(timeout=2) as conn:
-            rows = await conn.fetch("""SELECT instance,observed_at,payload FROM ops.history
-                WHERE observed_at > now()-interval '1 hour' ORDER BY observed_at DESC LIMIT 600""")
-        return [{"instance":r["instance"],"at":r["observed_at"].isoformat(),
-                 "database_ms":json.loads(r["payload"]).get("database",{}).get("latency_ms"),
-                 "api_p95_ms":json.loads(r["payload"]).get("api",{}).get("p95_ms")} for r in rows]
+            rows = await conn.fetch("""SELECT instance,
+                    date_bin(make_interval(mins => $2), observed_at, timestamptz '2000-01-01') AS at,
+                    avg((payload->'database'->>'latency_ms')::float) AS database_ms,
+                    avg((payload->'api'->>'p95_ms')::float) AS api_p95_ms,
+                    sum((payload->'api'->>'requests')::int) AS requests,
+                    sum((payload->'api'->>'errors')::int) AS errors,
+                    max((payload->'database'->>'size_bytes')::bigint) AS db_size_bytes,
+                    avg((payload->'database'->'stats'->>'numbackends')::float) AS connections
+                FROM ops.history WHERE observed_at > now() - make_interval(hours => $1)
+                GROUP BY 1, 2 ORDER BY 2 DESC LIMIT 4000""", hours, step)
+        return [{"instance": r["instance"], "at": r["at"].isoformat(), "minutes": step,
+                 **{k: (round(r[k], 2) if isinstance(r[k], float) else r[k])
+                    for k in ("database_ms", "api_p95_ms", "requests", "errors", "db_size_bytes", "connections")}}
+                for r in rows]
 
     async def read(self):
         if not await self.connect():
