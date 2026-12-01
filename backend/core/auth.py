@@ -84,9 +84,11 @@ def password_version(password_hash: Optional[str]) -> str:
 
 
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
-               amr=("pwd",), auth_time: Optional[float] = None) -> str:
+               amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
+               epoch: Optional[float] = None) -> str:
     """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
-    last checked (a step-up renews it)."""
+    last checked (a step-up renews it). `pwv` (or `password_hash`) binds it to a password, `epoch` to the user's
+    sessions_valid_from at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token)."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
@@ -99,6 +101,10 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
     }
     if password_hash is not None:  # bound to the password: any later change of password ends this session
         payload["pwv"] = password_version(password_hash)
+    if pwv is not None:
+        payload["pwv"] = pwv
+    if epoch is not None:
+        payload["sv"] = epoch
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
@@ -145,6 +151,8 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
     # At or before: a token issued in the same clock tick as a sign-out counts as signed out (Windows clocks tick
     # in ~15 ms steps, so equal times happen).
     if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
+        raise HTTPException(401, "You were signed out. Please sign in again.")
+    if "sv" in decoded and decoded["sv"] != (user.get("sessions_valid_from") or 0):  # ended since it was checked
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")

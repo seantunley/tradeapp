@@ -20,10 +20,11 @@ def _sign(user_id, email, role, amr=("pwd", "otp"), auth_time=None):
 async def _enrol(db, user):
     """An authenticator app for `user`, set up directly; returns its secret."""
     from core import mfa
-    await mfa.start_totp(user)
+    user = await db.users.find_one({"id": user["id"]}, {"_id": 0})  # as it is now (its session epoch)
+    await mfa.start_totp(user, "test")
     rec = await db.user_mfa.find_one({"user_id": user["id"]})
     secret = base64.b32encode(mfa._open(rec["pending_totp_secret"])).decode().rstrip("=")
-    await mfa.confirm_totp(user, code(secret, -1))
+    await mfa.confirm_totp(user, code(secret, -1), "test")
     await asyncio.sleep(0.05)  # past the tick in which confirming ended the user's sessions
     return secret
 

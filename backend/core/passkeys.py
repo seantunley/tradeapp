@@ -81,8 +81,9 @@ async def authentication_options() -> dict:
     return {"challenge_id": token, "options": json.loads(options_to_json(opts))}
 
 
-async def authenticate(challenge_id: str, credential: dict) -> dict:
-    """The user the passkey belongs to, or 400/401. Raises before any session can be issued."""
+async def authenticate(challenge_id: str, credential: dict) -> tuple[dict, str]:
+    """The user the passkey belongs to (read before the passkey is checked, so its session epoch and password are
+    the ones the sign-in is bound to) and the passkey's id, or 400/401. Raises before any session can be issued."""
     ch = await mfa.take_challenge(challenge_id, "passkey_signin")
     if not ch:
         raise HTTPException(400, "This passkey request has expired. Try again.")
@@ -93,6 +94,9 @@ async def authenticate(challenge_id: str, credential: dict) -> dict:
     handle = resp.get("userHandle") if isinstance(resp, dict) else None
     if handle and handle != bytes_to_base64url(pk["user_id"].encode()):
         raise HTTPException(401, "This passkey doesn't match its account.")
+    user = await db.users.find_one({"id": pk["user_id"]})
+    if not user:
+        raise HTTPException(401, "This passkey isn't registered with TradeAPP.")
     try:
         v = verify_authentication_response(
             credential=credential, expected_challenge=base64url_to_bytes(ch["challenge"]),
@@ -109,7 +113,4 @@ async def authenticate(challenge_id: str, credential: dict) -> dict:
                                          {"$set": {"sign_count": v.new_sign_count, "last_used_at": _now()}})
     if moved.modified_count != 1:
         raise HTTPException(401, "The passkey couldn't be verified.")
-    user = await db.users.find_one({"id": pk["user_id"]})
-    if not user:
-        raise HTTPException(401, "This passkey isn't registered with TradeAPP.")
-    return user
+    return user, pk["id"]

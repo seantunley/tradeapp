@@ -39,7 +39,8 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, get_current_user, hash_password, is_cover_agent, is_manager,
-                       needs_rehash, sign_download_grant, sign_token, validate_new_password, verify_password)
+                       needs_rehash, password_version, sign_download_grant, validate_new_password,
+                       verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -135,15 +136,22 @@ async def check_can_sign_in(user: dict) -> None:
 AMR = {"password": ("pwd",), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
 
 
-async def issue_session(user: dict, method: str = "password") -> dict:
-    """The session token and user payload, once every step of signing in has passed. `user` is the full record
-    just read, so the session is bound to the current password (pwv)."""
+async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[float] = None,
+                        pwv: Optional[str] = None, passkey_id: Optional[str] = None) -> dict:
+    """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
+    session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
+    read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
+    per-user lock and binds the token to them."""
     import governance
     await check_can_sign_in(user)
+    token, user = await mfa.issue_token(
+        user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+        pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+        amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+        passkey_id=passkey_id)
+    await check_can_sign_in(user)  # as it is now, not as it was read
     await login_guard.clear(user["email"])
     await login_guard.clear(f"mfa:{user['id']}")
-    token = sign_token(user["id"], user["email"], user["role"], password_hash=user.get("password_hash"),
-                       amr=AMR.get(method, ("pwd", "otp")))
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                             dealership_id=user.get("dealership_id"), details={"method": method})

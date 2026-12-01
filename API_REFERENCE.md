@@ -207,7 +207,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | POST | `/api/auth/mfa/enrol/confirm` | public | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
 | POST | `/api/auth/mfa/enrol/start` | public | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |
 | DELETE | `/api/auth/mfa/totp` | signed in | Removes the authenticator app (not an admin's or manager's last factor). Needs a recent step-up (428); ends every other session and returns this device's new `token`. |
-| POST | `/api/auth/mfa/totp/confirm` | signed in | Sets up or replaces the app; every other session ends and this device gets a new `token`. Rate limited per account. |
+| POST | `/api/auth/mfa/totp/confirm` | signed in | Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other session ends and this device gets a new `token`. Needs a recent step-up (428); a set-up from another session, older than 10 minutes, or from before the sessions were ended is refused (409). Rate limited per account. |
 | POST | `/api/auth/mfa/totp/setup` | signed in | A new pending authenticator secret. Needs a recent step-up (428). |
 | POST | `/api/auth/mfa/verify` | public | Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys). |
 | POST | `/api/auth/passkey/options` | public | A passkey sign-in challenge. Limited per address (5 unfinished in 15 minutes); each verify uses one. |

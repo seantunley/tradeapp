@@ -43,8 +43,8 @@ async def passkey_sign_in_options(request: Request):
 
 @router.post("/auth/passkey/verify")
 async def passkey_sign_in(payload: PasskeyResponse, request: Request):
-    user = await passkeys.authenticate(payload.challenge_id, payload.credential)
-    session = await issue_session(user, "passkey")
+    user, passkey_id = await passkeys.authenticate(payload.challenge_id, payload.credential)
+    session = await issue_session(user, "passkey", passkey_id=passkey_id)
     await login_guard.clear(_key(request)[0])
     return session
 

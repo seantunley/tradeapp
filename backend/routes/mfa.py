@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import login_guard, mfa
-from core.auth import current_session, recent_session, sign_token, verify_password
+from core.auth import current_session, password_version, recent_session, verify_password
 from core.db import db
 from routes.auth import check_can_sign_in, issue_session
 
@@ -51,16 +51,28 @@ async def _failed(user: dict, limit: tuple[str, str, str]) -> None:
 
 
 async def renewed(session: tuple[dict, dict], mark: float) -> str:
-    """A new token for this device after its sessions were ended at `mark`: same methods, same step-up time."""
+    """A new token for this device after its sessions were ended at `mark`: same methods, same step-up time, and
+    the same password the session was signed in with (its pwv, never simply the latest), refused (401) if the
+    password changed or the sessions were ended again since."""
     user, claims = session
-    rec = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
     await mfa.after(mark)
-    return sign_token(user["id"], user["email"], user["role"], password_hash=rec.get("password_hash"),
-                      amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"))
+    token, _ = await mfa.issue_token(user["id"], epoch_was=mark, pwv=claims.get("pwv"),
+                                     amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
+                                     refused=SIGNED_OUT)
+    return token
 
 
-async def _ticket_user(ticket: str, kind: str) -> dict:
-    """The ticket's user, re-read now: still allowed to sign in, and nothing reset or ended since it was issued."""
+SIGNED_OUT = "You were signed out. Please sign in again."
+
+
+def _setup_owner(session_claims: Optional[dict] = None, ticket: Optional[str] = None) -> str:
+    """Who started an authenticator-app set-up: this session (its issue time) or this sign-in ticket."""
+    return f"session:{session_claims['iat']}" if session_claims else f"ticket:{mfa._hash(ticket or '')}"
+
+
+async def _ticket_user(ticket: str, kind: str) -> tuple[dict, dict]:
+    """The ticket's user, re-read now (still allowed to sign in, and nothing reset or ended since it was issued),
+    and the ticket."""
     t = await mfa.peek_challenge(ticket, kind)
     user = t and await db.users.find_one({"id": t["user_id"]})
     # An enrolment ticket only sets up a FIRST factor: once one exists, it can't be used to replace it.
@@ -68,13 +80,13 @@ async def _ticket_user(ticket: str, kind: str) -> dict:
             or (kind == "mfa_enrol" and any(await mfa.factors(user["id"])))):
         raise HTTPException(401, mfa.EXPIRED)
     await check_can_sign_in(user)
-    return user
+    return user, t
 
 
 @router.post("/auth/mfa/verify")
 async def verify_code(payload: TicketCode, request: Request):
     """Step two for an admin or manager: a code from their authenticator app, or a recovery code."""
-    user = await _ticket_user(payload.ticket, "mfa_code")
+    user, ticket = await _ticket_user(payload.ticket, "mfa_code")
     limit = await _limit(user, request)
     kind = await mfa.check_code(user, payload.code)
     if not kind:
@@ -87,24 +99,25 @@ async def verify_code(payload: TicketCode, request: Request):
     if kind == "recovery":
         await governance.record("auth.recovery_code_used", "Signed in with a recovery code", entity_type="users",
                                 entity_id=user["id"])
-    return await issue_session(user, kind)
+    # As checked when the ticket was issued: the epoch, and the password verified then (a ticket without one: never).
+    return await issue_session(user, kind, epoch_was=ticket["epoch"], pwv=ticket.get("pwv", ""))
 
 
 @router.post("/auth/mfa/enrol/start")
 async def forced_enrol_start(payload: Ticket, request: Request):
     """An admin or manager with no second factor, straight after their password: set up an authenticator app."""
-    user = await _ticket_user(payload.ticket, "mfa_enrol")
+    user, _ = await _ticket_user(payload.ticket, "mfa_enrol")
     key, ip, attempt = await _limit(user, request)
     await login_guard.failed(key, ip, None, attempt)  # counts until the set-up succeeds (issue_session clears it)
-    return await mfa.start_totp(user)
+    return await mfa.start_totp(user, _setup_owner(ticket=payload.ticket))
 
 
 @router.post("/auth/mfa/enrol/confirm")
 async def forced_enrol_confirm(payload: TicketCode, request: Request):
-    user = await _ticket_user(payload.ticket, "mfa_enrol")
+    user, ticket = await _ticket_user(payload.ticket, "mfa_enrol")
     limit = await _limit(user, request)
     try:
-        codes, mark = await mfa.confirm_totp(user, payload.code)
+        codes, mark = await mfa.confirm_totp(user, payload.code, _setup_owner(ticket=payload.ticket))
     except HTTPException:
         await _failed(user, limit)
         raise
@@ -112,8 +125,9 @@ async def forced_enrol_confirm(payload: TicketCode, request: Request):
         raise HTTPException(401, mfa.EXPIRED)
     await login_guard.done(limit[2])
     await mfa.after(mark)
-    user = await db.users.find_one({"id": user["id"]})  # re-read: its epoch just changed
-    return {**await issue_session(user, "totp_enrolment"), "recovery_codes": codes}
+    # The epoch the set-up itself just set (anything ending sessions after it wins) and the ticket's password.
+    return {**await issue_session(user, "totp_enrolment", epoch_was=mark, pwv=ticket.get("pwv", "")),
+            "recovery_codes": codes}
 
 
 @router.post("/auth/step-up")
@@ -138,8 +152,12 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
         await _failed(user, limit)
         raise HTTPException(400, "That code isn't right." if has_totp else "That password isn't right.")
     await login_guard.clear(limit[0], limit[2])
-    return {"token": sign_token(user["id"], user["email"], user["role"], password_hash=rec.get("password_hash"),
-                                amr=[*(claims.get("amr") or ()), method])}
+    # Bound to the session's epoch as it was checked, and to the password just verified (or, with a code, the
+    # session's own): a sign-out or password change racing this step-up ends the new token too.
+    token, _ = await mfa.issue_token(
+        user["id"], epoch_was=mfa.epoch(user), refused=SIGNED_OUT, amr=[*(claims.get("amr") or ()), method],
+        pwv=claims.get("pwv") if has_totp else password_version(rec.get("password_hash")))
+    return {"token": token}
 
 
 @router.get("/auth/mfa")
@@ -153,15 +171,16 @@ async def my_factors(session: tuple = Depends(current_session)):
 
 @router.post("/auth/mfa/totp/setup")
 async def totp_setup(session: tuple = Depends(recent_session)):
-    return await mfa.start_totp(session[0])  # the pending secret carries the step-up on to confirm
+    return await mfa.start_totp(session[0], _setup_owner(session[1]))  # only this session can confirm it
 
 
 @router.post("/auth/mfa/totp/confirm")
-async def totp_confirm(payload: Code, request: Request, session: tuple = Depends(current_session)):
-    """Sets up or replaces the app; every other session ends and this device gets a new token."""
+async def totp_confirm(payload: Code, request: Request, session: tuple = Depends(recent_session)):
+    """Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other
+    session ends and this device gets a new token."""
     limit = await _limit(session[0], request)
     try:
-        codes, mark = await mfa.confirm_totp(session[0], payload.code)
+        codes, mark = await mfa.confirm_totp(session[0], payload.code, _setup_owner(session[1]))
     except HTTPException:
         await _failed(session[0], limit)
         raise

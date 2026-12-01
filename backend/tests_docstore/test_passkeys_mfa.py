@@ -169,10 +169,10 @@ def test_wrong_codes_lock_the_code_step(monkeypatch):
     async def scenario(api, tokens, db):
         _setup(monkeypatch, db)
         from core import mfa
-        await mfa.start_totp({"id": "adm", "email": "admin@example.com"})
+        await mfa.start_totp({"id": "adm", "email": "admin@example.com"}, "test")
         rec = await db.user_mfa.find_one({"user_id": "adm"})
         secret = base64.b32encode(mfa._open(rec["pending_totp_secret"])).decode().rstrip("=")
-        await mfa.confirm_totp({"id": "adm", "email": "admin@example.com"}, code(secret, -1))
+        await mfa.confirm_totp({"id": "adm", "email": "admin@example.com"}, code(secret, -1), "test")
         t = (await login(api, "admin@example.com")).json()["ticket"]
         wrong = [(await api.post("/api/auth/mfa/verify", json={"ticket": t, "code": "123456"})).status_code for _ in range(5)]
         right = await api.post("/api/auth/mfa/verify", json={"ticket": t, "code": code(secret)})

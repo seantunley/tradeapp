@@ -8,8 +8,10 @@ so /auth/me and the admin user lists can't leak them. Recovery codes are kept as
 each, so a hash can't be reversed by guessing).
 
 Changing factors (removing one, replacing or confirming the app, an admin's reset) happens in one transaction under
-a per-user lock and ends the user's sessions (core.auth.end_sessions); tickets carry the user's session epoch, so
-they end too."""
+a per-user lock and ends the user's sessions (core.auth.end_sessions); tickets carry the user's session epoch and
+the verified password's fingerprint, so they end too. Every session token (sign-in, step-up, renewal) is signed by
+issue_token, under that same lock, bound to the epoch and password it was checked under. An app set-up is confirmed
+only by the session or ticket that started it, within 10 minutes, with the epoch unchanged."""
 from __future__ import annotations
 
 import asyncio
@@ -29,7 +31,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
-from core.auth import end_sessions, second_factor_required as required  # noqa: F401  (required: used by routes)
+from core.auth import end_sessions, password_version, sign_token
+from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import JWT_SECRET, MFA_ENCRYPTION_KEY, logger
 from core.db import db
 
@@ -38,9 +41,11 @@ STEP = 30  # seconds per code
 RECOVERY_CODES = 10
 TICKET_TTL = 300  # the code step must follow the password within 5 minutes
 ENROL_TTL = 900  # forced set-up: 15 minutes to install an app and scan
+SETUP_TTL = 600  # a started authenticator-app set-up must be confirmed within 10 minutes, by whoever started it
 COLLECTIONS = ("users", "user_mfa", "passkeys", "auth_challenges", "audit_events")
 EXPIRED = "Your sign-in has expired. Enter your e-mail and password again."
 LAST = "You need at least one passkey or an authenticator app. Add another before removing this one."
+STALE_SETUP = "This set-up has expired or was started somewhere else. Start the authenticator app set-up again."
 
 
 def _now() -> datetime:
@@ -122,6 +127,35 @@ async def after(mark: float) -> None:
         await asyncio.sleep(0.002)
 
 
+async def lock(user_id: str) -> None:
+    """Inside a transaction: the per-user lock every factor change and session issue takes."""
+    await docstore.lock(f"mfa:{user_id}")
+
+
+async def issue_token(user_id: str, *, epoch_was: float, pwv: Optional[str], amr, auth_time: Optional[float] = None,
+                      totp: bool = False, passkey_id: Optional[str] = None,
+                      refused: str = EXPIRED) -> tuple[str, dict]:
+    """The last step of every sign-in and renewal: (token, the user re-read). Under the per-user lock factor changes
+    take, the account must still have the session epoch the sign-in was checked under (`epoch_was`), the password
+    that was verified (`pwv`; None only for an older session that carried none: then the current one) and the
+    factor just used, else 401. The token is bound to both (sv, pwv), so ending sessions or changing the password
+    at any moment after the check ends it too, however the clocks fall."""
+    await docstore.prepare(db, COLLECTIONS)
+    async with docstore.transaction(db):
+        await lock(user_id)
+        user = await db.users.find_one({"id": user_id}, {"_id": 0})
+        current = password_version((user or {}).get("password_hash"))
+        if not user or epoch(user) != epoch_was or (pwv is not None and pwv != current):
+            raise HTTPException(401, refused)
+        if totp and not (await get(user_id)).get("totp_secret"):
+            raise HTTPException(401, refused)
+        if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):
+            raise HTTPException(401, refused)
+        token = sign_token(user_id, user["email"], user["role"], amr=amr, auth_time=auth_time,
+                           pwv=current, epoch=epoch_was)
+    return token, user
+
+
 # ----------------------------------------------------------------------------- TOTP secrets at rest
 
 KEY_VERSION = 1  # stored with each secret ("1:<token>"), so the key can be rotated later
@@ -179,21 +213,33 @@ async def factors(user_id: str) -> tuple[bool, int]:
     return bool((await get(user_id)).get("totp_secret")), await db.passkeys.count_documents({"user_id": user_id})
 
 
-async def start_totp(user: dict) -> dict:
-    """A new secret, held as pending until a code from it is confirmed (an existing app keeps working until then)."""
+async def start_totp(user: dict, owner: str) -> dict:
+    """A new secret, held as pending until a code from it is confirmed (an existing app keeps working until then).
+    Only `owner` (the session or sign-in ticket that started it) can confirm it, within SETUP_TTL, and only while
+    the user's session epoch is unchanged."""
     raw = secrets.token_bytes(20)
     await db.user_mfa.update_one({"user_id": user["id"]}, {"$set": {
-        "user_id": user["id"], "pending_totp_secret": _seal(raw)}}, upsert=True)
+        "user_id": user["id"], "pending_totp_secret": _seal(raw),
+        "pending_totp": {"owner": owner, "at": _now().timestamp(), "epoch": epoch(user)}}}, upsert=True)
     return {"secret": base64.b32encode(raw).decode().rstrip("="),
             "otpauth_uri": _totp(raw).get_provisioning_uri(user["email"], ISSUER)}
 
 
-async def confirm_totp(user: dict, code: str) -> tuple[list[str], float]:
-    """Switch to the pending secret once a code from it checks out, ending every session (the app replaced or set
-    up). Returns new recovery codes (shown once) and the new session epoch."""
-    sealed = (await get(user["id"])).get("pending_totp_secret")
+def _own_setup(rec: dict, owner: str, current_epoch: float) -> str:
+    """The pending secret, if `owner` started it, in time, and nothing ended the user's sessions since."""
+    sealed, p = rec.get("pending_totp_secret"), rec.get("pending_totp") or {}
     if not sealed:
         raise HTTPException(400, "Start the authenticator app set-up first.")
+    if p.get("owner") != owner or p.get("epoch") != current_epoch or _now().timestamp() - p.get("at", 0) > SETUP_TTL:
+        raise HTTPException(409, STALE_SETUP)
+    return sealed
+
+
+async def confirm_totp(user: dict, code: str, owner: str) -> tuple[list[str], float]:
+    """Switch to the pending secret once a code from it checks out, ending every session (the app replaced or set
+    up). The set-up must be `owner`'s (_own_setup), checked again under the lock. Returns new recovery codes (shown
+    once) and the new session epoch."""
+    sealed = _own_setup(await get(user["id"]), owner, epoch(user))
     step = _matching_step(_open(sealed), _clean(code))
     if step is None:
         await governance.record("auth.mfa_code_failed", "Wrong code while setting up an authenticator app",
@@ -202,11 +248,14 @@ async def confirm_totp(user: dict, code: str) -> tuple[list[str], float]:
     codes = [base64.b32encode(secrets.token_bytes(10)).decode().lower() for _ in range(RECOVERY_CODES)]
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        await docstore.lock(f"mfa:{user['id']}")
+        await lock(user["id"])
+        fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "sessions_valid_from": 1}) or {}
+        if _own_setup(await get(user["id"]), owner, epoch(fresh)) != sealed:
+            raise HTTPException(409, STALE_SETUP)
         done = await db.user_mfa.update_one({"user_id": user["id"], "pending_totp_secret": sealed}, {
             "$set": {"totp_secret": sealed, "totp_last_step": step, "totp_enrolled_at": _now().isoformat(),
                      "recovery_code_hashes": [_hash(c) for c in codes]},
-            "$unset": {"pending_totp_secret": ""}})
+            "$unset": {"pending_totp_secret": "", "pending_totp": ""}})
         if done.modified_count != 1:
             raise HTTPException(409, "The set-up changed in the meantime. Start again.")
         mark = await _end_all(user["id"], challenges=False)  # the enrolment ticket is still to be exchanged
@@ -238,7 +287,7 @@ async def check_code(user: dict, code: str) -> Optional[str]:
 
 
 _NO_TOTP = {"$unset": {"totp_secret": "", "totp_last_step": "", "totp_enrolled_at": "", "recovery_code_hashes": "",
-                       "pending_totp_secret": ""}}
+                       "pending_totp_secret": "", "pending_totp": ""}}
 
 
 async def remove_factor(user: dict, passkey_id: Optional[str] = None) -> tuple[dict, float]:
@@ -247,7 +296,7 @@ async def remove_factor(user: dict, passkey_id: Optional[str] = None) -> tuple[d
     at the same time can't both see "another one is left". Returns what was removed and the new epoch."""
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        await docstore.lock(f"mfa:{user['id']}")
+        await lock(user["id"])
         has_totp, passkeys = await factors(user["id"])
         if passkey_id:
             removed = await db.passkeys.find_one({"id": passkey_id, "user_id": user["id"]}, {"_id": 0})
@@ -272,7 +321,7 @@ async def reset(user_id: str) -> int:
     """An admin's reset: every passkey and the app go, and every session, ticket and challenge ends, together."""
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        await docstore.lock(f"mfa:{user_id}")
+        await lock(user_id)
         removed = (await db.passkeys.delete_many({"user_id": user_id})).deleted_count
         await db.user_mfa.update_one({"user_id": user_id}, _NO_TOTP)
         await _end_all(user_id)
@@ -284,8 +333,10 @@ async def second_step(user: dict) -> dict:
     has_totp, passkeys = await factors(user["id"])
     if has_totp:
         return {"mfa_required": True, "method": "totp",
-                "ticket": await new_challenge("mfa_code", TICKET_TTL, user_id=user["id"], epoch=epoch(user))}
+                "ticket": await new_challenge("mfa_code", TICKET_TTL, user_id=user["id"], epoch=epoch(user),
+                                              pwv=password_version(user.get("password_hash")))}
     if passkeys:
         raise HTTPException(403, "Sign in with your passkey. If you've lost it, ask a TradeAPP admin to reset your sign-in.")
     return {"mfa_required": True, "method": "enrol",
-            "ticket": await new_challenge("mfa_enrol", ENROL_TTL, user_id=user["id"], epoch=epoch(user))}
+            "ticket": await new_challenge("mfa_enrol", ENROL_TTL, user_id=user["id"], epoch=epoch(user),
+                                          pwv=password_version(user.get("password_hash")))}
