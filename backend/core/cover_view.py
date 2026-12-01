@@ -255,10 +255,12 @@ def _verified(v: Any) -> bool:
 
 def _ai(key: str, numeric: tuple[str, ...], **result: Field) -> Field:
     """`numeric`: the typed number fields kept for a write-up whose prompt is not verified."""
-    full = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400),
-                                                                     **result)})
-    legacy = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE,
-                                                                       **{k: result[k] for k in numeric})})
+    # inputs_unverified (made before input fingerprints) and insights' verified flag are kept so the cover agent
+    # sees the same warnings; the fingerprint itself and the provider are not.
+    full = _obj(generated_at=_date, model=_label(20), inputs_unverified=_bool,
+                **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400), **result)})
+    legacy = _obj(generated_at=_date, model=_label(20), inputs_unverified=_bool,
+                  **{key: _obj(confidence=_CONFIDENCE, **{k: result[k] for k in numeric})})
     return lambda v: (full if _verified(v) else legacy)(v)
 
 
@@ -279,7 +281,7 @@ _VEHICLE_INSIGHTS = _ai("insights", (),
                                            severity=_CONFIDENCE, year_range=_label(20)), 20),
                         common_issues=_list(_obj(title=_label(120), summary=_narrative(400),
                                                  typical_cost_zar=_label(40)), 20),
-                        buying_checklist=_list(_narrative(200), 20))
+                        buying_checklist=_list(_narrative(200), 20), verified=_bool)
 
 # The submission ---------------------------------------------------------------------------------------------
 _REPORT_STATUS = _obj(status=_label(20), vin=_VIN, ordered_at=_date, completed_at=_date)  # not who ordered or paid

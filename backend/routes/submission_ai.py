@@ -98,6 +98,7 @@ def _fingerprint(sub: dict) -> str:
 
 
 _OEM_REPORTS = ["outvin", "bmw_options", "mb_options", "porsche_vin", "ferrari_vin"]
+MAX_REPORTS = 200
 
 
 async def _reports(sub: dict) -> dict:
@@ -105,17 +106,19 @@ async def _reports(sub: dict) -> dict:
     report orders (market analysis) and the newest completed OEM report for its VIN (advert copy), in a fixed order.
     The prompt uses exactly this, so what is hashed is what was sent. Unreadable: refused (503), never built with
     the reports silently missing."""
-    try:
-        orders = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, {"_id": 0}).to_list(200)
+    try:  # sorted and bounded by the database itself, so the selection is the same whatever the storage order
+        orders = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, {"_id": 0}) \
+            .sort([("ordered_at", 1), ("id", 1)]).to_list(MAX_REPORTS + 1)
         vin = clean_vin(sub.get("vin"))
-        oem = (await db.vin_report_orders.find({"vin": vin, "status": "completed", "report_type": {"$in": _OEM_REPORTS}},
-                                               {"_id": 0}).to_list(200)) if vin and len(vin) >= 11 and vin != "TBC" else []
+        newest = await db.vin_report_orders.find_one(
+            {"vin": vin, "status": "completed", "report_type": {"$in": _OEM_REPORTS}}, {"_id": 0},
+            sort=[("completed_at", -1), ("id", -1)]) if vin and len(vin) >= 11 and vin != "TBC" else None
     except Exception:
         logger.warning("AI inputs: the reports for %s couldn't be read", sub.get("id"))
         raise HTTPException(503, "The vehicle's reports couldn't be read just now, so the AI wasn't run. Try again.")
-    order = lambda r: (str(r.get("ordered_at") or r.get("completed_at") or ""), str(r.get("id")))  # noqa: E731
-    newest = max(oem, key=lambda r: (str(r.get("completed_at") or ""), str(r.get("id"))), default=None)
-    return {"report_orders": sorted(orders, key=order), "oem": newest}
+    if len(orders) > MAX_REPORTS:  # never a silent subset: more than the AI can be given is said, not cut
+        raise HTTPException(409, f"This vehicle has more than {MAX_REPORTS} delivered reports; the AI can't use them all.")
+    return {"report_orders": orders, "oem": newest}
 
 
 def _input_fp(sub: dict, reports: dict) -> str:
@@ -174,6 +177,12 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
         if any(fresh.get(k) != sub.get(k) for k in fields):
             raise HTTPException(409, "A newer result was saved while this one was being made. Reload to see it.")
         await db.submissions.update_one({"id": sub["id"]}, {"$set": fields})
+    # Report writers don't take these locks, so a report can still commit in the instant between the check above and
+    # this commit. Checked once more now: if so, the caller is told (409) instead of being handed a result that is
+    # already stale, and every reader hides it (current_ai_results) until it is made again.
+    after = await db.submissions.find_one({"id": sub["id"]}, {"_id": 0, "photos": 0})
+    if not after or _input_fp(after, await _reports(after)) != fp:
+        raise HTTPException(409, "The vehicle's reports changed as the result was saved. Try again.")
 
 
 def _provenance(chat: LlmChat) -> dict:
