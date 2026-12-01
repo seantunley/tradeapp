@@ -431,6 +431,10 @@ async def download_report_pdf(
         raise HTTPException(404, "Report has not been ordered for this submission")
     if (order.get("status") or "") != "delivered":
         raise HTTPException(400, "Report has not been delivered yet")
+    if not await owns(current, sub):  # a cover agent's PDF is built from the allowlisted view (core/cover_view)
+        from core import cover_view
+        sub = cover_view.for_cover_agent(sub, current["id"])
+        order = cover_view.report_orders([order], current["id"])[0]
 
     try:
         pdf_bytes = await _build_report_pdf(sub, order)
