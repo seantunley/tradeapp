@@ -166,14 +166,18 @@ async def totp_remove(session: tuple = Depends(recent_session)):
     return {"ok": True, "token": await renewed(session, mark)}
 
 
+async def _require_admin(session: tuple = Depends(recent_session)) -> dict:
+    """An admin who confirmed it's them recently (a reset is a factor change too)."""
+    if session[0].get("role") != "admin":
+        raise HTTPException(403, "Admin access required")
+    return session[0]
+
+
 @router.delete("/admin/users/{user_id}/mfa")
-async def admin_reset_factors(user_id: str, session: tuple = Depends(recent_session)):
+async def admin_reset_factors(user_id: str, admin: dict = Depends(_require_admin)):
     """For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and
     ends their sessions, sign-in tickets and challenges, together. An admin or manager then sets one up again
     straight after their next password sign-in. The admin needs a recent step-up too."""
-    admin = session[0]
-    if admin.get("role") != "admin":
-        raise HTTPException(403, "Admin access required")
     if user_id == admin["id"]:
         raise HTTPException(403, "Another admin has to reset your own sign-in factors.")
     target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "dealership_id": 1})
