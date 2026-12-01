@@ -1,0 +1,316 @@
+// Live listings for this vehicle on one site, read by the backend (/api/live-listings) and summarised: price and
+// mileage spread, colours, and each listing as a card with its photo and details (tap to open the advert). Results
+// load inside the app; the site's own search page is offered as a link.
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, Image as RNImage, Linking, Platform, StyleSheet, Text, View } from "react-native";
+import { Image } from "expo-image";
+import * as WebBrowser from "expo-web-browser";
+import { Ionicons } from "@expo/vector-icons";
+import { TouchableOpacity } from "@/src/components/HapticButtons";
+import { apiFetch } from "@/src/api";
+import { formatZAR } from "@/src/utils/format";
+import { spacing, radius } from "@/src/theme";
+import { SITE_META, SITE_SEARCH, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+
+type Listing = {
+  year: number | null; variant: string; price: number | null; mileage_km: number | null; colour: string | null;
+  location: string | null; url: string; exact: boolean; photo: string | null; transmission: string | null;
+  fuel: string | null; body: string | null; seller: string | null; note: string | null;
+};
+type Summary = {
+  count: number;
+  price: { min: number; max: number; avg: number; median: number } | null;
+  mileage_km: { min: number; max: number; avg: number } | null;
+  colours: { colour: string; count: number }[];
+};
+type Result = {
+  status: "ok" | "unavailable"; site: string; search_url: string; message?: string;
+  total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
+  criteria?: { fuel?: string | null; transmission?: string | null };
+  fetched_at?: number;
+};
+
+export type LiveListingsResultsProps = {
+  site: ListingsSite;
+  make?: string | null; model?: string | null; derivative?: string | null; year?: number | null;
+  /** The original buttons' criteria: the derivative's production years (year to yearTo), fuel and gearbox. */
+  yearTo?: number | null; fuel?: string | null; transmission?: string | null;
+  colors: any;
+  /** Desktop-width layout: bigger photos and a wider summary grid. */
+  wide?: boolean;
+};
+
+const km = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("en-ZA")} km`);
+const openSafe = (url: unknown, site: ListingsSite) => {
+  const safe = safeListingUrl(url, site);  // never open a link that isn't the site's own HTTPS page
+  if (safe) (Platform.OS === "web" ? Linking.openURL(safe) : WebBrowser.openBrowserAsync(safe));
+};
+const asAt = (t?: number) => (t ? new Date(t * 1000).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
+
+export function LiveListingsResults({
+  site, make, model, derivative, year, yearTo, fuel, transmission, colors, wide,
+}: LiveListingsResultsProps) {
+  const styles = React.useMemo(() => makeStyles(colors, !!wide), [colors, wide]);
+  const meta = SITE_META[site];
+  const names = siteNames(site, make, model, derivative);
+  const toYear = yearTo && year && yearTo >= year ? yearTo : year;
+  const years = year && toYear && toYear !== year ? `${year}–${toYear}` : `${year ?? ""}`;
+  const key = names && year
+    ? `${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}`
+    : null;
+  const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string } | null>(null);
+  // The "closest match / all" choice belongs to one search; a new vehicle or site starts on closest match.
+  const [scope, setScope] = useState<{ key: string | null; exact: boolean }>({ key: null, exact: true });
+  const exactOnly = scope.key === key ? scope.exact : true;
+  const setExactOnly = (exact: boolean) => setScope({ key, exact });
+
+  useEffect(() => {
+    if (!key || !names || !year) return;
+    let live = true;
+    const qs = new URLSearchParams({
+      source: site, make: names.make, model: names.model, year: String(year), year_to: String(toYear ?? year),
+      fuel: fuel || "", transmission: transmission || "", derivative: derivative || "",
+    });
+    apiFetch(`/api/live-listings?${qs}`)
+      .then((r: Result) => live && setLoaded({ key, result: r }))
+      .catch((e: Error) => live && setLoaded({ key, error: e?.message || "Could not load listings" }));
+    return () => { live = false; };
+    // names/derivative are folded into `key`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const header = (sub: string) => (
+    <View style={styles.header}>
+      <RNImage source={meta.logo} style={styles.headerLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.heading} numberOfLines={1}>
+          {years} {names?.make} {names?.model}
+        </Text>
+        <Text style={styles.sub}>{sub}</Text>
+      </View>
+    </View>
+  );
+
+  if (!key) {
+    return <Text style={styles.note}>This vehicle has no make, model or year to search with.</Text>;
+  }
+  const current = loaded?.key === key ? loaded : null;
+  if (!current) {
+    return (
+      <View style={styles.block}>
+        {header(`Searching ${meta.label}…`)}
+        <View style={styles.loading} testID="live-listings-loading">
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.note}>Reading live listings on {meta.label}…</Text>
+        </View>
+      </View>
+    );
+  }
+  const r = current.result;
+  if (current.error || !r || r.status !== "ok") {
+    return (
+      <View style={styles.block} testID="live-listings-unavailable">
+        {header(meta.label)}
+        <Text style={styles.note}>{current.error || r?.message}</Text>
+        <SiteLink url={safeListingUrl(r?.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
+      </View>
+    );
+  }
+
+  const exactCount = r.derivative_summary?.count ?? 0;
+  const useExact = exactOnly && exactCount > 0;
+  const s = (useExact ? r.derivative_summary : r.summary)!;
+  const rows = (r.listings || []).filter((l) => !useExact || l.exact);
+  const topColour = s.colours[0];
+
+  return (
+    <View style={styles.block} testID="live-listings-results">
+      {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
+        site === "autotrader" ? "dealers rated 3+" : null, "asking prices"].filter(Boolean).join(" · "))}
+      <View style={styles.scopeRow}>
+        <Chip label={`Closest match (${exactCount})`} active={useExact} disabled={!exactCount}
+          onPress={() => setExactOnly(true)} styles={styles} testID="live-listings-scope-exact" />
+        <Chip label={`All ${years} ${names!.model} (${r.summary?.count ?? 0})`} active={!useExact}
+          onPress={() => setExactOnly(false)} styles={styles} testID="live-listings-scope-all" />
+      </View>
+
+      {s.count === 0 ? (
+        <Text style={styles.note}>No listings found for this search right now.</Text>
+      ) : (
+        <>
+          <View style={styles.priceBand} testID="live-listings-summary">
+            <BandStat label="Lowest" value={formatZAR(s.price?.min)} styles={styles} />
+            <BandStat label="Average" value={formatZAR(s.price?.avg)} styles={styles} strong />
+            <BandStat label="Highest" value={formatZAR(s.price?.max)} styles={styles} />
+          </View>
+          <View style={styles.grid}>
+            <Stat icon="list-outline" label="Listings" value={String(s.count)} styles={styles} colors={colors} />
+            <Stat icon="pricetag-outline" label="Median price" value={formatZAR(s.price?.median)} styles={styles} colors={colors} />
+            <Stat icon="speedometer-outline" label="Lowest mileage" value={km(s.mileage_km?.min)} styles={styles} colors={colors} />
+            <Stat icon="speedometer-outline" label="Highest mileage" value={km(s.mileage_km?.max)} styles={styles} colors={colors} />
+            <Stat icon="analytics-outline" label="Average mileage" value={km(s.mileage_km?.avg)} styles={styles} colors={colors} />
+            <Stat icon="color-palette-outline" label="Most common colour" styles={styles} colors={colors}
+              value={topColour ? `${topColour.colour} (${topColour.count})` : site === "autotrader" ? "Not listed" : "—"} />
+          </View>
+          {s.colours.length > 1 ? (
+            <Text style={styles.note}>Colours: {s.colours.map((c) => `${c.colour} ${c.count}`).join(" · ")}</Text>
+          ) : null}
+
+          <Text style={styles.sectionTitle}>{rows.length} listing{rows.length === 1 ? "" : "s"}</Text>
+          {rows.map((l) => (
+            <ListingCard key={l.url} l={l} title={`${l.year ?? ""} ${names!.make} ${names!.model} ${l.variant}`.trim()}
+              site={site} styles={styles} colors={colors} />
+          ))}
+        </>
+      )}
+      <Text style={styles.note}>
+        Read {r.summary?.count ?? 0} of {r.total_on_site ?? 0} listings on {meta.label}
+        {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
+        public adverts, not sold prices or a valuation. {"\"Closest match\""} compares engine size and trim words in each
+        advert, so treat it as a guide.
+      </Text>
+      <SiteLink url={safeListingUrl(r.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
+    </View>
+  );
+}
+
+function ListingCard({ l, title, site, styles, colors }: {
+  l: Listing; title: string; site: ListingsSite; styles: Styles; colors: any;
+}) {
+  const specs = [km(l.mileage_km), l.transmission, l.fuel, l.body, l.colour].filter(Boolean) as string[];
+  return (
+    <TouchableOpacity style={styles.card} onPress={() => openSafe(l.url, site)} testID="live-listings-row"
+      accessibilityRole="link" accessibilityLabel={`Open ${title} on ${SITE_META[site].label}`} activeOpacity={0.85}>
+      <View style={styles.photoWrap}>
+        {l.photo ? (
+          <Image source={{ uri: l.photo }} style={styles.photo} contentFit="cover" transition={150}
+            accessibilityLabel={title} />
+        ) : (
+          <Ionicons name="car-outline" size={28} color={colors.textSecondary} />
+        )}
+        {l.exact ? <Text style={styles.badge}>CLOSEST MATCH</Text> : null}
+      </View>
+      <View style={styles.cardBody}>
+        <View style={styles.cardTop}>
+          <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
+          <Text style={styles.cardPrice}>{formatZAR(l.price)}</Text>
+        </View>
+        <View style={styles.specRow}>
+          {specs.map((t) => <Text key={t} style={styles.spec}>{t}</Text>)}
+        </View>
+        <Text style={styles.seller} numberOfLines={1}>
+          {[l.seller, l.location].filter(Boolean).join(" · ")}
+        </Text>
+        {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
+      </View>
+      <Ionicons name="open-outline" size={14} color={colors.textSecondary} style={{ alignSelf: "flex-start" }} />
+    </TouchableOpacity>
+  );
+}
+
+function BandStat({ label, value, styles, strong }: { label: string; value: string; styles: Styles; strong?: boolean }) {
+  return (
+    <View style={styles.bandStat}>
+      <Text style={styles.bandLabel}>{label}</Text>
+      <Text style={[styles.bandValue, strong && styles.bandValueStrong]}>{value}</Text>
+    </View>
+  );
+}
+
+function Stat({ icon, label, value, styles, colors }: {
+  icon: React.ComponentProps<typeof Ionicons>["name"]; label: string; value: string; styles: Styles; colors: any;
+}) {
+  return (
+    <View style={styles.stat}>
+      <View style={styles.statHead}>
+        <Ionicons name={icon} size={13} color={colors.textSecondary} />
+        <Text style={styles.statLabel}>{label}</Text>
+      </View>
+      <Text style={styles.statValue}>{value}</Text>
+    </View>
+  );
+}
+
+function Chip({ label, active, disabled, onPress, styles, testID }: {
+  label: string; active: boolean; disabled?: boolean; onPress: () => void; styles: Styles; testID: string;
+}) {
+  return (
+    <TouchableOpacity style={[styles.chip, active && styles.chipActive, disabled && { opacity: 0.4 }]}
+      onPress={onPress} disabled={disabled} testID={testID}>
+      <Text style={[styles.chipTxt, active && styles.chipTxtActive]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function SiteLink({ url, site, styles, colors }: { url: string; site: ListingsSite; styles: Styles; colors: any }) {
+  return (
+    <TouchableOpacity style={styles.siteLink} onPress={() => openSafe(url, site)} testID="live-listings-open-site">
+      <Text style={styles.siteLinkTxt}>Open this search on {SITE_META[site].label}</Text>
+      <Ionicons name="open-outline" size={14} color={colors.primary} />
+    </TouchableOpacity>
+  );
+}
+
+type Styles = ReturnType<typeof makeStyles>;
+const makeStyles = (colors: any, wide: boolean) => {
+  const photoW = wide ? 168 : 112;
+  return StyleSheet.create({
+    block: { gap: spacing.sm + 2 },
+    loading: { alignItems: "center", gap: 8, paddingVertical: spacing.xl },
+    header: { flexDirection: "row", alignItems: "center", gap: 12 },
+    headerLogo: { width: 44, height: 44, borderRadius: 10, backgroundColor: "#FFFFFF" },
+    heading: { color: colors.text, fontSize: wide ? 18 : 16, fontWeight: "800" },
+    sub: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+    sectionTitle: { color: colors.text, fontSize: 13, fontWeight: "800", marginTop: spacing.sm, letterSpacing: 0.3 },
+    note: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+    scopeRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+    chip: { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
+    chipActive: { borderColor: colors.primary, backgroundColor: colors.primary + "1A" },
+    chipTxt: { color: colors.textSecondary, fontSize: 12, fontWeight: "700" },
+    chipTxtActive: { color: colors.primary },
+    priceBand: {
+      flexDirection: "row", borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border,
+      backgroundColor: colors.card, paddingVertical: 14,
+    },
+    bandStat: { flex: 1, alignItems: "center", gap: 4 },
+    bandLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase" },
+    bandValue: { color: colors.text, fontSize: wide ? 18 : 15, fontWeight: "800" },
+    bandValueStrong: { fontSize: wide ? 22 : 18 },
+    grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    stat: {
+      flexGrow: 1, flexBasis: wide ? "30%" : "45%", minWidth: 130, padding: 10, borderRadius: radius.md,
+      borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
+    },
+    statHead: { flexDirection: "row", alignItems: "center", gap: 5 },
+    statLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "600" },
+    statValue: { color: colors.text, fontSize: 14, fontWeight: "800", marginTop: 3 },
+    card: {
+      flexDirection: "row", gap: 12, padding: 10, borderRadius: radius.lg, borderWidth: 1,
+      borderColor: colors.border, backgroundColor: colors.card,
+    },
+    photoWrap: {
+      width: photoW, height: Math.round(photoW * 0.75), borderRadius: radius.md, overflow: "hidden",
+      backgroundColor: colors.bg, alignItems: "center", justifyContent: "center",
+    },
+    photo: { width: "100%", height: "100%" },
+    badge: {
+      position: "absolute", left: 6, bottom: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
+      backgroundColor: "rgba(0,0,0,0.7)", color: "#FFFFFF", fontSize: 9, fontWeight: "800", letterSpacing: 0.5,
+    },
+    cardBody: { flex: 1, gap: 6, minWidth: 0 },
+    cardTop: { flexDirection: wide ? "row" : "column", justifyContent: "space-between", gap: wide ? 12 : 2 },
+    cardTitle: { flex: wide ? 1 : undefined, color: colors.text, fontSize: 14, fontWeight: "800" },
+    cardPrice: { color: colors.text, fontSize: wide ? 17 : 15, fontWeight: "900" },
+    specRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    spec: {
+      color: colors.textSecondary, fontSize: 11, fontWeight: "600", paddingHorizontal: 7, paddingVertical: 3,
+      borderRadius: 6, backgroundColor: colors.bg, overflow: "hidden",
+    },
+    seller: { color: colors.textSecondary, fontSize: 12 },
+    noteLine: { color: colors.text, fontSize: 12, fontStyle: "italic", opacity: 0.85 },
+    siteLink: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingVertical: 6 },
+    siteLinkTxt: { color: colors.primary, fontSize: 13, fontWeight: "700" },
+  });
+};
+
+export default LiveListingsResults;
