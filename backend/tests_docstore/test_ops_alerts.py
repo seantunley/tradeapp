@@ -73,6 +73,26 @@ def test_evidence_needs_two_distinct_readings_to_open_and_to_close():
     old = ops_alerts.Evidence()
     old._see("disk", "failing", "r1", now=0)
     assert old._see("disk", "failing", "r2", now=ops_alerts.EVIDENCE_FRESH + 1) == 1   # too long ago: starts again
+    cached = ops_alerts.Evidence()
+    cached._see("disk", "failing", "r1", now=0)
+    assert cached._see("disk", "failing", "r1", now=ops_alerts.EVIDENCE_FRESH + 1) == 0  # an old repeat: nothing,
+    assert cached._see("disk", "failing", "r2", now=ops_alerts.EVIDENCE_FRESH + 2) == 1  # and it didn't refresh r1
+
+
+def test_certificates_read_hourly_still_confirm_recovery():
+    """#109: healthy certificates are re-read hourly, so two good readings are an hour apart; the evidence for them
+    must outlast that, or a certificate incident never closes on its own. Each host's re-read is a new reading."""
+    import time
+    now = time.time()
+    hosts = ["a.example", "b.example"]
+    first = [{"host": h, "days_left": 60, "read_at": now, "checked_at": "t0"} for h in hosts]
+    later = [first[0], {**first[1], "checked_at": "t1"}]                              # only b was re-read
+    _, clear1 = run(certs=first, cert_hosts=hosts)
+    _, clear2 = run(certs=later, cert_hosts=hosts)
+    assert clear1["certificates"] != clear2["certificates"]                         # a new reading
+    ev = ops_alerts.Evidence()
+    assert ev._see("certificates", "clear", clear1["certificates"], now=0) == 1
+    assert ev._see("certificates", "clear", clear2["certificates"], now=3600) == 2    # an hour later: recovered
 
 
 def test_a_valid_certificate_is_cached_and_graded_without_error(monkeypatch):

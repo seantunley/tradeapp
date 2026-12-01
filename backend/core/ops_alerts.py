@@ -21,6 +21,7 @@ MIN_TO_CLEAR = 5  # requests or calls that must have succeeded before a rate is 
 CONFIRM = 2  # distinct consecutive readings that must agree before an incident opens or closes
 CERT_FRESH = 2 * 3600  # seconds a certificate reading stays usable
 EVIDENCE_FRESH = 900  # seconds after which an unrepeated reading no longer counts towards opening or closing
+FRESH_FOR = {"certificates": CERT_FRESH}  # measures read less often than every few minutes keep evidence longer
 
 
 def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows: list[dict], th: dict,
@@ -126,12 +127,10 @@ class Evidence:
     def _see(self, service: str, kind: str, observation: str, now: float | None = None) -> int:
         now = time.monotonic() if now is None else now
         was_kind, last, count, when = self.state.get(service, ("", "", 0, now))
-        if was_kind != kind or now - when > EVIDENCE_FRESH:  # changed, or too long without a reading: start again
-            count = 1
-        elif observation != last:
-            count += 1
-        else:
-            return count  # the same reading seen again: not new evidence, and its age isn't refreshed either
+        expired = now - when > FRESH_FOR.get(service, EVIDENCE_FRESH)
+        if was_kind == kind and observation == last:  # the same reading again: not new evidence, nor a fresher one
+            return 0 if expired else count
+        count = 1 if was_kind != kind or expired else count + 1  # changed, or too long since the last: start again
         self.state[service] = (kind, observation, count, now)
         return count
 
