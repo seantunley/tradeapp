@@ -28,7 +28,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   hands off to the live sites. Same component the mobile
                   vehicle detail uses, so behaviour stays in lock-step. */}
               <View style={styles.analysisBox} testID="admin-compare-listings">
-                <Text style={styles.boxTitle}>COMPARE LIVE LISTINGS</Text>
+                <Text style={styles.boxTitle}>Compare live listings</Text>
                 <ComparableListingsCard
                   make={selected.make_name}
                   model={selected.model_name}
@@ -69,7 +69,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   cockpit just displays the cached snapshot. */}
               {selected.bimmer_spec?.status === "ok" ? (
                 <View style={styles.analysisBox}>
-                  <Text style={styles.boxTitle}>FACTORY FITTED VEHICLE OPTIONS</Text>
+                  <Text style={styles.boxTitle}>Factory fitted vehicle options</Text>
                   <Text style={styles.bimmerWebSubHeader}>Against supplied VIN</Text>
                   {Array.isArray(selected.bimmer_spec.options) && selected.bimmer_spec.options.length > 0 ? (
                     <View style={styles.bimmerOptionsWebList}>
@@ -98,7 +98,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                 </View>
               ) : selected.bimmer_spec?.status === "error" ? (
                 <View style={styles.analysisBox}>
-                  <Text style={styles.boxTitle}>FACTORY FITTED VEHICLE OPTIONS</Text>
+                  <Text style={styles.boxTitle}>Factory fitted vehicle options</Text>
                   <Text style={styles.analysisEmpty}>
                     Could not fetch factory options: {selected.bimmer_spec.error || "Bimmervin lookup failed."}
                   </Text>
@@ -111,7 +111,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   Report" section. Ordering UI stays on mobile for now. */}
               {selected.report_orders && selected.report_orders.length > 0 ? (
                 <View style={styles.analysisBox}>
-                  <Text style={styles.boxTitle}>VIN-LINKED REPORTS</Text>
+                  <Text style={styles.boxTitle}>VIN-linked reports</Text>
                   {selected.report_orders.map((r) => (
                     <View key={r.id} style={styles.reportRow}>
                       <View style={{ flex: 1 }}>
@@ -138,7 +138,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
               {/* ================= ACCIDENT / CLAIM HISTORY (Kredo VIN) ================= */}
               {selected.kredo_vin_history?.status === "ok" ? (
                 <View style={styles.analysisBox}>
-                  <Text style={styles.boxTitle}>ACCIDENT / CLAIM HISTORY</Text>
+                  <Text style={styles.boxTitle}>Accident / claim history</Text>
                   <Text style={styles.summary}>
                     {(() => {
                       const claims = (selected.kredo_vin_history?.data as any)?.["claim-history"];
@@ -162,7 +162,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   so nothing is lost. */}
               {selected.license_disk_data ? (
                 <View style={styles.analysisBox}>
-                  <Text style={styles.boxTitle}>LICENSE DISK DATA</Text>
+                  <Text style={styles.boxTitle}>Licence disc data</Text>
                   {(() => {
                     const info = decodeLicenseDisk(selected.license_disk_data!);
                     const rows: [string, string | undefined][] = [

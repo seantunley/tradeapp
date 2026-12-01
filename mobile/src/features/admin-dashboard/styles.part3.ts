@@ -244,7 +244,6 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 2.5,
-    textTransform: "uppercase",
     marginTop: 6,
     marginBottom: 2,
   },

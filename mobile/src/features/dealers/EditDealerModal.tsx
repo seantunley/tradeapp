@@ -145,7 +145,7 @@ export function Field({
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View>
-      <Text style={styles.fieldLabel}>{label.toUpperCase()}</Text>
+      <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
         style={[styles.input, rest.multiline && { minHeight: 80, textAlignVertical: "top" }]}
         placeholderTextColor={colors.textDisabled}

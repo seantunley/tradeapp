@@ -6,7 +6,7 @@ import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
 import AdminBillingCockpit from "@/src/components/AdminBillingCockpit";
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
-import DealersScreen from "@/app/(app)/dealers";
+import DealersScreen from "@/src/features/admin-dealers/AdminDealersScreen";
 import AdminRewardsScreen from "@/src/components/AdminRewardsScreen";
 import AdminAdvertisingScreen from "@/src/components/AdminAdvertisingScreen";
 import AdminPartnerApiScreen from "@/src/components/AdminPartnerApiScreen";

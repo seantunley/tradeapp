@@ -3,7 +3,7 @@
  * buttons, status badges, tabs, cards, sortable tables and empty states. Colours come from the cockpit palette.
  */
 import React, { useMemo } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { ArrowDown, ArrowUp, ChevronsUpDown, type LucideIcon } from "lucide-react-native";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 
@@ -369,4 +369,23 @@ export function formatRand(value: number | null | undefined, decimals = 0): stri
   if (value == null || !Number.isFinite(value)) return "—";
   const sign = value < 0 ? "−" : "";
   return sign + "R " + Math.abs(value).toLocaleString("en-ZA", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+/**
+ * The page frame every cockpit screen sits in: the same padding and maximum width everywhere. With `scroll` the
+ * whole page scrolls; without it the screen manages its own scrolling (for lists that fill the height).
+ */
+export function AdminPage({ children, scroll, testID }: { children: React.ReactNode; scroll?: boolean; testID?: string }) {
+  const { c } = useAdminUi();
+  const pad = Platform.OS === "web" ? 32 : 16;
+  const inner = <View style={{ width: "100%", maxWidth: 1200, alignSelf: "center", flex: scroll ? undefined : 1 }}>{children}</View>;
+  return scroll ? (
+    <ScrollView testID={testID} style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: pad, paddingBottom: 56 }}>
+      {inner}
+    </ScrollView>
+  ) : (
+    <View testID={testID} style={{ flex: 1, backgroundColor: c.bg, padding: pad, paddingBottom: 0 }}>
+      {inner}
+    </View>
+  );
 }

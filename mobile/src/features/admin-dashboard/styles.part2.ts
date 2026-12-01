@@ -211,7 +211,6 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.4,
-    textTransform: "uppercase",
   },
   // ---- Per-dealer deal outcomes list ----
   dealerListChevron: {

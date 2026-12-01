@@ -25,6 +25,8 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
+import { RefreshCw } from "lucide-react-native";
+import { Badge, Button, Card, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 
 // -----------------------------------------------------------------------------
 // Types
@@ -47,8 +49,9 @@ type AdsSpec = {
   aspect_ratio: string;
   recommended_width: number;
   recommended_height: number;
-  min_width: number;
-  min_height: number;
+  /** Not sent by the server today; shown only when it is. */
+  min_width?: number;
+  min_height?: number;
   max_bytes: number;
   formats: string[];
 };
@@ -135,6 +138,58 @@ export default function AdminAdvertisingScreen() {
 
   useEffect(() => { load(); }, [load]);
 
+  const [sort, setSort] = useState<Sort | null>({ key: "slot", dir: "asc" });
+  const slotState = (s: AdSlot): { label: string; tone: Tone; rank: number } =>
+    !s.dealership_id
+      ? { label: "Free", tone: "neutral", rank: 2 }
+      : !s.active
+        ? { label: "Ended", tone: "warn", rank: 1 }
+        : s.has_image
+          ? { label: "Live", tone: "ok", rank: 0 }
+          : { label: "Live, no image", tone: "danger", rank: 0 };
+  const slotColumns: Column<AdSlot>[] = [
+    { key: "slot", label: "Slot", width: 70, sortValue: (s) => s.slot_number, render: (s) => <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600" }}>{s.slot_number}</Text> },
+    {
+      key: "advertiser",
+      label: "Advertiser",
+      flex: 2,
+      sortValue: (s) => (s.dealership_name || "~").toLowerCase(),
+      render: (s) => (
+        <Text numberOfLines={1} style={{ color: s.dealership_name ? colors.text : colors.textDisabled, fontSize: 14 }}>
+          {s.dealership_name || "No advertiser"}
+        </Text>
+      ),
+    },
+    { key: "status", label: "Status", flex: 1.3, sortValue: (s) => slotState(s).rank, render: (s) => <Badge label={slotState(s).label} tone={slotState(s).tone} /> },
+    {
+      key: "runs",
+      label: "Runs",
+      flex: 2,
+      sortValue: (s) => s.ends_at || "",
+      render: (s) => (
+        <Text style={{ color: colors.textSecondary, fontSize: 14 }}>{s.starts_at ? `${fmtDate(s.starts_at)} to ${fmtDate(s.ends_at)}` : "Not booked"}</Text>
+      ),
+    },
+    {
+      key: "cost",
+      label: "Total",
+      align: "right",
+      sortValue: (s) => s.cost_zar || 0,
+      render: (s) => (
+        <Text style={{ color: colors.text, fontSize: 14, fontVariant: ["tabular-nums"] }}>
+          {s.duration_months ? `${fmtZAR(s.cost_zar)} (${s.duration_months} mo)` : "—"}
+        </Text>
+      ),
+    },
+    {
+      key: "edit",
+      label: "",
+      width: 110,
+      align: "right",
+      render: (s) => <Button size="small" label={s.dealership_id ? "Edit" : "Book slot"} onPress={() => openEditor(s.slot_number)} />,
+    },
+  ];
+
   // -------- open editor -------------------------------------------------------
   const openEditor = async (slotNumber: number) => {
     // Fetch full slot detail (including image) before opening the modal.
@@ -149,22 +204,11 @@ export default function AdminAdvertisingScreen() {
   return (
     <View style={styles.root}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Header */}
-        <View style={styles.headerRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.eyebrow}>ADMIN COCKPIT</Text>
-            <Text style={styles.title}>Home Advertising</Text>
-            <Text style={styles.sub}>
-              10 fixed slots on the dealer/admin Home page. Assign a dealer and duration —
-              billing runs through the standard ledger at{" "}
-              <Text style={styles.subStrong}>{fmtZAR(monthlyFee)}</Text> per slot per month.
-            </Text>
-          </View>
-          <TouchableOpacity style={styles.refreshBtn} onPress={load}>
-            <Ionicons name="refresh" size={16} color={colors.text} />
-            <Text style={styles.refreshTxt}>Refresh</Text>
-          </TouchableOpacity>
-        </View>
+        <PageHeader
+          title="Advertising"
+          description={`${slots.length || 10} slots on the dealer home page, billed at ${fmtZAR(monthlyFee)} per slot per month through the normal ledger.`}
+          actions={<Button icon={RefreshCw} accessibilityLabel="Refresh" onPress={load} />}
+        />
 
         {/* Image spec card — visible to admin so they know what to upload */}
         {spec ? (
@@ -176,7 +220,7 @@ export default function AdminAdvertisingScreen() {
             <View style={styles.specGrid}>
               <SpecItem label="Aspect ratio" value={spec.aspect_ratio} />
               <SpecItem label="Recommended" value={`${spec.recommended_width} × ${spec.recommended_height} px`} />
-              <SpecItem label="Minimum" value={`${spec.min_width} × ${spec.min_height} px`} />
+              {spec.min_width && spec.min_height ? <SpecItem label="Minimum" value={`${spec.min_width} × ${spec.min_height} px`} /> : null}
               <SpecItem label="Max file size" value={`${bytesToMB(spec.max_bytes)} MB`} />
               <SpecItem label="Formats" value={spec.formats.join(", ")} />
               <SpecItem label="Safe zone" value="Centre — edges may crop" />
@@ -197,6 +241,18 @@ export default function AdminAdvertisingScreen() {
             <ActivityIndicator size="large" color={colors.primary} />
           </View>
         ) : (
+          Platform.OS === "web" ? (
+            <Card flush testID="ads-slot-table">
+              <Table
+                columns={slotColumns}
+                rows={sortRows(slots, slotColumns, sort)}
+                rowKey={(s) => String(s.slot_number)}
+                rowTestID={(s) => `ads-slot-${s.slot_number}`}
+                sort={sort}
+                onSort={setSort}
+              />
+            </Card>
+          ) : (
           <View style={[styles.grid, isWide && styles.gridWide]}>
             {slots.map((s) => (
               <SlotCard
@@ -208,6 +264,7 @@ export default function AdminAdvertisingScreen() {
               />
             ))}
           </View>
+          )
         )}
       </ScrollView>
 
@@ -253,15 +310,15 @@ function SlotCard({
   // the previous rgba triples so byte-identity is preserved.
   const status = Platform.OS === "web"
     ? (!slot.has_image
-        ? { text: "EMPTY",   ...pills(colors).empty }
+        ? { text: "Empty",   ...pills(colors).empty }
         : slot.active
-          ? { text: "ACTIVE",  ...pills(colors).active }
-          : { text: "EXPIRED", ...pills(colors).expired })
+          ? { text: "Live",  ...pills(colors).active }
+          : { text: "Ended", ...pills(colors).expired })
     : (!slot.has_image
-        ? { text: "EMPTY", color: colors.textSecondary, bg: colors.cardElev }
+        ? { text: "Empty", color: colors.textSecondary, bg: colors.cardElev }
         : slot.active
-          ? { text: "ACTIVE", color: colors.success, bg: "rgba(46,204,113,0.15)" }
-          : { text: "EXPIRED", color: colors.warning, bg: "rgba(255,193,7,0.15)" });
+          ? { text: "Live", color: colors.success, bg: "rgba(46,204,113,0.15)" }
+          : { text: "Ended", color: colors.warning, bg: "rgba(255,193,7,0.15)" });
 
   return (
     <Pressable
@@ -660,7 +717,7 @@ function SlotEditorModal({
 function makeStyles(colors: CockpitPalette) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    scroll: { padding: spacing.lg, gap: spacing.lg },
+    scroll: { padding: Platform.OS === "web" ? 32 : spacing.lg, gap: spacing.lg, width: "100%", maxWidth: 1264, alignSelf: "center" },
 
     headerRow: {
       flexDirection: "row",

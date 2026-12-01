@@ -44,7 +44,6 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     fontFamily: fonts.heading,
     letterSpacing: 2,
     fontSize: 11,
-    textTransform: "uppercase",
     fontWeight: "700",
   },
   viewSwitch: {

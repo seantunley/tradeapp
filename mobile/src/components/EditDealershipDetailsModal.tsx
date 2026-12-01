@@ -158,7 +158,7 @@ export default function EditDealershipDetailsModal({
               <Field label="Company reg no." value={values.company_reg_no} onChangeText={(v: string) => set("company_reg_no", v)} styles={styles} style={{ flex: 1 }} />
               <Field label="VAT no." value={values.vat_no} onChangeText={(v: string) => set("vat_no", v)} styles={styles} style={{ flex: 1 }} />
             </View>
-            <Text style={[styles.formLabel, { marginTop: spacing.md, marginBottom: 6 }]}>ACCOUNTS CONTACT</Text>
+            <Text style={[styles.formLabel, { marginTop: spacing.md, marginBottom: 6 }]}>Accounts contact</Text>
             <Field label="Full name" value={values.accounts_contact_name} onChangeText={(v: string) => set("accounts_contact_name", v)} styles={styles} placeholder="e.g. Jane Smith" testID="edit-dealership-contact-name" />
             <View style={{ flexDirection: "row", gap: 10 }}>
               <Field label="Phone" value={values.accounts_contact_phone} onChangeText={(v: string) => set("accounts_contact_phone", v)} keyboardType="phone-pad" styles={styles} style={{ flex: 1 }} placeholder="+27 82 …" />

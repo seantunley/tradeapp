@@ -135,7 +135,7 @@ export const makeStyles = (colors: Palette) => StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  modalTitle: { color: colors.text, fontSize: 16, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase" },
+  modalTitle: { color: colors.text, fontSize: 16, fontWeight: "800", letterSpacing: 1 },
   fieldLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, marginBottom: 6 },
   input: {
     backgroundColor: colors.inputBg,

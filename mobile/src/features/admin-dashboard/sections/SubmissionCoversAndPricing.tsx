@@ -124,10 +124,10 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                   else if (doneVal === false) outcome = "no_deal";
                   const outcomeLabel =
                     outcome === "deal_done"
-                      ? "DEAL DONE"
+                      ? "Deal done"
                       : outcome === "no_deal"
-                        ? "NO DEAL DONE"
-                        : "PENDING OUTCOME";
+                        ? "No deal"
+                        : "Outcome pending";
                   const outcomePillStyle =
                     outcome === "deal_done"
                       ? { backgroundColor: colors.ok }
@@ -144,11 +144,11 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                     <View style={styles.analysisBox} testID="admin-deal-tracking">
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
                         <Ionicons name="briefcase-outline" size={14} color={colors.text} />
-                        <Text style={styles.boxTitle}>DEAL TRACKING</Text>
+                        <Text style={styles.boxTitle}>Deal tracking</Text>
                         <View style={{ flex: 1 }} />
                         <View style={styles.dealReadPill}>
                           <Ionicons name="lock-closed" size={10} color={colors.textSecondary} />
-                          <Text style={styles.dealReadPillText}>ADMIN VIEW</Text>
+                          <Text style={styles.dealReadPillText}>Admin view</Text>
                         </View>
                       </View>
                       <View style={[styles.dealAdminOutcome, outcomePillStyle]}>
@@ -205,7 +205,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                           ]}
                         >
                           <Text style={styles.dealAdminPnlLbl}>
-                            {selected.deal_profit.profit_zar >= 0 ? "GROSS PROFIT" : "LOSS"}
+                            {selected.deal_profit.profit_zar >= 0 ? "Gross profit" : "LOSS"}
                           </Text>
                           <Text
                             style={[

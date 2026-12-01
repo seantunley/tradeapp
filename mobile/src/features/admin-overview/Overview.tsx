@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Banknote, Car, CircleCheck, Download, Gift, Inbox, PauseCircle, RefreshCw } from "lucide-react-native";
 import { apiFetch } from "@/src/api";
-import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Badge, Button, Card, EmptyState, ICON_STROKE, PageHeader, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { buildTasks, waited, type BillingRow, type TaskKind } from "./tasks";
@@ -38,7 +37,7 @@ function today(): string {
 /** The admin's start page: what needs doing first, then this month's figures, then the queue itself. */
 export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
-  const { setView, setSelectedId, incomingTotal, homeIncomingRows, mtd, mtdLoading, loadMtd, exportCsv, loading, styles } = screen;
+  const { setView, setSelectedId, incomingTotal, homeIncomingRows, mtd, mtdLoading, loadMtd, exportCsv, loading } = screen;
   const { vouchers, billing, reload } = useAttentionData();
   const nowMs = Date.now();
   const oldest = useMemo(() => {
@@ -185,10 +184,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
           ) : (
             <EmptyState icon={CircleCheck} title="Every submission has a price" />
           )}
-        </Card>
-
-        <Card title="Vehicle reference data" description="Upload the latest Kredo flat file to refresh makes, models and M&M codes.">
-          <FlatfileUploader onDone={loadMtd} colors={c} styles={styles} />
         </Card>
       </View>
     </ScrollView>

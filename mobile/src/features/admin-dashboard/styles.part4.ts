@@ -234,7 +234,6 @@ export const makeStylesPart4 = (colors: Palette) => StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 0.6,
-    textTransform: "uppercase",
   },
   priceUpdateHint: {
     color: colors.textSecondary,

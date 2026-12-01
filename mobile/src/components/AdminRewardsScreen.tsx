@@ -11,6 +11,8 @@ import { apiFetch } from "@/src/api";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
+import { PlusCircle } from "lucide-react-native";
+import { AdminPage, Button, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
 
 type Redemption = {
   id: string;
@@ -270,30 +272,23 @@ export default function AdminRewardsScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.h1}>Voucher Requests</Text>
-          <Text style={styles.sub}>Fulfil each request by pasting the Takealot voucher code. Rejecting refunds the user&apos;s points.</Text>
-        </View>
-        <TouchableOpacity testID="grant-bonus-btn" style={styles.grantBtn} onPress={openGrant}>
-          <Ionicons name="add-circle-outline" size={16} color={colors.onPrimary} />
-          <Text style={styles.grantBtnText}>Grant points</Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.tabs}>
-        {(["pending", "fulfilled", "rejected", "all"] as const).map((f) => (
-          <TouchableOpacity key={f} onPress={() => setFilter(f)} style={[styles.tab, filter === f && styles.tabActive]}>
-            <Text style={[styles.tabText, filter === f && styles.tabTextActive]}>{f.toUpperCase()}</Text>
-            {f === "pending" && pendingCount > 0 ? (
-              <View style={styles.tabBadge} testID="pending-count-badge">
-                <Text style={styles.tabBadgeText}>{pendingCount}</Text>
-              </View>
-            ) : null}
-          </TouchableOpacity>
-        ))}
-      </View>
+    <AdminPage testID="admin-rewards">
+      <PageHeader
+        title="Rewards"
+        description="Dealers earn points and swap them for Takealot vouchers. Fulfil a request by pasting the voucher code; rejecting one returns the points."
+        actions={<Button testID="grant-bonus-btn" icon={PlusCircle} label="Grant points" variant="primary" onPress={openGrant} />}
+      />
+      <Tabs
+        label="Voucher requests"
+        value={filter}
+        onChange={setFilter}
+        options={(["pending", "fulfilled", "rejected", "all"] as const).map((f) => ({
+          value: f,
+          label: f === "all" ? "All" : f[0].toUpperCase() + f.slice(1),
+          count: f === "pending" && pendingCount > 0 ? pendingCount : undefined,
+          testID: f === "pending" ? "pending-count-badge" : undefined,
+        }))}
+      />
 
       {/* Redemption inbox — rendered BEFORE the leaderboard so any
           incoming request is visible above the fold. */}
@@ -320,19 +315,19 @@ export default function AdminRewardsScreen() {
                   </Text>
                   <Text style={styles.userEmail}>Login: {r.user_email}</Text>
                   <Text style={styles.userEmail}>Send to: <Text style={styles.mono}>{r.requested_email}</Text></Text>
-                  <Text style={styles.userEmail}>Requested: {r.requested_at.slice(0, 19).replace("T", " ")}</Text>
+                  <Text style={styles.userEmail}>Requested: {r.requested_at ? new Date(r.requested_at).toLocaleString("en-ZA") : "date not recorded"}</Text>
                 </View>
                 <View style={styles.rightCol}>
                   <Text style={styles.amount}>R{r.voucher_value_zar}</Text>
                   <Text style={styles.provider}>{r.voucher_provider}</Text>
                   <View style={[styles.statusPill, statusStyles[r.status]]}>
-                    <Text style={[styles.statusPillText, statusTextStyles[r.status]]}>{r.status.toUpperCase()}</Text>
+                    <Text style={[styles.statusPillText, statusTextStyles[r.status]]}>{r.status[0].toUpperCase() + r.status.slice(1)}</Text>
                   </View>
                 </View>
               </View>
               {r.status === "fulfilled" && r.voucher_code ? (
                 <View style={styles.codeBox}>
-                  <Text style={styles.codeLabel}>SENT CODE</Text>
+                  <Text style={styles.codeLabel}>Sent code</Text>
                   <Text style={styles.code}>{r.voucher_code}</Text>
                   {r.admin_note ? <Text style={styles.noteTxt}>{r.admin_note}</Text> : null}
                 </View>
@@ -392,7 +387,7 @@ export default function AdminRewardsScreen() {
                   testID={`leader-tab-${t}`}
                 >
                   <Text style={[styles.leaderTabText, leaderTab === t && styles.leaderTabTextActive]}>
-                    {t === "current" ? "CURRENT" : "ALL TIME"}
+                    {t === "current" ? "Current" : "All time"}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -463,7 +458,7 @@ export default function AdminRewardsScreen() {
             </Text>
             {actionModal.type === "fulfill" ? (
               <>
-                <Text style={styles.modalLabel}>VOUCHER CODE</Text>
+                <Text style={styles.modalLabel}>Voucher code</Text>
                 <TextInput
                   testID="voucher-code-input"
                   style={styles.modalInput}
@@ -537,7 +532,7 @@ export default function AdminRewardsScreen() {
               </View>
             ) : (
               <>
-                <Text style={styles.modalLabel}>SELECT DEALER</Text>
+                <Text style={styles.modalLabel}>Select dealer</Text>
                 <TextInput
                   style={styles.modalInput}
                   value={grantSearch}
@@ -585,7 +580,7 @@ export default function AdminRewardsScreen() {
 
             {grantSelected ? (
               <>
-                <Text style={styles.modalLabel}>POINTS (+ credit, – debit)</Text>
+                <Text style={styles.modalLabel}>Points (positive adds, negative removes)</Text>
                 <TextInput
                   testID="grant-points-input"
                   style={styles.modalInput}
@@ -607,7 +602,7 @@ export default function AdminRewardsScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
-                <Text style={styles.modalLabel}>REASON (audit log)</Text>
+                <Text style={styles.modalLabel}>Reason (kept in the audit log)</Text>
                 <TextInput
                   testID="grant-reason-input"
                   style={[styles.modalInput, { minHeight: 60 }]}
@@ -649,7 +644,7 @@ export default function AdminRewardsScreen() {
           </View>
         </View>
       ) : null}
-    </View>
+    </AdminPage>
   );
 }
 
@@ -852,7 +847,6 @@ const makeStyles = (colors: CockpitPalette) => StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 1.2,
-    textTransform: "uppercase",
     flex: 1,
   },
   leaderTabs: {

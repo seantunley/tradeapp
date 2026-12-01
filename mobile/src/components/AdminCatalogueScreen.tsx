@@ -15,6 +15,10 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useCockpitColors } from "@/src/theme/cockpit";
+import { Car, Eye, EyeOff, Search } from "lucide-react-native";
+import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
+import { makeStyles as makeDashboardStyles } from "@/src/features/admin-dashboard/styles";
+import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
 
 type CatalogueModel = {
   name: string;
@@ -164,15 +168,22 @@ export default function AdminCatalogueScreen() {
     });
   };
 
+  const [show, setShow] = useState<"all" | "hidden" | "offered">("all");
+  // A make counts as hidden when the make itself, or any of its models, is switched off.
+  const isHidden = (mk: { enabled: boolean; models: { enabled: boolean }[] }) => !mk.enabled || mk.models.some((m) => !m.enabled);
+  const hiddenCount = useMemo(() => (data ? data.makes.filter(isHidden).length : 0), [data]);
   const filteredMakes = useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
-    if (!q) return data.makes;
     return data.makes.filter((mk) => {
+      if (show === "hidden" && !isHidden(mk)) return false;
+      if (show === "offered" && !mk.enabled) return false;
+      if (!q) return true;
       if (mk.name.toLowerCase().includes(q)) return true;
       return mk.models.some((md) => md.name.toLowerCase().includes(q));
     });
-  }, [data, search]);
+  }, [data, search, show]);
+  const dashStyles = useMemo(() => makeDashboardStyles(colors), [colors]);
 
   const setAllInFilter = (enabled: boolean) => {
     if (!data) return;
@@ -210,72 +221,60 @@ export default function AdminCatalogueScreen() {
   if (!data) return null;
 
   return (
-    <View style={styles.container}>
-      {/* Header + summary */}
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Make Catalogue</Text>
-          <Text style={styles.subtitle}>
-            {data.enabled_makes}/{data.total_makes} makes visible to dealers ·{" "}
-            Toggle to hide makes/models from the vehicle submission dropdown
-          </Text>
+    <AdminPage testID="admin-catalogue">
+      <PageHeader
+        title="Make catalogue"
+        description={`${data.enabled_makes} of ${data.total_makes} makes are offered to dealers when they submit a car. Switch a make or model off to remove it from their list.`}
+        actions={
+          <>
+            {saving ? <Badge label="Saving" tone="info" /> : null}
+            <Button testID="catalogue-select-all" icon={Eye} label={search || show !== "all" ? "Offer these" : "Offer all"} onPress={() => setAllInFilter(true)} />
+            <Button testID="catalogue-deselect-all" icon={EyeOff} label={search || show !== "all" ? "Hide these" : "Hide all"} variant="danger" onPress={() => setAllInFilter(false)} />
+          </>
+        }
+      />
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
+        <View style={{ flex: 1, minWidth: 280 }}>
+          <Tabs
+            label="Which makes"
+            value={show}
+            onChange={setShow}
+            options={[
+              { value: "all", label: "All makes", count: data.total_makes, testID: "catalogue-show-all" },
+              { value: "hidden", label: "Hidden", count: hiddenCount, testID: "catalogue-show-hidden" },
+              { value: "offered", label: "Offered", count: data.enabled_makes, testID: "catalogue-show-offered" },
+            ]}
+          />
         </View>
-        {saving && (
-          <View style={styles.savingChip}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.savingText}>Saving…</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Controls row */}
-      <View style={styles.controls}>
-        <View style={styles.searchBox}>
-          <Ionicons name="search" size={14} color={colors.textSecondary} />
+        <View style={[styles.searchBox, { width: 320, marginBottom: 16 }]}>
+          <Search size={16} strokeWidth={1.75} color={colors.textSecondary} />
           <TextInput
             testID="catalogue-search"
+            accessibilityLabel="Search makes or models"
             value={search}
             onChangeText={setSearch}
-            placeholder="Search makes or models…"
+            placeholder="Search makes or models"
             placeholderTextColor={colors.textDisabled}
             style={styles.searchInput}
             autoCorrect={false}
             autoCapitalize="none"
           />
           {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch("")} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
+            <TouchableOpacity onPress={() => setSearch("")} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
               <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
         </View>
-        <TouchableOpacity
-          testID="catalogue-select-all"
-          onPress={() => setAllInFilter(true)}
-          style={[styles.bulkBtn, { borderColor: colors.success }]}
-        >
-          <Ionicons name="checkmark-done" size={14} color={colors.success} />
-          <Text style={[styles.bulkBtnText, { color: colors.success }]}>
-            Enable {search ? "filtered" : "all"}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          testID="catalogue-deselect-all"
-          onPress={() => setAllInFilter(false)}
-          style={[styles.bulkBtn, { borderColor: colors.danger }]}
-        >
-          <Ionicons name="close" size={14} color={colors.danger} />
-          <Text style={[styles.bulkBtnText, { color: colors.danger }]}>
-            Disable {search ? "filtered" : "all"}
-          </Text>
-        </TouchableOpacity>
       </View>
 
       {/* Make list */}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.md, paddingTop: 0 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 48 }}>
         {filteredMakes.length === 0 ? (
-          <View style={[styles.centre, { paddingVertical: spacing.xl }]}>
-            <Text style={styles.centreText}>No matching makes.</Text>
-          </View>
+          <EmptyState
+            icon={Car}
+            title={show === "hidden" && !search ? "Nothing is hidden" : "No makes match"}
+            detail={show === "hidden" && !search ? "Every make and model is offered to dealers." : "Try another name, or switch to All makes."}
+          />
         ) : (
           filteredMakes.map((mk) => {
             const isExpanded = expanded.has(mk.name);
@@ -393,8 +392,11 @@ export default function AdminCatalogueScreen() {
         )}
 
         <View style={{ height: spacing.xl }} />
+        <Card style={{ marginTop: 24 }} title="Vehicle reference data" description="Upload the latest Kredo flat file to refresh makes, models and M&M codes.">
+          <FlatfileUploader onDone={load} colors={colors} styles={dashStyles} />
+        </Card>
       </ScrollView>
-    </View>
+    </AdminPage>
   );
 }
 

@@ -166,7 +166,6 @@ export const makeStylesPart5 = (colors: Palette) => StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
-    textTransform: "uppercase",
     marginBottom: spacing.sm,
   },
   bimmerOptionsWebWrap: {
@@ -335,7 +334,6 @@ export const makeStylesPart5 = (colors: Palette) => StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 0.6,
-    textTransform: "uppercase",
     width: 128,
   },
   diskDecodedValue: {
