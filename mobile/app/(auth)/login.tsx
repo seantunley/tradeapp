@@ -17,7 +17,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import TradeAppWordmark from "@/src/components/TradeAppWordmark";
 import { darkPalette, type Palette } from "@/src/theme/ThemeContext";
-import { useAuth } from "@/src/context/AuthContext";
+import { useAuth, type SecondStep } from "@/src/context/AuthContext";
+import SecondStepForm from "@/src/features/auth/SecondStepForm";
+import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 
 // Marketing bullets shown on the hero side of the login screen — they
 // mirror the four pillars of the TradeAPP dealer app so a first-time
@@ -50,13 +52,14 @@ export default function Login() {
 
   const styles = useMemo(() => makeStyles(colors, layout), [colors, layout]);
 
-  const { login } = useAuth();
+  const { login, passkeyLogin } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [second, setSecond] = useState<SecondStep | null>(null);
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
@@ -66,10 +69,24 @@ export default function Login() {
     setLoading(true);
     setError(null);
     try {
-      await login(email.trim(), password);
-      router.replace("/(app)");
+      const next = await login(email.trim(), password);
+      if (next) setSecond(next);
+      else router.replace("/(app)");
     } catch (e: any) {
       setError(e?.message || "Login failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasskey = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      await passkeyLogin();
+      router.replace("/(app)");
+    } catch (e: any) {
+      if (!passkeyCancelled(e)) setError(e?.message || "Passkey sign-in failed. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -121,6 +138,16 @@ export default function Login() {
             ? "Get and give Trade Covers. Manage every trade-in in one app."
             : "Welcome back. Please enter your details."}
         </Text>
+
+        {second ? (
+          <SecondStepForm
+            step={second}
+            colors={colors}
+            onCancel={() => { setSecond(null); setPassword(""); }}
+            onDone={() => router.replace("/(app)")}
+          />
+        ) : (
+        <>
 
         <View style={styles.field}>
           <Text style={styles.label}>Email</Text>
@@ -196,6 +223,18 @@ export default function Login() {
           )}
         </TouchableOpacity>
 
+        {passkeysAvailable() ? (
+          <TouchableOpacity
+            testID="login-passkey-button"
+            style={styles.secondaryBtn}
+            onPress={handlePasskey}
+            disabled={loading}
+          >
+            <Ionicons name="finger-print-outline" size={16} color={colors.text} />
+            <Text style={styles.secondaryBtnText}>Sign in with a passkey</Text>
+          </TouchableOpacity>
+        ) : null}
+
         <View style={styles.dividerRow}>
           <View style={styles.dividerLine} />
           <Text style={styles.dividerText}>OR</Text>
@@ -210,6 +249,8 @@ export default function Login() {
           <Ionicons name="add-circle-outline" size={16} color={colors.text} />
           <Text style={styles.secondaryBtnText}>Request dealer access</Text>
         </TouchableOpacity>
+        </>
+        )}
 
         <Text style={styles.footNote}>
           Need help? Email{" "}
