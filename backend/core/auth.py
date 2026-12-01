@@ -117,6 +117,11 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
         raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
     if decoded.get("iat", 0) < (user.get("sessions_valid_from") or 0):
         raise HTTPException(401, "You were signed out. Please sign in again.")
+    # Threat detection (core/threat.py): a lock waits for an admin; a hold lapses by itself.
+    if user.get("security_locked_at"):
+        raise HTTPException(401, "This account is locked for security. Please contact TradeAPP.")
+    if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
+        raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
     governance.set_actor(user)
     return user
 
