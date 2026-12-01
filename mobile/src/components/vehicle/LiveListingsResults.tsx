@@ -26,11 +26,14 @@ type Summary = {
 type Result = {
   status: "ok" | "unavailable"; site: string; search_url: string; message?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
+  criteria?: { fuel?: string | null; transmission?: string | null };
 };
 
 export type LiveListingsResultsProps = {
   site: ListingsSite;
   make?: string | null; model?: string | null; derivative?: string | null; year?: number | null;
+  /** The original buttons' criteria: the derivative's production years (year to yearTo), fuel and gearbox. */
+  yearTo?: number | null; fuel?: string | null; transmission?: string | null;
   colors: any;
   /** Desktop-width layout: bigger photos and a wider summary grid. */
   wide?: boolean;
@@ -39,11 +42,17 @@ export type LiveListingsResultsProps = {
 const km = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("en-ZA")} km`);
 const open = (url: string) => (Platform.OS === "web" ? Linking.openURL(url) : WebBrowser.openBrowserAsync(url));
 
-export function LiveListingsResults({ site, make, model, derivative, year, colors, wide }: LiveListingsResultsProps) {
+export function LiveListingsResults({
+  site, make, model, derivative, year, yearTo, fuel, transmission, colors, wide,
+}: LiveListingsResultsProps) {
   const styles = React.useMemo(() => makeStyles(colors, !!wide), [colors, wide]);
   const meta = SITE_META[site];
   const names = siteNames(site, make, model, derivative);
-  const key = names && year ? `${site}|${names.make}|${names.model}|${year}|${derivative || ""}` : null;
+  const toYear = yearTo && year && yearTo >= year ? yearTo : year;
+  const years = year && toYear && toYear !== year ? `${year}–${toYear}` : `${year ?? ""}`;
+  const key = names && year
+    ? `${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}`
+    : null;
   const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string } | null>(null);
   const [exactOnly, setExactOnly] = useState(true);
 
@@ -51,7 +60,8 @@ export function LiveListingsResults({ site, make, model, derivative, year, color
     if (!key || !names || !year) return;
     let live = true;
     const qs = new URLSearchParams({
-      source: site, make: names.make, model: names.model, year: String(year), derivative: derivative || "",
+      source: site, make: names.make, model: names.model, year: String(year), year_to: String(toYear ?? year),
+      fuel: fuel || "", transmission: transmission || "", derivative: derivative || "",
     });
     apiFetch(`/api/live-listings?${qs}`)
       .then((r: Result) => live && setLoaded({ key, result: r }))
@@ -66,7 +76,7 @@ export function LiveListingsResults({ site, make, model, derivative, year, color
       <RNImage source={meta.logo} style={styles.headerLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
       <View style={{ flex: 1 }}>
         <Text style={styles.heading} numberOfLines={1}>
-          {year} {names?.make} {names?.model}
+          {years} {names?.make} {names?.model}
         </Text>
         <Text style={styles.sub}>{sub}</Text>
       </View>
@@ -107,11 +117,12 @@ export function LiveListingsResults({ site, make, model, derivative, year, color
 
   return (
     <View style={styles.block} testID="live-listings-results">
-      {header(`${r.total_on_site ?? 0} listed on ${meta.label} · asking prices`)}
+      {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
+        site === "autotrader" ? "dealers rated 3+" : null, "asking prices"].filter(Boolean).join(" · "))}
       <View style={styles.scopeRow}>
         <Chip label={`Same derivative (${exactCount})`} active={useExact} disabled={!exactCount}
           onPress={() => setExactOnly(true)} styles={styles} testID="live-listings-scope-exact" />
-        <Chip label={`All ${year} ${names!.model} (${r.summary?.count ?? 0})`} active={!useExact}
+        <Chip label={`All ${years} ${names!.model} (${r.summary?.count ?? 0})`} active={!useExact}
           onPress={() => setExactOnly(false)} styles={styles} testID="live-listings-scope-all" />
       </View>
 

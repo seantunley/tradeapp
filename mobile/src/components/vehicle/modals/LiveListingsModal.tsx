@@ -38,7 +38,8 @@ export type LiveListingsModalProps = {
 };
 
 export function LiveListingsModal({
-  visible, brand, onBrandChange, onClose, colors, make, model, derivative, year, yearFrom,
+  visible, brand, onBrandChange, onClose, colors, make, model, derivative, year, yearFrom, yearTo, fuelType,
+  transmission,
 }: LiveListingsModalProps) {
   const { width, height } = useWindowDimensions();
   const wide = width >= 900;
@@ -84,7 +85,9 @@ export function LiveListingsModal({
           <ScrollView style={{ maxHeight: maxBodyHeight }} contentContainerStyle={styles.bodyContent}>
             {visible ? (
               <LiveListingsResults site={brand} make={make} model={model} derivative={derivative}
-                year={year ?? yearFrom} colors={colors} wide={wide} />
+                // the derivative's production years when known, as the original buttons searched
+                year={yearFrom && yearTo ? yearFrom : (year ?? yearFrom)} yearTo={yearFrom && yearTo ? yearTo : null}
+                fuel={fuelType} transmission={transmission} colors={colors} wide={wide} />
             ) : null}
             <View style={styles.advisory} testID="live-listings-advisory">
               <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} style={{ marginTop: 1 }} />

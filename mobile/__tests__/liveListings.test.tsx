@@ -31,6 +31,16 @@ const { LiveListingsResults } = require("@/src/components/vehicle/LiveListingsRe
 const props = { make: "TOYOTA", model: "COROLLA (E210)", derivative: "1.8 Prestige CVT", year: 2019, colors: {} };
 
 describe("live listings results", () => {
+  test("searches with the original buttons' criteria: production years, fuel and gearbox", async () => {
+    mockApiFetch.mockReset();
+    mockApiFetch.mockResolvedValue({ ...OK, criteria: { fuel: "Petrol", transmission: "Automatic" } });
+    await render(<LiveListingsResults site="autotrader" {...props} yearTo={2021} fuel="PETROL" transmission="Automatic" />);
+    expect(await screen.findByText(/2019–2021 Toyota Corolla/)).toBeTruthy();
+    const q = Object.fromEntries(new URL("http://t" + mockApiFetch.mock.calls[0][0]).searchParams);
+    expect(q).toMatchObject({ year: "2019", year_to: "2021", fuel: "PETROL", transmission: "Automatic" });
+    expect(screen.getByText(/Petrol · Automatic · dealers rated 3\+/)).toBeTruthy();
+  });
+
   beforeEach(() => {
     mockApiFetch.mockReset();
   });
@@ -42,7 +52,8 @@ describe("live listings results", () => {
     const url = new URL("http://t" + mockApiFetch.mock.calls[0][0]);
     expect(url.pathname).toBe("/api/live-listings");
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      source: "carscoza", make: "Toyota", model: "Corolla", year: "2019", derivative: "1.8 Prestige CVT",
+      source: "carscoza", make: "Toyota", model: "Corolla", year: "2019", year_to: "2019", fuel: "", transmission: "",
+      derivative: "1.8 Prestige CVT",
     });
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // same derivative only
     expect(screen.getByText("White (1)")).toBeTruthy();

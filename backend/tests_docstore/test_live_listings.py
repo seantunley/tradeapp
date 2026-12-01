@@ -74,30 +74,35 @@ def test_derivative_match_and_summary():
 def test_search_caches_and_degrades(monkeypatch):
     calls = []
 
-    async def ok(make, model, year):
-        calls.append((make, model, year))
-        row = ll._listing(year=year, variant="1.8 Prestige", price=200000, mileage=80000, colour="White",
+    async def ok(make, model, c):
+        calls.append((make, model, c))
+        row = ll._listing(year=c.year_from, variant="1.8 Prestige", price=200000, mileage=80000, colour="White",
                           location=None, url="u")
         return [row, dict(row)], 1                      # a repeated listing is counted once
 
-    async def broken(make, model, year):
+    async def broken(make, model, c):
         raise ll.SiteUnavailable("captcha")
 
     monkeypatch.setattr(ll, "_cache", {})
     monkeypatch.setitem(ll._FETCH, "carscoza", ok)
     monkeypatch.setitem(ll._FETCH, "autotrader", broken)
-    first = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", 2019, "1.8 Prestige CVT"))
-    again = asyncio.run(ll.search("carscoza", "toyota", "corolla", 2019, "1.6 Esteem"))
+    y2019 = ll.Criteria(2019, 2019)
+    first = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", y2019, "1.8 Prestige CVT"))
+    again = asyncio.run(ll.search("carscoza", "toyota", "corolla", y2019, "1.6 Esteem"))
     assert len(calls) == 1                              # second search served from the cache
     assert first["summary"]["count"] == 1 and first["derivative_summary"]["count"] == 1
     assert again["derivative_summary"]["count"] == 0    # matched against the new derivative
-    down = asyncio.run(ll.search("autotrader", "Toyota", "Corolla", 2019))
+    down = asyncio.run(ll.search("autotrader", "Toyota", "Corolla", y2019))
     assert down["status"] == "unavailable"
-    assert down["search_url"] == "https://www.autotrader.co.za/cars-for-sale/toyota/corolla?year=2019-to-2019"
+    assert down["search_url"] == ("https://www.autotrader.co.za/cars-for-sale/toyota/corolla"
+                                  "?year=2019-to-2019&dealerrating=3")
 
 
 def test_endpoint_requires_sign_in_and_clean_names(monkeypatch):
-    async def fake(make, model, year):
+    seen = []
+
+    async def fake(make, model, c):
+        seen.append(c)
         return [], 0
 
     monkeypatch.setattr(ll, "_cache", {})
@@ -109,9 +114,29 @@ def test_endpoint_requires_sign_in_and_clean_names(monkeypatch):
         good = await api.get("/api/live-listings", params=q, headers=auth(tokens["a"]))
         odd = await api.get("/api/live-listings", params={**q, "model": "<script>"}, headers=auth(tokens["a"]))
         site = await api.get("/api/live-listings", params={**q, "source": "gumtree"}, headers=auth(tokens["a"]))
-        return anon, good, odd, site
+        ranged = await api.get("/api/live-listings", headers=auth(tokens["a"]), params={
+            **q, "year": 2018, "year_to": 2020, "fuel": "PETROL", "transmission": "Auto CVT"})
+        backwards = await api.get("/api/live-listings", params={**q, "year_to": 2010}, headers=auth(tokens["a"]))
+        return anon, good, odd, site, ranged, backwards
 
-    anon, good, odd, site = run(monkeypatch, scenario)
+    anon, good, odd, site, ranged, backwards = run(monkeypatch, scenario)
+    assert ranged.status_code == 200 and seen[-1] == ll.Criteria(2018, 2020, "Petrol", "Automatic")
+    assert backwards.status_code == 422
     assert anon.status_code == 401
     assert good.status_code == 200 and good.json()["status"] == "ok" and good.json()["summary"]["count"] == 0
     assert odd.status_code == 422 and site.status_code == 422
+
+
+def test_original_search_criteria_reach_every_site():
+    """The criteria the original Check Live Listings buttons used: the derivative's production years, fuel and
+    gearbox, and on AutoTrader only dealers rated 3 stars or more. Where a site ignores a filter, fits() applies it."""
+    c = ll.Criteria(2018, 2020, "Petrol", "Automatic")
+    at = ll.autotrader_url("Toyota", "Corolla", c)
+    assert "year=2018-to-2020" in at and "fueltype=Petrol" in at and "transmission=Automatic" in at
+    assert "dealerrating=3" in at
+    assert "year=2018-2020" in ll.carscoza_url("Toyota", "Corolla", c)
+    assert "Year_Gte=2018" in ll.webuycars_url("Toyota", "Corolla", c)
+    row = lambda fuel, gear: ll._listing(year=2019, variant="x", price=1, mileage=1, colour=None, location=None,  # noqa: E731
+                                         url="u", fuel=fuel, transmission=gear)
+    assert ll.fits(row("Petrol", "Automatic"), c) and ll.fits(row(None, None), c)   # unknown is kept
+    assert not ll.fits(row("Diesel", "Automatic"), c) and not ll.fits(row("Petrol", "Manual"), c)

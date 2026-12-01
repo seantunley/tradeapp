@@ -7,6 +7,8 @@ site reports "unavailable" with a link to open the search on the site itself; th
 """
 from __future__ import annotations
 
+from typing import NamedTuple, Optional
+
 import json
 import re
 import statistics
@@ -63,9 +65,47 @@ def _listing(*, year, variant, price, mileage, colour, location, url, photo=None
 
 
 # ---- AutoTrader: search page with the results embedded as the React view's JSON props ----
-def autotrader_url(make: str, model: str, year: int, page: int = 1) -> str:
-    qs = {"pagenumber": page} if page > 1 else {}
-    qs["year"] = f"{year}-to-{year}"
+class Criteria(NamedTuple):
+    """What the original Check Live Listings buttons searched for: the derivative's production years, its fuel and
+    gearbox, and (AutoTrader) only dealers rated 3 stars or more."""
+    year_from: int
+    year_to: int
+    fuel: Optional[str] = None          # Petrol | Diesel | Hybrid | Electric
+    transmission: Optional[str] = None  # Automatic | Manual
+
+
+def normalise_fuel(raw: Optional[str]) -> Optional[str]:
+    t = (raw or "").lower()
+    for word, fuel in (("hybrid", "Hybrid"), ("electric", "Electric"), ("diesel", "Diesel"), ("petrol", "Petrol"),
+                       ("unleaded", "Petrol")):
+        if word in t:
+            return fuel
+    return None
+
+
+def normalise_transmission(raw: Optional[str]) -> Optional[str]:
+    t = (raw or "").lower()
+    if "man" in t:
+        return "Manual"
+    if any(w in t for w in ("auto", "cvt", "dct", "dsg", "tiptronic", "steptronic", "amt", "pdk")):
+        return "Automatic"
+    return None
+
+
+def fits(listing: dict, c: Criteria) -> bool:
+    """A listing that states a different fuel or gearbox is left out (a site that ignores a filter can't widen it)."""
+    fuel, gear = normalise_fuel(listing.get("fuel")), normalise_transmission(listing.get("transmission"))
+    return not (c.fuel and fuel and fuel != c.fuel) and not (c.transmission and gear and gear != c.transmission)
+
+
+def autotrader_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
+    qs = {"pagenumber": page} if page > 1 else {}  # page first: AutoTrader redirects other orders
+    qs["year"] = f"{c.year_from}-to-{c.year_to}"
+    if c.fuel:
+        qs["fueltype"] = c.fuel
+    if c.transmission:
+        qs["transmission"] = c.transmission
+    qs["dealerrating"] = 3  # only dealers rated 3 stars or more, as the original button searched
     return f"https://www.autotrader.co.za/cars-for-sale/{_slug(make)}/{_slug(model)}?{urlencode(qs)}"
 
 
@@ -95,11 +135,11 @@ def parse_autotrader(html: str) -> tuple[list[dict], int, int]:
     return out, int(res.get("resultCount") or len(out)), int(res.get("pageCount") or 1)
 
 
-async def _autotrader(make: str, model: str, year: int) -> tuple[list[dict], int]:
+async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
     listings, total, pages = [], 0, 1
     page = 1
     while page <= min(pages, MAX_PAGES):
-        r = await _client().get(autotrader_url(make, model, year, page))
+        r = await _client().get(autotrader_url(make, model, c, page))
         if r.status_code != 200:
             raise SiteUnavailable(f"AutoTrader returned {r.status_code}")
         got, total, pages = parse_autotrader(r.text)
@@ -112,9 +152,12 @@ async def _autotrader(make: str, model: str, year: int) -> tuple[list[dict], int
 WBC_SEARCH = "https://appgateway.webuycars.co.za/website-elastic-backend/api/search"
 
 
-def webuycars_url(make: str, model: str, year: int) -> str:
-    return ("https://www.webuycars.co.za/buy-a-car?"
-            + urlencode({"Make": json.dumps([make]), "Model": json.dumps([model]), "Year": json.dumps([year])}))
+def webuycars_url(make: str, model: str, c: Criteria) -> str:
+    qs = {"Make": json.dumps([make]), "Model": json.dumps([model]), "Year_Gte": c.year_from, "Year_Lte": c.year_to,
+          "SortBy": "Price_Amount", "SortOrder": "ASC"}
+    if c.fuel:
+        qs["FuelType"] = json.dumps([c.fuel])
+    return "https://www.webuycars.co.za/buy-a-car?" + urlencode(qs)
 
 
 def parse_webuycars(data: dict) -> tuple[list[dict], int]:
@@ -135,9 +178,11 @@ def parse_webuycars(data: dict) -> tuple[list[dict], int]:
     return out, int(total.get("value") if isinstance(total, dict) else total or len(out))
 
 
-async def _webuycars(make: str, model: str, year: int) -> tuple[list[dict], int]:
+async def _webuycars(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
     body = {"to": 0, "size": 25 * MAX_PAGES, "filter_type": "all", "q": "", "Make": [make], "Model": [model],
-            "Year_Gte": year, "Year_Lte": year}
+            "Year_Gte": c.year_from, "Year_Lte": c.year_to}
+    if c.fuel:
+        body["FuelType"] = [c.fuel]  # honoured; its gearbox filter isn't, so fits() applies that
     r = await _client().post(WBC_SEARCH, json=body, headers={"Origin": "https://www.webuycars.co.za",
                                                             "Referer": "https://www.webuycars.co.za/"})
     if r.status_code != 200:
@@ -146,8 +191,10 @@ async def _webuycars(make: str, model: str, year: int) -> tuple[list[dict], int]
 
 
 # ---- Cars.co.za: Next.js search page; results in __NEXT_DATA__ ----
-def carscoza_url(make: str, model: str, year: int, page: int = 1) -> str:
-    qs = {"make_model": f"{make}[{model}]", "year": f"{year}-{year}"}
+def carscoza_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
+    qs = {"make_model": f"{make}[{model}]", "year": f"{c.year_from}-{c.year_to}"}
+    if c.transmission:
+        qs["transmission"] = c.transmission  # honoured; its fuel filter isn't, so fits() applies that
     if page > 1:
         qs["P"] = page
     return "https://www.cars.co.za/usedcars/?" + urlencode(qs)
@@ -178,12 +225,12 @@ def parse_carscoza(html: str) -> tuple[list[dict], int]:
     return out, int((res.get("meta") or {}).get("total") or len(out))
 
 
-async def _carscoza(make: str, model: str, year: int) -> tuple[list[dict], int]:
+async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
     # Its totalPages is a zero-based last index, so page until we have them all (or hit MAX_PAGES).
     listings: list[dict] = []
     total, page = 1, 1
     while len(listings) < total and page <= MAX_PAGES:
-        r = await _client().get(carscoza_url(make, model, year, page))
+        r = await _client().get(carscoza_url(make, model, c, page))
         if r.status_code != 200:
             raise SiteUnavailable(f"Cars.co.za returned {r.status_code}")
         got, total = parse_carscoza(r.text)
@@ -237,24 +284,28 @@ def summarise(listings: list[dict]) -> dict:
     }
 
 
-async def search(source: str, make: str, model: str, year: int, derivative: str = "") -> dict:
-    """Listings for make/model/year on one site, summarised for the year and for our derivative."""
-    url = _SEARCH_URL[source](make, model, year)
-    key = (source, make.lower(), model.lower(), year)
+async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "") -> dict:
+    """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them and for our
+    derivative."""
+    url = _SEARCH_URL[source](make, model, c)
+    key = (source, make.lower(), model.lower(), c)
     hit = _cache.get(key)
     if hit and time.monotonic() - hit[0] < CACHE_TTL_S:
         fetched = hit[1]
     else:
         try:
-            listings, total = await _FETCH[source](make, model, year)
+            listings, total = await _FETCH[source](make, model, c)
         except (SiteUnavailable, httpx.HTTPError, ValueError, KeyError) as e:
             return {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url,
                     "message": f"Couldn't read {SITE_NAMES[source]}'s results right now ({e.__class__.__name__})."}
-        listings = list({x["url"]: x for x in listings}.values())   # a site can repeat a promoted listing
+        unique = list({x["url"]: x for x in listings}.values())  # a site can repeat a promoted listing
+        listings = [x for x in unique if fits(x, c)]
+        # Where we left out cars a site's own filter let through, its count would overstate the matches.
+        total = max(len(listings), (total or 0) - (len(unique) - len(listings)))
         fetched = {"listings": listings, "total_on_site": total, "fetched_at": time.time()}
         _cache[key] = (time.monotonic(), fetched)
     listings = [{**x, "exact": matches_derivative(x["variant"], derivative)} for x in fetched["listings"]]
-    return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url,
+    return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
             "total_on_site": fetched["total_on_site"], "fetched_at": fetched["fetched_at"],
             "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
             "listings": sorted(listings, key=lambda x: (not x["exact"], x["price"] or 0))}
