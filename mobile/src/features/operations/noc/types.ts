@@ -42,9 +42,9 @@ export type Topology = { nodes: TopologyNode[]; edges: { from: string; to: strin
 /** Every figure is null when it didn't arrive within the server's deadline (unknown, not zero). */
 export type Database = {
   connections: { by_state: Record<string, number>; total: number; max: number; pool: { size: number; idle: number; max: number } } | null;
-  /** A statement's shape without its values (literals, numbers and comments removed) and an id to match it by. */
+  /** What kind of statement (SELECT, UPDATE, ... or OTHER) and an id to match the same one across readings; no text. */
   running: { pid: number; state: string; wait_event_type: string | null; wait_event: string | null; seconds: number | null;
-    query: { statement: string; id: string } | null }[] | null;
+    query: { operation: string; id: string } | null }[] | null;
   waiting_locks: number | null;
   cache_hit_ratio: number | null;
   deadlocks: number | null;

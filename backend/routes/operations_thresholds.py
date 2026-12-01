@@ -1,24 +1,78 @@
-"""Operations console thresholds (#96): the warning and critical levels behind every colour on the console and
-the critical levels the collector raises incidents at (routes/operations.collect). Shared by all operators,
-changed only by an operator (OPS_OPERATORS) with a reason. A change names the revision it was made against, so
-two operators can't overwrite each other, and the change and its before/after audit entry commit together or
-not at all. A measure set to null goes back to its default (the rollback)."""
+"""Operations console thresholds (#96): the warning and critical levels behind every colour on the console, and
+the critical levels the collector raises incidents at for the measures in ALERTING (routes/operations.collect);
+the others colour the console only. Shared by all admins.
+
+Changing them follows the security operator policy of PR #85 (routes/security_operators.py), so there is one
+operator model: an admin granted `security_operator` by another admin, signed in with a passkey or an
+authenticator code (#80) within the last 10 minutes; no password fallback. Until #80 is merged no session
+carries those claims, so changes are unavailable (403, step_up: mfa) rather than weakly protected. Inside the
+change's transaction the actor is re-read under a row lock and checked again (still an admin and operator, not
+locked, held, deleted, archived or suspended, this session not ended). A change names the revision it was made
+against, so two operators can't overwrite each other; the change and its before/after audit entry commit together
+or not at all. A measure set to null goes back to its default (the rollback). On the combined stack these checks
+become #85's shared helpers (core.auth.recent_strong_auth, security_operators._usable / _session_current)."""
 from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime, timezone
 from typing import Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+import jwt as pyjwt
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 import docstore
 import governance
-from core.auth import is_operator, require_admin, require_operator
+from core.auth import require_admin
+from core.config import JWT_SECRET
 from core.db import db
 from core.util import now_utc
 
 router = APIRouter(prefix="/operations", tags=["operations"])
+
+STRONG_AUTH_SECONDS = 600
+STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authenticator code (within 10 minutes) "
+                                        "to change thresholds."}
+# The measures the server raises incidents at (critical level); the rest colour the console only.
+ALERTING = ("api_p95_ms", "api_error_rate", "db_latency_ms")
+
+
+def _claims(authorization: Optional[str]) -> dict:
+    try:
+        return pyjwt.decode((authorization or "").removeprefix("Bearer "), JWT_SECRET, algorithms=["HS256"])
+    except Exception:
+        return {}
+
+
+def _strong(claims: dict) -> bool:
+    """A passkey ("hwk") or authenticator code ("otp") sign-in within 10 minutes (#80's claims; as #85)."""
+    fresh = time.time() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
+    return fresh and bool({"otp", "hwk"} & set(claims.get("amr") or []))
+
+
+def _usable(user: Optional[dict]) -> bool:
+    """An admin and operator account that can act right now (as #85's security_operators._usable)."""
+    return bool(user and user.get("role") == "admin" and user.get("security_operator")
+                and not (user.get("security_locked_at") or user.get("deleted_at") or user.get("archived_at"))
+                and user.get("active") is not False
+                and (user.get("security_hold_until") or "") <= datetime.now(timezone.utc).isoformat())
+
+
+def _session_current(user: dict, claims: dict) -> bool:
+    """Not signed out since the session began (sessions_valid_from, and the session generation once #83 adds it)."""
+    ended = user.get("sessions_valid_from") or 0
+    return not ((ended and claims.get("iat", 0) <= ended)
+                or ("sv" in claims and claims["sv"] != int(user.get("session_gen") or 0)))
+
+
+async def _operator(current: dict = Depends(require_admin), authorization: Optional[str] = Header(None)) -> dict:
+    if not current.get("security_operator"):
+        raise HTTPException(403, "Changing thresholds needs a security operator (granted by another admin).")
+    claims = _claims(authorization)
+    if not _strong(claims):
+        raise HTTPException(403, STEP_UP)
+    return {**current, "_claims": claims}
 
 # measure: (warning, critical, higher_is_worse, lowest allowed, highest allowed)
 DEFAULTS: Dict[str, tuple] = {
@@ -44,29 +98,40 @@ def merged(stored: dict | None) -> dict:
     for key, (warn, crit, higher, lo, hi) in DEFAULTS.items():
         s = (stored or {}).get(key) or {}
         out[key] = {"warn": s.get("warn", warn), "crit": s.get("crit", crit), "higher_is_worse": higher,
-                    "default": {"warn": warn, "crit": crit}, "range": [lo, hi]}
+                    "default": {"warn": warn, "crit": crit}, "range": [lo, hi], "alerts": key in ALERTING}
     return out
 
 
-async def effective() -> dict:
-    """The levels in force, for the collector: read at most every 30 s; the last known (or the defaults) while the
-    database doesn't answer within a second, so monitoring never waits on it."""
+async def effective() -> tuple[dict, dict]:
+    """The levels in force for the collector, and where they came from: {source: stored | last_known | defaults,
+    revision, read_seconds_ago}. Read at most every 30 s; while the database doesn't answer within a second the last
+    known levels (or the defaults) are used, and the source says so, so monitoring never waits on it."""
     global _effective
     if _effective is None or time.monotonic() - _effective[0] >= 30:
         try:
-            doc = await asyncio.wait_for(db.operations_settings.find_one({"id": _ID}, {"_id": 0}), 1)
-            _effective = (time.monotonic(), merged((doc or {}).get("values")))
+            doc = await asyncio.wait_for(db.operations_settings.find_one({"id": _ID}, {"_id": 0}), 1) or {}
+            _effective = (time.monotonic(), merged(doc.get("values")), {"source": "stored", "revision": doc.get("revision", 0),
+                                                                        "read_at": time.monotonic()})
         except Exception:
-            _effective = (time.monotonic(), _effective[1] if _effective else merged(None))
-    return _effective[1]
+            known = _effective and _effective[2]["source"] != "defaults"
+            _effective = (time.monotonic(), _effective[1] if _effective else merged(None),
+                          {**(_effective[2] if known else {"revision": None, "read_at": None}),
+                           "source": "last_known" if known else "defaults"})
+    meta = _effective[2]
+    return _effective[1], {"source": meta["source"], "revision": meta["revision"],
+                           "read_seconds_ago": None if meta["read_at"] is None else round(time.monotonic() - meta["read_at"])}
 
 
 @router.get("/thresholds")
-async def get_thresholds(response: Response, current: dict = Depends(require_admin)):
+async def get_thresholds(response: Response, current: dict = Depends(require_admin),
+                         authorization: Optional[str] = Header(None)):
     response.headers["Cache-Control"] = "private, no-store"
     doc = await db.operations_settings.find_one({"id": _ID}, {"_id": 0}) or {}
+    needs = ("operator" if not current.get("security_operator")
+             else "mfa" if not _strong(_claims(authorization)) else None)
     return {"thresholds": merged(doc.get("values")), "revision": doc.get("revision", 0),
-            "updated_at": doc.get("updated_at"), "updated_by": doc.get("updated_by"), "can_change": is_operator(current)}
+            "updated_at": doc.get("updated_at"), "updated_by": doc.get("updated_by"),
+            "can_change": needs is None, "change_needs": needs}
 
 
 class Level(BaseModel):
@@ -91,7 +156,7 @@ def _check(key: str, level: Level) -> None:
 
 
 @router.patch("/thresholds")
-async def change_thresholds(body: ThresholdChange, current: dict = Depends(require_operator)):
+async def change_thresholds(body: ThresholdChange, current: dict = Depends(_operator)):
     """Changes only the measures named; null puts one back to its default."""
     global _effective
     reason = body.reason.strip()
@@ -105,6 +170,13 @@ async def change_thresholds(body: ThresholdChange, current: dict = Depends(requi
             _check(key, level)
     async with docstore.transaction(db):
         await docstore.lock("operations.thresholds")
+        # The actor as stored now, locked until this commits: a demotion, operator removal, lock, hold or sign-out
+        # that landed after the request was authorised wins.
+        me = (await db.users.find_locked({"id": current.get("id")}) or [None])[0]
+        if not _usable(me):
+            raise HTTPException(403, "Your operator access has changed. Reload and try again.")
+        if not _session_current(me, current["_claims"]):
+            raise HTTPException(401, "You were signed out. Please sign in again.")
         doc = await db.operations_settings.find_one({"id": _ID}, {"_id": 0}) or {}
         if doc.get("revision", 0) != body.revision:
             raise HTTPException(409, "The levels were changed by someone else since you loaded them")
@@ -123,5 +195,5 @@ async def change_thresholds(body: ThresholdChange, current: dict = Depends(requi
                                 entity_type="operations_settings", entity_id=_ID,
                                 details={"revision": revision, "before": {k: before.get(k) for k in body.values},
                                          "after": {k: after.get(k) for k in body.values}})
-    _effective = (time.monotonic(), merged(after))  # this server applies it now; others within 30 s
+    _effective = (time.monotonic(), merged(after), {"source": "stored", "revision": revision, "read_at": time.monotonic()})  # others within 30 s
     return {"thresholds": merged(after), "revision": revision}

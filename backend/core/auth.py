@@ -1,7 +1,6 @@
 """Passwords, sign-in tokens, the current user and the permission checks (admin, manager, cover agent)."""
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -115,15 +114,3 @@ async def require_admin(current: dict = Depends(get_current_user)) -> dict:
         raise HTTPException(403, "Admin access required")
     return current
 
-
-def is_operator(user: dict) -> bool:
-    """Operations console changes (thresholds): admins named in OPS_OPERATORS (comma-separated e-mails). Empty:
-    nobody, so a new deployment can't be changed until someone is named."""
-    allowed = {e.strip().lower() for e in (os.getenv("OPS_OPERATORS") or "").split(",") if e.strip()}
-    return user.get("role") == "admin" and (user.get("email") or "").lower() in allowed
-
-
-async def require_operator(current: dict = Depends(require_admin)) -> dict:
-    if not is_operator(current):
-        raise HTTPException(403, "Operations operator access required (OPS_OPERATORS)")
-    return current

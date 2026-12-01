@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import math
 import os
 import re
+import secrets
 import shutil
 import socket
 import ssl
@@ -93,20 +95,41 @@ _LITERAL = re.compile(r"\$(\w*)\$.*?(?:\$\1\$|\Z)|'(?:[^'\\]|''|\\.)*(?:'|\Z)|\b
                       re.S)
 
 
+OPERATIONS = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "BEGIN", "COMMIT", "ROLLBACK", "COPY",
+                        "CREATE", "ALTER", "DROP", "VACUUM", "ANALYZE", "LOCK", "SET", "SHOW", "FETCH", "DECLARE"})
+_ID_KEY = secrets.token_bytes(32)  # per process: an id matches readings from this server, and can't be guessed back
+
+
 def fingerprint(sql: str | None) -> dict | None:
-    """The statement's shape without its values, and a short id to match the same statement across readings."""
+    """What kind of statement it is and an id to match the same statement across readings. No text of it is
+    returned: a regular expression is not an SQL parser, so a quoted identifier, nested comment or cut-off token
+    could still carry a value. The id is a keyed hash of the statement with its values removed."""
     if not sql:
         return None
     shape = re.sub(r"\s+", " ", _LITERAL.sub("?", sql)).strip()
-    shape = re.sub(r"\(\s*\?(?:\s*,\s*\?)+\s*\)", "(?)", shape)  # IN (?, ?, ?) -> IN (?)
-    return {"statement": shape[:160], "id": hashlib.sha1(shape.encode()).hexdigest()[:10]}
+    shape = re.sub(r"\(\s*\?(?:\s*,\s*\?)+\s*\)", "(?)", shape)  # IN (?, ?, ?) -> IN (?): one id per statement
+    word = (re.match(r"[A-Za-z]+", shape) or [""])[0].upper()
+    return {"operation": word if word in OPERATIONS else "OTHER",
+            "id": hmac.new(_ID_KEY, shape.encode(), hashlib.sha256).hexdigest()[:12]}
 
 
 async def _database_now() -> dict:
+    """Every figure within DB_DEADLINE of wall time, whatever it waits on (the pool, a connection, a lock, a query):
+    at the deadline the reading is cut off, its connection released, and what arrived is returned."""
     out: dict = {"connections": None, "running": None, "waiting_locks": None, "cache_hit_ratio": None,
                  "deadlocks": None, "commits": None, "rollbacks": None, "temp_bytes": None, "tables": None,
                  "replication": {"status": "unknown", "replicas": []}, "instance_disk": _disk(),
                  "size": {"bytes": None, **_size_limit()}}
+    try:
+        await asyncio.wait_for(_fill(out), DB_DEADLINE + 0.25)
+    except (asyncio.TimeoutError, TimeoutError):
+        pass
+    out.pop("_stats", None)
+    out["complete"] = all(out[k] is not None for k in ("connections", "running", "waiting_locks", "cache_hit_ratio", "tables"))
+    return out
+
+
+async def _fill(out: dict) -> None:
     deadline = time.monotonic() + DB_DEADLINE
     left = lambda: deadline - time.monotonic()  # noqa: E731
     try:
@@ -175,9 +198,6 @@ async def _database_now() -> dict:
             await field("replication", replication)
     except Exception:  # no connection within the deadline: everything stays unknown
         pass
-    out.pop("_stats", None)
-    out["complete"] = all(out[k] is not None for k in ("connections", "running", "waiting_locks", "cache_hit_ratio", "tables"))
-    return out
 
 
 def _size_limit() -> dict:

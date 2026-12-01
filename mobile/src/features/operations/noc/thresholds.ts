@@ -8,6 +8,8 @@ export type Threshold = {
   default: { warn: number; crit: number };
   /** Lowest and highest level the server accepts. */
   range?: [number, number];
+  /** The server raises an incident at its critical level; otherwise it colours the console only. */
+  alerts?: boolean;
 };
 export type Thresholds = Record<string, Threshold>;
 
@@ -16,11 +18,11 @@ const t = (warn: number, crit: number, range: [number, number], higher_is_worse 
 
 /** Used until the server's levels arrive, and kept in step with the server's defaults and ranges. */
 export const DEFAULT_THRESHOLDS: Thresholds = {
-  api_p95_ms: t(500, 800, [1, 60000]),
-  api_error_rate: t(0.01, 0.05, [0, 1]),
+  api_p95_ms: { ...t(500, 800, [1, 60000]), alerts: true },
+  api_error_rate: { ...t(0.01, 0.05, [0, 1]), alerts: true },
   provider_error_rate: t(0.02, 0.1, [0, 1]),
   provider_p95_ms: t(2000, 5000, [1, 120000]),
-  db_latency_ms: t(200, 500, [1, 60000]),
+  db_latency_ms: { ...t(200, 500, [1, 60000]), alerts: true },
   db_connections_pct: t(70, 90, [1, 100]),
   db_size_pct: t(70, 85, [1, 100]),
   db_cache_hit: t(0.95, 0.9, [0, 1], false),

@@ -130,7 +130,7 @@ def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):
         assert abs(mine["api_p95_ms"] - 1000) / 1000 < 0.03     # 90 fast, 10 slow: the 95th is a slow one
         assert (other["requests"], other["coverage"]) == (100, 0.5)  # one of two minutes reported
         [total] = got["totals"]
-        assert (total["requests"], total["errors"], total["servers"], total["coverage"]) == (200, 2, 2, 1.0)
+        assert (total["requests"], total["errors"], total["servers"], total["coverage"]) == (200, 2, 2, 0.75)  # b missed a minute
         assert total["requests_per_minute"] == 100
         assert abs(total["api_p95_ms"] - 2000) / 2000 < 0.03    # merged: 100 of 200 at 2 s
 

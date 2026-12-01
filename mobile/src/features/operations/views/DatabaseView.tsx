@@ -57,14 +57,14 @@ export function DatabaseView() {
         <StatTile label="Temp files written" value={text(d.temp_bytes, formatBytes)} note="Queries too big for memory" />
       </Grid>
       <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
-        <Card title="Running now" hint="Oldest first. Statements are shown without their values (literals, numbers and comments removed)." style={wide ? { flex: 3 } : undefined}>
+        <Card title="Running now" hint="Oldest first. Each statement shows its kind and an id that matches it across readings; its text never leaves the server." style={wide ? { flex: 3 } : undefined}>
           {d.running == null ? <Empty icon="help-circle-outline" title="Unknown: no answer in time" /> : d.running.length ? d.running.map((q) => (
             <View key={q.pid} style={{ paddingVertical: 8, borderBottomWidth: 1, borderColor: c.borderLight, gap: 3 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <StatusMark level={levelFor(th, "query_seconds", q.seconds)} size={8} />
                 <Text style={[s.meta, s.number]}>{`pid ${q.pid} · ${q.state}${q.wait_event_type ? ` · waiting on ${q.wait_event_type}${q.wait_event ? ` (${q.wait_event})` : ""}` : ""} · ${fmt.ms((q.seconds ?? 0) * 1000)}`}</Text>
               </View>
-              <Text style={[s.meta, { fontFamily: fonts.mono }]} numberOfLines={2}>{q.query?.statement ?? "(no statement)"}</Text>
+              <Text style={[s.meta, { fontFamily: fonts.mono }]} numberOfLines={1}>{q.query ? q.query.operation + " · statement " + q.query.id : "(no statement)"}</Text>
             </View>
           )) : <Empty icon="checkmark-circle-outline" title="Nothing running apart from this check" />}
         </Card>

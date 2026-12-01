@@ -135,10 +135,11 @@ describe("operations NOC views", () => {
 
   test("an admin who is not an operator sees the levels read only", async () => {
     mockStored.can_change = false;
+    mockStored.change_needs = "mfa";
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));
     expect(await screen.findByTestId("th-api_p95_ms-warn")).toBeTruthy();
     expect(screen.queryByTestId("th-save")).toBeNull();
-    expect(screen.getByText(/Read only/)).toBeTruthy();
+    expect(screen.getByText(/passkey or authenticator code/)).toBeTruthy();
   });
 });

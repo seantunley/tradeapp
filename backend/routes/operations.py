@@ -106,8 +106,8 @@ async def database_probe():
         return result
 
 async def collect():
-    from routes.operations_thresholds import effective
-    th = await effective()
+    from routes.operations_thresholds import ALERTING, effective
+    th, th_source = await effective()
     db = await database_probe()
     api = request_metrics()
     incidents = []
@@ -133,7 +133,7 @@ async def collect():
     modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
                for r in ops_telemetry.modules.summary(1, now=minute)}
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
-            "limits": {k: th[k]["crit"] for k in ("api_p95_ms", "api_error_rate", "db_latency_ms")},
+            "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
             "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},

@@ -50,36 +50,57 @@ def test_running_statements_are_fingerprints_without_values():
     sql = ("SELECT * FROM users WHERE email = 'dealer@example.com' AND password_hash = E'se\\'cret' "
            "AND id IN (1, 2, 3) AND body = $tag$card 4111 1111$tag$ -- token abc123\n/* key=xyz */ LIMIT 10")
     got = fingerprint(sql)
-    for secret in ("dealer@example.com", "cret", "4111", "abc123", "xyz", "10", "1, 2"):
-        assert secret not in got["statement"], (secret, got)
-    assert got["statement"].startswith("SELECT * FROM users WHERE email = ? AND password_hash = E? AND id IN (?)")
-    cut = fingerprint("UPDATE users SET mfa_secret = 'JBSWY3DPEHPK3PXP")  # cut off mid-string by Postgres
-    assert "JBSW" not in cut["statement"] and fingerprint(sql)["id"] == got["id"]
+    assert set(got) == {"operation", "id"} and got["operation"] == "SELECT"  # no text of the statement at all
+    assert fingerprint(sql)["id"] == got["id"]                            # the same statement matches across readings
+    assert fingerprint(sql.replace("dealer@example.com", "other@example.com"))["id"] == got["id"]  # values don't split it
+    quoted = fingerprint('SELECT "secret value" FROM t /* a /* nested */ secret */')
+    assert set(quoted) == {"operation", "id"} and "secret" not in str(quoted)
+    assert fingerprint("VACUUM FULL")["operation"] == "VACUUM" and fingerprint("frobnicate 1")["operation"] == "OTHER"
 
 
-def test_thresholds_operator_revision_ranges_audit_and_alerts(monkeypatch):
-    monkeypatch.setenv("OPS_OPERATORS", "admin@example.com")
+def _strong_token(user_id="adm", email="admin@example.com", minutes_ago=1, amr=("pwd", "otp")):
+    """A session signed in with an authenticator code `minutes_ago` (the claims #80 adds at sign-in)."""
+    import time
+    import jwt
+    from core.config import JWT_SECRET
+    now = time.time()
+    return jwt.encode({"sub": user_id, "email": email, "role": "admin", "exp": now + 3600, "iat": now,
+                       "amr": list(amr), "auth_time": now - minutes_ago * 60}, JWT_SECRET, algorithm="HS256")
 
+
+def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and_alerting(monkeypatch):
     async def scenario(api, tokens, db):
+        import asyncio
+        import contextvars
+
+        import docstore
         import governance
         from routes import operations, operations_thresholds
         monkeypatch.setattr(governance, "_db", db)
-        adm, url = auth(tokens["admin"]), "/api/operations/thresholds"
-        out = {"dealer": (await api.get(url, headers=auth(tokens["a"]))).status_code}
-        got = (await api.get(url, headers=adm)).json()
-        out["defaults"], out["can_change"], rev = got["thresholds"]["api_p95_ms"], got["can_change"], got["revision"]
+        url, plain = "/api/operations/thresholds", auth(tokens["admin"])
+        strong = auth(_strong_token())
+        out = {"dealer": (await api.get(url, headers=auth(tokens["a"]))).status_code,
+               "needs, not operator": (await api.get(url, headers=strong)).json()["change_needs"]}
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
+        out["needs, password only"] = (await api.get(url, headers=plain)).json()["change_needs"]
+        got = (await api.get(url, headers=strong)).json()
+        out["can_change"], out["defaults"], rev = got["can_change"], got["thresholds"]["api_p95_ms"], got["revision"]
+        out["alerts"] = sorted(k for k, t in got["thresholds"].items() if t["alerts"])
         ok = {"revision": rev, "values": {"api_p95_ms": {"warn": 400, "crit": 700}}, "reason": "Tighter launch target"}
-        patch = lambda body: api.patch(url, json=body, headers=adm)  # noqa: E731
+        patch = lambda body, h=strong: api.patch(url, json=body, headers=h)  # noqa: E731
+        out["password only"] = (await patch(ok, plain)).status_code
+        out["mfa too old"] = (await patch(ok, auth(_strong_token(minutes_ago=11)))).status_code
         out["blank reason"] = (await patch({**ok, "reason": "     "})).status_code
         out["unknown"] = (await patch({**ok, "values": {"nope": {"warn": 1, "crit": 2}}})).status_code
         out["backwards"] = (await patch({**ok, "values": {"api_p95_ms": {"warn": 900, "crit": 700}}})).status_code
         out["out of range"] = (await patch({**ok, "values": {"api_error_rate": {"warn": 0.5, "crit": 7}}})).status_code
         out["infinite"] = (await api.patch(url, content='{"revision":0,"values":{"api_p95_ms":{"warn":1,"crit":Infinity}},'
-                                           '"reason":"bad number"}', headers={**adm, "Content-Type": "application/json"})).status_code
+                                           '"reason":"bad number"}', headers={**strong, "Content-Type": "application/json"})).status_code
         out["saved"] = (await patch(ok)).status_code
         out["stale"] = (await patch({**ok, "values": {"db_latency_ms": {"warn": 100, "crit": 300}}})).status_code
-        after = (await api.get(url, headers=adm)).json()
+        after = (await api.get(url, headers=strong)).json()
         out["after"] = after
+        later = {**ok, "revision": after["revision"], "values": {"db_latency_ms": {"warn": 100, "crit": 300}}}
 
         # The audit entry can't be written: the change is not applied either.
         async def broken(*a, **k):
@@ -87,36 +108,60 @@ def test_thresholds_operator_revision_ranges_audit_and_alerts(monkeypatch):
         record = governance.record
         monkeypatch.setattr(governance, "record", broken)
         try:
-            await patch({**ok, "revision": after["revision"], "values": {"db_latency_ms": {"warn": 100, "crit": 300}}})
+            await patch(later)
         except Exception:  # raised through the test transport (possibly inside an exception group)
             pass
         monkeypatch.setattr(governance, "record", record)
-        monkeypatch.setenv("OPS_OPERATORS", "")
-        out["not operator"] = (await patch({**ok, "revision": after["revision"]})).status_code
+
+        # Revoked after the request was authorised, before it writes: the change re-reads the actor under lock.
+        real_lock = docstore.lock
+        for name, change in {"operator removed": {"$set": {"security_operator": False}},
+                             "demoted": {"$set": {"role": "dealer"}},
+                             "locked": {"$set": {"security_locked_at": "2026-12-01T00:00:00+00:00"}},
+                             "signed out": {"$set": {"sessions_valid_from": 9_999_999_999}}}.items():
+            fired = []
+
+            async def lock(key, change=change, fired=fired):
+                await real_lock(key)
+                if not fired:
+                    fired.append(1)
+                    await asyncio.create_task(db.users.update_one({"id": "adm"}, change), context=contextvars.Context())
+            monkeypatch.setattr(docstore, "lock", lock)
+            out[name] = (await patch(later)).status_code
+            monkeypatch.setattr(docstore, "lock", real_lock)
+            await db.users.update_one({"id": "adm"}, {"$set": {"role": "admin", "security_operator": True,
+                                                                 "sessions_valid_from": 0},
+                                                        "$unset": {"security_locked_at": ""}})
         out["unchanged"] = (await db.operations_settings.find_one({"id": "thresholds"}))["values"].get("db_latency_ms")
         out["audit"] = [e["details"] for e in await db.audit_events.find({"event": "operations.thresholds"}).to_list(10)]
 
-        # The collector raises incidents at the levels in force: 700 ms is now critical for the API.
+        # The collector raises incidents at the levels in force, and says where they came from.
         operations_thresholds._effective = None
-        th = await operations_thresholds.effective()
+        th, source = await operations_thresholds.effective()
         monkeypatch.setattr(operations, "request_metrics", lambda: {"requests": 10, "errors": 0, "p95_ms": 750})
         monkeypatch.setattr(operations, "database_probe", lambda: _healthy())
-        out["alert"] = [i["service"] for i in (await operations.collect())["incidents"]]
-        out["th"] = th["api_p95_ms"]["crit"]
+        snap = await operations.collect()
+        out["alert"] = [i["service"] for i in snap["incidents"]]
+        out["th"], out["source"] = th["api_p95_ms"]["crit"], snap["limits_source"]
         return out
 
     async def _healthy():
         return {"status": "healthy", "latency_ms": 5, "size_bytes": None}
 
     out = run(monkeypatch, scenario)
-    assert out["dealer"] == 403 and out["can_change"] is True
+    assert out["dealer"] == 403
+    assert out["needs, not operator"] == "operator" and out["needs, password only"] == "mfa" and out["can_change"] is True
+    assert out["alerts"] == ["api_error_rate", "api_p95_ms", "db_latency_ms"]   # the rest colour the console only
+    assert out["password only"] == 403 and out["mfa too old"] == 403           # strong, recent sign-in only
     assert out["defaults"]["warn"] == 500 and out["defaults"]["crit"] == 800
     assert out["blank reason"] == 422 and out["unknown"] == 400 and out["backwards"] == 400
     assert out["out of range"] == 400 and out["infinite"] == 422
     assert out["saved"] == 200 and out["stale"] == 409          # second change was made against revision 0
     assert out["after"]["revision"] == 1 and out["after"]["thresholds"]["api_p95_ms"]["warn"] == 400
     assert out["after"]["thresholds"]["db_latency_ms"]["warn"] == 200      # untouched measures keep their defaults
-    assert out["not operator"] == 403 and out["unchanged"] is None
+    assert (out["operator removed"], out["demoted"], out["locked"], out["signed out"]) == (403, 403, 403, 401)
+    assert out["unchanged"] is None                             # neither the failed audit nor a revoked actor wrote
     assert out["audit"] == [{"revision": 1, "before": {"api_p95_ms": None},
                              "after": {"api_p95_ms": {"warn": 400.0, "crit": 700.0}}}]
     assert out["th"] == 700 and "api" in out["alert"]
+    assert out["source"]["source"] == "stored" and out["source"]["revision"] == 1

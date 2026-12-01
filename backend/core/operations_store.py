@@ -34,7 +34,8 @@ c AS (
 p AS (
   SELECT DISTINCT ON (instance, at) instance, at, b FROM c WHERE cum >= ceil(total * 0.95) ORDER BY instance, at, b),
 s AS (
-  SELECT instance, at, count(DISTINCT payload->>'minute') AS minutes_reported, count(DISTINCT instance) AS servers,
+  SELECT instance, at, count(DISTINCT payload->>'minute') AS minutes_reported, count(*) AS instance_minutes,
+         count(DISTINCT instance) AS servers,
          sum((payload->>'requests')::bigint) AS requests, sum((payload->>'errors')::bigint) AS errors,
          avg((payload->>'database_ms')::float) AS database_ms, max((payload->>'db_size_bytes')::bigint) AS db_size_bytes,
          avg((payload->>'connections')::float) AS connections
@@ -128,7 +129,9 @@ class OperationsStore:
         """Stored minutes in buckets of max(1, hours*60/360) minutes, newest first: per server (points) and all
         servers together (totals). Requests and errors are exact sums of complete minutes; p95 is the percentile of
         the whole bucket from the merged histograms (within 2%), not an average of minutes. coverage: the share of
-        the bucket's minutes that were reported, so a partial bucket or an outage shows as such; a bucket with no
+        the expected server-minutes that were reported (each server seen in the bucket, every minute of it), so a
+        partial bucket, an outage or one server missing minutes shows as such; the database figures belong to the
+        latest minute of each write (minutes filled in after an outage carry none); a bucket with no
         report is absent (unknown), never zero. None when the store is not configured."""
         if not await self.connect():
             return None
@@ -138,7 +141,7 @@ class OperationsStore:
         out = {"points": [], "totals": [], "minutes": step, "truncated": len(rows) > HISTORY_ROWS}
         for r in rows[:HISTORY_ROWS]:
             minutes = r["minutes_reported"]
-            point = {"at": r["at"].isoformat(), "minutes": step, "coverage": round(minutes / step, 3),
+            point = {"at": r["at"].isoformat(), "minutes": step, "coverage": round(r["instance_minutes"] / (step * (r["servers"] or 1)), 3),
                      "requests": r["requests"], "errors": r["errors"],
                      "requests_per_minute": round(r["requests"] / minutes, 2) if r["requests"] is not None else None,
                      "errors_per_minute": round(r["errors"] / minutes, 2) if r["errors"] is not None else None,
