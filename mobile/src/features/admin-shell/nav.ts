@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bot,
   Building2,
   Car,
   Gift,
@@ -43,6 +44,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: "catalogue", label: "Make catalogue", icon: Car, testID: "cockpit-view-catalogue" },
       { key: "partner-api", label: "Partner API", icon: PlugZap, testID: "cockpit-view-partner-api" },
+      { key: "ai", label: "AI", icon: Bot, testID: "cockpit-view-ai" },
       { key: "governance", label: "Data governance", icon: ShieldCheck, testID: "web-admin-governance-link" },
       { key: "operations", label: "Operations", icon: Activity, testID: "web-admin-operations-link" },
     ],

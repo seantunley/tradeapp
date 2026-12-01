@@ -305,7 +305,7 @@ _LIST_EXCLUDE = {
     "_id": 0, "reports.kredo_cartrust.pdf_b64": 0, "reports.kredo_cartrust.callback_payload": 0,
     "market_values.pdf_base64": 0, "license_disk_data": 0, "license_disk_photo": 0,
     "bimmer_spec": 0, "mb_spec": 0, "outvin_spec": 0, "landrover_osh": 0, "porsche_vin_decode": 0,
-    "ferrari_vin_decode": 0, "market_analysis": 0, "vehicle_insights": 0, "tyre_estimate": 0,
+    "ferrari_vin_decode": 0, "market_analysis": 0, "vehicle_insights": 0, "tyre_estimate": 0, "ad_blurb": 0,
 }
 
 
@@ -574,6 +574,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
             await _ensure_market_values(sub)
     except Exception as e:  # ultra-defensive; helper already swallows errors
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)
+    # After the market values are filled in (they are AI inputs): never show an AI result whose inputs changed.
+    from routes.submission_ai import current_ai_results
+    sub = await current_ai_results(sub)
     # Attach report orders (dealer-visible list of ordered VIN reports).
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}

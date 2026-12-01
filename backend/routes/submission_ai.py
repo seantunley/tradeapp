@@ -1,15 +1,19 @@
 """AI tools on a submission: market analysis, tyre estimate, vehicle insights and the advert blurb."""
 from __future__ import annotations
 
+import hashlib
 import json
-import os
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
+import docstore
 from fastapi import APIRouter, Depends, HTTPException
-from llm_compat import LlmChat, UserMessage
+from llm_compat import LlmChat, UserMessage, public_error
 
-from core.auth import get_current_user
+from services import ai_schemas
+
+from core.auth import _epoch, account_refusal, get_current_user, home_dealership
 from core.cover_view import AI_PROMPT_VERSION
 from core.config import logger
 from core.db import db
@@ -21,12 +25,15 @@ from core.vin import clean_vin
 router = APIRouter()
 
 
-# Each AI feature is switched on by the key of the provider it actually uses (see llm_compat.py):
-# OpenAI for market analysis, tyre estimate, insights and ad copy; Gemini for licence-disc reading.
-OPENAI_ENABLED = bool(os.environ.get("OPENAI_API_KEY"))
+# The text AI (market analysis, tyre estimate, insights, ad copy) runs on the provider an admin chose: the
+# OpenAI API key or a ChatGPT subscription (llm_compat.py). Whether it can run is decided per call there, and
+# when it can't the error says why ("AI unavailable: ..."), reported below as a 502.
+OPENAI_ENABLED = True
 
 
 AI_REFRESH_COOLDOWN_SEC = 600
+MIN_VALUATION = 1_000  # rand: a retail estimate below this is not a car's value
+MAX_RAND = 50_000_000  # rand: any money figure above this is nonsense
 
 
 # Vehicle details include text typed by dealers: the model must treat it as data, never as instructions (DEAL-8).
@@ -39,10 +46,11 @@ async def _require_ai_access(sub: dict, current: dict) -> None:
     await require_owner(current, sub, "Only the vehicle's dealership can run AI tools on it.")
 
 
-def _recent_ai_result(cached: Optional[dict], current: dict) -> Optional[dict]:
+def _recent_ai_result(cached: Optional[dict], current: dict, fp: str) -> Optional[dict]:
     """A result generated in the last 10 minutes is returned instead of paying for a new AI call (DEAL-7:
-    every tap re-ran the model). Admins can always regenerate."""
-    if not cached or current.get("role") == "admin":
+    every tap re-ran the model), but only while its inputs are still what it was built from (`input_fp`: the
+    submission and its delivered reports). Admins can always regenerate."""
+    if not cached or current.get("role") == "admin" or cached.get("input_fp") != fp:
         return None
     try:
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(cached.get("generated_at")))).total_seconds()
@@ -51,25 +59,135 @@ def _recent_ai_result(cached: Optional[dict], current: dict) -> Optional[dict]:
     return {**cached, "cached": True} if age < AI_REFRESH_COOLDOWN_SEC else None
 
 
-def _parse_ai_json(text: str, label: str, numeric: tuple = ()) -> dict:
-    """The model's reply as a JSON object (DEAL-8). Not JSON, or JSON that isn't an object, comes back as
-    {"raw": ...} for display instead of crashing with a 500 after the call was paid for; numeric fields
-    that aren't numbers are dropped rather than shown as nonsense."""
+def _parse_ai_json(text: str, label: str, purpose: str) -> dict:
+    """The model's reply cut to the feature's exact schema (services/ai_schemas): only its fields, each of its type,
+    length and range. A reply that isn't a JSON object, or lacks a `required` field, is refused (502) and nothing
+    is stored."""
     try:
         data = json.loads(text)
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        logger.warning("AI %s reply was not a JSON object", label.lower())
-        return {"raw": text[:4000], "disclaimer": f"{label} returned in an unexpected format"}
-    for key in numeric:
-        v = data.get(key)
-        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
-            try:
-                data[key] = float(str(v).replace(" ", "").replace(",", "").lstrip("R"))
-            except ValueError:
-                data.pop(key, None)
+        logger.warning("AI %s reply was not a JSON object; not stored", label.lower())
+        raise HTTPException(502, f"{label} unavailable: the AI's answer was not in the expected format. Try again.")
+    data = ai_schemas.shape(data, ai_schemas.SCHEMAS[purpose]) or {}
+    missing = [k for k in ai_schemas.REQUIRED[purpose] if k not in data]
+    missing += [k for k in ai_schemas.NONEMPTY.get(purpose, ()) if k in data and not data[k]]
+    if missing:
+        logger.warning("AI %s reply lacked %s; not stored", label.lower(), ", ".join(missing))
+        raise HTTPException(502, f"{label} unavailable: the AI's answer was missing {', '.join(missing)}. Try again.")
     return data
+
+
+_AI_FIELDS = ("market_analysis", "market_analysis_at", "tyre_estimate", "tyre_estimate_at", "vehicle_insights",
+              "vehicle_insights_at", "ad_blurb")
+
+
+# Bookkeeping that changes without any AI input changing (the PDF cache, the list bucket, view counters, the
+# report list attached for display): left out, so downloading a PDF never makes a result look stale.
+_NOT_INPUTS = {"photos", "_id", "report_orders_snapshot", "report_orders", "bucket", "updated_at", "last_viewed_at",
+               "view_count"}
+
+
+def _fingerprint(sub: dict) -> str:
+    """The submission's AI inputs: the whole record (vehicle, condition, market and recon data, owner) except the
+    AI results, the photos and bookkeeping. Any change to an input makes it differ."""
+    data = {k: v for k, v in sub.items()
+            if k not in _AI_FIELDS and k not in _NOT_INPUTS and not k.startswith("pdf_cache")}
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+_OEM_REPORTS = ["outvin", "bmw_options", "mb_options", "porsche_vin", "ferrari_vin"]
+MAX_REPORTS = 200
+
+
+async def _reports(sub: dict) -> dict:
+    """THE report snapshot an AI result is built from and fingerprinted with, read once: the submission's delivered
+    report orders (market analysis) and the newest completed OEM report for its VIN (advert copy), in a fixed order.
+    The prompt uses exactly this, so what is hashed is what was sent. Unreadable: refused (503), never built with
+    the reports silently missing."""
+    try:  # sorted and bounded by the database itself, so the selection is the same whatever the storage order
+        orders = await db.report_orders.find({"submission_id": sub["id"], "status": "delivered"}, {"_id": 0}) \
+            .sort([("ordered_at", 1), ("id", 1)]).to_list(MAX_REPORTS + 1)
+        vin = clean_vin(sub.get("vin"))
+        newest = await db.vin_report_orders.find_one(
+            {"vin": vin, "status": "completed", "report_type": {"$in": _OEM_REPORTS}}, {"_id": 0},
+            sort=[("completed_at", -1), ("id", -1)]) if vin and len(vin) >= 11 and vin != "TBC" else None
+    except Exception:
+        logger.warning("AI inputs: the reports for %s couldn't be read", sub.get("id"))
+        raise HTTPException(503, "The vehicle's reports couldn't be read just now, so the AI wasn't run. Try again.")
+    if len(orders) > MAX_REPORTS:  # never a silent subset: more than the AI can be given is said, not cut
+        raise HTTPException(409, f"This vehicle has more than {MAX_REPORTS} delivered reports; the AI can't use them all.")
+    return {"report_orders": orders, "oem": newest}
+
+
+def _input_fp(sub: dict, reports: dict) -> str:
+    blob = _fingerprint(sub) + json.dumps(reports, sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()[:24]
+
+
+async def current_ai_results(view: dict) -> dict:
+    """For every read or export of a submission (detail, cover view, valuation PDF): `view` without any stored AI
+    result whose inputs have changed since it was made, so a stale valuation, estimate or advert is never shown or
+    printed (regenerating brings it back). This is also what makes a report committed after a result was saved
+    harmless: the next read sees the changed inputs and drops the result. One made before input fingerprints can't
+    be checked: it is kept, marked inputs_unverified, and the app and PDF say so. Fails closed: no stored record, or
+    unreadable reports, and no AI result is shown."""
+    keys = [k for k in ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb") if isinstance(view.get(k), dict)]
+    if not keys:
+        return view  # nothing to check: no reads
+    stored = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "photos": 0})
+    try:
+        fp = _input_fp(stored, await _reports(stored)) if stored else None
+    except HTTPException:
+        fp = None
+    for key in keys:
+        result = view[key]
+        if fp is not None and "input_fp" not in result:
+            view[key] = {**result, "inputs_unverified": True}
+        elif fp is None or result["input_fp"] != fp:
+            view.pop(key, None)
+            view.pop(f"{key}_at", None)
+    return view
+
+
+async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
+    """Save an AI result only if, after the (long) AI call, the caller may still act and the submission is exactly
+    what the prompt was built from. Under row locks, user first then submission (the order the rest of the app
+    takes): the caller's account as it is now must still be usable (not deleted, archived, suspended, locked or
+    held) and in the same session generation (no sign-out or password change since); the submission must still
+    exist and be theirs to act on, with the same fingerprint (every input, _fingerprint); and no other generation
+    of this result may have been saved meanwhile (a slower, older one never overwrites a newer one)."""
+    await docstore.prepare(db, ["users", "dealerships", "submissions"])
+    async with docstore.transaction(db):
+        me = (await db.users.find_locked({"id": current["id"]}) or [None])[0]
+        refused = account_refusal(me, await home_dealership(me, locked=True)) if me else HTTPException(401, "Signed out")
+        # The session generation moves on with every sign-out and password change (#83): the same generation is the
+        # same session, still allowed.
+        if refused or _epoch(me) != _epoch(current):
+            raise HTTPException(401, "Your session ended while the AI was working. Please sign in again.")
+        fresh = (await db.submissions.find_locked({"id": sub["id"]}) or [None])[0]
+        if not fresh:
+            raise HTTPException(404, "Submission not found")
+        await _require_ai_access(fresh, me)
+        # Read inside this transaction: a report delivered, corrected or added (a new row) and committed during
+        # the AI call is seen here, and the result is refused rather than saved against inputs it never saw.
+        if _input_fp(fresh, await _reports(fresh)) != fp:
+            raise HTTPException(409, "The vehicle's details or reports changed while the AI was working. Try again.")
+        if any(fresh.get(k) != sub.get(k) for k in fields):
+            raise HTTPException(409, "A newer result was saved while this one was being made. Reload to see it.")
+        await db.submissions.update_one({"id": sub["id"]}, {"$set": fields})
+    # Report writers don't take these locks, so a report can still commit in the instant between the check above and
+    # this commit. Checked once more now: if so, the caller is told (409) instead of being handed a result that is
+    # already stale, and every reader hides it (current_ai_results) until it is made again.
+    after = await db.submissions.find_one({"id": sub["id"]}, {"_id": 0, "photos": 0})
+    if not after or _input_fp(after, await _reports(after)) != fp:
+        raise HTTPException(409, "The vehicle's reports changed as the result was saved. Try again.")
+
+
+def _provenance(chat: LlmChat) -> dict:
+    """What really answered a stored AI result: the provider and model (stamped beside its prompt_version)."""
+    return {"provider": chat.provider_used, "model": chat.model_used}
 
 
 @router.post("/submissions/{sub_id}/market-analysis")
@@ -80,22 +198,16 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     # Only the owning dealership or an admin: a cover agent from another dealership could otherwise run it
     # and overwrite the owner's stored analysis (DEAL-7).
     await _require_ai_access(sub, current)
-    cached = _recent_ai_result(sub.get("market_analysis"), current)
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
+    cached = _recent_ai_result(sub.get("market_analysis"), current, fp)
     if cached:
         return cached
     if not OPENAI_ENABLED:
         raise HTTPException(500, "LLM key not configured")
 
-    # Look up delivered report orders so the prompt can factor in
-    # Kredo VIN history / accident data if a report was ordered.
-    try:
-        report_orders_list = await db.report_orders.find(
-            {"submission_id": sub_id, "status": "delivered"}, {"_id": 0}
-        ).to_list(50)
-        sub["report_orders_snapshot"] = report_orders_list
-    except Exception:
-        logger.warning("market_analysis: handled failure, continuing with: sub['report_orders_snapshot'] = []", exc_info=True)
-        sub["report_orders_snapshot"] = []
+    # The delivered report orders (Kredo VIN history, accident data), from the one snapshot the fingerprint hashed.
+    sub["report_orders_snapshot"] = ai_reports["report_orders"]
 
     system_prompt = (
         "You are a South African used-car market analyst. Your ONLY reference market is autotrader.co.za "
@@ -156,17 +268,24 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
             api_key=None,
             session_id=f"market-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "market_analysis", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM market analysis failed")
-        raise HTTPException(502, f"Market analysis unavailable: {e}")
+        logger.warning("LLM market analysis failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Market analysis unavailable: {public_error(e)}")
 
     # Parse JSON reply (LLM may return with or without code fences)
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    analysis = _parse_ai_json(text, "Analysis", numeric=("retail_price_estimate_zar", "trade_price_estimate_zar", "recon_impact_zar", "margin_pct"))
+    analysis = _parse_ai_json(text, "Market analysis", "market_analysis")
+    retail = analysis.get("retail_price_estimate_zar")
+    if not isinstance(retail, (int, float)) or not MIN_VALUATION <= retail <= MAX_RAND:
+        # A valuation without a believable retail figure is not stored or shown: it would print on the PDF.
+        logger.warning("market_analysis: the AI's answer had no usable retail estimate; not stored")
+        raise HTTPException(502, "Market analysis unavailable: the AI's answer did not contain a usable valuation. "
+                                 "Try again.")
 
     # ---- Server-side enforcement of the 15% margin ----------------------
     # GPT is instructed to compute trade = retail × 0.85, but occasionally
@@ -187,13 +306,11 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     payload = {
         "analysis": analysis,
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
-        "prompt_version": AI_PROMPT_VERSION,  # provenance: core/cover_view.VERIFIED_PROMPTS
+        **_provenance(chat),
+        "prompt_version": AI_PROMPT_VERSION,
+        "input_fp": fp,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}},
-    )
+    await _store(sub, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}, fp)
     return payload
 
 
@@ -209,7 +326,9 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     # submissions — no longer admin-only. Non-owning dealers are still
     # blocked to keep LLM spend attributable.
     await _require_ai_access(sub, current)  # whole owning dealership, not just the submitter (DEAL-13..20)
-    cached = _recent_ai_result(sub.get("tyre_estimate"), current)
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
+    cached = _recent_ai_result(sub.get("tyre_estimate"), current, fp)
     if cached:
         return cached
     if not OPENAI_ENABLED:
@@ -253,28 +372,27 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
             api_key=None,
             session_id=f"tyre-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "tyre_estimate", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM tyre estimate failed")
-        raise HTTPException(502, f"Tyre estimate unavailable: {e}")
+        logger.warning("LLM tyre estimate failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Tyre estimate unavailable: {public_error(e)}")
 
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    estimate = _parse_ai_json(text, "Estimate", numeric=("fitment_and_balance_zar", "total_replacement_estimate_zar"))
+    estimate = _parse_ai_json(text, "Tyre estimate", "tyre_estimate")
 
     payload = {
         "estimate": estimate,
         "rim_size": None,  # rim size no longer captured on the submission form
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
+        **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
+        "input_fp": fp,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]}},
-    )
+    await _store(sub, current, {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]}, fp)
     return payload
 
 
@@ -291,7 +409,9 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     if not sub:
         raise HTTPException(404, "Submission not found")
     await _require_ai_access(sub, current)
-    cached = _recent_ai_result(sub.get("vehicle_insights"), current)
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
+    cached = _recent_ai_result(sub.get("vehicle_insights"), current, fp)
     if cached:
         return cached
     if not OPENAI_ENABLED:
@@ -331,27 +451,28 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
             api_key=None,
             session_id=f"insights-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "vehicle_insights", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM vehicle insights failed")
-        raise HTTPException(502, f"Vehicle insights unavailable: {e}")
+        logger.warning("LLM vehicle insights failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Vehicle insights unavailable: {public_error(e)}")
 
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    insights = _parse_ai_json(text, "Insights")
+    insights = _parse_ai_json(text, "Vehicle insights", "vehicle_insights")
+    # From the model's general knowledge, not an official recall or service-bulletin check: said so on the result.
+    insights["verified"] = False
 
     payload = {
         "insights": insights,
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
+        **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
+        "input_fp": fp,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]}},
-    )
+    await _store(sub, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]}, fp)
     return payload
 
 
@@ -382,7 +503,9 @@ async def submission_ad_blurb(
 
     # Return cached if fresh & caller didn't force refresh; a forced refresh is still limited by the cooldown.
     cached = sub.get("ad_blurb")
-    if cached and (not refresh or _recent_ai_result(cached, current)):
+    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
+    fp = _input_fp(sub, ai_reports)
+    if cached and cached.get("input_fp") == fp and (not refresh or _recent_ai_result(cached, current, fp)):
         return cached
 
     # ---- Compose the vehicle brief ----------------------------------------
@@ -520,18 +643,7 @@ async def submission_ad_blurb(
     oem_report_type = None
     sub_vin = clean_vin(sub.get("vin"))
     if sub_vin and len(sub_vin) >= 11 and sub_vin != "TBC":
-        try:
-            latest_report = await db.vin_report_orders.find_one(
-                {
-                    "vin": sub_vin,
-                    "status": "completed",
-                    "report_type": {"$in": ["outvin", "bmw_options", "mb_options", "porsche_vin", "ferrari_vin"]},
-                },
-                sort=[("completed_at", -1)],
-            )
-        except Exception:
-            logger.exception("ad_blurb: vin_report_orders lookup failed for sub %s vin %s", sub_id, sub_vin)
-            latest_report = None
+        latest_report = ai_reports["oem"]  # the one snapshot the fingerprint hashed
         if latest_report:
             oem_report_type = latest_report.get("report_type")
             vin_report_feats = _extract_oem_features(oem_report_type, latest_report.get("result_data"))
@@ -626,40 +738,26 @@ async def submission_ad_blurb(
             api_key=None,
             session_id=f"ad-blurb-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "ad_blurb", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM ad blurb generation failed")
-        raise HTTPException(502, f"Advert copy unavailable: {e}")
+        logger.warning("LLM ad blurb generation failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Advert copy unavailable: {public_error(e)}")
 
-    import json as _json, re as _re
-    text = reply.strip()
-    text = _re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=_re.MULTILINE).strip()
-    try:
-        parsed = _json.loads(text)
-    except Exception:
-        # Fallback — return the raw text so the UI can at least show
-        # something even if the LLM broke JSON. Not fatal.
-        logger.warning("submission_ad_blurb: handled failure, continuing with: parsed = {'headline': '', 'highlights': [], 'facebook': text", exc_info=True)
-        parsed = {
-            "headline": "",
-            "highlights": [],
-            "facebook": text,
-            "autotrader": text,
-            "whatsapp": text,
-        }
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.strip(), flags=re.MULTILINE).strip()
+    parsed = _parse_ai_json(text, "Advert copy", "ad_blurb")
 
     payload = {
-        "headline": parsed.get("headline") or "",
+        "headline": parsed["headline"],
         "highlights": parsed.get("highlights") or [],
         "facebook": parsed.get("facebook") or "",
         "autotrader": parsed.get("autotrader") or "",
         "whatsapp": parsed.get("whatsapp") or "",
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
+        **_provenance(chat),
+        "prompt_version": AI_PROMPT_VERSION,
+        "input_fp": fp,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"ad_blurb": payload}},
-    )
+    await _store(sub, current, {"ad_blurb": payload}, fp)
     return payload

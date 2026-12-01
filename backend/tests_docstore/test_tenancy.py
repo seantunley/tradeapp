@@ -357,7 +357,7 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
 
     # TradeAPP's AI write-ups: typed numbers and classified narrative only
     ma = detail["market_analysis"]
-    assert set(ma) == {"generated_at", "model", "analysis"}
+    assert set(ma) == {"generated_at", "model", "analysis", "inputs_unverified"}  # the label is shown to agents too
     assert set(ma["analysis"]) == {"estimated_market_range_zar", "retail_price_estimate_zar", "confidence",
                                    "year_positioning", "key_factors"}   # AI trade price and margin: hidden (SD-7)
     assert ma["analysis"]["key_factors"] == ["Full service history"]

@@ -213,6 +213,7 @@ from routes.stock import router as stock_router
 from routes.admin_report_orders import router as admin_report_orders_router
 from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
+from routes.admin_ai import router as admin_ai_router
 api_router.include_router(stats_router)
 api_router.include_router(admin_dealers_router)
 from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
@@ -248,6 +249,7 @@ api_router.include_router(stock_router)
 api_router.include_router(vin_reports_router)
 api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
+api_router.include_router(admin_ai_router)
 
 # Billing / deposits / invoices / payments (Aug 2026 — see backend/routes/billing.py)
 from routes.billing import (
@@ -383,6 +385,12 @@ async def seed_data():
     trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
     _BACKGROUND_TASKS.add(trash_task)
     register_job("trash_retention", trash_task)
+    try:  # the AI configuration a production deployment must have (services/ai_settings.check_deployment)
+        from services import ai_settings as _ai_settings
+        if (problem := await _ai_settings.check_deployment()):
+            logger.error("AI configuration: %s", problem)
+    except Exception:
+        logger.warning("AI configuration could not be checked at startup")
     # Ensure Playwright chromium browser is installed for the JLR OSH scraper.
     # This runs as a background task so it never blocks startup — if the
     # browser is already present the check is instant, otherwise the
