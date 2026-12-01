@@ -180,13 +180,13 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) 
     elif signal == "automation":
         action = "recorded (a user agent alone is not acted on)"
     elif signal == "honeypot" and uid:
-        restrict, action = {"security_locked_at": at.isoformat(), **end_sessions()}, "locked"
+        restrict, action = end_sessions({"$set": {"security_locked_at": at.isoformat()}}), "locked"
     elif signal == "honeypot":
         block_s, action = ADDRESS_BLOCK_S, f"address blocked {ADDRESS_BLOCK_S // 60} minutes (signed-in users unaffected)"
     else:
         block_s, action = THROTTLE_S, f"throttled {THROTTLE_S // 60} minutes"
         if corroborated and uid and signal in ("probing", "breadth"):
-            restrict = {"security_hold_until": (at + HOLD).isoformat()}
+            restrict = {"$set": {"security_hold_until": (at + HOLD).isoformat()}}
             sev, action = "high", f"{action}; account held 15 minutes (script or AI agent)"
     if MODE != "enforce" and (restrict or block_s):
         restrict, block_s, action = None, 0, f"observed only (enforce mode would have: {action})"
@@ -200,7 +200,7 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) 
     async with docstore.transaction(db):
         await db[EVENTS].insert_one(dict(event))
         if restrict:
-            await db.users.update_one({"id": uid}, {"$set": restrict})
+            await db.users.update_one({"id": uid}, restrict)  # a whole update (end_sessions wraps one)
     if block_s:
         block(key, block_s, now)  # this server's throttle, only once the finding is stored
     logger.warning("security: %s (%s) by %s from %s on %s -> %s", signal, sev, uid or "anonymous", mask_ip(ctx["ip"]),

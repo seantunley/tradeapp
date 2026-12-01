@@ -57,6 +57,7 @@ def passkey(sub, age=0, amr=("hwk",), **claims):
     import jwt
     from core.config import JWT_SECRET
     now = time.time()
+    claims.setdefault("sv", 0)  # the account's session generation (#83): 0 until its sessions are first ended
     return jwt.encode({"sub": sub, "role": "admin", "iat": now, "exp": now + 3600, "auth_time": now - age,
                        "amr": list(amr), **claims}, JWT_SECRET, algorithm="HS256")
 
