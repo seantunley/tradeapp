@@ -32,6 +32,7 @@ import os
 import re
 import time
 import weakref
+import ssl
 import zlib
 from typing import Optional
 from collections import deque
@@ -50,6 +51,18 @@ from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's
 
 
 # ----------------------------------------------------------------------------- connection
+
+
+def _tls_options(url: str = "") -> dict:
+    """In production the connection itself verifies the server's certificate and host name (SEC-10), whatever the
+    connection string says. A database on this same machine (loopback) never crosses a network, so it is exempt."""
+    from urllib.parse import urlsplit
+    if os.environ.get("APP_ENV", "production").strip().lower() != "production":
+        return {}
+    if (urlsplit(url).hostname or "") in ("localhost", "127.0.0.1", "::1"):
+        return {}
+    context = ssl.create_default_context()  # CERT_REQUIRED and check_hostname
+    return {"ssl": context}
 
 class _Pool:
     """One asyncpg pool per event loop (tests and scripts each run their own loop)."""
@@ -70,7 +83,8 @@ class _Pool:
         async with lock:
             pool = self._pools.get(loop)
             if pool is None or pool.is_closing():
-                pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")))
+                pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+                                                 **_tls_options(self.url))
                 self._pools[loop] = pool
         return pool
 

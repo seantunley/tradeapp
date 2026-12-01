@@ -123,3 +123,88 @@ def test_production_requires_database_tls_and_hides_docs():
     tls = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full")
     assert tls.returncode == 0, tls.stderr[-2000:]
     assert tls.stdout.strip().splitlines()[-1] == "None None"
+
+
+# ---- PR #74 review: atomic limits, timing, reset order and limits, rehash race, TLS, one notice per window
+import asyncio  # noqa: E402
+
+
+def test_a_burst_of_attempts_cannot_slip_under_the_limit(monkeypatch):
+    import governance
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(governance, "_db", db)
+        burst = await asyncio.gather(*[login(api, "a@example.com", f"guess-{i}") for i in range(12)])
+        notices = await db.audit_events.count_documents({"event": "auth.locked"})
+        return sorted(r.status_code for r in burst), notices
+
+    codes, notices = run(monkeypatch, scenario)
+    assert codes.count(401) <= 5 and codes.count(429) >= 7     # simultaneous attempts see each other
+    assert notices <= 1                                        # never more than one notice, however many raced
+
+
+def test_unknown_email_costs_the_same_password_check(monkeypatch):
+    import routes.auth as auth_routes
+    seen = []
+    real = auth_routes.verify_password
+    monkeypatch.setattr(auth_routes, "verify_password", lambda pw, h: seen.append(h) or real(pw, h))
+
+    async def scenario(api, tokens, db):
+        return (await login(api, "nobody@example.com", "whatever-1234")).status_code
+
+    assert run(monkeypatch, scenario) == 401 and seen and seen[0].startswith("$2b$12$")
+
+
+def test_a_reset_racing_a_sign_in_keeps_the_new_password(monkeypatch):
+    import routes.auth as auth_routes
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"password_hash": bcrypt.hashpw(GOOD.encode(), bcrypt.gensalt(10)).decode()}})
+        loop = asyncio.get_running_loop()
+        real = auth_routes.hash_password
+
+        def slow_upgrade(pw):  # while the old hash is being upgraded, a password reset lands
+            asyncio.run_coroutine_threadsafe(db.users.update_one({"id": "ua"}, {"$set": {"password_hash": "RESET"}}),
+                                             loop).result()
+            return real(pw)
+        monkeypatch.setattr(auth_routes, "hash_password", slow_upgrade)
+        status = (await login(api, "a@example.com", GOOD)).status_code
+        return status, (await db.users.find_one({"id": "ua"}))["password_hash"]
+
+    status, final = run(monkeypatch, scenario)
+    assert status == 200 and final == "RESET"                  # the reset wins; the upgrade didn't overwrite it
+
+
+def test_reset_checks_the_link_before_the_password_and_is_rate_limited(monkeypatch):
+    import routes.auth as auth_routes
+    checked = []
+
+    async def record(pw):
+        checked.append(pw)
+    monkeypatch.setattr(auth_routes, "validate_new_password", record)
+
+    async def scenario(api, tokens, db):
+        codes = [(await api.post("/api/auth/reset-password", json={"token": "not-a-token", "new_password": "x" * 14},
+                                 headers={"X-Forwarded-For": "203.0.113.50"})).status_code for _ in range(6)]
+        return codes
+
+    codes = run(monkeypatch, scenario)
+    assert codes == [400] * 5 + [429] and checked == []        # a bad link never reaches the breach check
+
+
+def test_database_tls_must_be_unambiguous_and_verified(monkeypatch):
+    from core.config import _verified_tls
+    assert _verified_tls("postgresql://u@h/db?sslmode=verify-full")
+    for bad in ("postgresql://u@h/db", "postgresql://u@h/db?sslmode=require",
+                "postgresql://u@h/db?sslmode=verify-full&sslmode=disable",
+                "postgresql://u@h/db?application_name=sslmode=verify-full",
+                "postgresql://u@h/db?sslmode=verify-full&sslrootcert=/tmp/any.pem"):
+        assert not _verified_tls(bad), bad
+    import ssl
+    import docstore
+    monkeypatch.setenv("APP_ENV", "production")
+    ctx = docstore._tls_options("postgresql://u@db.neon.tech/x?sslmode=verify-full")["ssl"]
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+    assert docstore._tls_options("postgresql://u@127.0.0.1:5432/x") == {}     # same machine: no network to protect
+    monkeypatch.setenv("APP_ENV", "test")
+    assert docstore._tls_options() == {}
