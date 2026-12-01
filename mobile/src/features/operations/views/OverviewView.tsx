@@ -4,7 +4,7 @@ import { type as typeScale } from "@/src/theme";
 import { LatencyChart, Sparkline } from "../LatencyChart";
 import { formatClock, parseTime, serviceGroups, type Headline, type Issue, type Vital } from "../model";
 import type { OperationsData } from "../useOperationsData";
-import { Button, Card, Row, StatusLabel, StatusMark, useLayout, useOpsStyles } from "../ui";
+import { Button, Card, Row, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, useTone } from "../ui";
 import { IssueRow } from "./IssueRow";
 
 const SHOWN_ISSUES = 4;
@@ -66,11 +66,13 @@ export function OverviewView({
   const { data } = ops;
   const nowMs = parseTime(data?.observed_at);
   const { monitored, unmonitored } = serviceGroups(data);
-  const alert = head.level === "warn" || head.level === "down";
+  const tone = useTone()(head.level);
 
   return (
     <View style={{ gap: 16 }}>
-      <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 4 : 10 }}>
+      <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 10 : 16,
+        paddingHorizontal: compact ? 12 : 18, borderRadius: 12, borderLeftWidth: 6, borderLeftColor: tone.color,
+        backgroundColor: head.level === "none" ? c.card : tint(tone.color, 0.14) }}>
         <View style={{ paddingTop: compact ? 9 : 12 }}>
           <StatusMark level={head.level} size={14} />
         </View>
@@ -79,7 +81,7 @@ export function OverviewView({
             accessibilityRole="header"
             style={[
               typeScale.hero,
-              { fontSize: compact ? 24 : 30, letterSpacing: -0.5, color: alert ? c.danger : c.text },
+              { fontSize: compact ? 24 : 30, letterSpacing: -0.5, color: head.level === "none" ? c.text : tone.color },
             ]}
           >
             {head.title}

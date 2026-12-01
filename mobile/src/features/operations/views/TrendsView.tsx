@@ -59,14 +59,14 @@ export function TrendsView() {
           options={[{ value: 1, label: "1 hour" }, { value: 6, label: "6 hours" }, { value: 24, label: "24 hours" }, { value: 168, label: "7 days" }]} />
         <Text style={s.meta}>
           {hours < 168 ? "Faint line: the period before, shifted onto this one." : "Seven days is all that is kept, so there is no period before."}
-          {` All servers together, in ${got.data.minutes ?? 1}-minute points. Requests and errors are exact counts per minute; p95 is each point's own (within 2%).`}
+          {` All servers together, in ${got.data.minutes ?? 1}-minute points. Requests and errors are exact counts per minute; response time is the slowest 5% of requests in each point (within 2%).`}
           {partial ? ` ${partial} point${partial === 1 ? " is" : "s are"} partly reported (a restart or an outage): their rates are over the minutes reported.` : ""}
           {got.data.truncated ? " Too many servers in this range: the oldest points are left out." : ""}
           {got.failing ? " Not updating: showing the last reading." : ""}
         </Text>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-        {chart("API response time, p95", "api_p95_ms", c.primary, fmt.ms, th.api_p95_ms)}
+        {chart("API response time, slowest 5%", "api_p95_ms", c.primary, fmt.ms, th.api_p95_ms)}
         {chart("Requests per minute", "requests_per_minute", c.success, fmt.count)}
         {chart("Server errors per minute", "errors_per_minute", c.danger, fmt.count)}
         {chart("Database response time", "database_ms", c.accent, fmt.ms, th.db_latency_ms)}

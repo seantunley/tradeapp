@@ -2,7 +2,7 @@ import React from "react";
 import { Pressable, Text, View } from "react-native";
 import { Sparkline } from "../LatencyChart";
 import type { Level } from "../model";
-import { StatusMark, useOpsStyles } from "../ui";
+import { StatusMark, tint, useOpsStyles, useTone } from "../ui";
 
 export function useLevelColor() {
   const { c } = useOpsStyles();
@@ -30,7 +30,7 @@ export function StatTile({
   testID?: string;
 }) {
   const { s, c } = useOpsStyles();
-  const color = useLevelColor()(level);
+  const { color, bg } = useTone()(level);
   return (
     <Pressable
       testID={testID}
@@ -40,8 +40,9 @@ export function StatTile({
       onPress={onPress}
       style={({ pressed }) => [
         s.card,
-        { padding: big ? 18 : 14, gap: 6, flexGrow: 1, flexBasis: big ? 220 : 170, minWidth: big ? 200 : 150 },
-        level === "down" || level === "warn" ? { borderColor: color, borderWidth: 2 } : null,
+        { padding: big ? 18 : 14, gap: 6, flexGrow: 1, flexBasis: big ? 220 : 170, minWidth: big ? 200 : 150,
+          backgroundColor: bg === "transparent" ? c.card : bg, borderTopWidth: 4, borderTopColor: color },
+        level === "down" || level === "warn" ? { borderColor: color, borderWidth: 2, borderTopWidth: 4 } : null,
         pressed && s.pressed,
       ]}
     >
@@ -74,18 +75,19 @@ export function Gauge({
   testID?: string;
 }) {
   const { s, c } = useOpsStyles();
-  const color = useLevelColor()(level);
+  const { color, bg } = useTone()(level);
   const p = percent == null ? null : Math.max(0, Math.min(100, percent));
   return (
     <View testID={testID} accessibilityLabel={`${label}: ${p == null ? "not measured" : `${p.toFixed(0)} percent`}, ${detail}`}
-      style={[s.card, { padding: 14, gap: 8, flexGrow: 1, flexBasis: 220, minWidth: 180 }]}>
+      style={[s.card, { padding: 14, gap: 8, flexGrow: 1, flexBasis: 220, minWidth: 180, borderTopWidth: 4, borderTopColor: color,
+        backgroundColor: bg === "transparent" ? c.card : bg }]}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
         <Text style={[s.meta, { flex: 1, fontWeight: "600" }]}>{label}</Text>
         <Text style={[s.number, { fontSize: 22, fontWeight: "800", color: p == null ? c.textSecondary : color }]}>
           {p == null ? "n/a" : `${p.toFixed(p < 10 ? 1 : 0)}%`}
         </Text>
       </View>
-      <View style={{ height: 10, borderRadius: 5, backgroundColor: c.border, overflow: "hidden" }}>
+      <View style={{ height: 10, borderRadius: 5, backgroundColor: tint(color, 0.2), overflow: "hidden" }}>
         {p != null ? <View style={{ width: `${p}%`, height: "100%", backgroundColor: color }} /> : null}
       </View>
       <Text style={s.meta}>{detail}</Text>

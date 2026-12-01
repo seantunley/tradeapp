@@ -10,7 +10,7 @@ import { TimeSeries } from "./noc/TimeSeries";
 import type { Database, Endpoints, Flows, Topology } from "./noc/types";
 import { useInsight } from "./noc/useInsight";
 import type { OperationsData } from "./useOperationsData";
-import { PaletteOverride, StatusMark, useLayout, useOpsStyles } from "./ui";
+import { PaletteOverride, StatusMark, tint, useLayout, useOpsStyles } from "./ui";
 import { nodeLevel } from "./views/TopologyView";
 
 const ROTATE_MS = 15000;
@@ -78,7 +78,7 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
 
   return (
     <View testID="noc-wall" style={{ flex: 1, backgroundColor: c.bg }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 18, paddingHorizontal: 24, paddingVertical: 14, borderBottomWidth: 3, borderColor: headColor, backgroundColor: c.paper }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 18, paddingHorizontal: 24, paddingVertical: 14, borderBottomWidth: 4, borderColor: headColor, backgroundColor: head.level === "none" ? c.paper : tint(headColor, 0.18) }}>
         <Text style={{ color: c.textSecondary, fontWeight: "800", letterSpacing: 2, fontSize: 13 }}>TRADEAPP · NETWORK OPERATIONS</Text>
         <StatusMark level={head.level} size={18} />
         <View style={{ flex: 1 }}>
@@ -94,7 +94,7 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
         <Grid gap={14}>
           <StatTile big label="Requests / min" value={fmt.count(total / 5)} level={ep.failing ? "warn" : "ok"} trend={pointsOf(ep.data?.series, "requests").map((p) => p.v ?? 0)} />
           <StatTile big label="Server error rate" value={fmt.rate(errRate)} level={levelFor(th, "api_error_rate", errRate)} note={`${errors} errors, 5 min`} />
-          <StatTile big label="API p95" value={p95 == null ? "n/a" : fmt.ms(p95)} level={levelFor(th, "api_p95_ms", p95)} />
+          <StatTile big label="Slowest 5% of requests" value={p95 == null ? "n/a" : fmt.ms(p95)} level={levelFor(th, "api_p95_ms", p95)} />
           <StatTile big label="Database" value={dbMs == null ? "down" : fmt.ms(dbMs)} level={dbMs == null ? "down" : levelFor(th, "db_latency_ms", dbMs)} />
           <StatTile big label="Open incidents" value={String(issues.length)} level={issues.length ? "down" : "ok"} />
         </Grid>
@@ -105,7 +105,7 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
               { label: "Requests", color: c.primary, points: pointsOf(ep.data?.series, "requests") },
               { label: "Server errors", color: c.danger, points: pointsOf(ep.data?.series, "server_errors") }]} />
             <TimeSeries startMs={start} endMs={end} format={fmt.ms} height={110} limits={th.api_p95_ms}
-              series={[{ label: "p95", color: c.accent, points: pointsOf(ep.data?.series, "p95_ms") }]} />
+              series={[{ label: "slowest 5%", color: c.accent, points: pointsOf(ep.data?.series, "p95_ms") }]} />
           </View>
           <View style={[s.card, { flex: 1, padding: 16, gap: 10, minWidth: 280 }]}>
             <Text style={s.title}>{`Incident feed (${issues.length})`}</Text>

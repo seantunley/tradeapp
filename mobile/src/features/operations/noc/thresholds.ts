@@ -33,10 +33,10 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 };
 
 export const MEASURE_LABEL: Record<string, string> = {
-  api_p95_ms: "API response time, p95 (ms)",
+  api_p95_ms: "API response time, slowest 5% (ms)",
   api_error_rate: "API server error rate (0-1)",
   provider_error_rate: "Provider error rate (0-1)",
-  provider_p95_ms: "Provider response time, p95 (ms)",
+  provider_p95_ms: "Provider response time, slowest 5% (ms)",
   db_latency_ms: "Database response time (ms)",
   db_connections_pct: "Database connections used (%)",
   db_size_pct: "Database size of plan limit (%)",

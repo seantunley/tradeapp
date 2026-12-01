@@ -11,8 +11,8 @@ import { useInsight } from "../noc/useInsight";
 import { Card, Empty, Segmented, StatusMark, useOpsStyles } from "../ui";
 
 type SortKey = "requests" | "server_errors" | "error_rate" | "p95_ms" | "p99_ms";
-const COLUMNS: [SortKey, string][] = [["requests", "Requests"], ["server_errors", "5xx"], ["error_rate", "Error rate"],
-  ["p95_ms", "p95"], ["p99_ms", "p99"]];
+const COLUMNS: [SortKey, string][] = [["requests", "Requests"], ["server_errors", "Server errors"], ["error_rate", "Error rate"],
+  ["p95_ms", "Slowest 5%"], ["p99_ms", "Slowest 1%"]];
 
 /** Every API route: traffic, errors and response times, sortable, with a per-route drill-down. */
 export function EndpointsView() {
@@ -53,7 +53,7 @@ export function EndpointsView() {
         <StatTile label="Requests / min" value={fmt.count(total / minutes)} />
         <StatTile label="Server errors" value={String(errors)} level={errors ? levelFor(th, "api_error_rate", errors / (total || 1)) : "ok"}
           note={`${failingRoutes} route${failingRoutes === 1 ? "" : "s"} failing`} />
-        <StatTile label="Slowest route, p95" value={worst ? fmt.ms(worst) : "n/a"} level={levelFor(th, "api_p95_ms", worst || null)} />
+        <StatTile label="Slowest route (slowest 5%)" value={worst ? fmt.ms(worst) : "n/a"} level={levelFor(th, "api_p95_ms", worst || null)} />
         <StatTile label="Routes in use" value={String(d.rows.length)} />
       </Grid>
       <Card title="Traffic, all routes" hint="Requests and server errors per minute, last 15 minutes.">
@@ -68,7 +68,7 @@ export function EndpointsView() {
           {one.data ? (
             <View style={{ gap: 16 }}>
               <TimeSeries testID="endpoint-drill-latency" startMs={span(one.data.series)[0]} endMs={span(one.data.series)[1]} format={fmt.ms}
-                limits={th.api_p95_ms} series={[{ label: "p95", color: c.primary, points: pointsOf(one.data.series, "p95_ms") }]} />
+                limits={th.api_p95_ms} series={[{ label: "slowest 5%", color: c.primary, points: pointsOf(one.data.series, "p95_ms") }]} />
               <TimeSeries startMs={span(one.data.series)[0]} endMs={span(one.data.series)[1]} format={fmt.count} height={90}
                 series={[{ label: "Requests", color: c.textSecondary, points: pointsOf(one.data.series, "requests") },
                   { label: "Server errors", color: c.danger, points: pointsOf(one.data.series, "server_errors") }]} />

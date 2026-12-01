@@ -88,12 +88,46 @@ export type Styles = ReturnType<typeof makeStyles>;
 /** A palette forced on part of the console (the NOC wall is always dark), whatever the app's theme. */
 export const PaletteOverride = React.createContext<Palette | null>(null);
 
-export function useOpsColors(): Palette {
-  const themed = useThemeColors();
-  return React.useContext(PaletteOverride) ?? themed;
+/**
+ * The app is monochrome by design (success is white, warning grey), which makes a console unreadable at a glance.
+ * The console alone gets real status colours: green working, amber warning, red failing, blue planned or
+ * informational; darker shades on a light background so they keep their contrast.
+ */
+const STATUS = {
+  dark: { success: "#22C55E", warning: "#F59E0B", danger: "#F43F5E", info: "#38BDF8" },
+  light: { success: "#15803D", warning: "#B45309", danger: "#C62828", info: "#0369A1" },
+};
+export type OpsPalette = Palette & { info: string };
+
+function isDark(p: Palette): boolean {
+  const hex = p.bg.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0);
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
 }
 
-export function useOpsStyles(): { s: Styles; c: Palette } {
+export function useOpsColors(): OpsPalette {
+  const themed = useThemeColors();
+  const base = React.useContext(PaletteOverride) ?? themed;
+  return useMemo(() => ({ ...base, ...(isDark(base) ? STATUS.dark : STATUS.light) }), [base]);
+}
+
+/** `hex` (#RRGGBB) at `alpha` opacity: a status colour as a tint behind a card or pill. */
+export function tint(hex: string, alpha: number): string {
+  const h = hex.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** The colour for a level, and a background tint of it (none: no tint). */
+export function useTone() {
+  const c = useOpsColors();
+  return (level: Level) => {
+    const color = level === "down" ? c.danger : level === "warn" ? c.warning : level === "ok" ? c.success : c.textSecondary;
+    return { color, bg: level === "none" ? "transparent" : tint(color, level === "ok" ? 0.08 : 0.16) };
+  };
+}
+
+export function useOpsStyles(): { s: Styles; c: OpsPalette } {
   const c = useOpsColors();
   const s = useMemo(() => makeStyles(c), [c]);
   return { s, c };
@@ -114,11 +148,12 @@ export function StatusMark({ level, size = 10 }: { level: Level; size?: number }
 
 export function StatusLabel({ level, label }: { level: Level; label: string }) {
   const { s, c } = useOpsStyles();
-  const color = level === "down" ? c.danger : level === "warn" ? c.warning : level === "ok" ? c.text : c.textSecondary;
+  const { color, bg } = useTone()(level);
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 7, alignSelf: "flex-start", backgroundColor: bg,
+      paddingHorizontal: level === "none" ? 0 : 8, paddingVertical: 2, borderRadius: radius.pill }}>
       <StatusMark level={level} size={8} />
-      <Text style={[s.meta, { color, fontWeight: "600" }]}>{label}</Text>
+      <Text style={[s.meta, { color, fontWeight: "700" }]}>{label}</Text>
     </View>
   );
 }

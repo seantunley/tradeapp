@@ -11,7 +11,7 @@ export const RUNBOOKS: Runbook[] = [
     "Check the database provider's status page.",
     "With HA: confirm the replica took over. Without HA: restart the API once the database answers.",
     "Record the cause on the incident." ] },
-  { id: "api", title: "Server errors or a slow API", seen: "5xx rate or p95 past its threshold", view: "endpoints", steps: [
+  { id: "api", title: "Server errors or a slow API", seen: "server errors, or the slowest 5% of requests past its threshold", view: "endpoints", steps: [
     "Endpoints view, sorted by 5xx: which route.",
     "Drill down: when it started; compare with the deployments timeline (Infrastructure).",
     "If an outside provider is failing, follow 'Provider outage'.",
