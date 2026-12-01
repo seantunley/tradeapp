@@ -54,7 +54,7 @@ describe("wide web admin layout", () => {
     const Layout = require("@/app/(app)/_layout").default;
     await render(<Layout />);
     expect(screen.getByTestId("web-admin-governance-link")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Operations Control Centre"));
+    await fireEvent.press(screen.getByTestId("web-admin-operations-link"));
     expect(mockRouter.push).toHaveBeenCalledWith("/operations");
   });
 
