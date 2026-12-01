@@ -37,15 +37,15 @@ async def _ticket_user(ticket: str, kind: str) -> dict:
 
 @router.post("/auth/mfa/verify")
 async def verify_code(payload: TicketCode, request: Request):
-    """Step two for an admin or manager: a code from their authenticator app, or a recovery code. Wrong codes
-    count towards the same sign-in lock as wrong passwords (5 in 15 minutes per e-mail, 20 per address)."""
+    """Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes
+    are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys)."""
     user = await _ticket_user(payload.ticket, "mfa_code")
-    ip = governance.request_ip(request) or "unknown"
-    await login_guard.check(user["email"], ip)
+    ip, key = governance.request_ip(request) or "unknown", f"mfa:{user['id']}"
+    await login_guard.reserve(key, ip)
     kind = await mfa.check_code(user, payload.code)
     if not kind:
         await governance.record("auth.mfa_code_failed", "Wrong sign-in code", entity_type="users", entity_id=user["id"])
-        await login_guard.failed(user["email"], ip, user)
+        await login_guard.failed(key, ip, user)
         raise HTTPException(401, "That code isn't right. Try the current code from your authenticator app.")
     if not await mfa.take_challenge(payload.ticket, "mfa_code"):  # used once, even by two requests at the same time
         raise HTTPException(401, "Your sign-in has expired. Enter your e-mail and password again.")

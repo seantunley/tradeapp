@@ -46,7 +46,14 @@ if IS_PRODUCTION and _bypasses:
 DATABASE_URL = os.environ['DATABASE_URL']  # postgresql://...
 # Production talks to the database only over TLS with the server's certificate checked (SEC-10), so a copied or
 # mistyped connection string can't send queries and passwords in the clear.
-if IS_PRODUCTION and "sslmode=verify-full" not in DATABASE_URL:
+def _verified_tls(url: str) -> bool:
+    """Exactly one sslmode, and it is verify-full; no ssl/sslrootcert overrides that could weaken it."""
+    from urllib.parse import parse_qs, urlsplit
+    query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    return query.get("sslmode") == ["verify-full"] and not ({"ssl", "sslcert", "sslkey", "sslrootcert"} & set(query))
+
+
+if IS_PRODUCTION and not _verified_tls(DATABASE_URL):
     raise RuntimeError("In production DATABASE_URL must end with ?sslmode=verify-full (TLS with the certificate checked).")
 DB_NAME = os.environ['DB_NAME']
 # JWT signing secret MUST come from the environment — no fallback,

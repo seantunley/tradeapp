@@ -22,6 +22,10 @@ def hash_password(pw: str) -> str:
     return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(BCRYPT_ROUNDS)).decode()
 
 
+# Checked when an e-mail has no account, so a failed sign-in costs the same either way (no timing hint).
+DUMMY_HASH = "$2b$12$vTvPBl4/SFWI6Lu/8.n7VuzsqB.fwRxyQFGDFMcZTCtczd1tPG.Xi"  # of a random value nobody knows
+
+
 def needs_rehash(hashed: str) -> bool:
     """True for a hash made with a lower cost than today's (SEC-12); it is replaced at the next sign-in."""
     try:
