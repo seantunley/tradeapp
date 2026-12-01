@@ -58,6 +58,7 @@ def request_ip(request) -> str:
 NOT_AUDITED = {
     AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "tu_lookup_log",
+    "auth_challenges",
 }
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",

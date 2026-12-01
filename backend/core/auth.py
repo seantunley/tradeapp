@@ -104,6 +104,8 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
             raise HTTPException(401, "This link is not valid here. Open the document again from the app.")
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
+    elif decoded.get("typ") or decoded.get("type"):  # a password-reset link token is not a session (it would skip MFA)
+        raise HTTPException(401, "Invalid token")
     user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0, "password_hash": 0})
     if not user:
         raise HTTPException(401, "User not found")

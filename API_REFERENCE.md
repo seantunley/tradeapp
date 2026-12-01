@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regenerate after changing endpoints. Interactive documentation: `<backend>/docs`.
 
-173 operations. Access: public, signed in (any user), cover agent, admin, partner key.
+187 operations. Access: public, signed in (any user), cover agent, admin, partner key.
 
 ## admin/ads
 
@@ -164,6 +164,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
+| DELETE | `/api/admin/users/{user_id}/mfa` | admin | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app. An admin or manager then sets one up again straight after |
 | PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
 | PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
 
@@ -202,6 +203,19 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
 | GET | `/api/auth/me` | signed in |  |
 | PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
+| GET | `/api/auth/mfa` | signed in |  |
+| POST | `/api/auth/mfa/enrol/confirm` | public |  |
+| POST | `/api/auth/mfa/enrol/start` | public | An admin or manager with no second factor, straight after their password: set up an authenticator app. |
+| DELETE | `/api/auth/mfa/totp` | signed in |  |
+| POST | `/api/auth/mfa/totp/confirm` | signed in |  |
+| POST | `/api/auth/mfa/totp/setup` | signed in |  |
+| POST | `/api/auth/mfa/verify` | public | Step two for an admin or manager: a code from their authenticator app, or a recovery code. Wrong codes count towards the same sign-in lock as wrong passwords ( |
+| POST | `/api/auth/passkey/options` | public |  |
+| POST | `/api/auth/passkey/verify` | public |  |
+| GET | `/api/auth/passkeys` | signed in |  |
+| DELETE | `/api/auth/passkeys/{passkey_id}` | signed in |  |
+| POST | `/api/auth/passkeys/register/options` | signed in |  |
+| POST | `/api/auth/passkeys/register/verify` | signed in |  |
 | POST | `/api/auth/register` | public | Public self-registration is disabled. |
 | POST | `/api/auth/reset-password` | public | Consume a reset token and set the new password. Enforces: • JWT signature + type + expiry • jti has not already been consumed (single-use) • Minimum password le |
 

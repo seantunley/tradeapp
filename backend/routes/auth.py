@@ -37,7 +37,7 @@ from pydantic import BaseModel, EmailStr, Field
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from core import login_guard
+from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, get_current_user, hash_password, is_cover_agent, is_manager, needs_rehash,
                        sign_download_grant, sign_token, validate_new_password, verify_password)
 from core.config import logger, JWT_SECRET
@@ -87,13 +87,18 @@ async def login(payload: LoginRequest, request: Request):
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
         await login_guard.failed(email, ip, user)
         raise HTTPException(401, "Invalid email or password")
-    await login_guard.clear(email)
     if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
         await db.users.update_one({"id": user["id"]}, {"$set": {
             "password_hash": await asyncio.to_thread(hash_password, payload.password)}})
-    # Soft-deleted accounts (self-service deletion, 30-day tombstone)
-    # cannot log in — the sensitive Auth path fails ambiguously so we
-    # never leak whether the email exists in the tombstone table.
+    check_can_sign_in(user)
+    if mfa.required(user):  # admins and managers: a password alone never gives a session
+        return await mfa.second_step(user)
+    return await issue_session(user)
+
+
+def check_can_sign_in(user: dict) -> None:
+    """Every way of signing in: deleted, archived and suspended accounts are refused."""
+    # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
         raise HTTPException(401, "Invalid email or password")
     # Suspended or archived dealers cannot log in. Admins are always allowed.
@@ -108,10 +113,17 @@ async def login(payload: LoginRequest, request: Request):
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
+
+
+async def issue_session(user: dict, method: str = "password") -> dict:
+    """The session token and user payload, once every step of signing in has passed."""
+    import governance
+    check_can_sign_in(user)
+    await login_guard.clear(user["email"])
     token = sign_token(user["id"], user["email"], user["role"])
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"))
+                            dealership_id=user.get("dealership_id"), details={"method": method})
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None

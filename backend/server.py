@@ -197,6 +197,8 @@ from routes.cover import (  # noqa: F401 — _sanitise_sub_for_pricing_agent use
     require_pricing_agent,
 )
 from routes.auth import router as auth_router
+from routes.mfa import router as mfa_router
+from routes.passkeys import router as passkeys_router
 from routes.public_valuation import router as public_valuation_router
 from routes.suppliers import router as suppliers_router
 from routes.stock import router as stock_router
@@ -227,6 +229,8 @@ api_router.include_router(cartrust_router)
 api_router.include_router(cartrust_reports_router)
 api_router.include_router(cover_router)
 api_router.include_router(auth_router)
+api_router.include_router(mfa_router)
+api_router.include_router(passkeys_router)
 api_router.include_router(public_valuation_router)
 api_router.include_router(suppliers_router)
 api_router.include_router(stock_router)

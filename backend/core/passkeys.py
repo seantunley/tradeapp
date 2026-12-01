@@ -1,0 +1,116 @@
+"""Passkeys (WebAuthn, via py_webauthn): register passkeys on a signed-in account and sign in with one alone
+(discoverable credentials, so no e-mail is typed). Options go to the browser as JSON; each challenge stays on the
+server (core.mfa) and is used once. User verification (PIN, fingerprint, face) is required both times, and the
+signature counter must move forward when the authenticator keeps one."""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import HTTPException
+from pymongo.errors import DuplicateKeyError
+from webauthn import (generate_authentication_options, generate_registration_options, options_to_json,
+                      verify_authentication_response, verify_registration_response)
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.exceptions import WebAuthnException
+from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
+                                      ResidentKeyRequirement, UserVerificationRequirement)
+
+from core import config, mfa
+from core.db import db
+
+RP_NAME = "TradeAPP"
+TTL = 180  # seconds to finish the browser prompt
+TIMEOUT_MS = 120_000
+MAX_PER_USER = 20
+REQUIRED = UserVerificationRequirement.REQUIRED
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def registration_options(user: dict) -> dict:
+    mine = await db.passkeys.find({"user_id": user["id"]}, {"_id": 0, "credential_id": 1}).to_list(MAX_PER_USER + 1)
+    if len(mine) >= MAX_PER_USER:
+        raise HTTPException(400, f"You can have up to {MAX_PER_USER} passkeys. Remove one first.")
+    info = user.get("dealer_info") or {}
+    opts = generate_registration_options(
+        rp_id=config.WEBAUTHN_RP_ID, rp_name=RP_NAME, user_id=user["id"].encode(), user_name=user["email"],
+        user_display_name=f"{info.get('first_name', '')} {info.get('last_name', '')}".strip() or user["email"],
+        timeout=TIMEOUT_MS,
+        authenticator_selection=AuthenticatorSelectionCriteria(resident_key=ResidentKeyRequirement.REQUIRED,
+                                                               user_verification=REQUIRED),
+        exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"])) for p in mine])
+    token = await mfa.new_challenge("passkey_register", TTL, user_id=user["id"],
+                                    challenge=bytes_to_base64url(opts.challenge))
+    return {"challenge_id": token, "options": json.loads(options_to_json(opts))}
+
+
+async def register(user: dict, challenge_id: str, credential: dict, name: str) -> dict:
+    ch = await mfa.take_challenge(challenge_id, "passkey_register")
+    if not ch or ch.get("user_id") != user["id"]:
+        raise HTTPException(400, "This passkey request has expired. Try again.")
+    try:
+        v = verify_registration_response(
+            credential=credential, expected_challenge=base64url_to_bytes(ch["challenge"]),
+            expected_rp_id=config.WEBAUTHN_RP_ID, expected_origin=config.WEBAUTHN_ORIGINS,
+            require_user_verification=True)
+    except (WebAuthnException, ValueError, KeyError, TypeError) as e:  # anything malformed is a 400, not a 500
+        raise HTTPException(400, f"The passkey couldn't be verified: {e}")
+    doc = {"id": str(uuid.uuid4()), "user_id": user["id"], "credential_id": bytes_to_base64url(v.credential_id),
+           "public_key": bytes_to_base64url(v.credential_public_key), "sign_count": v.sign_count,
+           "name": (name or "").strip()[:60] or "Passkey", "backed_up": v.credential_backed_up,
+           "transports": [t for t in (credential.get("response") or {}).get("transports") or [] if isinstance(t, str)][:6],
+           "created_at": _now(), "last_used_at": None}
+    await db.passkeys.create_index("credential_id", unique=True)
+    try:
+        await db.passkeys.insert_one(doc)
+    except DuplicateKeyError:
+        raise HTTPException(409, "This passkey is already registered.")
+    return public(doc)
+
+
+def public(p: dict) -> dict:
+    return {k: p.get(k) for k in ("id", "name", "created_at", "last_used_at", "backed_up")}
+
+
+async def authentication_options() -> dict:
+    opts = generate_authentication_options(rp_id=config.WEBAUTHN_RP_ID, timeout=TIMEOUT_MS, user_verification=REQUIRED)
+    token = await mfa.new_challenge("passkey_signin", TTL, challenge=bytes_to_base64url(opts.challenge))
+    return {"challenge_id": token, "options": json.loads(options_to_json(opts))}
+
+
+async def authenticate(challenge_id: str, credential: dict) -> dict:
+    """The user the passkey belongs to, or 400/401. Raises before any session can be issued."""
+    ch = await mfa.take_challenge(challenge_id, "passkey_signin")
+    if not ch:
+        raise HTTPException(400, "This passkey request has expired. Try again.")
+    pk = await db.passkeys.find_one({"credential_id": str(credential.get("id") or "")}, {"_id": 0})
+    if not pk:
+        raise HTTPException(401, "This passkey isn't registered with TradeAPP. Sign in with your password.")
+    resp = credential.get("response")
+    handle = resp.get("userHandle") if isinstance(resp, dict) else None
+    if handle and handle != bytes_to_base64url(pk["user_id"].encode()):
+        raise HTTPException(401, "This passkey doesn't match its account.")
+    try:
+        v = verify_authentication_response(
+            credential=credential, expected_challenge=base64url_to_bytes(ch["challenge"]),
+            expected_rp_id=config.WEBAUTHN_RP_ID, expected_origin=config.WEBAUTHN_ORIGINS,
+            credential_public_key=base64url_to_bytes(pk["public_key"]),
+            credential_current_sign_count=pk.get("sign_count") or 0, require_user_verification=True)
+    except (WebAuthnException, ValueError, KeyError, TypeError) as e:
+        import governance
+        await governance.record("auth.passkey_failed", "Passkey sign-in refused", entity_type="users",
+                                entity_id=pk["user_id"], details={"passkey_id": pk["id"], "reason": str(e)[:200]})
+        raise HTTPException(401, "The passkey couldn't be verified.")
+    # Counter moved on from exactly what was checked: a cloned key racing the real one can't both pass.
+    moved = await db.passkeys.update_one({"id": pk["id"], "sign_count": pk.get("sign_count") or 0},
+                                         {"$set": {"sign_count": v.new_sign_count, "last_used_at": _now()}})
+    if moved.modified_count != 1:
+        raise HTTPException(401, "The passkey couldn't be verified.")
+    user = await db.users.find_one({"id": pk["user_id"]})
+    if not user:
+        raise HTTPException(401, "This passkey isn't registered with TradeAPP.")
+    return user

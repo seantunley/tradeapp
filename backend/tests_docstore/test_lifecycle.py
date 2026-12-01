@@ -188,7 +188,8 @@ def test_production_requires_a_real_pdf_link_secret():
     import sys
     base = {**os.environ, "APP_ENV": "production", "DATABASE_URL": "postgresql://u?sslmode=verify-full", "DB_NAME": "x",
             "JWT_SECRET": "x",
-            "ADMIN_PASSWORD": "x" * 12, "PUBLIC_PDF_SECRET": "", "SECRET_KEY": "", "TURNSTILE_TEST_BYPASS_TOKEN": ""}
+            "ADMIN_PASSWORD": "x" * 12, "PUBLIC_PDF_SECRET": "", "SECRET_KEY": "", "TURNSTILE_TEST_BYPASS_TOKEN": "",
+            "WEBAUTHN_RP_ID": "tradeapp.co.za", "WEBAUTHN_ORIGINS": "https://www.tradeapp.co.za"}
     cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     def start(**env):

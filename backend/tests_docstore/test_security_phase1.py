@@ -107,9 +107,10 @@ def test_security_headers_and_cors(monkeypatch):
     assert allowed.status_code == 200 and odd.status_code == 400
 
 
-def _production_import(database_url):
+def _production_import(database_url, **extra):
     env = {**os.environ, "APP_ENV": "production", "DATABASE_URL": database_url, "DB_NAME": "unused",
-           "JWT_SECRET": "x" * 64, "ADMIN_PASSWORD": "a-long-admin-password", "PUBLIC_PDF_SECRET": "y" * 64}
+           "JWT_SECRET": "x" * 64, "ADMIN_PASSWORD": "a-long-admin-password", "PUBLIC_PDF_SECRET": "y" * 64,
+           "WEBAUTHN_RP_ID": "tradeapp.co.za", "WEBAUTHN_ORIGINS": "https://www.tradeapp.co.za", **extra}
     for k in ("TURNSTILE_TEST_BYPASS_TOKEN", "KREDO_CARTRUST_SKIP_HMAC"):
         env.pop(k, None)
     code = "import server; print(server.app.docs_url, server.app.openapi_url)"
@@ -123,3 +124,8 @@ def test_production_requires_database_tls_and_hides_docs():
     tls = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full")
     assert tls.returncode == 0, tls.stderr[-2000:]
     assert tls.stdout.strip().splitlines()[-1] == "None None"
+    no_passkey_domain = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full", WEBAUTHN_RP_ID="")
+    assert no_passkey_domain.returncode != 0 and "WEBAUTHN_RP_ID" in no_passkey_domain.stderr
+    http_origin = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full",
+                                     WEBAUTHN_ORIGINS="http://www.tradeapp.co.za")
+    assert http_origin.returncode != 0 and "WEBAUTHN_ORIGINS" in http_origin.stderr
