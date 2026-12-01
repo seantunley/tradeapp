@@ -78,7 +78,10 @@ def password_version(password_hash: Optional[str]) -> str:
     return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
 
 
-def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None) -> str:
+def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
+               epoch: Optional[float] = None) -> str:
+    """A session. `password_hash` binds it to that password (pwv), `epoch` to the user's sessions_valid_from when
+    the sign-in was checked (sv): a change of either, at any moment after, ends it (see sign_session)."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
@@ -89,25 +92,55 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
     }
     if password_hash is not None:  # bound to the password: any later change of password ends this session
         payload["pwv"] = password_version(password_hash)
+    if epoch is not None:
+        payload["sv"] = epoch
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def _epoch(user: dict) -> float:
+    return user.get("sessions_valid_from") or 0
+
+
+async def sign_session(user: dict) -> str:
+    """A session for `user`, the record read BEFORE its password was checked, carrying the hash that was verified.
+    The account is read again just before signing: a different password, or sessions ended, or the account
+    suspended, archived or deleted since that read, and it is refused (401). The token is bound to the verified
+    password and to the epoch of that first read (pwv, sv), so a reset or sign-out committing at any moment after
+    it (even between this re-read and the signature) ends the session too, whatever the clocks say."""
+    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0}) or {}
+    if (fresh.get("password_hash") != user.get("password_hash") or _epoch(fresh) != _epoch(user)
+            or fresh.get("deleted_at") or fresh.get("archived_at")
+            or (fresh.get("role") != "admin" and fresh.get("active") is False)):
+        raise HTTPException(401, "Your account changed while signing in. Please sign in again.")
+    return sign_token(user["id"], user["email"], user["role"], password_hash=user["password_hash"],
+                      epoch=_epoch(user))
 
 
 DOWNLOAD_GRANT_SECONDS = 300
 
 
-def sign_download_grant(user_id: str, path: str) -> str:
+def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> str:
     """A five-minute token for one GET path, for downloads that open outside the app (an in-app browser can't
-    send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them."""
+    send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them. The grant
+    inherits the issuing session's binding: its issue time (iat), password (pwv) and the epoch it was checked
+    under (sv), so it is checked exactly as the session is and ends with it."""
     now = datetime.now(timezone.utc)
-    payload = {"sub": user_id, "typ": "download", "path": path, "iat": now.timestamp(),
-               "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+    payload = {"sub": user_id, "typ": "download", "path": path, "iat": session.get("iat", now.timestamp()),
+               "sv": session.get("sv", _epoch(user)), "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+    if session.get("pwv"):
+        payload["pwv"] = session["pwv"]
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
 async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:
-    """The one place a token becomes a user, for every way of signing in. A token from a URL (`url_path` set)
-    must be a download grant for exactly that path; a session token must come in the Authorization header.
-    Deleted accounts are refused either way."""
+    return (await _session_from_token(token, url_path=url_path))[0]
+
+
+async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> tuple[dict, dict]:
+    """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
+    (`url_path` set) must be a download grant for exactly that path; a session token must come in the
+    Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
+    sessions alike."""
     try:
         decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.ExpiredSignatureError:
@@ -135,6 +168,8 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
     # in ~15 ms steps, so equal times happen).
     if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
         raise HTTPException(401, "You were signed out. Please sign in again.")
+    if "sv" in decoded and decoded["sv"] != _epoch(user):  # sessions ended since it was checked
+        raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
     # A suspended dealership suspends every member, whatever their own flag says (checked here, centrally).
@@ -143,7 +178,7 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
         if dship and dship.get("active") is False:
             raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
     governance.set_actor(user)
-    return user
+    return user, decoded
 
 
 def end_sessions() -> dict:
@@ -151,10 +186,15 @@ def end_sessions() -> dict:
     return {"sessions_valid_from": datetime.now(timezone.utc).timestamp()}
 
 
-async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
+async def current_session(authorization: Optional[str] = Header(None)) -> tuple[dict, dict]:
+    """The user and the session token's claims."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing or invalid Authorization header")
-    return await _user_from_token(authorization.split(" ", 1)[1])
+    return await _session_from_token(authorization.split(" ", 1)[1])
+
+
+async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
+    return (await current_session(authorization))[0]
 
 
 async def _resolve_user_from_token(token: str) -> dict:

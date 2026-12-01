@@ -38,8 +38,9 @@ from pydantic import BaseModel, EmailStr, Field
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core import login_guard
-from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, end_sessions, get_current_user, hash_password, is_cover_agent,
-                       is_manager, needs_rehash, sign_download_grant, sign_token, validate_new_password, verify_password)
+from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
+                       hash_password, is_cover_agent, is_manager, needs_rehash, sign_download_grant, sign_session,
+                       validate_new_password, verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -117,8 +118,9 @@ async def login(payload: LoginRequest, request: Request):
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
-    # Bound to the password just verified: a reset that lands after this check makes the session invalid.
-    token = sign_token(user["id"], user["email"], user["role"], password_hash=user["password_hash"])
+    # Bound to the password just verified and the epoch read before it: a reset, sign-out or suspension landing
+    # after that read refuses this sign-in or ends the session (sign_session).
+    token = await sign_session(user)
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                             dealership_id=user.get("dealership_id"))
@@ -458,12 +460,14 @@ class DownloadGrantRequest(BaseModel):
 
 
 @router.post("/auth/download-grant")
-async def download_grant(payload: DownloadGrantRequest, current: dict = Depends(get_current_user)):
+async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends(current_session)):
     """A five-minute link token for one document path, for opening it outside the app (in-app browser, file
-    download). The endpoint itself still checks the user may see that document."""
+    download). It ends with the session that asked for it. The endpoint itself still checks the user may see that
+    document."""
     if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
         raise HTTPException(400, "Invalid path")
-    return {"token": sign_download_grant(current["id"], payload.path), "expires_in": DOWNLOAD_GRANT_SECONDS}
+    user, claims = session
+    return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
 @router.get("/auth/me")
