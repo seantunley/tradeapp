@@ -274,7 +274,7 @@ def _qr_svg(uri: str) -> str:
     import segno
     out = io.BytesIO()
     segno.make(uri, error="m").save(out, kind="svg", border=2, xmldecl=False, svgns=True, omitsize=True,
-                                    dark="#000", light="#fff")
+                                    svgclass=None, lineclass=None, dark="#000", light="#fff")  # no class: not a DOM prop
     return out.getvalue().decode()
 
 

@@ -37,7 +37,7 @@ export function TotpSetupBlock({ setup, colors }: { setup: TotpSetup; colors: Pa
           <Text style={s.sub}>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…):</Text>
           <View testID="totp-qr" accessibilityLabel="QR code for your authenticator app"
             style={{ backgroundColor: "#fff", padding: 8, borderRadius: 8 }}>
-            <SvgXml xml={setup.qr_svg} width={180} height={180} />
+            <SvgXml xml={setup.qr_svg.replace(/ class="[^"]*"/g, "")} width={180} height={180} />
           </View>
         </View>
       ) : null}
