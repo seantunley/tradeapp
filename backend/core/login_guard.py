@@ -59,6 +59,9 @@ async def _ready() -> None:
         return
     async with _loop_state()["ready"]:
         if _indexed_for is not db:
+            # Tables first, outside any transaction: created inside reserve()'s transaction they would need a second
+            # pooled connection, and a burst holding the pool while queued on one lock would wait forever (#74).
+            await docstore.prepare(db, ("login_failures", "login_lock_notices"))
             await db.login_failures.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
             await db.login_lock_notices.create_index("id", unique=True)
             await db.login_lock_notices.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
