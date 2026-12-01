@@ -60,3 +60,7 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Vendor API documentation and Postman collections: kept local, never published (this repository is public;
+# collections can carry live API keys).
+api docs/
