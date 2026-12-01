@@ -31,8 +31,11 @@ import { SubmissionVendorReports } from "@/src/features/admin-dashboard/sections
 import { SubmissionAiAnalysis } from "@/src/features/admin-dashboard/sections/SubmissionAiAnalysis";
 import { SubmissionConditionAndPhotos } from "@/src/features/admin-dashboard/sections/SubmissionConditionAndPhotos";
 import { SubmissionOverview } from "@/src/features/admin-dashboard/sections/SubmissionOverview";
+import { SubmissionDetail } from "@/src/features/admin-dashboard/sections/SubmissionDetail";
+import { EmptyState } from "@/src/features/admin-shell/ui";
+import { Car } from "lucide-react-native";
 import { SubmissionsListPane } from "@/src/features/admin-dashboard/sections/SubmissionsListPane";
-import { CockpitHome } from "@/src/features/admin-dashboard/sections/CockpitHome";
+import { Overview } from "@/src/features/admin-overview/Overview";
 import type { CockpitNav } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 import { useEffect } from "react";
 
@@ -64,7 +67,7 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
   return (
     <View style={styles.root}>
       {view === "home" ? (
-        <CockpitHome screen={screen} />
+        <Overview screen={screen} />
 
       ) : view === "billing" ? (
         <View style={{ flex: 1 }}>
@@ -98,40 +101,12 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
         {/* Left: list */}
         <SubmissionsListPane screen={screen} />
 
-        {/* Right: detail */}
+        {/* Right: the open submission */}
         <View style={styles.rightPane}>
           {!selected ? (
-            <View style={styles.detailEmpty}>
-              <Ionicons name="car-outline" size={64} color={colors.textDisabled} />
-              <Text style={styles.detailEmptyText}>Select a submission on the left</Text>
-            </View>
+            <EmptyState icon={Car} title="Select a submission" detail="Pick one from the list to see the car, its reports and the price panel." />
           ) : (
-            <ScrollView contentContainerStyle={styles.detailScroll}>
-              {/* Batch B.5: 65/35 wrapper — on wide web the content splits
-                  into a left column + sticky right rail. On narrow web +
-                  native the wrapper collapses (undefined style) and the
-                  layout falls back to the original single-column flow. */}
-              <View style={isWideGrid ? styles.subDetailGrid : undefined}>
-              <View style={isWideGrid ? styles.subDetailLeftCol : undefined}>
-              <SubmissionOverview screen={screen} />
-              <SubmissionConditionAndPhotos screen={screen} />
-
-              <SubmissionAiAnalysis screen={screen} />
-
-              <SubmissionVendorReports screen={screen} />
-
-              <SubmissionCoversAndPricing screen={screen} />
-
-              <SubmissionActions screen={screen} />
-              </View>{/* /subDetailLeftCol */}
-
-              {/* ================= RIGHT RAIL (wide web only) ================= */}
-              {isWideGrid ? (
-                <SubmissionRightRail screen={screen} />
-              ) : null}
-
-              </View>{/* /subDetailGrid */}
-            </ScrollView>
+            <SubmissionDetail screen={screen} />
           )}
         </View>
       </View>

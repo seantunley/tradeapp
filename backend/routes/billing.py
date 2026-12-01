@@ -1652,6 +1652,16 @@ async def admin_update_billing_terms(
 @router.get("/admin/billing/overview")
 async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
     dealerships = await _db.dealerships.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
+    # Unpaid invoices for every dealer in one query (same sum as the debtors report), so the cockpit can list who owes.
+    owed: dict = {}
+    async for inv in _db.dealer_invoices.find(
+        {"status": {"$ne": "paid"}},
+        {"_id": 0, "dealership_id": 1, "total_cents": 1, "total_paid_cents": 1},
+    ):
+        due = max(0, int(inv.get("total_cents") or 0) - int(inv.get("total_paid_cents") or 0))
+        if due > 0:
+            cents, count = owed.get(inv.get("dealership_id"), (0, 0))
+            owed[inv.get("dealership_id")] = (cents + due, count + 1)
     rows = []
     for d in dealerships:
         # Only recompute occasionally to keep the overview cheap; use cached value if present.
@@ -1669,6 +1679,8 @@ async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
             "wallet_credits_zar": cents_to_zar(d.get("wallet_credits_cents") or 0),
             "pay_in_arrears": pay_in_arrears,
             "suspended": (not pay_in_arrears) and balance <= 0,
+            "outstanding_zar": cents_to_zar(owed.get(d["id"], (0, 0))[0]),
+            "unpaid_invoice_count": owed.get(d["id"], (0, 0))[1],
         })
     return {"dealerships": rows}
 

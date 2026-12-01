@@ -732,3 +732,18 @@ def test_only_canonical_utc_charge_dates_are_invoiced_across_the_sast_month_boun
     assert invoices == {("2026-11-01", "utc"), ("2026-12-01", "dec-start")}   # canonical forms, each in its SAST month
     assert open_ == ["submissions:compact", "submissions:date-only", "submissions:naive", "submissions:offset",
                      "submissions:space", "submissions:zulu"]
+
+
+def test_overview_lists_what_each_dealer_still_owes(monkeypatch):
+    """The admin cockpit's to-do list reads unpaid invoices from the overview: only the unpaid part, paid ones ignored."""
+    async def scenario(billing, db):
+        await db.dealerships.insert_many([{"id": "D1", "name": "Owes Motors"}, {"id": "D2", "name": "Paid Up Cars"}])
+        await db.dealer_invoices.insert_many([
+            {"id": "i1", "dealership_id": "D1", "status": "issued", "total_cents": 11500, "total_paid_cents": 1500},
+            {"id": "i2", "dealership_id": "D1", "status": "partially_paid", "total_cents": 5000, "total_paid_cents": 0},
+            {"id": "i3", "dealership_id": "D2", "status": "paid", "total_cents": 9000, "total_paid_cents": 9000},
+        ])
+        out = await billing.admin_billing_overview({"role": "admin"})
+        return {r["id"]: (r["outstanding_zar"], r["unpaid_invoice_count"]) for r in out["dealerships"]}
+
+    assert run_with_db(monkeypatch, scenario) == {"D1": (150.0, 2), "D2": (0.0, 0)}

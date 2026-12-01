@@ -23,26 +23,28 @@ export function DetailRow({
   mono,
 }: {
   label: string;
-  value: string;
+  /** Empty, null or "—" shows as "Not provided" so a blank never looks like a loading glitch. */
+  value: string | null | undefined;
   color?: string;
   last?: boolean;
   mono?: boolean;
 }) {
   const themeColors = useCockpitColors();
   const styles = useMemo(() => makeStyles(themeColors), [themeColors]);
+  const missing = value == null || String(value).trim() === "" || value === "—" || value === "undefined" || value === "null";
   return (
     <View style={[styles.detailRow, last && { borderBottomWidth: 0 }]}>
-      <Text style={styles.detailRowLabel}>{label}:</Text>
-      <Text
-        style={[
-          styles.detailRowValue,
-          mono && { fontFamily: fonts.mono, letterSpacing: 0.5 },
-          color ? { color } : null,
-        ]}
-        numberOfLines={2}
-      >
-        {value}
-      </Text>
+      <Text style={styles.detailRowLabel}>{label}</Text>
+      {missing ? (
+        <Text style={[styles.detailRowValue, { color: themeColors.textDisabled, fontWeight: "400" }]}>Not provided</Text>
+      ) : (
+        <Text
+          style={[styles.detailRowValue, mono && { fontFamily: fonts.mono, letterSpacing: 0.5 }, color ? { color } : null]}
+          numberOfLines={2}
+        >
+          {value}
+        </Text>
+      )}
     </View>
   );
 }
