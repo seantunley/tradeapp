@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ScrollView, TextInput, Image, ActivityIndicator, Platform } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -38,32 +38,86 @@ export function fmtMoneyZarLocal(n: number): string {
   return `R ${Math.round(n).toLocaleString("en-ZA")}`;
 }
 
+// Defined at module level, not inside the screen: a component created during render is a new component every
+// render, so React would remount it (losing focus and state) each time (react-hooks/static-components).
+type PickerRowProps = {
+  label: string;
+  value?: string | null;
+  placeholder: string;
+  onPress: () => void;
+  testID?: string;
+  state?: "enabled" | "next" | "locked";
+};
+
+const PickerRow = ({ label, value, placeholder, onPress, testID, state = "enabled" }: PickerRowProps) => {
+  const locked = state === "locked";
+  const next = state === "next";
+  return (
+    <View
+      style={[webDesktopStyles.field, locked ? webDesktopStyles.fieldLocked : null]}
+      {...({ dataSet: { state } } as any)}
+    >
+      <Text style={[webDesktopStyles.label, locked ? webDesktopStyles.labelLocked : null]}>{label}</Text>
+      <TouchableOpacity
+        testID={testID}
+        onPress={locked ? undefined : onPress}
+        activeOpacity={locked ? 1 : 0.85}
+        disabled={locked}
+        style={[
+          webDesktopStyles.input,
+          next ? webDesktopStyles.inputNext : null,
+          locked ? webDesktopStyles.inputLocked : null,
+          locked && Platform.OS === "web" ? ({ cursor: "not-allowed" } as any) : null,
+        ]}
+        {...({ dataSet: { state } } as any)}
+      >
+        <Text
+          style={[
+            value ? webDesktopStyles.inputValue : webDesktopStyles.inputPlaceholder,
+            locked ? webDesktopStyles.inputValueLocked : null,
+          ]}
+        >
+          {value || placeholder}
+        </Text>
+        <Ionicons name="chevron-down" size={14} color={locked ? "#444" : "#B5B5B5"} />
+      </TouchableOpacity>
+    </View>
+  );
+};
+
+const InfoRow = ({ label, value, muted }: { label: string; value: string; muted?: boolean }) => (
+  <View style={webDesktopStyles.diskRow}>
+    <Text style={[webDesktopStyles.diskLabel, muted ? webDesktopStyles.diskLabelMuted : null]}>{label}:</Text>
+    <Text style={[webDesktopStyles.diskValue, muted ? webDesktopStyles.diskValueMuted : null]}>{value}</Text>
+  </View>
+);
+
 export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
   const s = state;
   const sx = setters;
   const ax = actions;
   const [activeAnchor, setActiveAnchor] = useState<string>("sec-01");
-  const sectionYs = useMemo<Record<string, number>>(() => ({}), []);
+  // Section offsets, measured on layout and read only in scroll handlers: a ref, not render state.
+  const sectionYsRef = useRef<Record<string, number>>({});
   // Absolute offset of the form column inside the ScrollView content.
-  // sectionYs[*] are measured relative to the form column via onLayout,
+  // sectionYsRef.current[*] are measured relative to the form column via onLayout,
   // so we add this base when converting to scroll coordinates.
-  const columnBaseYRef = useRef(0);
   const [gridY, setGridY] = useState(0);
   const [formColY, setFormColY] = useState(0);
-  columnBaseYRef.current = gridY + formColY;
+  const columnBaseY = gridY + formColY;
   const scrollRef = useRef<ScrollView | null>(null);
   const onScrollY = (e: any) => {
     const y = e.nativeEvent.contentOffset.y;
-    const base = columnBaseYRef.current;
+    const base = columnBaseY;
     let active: string = SECTION_KEYS[0].id;
     for (const k of SECTION_KEYS) {
-      if (base + (sectionYs[k.id] ?? 0) - 80 <= y) active = k.id;
+      if (base + (sectionYsRef.current[k.id] ?? 0) - 80 <= y) active = k.id;
     }
     if (active !== activeAnchor) setActiveAnchor(active);
   };
   const scrollTo = (id: string) => {
-    const y = sectionYs[id] ?? 0;
-    const absY = columnBaseYRef.current + y - 24;
+    const y = sectionYsRef.current[id] ?? 0;
+    const absY = columnBaseY + y - 24;
     scrollRef.current?.scrollTo({ y: Math.max(0, absY), animated: true });
     setActiveAnchor(id);
   };
@@ -113,42 +167,6 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
     return "locked";
   };
 
-  const PickerRow = ({ label, value, placeholder, onPress, testID, state = "enabled" }: any) => {
-    const locked = state === "locked";
-    const next = state === "next";
-    return (
-      <View
-        style={[webDesktopStyles.field, locked ? webDesktopStyles.fieldLocked : null]}
-        {...({ dataSet: { state } } as any)}
-      >
-        <Text style={[webDesktopStyles.label, locked ? webDesktopStyles.labelLocked : null]}>{label}</Text>
-        <TouchableOpacity
-          testID={testID}
-          onPress={locked ? undefined : onPress}
-          activeOpacity={locked ? 1 : 0.85}
-          disabled={locked}
-          style={[
-            webDesktopStyles.input,
-            next ? webDesktopStyles.inputNext : null,
-            locked ? webDesktopStyles.inputLocked : null,
-            locked && Platform.OS === "web" ? ({ cursor: "not-allowed" } as any) : null,
-          ]}
-          {...({ dataSet: { state } } as any)}
-        >
-          <Text
-            style={[
-              value ? webDesktopStyles.inputValue : webDesktopStyles.inputPlaceholder,
-              locked ? webDesktopStyles.inputValueLocked : null,
-            ]}
-          >
-            {value || placeholder}
-          </Text>
-          <Ionicons name="chevron-down" size={14} color={locked ? "#444" : "#B5B5B5"} />
-        </TouchableOpacity>
-      </View>
-    );
-  };
-
   // Build the License Disc Decoded card. Rendered only when
   // `licenseDiskInfo` is non-null AND the parsed payload has at least
   // one disc-identity field — this matches the native `scannedIdentity`
@@ -160,12 +178,6 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
     info?.registerNumber || info?.vehicleRegisterNo || info?.registration ||
     info?.make || info?.engineNo || info?.expiryDate || info?.dateOfTest
   );
-  const InfoRow = ({ label, value, muted }: { label: string; value: string; muted?: boolean }) => (
-    <View style={webDesktopStyles.diskRow}>
-      <Text style={[webDesktopStyles.diskLabel, muted ? webDesktopStyles.diskLabelMuted : null]}>{label}:</Text>
-      <Text style={[webDesktopStyles.diskValue, muted ? webDesktopStyles.diskValueMuted : null]}>{value}</Text>
-    </View>
-  );
 
   // Drag-and-drop for the License Disc uploader (web desktop only). The
   // ref hangs off a wrapper View; react-native-web renders View as a
@@ -176,7 +188,9 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const dropTargetRef = useRef<any>(null);
   const onDroppedRef = useRef<(f: File) => void>(ax.onDroppedImageFile);
-  onDroppedRef.current = ax.onDroppedImageFile;
+  useEffect(() => {
+    onDroppedRef.current = ax.onDroppedImageFile;
+  });
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const el: any = dropTargetRef.current;
@@ -248,7 +262,7 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
       ) : null}
       <View onLayout={(e) => setGridY(e.nativeEvent.layout.y)} style={webDesktopStyles.grid}>
         <View onLayout={(e) => setFormColY(e.nativeEvent.layout.y)} style={webDesktopStyles.formCol}>
-          <View onLayout={(e) => { sectionYs["sec-01"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-01">
+          <View onLayout={(e) => { sectionYsRef.current["sec-01"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-01">
             <Text style={webDesktopStyles.sectionLabel}>01</Text>
             <Text style={webDesktopStyles.sectionTitle}>Vehicle details</Text>
             <View ref={dropTargetRef} collapsable={false}>
@@ -378,7 +392,7 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
               <Text style={webDesktopStyles.linkText}>{s.manualEntry ? "Switch back to the model picker" : "Can't find your vehicle? Enter manually"}</Text>
             </TouchableOpacity>
           </View>
-          <View onLayout={(e) => { sectionYs["sec-02"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-02">
+          <View onLayout={(e) => { sectionYsRef.current["sec-02"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-02">
             <Text style={webDesktopStyles.sectionLabel}>02</Text>
             <Text style={webDesktopStyles.sectionTitle}>Inspection & condition</Text>
             <View style={webDesktopStyles.switchRow}>
@@ -418,7 +432,7 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
             ) : null}
           </View>
           {!s.unseen ? (
-            <View onLayout={(e) => { sectionYs["sec-03"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-03">
+            <View onLayout={(e) => { sectionYsRef.current["sec-03"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-03">
               <Text style={webDesktopStyles.sectionLabel}>03</Text>
               <Text style={webDesktopStyles.sectionTitle}>Service history & plans</Text>
               <View style={webDesktopStyles.row3}>
@@ -469,7 +483,7 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
               ))}
             </View>
           ) : null}
-          <View onLayout={(e) => { sectionYs["sec-04"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-04">
+          <View onLayout={(e) => { sectionYsRef.current["sec-04"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-04">
             <View style={webDesktopStyles.cardHeadRow}>
               <View><Text style={webDesktopStyles.sectionLabel}>04</Text><Text style={webDesktopStyles.sectionTitle}>Photos & damage</Text></View>
               <Text style={webDesktopStyles.photosMeta}>{filledPhotos} / 6 views added</Text>
@@ -530,7 +544,7 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
             ) : null}
           </View>
           {!s.unseen ? (
-            <View onLayout={(e) => { sectionYs["sec-05"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-05">
+            <View onLayout={(e) => { sectionYsRef.current["sec-05"] = e.nativeEvent.layout.y; }} style={webDesktopStyles.card} testID="web-submit-sec-05">
               <Text style={webDesktopStyles.sectionLabel}>05</Text>
               <Text style={webDesktopStyles.sectionTitle}>Reconditioning costs</Text>
               <Text style={webDesktopStyles.helperLine}>Add a line per area that needs work. Attach up to 5 photos per line.</Text>
