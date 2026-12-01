@@ -1,0 +1,234 @@
+import React, { useMemo } from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react-native";
+import { BRAND, type Palette } from "@/src/theme";
+import { darkPalette } from "@/src/theme/ThemeContext";
+import { NAV_GROUPS, type AdminDestination, type NavItem } from "./nav";
+
+export const SIDEBAR_WIDTH = 240;
+export const SIDEBAR_COLLAPSED_WIDTH = 68;
+
+const ICON = 18;
+const STROKE = 1.75;
+
+function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    root: { backgroundColor: c.paper, borderRightWidth: 1, borderRightColor: c.border, paddingVertical: 16 },
+    head: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      minHeight: 40,
+      paddingHorizontal: 18,
+    },
+    logo: { width: 112, height: 30 },
+    nav: { flex: 1, paddingHorizontal: 12, paddingTop: 20, gap: 20 },
+    groupLabel: { color: c.textSecondary, fontSize: 12, fontWeight: "600", paddingHorizontal: 10, marginBottom: 4 },
+    item: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      minHeight: 38,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+    },
+    itemCollapsed: { justifyContent: "center", paddingHorizontal: 0 },
+    itemHover: { backgroundColor: c.card },
+    itemActive: { backgroundColor: c.cardElev },
+    itemText: { flex: 1, color: c.textSecondary, fontSize: 14, fontWeight: "500" },
+    itemTextActive: { color: c.text, fontWeight: "700" },
+    marker: { position: "absolute", left: -12, top: 9, bottom: 9, width: 3, borderRadius: 2, backgroundColor: c.text },
+    count: {
+      minWidth: 22,
+      height: 20,
+      paddingHorizontal: 6,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.danger,
+    },
+    countDot: {
+      position: "absolute",
+      top: 6,
+      right: 14,
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: c.danger,
+    },
+    countText: { color: c.onDanger, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
+    foot: { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, paddingHorizontal: 12, gap: 2 },
+    who: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: 8 },
+    avatar: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.cardElev,
+    },
+    avatarText: { color: c.text, fontSize: 12, fontWeight: "700" },
+    whoName: { color: c.text, fontSize: 13, fontWeight: "600" },
+    whoMail: { color: c.textSecondary, fontSize: 12 },
+    iconBtn: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  });
+}
+
+type Styles = ReturnType<typeof makeStyles>;
+
+function NavRow({
+  item,
+  active,
+  collapsed,
+  count,
+  onPress,
+  s,
+  c,
+  danger,
+}: {
+  item: Pick<NavItem, "label" | "icon" | "testID">;
+  active?: boolean;
+  collapsed: boolean;
+  count?: number;
+  onPress: () => void;
+  s: Styles;
+  c: Palette;
+  danger?: boolean;
+}) {
+  const Icon = item.icon;
+  const color = danger ? c.danger : active ? c.text : c.textSecondary;
+  return (
+    <Pressable
+      testID={item.testID}
+      accessibilityRole="link"
+      accessibilityLabel={count ? `${item.label}, ${count} waiting` : item.label}
+      accessibilityState={{ selected: !!active }}
+      onPress={onPress}
+      style={({ hovered }: { hovered?: boolean; pressed: boolean }) => [
+        s.item,
+        collapsed && s.itemCollapsed,
+        hovered && !active && s.itemHover,
+        active && s.itemActive,
+      ]}
+    >
+      {active && !collapsed ? <View style={s.marker} /> : null}
+      <Icon size={ICON} strokeWidth={active ? 2 : STROKE} color={color} />
+      {!collapsed ? (
+        <Text numberOfLines={1} style={[s.itemText, active && s.itemTextActive, danger && { color: c.danger }]}>
+          {item.label}
+        </Text>
+      ) : null}
+      {count ? (
+        collapsed ? (
+          <View style={s.countDot} />
+        ) : (
+          <View style={s.count}>
+            <Text style={s.countText}>{count > 99 ? "99+" : count}</Text>
+          </View>
+        )
+      ) : null}
+    </Pressable>
+  );
+}
+
+/**
+ * The admin cockpit's navigation: grouped sections with Lucide icons, the signed-in admin and sign-out at the foot.
+ * Collapses to an icon rail; the badge on Submissions is the number waiting for a price.
+ */
+export function AdminSidebar({
+  active,
+  onNavigate,
+  collapsed,
+  onToggleCollapsed,
+  incomingCount,
+  user,
+  onLogout,
+}: {
+  active: AdminDestination;
+  onNavigate: (to: AdminDestination) => void;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  incomingCount: number;
+  user: { name?: string | null; email?: string | null; initials: string };
+  onLogout: () => void;
+}) {
+  // The cockpit screens are dark-only (they draw with the fixed COCKPIT palette), so the sidebar matches them
+  // rather than following the app theme. Switch to useThemeColors() once the screens support light mode.
+  const c = darkPalette;
+  const s = useMemo(() => makeStyles(c), [c]);
+  const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
+  return (
+    <View
+      testID="admin-sidebar"
+      role="navigation"
+      style={[s.root, { width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH }]}
+    >
+      <View style={[s.head, collapsed && { justifyContent: "center", paddingHorizontal: 0 }]}>
+        {!collapsed ? (
+          <Image source={BRAND.logo} style={s.logo} resizeMode="contain" accessibilityLabel="TradeAPP admin" />
+        ) : null}
+        <Pressable
+          testID="admin-sidebar-toggle"
+          accessibilityRole="button"
+          accessibilityLabel={collapsed ? "Expand menu" : "Collapse menu"}
+          onPress={onToggleCollapsed}
+          style={({ hovered }: { hovered?: boolean; pressed: boolean }) => [s.iconBtn, hovered && s.itemHover]}
+        >
+          <Toggle size={ICON} strokeWidth={STROKE} color={c.textSecondary} />
+        </Pressable>
+      </View>
+
+      <View style={s.nav}>
+        {NAV_GROUPS.map((group) => (
+          <View key={group.label} style={{ gap: 2 }}>
+            {!collapsed ? (
+              <Text style={s.groupLabel}>{group.label}</Text>
+            ) : (
+              <View style={{ height: 1, marginHorizontal: 10, marginBottom: 6, backgroundColor: c.border }} />
+            )}
+            {group.items.map((item) => (
+              <NavRow
+                key={item.key}
+                item={item}
+                active={item.key === active}
+                collapsed={collapsed}
+                count={item.key === "submissions" ? incomingCount : undefined}
+                onPress={() => onNavigate(item.key)}
+                s={s}
+                c={c}
+              />
+            ))}
+          </View>
+        ))}
+      </View>
+
+      <View style={s.foot}>
+        <NavRow
+          item={{ label: "Sign out", icon: LogOut, testID: "admin-logout" }}
+          collapsed={collapsed}
+          onPress={onLogout}
+          s={s}
+          c={c}
+          danger
+        />
+        <View style={[s.who, collapsed && { justifyContent: "center", paddingHorizontal: 0 }]}>
+          <View style={s.avatar}>
+            <Text style={s.avatarText}>{user.initials}</Text>
+          </View>
+          {!collapsed ? (
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={s.whoName}>
+                {user.name || "Admin"}
+              </Text>
+              {user.email ? (
+                <Text numberOfLines={1} style={s.whoMail}>
+                  {user.email}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </View>
+  );
+}

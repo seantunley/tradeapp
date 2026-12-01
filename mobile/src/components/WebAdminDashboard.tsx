@@ -33,10 +33,19 @@ import { SubmissionConditionAndPhotos } from "@/src/features/admin-dashboard/sec
 import { SubmissionOverview } from "@/src/features/admin-dashboard/sections/SubmissionOverview";
 import { SubmissionsListPane } from "@/src/features/admin-dashboard/sections/SubmissionsListPane";
 import { CockpitHome } from "@/src/features/admin-dashboard/sections/CockpitHome";
-import { CockpitTopBar } from "@/src/features/admin-dashboard/sections/CockpitTopBar";
+import type { CockpitNav } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
+import { useEffect } from "react";
 
-export default function WebAdminDashboard({ onLogout }: { onLogout: () => void }) {
-  const screen = useWebAdminDashboard();
+/**
+ * The admin cockpit's content area. Navigation lives in the admin shell's sidebar, which owns `view`; the
+ * dashboard reports how many submissions are waiting so the sidebar can show it.
+ */
+export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: CockpitNav; onIncomingCount?: (count: number) => void }) {
+  const screen = useWebAdminDashboard(nav);
+  const { incomingTotal } = screen;
+  useEffect(() => {
+    onIncomingCount?.(incomingTotal);
+  }, [incomingTotal, onIncomingCount]);
   const {
     styles,
     view,
@@ -54,9 +63,6 @@ export default function WebAdminDashboard({ onLogout }: { onLogout: () => void }
   } = screen;
   return (
     <View style={styles.root}>
-      {/* Top bar */}
-      <CockpitTopBar screen={screen} onLogout={onLogout} />
-
       {view === "home" ? (
         <CockpitHome screen={screen} />
 

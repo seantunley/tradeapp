@@ -1,6 +1,6 @@
 /**
- * The wide-screen web admin layout: Data Governance (audit log, system log, trash) is reachable. At this width every
- * admin route used to render the dashboard, so the governance screen could not be opened on a desktop browser.
+ * The wide-screen web admin layout: a left sidebar reaches every section, Data Governance (audit log, system log,
+ * trash) included. At this width every admin route used to render the dashboard, so governance was unreachable.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
@@ -55,7 +55,42 @@ describe("wide web admin layout", () => {
     await render(<Layout />);
     expect(screen.getByText("governance screen")).toBeTruthy();
     expect(screen.queryByText("admin dashboard")).toBeNull();
-    await fireEvent.press(screen.getByTestId("web-admin-governance-link"));
+    expect(screen.getByTestId("web-admin-governance-link").props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId("cockpit-view-billing"));
     expect(mockRouter.replace).toHaveBeenCalledWith("/(app)");
+  });
+
+  test("the sidebar lists every section and marks the one showing", async () => {
+    mockPath = "/";
+    const Layout = require("@/app/(app)/_layout").default;
+    await render(<Layout />);
+    for (const label of [
+      "Overview",
+      "Submissions",
+      "Dealers",
+      "Billing",
+      "Rewards",
+      "Advertising",
+      "Make catalogue",
+      "Partner API",
+      "Data governance",
+      "Sign out",
+    ]) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId("cockpit-view-rewards"));
+    expect(screen.getByTestId("cockpit-view-rewards").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: false });
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  test("the sidebar collapses to icons", async () => {
+    mockPath = "/";
+    const Layout = require("@/app/(app)/_layout").default;
+    await render(<Layout />);
+    await fireEvent.press(screen.getByTestId("admin-sidebar-toggle"));
+    expect(screen.queryByText("Billing")).toBeNull();
+    expect(screen.getByLabelText("Billing")).toBeTruthy();
   });
 });

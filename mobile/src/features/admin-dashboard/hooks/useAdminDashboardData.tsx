@@ -9,15 +9,20 @@ import { type Submission, type SubmissionFull, type Bucket, type CockpitView } f
 import { PHOTO_ORDER } from "@/src/features/admin-dashboard/helpers";
 import { makeStyles } from "@/src/features/admin-dashboard/styles";
 
+/** Which cockpit section is showing. Owned by the admin shell (its sidebar) when given; otherwise kept here. */
+export type CockpitNav = { view: CockpitView; setView: (view: CockpitView) => void };
+
 /** Admin cockpit state: the submissions list, the selected submission and VIN history. */
-export function useAdminDashboardData() {
+export function useAdminDashboardData(nav?: CockpitNav) {
   const colors = useThemeColors();
   const themeMode = useThemeMode();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width } = useWindowDimensions();
   // Batch B.5: wide-web guard for the 65/35 right-pane grid.
   const isWideGrid = Platform.OS === "web" && width >= 1024;
-  const [view, setView] = useState<CockpitView>("home");
+  const [ownView, setOwnView] = useState<CockpitView>("home");
+  const view = nav?.view ?? ownView;
+  const setView = nav?.setView ?? setOwnView;
   const [subs, setSubs] = useState<Submission[]>([]);
   const [counts, setCounts] = useState<Record<Bucket, number>>({ incoming: 0, priced: 0, archived: 0 });
   // Public leads Pending count. Rendered inside the same "Incoming"
