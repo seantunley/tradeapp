@@ -7,11 +7,15 @@ enrolment ticket that only sets one up. Factors live in `user_mfa` (one row per 
 so /auth/me and the admin user lists can't leak them. Recovery codes are kept as SHA-256 hashes (80 random bits
 each, so a hash can't be reversed by guessing).
 
-Changing factors (removing one, replacing or confirming the app, an admin's reset) happens in one transaction under
-a per-user lock and ends the user's sessions (core.auth.end_sessions); tickets carry the user's session epoch and
-the verified password's fingerprint, so they end too. Every session token (sign-in, step-up, renewal) is signed by
-issue_token, under that same lock, bound to the epoch and password it was checked under. An app set-up is confirmed
-only by the session or ticket that started it, within 10 minutes, with the epoch unchanged."""
+Changing factors (adding a passkey, removing one, replacing or confirming the app, an admin's reset) happens in one
+transaction holding the user's row locked (hold), with the audit entry written in it; under that lock the session
+(or ticket) asking must still be the one checked: same session generation and password, the account still usable,
+a second factor in it if the role needs one now. Every revocation writes that row, so it either lands first and the
+change is refused, or waits and then ends the change's sessions too. Removing or replacing a factor ends the user's
+sessions (core.auth.end_sessions); tickets carry the session generation and the verified password's fingerprint, so
+they end too. Every session token (sign-in, step-up, renewal) is signed by issue_token under the same row lock,
+bound to the generation and password it was checked under. A set-up is confirmed only by the session (its random
+sid) or ticket that started it, within 10 minutes, with the generation unchanged."""
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +35,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
-from core.auth import end_sessions, password_version, sign_token
+from core.auth import SECOND_FACTORS, _epoch, end_sessions, password_version, sign_token
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import JWT_SECRET, MFA_ENCRYPTION_KEY, logger
 from core.db import db
@@ -46,6 +50,7 @@ COLLECTIONS = ("users", "user_mfa", "passkeys", "auth_challenges", "audit_events
 EXPIRED = "Your sign-in has expired. Enter your e-mail and password again."
 LAST = "You need at least one passkey or an authenticator app. Add another before removing this one."
 STALE_SETUP = "This set-up has expired or was started somewhere else. Start the authenticator app set-up again."
+SIGNED_OUT = "You were signed out. Please sign in again."
 
 
 def _now() -> datetime:
@@ -106,53 +111,70 @@ async def take_challenge(token: str, kind: str) -> Optional[dict]:
     return await db.auth_challenges.find_one_and_delete(_live(token, kind), {"_id": 0})
 
 
-def epoch(user: dict) -> float:
-    """Tickets record this when issued and are refused once it changes (sessions ended, factors reset)."""
-    return user.get("sessions_valid_from") or 0
+def epoch(user: dict) -> int:
+    """The session generation. Tickets record it when issued and are refused once it changes."""
+    return _epoch(user)
 
 
-async def _end_all(user_id: str, *, challenges: bool = True) -> float:
-    """Inside a transaction: every session of the user ends (and every open ticket, which records the epoch);
-    `challenges` also deletes them. Returns the new epoch."""
-    mark = end_sessions()
-    await db.users.update_one({"id": user_id}, {"$set": mark})
+def _still(user: Optional[dict], claims: dict, refused: str) -> dict:
+    """`user`, read under its row lock, if the session or ticket `claims` describe is still the one checked: the
+    account not deleted, archived or suspended; the same session generation (sv) and password (pwv; None: a token
+    that carried none); and, when `amr` is given, a second factor in it if the user's role needs one now (promoted
+    since). Else 401 `refused`."""
+    if (not user or user.get("deleted_at") or user.get("archived_at")
+            or (user.get("role") != "admin" and user.get("active") is False)
+            or claims.get("sv") != epoch(user)
+            or (claims.get("pwv") is not None and claims["pwv"] != password_version(user.get("password_hash")))
+            or ("amr" in claims and required(user) and not SECOND_FACTORS & set(claims["amr"] or ()))):
+        raise HTTPException(401, refused)
+    return user
+
+
+async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT) -> dict:
+    """Inside a transaction: the user's row, locked (SELECT ... FOR UPDATE) until it commits, and checked (_still).
+    A sign-out, reset, suspension or promotion writes that row, so it either committed before and is seen here, or
+    waits until this change has committed and then ends its sessions too."""
+    return _still((await db.users.find_locked({"id": user_id}) or [None])[0], claims, refused)
+
+
+async def _end_all(user_id: str, *, challenges: bool = True) -> int:
+    """Inside a transaction: every session of the user ends (and every open ticket, which records the generation);
+    `challenges` also deletes them. Returns the new generation."""
+    after_end = await db.users.find_one_and_update({"id": user_id}, end_sessions(), return_document=True)
     if challenges:
         await db.auth_challenges.delete_many({"user_id": user_id})
-    return mark["sessions_valid_from"]
+    return epoch(after_end)
 
 
 async def after(mark: float) -> None:
-    """Wait for the clock to pass `mark`: a session issued in the same tick as end_sessions counts as ended."""
-    while _now().timestamp() <= mark:
+    """Wait (a second at most) for the clock to pass `mark`: a token issued in the same tick as end_sessions counts
+    as ended (sessions_valid_from). After that the token is signed anyway and that cut-off refuses it."""
+    for _ in range(500):
+        if _now().timestamp() > mark:
+            return
         await asyncio.sleep(0.002)
 
 
-async def lock(user_id: str) -> None:
-    """Inside a transaction: the per-user lock every factor change and session issue takes."""
-    await docstore.lock(f"mfa:{user_id}")
-
-
-async def issue_token(user_id: str, *, epoch_was: float, pwv: Optional[str], amr, auth_time: Optional[float] = None,
+async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, auth_time: Optional[float] = None,
                       totp: bool = False, passkey_id: Optional[str] = None,
                       refused: str = EXPIRED) -> tuple[str, dict]:
-    """The last step of every sign-in and renewal: (token, the user re-read). Under the per-user lock factor changes
-    take, the account must still have the session epoch the sign-in was checked under (`epoch_was`), the password
-    that was verified (`pwv`; None only for an older session that carried none: then the current one) and the
-    factor just used, else 401. The token is bound to both (sv, pwv), so ending sessions or changing the password
-    at any moment after the check ends it too, however the clocks fall."""
+    """The last step of every sign-in and renewal: (token, the user re-read). Under the user's row lock (hold), the
+    account must still have the session generation the sign-in was checked under (`epoch_was`), the password that
+    was verified (`pwv`; None only for an older session that carried none: then the current one), a second factor
+    in `amr` if its role needs one, and the factor just used, else 401. The token is bound to both (sv, pwv), so
+    ending sessions or changing the password at any moment after the check ends it too, however the clocks fall."""
+    # Past the last sign-out's tick first (its time cut-off); that time only moves with the generation checked below.
+    await after((await db.users.find_one({"id": user_id}, {"_id": 0, "sessions_valid_from": 1}) or {})
+                .get("sessions_valid_from") or 0)
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        await lock(user_id)
-        user = await db.users.find_one({"id": user_id}, {"_id": 0})
-        current = password_version((user or {}).get("password_hash"))
-        if not user or epoch(user) != epoch_was or (pwv is not None and pwv != current):
-            raise HTTPException(401, refused)
+        user = await hold(user_id, {"sv": epoch_was, "pwv": pwv, "amr": amr}, refused)
         if totp and not (await get(user_id)).get("totp_secret"):
             raise HTTPException(401, refused)
         if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):
             raise HTTPException(401, refused)
         token = sign_token(user_id, user["email"], user["role"], amr=amr, auth_time=auth_time,
-                           pwv=current, epoch=epoch_was)
+                           pwv=password_version(user.get("password_hash")), epoch=epoch_was)
     return token, user
 
 
@@ -216,7 +238,7 @@ async def factors(user_id: str) -> tuple[bool, int]:
 async def start_totp(user: dict, owner: str) -> dict:
     """A new secret, held as pending until a code from it is confirmed (an existing app keeps working until then).
     Only `owner` (the session or sign-in ticket that started it) can confirm it, within SETUP_TTL, and only while
-    the user's session epoch is unchanged."""
+    the user's session generation is unchanged."""
     raw = secrets.token_bytes(20)
     await db.user_mfa.update_one({"user_id": user["id"]}, {"$set": {
         "user_id": user["id"], "pending_totp_secret": _seal(raw),
@@ -225,7 +247,7 @@ async def start_totp(user: dict, owner: str) -> dict:
             "otpauth_uri": _totp(raw).get_provisioning_uri(user["email"], ISSUER)}
 
 
-def _own_setup(rec: dict, owner: str, current_epoch: float) -> str:
+def _own_setup(rec: dict, owner: str, current_epoch: int) -> str:
     """The pending secret, if `owner` started it, in time, and nothing ended the user's sessions since."""
     sealed, p = rec.get("pending_totp_secret"), rec.get("pending_totp") or {}
     if not sealed:
@@ -235,10 +257,10 @@ def _own_setup(rec: dict, owner: str, current_epoch: float) -> str:
     return sealed
 
 
-async def confirm_totp(user: dict, code: str, owner: str) -> tuple[list[str], float]:
+async def confirm_totp(user: dict, code: str, owner: str, claims: dict) -> tuple[list[str], int]:
     """Switch to the pending secret once a code from it checks out, ending every session (the app replaced or set
-    up). The set-up must be `owner`'s (_own_setup), checked again under the lock. Returns new recovery codes (shown
-    once) and the new session epoch."""
+    up). The set-up must be `owner`'s (_own_setup) and the session or ticket (`claims`) still the one checked, both
+    again under the user's row lock. Returns new recovery codes (shown once) and the new session generation."""
     sealed = _own_setup(await get(user["id"]), owner, epoch(user))
     step = _matching_step(_open(sealed), _clean(code))
     if step is None:
@@ -248,8 +270,7 @@ async def confirm_totp(user: dict, code: str, owner: str) -> tuple[list[str], fl
     codes = [base64.b32encode(secrets.token_bytes(10)).decode().lower() for _ in range(RECOVERY_CODES)]
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        await lock(user["id"])
-        fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "sessions_valid_from": 1}) or {}
+        fresh = await hold(user["id"], claims)
         if _own_setup(await get(user["id"]), owner, epoch(fresh)) != sealed:
             raise HTTPException(409, STALE_SETUP)
         done = await db.user_mfa.update_one({"user_id": user["id"], "pending_totp_secret": sealed}, {
@@ -290,13 +311,14 @@ _NO_TOTP = {"$unset": {"totp_secret": "", "totp_last_step": "", "totp_enrolled_a
                        "pending_totp_secret": "", "pending_totp": ""}}
 
 
-async def remove_factor(user: dict, passkey_id: Optional[str] = None) -> tuple[dict, float]:
+async def remove_factor(user: dict, claims: dict, passkey_id: Optional[str] = None) -> tuple[dict, int]:
     """Remove one passkey (`passkey_id`) or else the authenticator app, ending every session. Admins and managers
-    keep at least one factor: the check and the removal are one transaction under a per-user lock, so two removals
-    at the same time can't both see "another one is left". Returns what was removed and the new epoch."""
+    (as they are now, under the lock) keep at least one factor: the check and the removal are one transaction
+    holding the user's row, so two removals at the same time can't both see "another one is left", and the session
+    asking (`claims`) must still be live (hold). Returns what was removed and the new session generation."""
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        await lock(user["id"])
+        user = await hold(user["id"], claims)
         has_totp, passkeys = await factors(user["id"])
         if passkey_id:
             removed = await db.passkeys.find_one({"id": passkey_id, "user_id": user["id"]}, {"_id": 0})
@@ -317,14 +339,24 @@ async def remove_factor(user: dict, passkey_id: Optional[str] = None) -> tuple[d
     return removed, mark
 
 
-async def reset(user_id: str) -> int:
-    """An admin's reset: every passkey and the app go, and every session, ticket and challenge ends, together."""
+async def reset(user_id: str, admin_id: str, claims: dict) -> int:
+    """An admin's reset: every passkey and the app go, and every session, ticket and challenge ends, together with
+    the audit entry. Both rows are locked in one statement (a fixed order: no deadlock between two admins), and the
+    admin's session (`claims`) must still be live and an admin's under that lock."""
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        await lock(user_id)
+        rows = {u["id"]: u for u in await db.users.find_locked({"id": {"$in": [admin_id, user_id]}})}
+        if _still(rows.get(admin_id), claims, SIGNED_OUT).get("role") != "admin":
+            raise HTTPException(403, "Admin access required")
+        target = rows.get(user_id)
+        if not target:
+            raise HTTPException(404, "User not found")
         removed = (await db.passkeys.delete_many({"user_id": user_id})).deleted_count
         await db.user_mfa.update_one({"user_id": user_id}, _NO_TOTP)
         await _end_all(user_id)
+        await governance.record("auth.mfa_reset", f"Sign-in factors reset for {target['email']}; every session ended",
+                                entity_type="users", entity_id=user_id, dealership_id=target.get("dealership_id"),
+                                details={"passkeys_removed": removed})
     return removed
 
 

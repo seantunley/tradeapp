@@ -12,7 +12,7 @@ from test_passkeys_mfa import GOOD, Authenticator, _setup, code, login
 
 def _end(db, user_id):
     from core.auth import end_sessions
-    return db.users.update_one({"id": user_id}, {"$set": end_sessions()})
+    return db.users.update_one({"id": user_id}, end_sessions())
 
 
 def _after(monkeypatch, module, name, then):
@@ -50,18 +50,18 @@ def test_totp_set_up_is_bound_to_its_session_time_and_epoch(monkeypatch):
         started = await mfa.start_totp(user, "session:x")
         await _end(db, "ua")
         try:
-            await mfa.confirm_totp(user, code(started["secret"]), "session:x")
+            await mfa.confirm_totp(user, code(started["secret"]), "session:x", {"sv": mfa.epoch(user)})
         except HTTPException as e:
             r["epoch_changed"] = e.status_code
         await asyncio.sleep(0.05)
-        fresh = auth(_sign("ua", "a@example.com", "dealer"))
+        fresh = auth(_sign("ua", "a@example.com", "dealer", sv=1))  # after the sign-out
         secret = (await api.post("/api/auth/mfa/totp/setup", headers=fresh)).json()["secret"]
         r["own"] = await api.post(confirm, headers=fresh, json={"code": code(secret)})
         return r
 
     r = run(monkeypatch, scenario)
     assert r["other_session"].status_code == 409 and r["expired"].status_code == 409
-    assert r["not_recent"].status_code == 428 and r["epoch_changed"] == 409
+    assert r["not_recent"].status_code == 428 and r["epoch_changed"] == 401  # that session was signed out
     assert r["own"].status_code == 200 and r["own"].json()["token"]
 
 
@@ -143,7 +143,7 @@ def test_sign_out_or_reset_racing_a_step_up_or_renewal_leaves_no_session(monkeyp
         # Renewal after removing the app: the password changes between the removal and the new token.
         await _enrol(db, {"id": "ua"})
         pw = (await db.users.find_one({"id": "ua"}))["password_hash"]
-        session = server.sign_token("ua", "a@example.com", "dealer", password_hash=pw, amr=("pwd", "otp"))
+        session = server.sign_token("ua", "a@example.com", "dealer", password_hash=pw, amr=("pwd", "otp"), epoch=2)
         _after(monkeypatch, mfa, "after", lambda: db.users.update_one({"id": "ua"}, {"$set": {"password_hash": "RESET"}}))
         r["renewal"] = (await api.delete("/api/auth/mfa/totp", headers=auth(session))).status_code
         r["app_removed"] = not (await db.user_mfa.find_one({"user_id": "ua"})).get("totp_secret")

@@ -12,9 +12,9 @@ from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip
 from test_passkeys_mfa import GOOD, Authenticator, _setup, code, login
 
 
-def _sign(user_id, email, role, amr=("pwd", "otp"), auth_time=None):
+def _sign(user_id, email, role, amr=("pwd", "otp"), auth_time=None, sv=0):
     import server
-    return server.sign_token(user_id, email, role, amr=amr, auth_time=auth_time)
+    return server.sign_token(user_id, email, role, amr=amr, auth_time=auth_time, epoch=sv)  # sv: session generation
 
 
 async def _enrol(db, user):
@@ -24,7 +24,7 @@ async def _enrol(db, user):
     await mfa.start_totp(user, "test")
     rec = await db.user_mfa.find_one({"user_id": user["id"]})
     secret = base64.b32encode(mfa._open(rec["pending_totp_secret"])).decode().rstrip("=")
-    await mfa.confirm_totp(user, code(secret, -1), "test")
+    await mfa.confirm_totp(user, code(secret, -1), "test", {"sv": mfa.epoch(user)})
     await asyncio.sleep(0.05)  # past the tick in which confirming ended the user's sessions
     return secret
 
@@ -58,9 +58,10 @@ def test_admin_and_manager_sessions_need_a_second_factor(monkeypatch):
         return r
 
     r = run(monkeypatch, scenario)
-    for k in ("password_only", "legacy", "promoted", "group_manager"):
+    for k in ("password_only", "promoted", "group_manager"):
         assert r[k].status_code == 401, k
         assert r[k].json()["detail"] == "Sign in again with your passkey or authenticator code."
+    assert r["legacy"].status_code == 401  # no session generation either: "signed out"
     assert r["with_code"].status_code == 200 and r["dealer"].status_code == 200
     assert r["passkey"].status_code == 200 and r["passkey_claims"]["amr"] == ["hwk"] and r["passkey_claims"]["pwv"]
 
@@ -85,7 +86,7 @@ def test_factor_changes_need_a_recent_step_up(monkeypatch):
         await api.post("/api/auth/mfa/totp/confirm", headers=h2, json={"code": code(setup.json()["secret"])})
         await asyncio.sleep(0.05)
         # With an authenticator app, only a code does.
-        h3 = auth(_sign("ua", "a@example.com", "dealer", auth_time=stale))
+        h3 = auth(_sign("ua", "a@example.com", "dealer", auth_time=stale, sv=1))  # after the set-up ended sessions
         r["password_instead"] = await api.post("/api/auth/step-up", headers=h3, json={"password": GOOD})
         by_code = await api.post("/api/auth/step-up", headers=h3, json={"code": code(setup.json()["secret"], 1)})
         r["removed"] = await api.delete("/api/auth/mfa/totp", headers=auth(by_code.json()["token"]))
@@ -119,15 +120,22 @@ def test_concurrent_removals_leave_one_factor(monkeypatch):
                                            for p in ("p1", "p2")])
             await db.user_mfa.update_one({"user_id": "adm"}, {"$set": {"totp_secret": mfa._seal(b"k" * 20)}},
                                          upsert=True)
-            outcome = await asyncio.gather(mfa.remove_factor(admin), mfa.remove_factor(admin, "p1"),
-                                           mfa.remove_factor(admin, "p2"), return_exceptions=True)
+            s = {"sv": mfa.epoch(await db.users.find_one({"id": "adm"}))}  # one session, three removals at once
+            outcome = await asyncio.gather(mfa.remove_factor(admin, s), mfa.remove_factor(admin, s, "p1"),
+                                           mfa.remove_factor(admin, s, "p2"), return_exceptions=True)
+            then = []  # then each from the session renewed after the last change, down to the last factor
+            for factor in (None, "p1", "p2"):
+                s = {"sv": mfa.epoch(await db.users.find_one({"id": "adm"}))}
+                done = await asyncio.gather(mfa.remove_factor(admin, s, factor), return_exceptions=True)
+                then.append(getattr(done[0], "status_code", 200))
             has_totp, passkeys = await mfa.factors("adm")
-            rounds.append((sorted(getattr(o, "status_code", 200) for o in outcome), has_totp + passkeys))
+            rounds.append((sorted(getattr(o, "status_code", 200) for o in outcome), sorted(then), has_totp + passkeys))
             await db.passkeys.delete_many({"user_id": "adm"})
         return rounds
 
-    for statuses, left in run(monkeypatch, scenario):
-        assert statuses == [200, 200, 409] and left == 1  # three removals at once: the last factor stays
+    for at_once, then, left in run(monkeypatch, scenario):
+        assert at_once == [200, 401, 401]  # the first removal ended the session the other two came from
+        assert then == [200, 404, 409] and left == 1  # one by one: the last factor stays
 
 
 def test_admin_reset_ends_sessions_tickets_and_challenges(monkeypatch):
@@ -138,7 +146,7 @@ def test_admin_reset_ends_sessions_tickets_and_challenges(monkeypatch):
         from core.auth import _user_from_token
         await db.users.insert_one({"id": "adm2", "email": "admin2@example.com", "role": "admin"})
         secret = await _enrol(db, {"id": "adm", "email": "admin@example.com"})
-        session = auth(_sign("adm", "admin@example.com", "admin"))
+        session = auth(_sign("adm", "admin@example.com", "admin", sv=1))  # after _enrol ended sessions
         grant = (await api.post("/api/auth/download-grant", headers=session, json={"path": "/api/x"})).json()["token"]
         ticket = (await login(api, "admin@example.com")).json()["ticket"]
         await api.post("/api/auth/passkeys/register/options", headers=session)
@@ -177,7 +185,7 @@ def test_totp_compare_and_set_and_ticket_binding(monkeypatch):
         monkeypatch.setattr(mfa, "get", real_get)
         secret = await _enrol(db, user)
         ticket = (await login(api, "admin@example.com")).json()["ticket"]
-        await db.users.update_one({"id": "adm"}, {"$set": end_sessions()})  # signed out everywhere meanwhile
+        await db.users.update_one({"id": "adm"}, end_sessions())  # signed out everywhere meanwhile
         r["ended"] = await api.post("/api/auth/mfa/verify", json={"ticket": ticket, "code": code(secret, 1)})
         await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
         m_secret = await _enrol(db, {"id": "ub", "email": "b@example.com"})

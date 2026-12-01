@@ -50,24 +50,29 @@ async def _failed(user: dict, limit: tuple[str, str, str]) -> None:
     await login_guard.failed(key, ip, user, attempt, notify_email=user["email"])
 
 
-async def renewed(session: tuple[dict, dict], mark: float) -> str:
-    """A new token for this device after its sessions were ended at `mark`: same methods, same step-up time, and
-    the same password the session was signed in with (its pwv, never simply the latest), refused (401) if the
-    password changed or the sessions were ended again since."""
+async def renewed(session: tuple[dict, dict], mark: int) -> str:
+    """A new token for this device after its own factor change moved the session generation to `mark` (the change
+    checked, under the row lock, that this session was still live): same methods, same step-up time, and the same
+    password the session was signed in with (its pwv, never simply the latest), refused (401) if the password
+    changed, the role now needs a factor it lacks, or the sessions were ended again since."""
     user, claims = session
-    await mfa.after(mark)
     token, _ = await mfa.issue_token(user["id"], epoch_was=mark, pwv=claims.get("pwv"),
                                      amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
                                      refused=SIGNED_OUT)
     return token
 
 
-SIGNED_OUT = "You were signed out. Please sign in again."
+SIGNED_OUT = mfa.SIGNED_OUT
 
 
 def _setup_owner(session_claims: Optional[dict] = None, ticket: Optional[str] = None) -> str:
-    """Who started an authenticator-app set-up: this session (its issue time) or this sign-in ticket."""
-    return f"session:{session_claims['iat']}" if session_claims else f"ticket:{mfa._hash(ticket or '')}"
+    """Who started an authenticator-app set-up: this session (its random sid) or this sign-in ticket."""
+    return f"session:{session_claims['sid']}" if session_claims else f"ticket:{mfa._hash(ticket or '')}"
+
+
+def _ticket_claims(ticket: dict) -> dict:
+    """What a sign-in ticket was checked under: the session generation and the password (none: never matches)."""
+    return {"sv": ticket.get("epoch"), "pwv": ticket.get("pwv", "")}
 
 
 async def _ticket_user(ticket: str, kind: str) -> tuple[dict, dict]:
@@ -117,15 +122,15 @@ async def forced_enrol_confirm(payload: TicketCode, request: Request):
     user, ticket = await _ticket_user(payload.ticket, "mfa_enrol")
     limit = await _limit(user, request)
     try:
-        codes, mark = await mfa.confirm_totp(user, payload.code, _setup_owner(ticket=payload.ticket))
+        codes, mark = await mfa.confirm_totp(user, payload.code, _setup_owner(ticket=payload.ticket),
+                                             _ticket_claims(ticket))
     except HTTPException:
         await _failed(user, limit)
         raise
     if not await mfa.take_challenge(payload.ticket, "mfa_enrol"):
         raise HTTPException(401, mfa.EXPIRED)
     await login_guard.done(limit[2])
-    await mfa.after(mark)
-    # The epoch the set-up itself just set (anything ending sessions after it wins) and the ticket's password.
+    # The generation the set-up itself just set (anything ending sessions after it wins) and the ticket's password.
     return {**await issue_session(user, "totp_enrolment", epoch_was=mark, pwv=ticket.get("pwv", "")),
             "recovery_codes": codes}
 
@@ -152,10 +157,10 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
         await _failed(user, limit)
         raise HTTPException(400, "That code isn't right." if has_totp else "That password isn't right.")
     await login_guard.clear(limit[0], limit[2])
-    # Bound to the session's epoch as it was checked, and to the password just verified (or, with a code, the
+    # Bound to the session's own generation (sv), and to the password just verified (or, with a code, the
     # session's own): a sign-out or password change racing this step-up ends the new token too.
     token, _ = await mfa.issue_token(
-        user["id"], epoch_was=mfa.epoch(user), refused=SIGNED_OUT, amr=[*(claims.get("amr") or ()), method],
+        user["id"], epoch_was=claims["sv"], refused=SIGNED_OUT, amr=[*(claims.get("amr") or ()), method],
         pwv=claims.get("pwv") if has_totp else password_version(rec.get("password_hash")))
     return {"token": token}
 
@@ -180,7 +185,7 @@ async def totp_confirm(payload: Code, request: Request, session: tuple = Depends
     session ends and this device gets a new token."""
     limit = await _limit(session[0], request)
     try:
-        codes, mark = await mfa.confirm_totp(session[0], payload.code, _setup_owner(session[1]))
+        codes, mark = await mfa.confirm_totp(session[0], payload.code, _setup_owner(session[1]), session[1])
     except HTTPException:
         await _failed(session[0], limit)
         raise
@@ -190,29 +195,19 @@ async def totp_confirm(payload: Code, request: Request, session: tuple = Depends
 
 @router.delete("/auth/mfa/totp")
 async def totp_remove(session: tuple = Depends(recent_session)):
-    _, mark = await mfa.remove_factor(session[0])
+    _, mark = await mfa.remove_factor(*session)
     return {"ok": True, "token": await renewed(session, mark)}
 
 
-async def _require_admin(session: tuple = Depends(recent_session)) -> dict:
-    """An admin who confirmed it's them recently (a reset is a factor change too)."""
-    if session[0].get("role") != "admin":
-        raise HTTPException(403, "Admin access required")
-    return session[0]
-
-
 @router.delete("/admin/users/{user_id}/mfa")
-async def admin_reset_factors(user_id: str, admin: dict = Depends(_require_admin)):
+async def admin_reset_factors(user_id: str, session: tuple = Depends(recent_session)):
     """For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and
     ends their sessions, sign-in tickets and challenges, together. An admin or manager then sets one up again
-    straight after their next password sign-in. The admin needs a recent step-up too."""
+    straight after their next password sign-in. The admin needs a recent step-up too, and is checked again (still
+    an admin, session still live) under the lock the reset takes (mfa.reset)."""
+    admin, claims = session
+    if admin.get("role") != "admin":
+        raise HTTPException(403, "Admin access required")
     if user_id == admin["id"]:
         raise HTTPException(403, "Another admin has to reset your own sign-in factors.")
-    target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "dealership_id": 1})
-    if not target:
-        raise HTTPException(404, "User not found")
-    removed = await mfa.reset(user_id)
-    await governance.record("auth.mfa_reset", f"Sign-in factors reset for {target['email']}; every session ended",
-                            entity_type="users", entity_id=user_id, dealership_id=target.get("dealership_id"),
-                            details={"passkeys_removed": removed})
-    return {"ok": True, "passkeys_removed": removed}
+    return {"ok": True, "passkeys_removed": await mfa.reset(user_id, admin["id"], claims)}

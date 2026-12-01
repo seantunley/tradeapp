@@ -85,10 +85,12 @@ def password_version(password_hash: Optional[str]) -> str:
 
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
                amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
-               epoch: Optional[float] = None) -> str:
+               epoch: int = 0) -> str:
     """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
     last checked (a step-up renews it). `pwv` (or `password_hash`) binds it to a password, `epoch` to the user's
-    sessions_valid_from at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token)."""
+    session generation at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token).
+    `sid` is random per token: what a pending factor set-up is bound to (never the issue time, which can repeat)."""
+    import secrets
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
@@ -96,6 +98,8 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         "role": role,
         "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
         "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
+        "sv": epoch,
+        "sid": secrets.token_urlsafe(16),
         "amr": sorted(set(amr)),
         "auth_time": auth_time or now.timestamp(),
     }
@@ -103,9 +107,12 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         payload["pwv"] = password_version(password_hash)
     if pwv is not None:
         payload["pwv"] = pwv
-    if epoch is not None:
-        payload["sv"] = epoch
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def _epoch(user: dict) -> int:
+    """The user's session generation: raised by one by every end_sessions(), never by anything else."""
+    return int(user.get("session_gen") or 0)
 
 
 DOWNLOAD_GRANT_SECONDS = 300
@@ -152,7 +159,10 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
     # in ~15 ms steps, so equal times happen).
     if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
         raise HTTPException(401, "You were signed out. Please sign in again.")
-    if "sv" in decoded and decoded["sv"] != (user.get("sessions_valid_from") or 0):  # ended since it was checked
+    # Sessions ended since it was checked. A token without an integer sv (issued before generations existed) is
+    # refused: everyone signed in before this release signs in once more, and no old token outlives a revocation.
+    # Download grants aren't session-bound on this branch (PR #83 binds them); the iat cut-off above ends them.
+    if decoded.get("typ") != "download" and (type(decoded.get("sv")) is not int or decoded["sv"] != _epoch(user)):
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
@@ -171,9 +181,15 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
     return (await _session_from_token(token, url_path=url_path))[0]
 
 
-def end_sessions() -> dict:
-    """The $set that signs a user out everywhere: every token issued before now stops working."""
-    return {"sessions_valid_from": datetime.now(timezone.utc).timestamp()}
+def end_sessions(update: Optional[dict] = None) -> dict:
+    """`update` (a Mongo-style update of the user) that also signs the user out everywhere: session_gen goes up by
+    one, atomically under the row lock, so two revocations in the same clock tick still give two generations and
+    every token issued under an older one stops working. sessions_valid_from ($max: never moves back) is kept as a
+    second, time-based cut-off."""
+    update = {**(update or {})}
+    update["$inc"] = {**update.get("$inc", {}), "session_gen": 1}
+    update["$max"] = {**update.get("$max", {}), "sessions_valid_from": datetime.now(timezone.utc).timestamp()}
+    return update
 
 
 async def current_session(authorization: Optional[str] = Header(None)) -> tuple[dict, dict]:

@@ -8,6 +8,8 @@ import json
 import uuid
 from datetime import datetime, timezone
 
+import docstore
+import governance
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 from webauthn import (generate_authentication_options, generate_registration_options, options_to_json,
@@ -31,7 +33,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-async def registration_options(user: dict) -> dict:
+async def registration_options(user: dict, sid: str) -> dict:
+    """Options for a new passkey; only the session `sid` (one that confirmed it's them recently) can finish it."""
     mine = await db.passkeys.find({"user_id": user["id"]}, {"_id": 0, "credential_id": 1}).to_list(MAX_PER_USER + 1)
     if len(mine) >= MAX_PER_USER:
         raise HTTPException(400, f"You can have up to {MAX_PER_USER} passkeys. Remove one first.")
@@ -43,14 +46,16 @@ async def registration_options(user: dict) -> dict:
         authenticator_selection=AuthenticatorSelectionCriteria(resident_key=ResidentKeyRequirement.REQUIRED,
                                                                user_verification=REQUIRED),
         exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(p["credential_id"])) for p in mine])
-    token = await mfa.new_challenge("passkey_register", TTL, user_id=user["id"],
+    token = await mfa.new_challenge("passkey_register", TTL, user_id=user["id"], owner=sid,
                                     challenge=bytes_to_base64url(opts.challenge))
     return {"challenge_id": token, "options": json.loads(options_to_json(opts))}
 
 
-async def register(user: dict, challenge_id: str, credential: dict, name: str) -> dict:
+async def register(user: dict, claims: dict, challenge_id: str, credential: dict, name: str) -> dict:
+    """Adds the passkey, with its audit entry, holding the user's row (mfa.hold): the session that started it
+    (`claims`) must still be live, so a sign-out, reset, suspension or promotion racing it wins."""
     ch = await mfa.take_challenge(challenge_id, "passkey_register")
-    if not ch or ch.get("user_id") != user["id"]:
+    if not ch or ch.get("user_id") != user["id"] or ch.get("owner") != claims.get("sid"):
         raise HTTPException(400, "This passkey request has expired. Try again.")
     try:
         v = verify_registration_response(
@@ -64,8 +69,13 @@ async def register(user: dict, challenge_id: str, credential: dict, name: str) -
            "name": (name or "").strip()[:60] or "Passkey", "backed_up": v.credential_backed_up,
            "transports": [t for t in (credential.get("response") or {}).get("transports") or [] if isinstance(t, str)][:6],
            "created_at": _now(), "last_used_at": None}
+    await docstore.prepare(db, mfa.COLLECTIONS)
     try:  # the unique index on credential_id is created once (mfa._ready, run by registration_options)
-        await db.passkeys.insert_one(doc)
+        async with docstore.transaction(db):
+            await mfa.hold(user["id"], claims)
+            await db.passkeys.insert_one(doc)
+            await governance.record("auth.passkey_added", f"Passkey added: {doc['name']}", entity_type="users",
+                                    entity_id=user["id"], details={"passkey_id": doc["id"]})
     except DuplicateKeyError:
         raise HTTPException(409, "This passkey is already registered.")
     return public(doc)
@@ -104,7 +114,6 @@ async def authenticate(challenge_id: str, credential: dict) -> tuple[dict, str]:
             credential_public_key=base64url_to_bytes(pk["public_key"]),
             credential_current_sign_count=pk.get("sign_count") or 0, require_user_verification=True)
     except (WebAuthnException, ValueError, KeyError, TypeError) as e:
-        import governance
         await governance.record("auth.passkey_failed", "Passkey sign-in refused", entity_type="users",
                                 entity_id=pk["user_id"], details={"passkey_id": pk["id"], "reason": str(e)[:200]})
         raise HTTPException(401, "The passkey couldn't be verified.")

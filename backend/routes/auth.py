@@ -136,7 +136,7 @@ async def check_can_sign_in(user: dict) -> None:
 AMR = {"password": ("pwd",), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
 
 
-async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[float] = None,
+async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
                         pwv: Optional[str] = None, passkey_id: Optional[str] = None) -> dict:
     """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
     session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
