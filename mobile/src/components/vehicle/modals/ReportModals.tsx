@@ -30,7 +30,8 @@ import type { ReportOrder } from "@/src/types/vehicle";
 
 export type ConfirmReportModalProps = {
   visible: boolean;
-  report: ReportOrder | null;
+  /** What is being ordered: its type, name and price (not yet an order). */
+  report: Pick<ReportOrder, "type" | "name" | "cost_zar"> | null;
   vin?: string | null;
   ordering: boolean;
   onCancel: () => void;

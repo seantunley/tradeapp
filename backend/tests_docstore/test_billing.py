@@ -701,9 +701,11 @@ def test_impossible_dates_are_caught_and_entries_close_only_after_a_direct_reche
 
 
 def test_only_canonical_utc_charge_dates_are_invoiced_across_the_sast_month_boundary(monkeypatch):
-    """#37 RR-39: the month windows compare text against UTC boundaries, so only canonical UTC dates are invoiced.
-    23:30 SAST on 30 November is a November charge: written as UTC it is invoiced in November; written with a +02:00
-    offset (which would sort into December), naive or date-only, it is registered for correction, not misbilled."""
+    """#37 RR-39, RR-41: the month windows compare text against UTC boundaries, so only the app's canonical UTC form
+    is invoiced. 23:30 SAST on 30 November is a November charge: written canonically it is invoiced in November;
+    written with a +02:00 offset (which would sort into December), naive, date-only, with "Z", with a space or as a
+    compact date, it is registered for correction, not misbilled. A charge at exactly the SAST month start is
+    December's."""
     from datetime import datetime, timezone
 
     async def scenario(billing, db):
@@ -711,16 +713,22 @@ def test_only_canonical_utc_charge_dates_are_invoiced_across_the_sast_month_boun
         await db.dealer_invoices.insert_one({"id": "first", "dealership_id": "D0", "period_start": "2026-01-01",
                                              "supplement": 0, "line_items": []})
         await db.submissions.insert_many([
-            {"id": "utc", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30T21:30:00Z"},
+            {"id": "utc", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30T21:30:00.000000+00:00"},
+            {"id": "dec-start", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30T22:00:00+00:00"},
+            {"id": "zulu", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30T21:30:00Z"},
+            {"id": "space", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30 21:30:00+00:00"},
+            {"id": "compact", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "20261130T213000+00:00"},
             {"id": "offset", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-30T23:30:00+02:00"},
             {"id": "naive", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-15T10:00:00"},
             {"id": "date-only", "dealership_id": "D1", "billing_charge_cents": 5000, "created_at": "2026-11-16"}])
-        result = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 1, 10, tzinfo=timezone.utc))
+        # 2 February: every window a stray spelling can sort into (here up to January) has been swept.
+        result = await billing.reconcile_uninvoiced_charges(now=datetime(2027, 2, 2, tzinfo=timezone.utc))
         invoices = {(i["period_start"], li["source_id"]) for i in await db.dealer_invoices.find({}, {"_id": 0}).to_list(None)
                     for li in i["line_items"]}
         open_ = sorted(e["_id"] for e in await db.billing_exceptions.find({"open": True}).to_list(None))
         return result, invoices, open_
 
     result, invoices, open_ = run_with_db(monkeypatch, scenario)
-    assert invoices == {("2026-11-01", "utc")}                  # the UTC form is a November charge, invoiced once
-    assert open_ == ["submissions:date-only", "submissions:naive", "submissions:offset"]
+    assert invoices == {("2026-11-01", "utc"), ("2026-12-01", "dec-start")}   # canonical forms, each in its SAST month
+    assert open_ == ["submissions:compact", "submissions:date-only", "submissions:naive", "submissions:offset",
+                     "submissions:space", "submissions:zulu"]

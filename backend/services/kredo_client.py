@@ -78,20 +78,15 @@ class KredoClient:
         api_key: str,
         username: str,
         password: str,
-        identity_base_url: Optional[str] = None,
         refresh_buffer_s: int = 300,
         timeout_s: float = 60.0,
     ):
         if not (base_url and api_key and username and password):
             raise ValueError("Kredo client requires base_url, api_key, username, password")
+        # Sign-in and every product live on the same host (Kredo's integration documents: POST
+        # https://api.kredo.co.za/private/client/user/auth). A token from any other host is refused by the data API
+        # with 403 "explicit deny".
         self.base_url = base_url.rstrip("/")
-        # Kredo splits auth onto a separate identity host (e.g.
-        # `api.identity.kredo.co.za`) from the main data host
-        # (`api.kredo.co.za`). We keep two httpx clients so each request
-        # hits the right origin without having to rewrite paths. Falls
-        # back to `base_url` to preserve the pre-split behaviour for any
-        # deployment that still runs auth off the main host.
-        self.identity_base_url = (identity_base_url or base_url).rstrip("/")
         self.api_key = api_key
         self.username = username
         self.password = password
@@ -100,10 +95,6 @@ class KredoClient:
         self._lock = asyncio.Lock()
         self._http = httpx.AsyncClient(
             base_url=self.base_url,
-            timeout=httpx.Timeout(timeout_s, connect=5.0),
-        )
-        self._identity_http = httpx.AsyncClient(
-            base_url=self.identity_base_url,
             timeout=httpx.Timeout(timeout_s, connect=5.0),
         )
 
@@ -128,12 +119,7 @@ class KredoClient:
         """
         headers = {"x-api-key": self.api_key, "Content-Type": "application/json"}
         try:
-            # Auth is served from the identity host (e.g.
-            # `api.identity.kredo.co.za`), which is a different origin from
-            # the data host used by `self._http`. Using the dedicated
-            # `_identity_http` client ensures the request lands on the
-            # right origin regardless of what `base_url` is set to.
-            r = await self._identity_http.post(
+            r = await self._http.post(
                 "/private/client/user/auth",
                 headers=headers,
                 json={"username": self.username, "password": self.password},
@@ -629,7 +615,6 @@ def get_kredo_client() -> KredoClient:
     if _client is None:
         _client = KredoClient(
             base_url=os.environ.get("KREDO_BASE_URL", "https://api.kredo.co.za"),
-            identity_base_url=os.environ.get("KREDO_IDENTITY_BASE_URL") or None,
             api_key=os.environ["KREDO_API_KEY"],
             username=os.environ["KREDO_USERNAME"],
             password=os.environ["KREDO_PASSWORD"],
