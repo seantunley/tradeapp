@@ -65,10 +65,57 @@ async def topology(response: Response, _admin: dict = Depends(require_admin)):
     _no_store(response)
     from core.operations_catalogue import topology as build
     from routes.operations import collect
+    from routes.operations_thresholds import effective
     snap = await collect()
-    graph = build({s["id"]: s for s in snap["services"]})
-    graph["flows"] = ops_telemetry.outbound.summary(5)
+    flows = ops_telemetry.outbound.summary(5)
+    th, _ = await effective()
+    graph = build(measured_statuses(snap, flows, th))
+    graph["flows"] = flows
     return graph
+
+
+_RANK = {"failed": 3, "degraded": 2, "healthy": 1, "unknown": 0}
+
+
+def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict]:
+    """Each service's status and what it rests on. The API from its last complete minute of requests; the database
+    from its 5-second probe; a service with providers (operations_catalogue `measured_by`) from their measured calls
+    over the last 5 minutes against the provider thresholds. A configured health probe counts too: the worse of the
+    two wins. No calls is said as such, never shown as healthy or as "not monitored"."""
+    from core.operations_catalogue import CATALOGUE
+    out = {s["id"]: dict(s) for s in snap["services"]}
+    api, db = snap["api"], snap["database"]
+    out["api"] = {**out.get("api", {}), "source": (
+        f"measured: {api['requests']} requests in the last minute, {api['errors'] or 0} server errors"
+        + (f", slowest 5% {api['p95_ms']:g} ms" if api.get("p95_ms") is not None else "")
+        if api.get("requests") else "no app requests in the last complete minute (the console's own are not counted)")}
+    out["database"] = {**out.get("database", {}), "source": (
+        f"probed every 5 s: answered in {db['latency_ms']:g} ms" if db.get("latency_ms") is not None
+        else "probed every 5 s: no answer")}
+    warn_rate, crit_rate = th["provider_error_rate"]["warn"], th["provider_error_rate"]["crit"]
+    crit_ms = th["provider_p95_ms"]["crit"]
+    for service in CATALOGUE:
+        names = service.get("measured_by")
+        if not names:
+            continue
+        rows = [r for r in flows if r["key"] in names]
+        calls = sum(r["requests"] for r in rows)
+        if not calls:
+            measured = {"status": "unknown", "source": "no calls in the last 5 minutes"}
+        else:
+            failed = sum(r["client_errors"] + r["server_errors"] for r in rows)
+            rate, p95 = failed / calls, max((r["p95_ms"] or 0) for r in rows)
+            status = ("failed" if rate >= crit_rate else "degraded" if rate >= warn_rate or p95 > crit_ms else "healthy")
+            who = ", ".join(f"{r['key']} {r['requests']}" for r in rows)
+            measured = {"status": status, "source": f"measured: {calls} calls in 5 min ({who}), {failed} failed, "
+                                                    f"slowest 5% {p95:g} ms"}
+        probe = out.get(service["id"])
+        if probe and probe.get("source") == "configured HTTPS probe":
+            worse = probe if _RANK.get(probe["status"], 0) > _RANK[measured["status"]] else measured
+            measured = {**worse, "source": measured["source"] + "; health probe " + probe["status"]}
+        if not (probe and probe.get("status") == "planned"):
+            out[service["id"]] = measured
+    return out
 
 
 @router.get("/database")

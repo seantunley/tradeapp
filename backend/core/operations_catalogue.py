@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import os
 
-# group: where it sits in the topology (clients -> edge -> app -> data -> providers)
+# group: where it sits in the topology (clients -> edge -> app -> data -> providers). measured_by: the providers
+# (core.ops_telemetry.PROVIDERS names) whose measured calls give the service its status.
 CATALOGUE: tuple[dict, ...] = (
     {"id": "web", "name": "Web app", "group": "clients", "depends_on": ["api"]},
     {"id": "mobile", "name": "Android and iOS apps", "group": "clients", "depends_on": ["api"]},
@@ -21,18 +22,23 @@ CATALOGUE: tuple[dict, ...] = (
      "enabled_by": "OPS_HA_ENABLED", "needs": "A second API instance in another zone behind the edge"},
     {"id": "backups", "name": "Backups and offline escrow", "group": "data", "depends_on": ["database"],
      "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Backup job reporting its last good run (SD-4)"},
-    {"id": "storage", "name": "File storage", "group": "data", "depends_on": []},
-    {"id": "authentication", "name": "Sign-in, passkeys and MFA", "group": "app", "depends_on": ["database"]},
+    {"id": "storage", "name": "File storage", "group": "data", "depends_on": [], "measured_by": ["Storage"]},
+    {"id": "authentication", "name": "Sign-in, passkeys and MFA", "group": "app", "depends_on": ["database"],
+     "measured_by": ["HIBP"]},
     {"id": "billing", "name": "Billing and invoices", "group": "app", "depends_on": ["database"]},
     {"id": "payments", "name": "Payments", "group": "providers", "depends_on": []},
     {"id": "webhooks", "name": "Vendor webhooks (CarTrust)", "group": "providers", "depends_on": ["api"]},
-    {"id": "vehicle_reports", "name": "Vehicle data (Kredo, TransUnion, OEM)", "group": "providers", "depends_on": []},
-    {"id": "email", "name": "E-mail", "group": "providers", "depends_on": []},
-    {"id": "push", "name": "Push notifications (FCM, APNs)", "group": "providers", "depends_on": []},
-    {"id": "ai", "name": "AI analysis", "group": "providers", "depends_on": []},
+    {"id": "vehicle_reports", "name": "Vehicle data (Kredo, TransUnion, OEM)", "group": "providers", "depends_on": [],
+     "measured_by": ["Kredo", "TransUnion", "CarTrust", "AutoTrader", "Cars.co.za", "OutVIN", "Land Rover OSH", "MB Tools",
+                     "VIN Request"]},
+    {"id": "email", "name": "E-mail", "group": "providers", "depends_on": [], "measured_by": ["E-mail"]},
+    {"id": "push", "name": "Push notifications (FCM, APNs)", "group": "providers", "depends_on": [],
+     "measured_by": ["Google (FCM)", "Apple Push"]},
+    {"id": "ai", "name": "AI analysis", "group": "providers", "depends_on": [], "measured_by": ["OpenAI", "Anthropic"]},
     {"id": "external_monitor", "name": "External uptime monitor", "group": "edge", "depends_on": ["api"],
      "enabled_by": "OPS_EXTERNAL_MONITOR_URL", "needs": "An outside monitor watching /api/operations/live"},
-    {"id": "deployment", "name": "Deployments (Vercel, Railway)", "group": "app", "depends_on": []},
+    {"id": "deployment", "name": "Deployments (Vercel, Railway)", "group": "app", "depends_on": [],
+     "measured_by": ["Vercel", "Railway"]},
 )
 
 IDS = tuple(s["id"] for s in CATALOGUE)

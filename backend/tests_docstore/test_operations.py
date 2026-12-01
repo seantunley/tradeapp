@@ -105,3 +105,28 @@ def test_job_health_counts_only_exceptions_as_failures():
             tasks["running"].cancel()
 
     assert asyncio.run(run()) == {"running": "running", "returned": "stopped", "raised": "failed", "cancelled": "stopped"}
+
+
+def test_topology_statuses_come_from_what_is_measured():
+    """A provider card is coloured by its measured calls (or says there were none), never "not monitored" when
+    calls were measured; the API and database say what their status rests on; a failing probe still wins."""
+    from routes.operations_insights import measured_statuses
+    from routes.operations_thresholds import merged
+    th = merged(None)
+    row = lambda key, n, e4=0, e5=0, p95=200: {"key": key, "requests": n, "client_errors": e4,  # noqa: E731
+                                               "server_errors": e5, "p95_ms": p95}
+    snap = {"api": {"requests": None, "errors": None, "p95_ms": None},
+            "database": {"status": "healthy", "latency_ms": 3.2},
+            "services": [{"id": "api", "status": "unknown"}, {"id": "database", "status": "healthy"},
+                         {"id": "email", "status": "failed", "source": "configured HTTPS probe"},
+                         {"id": "ai", "status": "unknown", "source": "not monitored"}]}
+    out = measured_statuses(snap, [row("Kredo", 90), row("TransUnion", 10, e5=1), row("OpenAI", 10, e4=3),
+                                   row("E-mail", 5)], th)
+    assert out["vehicle_reports"]["status"] == "healthy"         # 1 of 100 failed: 1%, under the 2% warning level
+    assert "Kredo 90" in out["vehicle_reports"]["source"] and "1 failed" in out["vehicle_reports"]["source"]
+    assert out["ai"]["status"] == "failed"                       # 3 of 10 rejected (4xx counts for a provider)
+    assert out["email"]["status"] == "failed" and "health probe failed" in out["email"]["source"]
+    assert out["push"] == {"status": "unknown", "source": "no calls in the last 5 minutes"}
+    assert out["api"]["source"].startswith("no app requests") and out["database"]["source"].startswith("probed every 5 s")
+    slow = measured_statuses(snap, [row("Kredo", 20, p95=9000)], th)
+    assert slow["vehicle_reports"]["status"] == "degraded"       # nothing failed, but slower than 5 s
