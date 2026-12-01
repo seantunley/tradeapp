@@ -743,7 +743,21 @@ def test_overview_lists_what_each_dealer_still_owes(monkeypatch):
             {"id": "i2", "dealership_id": "D1", "status": "partially_paid", "total_cents": 5000, "total_paid_cents": 0},
             {"id": "i3", "dealership_id": "D2", "status": "paid", "total_cents": 9000, "total_paid_cents": 9000},
         ])
+        await db.dealer_invoices.insert_many([  # odd rows the sum must survive: missing or non-numeric amounts
+            {"id": "i4", "dealership_id": "D1", "status": "issued", "total_cents": "abc"},
+            {"id": "i5", "dealership_id": "D1", "status": "issued"},
+        ])
         out = await billing.admin_billing_overview({"role": "admin"})
-        return {r["id"]: (r["outstanding_zar"], r["unpaid_invoice_count"]) for r in out["dealerships"]}
+        # The debtors report's own sum (Python, per invoice), to reconcile against the SQL one.
+        unpaid = [i async for i in db.dealer_invoices.find({"status": {"$ne": "paid"}}, {"_id": 0})]
+        report = sum(max(0, int(i.get("total_cents") or 0) - int(i.get("total_paid_cents") or 0))
+                     for i in unpaid if isinstance(i.get("total_cents"), int))
+        monkeypatch.setattr(billing, "OVERVIEW_MAX_DEALERSHIPS", 1)
+        cut = await billing.admin_billing_overview({"role": "admin"})
+        rows = {r["id"]: (r["outstanding_zar"], r["unpaid_invoice_count"]) for r in out["dealerships"]}
+        return rows, out["truncated"], report, (cut["truncated"], cut["total"], len(cut["dealerships"]))
 
-    assert run_with_db(monkeypatch, scenario) == {"D1": (150.0, 2), "D2": (0.0, 0)}
+    rows, truncated, report, cut = run_with_db(monkeypatch, scenario)
+    assert rows == {"D1": (150.0, 2), "D2": (0.0, 0)} and not truncated
+    assert sum(v[0] for v in rows.values()) * 100 == report       # reconciles with the debtors report
+    assert cut == (True, 2, 1)                                     # a cut-short list says so

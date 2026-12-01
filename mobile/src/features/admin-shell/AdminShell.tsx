@@ -1,15 +1,17 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import { Slot, usePathname, useRouter } from "expo-router";
+import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import WebAdminDashboard from "@/src/components/WebAdminDashboard";
 import { useAuth } from "@/src/context/AuthContext";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import { storage } from "@/src/utils/storage";
 import { AdminSidebar } from "./AdminSidebar";
-import type { AdminDestination } from "./nav";
+import { NAV_GROUPS, type AdminDestination } from "./nav";
 
 const COLLAPSED_KEY = "admin.sidebar.collapsed";
+// Cockpit sections that live in the address (?view=), so a link, the back button and a refresh land on the same one.
+const VIEWS = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key)).filter((k) => k !== "governance"));
 
 function initialsOf(
   user: { name?: string | null; email?: string; dealer_info?: { first_name: string; last_name: string } } | null,
@@ -22,7 +24,8 @@ function initialsOf(
 
 /**
  * Wide-screen web admin: a left sidebar and the selected section beside it. Data Governance is a route (rendered
- * through the Slot); every other section is a view of the cockpit dashboard.
+ * through the Slot); every other section is a view of the cockpit dashboard, named in the address (?view=billing) so
+ * deep links, back/forward and refresh work.
  */
 export function AdminShell() {
   const c = useCockpitColors();
@@ -30,7 +33,15 @@ export function AdminShell() {
   const pathname = usePathname() || "/";
   const { user, logout } = useAuth();
   const onGovernance = pathname.startsWith("/governance");
-  const [view, setView] = useState<CockpitView>("home");
+  const params = useLocalSearchParams<{ view?: string }>();
+  const view = useMemo<CockpitView>(
+    () => (params.view && VIEWS.has(params.view) ? (params.view as CockpitView) : "home"),
+    [params.view],
+  );
+  const setView = useCallback(
+    (to: CockpitView) => router.push({ pathname: "/(app)", params: to === "home" ? {} : { view: to } }),
+    [router],
+  );
   const [collapsed, setCollapsed] = useState(false);
   const [incoming, setIncoming] = useState(0);
 
@@ -39,11 +50,11 @@ export function AdminShell() {
   }, []);
 
   const toggleCollapsed = useCallback(() => {
-    setCollapsed((prev) => {
-      void storage.setItem(COLLAPSED_KEY, !prev);
-      return !prev;
-    });
-  }, []);
+    const next = !collapsed;
+    setCollapsed(next);
+    // Outside the state update (it may run twice); storage never throws, so a failure only means it isn't remembered.
+    void storage.setItem(COLLAPSED_KEY, next);
+  }, [collapsed]);
 
   const navigate = useCallback(
     (to: AdminDestination) => {
@@ -52,9 +63,8 @@ export function AdminShell() {
         return;
       }
       setView(to);
-      if (onGovernance) router.replace("/(app)");
     },
-    [onGovernance, router],
+    [onGovernance, router, setView],
   );
 
   const onLogout = useCallback(async () => {

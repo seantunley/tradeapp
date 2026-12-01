@@ -1649,19 +1649,30 @@ async def admin_update_billing_terms(
     return {"dealership_id": dealership_id, "pay_in_arrears": bool(payload.pay_in_arrears)}
 
 
+OVERVIEW_MAX_DEALERSHIPS = 2000
+
+
+async def _owed_by_dealership() -> dict:
+    """What each dealership still owes on unpaid invoices: the debtors report's sum (unpaid part of every invoice
+    not marked paid), computed by PostgreSQL in one grouped query, so the database returns one row per dealership
+    instead of every invoice. {dealership_id: (cents, invoice_count)}"""
+    coll = _db.dealer_invoices
+    pool = await coll._conn_pool()
+    num = lambda k: (f"CASE WHEN jsonb_typeof(doc -> '{k}') = 'number' "  # noqa: E731
+                     f"THEN (doc ->> '{k}')::numeric ELSE 0 END")
+    due = f"GREATEST(0, {num('total_cents')} - {num('total_paid_cents')})"
+    async with docstore._acquire(pool) as c:
+        rows = await c.fetch(f"SELECT doc ->> 'dealership_id' AS d, SUM({due})::bigint AS cents, "
+                             f"COUNT(*) FILTER (WHERE {due} > 0) AS n FROM {coll._tbl} "
+                             f"WHERE doc ->> 'status' IS DISTINCT FROM 'paid' GROUP BY 1")
+    return {r["d"]: (int(r["cents"] or 0), int(r["n"] or 0)) for r in rows if r["n"]}
+
+
 @router.get("/admin/billing/overview")
 async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
-    dealerships = await _db.dealerships.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
-    # Unpaid invoices for every dealer in one query (same sum as the debtors report), so the cockpit can list who owes.
-    owed: dict = {}
-    async for inv in _db.dealer_invoices.find(
-        {"status": {"$ne": "paid"}},
-        {"_id": 0, "dealership_id": 1, "total_cents": 1, "total_paid_cents": 1},
-    ):
-        due = max(0, int(inv.get("total_cents") or 0) - int(inv.get("total_paid_cents") or 0))
-        if due > 0:
-            cents, count = owed.get(inv.get("dealership_id"), (0, 0))
-            owed[inv.get("dealership_id")] = (cents + due, count + 1)
+    total = await _db.dealerships.count_documents({})
+    dealerships = await _db.dealerships.find({}, {"_id": 0}).sort("name", 1).to_list(OVERVIEW_MAX_DEALERSHIPS)
+    owed = await _owed_by_dealership()
     rows = []
     for d in dealerships:
         # Only recompute occasionally to keep the overview cheap; use cached value if present.
@@ -1682,7 +1693,8 @@ async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
             "outstanding_zar": cents_to_zar(owed.get(d["id"], (0, 0))[0]),
             "unpaid_invoice_count": owed.get(d["id"], (0, 0))[1],
         })
-    return {"dealerships": rows}
+    # Say so when the list is cut short, rather than silently showing part of it.
+    return {"dealerships": rows, "total": total, "truncated": total > len(rows)}
 
 
 @router.get("/billing/my-summary")

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 let mockPath = "/";
+let mockParams: { view?: string } = {};
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 
 jest.mock("expo-router", () => {
@@ -13,6 +14,7 @@ jest.mock("expo-router", () => {
   return {
     useRouter: () => mockRouter,
     usePathname: () => mockPath,
+    useLocalSearchParams: () => mockParams,
     Slot: () => <Text>governance screen</Text>,
     Tabs: Object.assign(() => null, { Screen: () => null }),
   };
@@ -38,6 +40,7 @@ describe("wide web admin layout", () => {
     require("react-native").Platform.OS = "web";
     mockRouter.push.mockClear();
     mockRouter.replace.mockClear();
+    mockParams = {};
   });
 
   test("the dashboard offers Data Governance", async () => {
@@ -57,7 +60,7 @@ describe("wide web admin layout", () => {
     expect(screen.queryByText("admin dashboard")).toBeNull();
     expect(screen.getByTestId("web-admin-governance-link").props.accessibilityState).toMatchObject({ selected: true });
     await fireEvent.press(screen.getByTestId("cockpit-view-billing"));
-    expect(mockRouter.replace).toHaveBeenCalledWith("/(app)");
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/(app)", params: { view: "billing" } });
   });
 
   test("the sidebar lists every section and marks the one showing", async () => {
@@ -80,9 +83,8 @@ describe("wide web admin layout", () => {
     }
     expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: true });
     await fireEvent.press(screen.getByTestId("cockpit-view-rewards"));
-    expect(screen.getByTestId("cockpit-view-rewards").props.accessibilityState).toMatchObject({ selected: true });
-    expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: false });
-    expect(mockRouter.push).not.toHaveBeenCalled();
+    // The section goes into the address, so back, forward and refresh return to it.
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/(app)", params: { view: "rewards" } });
   });
 
   test("the sidebar collapses to icons", async () => {
@@ -92,5 +94,17 @@ describe("wide web admin layout", () => {
     await fireEvent.press(screen.getByTestId("admin-sidebar-toggle"));
     expect(screen.queryByText("Billing")).toBeNull();
     expect(screen.getByLabelText("Billing")).toBeTruthy();
+  });
+
+  test("a link to a section opens it; an unknown section falls back to the overview", async () => {
+    mockPath = "/";
+    mockParams = { view: "billing" };
+    const Layout = require("@/app/(app)/_layout").default;
+    const { unmount } = await render(<Layout />);
+    expect(screen.getByTestId("cockpit-view-billing").props.accessibilityState).toMatchObject({ selected: true });
+    unmount();
+    mockParams = { view: "../../etc" };
+    await render(<Layout />);
+    expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: true });
   });
 });
