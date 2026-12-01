@@ -110,6 +110,21 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
+STRONG_AUTH_SECONDS = 600
+
+
+def recent_strong_auth(token: str) -> bool:
+    """Did this session sign in within 10 minutes with a second factor? Read from the token's `auth_time` and `amr`
+    claims ("otp": authenticator code, "hwk": passkey), which sign-in sets (core.mfa.issue_token). There is no
+    password fallback."""
+    try:
+        claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except Exception:
+        return False
+    fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
+    return fresh and bool(SECOND_FACTORS & set(claims.get("amr") or []))
+
+
 def _epoch(user: dict) -> int:
     """The user's session generation: raised by one by every end_sessions(), never by anything else."""
     return int(user.get("session_gen") or 0)
@@ -118,20 +133,29 @@ def _epoch(user: dict) -> int:
 DOWNLOAD_GRANT_SECONDS = 300
 
 
-def sign_download_grant(user_id: str, path: str) -> str:
+def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> str:
     """A five-minute token for one GET path, for downloads that open outside the app (an in-app browser can't
-    send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them."""
+    send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them. The grant
+    inherits the issuing session's binding: its issue time (iat), password (pwv) and the generation it was
+    checked under (sv), so it is checked exactly as the session is and ends with it."""
     now = datetime.now(timezone.utc)
-    payload = {"sub": user_id, "typ": "download", "path": path, "iat": now.timestamp(),
-               "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+    payload = {"sub": user_id, "typ": "download", "path": path, "iat": session.get("iat", now.timestamp()),
+               "sv": session["sv"], "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+    if session.get("pwv"):
+        payload["pwv"] = session["pwv"]
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:
+    return (await _session_from_token(token, url_path=url_path))[0]
 
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
-    Authorization header. Deleted accounts are refused either way, and so are admin or manager sessions signed
-    in without a second factor (older sessions, or a dealer since made a manager)."""
+    Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
+    sessions alike, and admin or manager sessions signed in without a second factor are refused (older sessions,
+    or a dealer since made a manager)."""
     try:
         decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.ExpiredSignatureError:
@@ -158,8 +182,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
         raise HTTPException(401, "You were signed out. Please sign in again.")
     # Sessions ended since it was checked. A token without an integer sv (issued before generations existed) is
     # refused: everyone signed in before this release signs in once more, and no old token outlives a revocation.
-    # Download grants aren't session-bound on this branch (PR #83 binds them); the iat cut-off above ends them.
-    if decoded.get("typ") != "download" and (type(decoded.get("sv")) is not int or decoded["sv"] != _epoch(user)):
+    if type(decoded.get("sv")) is not int or decoded["sv"] != _epoch(user):
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
@@ -194,10 +217,6 @@ async def home_dealership(user: dict, *, locked: bool = False) -> Optional[dict]
     if locked:
         return (await db.dealerships.find_locked({"id": user["dealership_id"]}) or [None])[0]
     return await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
-
-
-async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:
-    return (await _session_from_token(token, url_path=url_path))[0]
 
 
 def end_sessions(update: Optional[dict] = None) -> dict:

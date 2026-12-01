@@ -260,9 +260,16 @@ app.include_router(billing_router)
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
 app.include_router(governance_router)
+from routes.security_ops import router as security_ops_router  # noqa: E402
+app.include_router(security_ops_router)
+from routes.security_operators import router as security_operators_router  # noqa: E402
+app.include_router(security_operators_router)
 
 # Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
 # and even an error response carries the CORS headers the browser needs to read it.
+# Threat detection runs inside the governance middleware (added first = inner), so it sees the request context.
+from core.threat import ThreatMiddleware  # noqa: E402
+app.add_middleware(ThreatMiddleware, db_getter=lambda: __import__("core.db", fromlist=["db"]).db)
 app.add_middleware(governance.GovernanceMiddleware)
 app.add_middleware(
     CORSMiddleware,

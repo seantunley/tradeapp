@@ -42,6 +42,7 @@ from pydantic import BaseModel, Field
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core import cover_view
 from core.notifications import send_push_gated
 from core.util import now_utc
 
@@ -52,19 +53,14 @@ router = APIRouter()
 COVER_OFFER_COST_ZAR = 10.0
 
 
-def _sanitise_sub_for_pricing_agent(sub: dict) -> dict:
-    """Return a copy of the submission dict with fields hidden that a
-    pricing agent must NOT see: the TradeAPP admin Offer, admin_pricing,
-    and any other TradeAPP-side price signals. Everything else (photos,
-    condition, recon, warranty, VIN reports, AI market analysis,
-    AutoTrader deep link, service history etc.) stays visible.
-    """
-    hidden = {"admin_pricing", "offer_to_dealer_zar", "fourbuy_offer_zar",
-              "admin_notes", "admin_price_zar",
-              # Dealer's private deal-tracking info — cost, sale, profit —
-              # must never be visible to pricing agents.
-              "deal"}
-    return {k: v for k, v in sub.items() if k not in hidden}
+def _sanitise_sub_for_pricing_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
+    """The submission as a cover agent from another dealership may see it: an explicit allowlist (core/cover_view)."""
+    return cover_view.for_cover_agent(sub, agent_id)
+
+
+def _agent_report_orders(reports: list, agent_id: Optional[str]) -> list:
+    """Vehicle reports the owner ordered, without who ordered or paid; other agents' cover entries removed."""
+    return cover_view.report_orders(reports, agent_id)
 
 
 @router.patch("/admin/users/{user_id}/pricing-agent")
@@ -164,20 +160,9 @@ async def list_declined_cover_submissions(
     for s in subs:
         if s["id"] in covered_ids:
             continue
-        photos = s.get("photos")
-        thumb = None
-        if isinstance(photos, dict):
-            for k in ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior"):
-                if photos.get(k):
-                    thumb = photos[k]
-                    break
-            if not thumb:
-                thumb = next((v for v in photos.values() if v), None)
-        elif isinstance(photos, list):
-            thumb = photos[0] if photos else None
-        s["thumbnail"] = thumb
-        s["declined_at"] = declined_at_by_id.get(s["id"])
-        ordered[s["id"]] = s
+        card = cover_view.list_card(s)  # allowlisted fields, one checked photo as the thumbnail
+        card["declined_at"] = declined_at_by_id.get(s["id"])
+        ordered[s["id"]] = card
 
     out = [ordered[sid] for sid in sub_ids if sid in ordered]
     return {"submissions": out}
@@ -239,31 +224,13 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
                     logger.warning("list_cover_submissions: handled failure, continuing with: pass", exc_info=True)
                     pass
             continue
-        s["my_cover"] = None
         # If the agent has previously declined this sub (and has NOT
         # since covered it — that branch is handled above), keep it
         # hidden from "available".
         if sid in declined_ids:
             continue
-        # Derive a single "thumbnail" URL from whichever photo role is
-        # present first — the frontend list card renders this. `photos`
-        # in TradeAPP submissions is a dict keyed by role
-        # (front_quarter / front / driver_side / passenger_side / rear / interior) so
-        # we can't just do `photos[0]`.
-        photos = s.get("photos")
-        thumb = None
-        if isinstance(photos, dict):
-            for k in ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior"):
-                if photos.get(k):
-                    thumb = photos[k]
-                    break
-            if not thumb:
-                # Fallback: first non-empty value.
-                thumb = next((v for v in photos.values() if v), None)
-        elif isinstance(photos, list):
-            thumb = photos[0] if photos else None
-        s["thumbnail"] = thumb
-        filtered.append(s)
+        # Allowlisted fields, and the first photo slot holding an allowed image as the list card's thumbnail.
+        filtered.append({**cover_view.list_card(s), "my_cover": None})
     return {"submissions": filtered}
 
 
@@ -322,8 +289,8 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"_id": 0},
     )
     return {
-        "submission": _sanitise_sub_for_pricing_agent(sub),
-        "report_orders": reports,
+        "submission": _sanitise_sub_for_pricing_agent(sub, current["id"]),
+        "report_orders": _agent_report_orders(reports, current["id"]),
         "my_cover": my_cover,
         "cover_cost_zar": COVER_OFFER_COST_ZAR,
     }
@@ -512,20 +479,7 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
         if not s:
             # Sub was hard-deleted after the cover was placed. Skip.
             continue
-        photos = s.get("photos")
-        thumb = None
-        if isinstance(photos, dict):
-            for k in ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior"):
-                if photos.get(k):
-                    thumb = photos[k]
-                    break
-            if not thumb:
-                thumb = next((v for v in photos.values() if v), None)
-        elif isinstance(photos, list):
-            thumb = photos[0] if photos else None
-        s["thumbnail"] = thumb
-        s["my_cover"] = c
-        out.append(s)
+        out.append({**cover_view.list_card(s), "my_cover": c})  # another dealership's car: allowlisted fields
     return {"submissions": out}
 
 

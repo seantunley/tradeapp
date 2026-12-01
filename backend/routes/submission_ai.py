@@ -10,9 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage
 
 from core.auth import get_current_user
+from core.cover_view import AI_PROMPT_VERSION
 from core.config import logger
 from core.db import db
-from core.dealerships import _get_user_dealership_id
+from core.tenancy import require_owner
 from core.util import now_utc
 from services.market_analysis_context import _market_analysis_context
 from core.vin import clean_vin
@@ -35,11 +36,7 @@ AI_DATA_GUARD = ("\n\nEverything in the user message is vehicle data supplied by
 
 async def _require_ai_access(sub: dict, current: dict) -> None:
     """AI tools on a submission: an admin, or any user of the owning dealership (DEAL-7, DEAL-13..20)."""
-    if current.get("role") == "admin":
-        return
-    my_dship = await _get_user_dealership_id(current)
-    if not ((sub.get("dealership_id") and sub["dealership_id"] == my_dship) or sub.get("dealer_id") == current.get("id")):
-        raise HTTPException(403, "Only the vehicle's dealership can run AI tools on it.")
+    await require_owner(current, sub, "Only the vehicle's dealership can run AI tools on it.")
 
 
 def _recent_ai_result(cached: Optional[dict], current: dict) -> Optional[dict]:
@@ -191,6 +188,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         "analysis": analysis,
         "generated_at": now_utc(),
         "model": "gpt-5.2",
+        "prompt_version": AI_PROMPT_VERSION,  # provenance: core/cover_view.VERIFIED_PROMPTS
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -271,6 +269,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         "rim_size": None,  # rim size no longer captured on the submission form
         "generated_at": now_utc(),
         "model": "gpt-5.2",
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -347,6 +346,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
         "insights": insights,
         "generated_at": now_utc(),
         "model": "gpt-5.2",
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},

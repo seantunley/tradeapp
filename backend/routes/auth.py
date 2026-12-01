@@ -38,9 +38,9 @@ from pydantic import BaseModel, EmailStr, Field
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core import login_guard, mfa
-from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, get_current_user, hash_password, is_cover_agent, is_manager,
-                       needs_rehash, password_version, sign_download_grant, validate_new_password,
-                       verify_password)
+from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
+                       hash_password, is_cover_agent, is_manager, needs_rehash, password_version,
+                       sign_download_grant, validate_new_password, verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -472,14 +472,15 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     new_hash = await asyncio.to_thread(hash_password, new_password)
     await db.users.update_one(
         {"id": user_id},
-        {"$set": {
+        # A reset signs the account out everywhere (a stolen session stops working).
+        end_sessions({"$set": {
             "password_hash": new_hash,
             # Reset lockout state so a locked account can log in again
             # immediately after a successful reset.
             "failed_login_count": 0,
             "account_locked_until": None,
             "password_updated_at": datetime.now(timezone.utc).isoformat(),
-        }},
+        }}),
     )
 
     return {"status": "ok", "message": "Password updated. You can now sign in."}
@@ -490,12 +491,14 @@ class DownloadGrantRequest(BaseModel):
 
 
 @router.post("/auth/download-grant")
-async def download_grant(payload: DownloadGrantRequest, current: dict = Depends(get_current_user)):
+async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends(current_session)):
     """A five-minute link token for one document path, for opening it outside the app (in-app browser, file
-    download). The endpoint itself still checks the user may see that document."""
+    download). It ends with the session that asked for it. The endpoint itself still checks the user may see that
+    document."""
     if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
         raise HTTPException(400, "Invalid path")
-    return {"token": sign_download_grant(current["id"], payload.path), "expires_in": DOWNLOAD_GRANT_SECONDS}
+    user, claims = session
+    return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
 @router.get("/auth/me")

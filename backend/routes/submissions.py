@@ -16,6 +16,7 @@ from core.auth import get_current_user, is_cover_agent
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
+from core.tenancy import owns
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket
 from core.storage import _looks_like_base64_image, _valid_front_photo, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
 from core.util import agreement_is_current, is_billable, now_utc
@@ -145,7 +146,7 @@ async def resubmit_submission(
     original = await db.submissions.find_one({"id": sub_id})
     if not original:
         raise HTTPException(404, "Submission not found")
-    if not await _can_access_submission(original, current):
+    if not await owns(current, original):
         raise HTTPException(403, "Not authorized")
     if original.get("retracted") is True:
         raise HTTPException(409, "This submission has already been retracted")
@@ -394,8 +395,10 @@ async def recent_submissions_ticker(
     limit: int = 20,
     current: dict = Depends(get_current_user),
 ):
-    """Cross-dealer recent-submissions feed for the dealer-home ticker."""
+    """Cross-dealer recent-submissions feed for the dealer-home ticker. Other dealerships' entries are anonymous
+    (no name, dealership or id): the feed shows market activity, never who is trading what (tenancy)."""
     limit = max(1, min(int(limit or 20), 50))
+    my_dealership = await _get_user_dealership_id(current)
 
     # Dealer-authored submissions — exclude drafts and retracted
     # Edit & Re-submit originals.
@@ -407,6 +410,7 @@ async def recent_submissions_ticker(
             {
                 "_id": 0,
                 "id": 1,
+                "dealership_id": 1,
                 "dealer_first_name": 1,
                 "company_name": 1,
                 "year": 1,
@@ -449,16 +453,18 @@ async def recent_submissions_ticker(
         created = s.get("created_at") or s.get("submitted_at")
         if not (year and make and model and created):
             continue
+        mine = current.get("role") == "admin" or (my_dealership and s.get("dealership_id") == my_dealership)
         merged.append({
-            "id": s.get("id") or "",
-            "first_name": (s.get("dealer_first_name") or "").strip(),
-            "dealership_name": (s.get("company_name") or "").strip(),
+            "id": (s.get("id") or "") if mine else f"t{len(merged)}",
+            "first_name": (s.get("dealer_first_name") or "").strip() if mine else "A dealer",
+            "dealership_name": (s.get("company_name") or "").strip() if mine else "",
             "year": int(year),
             "make": str(make),
             "model": str(model),
             "derivative": str(s.get("derivative_name") or ""),
             "action": "cover" if s.get("seeking_cover") else "trade",
-            "created_at": str(created),
+            # Another dealership's entry shows only the hour, so it can't be matched to a car by its exact time.
+            "created_at": str(created) if mine else str(created)[:13] + ":00:00+00:00",
         })
 
     for p in public_docs:
@@ -470,7 +476,7 @@ async def recent_submissions_ticker(
         if not (year and make and model and created):
             continue
         merged.append({
-            "id": p.get("id") or "",
+            "id": f"t{len(merged)}",  # a public lead's id is admin-only
             "first_name": "Someone",
             "dealership_name": "",
             "year": int(year),
@@ -562,7 +568,8 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
     # opens the submission; subsequent GETs are instant. Errors are
     # captured on the submission document so the UI can render them.
     try:
-        await _ensure_market_values(sub)
+        if await owns(current, sub):  # a cover agent's read must not start a paid lookup on someone else's car
+            await _ensure_market_values(sub)
     except Exception as e:  # ultra-defensive; helper already swallows errors
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)
     # Attach report orders (dealer-visible list of ordered VIN reports).
@@ -570,6 +577,23 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
+    # Enrich with the submitter's profile pic + cover photo so the
+    # detail page can show a WhatsApp-Business-style header banner
+    # without a separate request. Exposed to EVERY viewer — admins,
+    # owner-dealership members AND pricing agents (SD-7) — so the "Give Cover"
+    # network can see who's submitting the vehicle they're pricing. Done before
+    # the cover-agent view below, which checks the image addresses.
+    submitter_uid = sub.get("submitted_by_user_id") or sub.get("dealer_id")
+    if submitter_uid:
+        submitter = await db.users.find_one(
+            {"id": submitter_uid},
+            {"_id": 0, "profile_pic": 1, "cover_photo": 1},
+        )
+        if submitter:
+            if submitter.get("profile_pic"):
+                sub["submitter_profile_pic"] = submitter["profile_pic"]
+            if submitter.get("cover_photo"):
+                sub["submitter_cover_photo"] = submitter["cover_photo"]
     # If a pricing agent (from a different dealership) is reading the
     # submission via the standard endpoint, strip the TradeAPP admin
     # offer/pricing so their cover isn't anchored by our number.
@@ -579,19 +603,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         and is_cover_agent(current)
         and not is_owner
     ):
-        sub = _sanitise_sub_for_pricing_agent(sub)
-        # Also hide the current price banner + price history — those
-        # reveal what TradeAPP offered.
-        for k in ("price", "price_notes", "price_history", "priced_at",
-                  "declined_at", "declined_note"):
-            sub.pop(k, None)
-        # Strip cover_offer entries from report_orders — a pricing agent
-        # must never see OTHER agents' covers on the same submission.
-        agent_id = current.get("id")
-        sub["report_orders"] = [
-            r for r in (sub.get("report_orders") or [])
-            if r.get("type") != "cover_offer" or r.get("ordered_by") == agent_id
-        ]
+        sub = _sanitise_sub_for_pricing_agent(sub, current.get("id"))  # price, owner's data, other covers
     else:
         # Non-pricing-agent path (owner dealership member OR admin).
         # Attach a derived profit block so the client can render the P&L
@@ -606,22 +618,5 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
         await _enrich_submissions_with_covers([sub])
-
-    # Enrich with the submitter's profile pic + cover photo so the
-    # detail page can show a WhatsApp-Business-style header banner
-    # without a separate request. Now exposed to EVERY viewer — admins,
-    # owner-dealership members AND pricing agents — so the "Give Cover"
-    # network can see who's submitting the vehicle they're pricing.
-    submitter_uid = sub.get("submitted_by_user_id") or sub.get("dealer_id")
-    if submitter_uid:
-        submitter = await db.users.find_one(
-            {"id": submitter_uid},
-            {"_id": 0, "profile_pic": 1, "cover_photo": 1},
-        )
-        if submitter:
-            if submitter.get("profile_pic"):
-                sub["submitter_profile_pic"] = submitter["profile_pic"]
-            if submitter.get("cover_photo"):
-                sub["submitter_cover_photo"] = submitter["cover_photo"]
 
     return {"submission": sub}
