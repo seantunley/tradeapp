@@ -47,7 +47,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
                 ["Job Title (optional)", "job_title"],
                 ["SA ID Number", "sa_id_number"],
                 ["Email", "email"],
-                ["Password (min 6 chars)", "password"],
+                ["Password (min 12 chars)", "password"],
                 ["Referred By (optional code)", "referred_by_code"],
               ].map(([label, key]) => (
                 <View key={key} style={styles.modalField}>

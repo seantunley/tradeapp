@@ -12,7 +12,7 @@ from services.kredo_support import _kredo_502
 from core.auth import get_current_user
 from core.config import logger
 from core.db import db
-from core.dealerships import _can_access_submission
+from core.tenancy import owns
 from core.util import now_utc
 from core.vin import clean_vin
 
@@ -130,7 +130,7 @@ async def kredo_vin_history(
         if not sub:
             raise HTTPException(404, "Submission not found")
         # Dealers may only look up VINs on their own dealership's submissions.
-        if not is_admin and not await _can_access_submission(sub, current):
+        if not is_admin and not await owns(current, sub):
             raise HTTPException(403, "You cannot access this submission")
         # A fresh (paid) lookup is the owning dealership's to order; a cover agent from another dealership may
         # only see what the owner already ordered (RTE-19..28).

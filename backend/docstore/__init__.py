@@ -32,6 +32,7 @@ import os
 import re
 import time
 import weakref
+import ssl
 import zlib
 from typing import Optional
 from collections import deque
@@ -50,6 +51,18 @@ from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's
 
 
 # ----------------------------------------------------------------------------- connection
+
+
+def _tls_options(url: str = "") -> dict:
+    """In production the connection itself verifies the server's certificate and host name (SEC-10), whatever the
+    connection string says. A database on this same machine (loopback) never crosses a network, so it is exempt."""
+    from urllib.parse import urlsplit
+    if os.environ.get("APP_ENV", "production").strip().lower() != "production":
+        return {}
+    if (urlsplit(url).hostname or "") in ("localhost", "127.0.0.1", "::1"):
+        return {}
+    context = ssl.create_default_context()  # CERT_REQUIRED and check_hostname
+    return {"ssl": context}
 
 class _Pool:
     """One asyncpg pool per event loop (tests and scripts each run their own loop)."""
@@ -70,7 +83,8 @@ class _Pool:
         async with lock:
             pool = self._pools.get(loop)
             if pool is None or pool.is_closing():
-                pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")))
+                pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+                                                 **_tls_options(self.url))
                 self._pools[loop] = pool
         return pool
 
@@ -118,6 +132,18 @@ async def _acquire(pool):
     else:
         async with pool.acquire() as c:
             yield c
+
+
+TABLE_WAIT = 30  # seconds a table created inside a transaction waits for a connection before failing loudly
+
+
+@contextlib.asynccontextmanager
+async def _released(pool, conn):
+    """`conn`, acquired from `pool` already, released back to it however the block ends."""
+    try:
+        yield conn
+    finally:
+        await pool.release(conn)
 
 
 async def lock(key: str) -> None:
@@ -290,7 +316,16 @@ class Collection:
         pool = await self._pool.get()
         if not self._ready:
             await self.database._ensure_schema(pool)
-            async with pool.acquire() as conn:
+            # Inside a transaction this needs a second connection; if the pool is held (by transactions queued behind
+            # this one), say so after a bounded wait instead of waiting forever. The fix is docstore.prepare().
+            in_tx = _TX_CONN.get() is not None
+            try:
+                acquired = await pool.acquire(timeout=TABLE_WAIT if in_tx else None)
+            except asyncio.TimeoutError:
+                raise RuntimeError(f"docstore: '{self.name}' was first used inside a transaction and no connection was "
+                                   f"free within {TABLE_WAIT} s to create its table; call docstore.prepare(db, "
+                                   f"['{self.name}']) before the transaction") from None
+            async with _released(pool, acquired) as conn:
                 async with conn.transaction():
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
                     await conn.execute(
@@ -677,7 +712,11 @@ class Collection:
         sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
         async with _acquire(pool) as conn:
             try:
-                await conn.execute(sql)
+                # Two processes creating the same index at once (replicas starting together) can make Postgres
+                # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
+                async with conn.transaction():
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "index:" + idx)
+                    await conn.execute(sql)
             except asyncpg.PostgresError as e:
                 raise OperationFailure(f"index build failed: {e}") from None
         return name

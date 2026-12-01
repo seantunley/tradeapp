@@ -186,8 +186,9 @@ def test_production_requires_a_real_pdf_link_secret():
     """#37 RR-11: production refuses the well-known fallback (or a short secret) for signing public PDF links."""
     import subprocess
     import sys
-    base = {**os.environ, "APP_ENV": "production", "DATABASE_URL": "postgresql://u", "DB_NAME": "x", "JWT_SECRET": "x",
-            "ADMIN_PASSWORD": "x", "PUBLIC_PDF_SECRET": "", "SECRET_KEY": "", "TURNSTILE_TEST_BYPASS_TOKEN": ""}
+    base = {**os.environ, "APP_ENV": "production", "DATABASE_URL": "postgresql://u?sslmode=verify-full", "DB_NAME": "x",
+            "JWT_SECRET": "x",
+            "ADMIN_PASSWORD": "x" * 12, "PUBLIC_PDF_SECRET": "", "SECRET_KEY": "", "TURNSTILE_TEST_BYPASS_TOKEN": ""}
     cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     def start(**env):

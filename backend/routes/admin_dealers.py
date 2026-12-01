@@ -3,18 +3,20 @@ from __future__ import annotations
 
 import asyncio
 import re
+import secrets
 import uuid
 from typing import Optional
 
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr
 from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
-from core.auth import hash_password, require_admin
+from core import login_guard
+from core.auth import end_sessions, hash_password, require_admin, validate_new_password
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.storage import upload_image_to_cloudinary
@@ -38,7 +40,7 @@ class DealerEditRequest(BaseModel):
 
 
 class DealerPasswordReset(BaseModel):
-    new_password: str = Field(min_length=6)
+    new_password: Optional[str] = None  # empty: the server generates a strong one and returns it once
 
 
 class DealerActiveToggle(BaseModel):
@@ -190,7 +192,7 @@ async def admin_update_dealership(
         else:
             await db.users.update_many(
                 {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
-                {"$set": {"active": False, "disabled_by_dealership": True}},
+                end_sessions({"$set": {"active": False, "disabled_by_dealership": True}}),
             )
     fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     return {"dealership": fresh}
@@ -209,6 +211,7 @@ async def admin_add_user_to_dealership(
     existing = await db.users.find_one({"email": payload.email.lower()})
     if existing:
         raise HTTPException(409, "Email already registered")
+    await validate_new_password(payload.password)
 
     # SA ID — 13 digits + valid date of birth + Luhn checksum.
     ok, msg = validate_sa_id(payload.sa_id_number)
@@ -404,11 +407,15 @@ async def admin_reset_dealer_password(
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
+    new_password = payload.new_password or secrets.token_urlsafe(12)  # 16 characters, 96 random bits
+    if payload.new_password:
+        await validate_new_password(new_password)
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"password_hash": await asyncio.to_thread(hash_password, payload.new_password)}},
+        end_sessions({"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}}),
     )
-    return {"status": "password_reset"}
+    await login_guard.clear(user["email"])
+    return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
 
 
 @router.post("/admin/dealers/{dealer_id}/active")
@@ -420,7 +427,9 @@ async def admin_toggle_dealer_active(
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
-    await db.users.update_one({"id": dealer_id}, {"$set": {"active": bool(payload.active)}})
+    # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
+    change = {"$set": {"active": bool(payload.active)}}
+    await db.users.update_one({"id": dealer_id}, change if payload.active else end_sessions(change))
     return {"active": bool(payload.active)}
 
 
@@ -502,7 +511,7 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
     ts = now_utc()
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"archived_at": ts, "active": False}},
+        end_sessions({"$set": {"archived_at": ts, "active": False}}),
     )
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
     return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}
@@ -516,8 +525,11 @@ async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_a
         raise HTTPException(404, "Dealer not found")
     if not user.get("archived_at"):
         raise HTTPException(400, "Dealer is not archived")
+    # Back to active, unless their whole dealership is suspended (it is then restored with the dealership).
+    dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
+    suspended = dship.get("active") is False
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"archived_at": None, "active": True}},
+        {"$set": {"archived_at": None, "active": not suspended, **({"disabled_by_dealership": True} if suspended else {})}},
     )
-    return {"status": "restored"}
+    return {"status": "restored", "active": not suspended}

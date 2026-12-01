@@ -163,6 +163,13 @@ async def _import(args, client, live, pool) -> int:
         except Exception as e:
             print(f"  x {f.name}: cannot be read ({e}). Nothing was changed.")
             return 5
+    # Only this server stamps an AI write-up with the prompt that produced it (core/cover_view.py): imported ones are
+    # treated as unverified, so cover agents see their numbers only until they are regenerated here.
+    for coll, docs in parsed:
+        for d in docs if coll == "submissions" else ():
+            for key in ("market_analysis", "tyre_estimate", "vehicle_insights"):
+                if isinstance(d.get(key), dict):
+                    d[key].pop("prompt_version", None)
     print(f"Preflight ok: {len(parsed)} collections, {sum(len(d) for _, d in parsed)} documents in {src}")
 
     # Without --replace, any existing data at all is refused (and checked again under the cut-over locks).

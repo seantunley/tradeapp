@@ -33,6 +33,11 @@ APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
 if APP_ENV not in APP_ENVS:  # a typo ("prod", "production ") must not quietly switch production checks off
     raise RuntimeError(f"APP_ENV must be one of {', '.join(APP_ENVS)}, not {APP_ENV!r}.")
 IS_PRODUCTION = APP_ENV == "production"
+# Threat detection (core/threat.py): "observe" (the default) records findings and restricts nobody; "enforce" also
+# throttles, holds and locks. Anything else stops start-up.
+THREAT_DETECTION_MODE = os.environ.get("THREAT_DETECTION_MODE", "observe").strip().lower()
+if THREAT_DETECTION_MODE not in ("observe", "enforce"):
+    raise RuntimeError(f"THREAT_DETECTION_MODE must be observe or enforce, not {THREAT_DETECTION_MODE!r}.")
 _bypasses = [name for name, on in (
     ("TURNSTILE_TEST_BYPASS_TOKEN", bool(os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN", "").strip())),
     ("KREDO_CARTRUST_SKIP_HMAC", os.environ.get("KREDO_CARTRUST_SKIP_HMAC", "").strip().lower() in ("1", "true", "yes")),
@@ -44,6 +49,17 @@ if IS_PRODUCTION and _bypasses:
     )
 
 DATABASE_URL = os.environ['DATABASE_URL']  # postgresql://...
+# Production talks to the database only over TLS with the server's certificate checked (SEC-10), so a copied or
+# mistyped connection string can't send queries and passwords in the clear.
+def _verified_tls(url: str) -> bool:
+    """Exactly one sslmode, and it is verify-full; no ssl/sslrootcert overrides that could weaken it."""
+    from urllib.parse import parse_qs, urlsplit
+    query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    return query.get("sslmode") == ["verify-full"] and not ({"ssl", "sslcert", "sslkey", "sslrootcert"} & set(query))
+
+
+if IS_PRODUCTION and not _verified_tls(DATABASE_URL):
+    raise RuntimeError("In production DATABASE_URL must end with ?sslmode=verify-full (TLS with the certificate checked).")
 DB_NAME = os.environ['DB_NAME']
 # JWT signing secret MUST come from the environment — no fallback,
 # because a predictable "dev_secret" default in production would
@@ -66,6 +82,8 @@ if not ADMIN_PASSWORD:
         "ADMIN_PASSWORD environment variable is required. Set it in "
         "backend/.env (dev) or the deployment env panel (prod) before starting the API."
     )
+if IS_PRODUCTION and len(ADMIN_PASSWORD) < 12:  # the seeded admin follows the same rule as every password (SEC-08)
+    raise RuntimeError("ADMIN_PASSWORD must be at least 12 characters in production.")
 
 
 # ============ Cloudinary (image hosting) ============

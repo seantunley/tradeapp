@@ -97,8 +97,8 @@ export function useDealersData() {
         return;
       }
     }
-    if (inviteForm.password.length < 6) {
-      setInviteError("Password must be at least 6 characters");
+    if (inviteForm.password.length < 12) {
+      setInviteError("Password must be at least 12 characters");
       return;
     }
     const digits = inviteForm.sa_id_number.replace(/\D+/g, "");

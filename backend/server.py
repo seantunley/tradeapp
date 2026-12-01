@@ -29,11 +29,10 @@ from core.db import client, db  # noqa: F401
 from core.util import (send_email, agreement_is_current, now_utc, parse_iso, is_billable, _read_kredo_specs, TickerEntry)  # noqa: F401
 
 
-app = FastAPI(
-    openapi_url="/api/openapi.json",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-)
+# The API's own documentation maps every endpoint and field, so production doesn't publish it (SEC-07).
+from core.config import IS_PRODUCTION  # noqa: E402
+_API_DOCS = {"openapi_url": "/api/openapi.json", "docs_url": "/api/docs", "redoc_url": "/api/redoc"}
+app = FastAPI(**({name: None for name in _API_DOCS} if IS_PRODUCTION else _API_DOCS))
 api_router = APIRouter(prefix="/api")
 
 
@@ -257,9 +256,16 @@ app.include_router(billing_router)
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
 app.include_router(governance_router)
+from routes.security_ops import router as security_ops_router  # noqa: E402
+app.include_router(security_ops_router)
+from routes.security_operators import router as security_operators_router  # noqa: E402
+app.include_router(security_operators_router)
 
 # Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
 # and even an error response carries the CORS headers the browser needs to read it.
+# Threat detection runs inside the governance middleware (added first = inner), so it sees the request context.
+from core.threat import ThreatMiddleware  # noqa: E402
+app.add_middleware(ThreatMiddleware, db_getter=lambda: __import__("core.db", fromlist=["db"]).db)
 app.add_middleware(governance.GovernanceMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -277,8 +283,9 @@ app.add_middleware(
         ).split(",")
         if o.strip()
     ],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # Only what the apps send (SEC-13). Accept and Content-Language are always allowed by browsers.
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
 
 
@@ -298,6 +305,16 @@ async def _no_cache_for_authed_api(request, call_next):
     has_auth = any(k.lower() == "authorization" for k in request.headers.keys())
     if path.startswith("/api/") and has_auth:
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
+    # policy that allows nothing; PDFs keep the browser's viewer working.
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "no-referrer")
+    if h.get("content-type", "").startswith("application/json"):
+        h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    if IS_PRODUCTION:
+        h.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
     return response
 
 
