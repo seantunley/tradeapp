@@ -58,14 +58,16 @@ def test_running_statements_are_fingerprints_without_values():
     assert fingerprint("VACUUM FULL")["operation"] == "VACUUM" and fingerprint("frobnicate 1")["operation"] == "OTHER"
 
 
-def _strong_token(user_id="adm", email="admin@example.com", minutes_ago=1, amr=("pwd", "otp")):
-    """A session signed in with an authenticator code `minutes_ago` (the claims #80 adds at sign-in)."""
+def _strong_token(user_id="adm", email="admin@example.com", minutes_ago=1, amr=("pwd", "otp"), pwv=None, sv=0):
+    """A session signed in with an authenticator code `minutes_ago` (the claims #80 adds at sign-in), bound to the
+    session generation `sv` (#83) and the password version `pwv` (#74); None leaves the claim out."""
     import time
     import jwt
     from core.config import JWT_SECRET
     now = time.time()
-    return jwt.encode({"sub": user_id, "email": email, "role": "admin", "exp": now + 3600, "iat": now,
-                       "amr": list(amr), "auth_time": now - minutes_ago * 60}, JWT_SECRET, algorithm="HS256")
+    claims = {"sub": user_id, "email": email, "role": "admin", "exp": now + 3600, "iat": now,
+              "amr": list(amr), "auth_time": now - minutes_ago * 60, "sv": sv, "pwv": pwv}
+    return jwt.encode({k: v for k, v in claims.items() if v is not None}, JWT_SECRET, algorithm="HS256")
 
 
 def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and_alerting(monkeypatch):
@@ -78,7 +80,9 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
         from routes import operations, operations_thresholds
         monkeypatch.setattr(governance, "_db", db)
         url, plain = "/api/operations/thresholds", auth(tokens["admin"])
-        strong = auth(_strong_token())
+        password_hash = (await db.users.find_one({"id": "adm"}))["password_hash"]
+        pwv = operations_thresholds._password_version(password_hash)
+        strong = auth(_strong_token(pwv=pwv))
         out = {"dealer": (await api.get(url, headers=auth(tokens["a"]))).status_code,
                "needs, not operator": (await api.get(url, headers=strong)).json()["change_needs"]}
         await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
@@ -89,7 +93,9 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
         ok = {"revision": rev, "values": {"api_p95_ms": {"warn": 400, "crit": 700}}, "reason": "Tighter launch target"}
         patch = lambda body, h=strong: api.patch(url, json=body, headers=h)  # noqa: E731
         out["password only"] = (await patch(ok, plain)).status_code
-        out["mfa too old"] = (await patch(ok, auth(_strong_token(minutes_ago=11)))).status_code
+        out["mfa too old"] = (await patch(ok, auth(_strong_token(minutes_ago=11, pwv=pwv)))).status_code
+        out["no session generation"] = (await patch(ok, auth(_strong_token(pwv=pwv, sv=None)))).status_code
+        out["no password version"] = (await patch(ok, auth(_strong_token()))).status_code
         out["blank reason"] = (await patch({**ok, "reason": "     "})).status_code
         out["unknown"] = (await patch({**ok, "values": {"nope": {"warn": 1, "crit": 2}}})).status_code
         out["backwards"] = (await patch({**ok, "values": {"api_p95_ms": {"warn": 900, "crit": 700}}})).status_code
@@ -113,24 +119,36 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
             pass
         monkeypatch.setattr(governance, "record", record)
 
-        # Revoked after the request was authorised, before it writes: the change re-reads the actor under lock.
+        # Revoked, or lapsed, after the request was authorised but before it writes: under the lock the actor is
+        # re-read and the session's strong sign-in and expiry are checked again.
+        import time as real_time
+        import types
         real_lock = docstore.lock
-        for name, change in {"operator removed": {"$set": {"security_operator": False}},
-                             "demoted": {"$set": {"role": "dealer"}},
-                             "locked": {"$set": {"security_locked_at": "2026-12-01T00:00:00+00:00"}},
-                             "signed out": {"$set": {"sessions_valid_from": 9_999_999_999}}}.items():
+        for name, change, shift in [("operator removed", {"$set": {"security_operator": False}}, 0),
+                                    ("demoted", {"$set": {"role": "dealer"}}, 0),
+                                    ("locked", {"$set": {"security_locked_at": "2026-12-01T00:00:00+00:00"}}, 0),
+                                    ("signed out", {"$set": {"sessions_valid_from": 9_999_999_999}}, 0),
+                                    ("password changed", {"$set": {"password_hash": "another"}}, 0),
+                                    ("strong sign-in lapsed while waiting", None, 10 * 60),
+                                    ("token expired while waiting", None, 2 * 3600)]:
             fired = []
 
-            async def lock(key, change=change, fired=fired):
+            async def lock(key, change=change, shift=shift, fired=fired):
                 await real_lock(key)
                 if not fired:
                     fired.append(1)
-                    await asyncio.create_task(db.users.update_one({"id": "adm"}, change), context=contextvars.Context())
+                    if change:
+                        await asyncio.create_task(db.users.update_one({"id": "adm"}, change), context=contextvars.Context())
+                    if shift:  # the clock moves on while the change waited for the lock
+                        monkeypatch.setattr(operations_thresholds, "time",
+                                            types.SimpleNamespace(time=lambda: real_time.time() + shift,
+                                                                  monotonic=real_time.monotonic))
             monkeypatch.setattr(docstore, "lock", lock)
             out[name] = (await patch(later)).status_code
             monkeypatch.setattr(docstore, "lock", real_lock)
+            monkeypatch.setattr(operations_thresholds, "time", real_time)
             await db.users.update_one({"id": "adm"}, {"$set": {"role": "admin", "security_operator": True,
-                                                                 "sessions_valid_from": 0},
+                                                                 "sessions_valid_from": 0, "password_hash": password_hash},
                                                         "$unset": {"security_locked_at": ""}})
         out["unchanged"] = (await db.operations_settings.find_one({"id": "thresholds"}))["values"].get("db_latency_ms")
         out["audit"] = [e["details"] for e in await db.audit_events.find({"event": "operations.thresholds"}).to_list(10)]
@@ -160,6 +178,9 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
     assert out["after"]["revision"] == 1 and out["after"]["thresholds"]["api_p95_ms"]["warn"] == 400
     assert out["after"]["thresholds"]["db_latency_ms"]["warn"] == 200      # untouched measures keep their defaults
     assert (out["operator removed"], out["demoted"], out["locked"], out["signed out"]) == (403, 403, 403, 401)
+    assert out["password changed"] == 401 and out["token expired while waiting"] == 401
+    assert out["strong sign-in lapsed while waiting"] == 403
+    assert out["no session generation"] == 401 and out["no password version"] == 401  # legacy claims refused
     assert out["unchanged"] is None                             # neither the failed audit nor a revoked actor wrote
     assert out["audit"] == [{"revision": 1, "before": {"api_p95_ms": None},
                              "after": {"api_p95_ms": {"warn": 400.0, "crit": 700.0}}}]

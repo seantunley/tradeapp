@@ -14,6 +14,7 @@ become #85's shared helpers (core.auth.recent_strong_auth, security_operators._u
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
 from datetime import datetime, timezone
 from typing import Dict, Optional
@@ -59,11 +60,28 @@ def _usable(user: Optional[dict]) -> bool:
                 and (user.get("security_hold_until") or "") <= datetime.now(timezone.utc).isoformat())
 
 
+def _password_version(password_hash: Optional[str]) -> str:
+    """As core.auth.password_version on the security stack (#74): a short fingerprint of the password."""
+    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
+
+
 def _session_current(user: dict, claims: dict) -> bool:
-    """Not signed out since the session began (sessions_valid_from, and the session generation once #83 adds it)."""
+    """Strict, as #85's _session_current: not ended since it began (sessions_valid_from), an integer session
+    generation (sv, #83) equal to the user's now, and a password version (pwv, #74) equal to the current password.
+    A token without sv or pwv (issued before those existed) is refused, never accepted as current."""
     ended = user.get("sessions_valid_from") or 0
-    return not ((ended and claims.get("iat", 0) <= ended)
-                or ("sv" in claims and claims["sv"] != int(user.get("session_gen") or 0)))
+    return (type(claims.get("sv")) is int and claims["sv"] == int(user.get("session_gen") or 0)
+            and isinstance(claims.get("pwv"), str) and claims["pwv"] == _password_version(user.get("password_hash"))
+            and not (ended and float(claims.get("iat") or 0) <= ended))
+
+
+def _still_strong(claims: dict) -> None:
+    """Checked again under the lock: a sign-in that lapsed, or a token that expired, while the change waited doesn't
+    count."""
+    if float(claims.get("exp") or 0) <= time.time():
+        raise HTTPException(401, "Your sign-in has expired. Please sign in again.")
+    if not _strong(claims):
+        raise HTTPException(403, STEP_UP)
 
 
 async def _operator(current: dict = Depends(require_admin), authorization: Optional[str] = Header(None)) -> dict:
@@ -177,6 +195,7 @@ async def change_thresholds(body: ThresholdChange, current: dict = Depends(_oper
             raise HTTPException(403, "Your operator access has changed. Reload and try again.")
         if not _session_current(me, current["_claims"]):
             raise HTTPException(401, "You were signed out. Please sign in again.")
+        _still_strong(current["_claims"])
         doc = await db.operations_settings.find_one({"id": _ID}, {"_id": 0}) or {}
         if doc.get("revision", 0) != body.revision:
             raise HTTPException(409, "The levels were changed by someone else since you loaded them")

@@ -87,6 +87,8 @@ export type HistoryRange = {
   status: "available" | "not_configured";
   minutes?: number;
   truncated?: boolean;
+  /** "observed": coverage counts the servers that reported in each bucket; one silent for a whole bucket isn't known. */
+  coverage_basis?: "observed";
   points: (HistoryBucket & { instance: string })[];
   totals: (HistoryBucket & { servers: number })[];
 };

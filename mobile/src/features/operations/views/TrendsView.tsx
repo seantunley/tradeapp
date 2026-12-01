@@ -61,6 +61,7 @@ export function TrendsView() {
           {hours < 168 ? "Faint line: the period before, shifted onto this one." : "Seven days is all that is kept, so there is no period before."}
           {` All servers together, in ${got.data.minutes ?? 1}-minute points. Requests and errors are exact counts per minute; response time is the slowest 5% of requests in each point (within 2%).`}
           {partial ? ` ${partial} point${partial === 1 ? " is" : "s are"} partly reported (a restart or an outage): their rates are over the minutes reported.` : ""}
+          {" Coverage counts the servers that reported; a server silent for a whole period would not show as missing."}
           {got.data.truncated ? " Too many servers in this range: the oldest points are left out." : ""}
           {got.failing ? " Not updating: showing the last reading." : ""}
         </Text>

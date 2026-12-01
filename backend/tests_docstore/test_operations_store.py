@@ -123,7 +123,8 @@ def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):
         finally:
             await store.close()
             await conn.close()
-        assert got["minutes"] == 2 and not got["truncated"]
+        assert got["minutes"] == 2 and not got["truncated"] and got["coverage_basis"] == "observed"
+        # a bucket in which no server reported at all is absent (unknown), never a point with zero
         mine = next(p for p in got["points"] if p["instance"] == ops.INSTANCE)
         other = next(p for p in got["points"] if p["instance"] == "b")
         assert (mine["requests"], mine["errors"], mine["coverage"]) == (100, 2, 1.0)

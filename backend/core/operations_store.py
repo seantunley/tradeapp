@@ -138,7 +138,9 @@ class OperationsStore:
         step = max(1, hours * 60 // 360)
         async with self.pool.acquire(timeout=2) as conn:
             rows = await conn.fetch(HISTORY_SQL, hours, step, HISTORY_ROWS + 1)
-        out = {"points": [], "totals": [], "minutes": step, "truncated": len(rows) > HISTORY_ROWS}
+        out = {"points": [], "totals": [], "minutes": step, "truncated": len(rows) > HISTORY_ROWS,
+               # There is no inventory of servers that should exist: coverage is of those that reported in the bucket.
+               "coverage_basis": "observed"}
         for r in rows[:HISTORY_ROWS]:
             minutes = r["minutes_reported"]
             point = {"at": r["at"].isoformat(), "minutes": step, "coverage": round(r["instance_minutes"] / (step * (r["servers"] or 1)), 3),
