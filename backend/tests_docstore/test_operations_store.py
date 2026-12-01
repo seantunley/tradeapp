@@ -20,15 +20,17 @@ def _dsn(name: str) -> str:
 
 
 async def _fresh_database() -> str:
-    """A database of its own, so the test never touches a real operations store."""
+    """A database of its own (named after the test database, so parallel runs never share one), so the test never
+    touches a real operations store."""
     import asyncpg
+    name = "ops_store_" + "".join(ch for ch in urlsplit(os.environ["DATABASE_URL"]).path.strip("/") if ch.isalnum() or ch == "_")
     admin = await asyncpg.connect(os.environ["DATABASE_URL"])
     try:
-        await admin.execute("DROP DATABASE IF EXISTS ops_store_test WITH (FORCE)")
-        await admin.execute("CREATE DATABASE ops_store_test")
+        await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        await admin.execute(f'CREATE DATABASE "{name}"')
     finally:
         await admin.close()
-    dsn = _dsn("ops_store_test")
+    dsn = _dsn(name)
     conn = await asyncpg.connect(dsn)
     try:
         await conn.execute(SCHEMA)
