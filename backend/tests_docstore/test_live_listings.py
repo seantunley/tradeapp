@@ -78,7 +78,7 @@ def test_search_caches_and_degrades(monkeypatch):
     async def ok(make, model, c):
         calls.append((make, model, c))
         row = ll._listing(year=c.year_from, variant="1.8 Prestige", price=200000, mileage=80000, colour="White",
-                          location=None, url="u")
+                          location=None, url="https://www.cars.co.za/for-sale/used/2019-toyota-corolla/1")
         return [row, dict(row)], 1                      # a repeated listing is counted once
 
     async def broken(make, model, c):
@@ -157,7 +157,9 @@ Y = ll.Criteria(2019, 2019)
 def _fresh(monkeypatch):
     monkeypatch.setattr(ll, "_cache", OrderedDict())
     monkeypatch.setattr(ll, "_inflight", {})
-    monkeypatch.setattr(net, "_users", {})
+    monkeypatch.setattr(net, "_budgets", {})
+    monkeypatch.setattr(ll, "_failed", {})
+    monkeypatch.setattr(ll, "_waiters", {})
     monkeypatch.setattr(net, "_blocked_until", {})
     monkeypatch.setattr(net, "_global", __import__("collections").deque())
     monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "true")
@@ -165,7 +167,7 @@ def _fresh(monkeypatch):
 
 def row(**kw):
     base = dict(year=2019, variant="1.8 Prestige", price=200000, mileage=80000, colour="White", location=None,
-                url="https://www.cars.co.za/for-sale/used/1", site="carscoza")
+                url="https://www.cars.co.za/for-sale/used/2019-toyota-corolla/1", site="carscoza")
     return ll._listing(**{**base, **kw})
 
 
@@ -205,11 +207,13 @@ def test_bad_rows_and_payloads_never_break_the_search(monkeypatch):
 
 def test_other_years_are_left_out(monkeypatch):
     async def mixed(make, model, c):
-        return [row(url="https://www.cars.co.za/a"), row(year=2015, url="https://www.cars.co.za/b"),
-                row(year=None, url="https://www.cars.co.za/c")], 3
+        base = "https://www.cars.co.za/for-sale/used/2019-toyota-corolla/"
+        return [row(url=base + "a"), row(year=2015, url=base + "b"), row(year=None, url=base + "c")], 3
     monkeypatch.setitem(ll._FETCH, "carscoza", mixed)
     out = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", Y))
-    assert [x["url"] for x in out["listings"]] == ["https://www.cars.co.za/a"] and out["total_on_site"] == 1
+    assert [x["url"][-1] for x in out["listings"]] == ["a"]
+    # The site's own total as it gave it, and what was read and left out beside it (never a subtracted guess).
+    assert out["total_on_site"] == 3 and out["read"] == 3 and out["left_out"]["year"] == 2
 
 
 def test_identical_searches_share_one_fetch_and_the_cache_is_bounded(monkeypatch):

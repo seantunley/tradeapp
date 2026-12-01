@@ -35,23 +35,32 @@ export function siteNames(
 // Hosts each site's adverts and photos live on. The server already drops anything else; the app checks again
 // before opening a link (defence in depth), so a bad record is never opened.
 const SITE_HOSTS: Record<ListingsSite, string[]> = {
-  autotrader: ["www.autotrader.co.za", "img.autotrader.co.za"],
-  webuycars: ["www.webuycars.co.za", "photos.webuycars.co.za"],
-  carscoza: ["www.cars.co.za", "img-ik.cars.co.za"],
+  autotrader: ["www.autotrader.co.za"],
+  webuycars: ["www.webuycars.co.za"],
+  carscoza: ["www.cars.co.za"],
+};
+/** Where each site's photos live: a photo is loaded only from these (never a page host, never anywhere else). */
+const IMAGE_HOSTS: Record<ListingsSite, string[]> = {
+  autotrader: ["img.autotrader.co.za"],
+  webuycars: ["photos.webuycars.co.za"],
+  carscoza: ["img-ik.cars.co.za"],
 };
 
 /** The URL if it is HTTPS on one of the site's own hosts (no credentials, default port), else null. */
-export function safeListingUrl(url: unknown, site: ListingsSite): string | null {
+export function safeListingUrl(url: unknown, site: ListingsSite, hosts: Record<ListingsSite, string[]> = SITE_HOSTS): string | null {
   if (typeof url !== "string" || url.length > 2048) return null;
   try {
     const u = new URL(url);
     const ok = u.protocol === "https:" && !u.username && !u.password && (u.port === "" || u.port === "443")
-      && SITE_HOSTS[site].includes(u.hostname);
+      && hosts[site].includes(u.hostname);
     return ok ? url : null;
   } catch {
     return null;
   }
 }
+
+/** A photo URL if it is HTTPS on the site's own image host, else null: the app loads nothing else. */
+export const safeListingPhoto = (url: unknown, site: ListingsSite) => safeListingUrl(url, site, IMAGE_HOSTS);
 
 /** The site's own search page: the fallback when its results can't be read. */
 export const SITE_SEARCH: Record<ListingsSite, string> = {

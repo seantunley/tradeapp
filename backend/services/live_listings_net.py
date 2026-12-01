@@ -1,38 +1,46 @@
 """Outbound safety for live listings: who we call, how much, how big, and which links we hand to the app.
 
-- Destinations: only the three sites' own hosts, over HTTPS; a redirect is followed only to an approved host of the
-  same site (at most twice), anything else is treated as unavailable.
-- Links and photos returned to the app must be HTTPS on an approved host for that site; anything else is dropped.
-- Load: at most 2 requests in flight per site, a global budget of outbound requests per hour, a per-user budget of
-  fresh searches, response bodies capped in size, and a site that answers 403/429/503 is left alone for a while
-  (Retry-After honoured).
+- Destinations: only the three sites' own hosts, over HTTPS, and only the kind of host the use calls for (a search
+  page or data service to fetch; the advert page for a link; the image host for a photo). A redirect is followed
+  only to an approved host of the same site, at most twice; anything else is treated as unavailable. Proxy settings
+  in the environment are ignored (trust_env=False): requests go straight to the approved hosts.
+- Load, checked and charged on EVERY hop (a redirect is a request too), inside the per-site semaphore so queued work
+  is checked when it actually runs: at most 2 requests in flight per site, a global hourly budget, and a site that
+  answered 403/429/503 is left alone (its Retry-After honoured, in seconds or as a date, bounded to a day) with no
+  further hop after the refusal. Fresh searches are budgeted per user and per dealership; inactive users are pruned.
+- Response bodies are capped in size.
 """
 from __future__ import annotations
 
 import asyncio
 import time
 from collections import deque
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Optional
 from urllib.parse import urlsplit
 
 import httpx
 
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
-HOSTS = {  # where each site's pages, data, adverts and photos live
-    "autotrader": {"www.autotrader.co.za", "img.autotrader.co.za"},
-    "webuycars": {"www.webuycars.co.za", "photos.webuycars.co.za", "appgateway.webuycars.co.za"},
-    "carscoza": {"www.cars.co.za", "img-ik.cars.co.za"},
-}
+PAGES = {"autotrader": {"www.autotrader.co.za"}, "webuycars": {"www.webuycars.co.za"}, "carscoza": {"www.cars.co.za"}}
+IMAGES = {"autotrader": {"img.autotrader.co.za"}, "webuycars": {"photos.webuycars.co.za"},
+          "carscoza": {"img-ik.cars.co.za"}}
+FETCH = {**PAGES, "webuycars": PAGES["webuycars"] | {"appgateway.webuycars.co.za"}}  # WeBuyCars' own search service
+HOSTS = {s: PAGES[s] | IMAGES[s] | FETCH[s] for s in PAGES}
 MAX_BYTES = 4 * 1024 * 1024       # a search page is ~1 MB; anything far bigger is not what we expect
 PER_SITE_CONCURRENCY = 2
-GLOBAL_PER_HOUR = 600             # outbound requests, all sites together
+GLOBAL_PER_HOUR = 600             # outbound requests, all sites together, redirects included
 USER_SEARCHES = (20, 600)         # fresh (uncached) searches per user per 10 minutes
+DEALERSHIP_SEARCHES = (60, 600)   # ... and per dealership
 BACKOFF_S = 600                   # after 403/429/503 without Retry-After
+MAX_BACKOFF_S = 24 * 3600         # the longest pause a site's Retry-After can ask for that we honour as given
+MAX_TRACKED = 5000                # users or dealerships with a budget record; inactive ones are pruned past this
 
 # ponytail: budgets, backoff and semaphores are per process; with several replicas each enforces its own share.
 _sems: dict[str, tuple[object, asyncio.Semaphore]] = {}
 _global: deque = deque()
-_users: dict[str, deque] = {}
+_budgets: dict[str, deque] = {}
 _blocked_until: dict[str, float] = {}
 _http: Optional[httpx.AsyncClient] = None
 
@@ -48,7 +56,7 @@ class Busy(Exception):
 def client() -> httpx.AsyncClient:
     global _http
     if _http is None:
-        _http = httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False,
+        _http = httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False, trust_env=False,
                                   headers={"User-Agent": _UA, "Accept-Language": "en-ZA,en;q=0.9"})
     return _http
 
@@ -60,8 +68,9 @@ async def aclose() -> None:
         _http = None
 
 
-def safe_url(url, site: str) -> Optional[str]:
-    """The URL if it is HTTPS on one of the site's own hosts (no credentials, default port), else None."""
+def safe_url(url, site: str, kind: str = "any") -> Optional[str]:
+    """The URL if it is HTTPS on one of the site's own hosts of this `kind` ("page" for an advert link, "image" for
+    a photo, "fetch" for what we request, "any"), with no credentials and the default port; else None."""
     if not isinstance(url, str) or len(url) > 2048:
         return None
     try:
@@ -69,7 +78,8 @@ def safe_url(url, site: str) -> Optional[str]:
         port = u.port
     except ValueError:
         return None
-    if u.scheme != "https" or u.username or u.password or port not in (None, 443) or u.hostname not in HOSTS[site]:
+    hosts = {"page": PAGES, "image": IMAGES, "fetch": FETCH, "any": HOSTS}[kind][site]
+    if u.scheme != "https" or u.username or u.password or port not in (None, 443) or u.hostname not in hosts:
         return None
     return url.strip()
 
@@ -93,26 +103,58 @@ def _spend(q: deque, limit: int, window: float) -> bool:
     return True
 
 
-def charge_user(user_id: str) -> None:
-    """A fresh search costs the user one from their budget (cached answers are free)."""
-    limit, window = USER_SEARCHES
-    if not _spend(_users.setdefault(user_id, deque()), limit, window):
-        raise Busy("You've run many live-listing searches in a short time. Please try again in a few minutes.")
+def _prune(window: float) -> None:
+    if len(_budgets) <= MAX_TRACKED:
+        return
+    cutoff = time.monotonic() - window
+    for key in [k for k, q in _budgets.items() if not q or q[-1] < cutoff]:
+        del _budgets[key]
+
+
+def charge_search(user_id: str, dealership_id: Optional[str]) -> None:
+    """A fresh search costs one from the user's and the dealership's budgets (cached answers are free). Checked
+    together: a search refused for one budget charges neither."""
+    checks = [(f"user:{user_id}", USER_SEARCHES, "You've")]
+    if dealership_id:
+        checks.append((f"dealership:{dealership_id}", DEALERSHIP_SEARCHES, "Your dealership has"))
+    now = time.monotonic()
+    for key, (limit, window), _ in checks:
+        q = _budgets.setdefault(key, deque())
+        while q and q[0] < now - window:
+            q.popleft()
+    for key, (limit, _), who in checks:
+        if len(_budgets[key]) >= limit:
+            raise Busy(f"{who} run many live-listing searches in a short time. Please try again in a few minutes.")
+    for key, _, _ in checks:
+        _budgets[key].append(now)
+    _prune(max(USER_SEARCHES[1], DEALERSHIP_SEARCHES[1]))
+
+
+def retry_after(value: Optional[str]) -> float:
+    """Seconds to rest from a Retry-After header: seconds or an HTTP date, bounded to [1 s, a day]; else BACKOFF_S."""
+    value = (value or "").strip()
+    try:
+        seconds = float(int(value)) if value.isdigit() else \
+            (parsedate_to_datetime(value) - datetime.now(timezone.utc)).total_seconds()
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return BACKOFF_S
+    return min(MAX_BACKOFF_S, max(1.0, seconds))
 
 
 async def fetch(site: str, method: str, url: str, **kw) -> bytes:
-    """One outbound request to an approved host, within the budgets, with the body capped in size."""
-    if not safe_url(url, site):
+    """One request to an approved host, within the budgets, with the body capped in size. Every hop (redirects too)
+    is checked against the site's rest period and charged to the global budget when it is about to be sent."""
+    if not safe_url(url, site, "fetch"):
         raise SiteUnavailable("not an approved address")
-    if _blocked_until.get(site, 0) > time.monotonic():
-        raise SiteUnavailable("resting after the site asked us to slow down")
-    if not _spend(_global, GLOBAL_PER_HOUR, 3600):
-        raise Busy("Live listings are busy. Please try again shortly.")
     async with _semaphore(site):
         for _hop in range(3):  # a redirect is followed only to an approved host of the same site, at most twice
+            if _blocked_until.get(site, 0) > time.monotonic():
+                raise SiteUnavailable("resting after the site asked us to slow down")
+            if not _spend(_global, GLOBAL_PER_HOUR, 3600):
+                raise Busy("Live listings are busy. Please try again shortly.")
             async with client().stream(method, url, **kw) as r:
                 if r.status_code in (301, 302, 303, 307, 308):
-                    url = safe_url(str(httpx.URL(url).join(r.headers.get("location", ""))), site)
+                    url = safe_url(str(httpx.URL(url).join(r.headers.get("location", ""))), site, "fetch")
                     if url is None:
                         raise SiteUnavailable(f"the site answered {r.status_code} to an unapproved address")
                     continue
@@ -123,8 +165,7 @@ async def fetch(site: str, method: str, url: str, **kw) -> bytes:
 async def _body(site: str, r: httpx.Response) -> bytes:
     """The response body, if the site said yes and it is a sensible size. A 403/429/503 rests the site."""
     if r.status_code in (403, 429, 503):
-        retry = r.headers.get("retry-after", "")
-        _blocked_until[site] = time.monotonic() + (int(retry) if retry.isdigit() else BACKOFF_S)
+        _blocked_until[site] = time.monotonic() + retry_after(r.headers.get("retry-after"))
         raise SiteUnavailable(f"the site answered {r.status_code}")
     if r.status_code != 200:
         raise SiteUnavailable(f"the site answered {r.status_code}")

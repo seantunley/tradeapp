@@ -10,7 +10,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch } from "@/src/api";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
-import { SITE_META, SITE_SEARCH, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 
 type Listing = {
   year: number | null; variant: string; price: number | null; mileage_km: number | null; colour: string | null;
@@ -59,6 +59,7 @@ export function LiveListingsResults({
     ? `${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}`
     : null;
   const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string } | null>(null);
+  const [attempt, setAttempt] = useState(0); // "Try again" re-runs the search
   // The "closest match / all" choice belongs to one search; a new vehicle or site starts on closest match.
   const [scope, setScope] = useState<{ key: string | null; exact: boolean }>({ key: null, exact: true });
   const exactOnly = scope.key === key ? scope.exact : true;
@@ -77,7 +78,7 @@ export function LiveListingsResults({
     return () => { live = false; };
     // names/derivative are folded into `key`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, attempt]);
 
   const header = (sub: string) => (
     <View style={styles.header}>
@@ -112,6 +113,10 @@ export function LiveListingsResults({
       <View style={styles.block} testID="live-listings-unavailable">
         {header(meta.label)}
         <Text style={styles.note}>{current.error || r?.message}</Text>
+        <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
+          onPress={() => { setLoaded(null); setAttempt((n) => n + 1); }}>
+          Try again
+        </Text>
         <SiteLink url={safeListingUrl(r?.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
       </View>
     );
@@ -182,8 +187,8 @@ function ListingCard({ l, title, site, styles, colors }: {
     <TouchableOpacity style={styles.card} onPress={() => openSafe(l.url, site)} testID="live-listings-row"
       accessibilityRole="link" accessibilityLabel={`Open ${title} on ${SITE_META[site].label}`} activeOpacity={0.85}>
       <View style={styles.photoWrap}>
-        {l.photo ? (
-          <Image source={{ uri: l.photo }} style={styles.photo} contentFit="cover" transition={150}
+        {safeListingPhoto(l.photo, site) ? (
+          <Image source={{ uri: safeListingPhoto(l.photo, site)! }} style={styles.photo} contentFit="cover" transition={150}
             accessibilityLabel={title} />
         ) : (
           <Ionicons name="car-outline" size={28} color={colors.textSecondary} />
