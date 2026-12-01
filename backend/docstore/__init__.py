@@ -134,6 +134,18 @@ async def _acquire(pool):
             yield c
 
 
+TABLE_WAIT = 30  # seconds a table created inside a transaction waits for a connection before failing loudly
+
+
+@contextlib.asynccontextmanager
+async def _released(pool, conn):
+    """`conn`, acquired from `pool` already, released back to it however the block ends."""
+    try:
+        yield conn
+    finally:
+        await pool.release(conn)
+
+
 async def lock(key: str) -> None:
     """Inside transaction(): take a lock on `key`, held until the transaction ends (two runs of the same job
     queue instead of interleaving)."""
@@ -304,7 +316,16 @@ class Collection:
         pool = await self._pool.get()
         if not self._ready:
             await self.database._ensure_schema(pool)
-            async with pool.acquire() as conn:
+            # Inside a transaction this needs a second connection; if the pool is held (by transactions queued behind
+            # this one), say so after a bounded wait instead of waiting forever. The fix is docstore.prepare().
+            in_tx = _TX_CONN.get() is not None
+            try:
+                acquired = await pool.acquire(timeout=TABLE_WAIT if in_tx else None)
+            except asyncio.TimeoutError:
+                raise RuntimeError(f"docstore: '{self.name}' was first used inside a transaction and no connection was "
+                                   f"free within {TABLE_WAIT} s to create its table; call docstore.prepare(db, "
+                                   f"['{self.name}']) before the transaction") from None
+            async with _released(pool, acquired) as conn:
                 async with conn.transaction():
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
                     await conn.execute(
