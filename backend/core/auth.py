@@ -149,12 +149,9 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, "User not found")
-    if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
-        raise HTTPException(401, "Account has been deleted")
-    # Suspending or archiving an account, or changing its password, takes effect on sessions already open, not
-    # only at the next sign-in. Admins can't be suspended from the User Manager.
-    if user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False):
-        raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    refused = account_refusal(user, await home_dealership(user))
+    if refused:
+        raise refused
     # At or before: a token issued in the same clock tick as a sign-out counts as signed out (Windows clocks tick
     # in ~15 ms steps, so equal times happen).
     if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
@@ -166,15 +163,37 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
-    # A suspended dealership suspends every member, whatever their own flag says (checked here, centrally).
-    if user.get("role") == "dealer" and user.get("dealership_id"):
-        dship = await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
-        if dship and dship.get("active") is False:
-            raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
     if decoded.get("typ") != "download" and second_factor_required(user) and not SECOND_FACTORS & set(decoded.get("amr") or ()):
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     governance.set_actor(user)
     return user, decoded
+
+
+def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPException]:
+    """Why this account may not act now, or None. The one rule for every request (_session_from_token) and, under
+    the row locks, for every sign-in and factor change (core.mfa.hold), so the two can't drift apart.
+    Suspending or archiving an account takes effect on sessions already open; admins can't be suspended from the
+    User Manager. A suspended home dealership suspends every member, whatever their own flag says. Threat detection
+    (PR #85): a lock waits for an admin; a hold lapses by itself."""
+    if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
+        return HTTPException(401, "Account has been deleted")
+    if (user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False)
+            or (user.get("role") == "dealer" and dealership is not None and dealership.get("active") is False)):
+        return HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    if user.get("security_locked_at"):
+        return HTTPException(401, "This account is locked for security. Please contact TradeAPP.")
+    if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
+        return HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
+    return None
+
+
+async def home_dealership(user: dict, *, locked: bool = False) -> Optional[dict]:
+    """A dealer's own dealership (None for others). `locked`: inside a transaction, its row locked until it commits."""
+    if user.get("role") != "dealer" or not user.get("dealership_id"):
+        return None
+    if locked:
+        return (await db.dealerships.find_locked({"id": user["dealership_id"]}) or [None])[0]
+    return await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
 
 
 async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:

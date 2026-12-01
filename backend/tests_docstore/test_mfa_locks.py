@@ -134,3 +134,55 @@ def test_admin_reset_rechecks_the_admin_under_the_lock(monkeypatch):
 
     r = run(monkeypatch, scenario)
     assert r == {"admin_signed_out": (401, True), "admin_demoted": (403, True), "audited": 0}
+
+
+def test_lock_hold_and_dealership_suspension_racing_a_removal_win(monkeypatch):
+    """The one account rule (core.auth.account_refusal) is checked again under the row locks: a security lock, a
+    security hold or the dealership's suspension committing just before the change opens its transaction wins."""
+    async def scenario(api, tokens, db):
+        _setup(monkeypatch, db)
+        from core import mfa
+        r = {}
+        later = "2999-01-01T00:00:00+00:00"
+        changes = {
+            "locked": lambda: db.users.update_one({"id": "ua"}, {"$set": {"security_locked_at": "2026-12-01T00:00:00+00:00"}}),
+            "held": lambda: db.users.update_one({"id": "ua"}, {"$set": {"security_hold_until": later}}),
+            "dealership_suspended": lambda: db.dealerships.update_one({"id": "DA"}, {"$set": {"active": False}}),
+        }
+        for name, change in changes.items():
+            await db.users.update_one({"id": "ua"}, {"$set": {"session_gen": 0, "is_manager": False},
+                                                      "$unset": {"security_locked_at": "", "security_hold_until": ""}})
+            await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": True}})
+            pw = (await db.users.find_one({"id": "ua"}))["password_hash"]
+            await db.user_mfa.update_one({"user_id": "ua"}, {"$set": {"totp_secret": mfa._seal(b"k" * 20)}},
+                                         upsert=True)
+            _racing(monkeypatch, change)
+            got = await api.delete("/api/auth/mfa/totp", headers=_session("ua", "a@example.com", "dealer", pw))
+            r[name] = (got.status_code, bool((await mfa.get("ua")).get("totp_secret")))
+            # and on any request afterwards, by the same rule
+            me = await api.get("/api/auth/me", headers=_session("ua", "a@example.com", "dealer", pw))
+            r[name + " next request"] = me.status_code
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["locked"] == (401, True) and r["held"] == (429, True) and r["dealership_suspended"] == (401, True)
+    assert r["locked next request"] == 401 and r["held next request"] == 429 and r["dealership_suspended next request"] == 401
+
+
+def test_under_the_lock_a_session_must_be_unexpired_and_recently_confirmed():
+    """A step-up that lapsed, or a token that expired, while the request waited for the lock doesn't count."""
+    import time
+
+    import pytest
+    from fastapi import HTTPException
+    from core import mfa
+    from core.auth import STEP_UP_SECONDS
+    user = {"id": "u", "role": "dealer", "session_gen": 0}
+    now = time.time()
+    fresh = {"sv": mfa.epoch(user), "exp": now + 60, "auth_time": now - 5}
+    assert mfa._still(user, None, fresh, "x") is user
+    for claims, status in (({**fresh, "exp": now - 1}, 401), ({**fresh, "auth_time": now - STEP_UP_SECONDS - 1}, 428)):
+        with pytest.raises(HTTPException) as e:
+            mfa._still(user, None, claims, "x")
+        assert e.value.status_code == status
+    assert mfa._still(user, None, {"sv": mfa.epoch(user)}, "x") is user  # a sign-in ticket carries neither

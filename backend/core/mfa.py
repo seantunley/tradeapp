@@ -35,7 +35,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
-from core.auth import SECOND_FACTORS, _epoch, end_sessions, password_version, sign_token
+from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account_refusal, end_sessions, home_dealership,
+                       password_version, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import JWT_SECRET, MFA_ENCRYPTION_KEY, logger
 from core.db import db
@@ -116,25 +117,43 @@ def epoch(user: dict) -> int:
     return _epoch(user)
 
 
-def _still(user: Optional[dict], claims: dict, refused: str) -> dict:
-    """`user`, read under its row lock, if the session or ticket `claims` describe is still the one checked: the
-    account not deleted, archived or suspended; the same session generation (sv) and password (pwv; None: a token
-    that carried none); and, when `amr` is given, a second factor in it if the user's role needs one now (promoted
-    since). Else 401 `refused`."""
-    if (not user or user.get("deleted_at") or user.get("archived_at")
-            or (user.get("role") != "admin" and user.get("active") is False)
-            or claims.get("sv") != epoch(user)
+def _still(user: Optional[dict], dealership: Optional[dict], claims: dict, refused: str) -> dict:
+    """`user` (and its home `dealership`), read under their row locks, if the session or ticket `claims` describe is
+    still the one checked, else an error:
+      * the account may act now (core.auth.account_refusal: not deleted, archived, suspended, in a suspended
+        dealership, security-locked or on a security hold), with that rule's own status and message;
+      * the same session generation (sv) and password (pwv; None: a token that carried none), else 401 `refused`;
+      * when `amr` is given, a second factor in it if the user's role needs one now (promoted since), else 401;
+      * a session token (exp, auth_time present): not expired (401), and its password or factor checked within
+        STEP_UP_SECONDS (428: confirm it's you), so a step-up that lapsed while the request waited doesn't count."""
+    if not user:
+        raise HTTPException(401, refused)
+    problem = account_refusal(user, dealership)
+    if problem:
+        raise problem
+    if (claims.get("sv") != epoch(user)
             or (claims.get("pwv") is not None and claims["pwv"] != password_version(user.get("password_hash")))
             or ("amr" in claims and required(user) and not SECOND_FACTORS & set(claims["amr"] or ()))):
         raise HTTPException(401, refused)
+    now = time.time()
+    if "exp" in claims and float(claims["exp"]) <= now:
+        raise HTTPException(401, EXPIRED)
+    if "auth_time" in claims and now - float(claims["auth_time"] or 0) > STEP_UP_SECONDS:
+        raise HTTPException(428, STEP_UP)
     return user
 
 
 async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT) -> dict:
-    """Inside a transaction: the user's row, locked (SELECT ... FOR UPDATE) until it commits, and checked (_still).
-    A sign-out, reset, suspension or promotion writes that row, so it either committed before and is seen here, or
-    waits until this change has committed and then ends its sessions too."""
-    return _still((await db.users.find_locked({"id": user_id}) or [None])[0], claims, refused)
+    """Inside a transaction: the user's row and their home dealership's, locked (SELECT ... FOR UPDATE) until it
+    commits, and checked (_still). A sign-out, reset, suspension (of the account or the dealership), security lock
+    or promotion writes one of those rows, so it either committed before and is seen here, or waits until this
+    change has committed. The dealership is locked first, the order a dealership suspension takes them in."""
+    seen = await db.users.find_one({"id": user_id}, {"_id": 0, "role": 1, "dealership_id": 1}) or {}
+    dealership = await home_dealership(seen, locked=True)
+    user = (await db.users.find_locked({"id": user_id}) or [None])[0]
+    if user and (user.get("role"), user.get("dealership_id")) != (seen.get("role"), seen.get("dealership_id")):
+        raise HTTPException(409, "Your account changed while this was being saved. Try again.")
+    return _still(user, dealership, claims, refused)
 
 
 async def _end_all(user_id: str, *, challenges: bool = True) -> int:
@@ -346,7 +365,7 @@ async def reset(user_id: str, admin_id: str, claims: dict) -> int:
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
         rows = {u["id"]: u for u in await db.users.find_locked({"id": {"$in": [admin_id, user_id]}})}
-        if _still(rows.get(admin_id), claims, SIGNED_OUT).get("role") != "admin":
+        if _still(rows.get(admin_id), None, claims, SIGNED_OUT).get("role") != "admin":  # admins have no dealership
             raise HTTPException(403, "Admin access required")
         target = rows.get(user_id)
         if not target:
