@@ -38,8 +38,8 @@ from pydantic import BaseModel, EmailStr, Field
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core import login_guard
-from core.auth import (DOWNLOAD_GRANT_SECONDS, get_current_user, hash_password, is_cover_agent, is_manager, needs_rehash,
-                       sign_download_grant, sign_token, validate_new_password, verify_password)
+from core.auth import (DOWNLOAD_GRANT_SECONDS, end_sessions, get_current_user, hash_password, is_cover_agent, is_manager,
+                       needs_rehash, sign_download_grant, sign_token, validate_new_password, verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -432,6 +432,7 @@ async def reset_password(payload: ResetPasswordRequest):
             "failed_login_count": 0,
             "account_locked_until": None,
             "password_updated_at": datetime.now(timezone.utc).isoformat(),
+            **end_sessions(),  # a reset signs the account out everywhere (a stolen session stops working)
         }},
     )
 

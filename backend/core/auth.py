@@ -69,11 +69,13 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
 
 
 def sign_token(user_id: str, email: str, role: str) -> str:
+    now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
         "email": email,
         "role": role,
-        "exp": datetime.now(timezone.utc) + timedelta(seconds=JWT_EXPIRES_IN),
+        "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
+        "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
     }
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
@@ -109,8 +111,19 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dic
         raise HTTPException(401, "User not found")
     if user.get("deleted_at"):  # soft-deleted accounts cannot use the API on any path
         raise HTTPException(401, "Account has been deleted")
+    # Suspending or archiving an account, or changing its password, takes effect on sessions already open, not
+    # only at the next sign-in. Admins can't be suspended from the User Manager.
+    if user.get("archived_at") or (user.get("role") != "admin" and user.get("active") is False):
+        raise HTTPException(401, "This account is suspended. Please contact TradeAPP.")
+    if decoded.get("iat", 0) < (user.get("sessions_valid_from") or 0):
+        raise HTTPException(401, "You were signed out. Please sign in again.")
     governance.set_actor(user)
     return user
+
+
+def end_sessions() -> dict:
+    """The $set that signs a user out everywhere: every token issued before now stops working."""
+    return {"sessions_valid_from": datetime.now(timezone.utc).timestamp()}
 
 
 async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:

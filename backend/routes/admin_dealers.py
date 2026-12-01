@@ -16,7 +16,7 @@ from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
 from core import login_guard
-from core.auth import hash_password, require_admin, validate_new_password
+from core.auth import end_sessions, hash_password, require_admin, validate_new_password
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.storage import upload_image_to_cloudinary
@@ -412,7 +412,7 @@ async def admin_reset_dealer_password(
         await validate_new_password(new_password)
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}},
+        {"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password), **end_sessions()}},
     )
     await login_guard.clear(user["email"])
     return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
@@ -523,8 +523,11 @@ async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_a
         raise HTTPException(404, "Dealer not found")
     if not user.get("archived_at"):
         raise HTTPException(400, "Dealer is not archived")
+    # Back to active, unless their whole dealership is suspended (it is then restored with the dealership).
+    dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
+    suspended = dship.get("active") is False
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"archived_at": None, "active": True}},
+        {"$set": {"archived_at": None, "active": not suspended, **({"disabled_by_dealership": True} if suspended else {})}},
     )
-    return {"status": "restored"}
+    return {"status": "restored", "active": not suspended}
