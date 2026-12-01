@@ -3,7 +3,8 @@
 Client decision SD-7 (1 December 2026): cover agents see who submitted the car (name, dealership, profile photo)
 and the paid vehicle data (vehicle reports, TransUnion values, AI analysis, reconditioning lines). They never see
 TradeAPP's price, the owner's offer, deal, billing or stock data, contact details, user ids, who ordered or paid
-for a report, or other agents' covers.
+for a report, or other agents' covers. The AI's trade price estimate and margin are hidden until the client
+confirms under SD-7 (they could be read as TradeAPP's offer).
 
 Typed projections, default deny. Every field a cover agent receives is named below with its type: a number in a
 sensible range (never a bool), a value from a fixed list, a date, a bool, a short code (VIN, engine number, M&M
@@ -18,7 +19,8 @@ Free text is refused unless classified here:
   * Dealer-typed fields are shown only as the app's fixed choices (service history, paint quality, windscreen,
     accident types, reconditioning categories); anything else typed into them is dropped.
   * Narrative is allowed only from TradeAPP's own AI write-ups (market analysis, tyre estimate, vehicle insights),
-    whose prompts carry vehicle data only: make, model, derivative, year, mileage, ratings, the app's fixed
+    written after the prompt fix (AI_PROMPT_FIX_AT; older ones show only their typed numbers), whose prompts
+    carry vehicle data only: make, model, derivative, year, mileage, ratings, the app's fixed
     choices, reconditioning amounts, TransUnion values and report counts; never the owner's offer, TradeAPP's
     price, deal data or contact details (tests_docstore/test_tenancy.py checks the market-analysis prompt). The
     model's unparsed `raw` reply is not narrative and is dropped.
@@ -29,13 +31,15 @@ All allowed text is length-capped and also passes `_text`, which hides e-mail ad
 defence in depth, not the boundary.
 
 Images: https://res.cloudinary.com/<our cloud>/image/upload/... only (query and fragment removed), or a legacy
-data:image/{jpeg,png,webp} photo up to 3 MB, re-encoded so no camera metadata (EXIF, GPS) survives. The six
+data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
+camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB. The six
 known photo slots, five photos per reconditioning line. Raw upstream error text is never passed on."""
 from __future__ import annotations
 
 import base64
 import io
 import re
+from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
@@ -137,8 +141,14 @@ def _image(v: Any) -> Optional[str]:
     return f"https://res.cloudinary.com{u.path}"
 
 
+MAX_INLINE_PIXELS = 25_000_000   # a 3 MB photo that declares more is a decompression bomb, not a photo
+MAX_INLINE_BYTES = 3_000_000     # the re-encoded photo is no bigger than the stored one may be
+
+
 def _data_image(v: str) -> Optional[str]:
-    """A legacy photo stored inline (before Cloudinary, or when an upload failed), re-encoded without metadata."""
+    """A legacy photo stored inline (before Cloudinary, or when an upload failed), re-encoded without metadata.
+    Image.open reads only the header, so the declared size is refused before any pixel is decoded; only the
+    first frame is written, and an output over MAX_INLINE_BYTES is dropped."""
     from PIL import Image
     m = _DATA_IMAGE.fullmatch(v)
     if not m:
@@ -146,11 +156,13 @@ def _data_image(v: str) -> Optional[str]:
     # ponytail: re-encoded on every read; cache or migrate legacy inline photos to Cloudinary if reads get slow.
     try:
         with Image.open(io.BytesIO(base64.b64decode(m.group(2)))) as im:
-            if (im.format or "").lower() != m.group(1) or im.width * im.height > 40_000_000:
+            if (im.format or "").lower() != m.group(1) or im.width * im.height > MAX_INLINE_PIXELS:
                 return None
             out = io.BytesIO()
             im.save(out, format=im.format)  # Pillow writes no EXIF, XMP or text chunks unless asked to
     except Exception:
+        return None
+    if out.tell() > MAX_INLINE_BYTES:
         return None
     return f"data:image/{m.group(1)};base64,{base64.b64encode(out.getvalue()).decode('ascii')}"
 
@@ -212,20 +224,42 @@ _CONFIDENCE = _enum("low", "medium", "high")
 _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 
 
-def _ai(key: str, **result: Field) -> Field:
-    return _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400),
+# Write-ups generated before the prompt fix (commit 183e077: dealer answers reach the prompt only as the app's fixed
+# choices) may echo text a dealer typed. For those only the typed numbers are shown, no narrative or labels;
+# regenerating one gives it a new generated_at and its narrative back.
+AI_PROMPT_FIX_AT = datetime(2026, 12, 1, 9, 10, 9, tzinfo=timezone.utc)  # 183e077: 2026-12-01T11:10:09+02:00
+
+
+def _after_prompt_fix(v: Any) -> bool:
+    try:
+        t = datetime.fromisoformat(str(v).strip())
+    except ValueError:
+        return False  # no readable date: treated as old
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= AI_PROMPT_FIX_AT
+
+
+def _ai(key: str, numeric: tuple[str, ...], **result: Field) -> Field:
+    """`numeric`: the typed number fields kept for a write-up from before the prompt fix."""
+    full = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400),
                                                                      **result)})
+    legacy = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE,
+                                                                       **{k: result[k] for k in numeric})})
+    return lambda v: (full if isinstance(v, dict) and _after_prompt_fix(v.get("generated_at")) else legacy)(v)
 
 
-_MARKET_ANALYSIS = _ai("analysis", estimated_market_range_zar=_RANGE, trade_price_estimate_zar=_ZAR,
-                       retail_price_estimate_zar=_ZAR, recon_impact_zar=_ZAR, margin_pct=_num(0, 100),
+# The AI's trade price estimate and margin are hidden until the client confirms under SD-7: TradeAPP's price is
+# confidential, and an AI "trade price" (retail less 15 %) could be read as TradeAPP's offer.
+_MARKET_ANALYSIS = _ai("analysis", ("estimated_market_range_zar", "retail_price_estimate_zar", "recon_impact_zar"),
+                       estimated_market_range_zar=_RANGE, retail_price_estimate_zar=_ZAR, recon_impact_zar=_ZAR,
                        year_positioning=_narrative(600), mileage_positioning=_narrative(600),
                        listings_summary=_narrative(800), kredo_alignment=_narrative(600),
                        key_factors=_list(_narrative(300), 10))
-_TYRE_ESTIMATE = _ai("estimate", tyre_spec=_label(40), per_tyre_range_zar=_RANGE, set_of_four_zar=_RANGE,
+_TYRE_ESTIMATE = _ai("estimate", ("per_tyre_range_zar", "set_of_four_zar", "fitment_and_balance_zar",
+                                  "total_replacement_estimate_zar"),
+                     tyre_spec=_label(40), per_tyre_range_zar=_RANGE, set_of_four_zar=_RANGE,
                      fitment_and_balance_zar=_ZAR, total_replacement_estimate_zar=_ZAR,
                      recommended_brands=_list(_label(40), 6), notes=_narrative(400))
-_VEHICLE_INSIGHTS = _ai("insights",
+_VEHICLE_INSIGHTS = _ai("insights", (),
                         recalls=_list(_obj(title=_label(120), summary=_narrative(400),
                                            severity=_CONFIDENCE, year_range=_label(20)), 20),
                         common_issues=_list(_obj(title=_label(120), summary=_narrative(400),
