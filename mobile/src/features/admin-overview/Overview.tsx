@@ -88,7 +88,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 56 }}>
-      <View style={{ width: "100%", maxWidth: 1200, alignSelf: "center", gap: 20 }}>
+      <View style={{ width: "100%", gap: 20 }}>
         <PageHeader
           title="Overview"
           description={today()}

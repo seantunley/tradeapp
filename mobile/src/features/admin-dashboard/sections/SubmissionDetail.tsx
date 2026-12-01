@@ -84,7 +84,7 @@ export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 64 }}>
       <View
-        style={{ width: "100%", maxWidth: 1280, alignSelf: "center" }}
+        style={{ width: "100%" }}
         onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}
       >
         <SubmissionHeader screen={screen} />

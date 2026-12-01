@@ -482,7 +482,7 @@ export function AdminPage({
   const { c } = useAdminUi();
   const pad = Platform.OS === "web" ? 32 : 16;
   const inner = (
-    <View style={{ width: "100%", maxWidth: 1200, alignSelf: "center", flex: scroll ? undefined : 1 }}>{children}</View>
+    <View style={{ width: "100%", flex: scroll ? undefined : 1 }}>{children}</View>
   );
   return scroll ? (
     <ScrollView

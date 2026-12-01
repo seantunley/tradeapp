@@ -717,7 +717,7 @@ function SlotEditorModal({
 function makeStyles(colors: CockpitPalette) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    scroll: { padding: Platform.OS === "web" ? 32 : spacing.lg, gap: spacing.lg, width: "100%", maxWidth: 1264, alignSelf: "center" },
+    scroll: { padding: Platform.OS === "web" ? 32 : spacing.lg, gap: spacing.lg, width: "100%" },
 
     headerRow: {
       flexDirection: "row",

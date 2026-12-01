@@ -222,7 +222,7 @@ export default function AdminBillingCockpit() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 56 }}>
-    <View style={{ width: "100%", maxWidth: 1200, alignSelf: "center" }}>
+    <View style={{ width: "100%" }}>
       <PageHeader
         title="Billing"
         description="Prepaid wallets, monthly invoices and payments for every dealer. Invoices are issued automatically on the 1st for the month before."

@@ -77,9 +77,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   homeWrap: {
     padding: spacing.xl,
     gap: spacing.lg,
-    maxWidth: 1400,
     width: "100%",
-    alignSelf: "center",
     backgroundColor: colors.bg,
   },
   homeHeader: { gap: 6 },

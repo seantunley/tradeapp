@@ -148,7 +148,7 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
   rightPane: { flex: 1, backgroundColor: colors.bg },
   detailEmpty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
   detailEmptyText: { color: colors.textSecondary, fontSize: 15 },
-  detailScroll: { padding: spacing.xl, maxWidth: 1200, gap: spacing.md, alignSelf: "center", width: "100%" },
+  detailScroll: { padding: spacing.xl, gap: spacing.md, width: "100%" },
   // -------- Admin dealer banner + hero title --------
   adminDealerBanner: {
     marginBottom: spacing.md,
