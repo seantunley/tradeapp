@@ -329,7 +329,7 @@ async def assert_dealership_active(dealership_id: str, feature: str = "this feat
 
 
 # Read or written inside a guarded purchase: the wallet ledgers, plus what the purchase paths insert.
-SPEND_COLLECTIONS = ("dealerships", "dealer_payments", "submissions", "vin_report_orders", "report_orders",
+SPEND_COLLECTIONS = ("users", "dealer_groups", "dealerships", "dealer_payments", "submissions", "vin_report_orders", "report_orders",
                      "deposit_refunds", "cover_offers")
 # Everything a money transaction touches (payments, refunds, invoices): created before the transaction starts, since
 # a collection's first use in a process takes a connection of its own (#37 RR-28).
@@ -338,21 +338,20 @@ MONEY_COLLECTIONS = SPEND_COLLECTIONS + ("counters", "dealer_invoices", "invoice
 
 
 @contextlib.asynccontextmanager
-async def spend_guard(dealership_id: Optional[str], feature: str, user: Optional[dict] = None):
+async def spend_guard(dealership_id: Optional[str], feature: str, user: dict):
     """One purchase per dealership at a time (#37 RR-4). Inside the block the balance is checked fresh, under a
     lock held until the block's transaction commits, and the caller writes its charge (or its in-flight order) in
     the block. A second purchase waits, then sees the first one, so simultaneous purchases can't all pass a check
-    made before any of them was charged. With `user` (whoever is buying), their right to charge this dealership is
-    checked again in the same transaction (core.tenancy.recheck_reach)."""
+    made before any of them was charged. `user` (whoever is buying) is required: their right to charge this
+    dealership is checked again in the same transaction, on locked rows (core.tenancy.recheck_reach)."""
     if not dealership_id:
         yield
         return
     await docstore.prepare(_db, SPEND_COLLECTIONS)  # before the transaction takes its connection (#37 RR-22)
     async with docstore.transaction(_db):
         await docstore.lock("wallet-spend:" + dealership_id)
-        if user is not None:
-            from core.tenancy import recheck_reach
-            await recheck_reach(user, dealership_id)
+        from core.tenancy import recheck_reach
+        await recheck_reach(user, dealership_id)
         await assert_dealership_active(dealership_id, feature)
         yield
 

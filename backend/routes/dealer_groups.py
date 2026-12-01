@@ -113,7 +113,6 @@ async def set_membership(user_id: str, payload: Membership, current: dict = Depe
     if payload.group_id and (user.get("active") is False or user.get("archived_at") or user.get("deleted_at")):
         raise HTTPException(400, "A suspended or archived user can't be made a group manager.")
     async with docstore.transaction(db):  # checked and changed under the group's lock, audited in the same commit
-        await docstore.lock(f"user-reach:{user_id}")  # waits for a purchase in flight (tenancy.recheck_reach)
         if payload.group_id:
             await docstore.lock(_lock_key(payload.group_id))
             if not await db.dealer_groups.find_one({"id": payload.group_id}, {"_id": 1}):

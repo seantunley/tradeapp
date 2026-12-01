@@ -94,34 +94,45 @@ async def owns(user: dict, record: dict, write: Optional[bool] = None) -> bool:
 
 
 async def recheck_reach(user: dict, dealership_id: str) -> None:
-    """Inside a paid write's transaction (billing.spend_guard): may this user still charge this dealership? Sign-in
-    read their account, group and dealerships at the start of the request; a suspension, archive, lock or group
-    change committed since then is seen here. Each revocation takes one of the locks taken here (the dealership's
-    wallet-spend lock is the caller's, then user-reach, then dealer-group), so none can commit between this check
-    and the charge."""
-    import docstore
+    """Inside a paid write's transaction (billing.spend_guard): may this session still charge this dealership?
+
+    Sign-in read the account, its group and dealerships when the request started. Here every row that can revoke
+    that is read again FOR UPDATE: the user (sign-out, password change or reset, MFA change, suspension, archive,
+    deletion, security lock or hold, group membership), the dealership charged and the user's home dealership
+    (suspension, archive), and the group (its dealerships, its deletion). Every revocation, whichever route makes it,
+    writes one of these rows, so it either committed before this check and is seen, or waits for the row lock until
+    the purchase has committed. One protocol, no per-route lock to forget. The session itself is checked as on
+    every request: ended (sessions_valid_from, sv) or issued under another password (pwv) refuses."""
+    from datetime import datetime, timezone
+
+    from core.auth import password_version
     from core.db import db
     if user.get("role") == "admin":
         return
     if user.get("view_all"):
         raise HTTPException(400, ALL_REFUSED)
-    await docstore.lock(f"user-reach:{user['id']}")
-    me = await db.users.find_one({"id": user["id"]}, {"_id": 0, "active": 1, "archived_at": 1, "deleted_at": 1,
-                                                       "security_locked_at": 1, "dealership_id": 1, "dealer_group_id": 1})
+    me = (await db.users.find_locked({"id": user["id"]}) or [None])[0]
     if not me or not live(me) or me.get("security_locked_at"):
         raise HTTPException(403, "Your account is no longer active.")
-    if not live(await db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "active": 1, "archived_at": 1,
-                                                                         "deleted_at": 1})):
+    if (me.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
+        raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
+    session = user.get("_session") or {}
+    ended = me.get("sessions_valid_from") or 0
+    if (ended and session.get("iat", 0) <= ended) or (session.get("sv") is not None and session["sv"] != ended) \
+            or (session.get("pwv") and session["pwv"] != password_version(me.get("password_hash"))):
+        raise HTTPException(401, "You were signed out. Please sign in again.")
+    home = me.get("dealership_id")
+    rows = {d["id"]: d for d in await db.dealerships.find_locked({"id": {"$in": list({dealership_id, home} - {None})}})}
+    if not live(rows.get(dealership_id)):
         raise HTTPException(403, "That dealership is suspended or no longer exists.")
-    if dealership_id == me.get("dealership_id"):
+    if home and not live(rows.get(home)):
+        raise HTTPException(403, "Your dealership is suspended. Please contact TradeAPP.")
+    if dealership_id == home:
         return
     gid = me.get("dealer_group_id")
-    if gid:
-        await docstore.lock(f"dealer-group:{gid}")
-        group = await db.dealer_groups.find_one({"id": gid}, {"_id": 0, "dealership_ids": 1})
-        if group and dealership_id in (group.get("dealership_ids") or []):
-            return
-    raise HTTPException(403, "That dealership is not one of yours.")
+    group = (await db.dealer_groups.find_locked({"id": gid}) or [None])[0] if gid else None
+    if not group or dealership_id not in (group.get("dealership_ids") or []):
+        raise HTTPException(403, "That dealership is not one of yours.")
 
 
 async def require_owner(user: dict, record: dict, message: str = "Not authorized") -> None:

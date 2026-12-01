@@ -240,53 +240,83 @@ def test_every_purchase_rechecks_who_is_buying():
 
 
 def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
+    """Every revocation, by any route, is seen by a purchase or waits for it (locked rows, core.tenancy)."""
     async def scenario(api, tokens, db, g):
+        import time
         from routes import billing
         await db.dealerships.update_many({}, {"$set": {"pay_in_arrears": True}})  # wallet balance is not under test
         adm = auth(tokens["admin"])
-        # What sign-in attached at the start of the request: a manager of the group, acting for DB.
-        stale = {"id": "ua", "role": "dealer", "dealership_id": "DB", "dealership_ids": ["DA", "DB"],
-                 "dealer_group_id": g["id"]}
+        ua = await db.users.find_one({"id": "ua"})
+        from core.auth import password_version
 
-        async def buy(user=stale, dealership="DB"):
+        def session():  # what sign-in attached when the request started: a group manager acting for DB
+            return {"id": "ua", "role": "dealer", "dealership_id": "DB", "dealership_ids": ["DA", "DB"],
+                    "dealer_group_id": g["id"], "_session": {"iat": time.time(), "sv": ua.get("sessions_valid_from") or 0,
+                                                             "pwv": password_version(ua["password_hash"])}}
+
+        async def buy(user=None, dealership="DB"):
             try:
-                async with billing.spend_guard(dealership, "test", user):
+                async with billing.spend_guard(dealership, "test", user or session()):
                     return 200
             except Exception as e:  # HTTPException
                 return getattr(e, "status_code", repr(e))
 
-        out = {"member": await buy(), "all view": await buy({**stale, "view_all": True})}
+        out = {"member": await buy(), "all view": await buy({**session(), "view_all": True})}
+        stale = session()
         await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
-        out["removed from group"] = await buy()
+        out["removed from group"] = await buy(stale)
         out["own dealership still fine"] = await buy(dealership="DA")
         await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
         await api.patch("/api/admin/dealerships/DB", json={"active": False}, headers=adm)
         out["target suspended"] = await buy()
         await api.patch("/api/admin/dealerships/DB", json={"active": True}, headers=adm)
-        await api.post("/api/admin/dealers/ua/active", json={"active": False}, headers=adm)
-        out["buyer suspended"] = await buy()
-        await api.post("/api/admin/dealers/ua/active", json={"active": True}, headers=adm)
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": False}})
+        out["home suspended"] = await buy()
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": True}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"security_hold_until": "2999-01-01T00:00:00+00:00"}})
+        out["security hold"] = await buy()
+        await db.users.update_one({"id": "ua"}, {"$unset": {"security_hold_until": ""},
+                                                 "$set": {"security_locked_at": "2026-12-01T09:00:00+00:00"}})
+        out["security lock"] = await buy()
+        await db.users.update_one({"id": "ua"}, {"$unset": {"security_locked_at": ""}})
+        stale = session()
+        await db.users.update_one({"id": "ua"}, {"$set": {"password_hash": "$2b$12$changed"}})
+        out["password changed"] = await buy(stale)
+        await db.users.update_one({"id": "ua"}, {"$set": {"password_hash": ua["password_hash"]}})
 
-        # A revocation that starts while a purchase is in flight waits for it, and the next purchase is refused.
+        # Any revocation that starts while a purchase is in flight waits for it, and the next purchase is refused:
+        # a group removal (admin route), and a sign-out written straight to the user row (any route).
         order = []
 
         async def slow_purchase():
-            async with billing.spend_guard("DB", "test", stale):
+            async with billing.spend_guard("DB", "test", session()):
                 await asyncio.sleep(0.3)
                 order.append("charged")
 
         async def revoke():
             await asyncio.sleep(0.1)
             await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
-            order.append("revoked")
+            order.append("removed")
 
+        async def sign_out():
+            await asyncio.sleep(0.1)
+            await db.users.update_one({"id": "ua"}, {"$set": {"sessions_valid_from": time.time()}})
+            order.append("signed out")
+
+        stale = session()
         await asyncio.gather(slow_purchase(), revoke())
+        out["after removal"] = await buy(stale)
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
+        stale = session()
+        await asyncio.gather(slow_purchase(), sign_out())
         out["order"] = order
-        out["after revoke"] = await buy()
+        out["after sign-out"] = await buy(stale)
         return out
 
     out = with_group(monkeypatch, scenario)
     assert out["member"] == 200 and out["all view"] == 400
     assert out["removed from group"] == 403 and out["own dealership still fine"] == 200
-    assert out["target suspended"] == 403 and out["buyer suspended"] == 403
-    assert out["order"] == ["charged", "revoked"] and out["after revoke"] == 403
+    assert out["target suspended"] == 403 and out["home suspended"] == 403
+    assert out["security hold"] == 429 and out["security lock"] == 403 and out["password changed"] == 401
+    assert out["order"] == ["charged", "removed", "charged", "signed out"]
+    assert out["after removal"] == 403 and out["after sign-out"] == 401
