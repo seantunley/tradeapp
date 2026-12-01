@@ -13,6 +13,25 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
 }
 
+// Dealer groups: the dealership a group manager is working in, or "all" (see features/groups). Sent with every
+// request; the server checks it is one of theirs and ignores it for everyone else.
+let actingDealership: string | null = null;
+const actingListeners = new Set<() => void>();
+export function getActingDealership() {
+  return actingDealership;
+}
+export function setActingDealership(id: string | null) {
+  if (id === actingDealership) return;
+  actingDealership = id;
+  actingListeners.forEach((l) => l());
+}
+export function subscribeActingDealership(listener: () => void) {
+  actingListeners.add(listener);
+  return () => {
+    actingListeners.delete(listener);
+  };
+}
+
 export async function apiFetch(path: string, options: RequestInit = {}) {
   const token = await storage.secureGet<string>(TOKEN_KEY, "");
   const headers: Record<string, string> = {
@@ -21,6 +40,7 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
     ...((options.headers as Record<string, string>) || {}),
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (actingDealership && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = actingDealership;
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
   const text = await res.text();
   let data: any = null;

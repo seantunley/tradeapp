@@ -65,6 +65,8 @@ export function useVehicleCore() {
     (
       ((sub.dealership_id) && (user.dealership_id) &&
         (sub.dealership_id === user.dealership_id)) ||
+      // a group manager owns every car in the group
+      (!!sub.dealership_id && (user.dealership_ids || []).includes(sub.dealership_id)) ||
       (sub.dealer_id && sub.dealer_id === user?.id)
     )
   );

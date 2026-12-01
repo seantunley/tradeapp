@@ -21,6 +21,9 @@ let mockUser: Record<string, unknown> = { id: "ua", role: "dealer", email: "a@ex
 jest.mock("@/src/api", () => ({
   TOKEN_KEY: "app.auth.token",
   setUnauthorizedHandler: jest.fn(),
+  getActingDealership: () => null,
+  setActingDealership: jest.fn(),
+  subscribeActingDealership: () => () => {},
   buildAssetUrl: (p: string) => p,
   openAuthedPdf: jest.fn(),
   apiFetch: jest.fn(async (path: string) => {

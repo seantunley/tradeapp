@@ -15,6 +15,7 @@ import { SubmitCondition } from "@/src/features/submit/sections/SubmitCondition"
 import { SubmitVehicleDetails } from "@/src/features/submit/sections/SubmitVehicleDetails";
 import { SubmitVehicleIdentity } from "@/src/features/submit/sections/SubmitVehicleIdentity";
 import { SubmitModals } from "@/src/features/submit/sections/SubmitModals";
+import { SubmitDealershipPicker } from "@/src/features/groups/DealershipSwitcher";
 
 export default function SubmitVehicle() {
   const view = useSubmitVehicle();
@@ -106,6 +107,7 @@ export default function SubmitVehicle() {
   } = view;
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
+      <SubmitDealershipPicker />
       {isWebDesktop ? (
         <WebDesktopSubmit
           state={{

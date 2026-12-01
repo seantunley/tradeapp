@@ -1,0 +1,82 @@
+/**
+ * Dealer groups in the app: a group manager switches between All and each dealership, every request carries the
+ * choice, a new car in "All" view must name its dealership, and admins manage groups from the User Manager.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+
+const mockUser: { current: any } = { current: null };
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser.current }) }));
+jest.mock("@/src/utils/storage", () => ({
+  storage: {
+    getItem: async (_k: string, fallback: unknown) => fallback,
+    setItem: async () => true,
+    secureGet: async () => "tok",
+  },
+}));
+
+const api = require("@/src/api");
+const { DealershipSwitcher, dealershipForNewRecord, SubmitDealershipPicker } = require("@/src/features/groups/DealershipSwitcher");
+
+const GROUP_USER = {
+  id: "u1", email: "m@group.example", role: "dealer", dealership_id: "DA", dealership_ids: ["DA", "DB"],
+  dealer_group: { id: "g1", name: "North", dealerships: [{ id: "DA", name: "A Motors" }, { id: "DB", name: "B Motors" }] },
+};
+
+describe("dealer groups", () => {
+  beforeEach(() => {
+    api.setActingDealership(null);
+    (global as any).fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => "{}" }));
+  });
+
+  test("a group manager starts on All, switches dealership, and every request says which", async () => {
+    mockUser.current = GROUP_USER;
+    await render(<DealershipSwitcher />);
+    await waitFor(() => expect(api.getActingDealership()).toBe("all"));
+    fireEvent.press(screen.getByTestId("dealership-chip-DB"));
+    expect(api.getActingDealership()).toBe("DB");
+    await api.apiFetch("/api/submissions/my");
+    const headers = ((global as any).fetch as jest.Mock).mock.calls[0][1] as any;
+    expect(headers.headers["X-Dealership-Id"]).toBe("DB");
+  });
+
+  test("other users see no switcher and send no dealership", async () => {
+    mockUser.current = { id: "u2", email: "d@x.example", role: "dealer", dealership_id: "DC" };
+    await render(<DealershipSwitcher />);
+    expect(screen.queryByTestId("dealership-switcher")).toBeNull();
+    expect(api.getActingDealership()).toBeNull();
+  });
+
+  test("in All view a new car must name its dealership", async () => {
+    mockUser.current = GROUP_USER;
+    api.setActingDealership("all");
+    expect(dealershipForNewRecord()).toBeNull();
+    await render(<SubmitDealershipPicker />);
+    fireEvent.press(screen.getByTestId("submit-for-DB"));
+    expect(dealershipForNewRecord()).toEqual({ "X-Dealership-Id": "DB" });
+    api.setActingDealership("DA");
+    expect(dealershipForNewRecord()).toEqual({});
+  });
+});
+
+describe("User Manager: dealer groups panel", () => {
+  test("lists groups and creates one with the chosen dealerships", async () => {
+    const calls: [string, any][] = [];
+    jest.spyOn(api, "apiFetch").mockImplementation((async (path: string, options?: any) => {
+      calls.push([path, options]);
+      return path === "/api/admin/dealer-groups" && !options ? {
+        groups: [{ id: "g1", name: "North", dealership_ids: ["DA"], managers: [{ id: "u1", email: "m@group.example" }] }],
+      } : { ok: true };
+    }) as any);
+    const { DealerGroupsModal } = require("@/src/features/dealers/sections/DealerGroupsModal");
+    await render(<DealerGroupsModal visible onClose={() => {}} dealers={[]}
+      dealerships={[{ id: "DA", name: "A Motors" }, { id: "DB", name: "B Motors" }]} />);
+    expect(await screen.findByText("North")).toBeTruthy();
+    expect(screen.getByText("m@group.example")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("new-group-name"), "South");
+    await fireEvent.press(screen.getByTestId("new-group-dealership-DB"));
+    await fireEvent.press(screen.getByTestId("new-group-create"));
+    await waitFor(() => expect(calls.some(([p, o]) => p === "/api/admin/dealer-groups" && o?.method === "POST"
+      && JSON.parse(o.body).dealership_ids[0] === "DB" && JSON.parse(o.body).name === "South")).toBe(true));
+  });
+});
