@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -20,9 +19,10 @@ from core.vin import clean_vin
 router = APIRouter()
 
 
-# Each AI feature is switched on by the key of the provider it actually uses (see llm_compat.py):
-# OpenAI for market analysis, tyre estimate, insights and ad copy; Gemini for licence-disc reading.
-OPENAI_ENABLED = bool(os.environ.get("OPENAI_API_KEY"))
+# The text AI (market analysis, tyre estimate, insights, ad copy) runs on the provider an admin chose: the
+# OpenAI API key or a ChatGPT subscription (llm_compat.py). Whether it can run is decided per call there, and
+# when it can't the error says why ("AI unavailable: ..."), reported below as a 502.
+OPENAI_ENABLED = True
 
 
 AI_REFRESH_COOLDOWN_SEC = 600

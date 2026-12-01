@@ -201,6 +201,7 @@ from routes.stock import router as stock_router
 from routes.admin_report_orders import router as admin_report_orders_router
 from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
+from routes.admin_ai import router as admin_ai_router
 api_router.include_router(stats_router)
 api_router.include_router(admin_dealers_router)
 api_router.include_router(licence_disc_router)
@@ -231,6 +232,7 @@ api_router.include_router(stock_router)
 api_router.include_router(vin_reports_router)
 api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
+api_router.include_router(admin_ai_router)
 
 # Billing / deposits / invoices / payments (Aug 2026 — see backend/routes/billing.py)
 from routes.billing import (

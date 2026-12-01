@@ -1,12 +1,17 @@
 """
 Minimal chat client (LlmChat, UserMessage, ImageContent) used by server.py's AI features. It calls the
-providers directly with your own API keys.
+providers directly.
 
-    OPENAI_API_KEY  -> with_model("openai", ...)   used for the AI text features (gpt-5.2)
-    GEMINI_API_KEY  -> with_model("gemini", ...)   used for licence-disc photo reading (gemini-2.5-flash)
+    with_model("openai", ...)  the app's text AI (market analysis, tyre estimate, insights, ad copy). Routed to
+                               the provider and model an admin chose in the cockpit (services/ai_settings.py):
+                                 openai_api  OPENAI_API_KEY, pay per token (the default)
+                                 chatgpt     an admin's ChatGPT subscription (services/chatgpt_client.py)
+                               The model the caller names is replaced by the chosen one; `model_used` says which
+                               model answered.
+    with_model("gemini", ...)  licence-disc photo reading (GEMINI_API_KEY, the model the caller names)
 
-The `api_key` argument callers pass is ignored; keys come from the environment.
-server.py switches each feature on by the key of the provider it uses (OPENAI_ENABLED / GEMINI_ENABLED).
+The `api_key` argument callers pass is ignored; keys come from the environment. When the text AI can't run, the
+error says why, starting "AI unavailable: " (no key, ChatGPT sign-in expired, usage limit), and callers report it.
 """
 from __future__ import annotations
 
@@ -32,6 +37,7 @@ class LlmChat:
         self.session_id = session_id
         self.system_message = system_message
         self.provider, self.model = "openai", "gpt-5.2"
+        self.model_used: str | None = None
         self.max_tokens: int | None = None
         self._history: list[tuple[UserMessage, str]] = []  # same session = same conversation, as before
 
@@ -45,7 +51,12 @@ class LlmChat:
 
     async def send_message(self, message: UserMessage) -> str:
         if self.provider == "openai":
-            reply = await self._openai(message)
+            from services import ai_settings  # lazy: the database is only needed once a call is made
+
+            chosen = await ai_settings.load()
+            provider = chosen["provider"]
+            model = chosen["models"]["chatgpt" if provider == "chatgpt" else "openai_api"]
+            reply = await (self._chatgpt(message, model) if provider == "chatgpt" else self._openai(message, model))
         elif self.provider == "gemini":
             reply = await self._gemini(message)
         else:
@@ -53,10 +64,27 @@ class LlmChat:
         self._history.append((message, reply))
         return reply
 
-    async def _openai(self, message: UserMessage) -> str:
+    async def _chatgpt(self, message: UserMessage, model: str) -> str:
+        from services import chatgpt_client
+
+        def user(m: UserMessage) -> dict:
+            parts = [{"type": "input_text", "text": m.text}]
+            parts += [{"type": "input_image", "image_url": f"data:{f.mime_type};base64,{f.image_base64}"} for f in m.file_contents]
+            return {"type": "message", "role": "user", "content": parts}
+
+        items = []
+        for m, r in self._history:
+            items += [user(m), {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": r}]}]
+        items.append(user(message))
+        # ponytail: max_tokens is not sent; the ChatGPT backend's support for an output cap is unverified.
+        text, self.model_used = await chatgpt_client.respond(self.system_message, items, model)
+        return text
+
+    async def _openai(self, message: UserMessage, model: str) -> str:
         key = os.environ.get("OPENAI_API_KEY")
         if not key:
-            raise RuntimeError("OPENAI_API_KEY is not set")
+            raise RuntimeError("AI unavailable: OPENAI_API_KEY is not set. Set it, or connect ChatGPT in the "
+                               "admin cockpit (AI) and choose it as the provider.")
         from openai import AsyncOpenAI
 
         def content(m: UserMessage):
@@ -72,7 +100,8 @@ class LlmChat:
             messages += [{"role": "user", "content": content(m)}, {"role": "assistant", "content": r}]
         messages.append({"role": "user", "content": content(message)})
         kwargs = {"max_completion_tokens": self.max_tokens} if self.max_tokens else {}
-        resp = await AsyncOpenAI(api_key=key).chat.completions.create(model=self.model, messages=messages, **kwargs)
+        resp = await AsyncOpenAI(api_key=key).chat.completions.create(model=model, messages=messages, **kwargs)
+        self.model_used = model
         return resp.choices[0].message.content or ""
 
     async def _gemini(self, message: UserMessage) -> str:
@@ -96,4 +125,5 @@ class LlmChat:
             max_output_tokens=self.max_tokens,
         )
         resp = await genai.Client(api_key=key).aio.models.generate_content(model=self.model, contents=contents, config=config)
+        self.model_used = self.model
         return resp.text or ""
