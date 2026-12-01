@@ -343,16 +343,17 @@ async def spend_guard(dealership_id: Optional[str], feature: str, user: dict):
     lock held until the block's transaction commits, and the caller writes its charge (or its in-flight order) in
     the block. A second purchase waits, then sees the first one, so simultaneous purchases can't all pass a check
     made before any of them was charged. `user` (whoever is buying) is required: their right to charge this
-    dealership is checked again in the same transaction, on locked rows (core.tenancy.recheck_reach)."""
-    if not dealership_id:
-        yield
-        return
+    dealership is checked again in the same transaction, on locked rows (core.tenancy.recheck_reach).
+    No dealership_id (nothing to charge) is allowed only for a user who is an admin as read there, under lock;
+    anyone else is refused (400) instead of buying unchecked."""
+    from core.tenancy import recheck_reach
     await docstore.prepare(_db, SPEND_COLLECTIONS)  # before the transaction takes its connection (#37 RR-22)
     async with docstore.transaction(_db):
-        await docstore.lock("wallet-spend:" + dealership_id)
-        from core.tenancy import recheck_reach
+        if dealership_id:
+            await docstore.lock("wallet-spend:" + dealership_id)
         await recheck_reach(user, dealership_id)
-        await assert_dealership_active(dealership_id, feature)
+        if dealership_id:
+            await assert_dealership_active(dealership_id, feature)
         yield
 
 

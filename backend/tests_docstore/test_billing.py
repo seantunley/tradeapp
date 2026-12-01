@@ -283,6 +283,9 @@ def test_guarded_purchases_never_deadlock_the_pool(monkeypatch):
     monkeypatch.setenv("DB_POOL_SIZE", "1")
 
     async def scenario(billing, db):
+        import core.db
+        monkeypatch.setattr(core.db, "db", db)  # the buyer's role is read again, under lock (core.tenancy)
+        await db.users.insert_one({"id": "adm", "role": "admin"})
         await db.dealerships.insert_many([{"id": f"D{i}", "name": f"Dealer {i}"} for i in range(3)])
         await db.dealer_payments.insert_many([{"id": f"p{i}", "dealership_id": f"D{i}", "amount_cents": 100000,
                                                "wallet_credit_cents": 100000} for i in range(3)])

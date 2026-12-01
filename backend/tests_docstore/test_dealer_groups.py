@@ -261,11 +261,20 @@ def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
             except Exception as e:  # HTTPException
                 return getattr(e, "status_code", repr(e))
 
-        out = {"member": await buy(), "all view": await buy({**session(), "view_all": True})}
+        out = {"member": await buy(), "all view": await buy({**session(), "view_all": True}),
+               "group dealership not acted for": await buy(dealership="DA"),   # acting for DB: DA is refused
+               "dealer, no dealership": await buy(dealership=None),
+               "admin, nothing charged": await buy({"id": "adm", "role": "admin"}, None),
+               # a session that still says admin, for a user who is a dealer now: checked as the dealer
+               "stale admin, no dealership": await buy({"id": "ub", "role": "admin"}, None),
+               "stale admin, other dealership": await buy({"id": "ub", "role": "admin"}, "DA"),
+               "stale admin, own dealership": await buy({"id": "ub", "role": "admin"}, "DB")}
         stale = session()
         await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
         out["removed from group"] = await buy(stale)
-        out["own dealership still fine"] = await buy(dealership="DA")
+        # The next request after removal: an ordinary dealer acting for the home dealership.
+        out["own dealership still fine"] = await buy({**session(), "dealership_id": "DA", "dealership_ids": None,
+                                                      "dealer_group_id": None}, "DA")
         await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
         await api.patch("/api/admin/dealerships/DB", json={"active": False}, headers=adm)
         out["target suspended"] = await buy()
@@ -315,6 +324,10 @@ def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
 
     out = with_group(monkeypatch, scenario)
     assert out["member"] == 200 and out["all view"] == 400
+    assert out["group dealership not acted for"] == 403 and out["dealer, no dealership"] == 400
+    assert out["admin, nothing charged"] == 200
+    assert out["stale admin, no dealership"] == 400 and out["stale admin, other dealership"] == 403
+    assert out["stale admin, own dealership"] == 200
     assert out["removed from group"] == 403 and out["own dealership still fine"] == 200
     assert out["target suspended"] == 403 and out["home suspended"] == 403
     assert out["security hold"] == 429 and out["security lock"] == 403 and out["password changed"] == 401
