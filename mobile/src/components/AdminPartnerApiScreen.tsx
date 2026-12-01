@@ -25,6 +25,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { spacing, radius } from "@/src/theme";
+import { useCockpitColors } from "@/src/theme/cockpit";
+import { Plus } from "lucide-react-native";
+import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";
 
 // -----------------------------------------------------------------------------
 // Batch C4a — Web admin cockpit charcoal palette.
@@ -40,32 +43,6 @@ import { spacing, radius } from "@/src/theme";
 // functions alias colors to COCKPIT_PALETTE (charcoal); on native, colors
 // continues to point at the theme palette. Token values are identical to
 // the C2a/C2b/C3a COCKPIT_PALETTE for cross-file consistency.
-const COCKPIT_PALETTE: any = {
-  bg: "#151515",
-  background: "#151515",
-  paper: "#202020",
-  paperElevated: "#242424",
-  surface: "#202020",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  borderLight: "#3E3E3E",
-  primary: "#F6F6F4",
-  primaryDark: "#F6F6F4",
-  neon: "#4ADE80",
-  glow: "#F6F6F4",
-  accent: "#60A5FA",
-  warning: "#FBBF24",
-  success: "#4ADE80",
-  danger: "#F87171",
-  text: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textDisabled: "#8A8A8A",
-  inputBg: "#151515",
-  onPrimary: "#111111",
-  onDanger: "#FFFFFF",
-  overlay: "rgba(0,0,0,0.55)",
-};
 
 
 type PartnerClient = {
@@ -110,10 +87,10 @@ function currentMonthKey() {
 }
 
 export default function AdminPartnerApiScreen() {
-  const _themeColors = useThemeColors();
+  const _themeColors = useCockpitColors();
   // Platform-gated palette (idiom identical to Batch C2a/C2b/C3a/C3b):
   // web admin cockpit renders on charcoal; native keeps the theme palette.
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [clients, setClients] = useState<PartnerClient[]>([]);
@@ -198,26 +175,18 @@ export default function AdminPartnerApiScreen() {
   // Render
   // ---------------------------------------------------------------------
   return (
-    <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 120 }}>
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Partner API</Text>
-          <Text style={styles.subtitle}>
-            Manage API keys, IP allowlists and monthly billing for third-party partners
-            querying the TradeAPP VIN Data API.
-          </Text>
-        </View>
-        <TouchableOpacity style={styles.newBtn} onPress={() => setCreateOpen(true)} activeOpacity={0.85} testID="partner-api-new">
-          <Ionicons name="add-circle" size={18} color={colors.onPrimary} />
-          <Text style={styles.newBtnTxt}>Add Partner</Text>
-        </TouchableOpacity>
-      </View>
+    <AdminPage scroll testID="admin-partner-api">
+      <PageHeader
+        title="Partner API"
+        description="API keys, IP allowlists and monthly billing for partners who query the TradeAPP VIN data API."
+        actions={<Button testID="partner-api-new" icon={Plus} label="Add partner" variant="primary" onPress={() => setCreateOpen(true)} />}
+      />
 
       {/* Docs shortcut */}
       <View style={[styles.docsRow, { borderColor: colors.border, backgroundColor: colors.card }]}>
         <Ionicons name="document-text-outline" size={18} color={colors.primary} />
         <Text style={{ color: colors.text, fontSize: 13, flex: 1 }}>
-          Partner integration guide — hand this to any new supplier:
+          Partner integration guide, to send to any new partner
         </Text>
         <TouchableOpacity
           onPress={() => {
@@ -270,7 +239,7 @@ export default function AdminPartnerApiScreen() {
             No partner clients yet
           </Text>
           <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 4, textAlign: "center" }}>
-            Tap &quot;Add Partner&quot; to onboard your first API consumer (e.g. Kredo).
+            Add a partner to give them an API key, for example Kredo.
           </Text>
         </View>
       ) : (
@@ -368,9 +337,9 @@ export default function AdminPartnerApiScreen() {
                 styles.card,
                 { backgroundColor: colors.paper },
                 // C4a modal elevation (recon § 3): on web, promote to
-                // COCKPIT.cardElev so the overlay lifts above the
+                // colors.cardElev so the overlay lifts above the
                 // same-tone cockpit backdrop. Native keeps paper.
-                Platform.OS === "web" && { backgroundColor: "#242424" },
+                Platform.OS === "web" && { backgroundColor: colors.cardElev },
               ]}
             >
               <Text style={styles.cardTitle}>{newKeyOverlay.name} — new API key</Text>
@@ -411,7 +380,7 @@ export default function AdminPartnerApiScreen() {
               style={[
                 styles.usageSheet,
                 { backgroundColor: colors.paper },
-                Platform.OS === "web" && { backgroundColor: "#242424" },
+                Platform.OS === "web" && { backgroundColor: colors.cardElev },
               ]}
             >
               <View style={styles.usageHead}>
@@ -494,7 +463,7 @@ export default function AdminPartnerApiScreen() {
           </View>
         </Modal>
       ) : null}
-    </ScrollView>
+    </AdminPage>
   );
 }
 
@@ -508,8 +477,8 @@ function CreatePartnerModal({
   onClose: () => void;
   onCreated: (key: string, name: string) => void;
 }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [name, setName] = useState("");
   const [rate, setRate] = useState("10");
@@ -555,7 +524,7 @@ function CreatePartnerModal({
           style={[
             styles.card,
             { backgroundColor: colors.paper },
-            Platform.OS === "web" && { backgroundColor: "#242424" },
+            Platform.OS === "web" && { backgroundColor: colors.cardElev },
           ]}
         >
           <Text style={styles.cardTitle}>Add partner</Text>
@@ -588,8 +557,8 @@ function CreatePartnerModal({
 }
 
 function StatTile({ label, value, tint, big }: { label: string; value: string; tint: string; big?: boolean }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   return (
     <View style={{
       backgroundColor: tint + "18",
@@ -600,7 +569,7 @@ function StatTile({ label, value, tint, big }: { label: string; value: string; t
       minWidth: big ? 200 : 130,
       flexGrow: big ? 2 : 1,
     }}>
-      <Text style={{ color: tint, fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" as const }}>{label}</Text>
+      <Text style={{ color: tint, fontSize: 11, fontWeight: "800", letterSpacing: 0.5 as const }}>{label}</Text>
       <Text style={{ color: colors.text, fontSize: big ? 22 : 18, fontWeight: "800", marginTop: 4 }}>{value}</Text>
     </View>
   );
@@ -625,7 +594,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   statusPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },
   statusPillTxt: { fontSize: 10, fontWeight: "800", letterSpacing: 0.4 },
   kv: { flexDirection: "row", justifyContent: "space-between", marginTop: 8, gap: 8 },
-  kvLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" as const },
+  kvLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5 as const },
   kvValue: { color: colors.text, fontSize: 13, fontWeight: "700", flexShrink: 1, textAlign: "right" as const },
   actionsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },
   actionBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 8 },
@@ -637,7 +606,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: spacing.md },
   card: { width: "100%" as const, maxWidth: 500 as any, borderRadius: radius.lg, padding: spacing.md },
   cardTitle: { color: colors.text, fontSize: 17, fontWeight: "800", marginBottom: 6 },
-  formLbl: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" as const, marginTop: 10, marginBottom: 4 },
+  formLbl: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5 as const, marginTop: 10, marginBottom: 4 },
   input: { backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8, color: colors.text, fontSize: 13 },
   keyBox: { backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: 10 },
   keyText: { color: colors.primary, fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }) as any, fontSize: 12 },
@@ -647,10 +616,10 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   monthRow: { flexDirection: "row", alignItems: "center", gap: 8, padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
   monthInput: { flex: 1, backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 10, paddingVertical: 6, color: colors.text, fontSize: 13 },
   statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  h3: { color: colors.text, fontSize: 14, fontWeight: "800", letterSpacing: 0.3, textTransform: "uppercase" as const },
+  h3: { color: colors.text, fontSize: 14, fontWeight: "800", letterSpacing: 0.3 as const },
   tbl: { marginTop: 8, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: "hidden" as const },
   tblHead: { backgroundColor: colors.card },
   tblRow: { flexDirection: "row", paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.border },
   tblCell: { color: colors.text, fontSize: 12, paddingHorizontal: 4 },
-  tblCellHead: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" as const },
+  tblCellHead: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 0.5 as const },
 });

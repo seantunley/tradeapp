@@ -43,7 +43,7 @@ export function SubmissionActions({ screen }: { screen: WebAdminDashboardVM }) {
               {!isWideGrid ? (
               <View style={styles.priceBox}>
                 <View style={styles.priceBoxHeader}>
-                  <Text style={styles.boxTitle}>PRICE OFFER</Text>
+                  <Text style={styles.boxTitle}>Price offer</Text>
                   {selected.status === "priced" && selected.price !== null ? (
                     <Text style={styles.priceBadge}>R {selected.price?.toLocaleString()}</Text>
                   ) : null}
@@ -92,7 +92,7 @@ export function SubmissionActions({ screen }: { screen: WebAdminDashboardVM }) {
                         {priceSubmitting ? (
                           <ActivityIndicator size="small" color="#fff" />
                         ) : (
-                          <Text style={styles.sendBtnText}>SEND OFFER</Text>
+                          <Text style={styles.sendBtnText}>Send offer</Text>
                         )}
                       </TouchableOpacity>
                     </View>
@@ -113,7 +113,7 @@ export function SubmissionActions({ screen }: { screen: WebAdminDashboardVM }) {
               {/* ================= OFFER HISTORY ================= */}
               {!isWideGrid && selected.price_history && selected.price_history.length > 0 ? (
                 <View style={styles.analysisBox}>
-                  <Text style={styles.boxTitle}>OFFER HISTORY</Text>
+                  <Text style={styles.boxTitle}>Offer history</Text>
                   {selected.price_history.map((p, i) => (
                     <View key={p.id || i} style={styles.offerRow}>
                       <View style={{ flex: 1 }}>

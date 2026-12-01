@@ -1,16 +1,15 @@
-import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Image, TextInput } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { View, Text, TextInput } from "react-native";
+import { Pencil, Send } from "lucide-react-native";
+import { Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { TuValuesCard } from "@/src/components/vehicle/TuValuesCard";
 import { formatMoneyInput } from "@/src/utils/format";
 import { fmtZar } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 
-/** Right rail on wide screens: price controls and history. */
-export function SubmissionRightRail({ screen }: { screen: WebAdminDashboardVM }) {
+/** Right rail on wide screens: your offer first, then market values and the offer history. */
+export function SubmissionRightRail({ screen, layout = "column" }: { screen: WebAdminDashboardVM; layout?: "column" | "row" }) {
   const {
     styles,
-    colors,
     selected,
     openPriceUpdate,
     priceInput,
@@ -20,9 +19,57 @@ export function SubmissionRightRail({ screen }: { screen: WebAdminDashboardVM })
     notesInput,
     setNotesInput,
   } = screen;
+  const { c } = useAdminUi();
   if (!selected) return null; // rendered only once a submission is selected
+  const priced = selected.status === "priced" && selected.price != null;
   return (
-    <View style={styles.subDetailRightRail} testID="admin-sub-right-rail">
+    <View
+      style={layout === "row" ? { flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start", width: "100%" } : styles.subDetailRightRail}
+      testID="admin-sub-right-rail"
+    >
+                  <Card style={layout === "row" ? { flexGrow: 1, flexBasis: 320 } : undefined} title="Your offer" testID="admin-price-offer" description={priced ? undefined : "The dealer sees this price and your note straight away."}>
+                    {priced ? (
+                      <View style={{ gap: 12 }}>
+                        <Text style={{ color: c.text, fontSize: 30, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{formatRand(selected.price)}</Text>
+                        {selected.price_notes ? (
+                          <Text style={{ color: c.textSecondary, fontSize: 13, lineHeight: 19 }} numberOfLines={4}>
+                            {selected.price_notes}
+                          </Text>
+                        ) : null}
+                        <Button testID="admin-open-price-update" icon={Pencil} label="Change price" onPress={openPriceUpdate} />
+                        <Text style={{ color: c.textSecondary, fontSize: 12, lineHeight: 17 }}>You will be asked for a reason; it is kept in the offer history.</Text>
+                      </View>
+                    ) : (
+                      <View style={{ gap: 10 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", height: 48, borderRadius: 8, borderWidth: 1, borderColor: c.borderLight, backgroundColor: c.inputBg, paddingHorizontal: 12, gap: 6 }}>
+                          <Text style={{ color: c.textSecondary, fontSize: 20, fontWeight: "600" }}>R</Text>
+                          <TextInput
+                            testID="admin-price-input"
+                            accessibilityLabel="Offer price in rand"
+                            style={{ flex: 1, color: c.text, fontSize: 22, fontWeight: "700", outlineStyle: "none" } as never}
+                            value={priceInput}
+                            onChangeText={(v) => setPriceInput(formatMoneyInput(v))}
+                            placeholder="0"
+                            placeholderTextColor={c.textDisabled}
+                            keyboardType="numeric"
+                          />
+                        </View>
+                        <TextInput
+                          testID="admin-notes-input"
+                          accessibilityLabel="Note for the dealer"
+                          style={{ minHeight: 72, borderRadius: 8, borderWidth: 1, borderColor: c.borderLight, backgroundColor: c.inputBg, padding: 12, color: c.text, fontSize: 14, textAlignVertical: "top", outlineStyle: "none" } as never}
+                          value={notesInput}
+                          onChangeText={setNotesInput}
+                          placeholder="Note for the dealer (optional)"
+                          placeholderTextColor={c.textDisabled}
+                          multiline
+                        />
+                        <Button testID="admin-send-offer-button" icon={Send} label="Send offer" variant="primary" loading={priceSubmitting} onPress={handlePrice} />
+                      </View>
+                    )}
+                  </Card>
+
+                  <View style={layout === "row" ? { flexGrow: 1, flexBasis: 320 } : undefined}>
                   {/* TU Values */}
                   <TuValuesCard
                     testIdPrefix="admin-market-values"
@@ -51,80 +98,12 @@ export function SubmissionRightRail({ screen }: { screen: WebAdminDashboardVM })
                       fetchedAt: selected.market_values?.fetched_at ?? null,
                     }}
                   />
-
-                  {/* Admin Pricing (Price Offer + Offer History) */}
-                  <View style={styles.priceBox}>
-                    <View style={styles.priceBoxHeader}>
-                      <Text style={styles.boxTitle}>PRICE OFFER</Text>
-                      {selected.status === "priced" && selected.price !== null ? (
-                        <Text style={styles.priceBadge}>R {selected.price?.toLocaleString()}</Text>
-                      ) : null}
-                    </View>
-                    {selected.status === "priced" && selected.price !== null ? (
-                      <View>
-                        {selected.price_notes ? (
-                          <Text style={styles.priceNotesReadout} numberOfLines={4}>
-                            {selected.price_notes}
-                          </Text>
-                        ) : null}
-                        <TouchableOpacity
-                          testID="admin-open-price-update"
-                          style={styles.priceUpdateBtn}
-                          onPress={openPriceUpdate}
-                        >
-                          <Ionicons name="create-outline" size={16} color="#fff" />
-                          <Text style={styles.priceUpdateBtnText}>Update Price</Text>
-                        </TouchableOpacity>
-                        <Text style={styles.priceUpdateHint}>
-                          A reason for the change is required and will be logged in
-                          the price history.
-                        </Text>
-                      </View>
-                    ) : (
-                      <>
-                        <View style={styles.priceInputRow}>
-                          <View style={styles.priceInputWrap}>
-                            <Text style={styles.currencyLabel}>R</Text>
-                            <TextInput
-                              testID="admin-price-input"
-                              style={styles.priceInput}
-                              value={priceInput}
-                              onChangeText={(t) => setPriceInput(formatMoneyInput(t))}
-                              placeholder="Enter price"
-                              placeholderTextColor={colors.textDisabled}
-                              keyboardType="numeric"
-                            />
-                          </View>
-                          <TouchableOpacity
-                            testID="admin-send-offer-button"
-                            style={[styles.sendBtn, priceSubmitting && { opacity: 0.6 }]}
-                            onPress={handlePrice}
-                            disabled={priceSubmitting}
-                          >
-                            {priceSubmitting ? (
-                              <ActivityIndicator size="small" color="#fff" />
-                            ) : (
-                              <Text style={styles.sendBtnText}>SEND OFFER</Text>
-                            )}
-                          </TouchableOpacity>
-                        </View>
-                        <TextInput
-                          testID="admin-notes-input"
-                          style={styles.notesInput}
-                          value={notesInput}
-                          onChangeText={setNotesInput}
-                          placeholder="Notes for dealer (optional)"
-                          placeholderTextColor={colors.textDisabled}
-                          multiline
-                        />
-                      </>
-                    )}
                   </View>
 
                   {/* Offer History (TradeAPP audit trail) */}
                   {selected.price_history && selected.price_history.length > 0 ? (
                     <View style={styles.analysisBox}>
-                      <Text style={styles.boxTitle}>OFFER HISTORY</Text>
+                      <Text style={styles.boxTitle}>Offer history</Text>
                       {selected.price_history.map((p, i) => (
                         <View key={p.id || i} style={styles.offerRow}>
                           <View style={{ flex: 1 }}>
@@ -168,14 +147,14 @@ export function SubmissionRightRail({ screen }: { screen: WebAdminDashboardVM })
                     const sorted = hist.slice().sort((a, b) => (a.at < b.at ? 1 : -1));
                     return (
                       <View style={styles.analysisBox} testID="admin-dealer-offer-history">
-                        <Text style={styles.boxTitle}>DEALER OFFER HISTORY</Text>
+                        <Text style={styles.boxTitle}>Dealer offer history</Text>
                         {sorted.map((h, idx) => (
                           <View key={`${h.at}-${idx}`} style={styles.offerRow}>
                             <View style={{ flex: 1 }}>
                               <Text style={styles.offerPrice}>
                                 {fmtZar(h.price_zar)}
                                 {idx === 0 ? (
-                                  <Text style={styles.offerNote}>  · Current</Text>
+                                  <Text style={styles.offerNote}>  (current)</Text>
                                 ) : null}
                               </Text>
                               {h.by_name ? (
@@ -193,29 +172,6 @@ export function SubmissionRightRail({ screen }: { screen: WebAdminDashboardVM })
                     );
                   })()}
 
-                  {/* Dealer Identity Compact — tiny avatar + name + role */}
-                  {selected.dealer_name ? (
-                    <View style={styles.subDealerIdCompact} testID="admin-dealer-id-compact">
-                      <View style={styles.subDealerIdCompactAvatar}>
-                        {selected.submitter_profile_pic ? (
-                          <Image
-                            source={{ uri: selected.submitter_profile_pic }}
-                            style={{ width: 40, height: 40 }}
-                          />
-                        ) : (
-                          <Ionicons name="person" size={18} color={colors.textDisabled} />
-                        )}
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.subDealerIdCompactName} numberOfLines={1}>
-                          {selected.submitted_by_name || selected.dealer_name}
-                        </Text>
-                        <Text style={styles.subDealerIdCompactMeta} numberOfLines={1}>
-                          {selected.company_name || "—"}
-                        </Text>
-                      </View>
-                    </View>
-                  ) : null}
                 </View>
   );
 }
