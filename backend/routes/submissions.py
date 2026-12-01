@@ -97,7 +97,7 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     from routes.billing import spend_guard
     try:
-        async with spend_guard(dealership_for_billing, "new submissions"):  # checked again, then charged, as one step
+        async with spend_guard(dealership_for_billing, "new submissions", current):  # checked again, then charged, as one step
             await db.submissions.insert_one(doc)
     except DuplicateKeyError:
         if not idempotency_key:
@@ -245,7 +245,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # a brand-new submission).
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
     from routes.billing import spend_guard
-    async with spend_guard(doc.get("dealership_id"), "Edit & Re-submit"):  # checked again, then charged, as one step
+    async with spend_guard(doc.get("dealership_id"), "Edit & Re-submit", current):  # checked again, then charged, as one step
         await db.submissions.insert_one(doc)
 
     # Backfill `original_ref` on the retracted record so subsequent
@@ -568,7 +568,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
     # opens the submission; subsequent GETs are instant. Errors are
     # captured on the submission document so the UI can render them.
     try:
-        if await owns(current, sub):  # a cover agent's read must not start a paid lookup on someone else's car
+        # A vendor lookup that writes to the record: only for its own dealership acting as itself (never a cover
+        # agent, nor a group manager reading another of their dealerships' cars or viewing "all").
+        if await owns(current, sub, write=True):
             await _ensure_market_values(sub)
     except Exception as e:  # ultra-defensive; helper already swallows errors
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)

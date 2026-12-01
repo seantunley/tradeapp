@@ -70,11 +70,19 @@ async def _ensure_dealership_for_user(user: dict) -> str:
     return dealership_id
 
 
+ALL_REFUSED = 'Choose which of your dealerships this is for: "all dealerships" is for viewing only.'
+
+
 async def _get_user_dealership_id(user: dict) -> Optional[str]:
     """Return the user's dealership_id, creating one on the fly for a legacy
     dealer that doesn't yet have one. Admins return None."""
     if user.get("role") != "dealer":
         return None
+    if user.get("view_all") and user.get("_writing"):
+        # A group manager viewing all their dealerships must name the one a change is for; it is never assumed
+        # to be their home dealership (a charge or record would land somewhere they didn't choose).
+        from fastapi import HTTPException
+        raise HTTPException(400, ALL_REFUSED)
     if user.get("dealership_id"):
         return user["dealership_id"]
     return await _ensure_dealership_for_user(user)

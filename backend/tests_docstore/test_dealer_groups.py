@@ -195,3 +195,98 @@ def test_exports_and_downloads_follow_the_group(monkeypatch):
     assert "Kia" in csv_all and "Audi" in csv_all and "Opel" not in csv_all
     assert "Audi" in csv_b and "Kia" not in csv_b
     assert download != 403
+
+
+def test_all_view_names_no_dealership_for_a_change(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        r = await api.post("/api/suppliers", json={"name": "Panel Pro"}, headers=acting(tokens["a"], "all"))
+        return r.status_code, r.json().get("detail"), await db.suppliers.count_documents({"name": "Panel Pro"})
+
+    status, detail, created = with_group(monkeypatch, scenario)
+    assert status == 400 and "viewing only" in detail and created == 0   # never silently the home dealership
+
+
+def test_reads_never_start_a_lookup_for_another_dealership(monkeypatch):
+    from routes import submissions
+    looked_up = []
+
+    async def fake_lookup(sub, **_):
+        looked_up.append(sub["id"])
+        return {}
+    monkeypatch.setattr(submissions, "_ensure_market_values", fake_lookup)
+
+    async def scenario(api, tokens, db, g):
+        a = tokens["a"]
+        for headers in (acting(a, "DA"), acting(a, "all")):
+            assert (await api.get("/api/submissions/sub-b", headers=headers)).status_code == 200
+        before = list(looked_up)
+        await api.get("/api/submissions/sub-b", headers=acting(a, "DB"))
+        await api.get("/api/submissions/sub-a", headers=auth(a))
+        return before
+
+    before = with_group(monkeypatch, scenario)
+    assert before == []                                    # reading B as A, or in "all" view: no vendor call
+    assert looked_up == ["sub-b", "sub-a"]                 # acting as the car's own dealership: looked up
+
+
+def test_every_purchase_rechecks_who_is_buying():
+    """Every paid write goes through billing.spend_guard with the buyer, so recheck_reach runs in its transaction."""
+    import ast
+    import pathlib
+    calls = [n for p in pathlib.Path("routes").glob("*.py") for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "spend_guard"]
+    assert len(calls) >= 5 and all(len(c.args) + len(c.keywords) == 3 for c in calls)
+
+
+def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
+    async def scenario(api, tokens, db, g):
+        from routes import billing
+        await db.dealerships.update_many({}, {"$set": {"pay_in_arrears": True}})  # wallet balance is not under test
+        adm = auth(tokens["admin"])
+        # What sign-in attached at the start of the request: a manager of the group, acting for DB.
+        stale = {"id": "ua", "role": "dealer", "dealership_id": "DB", "dealership_ids": ["DA", "DB"],
+                 "dealer_group_id": g["id"]}
+
+        async def buy(user=stale, dealership="DB"):
+            try:
+                async with billing.spend_guard(dealership, "test", user):
+                    return 200
+            except Exception as e:  # HTTPException
+                return getattr(e, "status_code", repr(e))
+
+        out = {"member": await buy(), "all view": await buy({**stale, "view_all": True})}
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
+        out["removed from group"] = await buy()
+        out["own dealership still fine"] = await buy(dealership="DA")
+        await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
+        await api.patch("/api/admin/dealerships/DB", json={"active": False}, headers=adm)
+        out["target suspended"] = await buy()
+        await api.patch("/api/admin/dealerships/DB", json={"active": True}, headers=adm)
+        await api.post("/api/admin/dealers/ua/active", json={"active": False}, headers=adm)
+        out["buyer suspended"] = await buy()
+        await api.post("/api/admin/dealers/ua/active", json={"active": True}, headers=adm)
+
+        # A revocation that starts while a purchase is in flight waits for it, and the next purchase is refused.
+        order = []
+
+        async def slow_purchase():
+            async with billing.spend_guard("DB", "test", stale):
+                await asyncio.sleep(0.3)
+                order.append("charged")
+
+        async def revoke():
+            await asyncio.sleep(0.1)
+            await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
+            order.append("revoked")
+
+        await asyncio.gather(slow_purchase(), revoke())
+        out["order"] = order
+        out["after revoke"] = await buy()
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["member"] == 200 and out["all view"] == 400
+    assert out["removed from group"] == 403 and out["own dealership still fine"] == 200
+    assert out["target suspended"] == 403 and out["buyer suspended"] == 403
+    assert out["order"] == ["charged", "revoked"] and out["after revoke"] == 403

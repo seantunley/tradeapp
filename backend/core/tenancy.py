@@ -14,7 +14,12 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from core.dealerships import _get_user_dealership_id
+from core.dealerships import ALL_REFUSED, _get_user_dealership_id
+
+
+def live(d: Optional[dict]) -> bool:
+    """A dealership that may act: exists, not suspended, archived or deleted."""
+    return d is not None and d.get("active") is not False and not d.get("archived_at") and not d.get("deleted_at")
 
 
 async def dealership_scope(user: dict) -> Optional[frozenset[str]]:
@@ -50,8 +55,8 @@ async def attach_group(user: dict, acting: Optional[str], writing: bool = False)
     others = [d for d in group.get("dealership_ids") or [] if d and d != home]
     rows = await db.dealerships.find({"id": {"$in": others}},
                                      {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1}).to_list(500)
-    live = {d["id"] for d in rows if d.get("active") is not False and not d.get("archived_at") and not d.get("deleted_at")}
-    ids = list(dict.fromkeys([d for d in [home, *others] if d and (d == home or d in live)]))
+    ok = {d["id"] for d in rows if live(d)}
+    ids = list(dict.fromkeys([d for d in [home, *others] if d and (d == home or d in ok)]))
     user.update(dealership_ids=ids, home_dealership_id=home, dealer_group_name=group.get("name"), _writing=writing)
     if acting == "all":
         user["view_all"] = True
@@ -68,19 +73,55 @@ async def in_scope(user: dict, record: dict) -> bool:
     return scope is None or (bool(record.get("dealership_id")) and record["dealership_id"] in scope)
 
 
-async def owns(user: dict, record: dict) -> bool:
+async def owns(user: dict, record: dict, write: Optional[bool] = None) -> bool:
     """May this user act on this record as its dealership? Rows from before dealerships existed carry only the
-    submitting user's id, so they belong to that user alone."""
+    submitting user's id, so they belong to that user alone.
+
+    write: does the caller change anything (a write, a charge, a vendor lookup)? By default a request that isn't
+    GET/HEAD/OPTIONS is a write; a read with a side effect passes write=True for that side effect."""
     scope = await dealership_scope(user)
     if scope is None:
         return True
-    if user.get("_writing") and user.get("dealership_ids"):
-        # A group manager changes only the dealership they act for (in "all" view: their home dealership), so a
-        # charge, invoice or audit entry can never land on a different dealership from the record it concerns.
+    if (user.get("_writing") if write is None else write) and user.get("dealership_ids"):
+        # A group manager changes only the dealership they act for, so a charge, invoice or audit entry can never
+        # land on a different dealership from the record it concerns. "All" names no dealership: no change at all.
+        if user.get("view_all"):
+            return False
         scope = frozenset([user.get("dealership_id")])
     if record.get("dealership_id"):
         return record["dealership_id"] in scope
     return bool(record.get("dealer_id")) and record.get("dealer_id") == user.get("id")
+
+
+async def recheck_reach(user: dict, dealership_id: str) -> None:
+    """Inside a paid write's transaction (billing.spend_guard): may this user still charge this dealership? Sign-in
+    read their account, group and dealerships at the start of the request; a suspension, archive, lock or group
+    change committed since then is seen here. Each revocation takes one of the locks taken here (the dealership's
+    wallet-spend lock is the caller's, then user-reach, then dealer-group), so none can commit between this check
+    and the charge."""
+    import docstore
+    from core.db import db
+    if user.get("role") == "admin":
+        return
+    if user.get("view_all"):
+        raise HTTPException(400, ALL_REFUSED)
+    await docstore.lock(f"user-reach:{user['id']}")
+    me = await db.users.find_one({"id": user["id"]}, {"_id": 0, "active": 1, "archived_at": 1, "deleted_at": 1,
+                                                       "security_locked_at": 1, "dealership_id": 1, "dealer_group_id": 1})
+    if not me or not live(me) or me.get("security_locked_at"):
+        raise HTTPException(403, "Your account is no longer active.")
+    if not live(await db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "active": 1, "archived_at": 1,
+                                                                         "deleted_at": 1})):
+        raise HTTPException(403, "That dealership is suspended or no longer exists.")
+    if dealership_id == me.get("dealership_id"):
+        return
+    gid = me.get("dealer_group_id")
+    if gid:
+        await docstore.lock(f"dealer-group:{gid}")
+        group = await db.dealer_groups.find_one({"id": gid}, {"_id": 0, "dealership_ids": 1})
+        if group and dealership_id in (group.get("dealership_ids") or []):
+            return
+    raise HTTPException(403, "That dealership is not one of yours.")
 
 
 async def require_owner(user: dict, record: dict, message: str = "Not authorized") -> None:

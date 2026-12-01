@@ -12,6 +12,7 @@ import docstore
 import governance
 import trash
 from core.auth import require_admin
+from core.tenancy import live
 from core.db import db
 from core.util import now_utc
 
@@ -37,8 +38,8 @@ async def _checked_dealerships(ids: List[str]) -> List[str]:
     ids = list(dict.fromkeys(ids))
     rows = await db.dealerships.find({"id": {"$in": ids}},
                                      {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1}).to_list(len(ids) or 1)
-    live = {d["id"] for d in rows if d.get("active") is not False and not d.get("archived_at") and not d.get("deleted_at")}
-    bad = [i for i in ids if i not in live]
+    ok = {d["id"] for d in rows if live(d)}
+    bad = [i for i in ids if i not in ok]
     if bad:
         raise HTTPException(400, f"Not a live dealership (unknown, suspended or archived): {', '.join(bad[:5])}")
     return ids
@@ -112,6 +113,7 @@ async def set_membership(user_id: str, payload: Membership, current: dict = Depe
     if payload.group_id and (user.get("active") is False or user.get("archived_at") or user.get("deleted_at")):
         raise HTTPException(400, "A suspended or archived user can't be made a group manager.")
     async with docstore.transaction(db):  # checked and changed under the group's lock, audited in the same commit
+        await docstore.lock(f"user-reach:{user_id}")  # waits for a purchase in flight (tenancy.recheck_reach)
         if payload.group_id:
             await docstore.lock(_lock_key(payload.group_id))
             if not await db.dealer_groups.find_one({"id": payload.group_id}, {"_id": 1}):

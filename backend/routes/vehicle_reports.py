@@ -170,7 +170,7 @@ async def order_submission_report(
     from routes.billing import spend_guard
     try:
         # The claim counts against the wallet while the lookup runs (#37 RR-4), checked and written as one step.
-        async with spend_guard(dealership_id, "reports"):
+        async with spend_guard(dealership_id, "reports", current):
             await db.report_orders.insert_one({
                 "id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
                 "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],

@@ -7,6 +7,7 @@ import secrets
 import uuid
 from typing import Optional
 
+import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
@@ -176,20 +177,21 @@ async def admin_update_dealership(
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
     updates["updated_at"] = now_utc()
-    await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
-    # If the admin toggled `active`, cascade to every user in the dealership
-    # so a single switch disables/enables the whole team's ability to log in.
-    # We DON'T touch users that are archived — archive is a stricter, opt-in
-    # state and shouldn't be reversed by a dealership toggle.
-    if "active" in updates:
-        # Re-enabling only restores users this switch disabled; a user an admin suspended individually stays
-        # suspended (DEAL-13..20: re-enabling a dealership used to reactivate everyone).
-        if updates["active"]:
+    await docstore.prepare(db, ("dealerships", "users"))
+    async with docstore.transaction(db):  # waits for, and is seen by, a purchase in flight (tenancy.recheck_reach)
+        await docstore.lock("wallet-spend:" + dealership_id)
+        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
+        # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
+        # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
+        # restores users this switch disabled (DEAL-13..20).
+        if updates.get("active") is True:
             await db.users.update_many(
                 {"dealership_id": dealership_id, "disabled_by_dealership": True},
                 {"$set": {"active": True}, "$unset": {"disabled_by_dealership": ""}},
             )
-        else:
+        elif updates.get("active") is False:
+            for u in await db.users.find({"dealership_id": dealership_id}, {"_id": 0, "id": 1}).to_list(None):
+                await docstore.lock(f"user-reach:{u['id']}")  # their purchases for other group dealerships too
             await db.users.update_many(
                 {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
                 {"$set": {"active": False, "disabled_by_dealership": True, **end_sessions()}},
@@ -428,8 +430,10 @@ async def admin_toggle_dealer_active(
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
-    await db.users.update_one({"id": dealer_id}, {"$set": {"active": bool(payload.active),
-                                                           **({} if payload.active else end_sessions())}})
+    async with docstore.transaction(db):  # serialised with a purchase in flight (tenancy.recheck_reach)
+        await docstore.lock(f"user-reach:{dealer_id}")
+        await db.users.update_one({"id": dealer_id}, {"$set": {"active": bool(payload.active),
+                                                               **({} if payload.active else end_sessions())}})
     return {"active": bool(payload.active)}
 
 
@@ -509,10 +513,12 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     ts = now_utc()
-    await db.users.update_one(
-        {"id": dealer_id},
-        {"$set": {"archived_at": ts, "active": False, **end_sessions()}},
-    )
+    async with docstore.transaction(db):  # serialised with a purchase in flight (tenancy.recheck_reach)
+        await docstore.lock(f"user-reach:{dealer_id}")
+        await db.users.update_one(
+            {"id": dealer_id},
+            {"$set": {"archived_at": ts, "active": False, **end_sessions()}},
+        )
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
     return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}
 

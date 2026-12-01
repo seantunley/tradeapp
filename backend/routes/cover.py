@@ -426,7 +426,7 @@ async def place_cover_offer(
     # then take the free-update path) or a charge without its cover (R32-4).
     from routes.billing import spend_guard
     try:
-        async with spend_guard(dealership_id_for_debit, "Give Cover"), docstore.transaction(db):
+        async with spend_guard(dealership_id_for_debit, "Give Cover", current), docstore.transaction(db):
             await db.cover_offers.insert_one(offer)
             await db.report_orders.insert_one({
                 "id": str(uuid.uuid4()),

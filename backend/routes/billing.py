@@ -338,17 +338,21 @@ MONEY_COLLECTIONS = SPEND_COLLECTIONS + ("counters", "dealer_invoices", "invoice
 
 
 @contextlib.asynccontextmanager
-async def spend_guard(dealership_id: Optional[str], feature: str):
+async def spend_guard(dealership_id: Optional[str], feature: str, user: Optional[dict] = None):
     """One purchase per dealership at a time (#37 RR-4). Inside the block the balance is checked fresh, under a
     lock held until the block's transaction commits, and the caller writes its charge (or its in-flight order) in
     the block. A second purchase waits, then sees the first one, so simultaneous purchases can't all pass a check
-    made before any of them was charged."""
+    made before any of them was charged. With `user` (whoever is buying), their right to charge this dealership is
+    checked again in the same transaction (core.tenancy.recheck_reach)."""
     if not dealership_id:
         yield
         return
     await docstore.prepare(_db, SPEND_COLLECTIONS)  # before the transaction takes its connection (#37 RR-22)
     async with docstore.transaction(_db):
         await docstore.lock("wallet-spend:" + dealership_id)
+        if user is not None:
+            from core.tenancy import recheck_reach
+            await recheck_reach(user, dealership_id)
         await assert_dealership_active(dealership_id, feature)
         yield
 
