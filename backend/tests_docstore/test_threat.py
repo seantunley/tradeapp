@@ -71,6 +71,15 @@ async def sign_in(api, email="a@example.com"):
     return (await api.post("/api/auth/login", json={"email": email, "password": "Correct-Horse-1"})).json()["token"]
 
 
+async def me_after_sign_in(api, email="a@example.com"):
+    """Signing in again, then asking who I am: a locked or held account is refused at sign-in itself (#80's
+    account_refusal under the row lock), else at the next request. Either way, the status the account gets."""
+    login = await api.post("/api/auth/login", json={"email": email, "password": "Correct-Horse-1"})
+    if login.status_code != 200:
+        return login.status_code
+    return (await api.get("/api/auth/me", headers=auth(login.json()["token"]))).status_code
+
+
 # ----------------------------------------------------------------------------- people are left alone
 
 def test_normal_use_raises_nothing(monkeypatch):
@@ -121,7 +130,7 @@ def test_honeypot_locks_the_account_until_an_admin_unlocks_it(monkeypatch):
     async def scenario(api, tokens, db):
         trap = (await api.get("/api/internal/users/export", headers=as_dealer(tokens))).status_code
         after = (await api.get("/api/auth/me", headers=as_dealer(tokens))).status_code
-        locked_me = (await api.get("/api/auth/me", headers=auth(await sign_in(api)))).status_code
+        locked_me = await me_after_sign_in(api)
         console = (await api.get("/api/operations/security", headers=auth(tokens["admin"]))).json()
         await api.post("/api/operations/security/users/ua/unlock", headers=strong(), json=CONFIRM)
         unlocked = (await api.get("/api/auth/me", headers=auth(await sign_in(api)))).status_code
@@ -177,7 +186,7 @@ def test_ai_agent_that_also_probes_is_held_on_every_server(monkeypatch):
             await api.get(f"/api/submissions/00000000-0000-4000-8000-{i:012d}", headers=as_dealer(tokens, ua=BOT_UA))
         from core import threat
         threat._blocked.clear()  # another server, which never saw the throttle
-        held = (await api.get("/api/auth/me", headers=auth(await sign_in(api)))).status_code
+        held = await me_after_sign_in(api)
         return held, await db.security_events.find_one({"signal": "probing"}, {"_id": 0})
 
     held, ev = with_governance(monkeypatch, scenario)

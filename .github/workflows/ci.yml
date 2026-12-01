@@ -59,6 +59,9 @@ jobs:
         working-directory: backend
         env:  # production mode (the default) requires a TLS-verified database URL; importing doesn't connect
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test?sslmode=verify-full
+          WEBAUTHN_RP_ID: tradeapp.example  # CI-only values; production also requires both
+          WEBAUTHN_ORIGINS: https://app.tradeapp.example
+          MFA_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=  # CI only: 32 "0" bytes, never a real key
         run: .venv/bin/python -c "import server; print('routes:', len(server.app.routes))"
       - name: Postgres layer tests
         working-directory: backend
