@@ -232,6 +232,11 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # could let other text in gets a new version, added here only once checked.
 AI_PROMPT_VERSION = "vehicle-only-1"
 VERIFIED_PROMPTS = frozenset({AI_PROMPT_VERSION})
+# The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
+# test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
+# version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
+AI_PROMPT_SOURCE = "f471835292a92f48"
+# Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
 def _verified(v: Any) -> bool:

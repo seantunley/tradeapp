@@ -469,3 +469,22 @@ def test_market_analysis_prompt_carries_vehicle_data_only():
     for secret in (MARK, "777777", "R250 000", "Oak Street"):
         assert secret not in prompt, secret
     assert "Polo" in prompt and "Cosmetic" in prompt and "Other R4 000" in prompt
+
+
+def test_the_prompt_version_names_the_prompt_code_that_was_checked():
+    """AI_PROMPT_VERSION stands for the prompt-building code as checked (vehicle data only). If that code changes,
+    this fails until the prompt is checked again, given a new version in VERIFIED_PROMPTS, and AI_PROMPT_SOURCE is
+    updated: a stamp can't name a prompt it wasn't produced by."""
+    _config_env()
+    import hashlib
+    import inspect
+    from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, VERIFIED_PROMPTS
+    from routes import submission_ai
+    from services.market_analysis_context import _market_analysis_context
+    src = "".join(inspect.getsource(f) for f in (_market_analysis_context, submission_ai.market_analysis,
+                                                   submission_ai.tyre_estimate, submission_ai.vehicle_insights))
+    now = hashlib.sha256(src.replace("\r\n", "\n").encode()).hexdigest()[:16]
+    assert now == AI_PROMPT_SOURCE, (
+        f"The AI write-up prompt code changed ({now}). Check it still carries vehicle data only, then set a new "
+        f"AI_PROMPT_VERSION (add it to VERIFIED_PROMPTS) and AI_PROMPT_SOURCE = {now!r} in core/cover_view.py.")
+    assert AI_PROMPT_VERSION in VERIFIED_PROMPTS
