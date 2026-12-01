@@ -43,7 +43,13 @@ type DealerRow = {
   pay_in_arrears?: boolean;
   outstanding_zar?: number;
   unpaid_invoice_count?: number;
+  malformed_invoice_count?: number;
+  totals_complete?: boolean;
 };
+
+/** Keyset cursor the overview returns while more dealerships remain. */
+type Cursor = { name: string; id: string };
+type OverviewMeta = { total: number; malformed: number; orphans: number };
 
 type Wallet = {
   balance_zar: number;
@@ -118,7 +124,8 @@ export default function AdminBillingCockpit() {
   const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [rows, setRows] = useState<DealerRow[]>([]);
-  const [notice, setNotice] = useState("");
+  const [meta, setMeta] = useState<OverviewMeta>({ total: 0, malformed: 0, orphans: 0 });
+  const [next, setNext] = useState<Cursor | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -132,26 +139,30 @@ export default function AdminBillingCockpit() {
   const [companySettingsOpen, setCompanySettingsOpen] = useState(false);
   const [editDealerOpen, setEditDealerOpen] = useState(false);
 
-  const loadOverview = useCallback(async () => {
+  // No cursor: reload from the first page. A cursor: append the page after it ("Load more").
+  const loadOverview = useCallback(async (after?: Cursor | null) => {
     setLoading(true);
     try {
-      const res = await apiFetch("/api/admin/billing/overview");
-      const list = res?.dealerships || [];
-      setRows(list);
-      // Say so when the list is cut short or some invoices can't be summed, never show them as fine.
-      setNotice([
-        res?.truncated ? `Showing ${list.length} of ${res.total} dealerships.` : "",
-        res?.malformed_invoices
-          ? `${res.malformed_invoices} unpaid invoice(s) have a missing or invalid amount and are not in the totals.`
-          : "",
-      ].filter(Boolean).join(" "));
-      if (!selectedId && list.length) setSelectedId(list[0].id);
+      const q = after ? `?after_name=${encodeURIComponent(after.name)}&after_id=${encodeURIComponent(after.id)}` : "";
+      const res = await apiFetch(`/api/admin/billing/overview${q}`);
+      const page: DealerRow[] = res?.dealerships || [];
+      setRows((prev) => (after ? [...prev, ...page] : page));
+      setNext(res?.next || null);
+      setMeta({ total: Number(res?.total || 0), malformed: Number(res?.malformed_invoices || 0), orphans: Number(res?.orphan_invoices || 0) });
+      setSelectedId((cur) => cur ?? page[0]?.id ?? null);
     } catch (e: any) {
       Alert.alert("Couldn't load billing overview", e?.message || "");
     } finally {
       setLoading(false);
     }
-  }, [selectedId]);
+  }, []);
+
+  // Say so when the list is cut short or some invoices aren't in any total, never show them as fine.
+  const notice = [
+    next ? `Showing ${rows.length} of ${meta.total} dealerships.` : "",
+    meta.malformed ? `${meta.malformed} unpaid invoice(s) have a missing or invalid amount and are not in the totals.` : "",
+    meta.orphans ? `${meta.orphans} unpaid invoice(s) belong to no existing dealership and are in no dealer's total.` : "",
+  ].filter(Boolean).join(" ");
 
   const loadSummary = useCallback(async (id: string) => {
     setSummaryLoading(true);
@@ -211,15 +222,20 @@ export default function AdminBillingCockpit() {
       align: "right",
       flex: 1.3,
       sortValue: (r) => r.outstanding_zar ?? 0,
-      render: (r) =>
-        (r.outstanding_zar ?? 0) > 0 ? (
+      render: (r) => {
+        // A partial total says so: invoices with an invalid amount are not in it.
+        const partial = r.totals_complete === false ? `  +${r.malformed_invoice_count ?? 0} invalid` : "";
+        return (r.outstanding_zar ?? 0) > 0 ? (
           <Text style={{ color: colors.danger, fontSize: 14, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
             {rand(r.outstanding_zar)}
-            <Text style={{ color: colors.textSecondary, fontWeight: "400" }}>{"  (" + (r.unpaid_invoice_count ?? 0) + ")"}</Text>
+            <Text style={{ color: colors.textSecondary, fontWeight: "400" }}>{"  (" + (r.unpaid_invoice_count ?? 0) + ")" + partial}</Text>
           </Text>
+        ) : partial ? (
+          <Text style={{ color: colors.danger, fontSize: 14 }}>{"Unknown" + partial}</Text>
         ) : (
           <Text style={{ color: colors.textDisabled, fontSize: 14 }}>None</Text>
-        ),
+        );
+      },
     },
   ];
 
@@ -276,6 +292,11 @@ export default function AdminBillingCockpit() {
             />
           </ScrollView>
         )}
+        {next ? (
+          <View style={{ padding: 12, alignItems: "center" }}>
+            <Button testID="billing-load-more" label="Load more" loading={loading} disabled={loading} onPress={() => loadOverview(next)} />
+          </View>
+        ) : null}
       </Card>
 
       <View style={styles.body}>
