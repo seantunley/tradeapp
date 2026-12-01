@@ -137,22 +137,27 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     every request: ended (the session generation sv, or the sessions_valid_from cut-off) or issued under another
     password (pwv) refuses; a session without sv is refused. An MFA change ends sessions, so it is caught here too.
 
-    Lock order, the same in every purchase: the user row, then the dealerships one by one sorted by id, then the
-    group (after the wallet-spend lock spend_guard took first). So two purchases never wait on each other in a
-    cycle. A writer that locks these rows in another order can still meet one in a deadlock: PostgreSQL detects it
-    and rolls one transaction back whole (an error, nothing charged), never a hang."""
+    Lock order, the one every writer of these rows uses (purchases here, sign-in and factor changes in core.mfa.hold,
+    a dealership suspension): the dealerships one by one sorted by id, then the user row, then the group (after the
+    wallet-spend lock spend_guard took first). Rows taken in one order by everyone can't wait on each other in a
+    cycle. The user's home dealership is read before it is locked; if the account changed between that read and
+    the user's lock, the purchase is refused (409) rather than checked against the wrong dealership."""
     from core.db import db
     if user.get("view_all"):
         raise HTTPException(400, ALL_REFUSED)
+    seen = await db.users.find_one({"id": user.get("id")}, {"_id": 0, "role": 1, "dealership_id": 1}) or {}
+    home = seen.get("dealership_id")
+    ids = [] if seen.get("role") == "admin" else sorted({dealership_id, home} - {None})
+    rows = {i: (await db.dealerships.find_locked({"id": i}) or [None])[0] for i in ids}
     me = await _locked_self(user)
+    if (me.get("role"), me.get("dealership_id")) != (seen.get("role"), home):
+        raise HTTPException(409, "Your account changed while this was being saved. Try again.")
     if me.get("role") == "admin":  # the role as it is now, not as the session says
         return
     if not dealership_id:
         raise HTTPException(400, "Your account has no dealership to charge. Please contact TradeAPP.")
     if (me.get("dealer_group_id") or user.get("dealership_ids")) and dealership_id != user.get("dealership_id"):
         raise HTTPException(403, "You can only be charged for the dealership you are acting for.")
-    home = me.get("dealership_id")
-    rows = {i: (await db.dealerships.find_locked({"id": i}) or [None])[0] for i in sorted({dealership_id, home} - {None})}
     if not live(rows.get(dealership_id)):
         raise HTTPException(403, "That dealership is suspended or no longer exists.")
     if home and not live(rows.get(home)):
