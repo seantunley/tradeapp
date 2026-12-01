@@ -1,73 +1,88 @@
-"""What raises an incident (core/ops_alerts.py), from the #97 functionality review: no page for one failed request in
-a quiet minute or one failed check, provider "not found" answers aren't failures, and provider outages, a filling
-pool or disk and an expiring certificate do raise incidents."""
+"""What raises an incident, and what confirms it cleared (core/ops_alerts.py), from the #97 reviews: no page for one
+failed request in a quiet minute or one failed check, but 19 of 19 failing is an outage; unknown is never recovery;
+a repeated reading counts once; each provider on its own; certificates checked without anyone looking."""
+import asyncio
+
 from core import ops_alerts, ops_telemetry
 from routes.operations_thresholds import merged
 
 TH = merged(None)
-DB = {"status": "healthy", "latency_ms": 4}
+DB = {"status": "healthy", "latency_ms": 4, "observed_at": 1.0}
 
 
 def run(**over):
-    args = {"db": DB, "api": {"requests": 0, "errors": 0, "p95_ms": None}, "probes": [], "jobs": [], "flows": [],
-            "th": TH, **over}
-    return {i["service"]: i for i in ops_alerts.evaluate(**args)}
+    args = {"db": DB, "api": {"requests": 0, "errors": 0, "p95_ms": None, "minute": "m1"}, "probes": [], "jobs": [],
+            "flows": [], "th": TH, **over}
+    incidents, clear = ops_alerts.evaluate(**args)
+    return {i["service"]: i for i in incidents}, clear
 
 
-def test_one_failed_request_in_a_quiet_minute_is_not_an_incident():
-    assert "api" not in run(api={"requests": 1, "errors": 1, "p95_ms": 30})
-    assert "api" not in run(api={"requests": 19, "errors": 5, "p95_ms": 30})          # below the minimum count
-    raised = run(api={"requests": 40, "errors": 4, "p95_ms": 30})                      # 10% of 40, critical 5%
+def test_error_rates_need_enough_requests_or_enough_failures():
+    assert "api" not in run(api={"requests": 1, "errors": 1, "p95_ms": 30, "minute": "m"})[0]   # one in a quiet minute
+    assert "api" in run(api={"requests": 19, "errors": 19, "p95_ms": 30, "minute": "m"})[0]     # 19 of 19 is an outage
+    raised, _ = run(api={"requests": 40, "errors": 4, "p95_ms": 30, "minute": "m"})
     assert raised["api"]["severity"] == "P2" and "4 of 40 requests failed" in raised["api"]["message"]
-    assert "api" in run(api={"requests": 6, "errors": 0, "p95_ms": 2000})              # slow counts from 5 requests
 
 
-def test_database_down_is_p1_and_slow_is_p2():
-    assert run(db={"status": "failed"})["database"]["severity"] == "P1"
-    assert run(db={"status": "healthy", "latency_ms": 900})["database"]["severity"] == "P2"
+def test_no_traffic_or_no_reading_is_unknown_never_recovery():
+    _, clear = run(api={"requests": 0, "errors": 0, "p95_ms": None, "minute": "m"}, db={"status": "unknown"})
+    assert "api" not in clear and "database" not in clear
+    _, clear = run(api={"requests": 30, "errors": 0, "p95_ms": 40, "minute": "m"})
+    assert clear["api"] == "m" and clear["database"] == "1.0"
 
 
-def test_provider_outages_pool_disk_and_certificates_raise_incidents():
-    flows = [{"key": "Kredo", "requests": 30, "failures": 6}, {"key": "TransUnion", "requests": 10, "failures": 0}]
-    raised = run(flows=flows, pool_pct=95, disk_pct=93, certs=[{"host": "a.example", "days_left": 5},
-                                                               {"host": "b.example", "days_left": 60}])
-    assert "6 of 40 calls failed" in raised["vehicle_reports"]["message"] and "Kredo 6 of 30" in raised["vehicle_reports"]["message"]
-    assert raised["database_pool"]["severity"] == "P2" and raised["disk"]["severity"] == "P2"
-    assert "a.example in 5 days" in raised["certificates"]["message"] and "b.example" not in raised["certificates"]["message"]
-    quiet = run(flows=[{"key": "Kredo", "requests": 5, "failures": 5}], pool_pct=50, disk_pct=40)
-    assert not {"vehicle_reports", "database_pool", "disk"} & set(quiet)               # 5 calls is too few to judge
-
-
-def test_a_provider_saying_not_found_is_an_answer_not_a_failure():
+def test_each_provider_alone_and_failure_classes():
+    flows = [{"key": "Kredo", "requests": 200, "failures": 0}, {"key": "TransUnion", "requests": 6, "failures": 6}]
+    raised, clear = run(flows=flows)
+    assert "provider:TransUnion" in raised and "provider:Kredo" not in raised      # a busy healthy one hides nothing
+    assert "provider:Kredo" in clear
     meter = ops_telemetry.Meter(client_errors_fail=True)
-    for status in [404] * 20 + [200] * 5:
+    for status in [404] * 20 + [200] * 5 + [503, 429, 401, 403]:
         meter.add("OutVIN", status, 100)
-    meter.add("OutVIN", 503, 100)
-    meter.add("OutVIN", 429, 100)
-    meter.add("OutVIN", 401, 100)
-    row = meter.summary(1)[0]
-    assert row["failures"] == 3 and row["requests"] == 28 and row["client_errors"] == 22
+    assert meter.summary(1)[0]["failures"] == 4                                    # 404 "no data" is an answer
 
 
-def test_a_condition_opens_only_when_seen_twice_in_a_row():
-    confirm = ops_alerts.Confirmer()
-    db_down = [{"severity": "P1", "service": "database", "message": "m"}]
-    assert confirm.confirm(db_down) == []                       # one failed check: nobody is paged
-    assert confirm.confirm([]) == []                            # it passed again: the count starts over
-    assert confirm.confirm(db_down) == []
-    assert confirm.confirm(db_down) == db_down                  # twice in a row: it opens
+def test_pool_disk_and_certificates_raise_and_clear():
+    import time
+    now = time.time()
+    raised, _ = run(pool_pct=95, disk_pct=93, certs=[{"host": "a.example", "days_left": 5, "read_at": now},
+                                                     {"host": "b.example", "days_left": 60, "read_at": now}])
+    assert {"database_pool", "disk"} <= set(raised) and "a.example in 5 days" in raised["certificates"]["message"]
+    invalid, _ = run(certs=[{"host": "c.example", "status": "fail", "detail": "SSLCertVerificationError", "read_at": now}])
+    assert invalid["certificates"]["severity"] == "P1"
+    _, clear = run(pool_pct=40, disk_pct=40, certs=[{"host": "b.example", "days_left": 60, "read_at": now}])
+    assert {"database_pool", "disk", "certificates"} <= set(clear)
+    _, stale = run(certs=[{"host": "b.example", "days_left": 60, "read_at": now - 3 * 3600}])
+    assert "certificates" not in stale                                             # an old reading proves nothing
 
 
-def test_certificates_are_graded_by_the_thresholds_in_force():
-    from routes.operations_insights import _graded
-    levels = {"warn": 30, "crit": 10}
-    assert [_graded({"host": "h", "days_left": d}, levels)["status"] for d in (45, 30, 10, 3)] == ["ok", "warn", "fail", "fail"]
+def test_evidence_needs_two_distinct_readings_to_open_and_to_close():
+    ev = ops_alerts.Evidence()
+    down = lambda obs: [{"severity": "P1", "service": "database", "message": "m", "observation": obs}]  # noqa: E731
+    assert ev.update(down("a"), {}) == ([], [])
+    assert ev.update(down("a"), {}) == ([], [])          # the same reading again: still one
+    assert ev.update(down("b"), {})[0] == down("b")      # a second, different reading: it opens
+    assert ev.update([], {"database": "c"})[1] == []     # one good reading isn't recovery
+    assert ev.update([], {})[1] == []                    # no reading: no change
+    assert ev.update([], {"database": "d"})[1] == ["database"]
 
 
-def test_the_watchdog_pages_after_two_failures_and_reports_recovery_only_after_a_page():
-    from scripts.operations_watchdog import transition
-    assert transition(True, 0, False) is None                   # starting up healthy: nothing to say
-    assert transition(False, 0, False) is None                  # one failed check: not yet
-    assert transition(False, 1, False)["severity"] == "P0"
-    assert transition(False, 5, True) is None                   # already paged
-    assert transition(True, 3, True)["severity"] == "P4"
+def test_a_valid_certificate_is_cached_and_graded_without_error(monkeypatch):
+    """Regression: a valid certificate came back without a status and the cache step raised KeyError."""
+    from routes import operations_insights as ins
+    monkeypatch.setattr(ins, "_read_certificate", lambda host: {"host": host, "detail": "Valid", "days_left": 40})
+    ins._cert_cache.clear()
+    got = asyncio.run(ins._certificates(["ok.example"]))
+    assert got[0]["days_left"] == 40 and "read_at" in got[0] and ins._cert_cache["ok.example"][2] == ins.CERT_EVERY
+    assert ins._graded(got[0], {"warn": 30, "crit": 10})["status"] == "ok"
+    ins._cert_cache.clear()
+
+
+def test_the_watchdog_pages_after_two_failures_reports_recovery_after_a_page_and_keeps_state(tmp_path):
+    from scripts.operations_watchdog import load, save, transition
+    assert transition(True, 0, False) is None and transition(False, 0, False) is None
+    assert transition(False, 1, False)["severity"] == "P0" and transition(True, 3, True)["severity"] == "P4"
+    path = tmp_path / "state.json"
+    save(path, True, [{"id": "e1"}])
+    assert load(path) == {"alerted": True, "pending": [{"id": "e1"}]}                # survives a restart
+    assert load(tmp_path / "missing.json") == {"alerted": False, "pending": []}

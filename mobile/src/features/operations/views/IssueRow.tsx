@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { radius } from "@/src/theme";
-import { formatSpan, serviceName, type Issue } from "../model";
+import { formatClock, formatSpan, serviceName, type Issue } from "../model";
 import { explainIssue } from "../noc/explain";
 import type { IncidentAction, Snapshot } from "../types";
 import { Button, StatusMark, useLayout, useOpsStyles } from "../ui";
@@ -13,6 +13,9 @@ function metaLine(issue: Issue, nowMs: number | null): string {
   if (issue.openedAt != null && nowMs != null) parts.push("started " + formatSpan(issue.openedAt, nowMs) + " ago");
   if (issue.alert === "sent") parts.push("on-call alerted");
   if (issue.alert === "retrying") parts.push("alert not delivered yet");
+  if (issue.alert === "failed") parts.push("ALERT FAILED to send");
+  if (issue.handedOver) parts.push("its server stopped; waiting for the replacement to confirm");
+  if (issue.unconfirmedSince != null) parts.push("not seen since " + formatClock(issue.unconfirmedSince) + ", recovery not confirmed yet");
   return parts.join(", ");
 }
 
@@ -34,7 +37,7 @@ export function IssueRow({
   nowMs: number | null;
   first?: boolean;
   busy: boolean;
-  onAction: (kind: IncidentAction, incidentId: string, reason?: string) => Promise<void>;
+  onAction: (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => Promise<void>;
   onOpenView?: (view: string) => void;
 }) {
   const { s, c } = useOpsStyles();
@@ -126,7 +129,7 @@ export function IssueRow({
                   primary
                   disabled={busy || reason.trim().length < 5}
                   onPress={() => {
-                    if (id) void onAction("close-retired", id, reason.trim());
+                    if (id) void onAction("close-retired", id, reason.trim(), issue.instance ?? undefined);
                     cancel();
                   }}
                 />

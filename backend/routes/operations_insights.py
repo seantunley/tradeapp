@@ -94,22 +94,28 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
         f"probed every 5 s: answered in {db['latency_ms']:g} ms" if db.get("latency_ms") is not None
         else "probed every 5 s: no answer")}
     warn_rate, crit_rate = th["provider_error_rate"]["warn"], th["provider_error_rate"]["crit"]
-    crit_ms = th["provider_p95_ms"]["crit"]
+    warn_ms, crit_ms = th["provider_p95_ms"]["warn"], th["provider_p95_ms"]["crit"]
+
+    def one(r: dict) -> str:
+        """One provider on its own (404 "no data" is an answer; failures are server errors, no answer, refusals)."""
+        rate, p95 = r.get("failures", 0) / r["requests"], r["p95_ms"] or 0
+        return ("failed" if rate >= crit_rate else "degraded" if rate >= warn_rate or p95 > warn_ms else "healthy")
+
     for service in CATALOGUE:
         names = service.get("measured_by")
         if not names:
             continue
-        rows = [r for r in flows if r["key"] in names]
-        calls = sum(r["requests"] for r in rows)
-        if not calls:
+        rows = [r for r in flows if r["key"] in names and r["requests"]]
+        if not rows:
             measured = {"status": "unknown", "source": "no calls in the last 5 minutes"}
         else:
-            failed = sum(r.get("failures", 0) for r in rows)  # 404 "no data" is an answer, not a failure
-            rate, p95 = failed / calls, max((r["p95_ms"] or 0) for r in rows)
-            status = ("failed" if rate >= crit_rate else "degraded" if rate >= warn_rate or p95 > crit_ms else "healthy")
-            who = ", ".join(f"{r['key']} {r['requests']}" for r in rows)
-            measured = {"status": status, "source": f"measured: {calls} calls in 5 min ({who}), {failed} failed, "
-                                                    f"slowest 5% {p95:g} ms"}
+            # The card takes its worst provider's status: one busy healthy provider can't hide another that is down.
+            states = {r["key"]: one(r) for r in rows}
+            status = max(states.values(), key=lambda s: _RANK[s])
+            who = ", ".join(f"{r['key']} {r.get('failures', 0)} of {r['requests']} failed ({states[r['key']]})" for r in rows)
+            worst_ms = max((r["p95_ms"] or 0) for r in rows)
+            measured = {"status": status, "source": f"measured in 5 min: {who}; worst provider's slowest 5% "
+                                                    f"{worst_ms:g} ms (warning {warn_ms:g}, critical {crit_ms:g})"}
         probe = out.get(service["id"])
         if probe and probe.get("source") == "configured HTTPS probe":
             worse = probe if _RANK.get(probe["status"], 0) > _RANK[measured["status"]] else measured
@@ -346,7 +352,10 @@ async def _certificates(hosts: list[str]) -> list[dict]:
                     task.add_done_callback(lambda t: t.exception())  # the thread finishes on its own; nothing waits
                     result = {"host": host, "status": "not_measured", "detail": f"No answer within {CERT_DEADLINE:g} s"}
                 result["checked_at"] = datetime.now(timezone.utc).isoformat()
-                _cert_cache[host] = (time.monotonic(), result, CERT_EVERY if result["status"] != "not_measured" else CERT_RETRY)
+                result["read_at"] = time.time()  # how fresh it is, for the certificate alert
+                # A valid certificate has no status until graded (it depends on the thresholds), so .get, not [].
+                _cert_cache[host] = (time.monotonic(), result,
+                                     CERT_RETRY if result.get("status") == "not_measured" else CERT_EVERY)
     return [_cert_cache[h][1] for h in hosts]
 
 

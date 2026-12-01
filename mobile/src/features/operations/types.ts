@@ -18,6 +18,12 @@ export type StoredIncident = {
   resolved_at: string | null;
   notified_at?: string | null;
   last_attempt?: string | null;
+  /** Its latest alert was given up on after repeated failures (dead-lettered). */
+  alert_failed?: boolean;
+  /** The server that raised it shut down or was replaced; its replacement adopts it or confirms recovery. */
+  handed_over_at?: string | null;
+  /** Not seen since then, but recovery not yet confirmed (no traffic, no reading). */
+  unconfirmed_since?: string | null;
 };
 
 /** A server process: which one, on which machine, since when. Missing from reports made before it was added. */
@@ -55,10 +61,12 @@ export type Snapshot = {
   /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
   shared_status: string;
   /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */
-  alerting?: { store: boolean; webhook: boolean };
+  alerting?: { store: boolean; webhook: boolean; preview?: boolean };
   /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */
   features?: { security: boolean };
-  shared: { instances: Instance[]; incidents: StoredIncident[] } | null;
+  shared: { instances: Instance[]; incidents: StoredIncident[];
+    /** Alert delivery: events waiting, the oldest one's wait, and how many were given up on in 7 days. */
+    outbox?: { pending: number; oldest_seconds: number | null; dead: number } } | null;
 };
 
 export type HistoryPoint = { instance: string; at: string; database_ms: number | null; api_p95_ms: number | null };

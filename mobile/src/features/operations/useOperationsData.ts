@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { hidden } from "./noc/useInsight";
+
+/** The server's reason for refusing (operator rights, a passkey sign-in needed, the server came back), in words. */
+function problem(e: any): string {
+  const d = e?.data?.detail;
+  if (d && typeof d === "object" && d.step_up === "mfa") return "Sign in with your passkey or authenticator code first (within 10 minutes).";
+  if (typeof d === "string") return d;
+  return "Try again.";
+}
 import type { Phase } from "./model";
 import type { Deployments, HistoryPoint, IncidentAction, Snapshot } from "./types";
 
@@ -20,9 +28,9 @@ export type OperationsData = {
   busy: boolean;
   notice: Notice | null;
   refresh: () => void;
-  act: (kind: IncidentAction, incidentId: string, reason?: string) => Promise<void>;
+  act: (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => Promise<void>;
   /** Retire every server that has stopped reporting at once, with a reason for the audit record. */
-  retireStopped: (reason: string) => Promise<void>;
+  retireStopped: (instances: string[], reason: string) => Promise<void>;
 };
 
 /**
@@ -102,42 +110,42 @@ export function useOperationsData(enabled: boolean): OperationsData {
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
-  const act = useCallback(async (kind: IncidentAction, incidentId: string, reason?: string) => {
+  const act = useCallback(async (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => {
     setBusy(true);
     setNotice(null);
     try {
       await apiFetch("/api/operations/incidents/" + kind, {
         method: "POST",
-        body: JSON.stringify({ incident_id: incidentId, ...(reason ? { reason } : {}) }),
+        body: JSON.stringify({ incident_id: incidentId, ...(reason ? { reason } : {}), ...(instance ? { instance } : {}) }),
       });
       setNotice({
         tone: "ok",
         text: kind === "acknowledge" ? "Incident acknowledged." : "Server retired; everything it raised is closed.",
       });
       setRefreshKey((k) => k + 1);
-    } catch {
+    } catch (e: any) {
       setNotice({
         tone: "error",
         text:
           kind === "acknowledge"
             ? "Could not acknowledge. It may already be acknowledged or resolved."
-            : "Could not retire it: that server is reporting again, or the incident is already closed.",
+            : "Could not retire it. " + problem(e),
       });
     } finally {
       setBusy(false);
     }
   }, []);
 
-  const retireStopped = useCallback(async (reason: string) => {
+  const retireStopped = useCallback(async (instances: string[], reason: string) => {
     setBusy(true);
     setNotice(null);
     try {
-      const got = await apiFetch("/api/operations/incidents/retire-stopped", { method: "POST", body: JSON.stringify({ reason }) });
+      const got = await apiFetch("/api/operations/incidents/retire-stopped", { method: "POST", body: JSON.stringify({ instances, reason }) });
       const n = Number(got?.retired ?? 0);
       setNotice({ tone: "ok", text: n ? `${n} stopped server${n === 1 ? "" : "s"} retired; everything they raised is closed.` : "No stopped servers to retire." });
       setRefreshKey((k) => k + 1);
-    } catch {
-      setNotice({ tone: "error", text: "Could not retire the stopped servers. Try again." });
+    } catch (e: any) {
+      setNotice({ tone: "error", text: "Could not retire the stopped servers. " + problem(e) });
     } finally {
       setBusy(false);
     }

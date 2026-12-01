@@ -40,10 +40,12 @@ const SERVICE_NAMES: Record<string, string> = {
   email: "E-mail",
   push: "Push notifications",
   background_jobs: "Background jobs",
+  capacity: "Server capacity",
 };
 
 export function serviceName(id: string): string {
   if (SERVICE_NAMES[id]) return SERVICE_NAMES[id];
+  if (id.startsWith("provider:")) return id.slice("provider:".length);  // one outside provider, e.g. Kredo
   const words = id.replace(/_/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "Unknown";
 }
@@ -120,7 +122,11 @@ export type Issue = {
   instance: string | null;
   acknowledged: boolean;
   /** Whether the on-call alert went out. null when alerts do not apply (the incident is not stored). */
-  alert: "sent" | "retrying" | "not sent" | null;
+  alert: "sent" | "retrying" | "not sent" | "failed" | null;
+  /** Its server shut down or was replaced; the replacement adopts it or confirms recovery. */
+  handedOver: boolean;
+  /** Not seen since this time; recovery not yet confirmed. */
+  unconfirmedSince: number | null;
 };
 
 /** Says what is wrong in plain words; the server's own message is the fallback. */
@@ -150,7 +156,9 @@ export function issueTitle(service: string, message: string): string {
   if (/calls failed in 5 minutes/.test(message)) return name + ": calls are failing";
   if (service === "database_pool") return "Database connections are nearly all in use";
   if (service === "disk") return "The server's disk is nearly full";
-  if (service === "certificates") return "A certificate is about to expire";
+  if (service === "certificates") return message.startsWith("Certificate failed validation")
+    ? "A certificate is not valid" : "A certificate is about to expire";
+  if (service === "capacity") return "Fewer servers are running than expected";
   if (message.startsWith("External readiness failed")) return "The site is not reachable from outside";
   return message;
 }
@@ -166,7 +174,9 @@ function fromStored(i: StoredIncident): Issue {
     incidentId: i.id,
     instance: i.instance ?? null,
     acknowledged: !!i.acknowledged_at,
-    alert: i.notified_at ? "sent" : i.last_attempt ? "retrying" : "not sent",
+    alert: i.alert_failed ? "failed" : i.notified_at ? "sent" : i.last_attempt ? "retrying" : "not sent",
+    handedOver: !!i.handed_over_at,
+    unconfirmedSince: parseTime(i.unconfirmed_since),
   };
 }
 
@@ -196,6 +206,8 @@ export function currentIssues(data: Snapshot | null): Issue[] {
       instance: data.instance?.id ?? null,
       acknowledged: false,
       alert: null,
+      handedOver: false,
+      unconfirmedSince: null,
     });
   });
   return issues.sort(

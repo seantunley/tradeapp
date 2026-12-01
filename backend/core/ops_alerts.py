@@ -1,77 +1,130 @@
-"""What raises an incident on the operations console, from one server's readings (routes/operations.collect), at
-the critical levels in force (routes/operations_thresholds). Pure, so each rule is tested on its own.
+"""What raises an incident on the operations console, and what confirms one has cleared, from one server's readings
+(routes/operations.collect) at the critical levels in force (routes/operations_thresholds). Pure, so each rule is
+tested on its own.
 
-Noise rules: a rate needs MIN_CALLS requests or calls in its window, so one failed request in a quiet minute is not
-a 100% error rate; and a condition must be seen in CONFIRM readings in a row (5 seconds apart) before it opens, so a
-single failed check doesn't page anyone. Once open, an incident closes as soon as its condition no longer holds,
-and the same problem back within 15 minutes reopens it (core/operations_store.publish)."""
+evaluate() returns two things: the failing conditions, and the services positively seen to be fine (enough fresh
+data, inside their limits). A service with no data, or too little, is in neither: unknown is never recovery. Each
+finding names the reading it came from (`observation`), so a figure that repeats (the API's last complete minute is
+read twelve times) counts once.
+
+Evidence then asks for CONFIRM distinct readings in a row, both to open (a single failed check pages nobody) and to
+close (a single good reading after an outage isn't recovery). A rate needs MIN_CALLS requests or calls, or
+MIN_FAILURES failures, so one failed request in a quiet minute isn't a 100% error rate but 19 of 19 is an outage."""
 from __future__ import annotations
 
-MIN_CALLS = 20  # requests (API) or calls (a provider) before an error rate counts
+import time
+
+MIN_CALLS = 20  # requests (API) or calls (a provider) before an error rate counts on its own
+MIN_FAILURES = 5  # ...or this many failures, however few the calls
 MIN_FOR_LATENCY = 5  # requests before the slowest 5% counts
-CONFIRM = 2  # consecutive readings that must show a condition before it opens
+MIN_TO_CLEAR = 5  # requests or calls that must have succeeded before a rate is seen as fine
+CONFIRM = 2  # distinct consecutive readings that must agree before an incident opens or closes
+CERT_FRESH = 2 * 3600  # seconds a certificate reading stays usable
 
 
 def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows: list[dict], th: dict,
-             pool_pct: float | None = None, disk_pct: float | None = None, certs: list[dict] = ()) -> list[dict]:
-    from core.operations_catalogue import CATALOGUE
+             pool_pct: float | None = None, disk_pct: float | None = None, certs: list[dict] = (),
+             reading: str | None = None, minute: str | None = None) -> tuple[list[dict], dict[str, str]]:
+    """(incidents, clear): incidents carry severity, service, message and observation; clear maps each service
+    positively seen to be fine to the observation that showed it. `reading`: this collection (for figures read
+    fresh every time: jobs, pool, disk); `minute`: the current minute (for providers' rolling 5-minute counts)."""
+    reading = reading or str(time.monotonic())
+    minute = minute or str(int(time.time() // 60))
     out: list[dict] = []
+    clear: dict[str, str] = {}
 
-    def add(severity: str, service: str, message: str) -> None:
-        out.append({"severity": severity, "service": service, "message": message})
+    def add(severity: str, service: str, message: str, observation: str) -> None:
+        out.append({"severity": severity, "service": service, "message": message, "observation": observation})
 
     crit = {k: v["crit"] for k, v in th.items()}
+    probe_obs = str(db.get("observed_at") or reading)
     if db.get("status") == "failed":
-        add("P1", "database", "The database did not answer its test query within 3 seconds")
+        add("P1", "database", "The database did not answer its test query within 3 seconds", probe_obs)
     elif db.get("latency_ms") is not None and db["latency_ms"] > crit["db_latency_ms"]:
-        add("P2", "database", f"The database answered in {db['latency_ms']:g} ms (critical {crit['db_latency_ms']:g} ms)")
+        add("P2", "database", f"The database answered in {db['latency_ms']:g} ms (critical {crit['db_latency_ms']:g} ms)",
+            probe_obs)
+    elif db.get("latency_ms") is not None:
+        clear["database"] = probe_obs
 
     n, errors, p95 = api.get("requests") or 0, api.get("errors") or 0, api.get("p95_ms")
+    api_obs = str(api.get("minute") or minute)
     parts = []
-    if n >= MIN_CALLS and errors / n > crit["api_error_rate"]:
+    if (n >= MIN_CALLS or errors >= MIN_FAILURES) and n and errors / n > crit["api_error_rate"]:
         parts.append(f"{errors} of {n} requests failed (critical {crit['api_error_rate']:.0%})")
     if n >= MIN_FOR_LATENCY and p95 is not None and p95 > crit["api_p95_ms"]:
         parts.append(f"the slowest 5% took {p95:g} ms (critical {crit['api_p95_ms']:g} ms)")
     if parts:
-        add("P2", "api", "In the last minute " + " and ".join(parts))
+        add("P2", "api", "In the last minute " + " and ".join(parts), api_obs)
+    elif n - errors >= MIN_TO_CLEAR:
+        clear["api"] = api_obs
 
     for probe in probes:
+        obs = str(probe.get("checked_at") or reading)
         if probe.get("status") == "failed":
-            add("P2", probe["id"], "Its configured health check failed")
+            add("P2", probe["id"], "Its configured health check failed", obs)
+        elif probe.get("status") == "healthy":
+            clear[probe["id"]] = obs
     failed = [j for j in jobs if j.get("status") == "failed"]
     if failed:
         add("P2", "background_jobs", "Stopped with an error: " + ", ".join(
-            f"{j['id']} ({j.get('error') or 'error'})" for j in failed))
+            f"{j['id']} ({j.get('error') or 'error'})" for j in failed), reading)
+    elif jobs and all(j.get("status") == "running" for j in jobs):
+        clear["background_jobs"] = reading
 
-    for service in CATALOGUE:
-        names = service.get("measured_by")
-        rows = [r for r in flows if names and r["key"] in names]
-        calls = sum(r["requests"] for r in rows)
-        failures = sum(r.get("failures", 0) for r in rows)
-        if calls >= MIN_CALLS and failures / calls >= crit["provider_error_rate"]:
-            who = ", ".join(f"{r['key']} {r.get('failures', 0)} of {r['requests']}" for r in rows if r.get("failures"))
-            add("P2", service["id"], f"{failures} of {calls} calls failed in 5 minutes ({who}; critical "
-                                     f"{crit['provider_error_rate']:.0%})")
+    # Each provider on its own: a busy healthy one can't hide another that is down.
+    for row in flows:
+        calls, failures, service = row["requests"], row.get("failures", 0), "provider:" + row["key"]
+        if (calls >= MIN_CALLS or failures >= MIN_FAILURES) and failures / calls >= crit["provider_error_rate"]:
+            add("P2", service, f"{row['key']}: {failures} of {calls} calls failed in 5 minutes (critical "
+                               f"{crit['provider_error_rate']:.0%})", minute)
+        elif calls - failures >= MIN_TO_CLEAR and failures / calls < crit["provider_error_rate"]:
+            clear[service] = minute
 
-    if pool_pct is not None and pool_pct >= crit["db_connections_pct"]:
-        add("P2", "database_pool", f"This server's database connections are {pool_pct:.0f}% in use "
-                                   f"(critical {crit['db_connections_pct']:g}%)")
-    if disk_pct is not None and disk_pct >= crit["disk_pct"]:
-        add("P2", "disk", f"The server's disk is {disk_pct:.0f}% full (critical {crit['disk_pct']:g}%)")
-    expiring = [c for c in certs if c.get("days_left") is not None and c["days_left"] <= crit["cert_days"]]
-    if expiring:
+    if pool_pct is not None:
+        if pool_pct >= crit["db_connections_pct"]:
+            add("P2", "database_pool", f"This server's database connections are {pool_pct:.0f}% in use "
+                                       f"(critical {crit['db_connections_pct']:g}%)", reading)
+        else:
+            clear["database_pool"] = reading
+    if disk_pct is not None:
+        if disk_pct >= crit["disk_pct"]:
+            add("P2", "disk", f"The server's disk is {disk_pct:.0f}% full (critical {crit['disk_pct']:g}%)", reading)
+        else:
+            clear["disk"] = reading
+
+    fresh = [c for c in certs if c.get("read_at") is None or time.time() - c["read_at"] <= CERT_FRESH]
+    invalid = [c for c in fresh if c.get("status") == "fail" and c.get("days_left") is None]
+    expiring = [c for c in fresh if c.get("days_left") is not None and c["days_left"] <= crit["cert_days"]]
+    cert_obs = "|".join(sorted(str(c.get("checked_at")) for c in fresh))
+    if invalid:
+        add("P1", "certificates", "Certificate failed validation: " + ", ".join(
+            f"{c['host']} ({c.get('detail')})" for c in invalid), cert_obs)
+    elif expiring:
         add("P2", "certificates", "Certificate expiring: " + ", ".join(
-            f"{c['host']} in {c['days_left']} days" for c in expiring) + f" (critical {crit['cert_days']:g} days)")
-    return out
+            f"{c['host']} in {c['days_left']} days" for c in expiring) + f" (critical {crit['cert_days']:g} days)",
+            cert_obs)
+    elif fresh and all(c.get("days_left") is not None for c in fresh):
+        clear["certificates"] = cert_obs
+    return out, clear
 
 
-class Confirmer:
-    """Lets an incident through only once its service has been seen failing in CONFIRM readings in a row."""
+class Evidence:
+    """Opens an incident only after CONFIRM distinct failing readings in a row, and confirms it cleared only after
+    CONFIRM distinct good readings in a row. A reading seen again (the same observation) doesn't count twice; a
+    service with no reading keeps its count."""
 
     def __init__(self, needed: int = CONFIRM) -> None:
         self.needed = needed
-        self.streak: dict[str, int] = {}
+        self.state: dict[str, tuple[str, str, int]] = {}  # service: (failing | clear, last observation, count)
 
-    def confirm(self, incidents: list[dict]) -> list[dict]:
-        self.streak = {i["service"]: self.streak.get(i["service"], 0) + 1 for i in incidents}
-        return [i for i in incidents if self.streak[i["service"]] >= self.needed]
+    def _see(self, service: str, kind: str, observation: str) -> int:
+        was_kind, last, count = self.state.get(service, ("", "", 0))
+        count = 1 if was_kind != kind else count + (observation != last)
+        self.state[service] = (kind, observation, count)
+        return count
+
+    def update(self, incidents: list[dict], clear: dict[str, str]) -> tuple[list[dict], list[str]]:
+        """(the incidents confirmed open, the services confirmed clear)."""
+        confirmed = [i for i in incidents if self._see(i["service"], "failing", i["observation"]) >= self.needed]
+        cleared = [s for s, obs in clear.items() if self._see(s, "clear", obs) >= self.needed]
+        return confirmed, cleared

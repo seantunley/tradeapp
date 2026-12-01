@@ -39,7 +39,19 @@ async def _fresh_database() -> str:
     return dsn
 
 
-def test_replaced_and_retired_instances(monkeypatch):
+def _snap(ops, incidents=(), cleared=()):
+    return {"instance": ops.IDENTITY, "services": [], "cleared": list(cleared),
+            "incidents": [{"severity": sev, "service": svc, "message": "m"} for sev, svc in incidents]}
+
+
+async def _events(conn, incident_id=None):
+    rows = await conn.fetch("SELECT incident_id, kind, severity FROM ops.alert_events ORDER BY id")
+    return [(r["kind"], r["severity"]) for r in rows if incident_id in (None, r["incident_id"])]
+
+
+def test_replaced_servers_hand_over_and_only_an_operator_retires(monkeypatch):
+    """A server replaced on the same machine hands its open incidents over (closing them would hide an outage); a
+    server that stopped elsewhere raises a P3 that stays until retired; retiring is all or nothing."""
     import asyncpg
     from core import operations_store as ops
 
@@ -52,42 +64,165 @@ def test_replaced_and_retired_instances(monkeypatch):
             gone = ops.STARTED - timedelta(minutes=5)
             same_host = {"instance": {"id": "old", "host": ops.IDENTITY["host"], "pid": 1, "started_at": "x"}}
             elsewhere = {"instance": {"id": "far", "host": "another-machine", "pid": 2, "started_at": "x"}}
-            for instance, payload in (("old", same_host), ("far", elsewhere), ("legacy", {})):
+            for instance, payload in (("old", same_host), ("far", elsewhere)):
                 await conn.execute("INSERT INTO ops.snapshots VALUES($1,$2,$3::jsonb)", instance, gone, json.dumps(payload))
-            for instance, service in (("old", "api"), ("old", "heartbeat"), ("far", "api")):
-                await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
-                    VALUES($1,$2,$3,'P2','m',$4,$4)""", instance + "-" + service, instance, service, gone)
-
-            await store.publish({"instance": ops.IDENTITY, "incidents": [], "services": []})
-
-            snaps = {r["instance"] for r in await conn.fetch("SELECT instance FROM ops.snapshots")}
-            assert snaps == {ops.INSTANCE, "far", "legacy"}  # the replaced one on this machine is retired
-            open_ = {(r["instance"], r["service"]): r["severity"] for r in await conn.fetch(
-                "SELECT instance, service, severity FROM ops.incidents WHERE resolved_at IS NULL")}
-            assert open_ == {("far", "api"): "P2", ("far", "heartbeat"): "P3", ("legacy", "heartbeat"): "P3"}
-            actions = await conn.fetch("SELECT incident_id, actor_id, action, reason FROM ops.actions ORDER BY 1")
-            assert [(a["incident_id"], a["actor_id"], a["action"]) for a in actions] == [
-                ("old-api", "system", "replaced"), ("old-heartbeat", "system", "replaced")]
-            assert ops.INSTANCE[:6] in actions[0]["reason"]
-
-            # The operator retires the server that stopped elsewhere: everything it raised closes, with the reason.
-            far_heartbeat = await conn.fetchval("SELECT id FROM ops.incidents WHERE instance='far' AND service='heartbeat'")
-            assert await store.retire_instance(far_heartbeat, "admin-1", "Container replaced in the 14:00 release") == 2
-            assert not await conn.fetchval("SELECT count(*) FROM ops.snapshots WHERE instance='far'")
-            assert not await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE instance='far' AND resolved_at IS NULL")
-            assert await conn.fetchval("SELECT count(*) FROM ops.actions WHERE action='retire_instance' AND actor_id='admin-1'") == 2
-            assert await store.retire_instance(far_heartbeat, "admin-1", "again") == 0  # already closed
-
-            # A server that is still reporting cannot be retired.
             await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
-                VALUES('mine',$1,'api','P2','m',now(),now())""", ops.INSTANCE)
-            assert await store.retire_instance("mine", "admin-1", "not really gone") == 0
-            assert await conn.fetchval("SELECT resolved_at FROM ops.incidents WHERE id='mine'") is None
+                VALUES('old-api','old','api','P2','m',$1,$1)""", gone)
+            await store.publish(_snap(ops))
+            out = {"handed": await conn.fetchval("SELECT handed_over_at IS NOT NULL AND resolved_at IS NULL "
+                                                 "FROM ops.incidents WHERE id='old-api'"),
+                   "far heartbeat": await conn.fetchval("SELECT severity FROM ops.incidents WHERE instance='far' "
+                                                        "AND service='heartbeat' AND resolved_at IS NULL")}
+            await conn.execute("UPDATE ops.snapshots SET observed_at=now()-interval '3 hours' WHERE instance='far'")
+            await store.publish(_snap(ops))
+            out["still there after hours"] = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE instance='far' "
+                                                                 "AND resolved_at IS NULL")
+            out["mixed list refused"] = await store.retire_servers(["far", ops.INSTANCE], "admin-1", "release")
+            out["retired"] = await store.retire_servers(["far"], "admin-1", "Container replaced in the 14:00 release")
+            out["retired event"] = (await _events(conn))[-1]
+            out["again"] = await store.retire_servers(["far"], "admin-1", "again")
+            return out
         finally:
             await store.close()
             await conn.close()
 
-    asyncio.run(run())
+    out = asyncio.run(run())
+    assert out["handed"] and out["far heartbeat"] == "P3" and out["still there after hours"] == 1
+    assert out["mixed list refused"] is None and out["retired"] == 1 and out["retired event"] == ("retired", "P3")
+    assert out["again"] is None
+
+
+def test_incident_lifecycle_and_alert_events(monkeypatch):
+    """Every change becomes an event; a problem back worse within 15 minutes is sent; unknown closes nothing; a
+    shutdown during an outage hands over and the next server adopts it without a second page."""
+    import asyncpg
+    from core import operations_store as ops
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        out = {}
+        try:
+            await store.publish(_snap(ops, [("P2", "database")]))
+            db_id = await conn.fetchval("SELECT id FROM ops.incidents WHERE service='database'")
+            await store.publish(_snap(ops))                                       # no reading: unknown
+            out["unknown keeps it open"] = await conn.fetchval("SELECT resolved_at IS NULL AND unconfirmed_since IS NOT NULL "
+                                                               "FROM ops.incidents WHERE id=$1", db_id)
+            await store.publish(_snap(ops, [("P1", "database")]))                 # worse while open
+            await store.publish(_snap(ops, cleared=["database"]))                 # confirmed recovered
+            await store.publish(_snap(ops, [("P1", "database")]))                 # back, worse than P2, within 15 min
+            out["database events"] = await _events(conn, db_id)
+
+            # A shutdown during an outage: handed over; the next server's same problem adopts it, no new page.
+            await store.publish(_snap(ops, [("P2", "api")]))
+            api_id = await conn.fetchval("SELECT id FROM ops.incidents WHERE service='api' AND resolved_at IS NULL")
+            await store.retire()
+            out["handed over"] = await conn.fetchval("SELECT handed_over_at IS NOT NULL FROM ops.incidents WHERE id=$1", api_id)
+            monkeypatch.setattr(ops, "INSTANCE", "next-server")
+            await store.publish(_snap(ops, [("P2", "api")]))
+            out["adopted"] = await conn.fetchval("SELECT instance FROM ops.incidents WHERE id=$1 AND resolved_at IS NULL", api_id)
+            out["api events"] = await _events(conn, api_id)
+            await store.publish(_snap(ops, cleared=["api"]))
+            out["api closed"] = (await _events(conn, api_id))[-1]
+        finally:
+            await store.close()
+            await conn.close()
+        return out
+
+    out = asyncio.run(run())
+    assert out["unknown keeps it open"]
+    assert out["database events"] == [("opened", "P2"), ("escalated", "P1"), ("resolved", "P1"), ("reopened", "P1")]
+    assert out["handed over"] and out["adopted"] == "next-server"
+    assert out["api events"] == [("opened", "P2")] and out["api closed"] == ("resolved", "P2")
+
+
+def test_alert_delivery_is_leased_retried_dead_lettered_and_never_double_marked(monkeypatch):
+    import asyncpg
+    from core import ops_outbox
+    from core import operations_store as ops
+
+    sent, fail = [], {"on": False}
+
+    class Fake:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json, headers):
+            sent.append((headers["Idempotency-Key"], json["event"], json["severity"]))
+            return type("R", (), {"status_code": 500 if fail["on"] else 200})()
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        out = {}
+        try:
+            await store.publish(_snap(ops, [("P2", "disk"), ("P1", "database")]))
+            await store.connect()
+            out["first"] = await ops_outbox.dispatch(store.pool, "https://alerts.example", "t", client=Fake)
+            out["order"] = [s[2] for s in sent]
+            out["keys unique"] = len({s[0] for s in sent}) == 2
+            await store.publish(_snap(ops, cleared=["disk"]))                     # "resolved" is sent too
+            fail["on"] = True
+            out["failing"] = await ops_outbox.dispatch(store.pool, "https://alerts.example", "t", client=Fake)
+            out["backed off"] = await conn.fetchval("SELECT next_attempt > now() + interval '20 seconds' "
+                                                    "FROM ops.alert_events WHERE kind='resolved'")
+            await conn.execute("UPDATE ops.alert_events SET attempts=12, next_attempt=now() WHERE kind='resolved'")
+            await ops_outbox.dispatch(store.pool, "https://alerts.example", "t", client=Fake)
+            out["dead"] = await conn.fetchval("SELECT dead_at IS NOT NULL FROM ops.alert_events WHERE kind='resolved'")
+            # A worker that claimed an event and died: another can't mark it with a different claim, and it is sent
+            # again once the lease ends, with the same key.
+            fail["on"] = False
+            await store.publish(_snap(ops, [("P2", "certificates")]))
+            await conn.execute("""UPDATE ops.alert_events SET claim_token='crashed', attempts=1,
+                next_attempt=now()-interval '1 second' WHERE kind='opened' AND service='certificates'""")
+            again = await ops_outbox.dispatch(store.pool, "https://alerts.example", "t", client=Fake)
+            out["resent after lease"] = again["sent"] == 1
+            out["health"] = await ops_outbox.health(conn)
+        finally:
+            await store.close()
+            await conn.close()
+        return out
+
+    out = asyncio.run(run())
+    assert out["first"] == {"sent": 2, "failed": 0} and out["order"] == ["P1", "P2"] and out["keys unique"]
+    assert out["failing"]["failed"] == 1 and out["backed off"] and out["dead"]
+    assert out["resent after lease"] and out["health"]["dead"] == 1 and out["health"]["pending"] == 0
+
+
+def test_capacity_against_the_expected_number_of_servers(monkeypatch):
+    import asyncpg
+    from core import operations_store as ops
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        monkeypatch.setenv("OPS_EXPECTED_INSTANCES", "3")
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        try:
+            await store.publish(_snap(ops))
+            short = await conn.fetchrow("SELECT severity, message FROM ops.incidents WHERE service='capacity'")
+            for i in (1, 2):
+                await conn.execute("INSERT INTO ops.snapshots VALUES($1, now(), '{}')", f"peer{i}")
+            await store.publish(_snap(ops))
+            whole = await conn.fetchval("SELECT resolved_at IS NOT NULL FROM ops.incidents WHERE service='capacity'")
+            return short, whole
+        finally:
+            await store.close()
+            await conn.close()
+
+    short, whole = asyncio.run(run())
+    assert short["severity"] == "P1" and short["message"] == "1 of 3 expected servers are reporting" and whole
 
 
 def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):
@@ -136,98 +271,3 @@ def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):
         assert abs(total["api_p95_ms"] - 2000) / 2000 < 0.03    # merged: 100 of 200 at 2 s
 
     asyncio.run(run())
-
-
-def test_incidents_reopen_escalate_close_and_alert_in_batches(monkeypatch):
-    """#97 functionality review: a flapping problem is one incident; a worse one is sent again; it closes when the
-    condition is gone (no traffic is not a problem); shutdown and long silence close what a server raised; the
-    console's read doesn't carry stopped servers' tables; alerts go out several per cycle with no lock held."""
-    import asyncpg
-    from core import operations_store as ops
-
-    def snap(*incidents):
-        return {"instance": ops.IDENTITY, "services": [],
-                "incidents": [{"severity": sev, "service": svc, "message": "m"} for sev, svc in incidents]}
-
-    async def run():
-        dsn = await _fresh_database()
-        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
-        conn = await asyncpg.connect(dsn)
-        store = ops.OperationsStore()
-        out = {}
-        try:
-            await store.publish(snap(("P2", "api")))
-            first = await conn.fetchval("SELECT id FROM ops.incidents WHERE service='api'")
-            await store.publish(snap())                                   # gone: closed (no traffic is no problem)
-            out["closed"] = await conn.fetchval("SELECT resolved_at IS NOT NULL FROM ops.incidents WHERE id=$1", first)
-            await store.publish(snap(("P2", "api")))                      # back within 15 minutes: the same one
-            out["incidents for api"] = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE service='api'")
-            out["reopened"] = await conn.fetchval("SELECT resolved_at IS NULL FROM ops.incidents WHERE id=$1", first)
-
-            await conn.execute("UPDATE ops.incidents SET notified_at=now(), last_attempt=now() WHERE id=$1", first)
-            await store.publish(snap(("P2", "api")))                      # same severity: already sent
-            out["still sent"] = await conn.fetchval("SELECT notified_at IS NOT NULL FROM ops.incidents WHERE id=$1", first)
-            await store.publish(snap(("P1", "api")))                      # worse: a new alert
-            out["to send again"] = await conn.fetchval("SELECT notified_at IS NULL AND last_attempt IS NULL "
-                                                       "FROM ops.incidents WHERE id=$1", first)
-
-            # A server silent for over an hour is retired automatically, with what it raised.
-            long_ago = ops.STARTED - timedelta(hours=2)
-            await conn.execute("INSERT INTO ops.snapshots VALUES('ghost',$1,'{\"instance\":{\"host\":\"elsewhere\"}}')", long_ago)
-            await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
-                VALUES('g','ghost','disk','P2','m',$1,$1)""", long_ago)
-            await store.publish(snap(("P1", "api")))
-            out["ghost"] = await conn.fetchval("SELECT action FROM ops.actions WHERE incident_id='g'")
-
-            # Several open incidents go out in one cycle, each keyed with its severity.
-            for svc in ("disk", "certificates", "database_pool"):
-                await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
-                    VALUES($1,'other',$2,'P2','m',now(),now())""", "n-" + svc, svc)
-            sent = []
-
-            class Fake:
-                def __init__(self, *a, **k):
-                    pass
-
-                async def __aenter__(self):
-                    return self
-
-                async def __aexit__(self, *a):
-                    return False
-
-                async def post(self, url, headers, json):
-                    sent.append(headers["Idempotency-Key"])
-                    return type("R", (), {"status_code": 200})()
-            monkeypatch.setenv("OPS_ALERT_WEBHOOK_URL", "https://alerts.example/hook")
-            monkeypatch.setenv("OPS_ALERT_WEBHOOK_TOKEN", "t")
-            monkeypatch.setattr(ops.httpx, "AsyncClient", Fake)
-            await store.notify()
-            out["sent"] = len(sent)
-            out["first sent is the P1"] = sent[0].startswith(first) and sent[0].endswith(":P1")
-            out["left to send"] = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE notified_at IS NULL "
-                                                      "AND resolved_at IS NULL")
-
-            # The console's read: a stopped server's last report without its tables.
-            await conn.execute("""INSERT INTO ops.snapshots VALUES('stopped', now()-interval '1 minute',
-                '{"instance":{"id":"stopped"},"endpoints":[1,2,3],"flows":[1],"jobs":[]}')""")
-            read = {i["id"]: i for i in (await store.read())["instances"]}
-            out["stopped summary"] = sorted(read["stopped"]["snapshot"])
-            out["retired stopped"] = await store.retire_stopped("admin-1", "Cleared after the release")
-
-            # Shutting down closes what this server raised, with the reason.
-            await store.retire()
-            out["after shutdown"] = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE instance=$1 "
-                                                        "AND resolved_at IS NULL", ops.INSTANCE)
-            out["shutdown recorded"] = await conn.fetchval("SELECT count(*) FROM ops.actions WHERE action='shutdown'")
-        finally:
-            await store.close()
-            await conn.close()
-        return out
-
-    out = asyncio.run(run())
-    assert out["closed"] and out["incidents for api"] == 1 and out["reopened"]
-    assert out["still sent"] and out["to send again"]
-    assert out["ghost"] == "expired"
-    assert out["sent"] == 4 and out["first sent is the P1"] and out["left to send"] == 0
-    assert out["stopped summary"] == ["instance", "jobs"] and out["retired stopped"] == 1
-    assert out["after shutdown"] == 0 and out["shutdown recorded"] >= 1

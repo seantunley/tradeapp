@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Response, HTTPException
-from core import ops_alerts, ops_telemetry
+from core import ops_alerts, ops_operator, ops_telemetry
 from core.operations_store import IDENTITY, store
 from core.operations_registry import provider_health
 from core.operations_deployments import deployments
@@ -99,11 +99,12 @@ async def database_probe():
                         except Exception:
                             _stats_cache = None
                 result = {"stats": _stats_cache[1] if _stats_cache else None, "status": "healthy", "latency_ms": latency,
+                          "observed_at": time.time(),
                           "size_bytes": _size_cache[1] if _size_cache else None,
                           "pool_size": pool.get_size(), "pool_idle": pool.get_idle_size(),
                           "pool_max": pool.get_max_size()}
         except Exception:
-            result = {"status": "failed", "latency_ms": None, "size_bytes": None}
+            result = {"status": "failed", "latency_ms": None, "size_bytes": None, "observed_at": time.time()}
         _probe_cache = (time.monotonic(), result)
         return result
 
@@ -115,10 +116,10 @@ async def collect():
     providers = await provider_health()
     jobs = job_health()
     if jobs:
-        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":"failed" if any(j["status"]=="failed" for j in jobs) else "healthy" if all(j["status"]=="running" for j in jobs) else "unknown","source":"tasks running (execution outcomes not instrumented)"}]
+        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":"failed" if any(j["status"]=="failed" for j in jobs) else "unknown","source":"tasks alive; whether each run succeeds is not measured"}]
     pool_pct = (100 * (db["pool_size"] - db["pool_idle"]) / db["pool_max"]
                 if db.get("pool_max") and db.get("pool_size") is not None and db.get("pool_idle") is not None else None)
-    incidents = ops_alerts.evaluate(
+    incidents, clear = ops_alerts.evaluate(
         db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"], jobs=jobs,
         flows=ops_telemetry.outbound.summary(5), th=th, pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs())
     raised = {i["service"] for i in incidents}
@@ -131,14 +132,16 @@ async def collect():
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
             "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
-            "database": db, "api": api, "incidents": incidents,
+            "database": db, "api": api, "incidents": incidents, "clear": clear,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
                          {"id": "database", "status": db["status"]}] + providers,
             "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"),
                            "region": os.getenv("VERCEL_REGION") or os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION")},
             # What this server can do: alerts need the operations store (incidents) and a webhook (sending); the
             # Security tab needs threat detection's routes (PRs #83/#85).
-            "alerting": {"store": bool(os.getenv("OPS_DATABASE_URL")),
+            # preview: these alerts are not yet watched from outside or certified (#38/#39/#41/#105); the console
+            # says so rather than claim complete monitoring.
+            "alerting": {"store": bool(os.getenv("OPS_DATABASE_URL")), "preview": True,
                          "webhook": bool(os.getenv("OPS_ALERT_WEBHOOK_URL") and os.getenv("OPS_ALERT_WEBHOOK_TOKEN"))},
             "features": {"security": importlib.util.find_spec("routes.security_ops") is not None},
             "controls": {"mode": "read_only"}}
@@ -153,12 +156,31 @@ def _disk_pct():
 
 
 def _cached_certs():
-    """Certificate results already read by the Encryption view (never a TLS handshake from the collector)."""
+    """The latest certificate readings (the collector's own hourly check, or the Encryption view's)."""
     from routes.operations_insights import _cert_cache
     return [entry[1] for entry in _cert_cache.values()]
 
 
-_confirm = ops_alerts.Confirmer()
+_evidence = ops_alerts.Evidence()
+_certs_due = 0.0
+
+
+def _check_certificates() -> None:
+    """Hourly, in the background: the public hosts and the API host (OPS_API_HOST) are checked even when nobody
+    has the console open, so an expiring or invalid certificate raises an incident on its own. One check at a
+    time and within its deadline (routes/operations_insights._certificates)."""
+    global _certs_due
+    if time.monotonic() < _certs_due:
+        return
+    _certs_due = time.monotonic() + 3600
+    from routes.operations_insights import _HOST, _certificates, _public_hosts
+    hosts, _ = _public_hosts()
+    api_host = (os.getenv("OPS_API_HOST") or "").strip().lower()
+    if _HOST.match(api_host) and api_host not in hosts:
+        hosts.append(api_host)
+    if hosts:
+        task = asyncio.ensure_future(_certificates(hosts))
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
 
 async def collector_loop():
@@ -170,8 +192,10 @@ async def collector_loop():
         while True:
             try:
                 if os.getenv("OPS_DATABASE_URL"):
+                    _check_certificates()
                     snap = await collect()
-                    snap["incidents"] = _confirm.confirm(snap["incidents"])  # seen twice in a row before it opens
+                    # Opened or cleared only on CONFIRM distinct readings in a row (core/ops_alerts.Evidence).
+                    snap["incidents"], snap["cleared"] = _evidence.update(snap["incidents"], snap.pop("clear"))
                     await store.publish(snap, history_minutes(store.written_through, snap["database"]))
                     await store.notify()
             except Exception:
@@ -248,38 +272,47 @@ async def history(response: Response, hours: int = Query(1, ge=1, le=168), _admi
 
 
 class RetiredClosure(Acknowledgement):
+    instance: str = Field(min_length=1, max_length=64)  # the server the operator saw: a different one is refused
     reason: str = Field(min_length=5, max_length=500)
-
-
-@router.post("/incidents/close-retired")
-async def close_retired(body: RetiredClosure, current: dict = Depends(require_admin)):
-    """Retire the server that raised this incident (it has stopped reporting): closes everything it raised."""
-    reason = body.reason.strip()
-    if len(reason) < 5:
-        raise HTTPException(422, "Reason required")
-    try:
-        closed = await store.retire_instance(body.incident_id, str(current["id"]), reason)
-    except Exception:
-        raise HTTPException(503, "Operations store unavailable") from None
-    if not closed:
-        raise HTTPException(409, "Incident is not open, or the server that raised it is still reporting")
-    return {"closed": closed}
 
 
 class StoppedRetirement(BaseModel):
+    instances: list[str] = Field(min_length=1, max_length=100)  # exactly the stopped servers the operator saw
     reason: str = Field(min_length=5, max_length=500)
 
 
-@router.post("/incidents/retire-stopped")
-async def retire_stopped(body: StoppedRetirement, current: dict = Depends(require_admin)):
-    """Retire every server that has stopped reporting at once, closing all they raised (with the reason)."""
-    reason = body.reason.strip()
+async def _retire(instances: list[str], reason: str, current: dict) -> int:
+    """Retiring closes incidents, so it is held to the operator policy (core/ops_operator): checked at the start,
+    and again on the actor's locked row while the retirement runs. The store retires only if every named server is
+    still not reporting (all or nothing)."""
+    reason = reason.strip()
     if len(reason) < 5:
         raise HTTPException(422, "Reason required")
-    try:
-        return {"retired": await store.retire_stopped(str(current["id"]), reason)}
-    except Exception:
-        raise HTTPException(503, "Operations store unavailable") from None
+    import docstore
+    from core.db import db as app_db
+    async with docstore.transaction(app_db):  # the actor's row stays locked until the retirement is done
+        await ops_operator.confirm(app_db, current)
+        try:
+            closed = await store.retire_servers(instances, str(current["id"]), reason)
+        except Exception:
+            raise HTTPException(503, "Operations store unavailable") from None
+    if closed is None:
+        raise HTTPException(409, "Not retired: a server named is reporting again or has nothing open. Reload and check.")
+    return closed
+
+
+@router.post("/incidents/close-retired")
+async def close_retired(body: RetiredClosure, current: dict = Depends(ops_operator.operator)):
+    """Retire the server that raised this incident (it has stopped reporting): closes everything it raised."""
+    if await store.instance_of(body.incident_id) != body.instance:
+        raise HTTPException(409, "That incident is closed or belongs to another server. Reload and check.")
+    return {"closed": await _retire([body.instance], body.reason, current)}
+
+
+@router.post("/incidents/retire-stopped")
+async def retire_stopped(body: StoppedRetirement, current: dict = Depends(ops_operator.operator)):
+    """Retire the stopped servers the operator lists, closing all they raised (with the reason)."""
+    return {"closed": await _retire(sorted(set(body.instances)), body.reason, current), "retired": len(set(body.instances))}
 
 
 @router.get("/deployments")

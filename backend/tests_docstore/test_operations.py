@@ -122,11 +122,14 @@ def test_topology_statuses_come_from_what_is_measured():
                          {"id": "ai", "status": "unknown", "source": "not monitored"}]}
     out = measured_statuses(snap, [row("Kredo", 90), row("TransUnion", 10, e5=1), row("OpenAI", 10, e4=3, refused=3),
                                    row("E-mail", 5)], th)
-    assert out["vehicle_reports"]["status"] == "healthy"         # 1 of 100 failed: 1%, under the 2% warning level
-    assert "Kredo 90" in out["vehicle_reports"]["source"] and "1 failed" in out["vehicle_reports"]["source"]
+    # The card takes its worst provider: TransUnion 1 of 10 (10%) is failing although Kredo, busier, is fine.
+    assert out["vehicle_reports"]["status"] == "failed"
+    assert "Kredo 0 of 90 failed (healthy)" in out["vehicle_reports"]["source"]
+    assert "TransUnion 1 of 10 failed (failed)" in out["vehicle_reports"]["source"]
+    assert measured_statuses(snap, [row("Kredo", 90)], th)["vehicle_reports"]["status"] == "healthy"
     assert out["ai"]["status"] == "failed"                       # 3 of 10 refused (401/403/429 count; 404 would not)
     assert out["email"]["status"] == "failed" and "health probe failed" in out["email"]["source"]
     assert out["push"] == {"status": "unknown", "source": "no calls in the last 5 minutes"}
     assert out["api"]["source"].startswith("no app requests") and out["database"]["source"].startswith("probed every 5 s")
-    slow = measured_statuses(snap, [row("Kredo", 20, p95=9000)], th)
-    assert slow["vehicle_reports"]["status"] == "degraded"       # nothing failed, but slower than 5 s
+    slow = measured_statuses(snap, [row("Kredo", 20, p95=3000)], th)
+    assert slow["vehicle_reports"]["status"] == "degraded"       # nothing failed, but past the 2 s warning level

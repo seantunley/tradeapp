@@ -14,84 +14,26 @@ become #85's shared helpers (core.auth.recent_strong_auth, security_operators._u
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import time
-from datetime import datetime, timezone
 from typing import Dict, Optional
 
-import jwt as pyjwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 import docstore
 import governance
+from core import ops_operator
 from core.auth import require_admin
-from core.config import JWT_SECRET
 from core.db import db
 from core.util import now_utc
 
 router = APIRouter(prefix="/operations", tags=["operations"])
 
-STRONG_AUTH_SECONDS = 600
-STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authenticator code (within 10 minutes) "
-                                        "to change thresholds."}
 # The measures the server raises incidents at (critical level); the rest colour the console only.
 ALERTING = ("api_p95_ms", "api_error_rate", "db_latency_ms", "provider_error_rate", "db_connections_pct", "disk_pct",
             "cert_days")  # core/ops_alerts.evaluate
 
 
-def _claims(authorization: Optional[str]) -> dict:
-    try:
-        return pyjwt.decode((authorization or "").removeprefix("Bearer "), JWT_SECRET, algorithms=["HS256"])
-    except Exception:
-        return {}
-
-
-def _strong(claims: dict) -> bool:
-    """A passkey ("hwk") or authenticator code ("otp") sign-in within 10 minutes (#80's claims; as #85)."""
-    fresh = time.time() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
-    return fresh and bool({"otp", "hwk"} & set(claims.get("amr") or []))
-
-
-def _usable(user: Optional[dict]) -> bool:
-    """An admin and operator account that can act right now (as #85's security_operators._usable)."""
-    return bool(user and user.get("role") == "admin" and user.get("security_operator")
-                and not (user.get("security_locked_at") or user.get("deleted_at") or user.get("archived_at"))
-                and user.get("active") is not False
-                and (user.get("security_hold_until") or "") <= datetime.now(timezone.utc).isoformat())
-
-
-def _password_version(password_hash: Optional[str]) -> str:
-    """As core.auth.password_version on the security stack (#74): a short fingerprint of the password."""
-    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
-
-
-def _session_current(user: dict, claims: dict) -> bool:
-    """Strict, as #85's _session_current: not ended since it began (sessions_valid_from), an integer session
-    generation (sv, #83) equal to the user's now, and a password version (pwv, #74) equal to the current password.
-    A token without sv or pwv (issued before those existed) is refused, never accepted as current."""
-    ended = user.get("sessions_valid_from") or 0
-    return (type(claims.get("sv")) is int and claims["sv"] == int(user.get("session_gen") or 0)
-            and isinstance(claims.get("pwv"), str) and claims["pwv"] == _password_version(user.get("password_hash"))
-            and not (ended and float(claims.get("iat") or 0) <= ended))
-
-
-def _still_strong(claims: dict) -> None:
-    """Checked again under the lock: a sign-in that lapsed, or a token that expired, while the change waited doesn't
-    count."""
-    if float(claims.get("exp") or 0) <= time.time():
-        raise HTTPException(401, "Your sign-in has expired. Please sign in again.")
-    if not _strong(claims):
-        raise HTTPException(403, STEP_UP)
-
-
-async def _operator(current: dict = Depends(require_admin), authorization: Optional[str] = Header(None)) -> dict:
-    if not current.get("security_operator"):
-        raise HTTPException(403, "Changing thresholds needs a security operator (granted by another admin).")
-    claims = _claims(authorization)
-    if not _strong(claims):
-        raise HTTPException(403, STEP_UP)
-    return {**current, "_claims": claims}
 
 # measure: (warning, critical, higher_is_worse, lowest allowed, highest allowed)
 DEFAULTS: Dict[str, tuple] = {
@@ -147,7 +89,7 @@ async def get_thresholds(response: Response, current: dict = Depends(require_adm
     response.headers["Cache-Control"] = "private, no-store"
     doc = await db.operations_settings.find_one({"id": _ID}, {"_id": 0}) or {}
     needs = ("operator" if not current.get("security_operator")
-             else "mfa" if not _strong(_claims(authorization)) else None)
+             else "mfa" if not ops_operator.strong(ops_operator.claims_of(authorization)) else None)
     return {"thresholds": merged(doc.get("values")), "revision": doc.get("revision", 0),
             "updated_at": doc.get("updated_at"), "updated_by": doc.get("updated_by"),
             "can_change": needs is None, "change_needs": needs}
@@ -175,7 +117,7 @@ def _check(key: str, level: Level) -> None:
 
 
 @router.patch("/thresholds")
-async def change_thresholds(body: ThresholdChange, current: dict = Depends(_operator)):
+async def change_thresholds(body: ThresholdChange, current: dict = Depends(ops_operator.operator)):
     """Changes only the measures named; null puts one back to its default."""
     global _effective
     reason = body.reason.strip()
@@ -191,12 +133,7 @@ async def change_thresholds(body: ThresholdChange, current: dict = Depends(_oper
         await docstore.lock("operations.thresholds")
         # The actor as stored now, locked until this commits: a demotion, operator removal, lock, hold or sign-out
         # that landed after the request was authorised wins.
-        me = (await db.users.find_locked({"id": current.get("id")}) or [None])[0]
-        if not _usable(me):
-            raise HTTPException(403, "Your operator access has changed. Reload and try again.")
-        if not _session_current(me, current["_claims"]):
-            raise HTTPException(401, "You were signed out. Please sign in again.")
-        _still_strong(current["_claims"])
+        await ops_operator.confirm(db, current)
         doc = await db.operations_settings.find_one({"id": _ID}, {"_id": 0}) or {}
         if doc.get("revision", 0) != body.revision:
             raise HTTPException(409, "The levels were changed by someone else since you loaded them")

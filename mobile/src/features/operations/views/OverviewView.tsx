@@ -103,6 +103,26 @@ export function OverviewView({
         </View>
       ) : null}
 
+      {(() => {
+        const box = data?.shared?.outbox;
+        const late = box && ((box.oldest_seconds ?? 0) > 120 || box.dead > 0);
+        return late ? (
+          <View style={[s.card, { borderColor: c.danger, borderLeftWidth: 6, backgroundColor: tint(c.danger, 0.12), padding: 14, gap: 2 }]}>
+            <Text style={[s.bodyStrong, { color: c.danger }]}>Alerts are not getting through</Text>
+            <Text style={s.hint}>
+              {box!.dead ? box!.dead + " alert" + (box!.dead === 1 ? " was" : "s were") + " given up on after repeated failures this week. " : ""}
+              {box!.pending ? box!.pending + " waiting, the oldest for " + Math.round((box!.oldest_seconds ?? 0) / 60) + " min. " : ""}
+              Check the alert webhook (OPS_ALERT_WEBHOOK_URL) and the receiving service.
+            </Text>
+          </View>
+        ) : null;
+      })()}
+      {data?.alerting?.preview ? (
+        <Text style={[s.meta, { color: c.info }]}>
+          Preview: these alerts are not yet watched from outside. Keep an independent uptime monitor in place until they are.
+        </Text>
+      ) : null}
+
       {ops.phase === "stale" ? (
         <View style={[s.card, { borderColor: c.danger, padding: 14, gap: 2 }]}>
           <Text style={[s.bodyStrong, { color: c.danger }]}>This page has stopped updating</Text>

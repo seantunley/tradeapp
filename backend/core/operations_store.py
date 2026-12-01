@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import asyncpg
 import httpx
 
+from core import ops_lifecycle as lifecycle, ops_outbox
 from core.ops_telemetry import bucket_ms
 
 INSTANCE = uuid.uuid4().hex
@@ -18,9 +19,6 @@ STARTED = datetime.now(timezone.utc)
 # Who this server process is, so a problem can say which server raised it and where it ran.
 IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat()}
 STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
-RETIRE_AFTER = "1 hour"  # silent this long: crashed or removed, retired automatically
-REOPEN = "15 minutes"  # the same problem back within this of closing reopens that incident
-NOTIFY_BATCH = 10  # alerts sent per cycle (every 5 s)
 
 
 def _summary(snapshot: dict) -> dict:
@@ -90,65 +88,38 @@ class OperationsStore:
                     VALUES($1,now(),$2::jsonb) ON CONFLICT(instance) DO UPDATE
                     SET observed_at=EXCLUDED.observed_at,payload=EXCLUDED.payload""",
                     INSTANCE, json.dumps(snapshot))
-                # A different instance cannot resolve this instance’s service failure.
+                # This server's confirmed conditions (core/ops_alerts.Evidence) and its confirmed recoveries; a
+                # service with neither is unknown: its incident stays open, marked unconfirmed (ops_lifecycle).
                 active = {item["service"]: item for item in snapshot["incidents"]}
-                for service, item in active.items():
-                    # The same problem back within REOPEN of closing reopens that incident (a flapping check is one
-                    # incident, alerted once), unless one is already open.
-                    reopened = await conn.fetchval(f"""UPDATE ops.incidents SET resolved_at=NULL, last_seen=now(),
-                            severity=$3, message=$4
-                        WHERE id=(SELECT id FROM ops.incidents WHERE instance=$1 AND service=$2
-                            AND resolved_at > now()-interval '{REOPEN}' ORDER BY resolved_at DESC LIMIT 1)
-                        AND NOT EXISTS (SELECT 1 FROM ops.incidents WHERE instance=$1 AND service=$2
-                            AND resolved_at IS NULL) RETURNING id""", INSTANCE, service, item["severity"], item["message"])
-                    if reopened:
-                        continue
-                    # Worse than before (P1 sorts before P2): it is a new alert, so it is sent again.
-                    await conn.execute(
-                        """INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
-                        VALUES($1,$2,$3,$4,$5,now(),now())
-                        ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET
-                        last_seen=now(),severity=EXCLUDED.severity,message=EXCLUDED.message,
-                        notified_at=CASE WHEN EXCLUDED.severity < ops.incidents.severity THEN NULL
-                                         ELSE ops.incidents.notified_at END,
-                        last_attempt=CASE WHEN EXCLUDED.severity < ops.incidents.severity THEN NULL
-                                          ELSE ops.incidents.last_attempt END""",
-                        uuid.uuid4().hex,INSTANCE,service,item["severity"],item["message"])
-                # Resolved as soon as the condition no longer holds (no traffic, a job no longer failing, a check
-                # passing again), not only when the service reports healthy.
-                await conn.execute(
-                    """UPDATE ops.incidents SET resolved_at=now() WHERE instance=$1 AND service<>'heartbeat'
-                    AND NOT(service=ANY($2::text[])) AND resolved_at IS NULL""", INSTANCE, list(active))
-                # Replaced instances: one on this machine that went quiet before this one started was restarted
-                # (a reload, a crash and restart, a release on the same host). This instance now watches what it
-                # watched and raises its own incidents for anything still wrong, so the old one is retired and
-                # everything it raised is closed, with the reason recorded.
-                await conn.execute(f"""WITH gone AS (DELETE FROM ops.snapshots WHERE instance<>$1
+                cleared = [s for s in snapshot.get("cleared", []) if s not in active]
+                for item in active.values():
+                    await lifecycle.raise_(conn, INSTANCE, item)
+                for service in cleared:
+                    await lifecycle.clear(conn, INSTANCE, service)
+                await lifecycle.unconfirmed(conn, INSTANCE, list(active) + cleared)
+                # Replaced instances: one on this machine that went quiet before this one started was restarted (a
+                # reload, a crash and restart, a release on the same host). Its report goes; its open incidents are
+                # handed over to this server, which adopts them if the problem continues or confirms recovery.
+                replaced = await conn.fetch(f"""DELETE FROM ops.snapshots WHERE instance<>$1
                         AND observed_at < now()-interval '{STALE}' AND observed_at < $3
-                        AND payload->'instance'->>'host' = $2 RETURNING instance),
-                    closed AS (UPDATE ops.incidents SET resolved_at=now() WHERE resolved_at IS NULL
-                        AND instance IN (SELECT instance FROM gone) RETURNING id)
-                    INSERT INTO ops.actions(incident_id,actor_id,action,reason)
-                    SELECT id,'system','replaced',$4 FROM closed""",
-                    INSTANCE, IDENTITY["host"], STARTED,
-                    f"Replaced by server {INSTANCE[:6]} on the same machine (it started after this one went quiet)")
-                # Any server silent for RETIRE_AFTER has crashed or been removed: it is retired the same way, so
-                # stopped servers can't pile up waiting to be retired one at a time.
-                await conn.execute(f"""WITH gone AS (DELETE FROM ops.snapshots WHERE instance<>$1
-                        AND observed_at < now()-interval '{RETIRE_AFTER}' RETURNING instance),
-                    closed AS (UPDATE ops.incidents SET resolved_at=now() WHERE resolved_at IS NULL
-                        AND instance IN (SELECT instance FROM gone) RETURNING id)
-                    INSERT INTO ops.actions(incident_id,actor_id,action,reason)
-                    SELECT id,'system','expired',$2 FROM closed""",
-                    INSTANCE, f"Retired automatically: no report for more than {RETIRE_AFTER}")
-                # Other stale heartbeats become incidents; never mark missing instances healthy. P3: whoever writes
-                # this is running, so the API is up; capacity is down by one instance.
-                await conn.execute(f"""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
+                        AND payload->'instance'->>'host' = $2 RETURNING instance""",
+                    INSTANCE, IDENTITY["host"], STARTED)
+                if replaced:
+                    await lifecycle.hand_over(conn, [r["instance"] for r in replaced], "system",
+                                              f"Replaced by server {INSTANCE[:6]} on the same machine")
+                # A server that stopped reporting elsewhere raises a P3 and stays until an operator retires it: lost
+                # capacity never drops off the console on its own. Capacity against the expected count is its own
+                # incident (fleet_capacity).
+                beats = await conn.fetch(f"""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
                     SELECT gen_random_uuid()::text,instance,'heartbeat','P3','Instance heartbeat stale',now(),now()
                     FROM ops.snapshots WHERE observed_at < now()-interval '{STALE}'
-                    ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET last_seen=now()""")
-                await conn.execute("""UPDATE ops.incidents SET resolved_at=now()
-                    WHERE instance=$1 AND service='heartbeat' AND resolved_at IS NULL""", INSTANCE)
+                    ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET last_seen=now()
+                    RETURNING id, (xmax = 0) AS inserted""")
+                for row in beats:
+                    if row["inserted"]:
+                        await lifecycle.event(conn, row["id"], "opened")
+                await lifecycle.clear(conn, INSTANCE, "heartbeat")
+                await self._capacity(conn)
                 if minutes:
                     await conn.executemany("""INSERT INTO ops.history(instance,observed_at,payload)
                         VALUES($1,to_timestamp($2::bigint*60),$3::jsonb)
@@ -199,15 +170,25 @@ class OperationsStore:
             rows = await conn.fetch(f"""SELECT instance, observed_at, payload,
                 observed_at < now()-interval '{STALE}' AS stale FROM ops.snapshots
                 ORDER BY observed_at DESC LIMIT 100""")
-            incidents = await conn.fetch("""SELECT id,instance,service,severity,message,opened_at,last_seen,
-                acknowledged_at,resolved_at,notified_at,last_attempt FROM ops.incidents ORDER BY
-                (resolved_at IS NULL) DESC,last_seen DESC LIMIT 100""")
+            # Each incident's alert state from its latest event: sent (notified_at), being retried (last_attempt),
+            # or given up on (alert_failed).
+            incidents = await conn.fetch("""SELECT i.id,i.instance,i.service,i.severity,i.message,i.opened_at,
+                    i.last_seen,i.acknowledged_at,i.resolved_at,i.handed_over_at,i.unconfirmed_since,
+                    e.sent_at AS notified_at, CASE WHEN e.attempts > 0 AND e.sent_at IS NULL THEN e.next_attempt END
+                    AS last_attempt, e.dead_at IS NOT NULL AS alert_failed
+                FROM ops.incidents i LEFT JOIN LATERAL (SELECT sent_at, attempts, next_attempt, dead_at
+                    FROM ops.alert_events WHERE incident_id=i.id ORDER BY id DESC LIMIT 1) e ON true
+                ORDER BY (i.resolved_at IS NULL) DESC, i.last_seen DESC LIMIT 100""")
+            outbox = await ops_outbox.health(conn)
         return {"instances":[{"id":r["instance"],"observed_at":r["observed_at"].isoformat(),
                              "stale":r["stale"],"snapshot":_summary(json.loads(r["payload"])) if r["stale"]
                              else json.loads(r["payload"])} for r in rows],
-                "incidents":[{k:v.isoformat() if hasattr(v,"isoformat") else v for k,v in dict(r).items()} for r in incidents]}
+                "incidents":[{k:v.isoformat() if hasattr(v,"isoformat") else v for k,v in dict(r).items()} for r in incidents],
+                "outbox": outbox}
 
     async def acknowledge(self, incident_id, actor_id):
+        """Policy: any admin may acknowledge. It records that someone is on it; it never closes or silences an
+        incident, and a later change (worse, reopened) is still sent."""
         if not await self.connect():
             return False
         async with self.pool.acquire(timeout=2) as conn:
@@ -219,92 +200,65 @@ class OperationsStore:
                                        incident_id,actor_id)
                 return row is not None
 
-    async def retire_instance(self, incident_id, actor_id, reason):
-        """An operator confirms that the server which raised this incident is gone (it has stopped reporting, or
-        never will again). Its last report is removed and every incident it raised is closed, each with the reason.
-        Refused (0) while that server is still reporting: a live server's problems close when they clear. If a
-        retired server was only paused, its next report registers it again."""
-        if not await self.connect():
-            return 0
+    async def retire_servers(self, instances, actor_id, reason):
+        """An operator confirms these servers are gone (routes/operations: security operator, strong recent sign-in,
+        re-checked under lock). All or nothing: refused (None) unless every one named is still not reporting, so a
+        server that came back, or a list that changed since the operator looked, retires nothing. Their reports go
+        and everything they raised closes ('retired', sent), with the reason. Returns how many incidents closed."""
+        if not instances or not await self.connect():
+            return None
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
-                instance = await conn.fetchval(f"""SELECT i.instance FROM ops.incidents i
-                    WHERE i.id=$1 AND i.resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM ops.snapshots s
-                    WHERE s.instance=i.instance AND s.observed_at >= now()-interval '{STALE}')""", incident_id)
-                if instance is None:
-                    return 0
-                await conn.execute("DELETE FROM ops.snapshots WHERE instance=$1", instance)
-                closed = await conn.fetch("""UPDATE ops.incidents SET resolved_at=now()
-                    WHERE instance=$1 AND resolved_at IS NULL RETURNING id""", instance)
-                await conn.executemany("""INSERT INTO ops.actions(incident_id,actor_id,action,reason)
-                    VALUES($1,$2,'retire_instance',$3)""", [(r["id"], actor_id, reason) for r in closed])
-                return len(closed)
+                live = await conn.fetchval(f"""SELECT count(*) FROM ops.snapshots WHERE instance=ANY($1::text[])
+                    AND observed_at >= now()-interval '{STALE}'""", instances)
+                known = await conn.fetchval("""SELECT count(DISTINCT instance) FROM ops.incidents
+                    WHERE instance=ANY($1::text[]) AND resolved_at IS NULL""", instances)
+                if live or known != len(set(instances)):
+                    return None
+                await conn.execute("DELETE FROM ops.snapshots WHERE instance=ANY($1::text[])", instances)
+                return await lifecycle.retire(conn, list(instances), actor_id, reason)
+
+    async def instance_of(self, incident_id):
+        if not await self.connect():
+            return None
+        async with self.pool.acquire(timeout=2) as conn:
+            return await conn.fetchval("SELECT instance FROM ops.incidents WHERE id=$1 AND resolved_at IS NULL",
+                                       incident_id)
 
     async def retire(self):
+        """This server is shutting down (a restart, a release): its report goes and its open incidents are handed
+        over, not closed. Its replacement adopts them if the problem continues, or confirms recovery; closing them on
+        shutdown would hide an outage that outlives the server."""
         if self.pool is None:
             return
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
                 await conn.execute("DELETE FROM ops.snapshots WHERE instance=$1", INSTANCE)
-                # A shutdown (a restart, a release) closes what this server raised, with the reason recorded: the
-                # server replacing it watches the same things and raises its own incident if a problem remains.
-                # Left open, nothing would ever close them (the "replaced" clean-up needs this snapshot).
-                await conn.execute("""WITH closed AS (UPDATE ops.incidents SET resolved_at=now()
-                        WHERE instance=$1 AND resolved_at IS NULL RETURNING id)
-                    INSERT INTO ops.actions(incident_id,actor_id,action,reason)
-                    SELECT id,'system','shutdown',$2 FROM closed""",
-                    INSTANCE, "Server shut down (restart or release); its replacement raises the problem again if it remains")
+                await lifecycle.hand_over(conn, [INSTANCE], "system", "Server shut down (restart or release)")
 
-    async def retire_stopped(self, actor_id, reason):
-        """Every server that has stopped reporting is retired at once (its report removed, all it raised closed with
-        the reason). Returns how many servers."""
-        if not await self.connect():
-            return 0
-        async with self.pool.acquire(timeout=2) as conn:
-            async with conn.transaction():
-                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
-                gone = await conn.fetch(f"""DELETE FROM ops.snapshots WHERE observed_at < now()-interval '{STALE}'
-                    RETURNING instance""")
-                closed = await conn.fetch("""UPDATE ops.incidents SET resolved_at=now() WHERE resolved_at IS NULL
-                    AND instance=ANY($1::text[]) RETURNING id""", [r["instance"] for r in gone])
-                await conn.executemany("""INSERT INTO ops.actions(incident_id,actor_id,action,reason)
-                    VALUES($1,$2,'retire_instance',$3)""", [(r["id"], actor_id, reason) for r in closed])
-                return len(gone)
+    async def _capacity(self, conn):
+        """With OPS_EXPECTED_INSTANCES set: fewer servers reporting than expected is an incident (P1 at half or
+        fewer), cleared when they are back. Without it there is no expected count, and the console says so."""
+        raw = (os.getenv("OPS_EXPECTED_INSTANCES") or "").strip()
+        if not raw.isdigit() or int(raw) < 1:
+            return
+        expected = int(raw)
+        live = await conn.fetchval(f"SELECT count(*) FROM ops.snapshots WHERE observed_at >= now()-interval '{STALE}'")
+        if live < expected:
+            await lifecycle.raise_(conn, "fleet", {
+                "service": "capacity", "severity": "P1" if live * 2 <= expected else "P2",
+                "message": f"{live} of {expected} expected servers are reporting"})
+        else:
+            await lifecycle.clear(conn, "fleet", "capacity")
 
     async def notify(self):
+        """Sends due alert events (core/ops_outbox: durable, leased, retried, dead-lettered)."""
         url = os.getenv("OPS_ALERT_WEBHOOK_URL")
         secret = os.getenv("OPS_ALERT_WEBHOOK_TOKEN")
         if not url or not secret or urlsplit(url).scheme != "https" or not await self.connect():
-            return
-        # At-least-once delivery; the receiver deduplicates on Idempotency-Key, which names the severity, so an
-        # incident that got worse is a new alert. Up to NOTIFY_BATCH per cycle, most severe first. The rows are
-        # claimed (last_attempt) in a short transaction and sent after it commits: no lock is held during the HTTP
-        # calls, and a claim stops another server sending the same row for 60 seconds.
-        async with self.pool.acquire(timeout=2) as conn:
-            rows = await conn.fetch("""UPDATE ops.incidents SET last_attempt=now() WHERE id IN (
-                    SELECT id FROM ops.incidents WHERE notified_at IS NULL AND resolved_at IS NULL
-                    AND (last_attempt IS NULL OR last_attempt < now()-interval '60 seconds')
-                    ORDER BY severity, opened_at LIMIT $1 FOR UPDATE SKIP LOCKED)
-                RETURNING id,service,severity,message,opened_at""", NOTIFY_BATCH)
-        if not rows:
-            return
-        rows = sorted(rows, key=lambda r: (r["severity"], r["opened_at"]))  # RETURNING keeps no order: worst first
-        sent = []
-        async with httpx.AsyncClient(timeout=2, follow_redirects=False) as http:
-            for row in rows:
-                key = f"{row['id']}:{row['opened_at'].isoformat()}:{row['severity']}"
-                try:
-                    result = await http.post(url, headers={"Authorization": "Bearer " + secret, "Idempotency-Key": key},
-                                             json={"id": key, "service": row["service"], "severity": row["severity"],
-                                                   "message": row["message"]})
-                    if 200 <= result.status_code < 300:
-                        sent.append((row["id"], row["severity"]))
-                except httpx.HTTPError:
-                    pass
-        if sent:  # only at the severity that was sent: one that got worse meanwhile is sent again
-            async with self.pool.acquire(timeout=2) as conn:
-                await conn.executemany("UPDATE ops.incidents SET notified_at=now() WHERE id=$1 AND severity=$2", sent)
+            return None
+        return await ops_outbox.dispatch(self.pool, url, secret, client=httpx.AsyncClient)
 
 store = OperationsStore()

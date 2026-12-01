@@ -200,6 +200,12 @@ export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number 
               "Infrastructure view: which server.",
               "Clear old temporary files and logs, or give the service a larger volume in the hosting settings.",
             ], { id: "infrastructure", label: "Open Infrastructure" })
+              : issue.service === "capacity" ? measured(issue, label, "Fewer API servers are reporting than " +
+                "expected (OPS_EXPECTED_INSTANCES). The remaining ones carry all the traffic and there is less to fall back on.", [
+                "Infrastructure view: which servers stopped and when.",
+                "Check the hosting dashboard (Railway) for crashed or stopped replicas and start them again.",
+                "A server that was removed on purpose: lower OPS_EXPECTED_INSTANCES, then retire it here.",
+              ], { id: "infrastructure", label: "Open Infrastructure" })
               : issue.service === "certificates" ? measured(issue, label, "A security certificate is close to expiry. " +
                 "When it expires, browsers and the apps refuse to connect.", [
                 "Encryption & backups view: which host and how many days are left.",

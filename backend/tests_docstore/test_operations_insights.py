@@ -81,7 +81,8 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
         monkeypatch.setattr(governance, "_db", db)
         url, plain = "/api/operations/thresholds", auth(tokens["admin"])
         password_hash = (await db.users.find_one({"id": "adm"}))["password_hash"]
-        pwv = operations_thresholds._password_version(password_hash)
+        from core import ops_operator
+        pwv = ops_operator.password_version(password_hash)
         strong = auth(_strong_token(pwv=pwv))
         out = {"dealer": (await api.get(url, headers=auth(tokens["a"]))).status_code,
                "needs, not operator": (await api.get(url, headers=strong)).json()["change_needs"]}
@@ -140,13 +141,13 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
                     if change:
                         await asyncio.create_task(db.users.update_one({"id": "adm"}, change), context=contextvars.Context())
                     if shift:  # the clock moves on while the change waited for the lock
-                        monkeypatch.setattr(operations_thresholds, "time",
+                        monkeypatch.setattr(ops_operator, "time",
                                             types.SimpleNamespace(time=lambda: real_time.time() + shift,
                                                                   monotonic=real_time.monotonic))
             monkeypatch.setattr(docstore, "lock", lock)
             out[name] = (await patch(later)).status_code
             monkeypatch.setattr(docstore, "lock", real_lock)
-            monkeypatch.setattr(operations_thresholds, "time", real_time)
+            monkeypatch.setattr(ops_operator, "time", real_time)
             await db.users.update_one({"id": "adm"}, {"$set": {"role": "admin", "security_operator": True,
                                                                  "sessions_valid_from": 0, "password_hash": password_hash},
                                                         "$unset": {"security_locked_at": ""}})
