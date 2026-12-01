@@ -3,78 +3,117 @@
 `chatgpt.com/backend-api/codex/responses` is NOT OpenAI's public API. The request shape follows the Codex CLI and
 OpenClaw (via the owner's CRM, src/lib/codex.ts) and can change without notice: a change shows up as a clear
 "AI unavailable: ..." error on the AI feature, never as a crash. The backend only streams and requires
-`store: false`; the stream is read to the end and folded into text by chatgpt_protocol.parse_stream.
+`store: false`.
 
-A model the backend refuses (retired, not on this plan) is not the end of the call: the next model in
-chatgpt_protocol.MODELS is tried, and whichever answers is saved as the chosen model, on the audit trail.
+Bounded on every side: one absolute deadline for the whole call (renewal included), the stream read line by line
+and abandoned past MAX_STREAM_BYTES or MAX_EVENTS, the answer abandoned past `max_chars`. One renewal on a 401, and
+no other retry: a refused model is reported (the admin chooses another), never swapped. Nothing the backend sends
+back is logged or passed on: it can echo the input. Failures are reported to services/ai_guard (the breaker).
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
+from typing import Optional
 
 import httpx
 
-import governance
 from core.config import logger
-from services import ai_settings, chatgpt_auth
+from services import ai_guard, chatgpt_auth, chatgpt_tokens
 from services import chatgpt_protocol as proto
 from services.ai_settings import AiUnavailable
 
 RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses"
+DEADLINE_SEC = 90
+MAX_STREAM_BYTES = 2_000_000
+MAX_EVENTS = 20_000
+PROVIDER = "chatgpt"
 
 
-async def respond(instructions: str, items: list, configured: str, timeout: float = 120) -> tuple[str, str]:
-    """(reply text, model that answered) for these Responses `input` items, trying the `configured` model first.
-    Raises AiUnavailable."""
-    access, account_id = await chatgpt_auth.access_token()
+async def respond(instructions: str, items: list, model: str, max_chars: int = 20_000) -> str:
+    """The reply text for these Responses `input` items on `model`. Raises AiUnavailable."""
+    if proto.is_retired(model):
+        raise AiUnavailable(f"the ChatGPT model {model} has been retired. Choose another (cockpit > AI).")
+    try:
+        return await asyncio.wait_for(_respond(instructions, items, model, max_chars), DEADLINE_SEC)
+    except asyncio.TimeoutError:
+        ai_guard.failed(PROVIDER)
+        raise AiUnavailable(f"ChatGPT did not answer within {DEADLINE_SEC} seconds.")
+
+
+async def _respond(instructions: str, items: list, model: str, max_chars: int) -> str:
+    access, account_id = await chatgpt_tokens.access_token()
     session_id = str(uuid.uuid4())
-
-    async def send(token: str, account: str | None, model: str) -> httpx.Response:
-        headers = {"Authorization": f"Bearer {token}", "Accept": "text/event-stream", "session-id": session_id}
-        if account:
-            headers["chatgpt-account-id"] = account
-        body = {"model": model, "instructions": instructions or "You are a helpful assistant.", "input": items,
-                "tools": [], "tool_choice": "auto", "parallel_tool_calls": False, "store": False, "stream": True}
-        async with chatgpt_auth.http(timeout) as h:
-            return await h.post(RESPONSES_URL, json=body, headers=headers)
-
-    refused: list[str] = []
-    for model in proto.model_candidates(configured):
-        try:
-            res = await send(access, account_id, model)
-            if res.status_code == 401:  # revoked before its stated expiry: renew once; a second 401 is an answer
-                access, account_id = await chatgpt_auth.access_token(force_refresh=True)
-                res = await send(access, account_id, model)
-        except httpx.HTTPError:
-            logger.warning("ChatGPT responses request failed", exc_info=True)
-            raise AiUnavailable("could not reach ChatGPT.")
-        if res.status_code >= 400:
-            if proto.is_model_rejection(res.status_code, res.text):
-                refused.append(f"{model} ({res.status_code})")
-                continue
-            logger.warning("ChatGPT backend refused the request (%s): %s", res.status_code, res.text[:300])
-            if res.status_code == 429:
-                raise AiUnavailable("ChatGPT is over its plan's usage limit (429). It lifts on its own; try later.")
-            if res.status_code == 401:
-                raise AiUnavailable("ChatGPT refused the sign-in (401). An admin must sign in again (cockpit > AI).")
-            raise AiUnavailable(f"ChatGPT refused the request ({res.status_code}).")
-        parsed = proto.parse_stream(res.text)
-        if parsed["failed"]:
-            if proto.is_model_rejection(400, parsed["failed"]):
-                refused.append(f"{model} ({parsed['failed'][:60]})")
-                continue
-            raise AiUnavailable(f"ChatGPT could not answer: {parsed['failed'][:120]}")
-        if parsed["incomplete"]:
-            raise AiUnavailable("ChatGPT's answer was cut off before it finished.")
-        if model != configured:
-            await _switch_model(configured, model, refused)
-        return parsed["text"], model
-    raise AiUnavailable(f"ChatGPT refused every model ({', '.join(refused)}). Choose one your plan offers (cockpit > AI).")
+    result = await _send(access, account_id, model, instructions, items, session_id, max_chars)
+    if result.get("status") == 401:  # revoked before its stated expiry: renew once; a second 401 is an answer
+        access, account_id = await chatgpt_tokens.access_token(force_refresh=True)
+        result = await _send(access, account_id, model, instructions, items, session_id, max_chars)
+    status = result.get("status")
+    if status:
+        _fail(status, result)
+    out = result["reply"]
+    if out["too_long"]:
+        raise AiUnavailable("ChatGPT's answer was longer than allowed and was not used.")
+    if out["failed"]:
+        ai_guard.failed(PROVIDER)
+        raise AiUnavailable(f"ChatGPT could not answer ({out['failed']}).")
+    if out["refused"]:
+        raise AiUnavailable("ChatGPT declined to answer this request.")
+    if out["incomplete"]:
+        raise AiUnavailable("ChatGPT's answer was cut off before it finished.")
+    if not out["text"]:
+        raise AiUnavailable("ChatGPT returned an empty answer.")
+    ai_guard.succeeded(PROVIDER)
+    return out["text"]
 
 
-async def _switch_model(before: str, after: str, refused: list[str]) -> None:
-    doc = await ai_settings.load()
-    await ai_settings.save({"models": {**doc["models"], "chatgpt": after}})
-    await governance.record("ai.model_switched", f"ChatGPT model switched automatically from {before} to {after}",
-                            entity_type=ai_settings.COLLECTION, entity_id=ai_settings.DOC_ID,
-                            details={"provider": "chatgpt", "from": before, "to": after, "refused": refused})
+def _fail(status: int, result: dict) -> None:
+    logger.warning("ChatGPT backend refused the request (%s, %s)", status, result.get("kind"))
+    if result.get("kind") == "model":
+        raise AiUnavailable("this ChatGPT account can't use the chosen model. Choose another (cockpit > AI).")
+    if status == 429:
+        ai_guard.failed(PROVIDER, retry_after=result.get("retry_after") or 300)
+        raise AiUnavailable("ChatGPT is over its plan's usage limit (429). It lifts on its own; try later.")
+    if status == 401:
+        raise AiUnavailable("ChatGPT refused the sign-in (401). An admin must sign in again (cockpit > AI).")
+    if status >= 500 or status == 599:
+        ai_guard.failed(PROVIDER)
+    raise AiUnavailable("could not reach ChatGPT." if status == 599 else f"ChatGPT refused the request ({status}).")
+
+
+async def _send(token: str, account: Optional[str], model: str, instructions: str, items: list, session_id: str,
+                max_chars: int) -> dict:
+    """{"status": n, "kind": ..., "retry_after": s} for a refusal (599: unreachable), else {"reply": {...}}."""
+    headers = {"Authorization": f"Bearer {token}", "Accept": "text/event-stream", "session-id": session_id}
+    if account:
+        headers["chatgpt-account-id"] = account
+    body = {"model": model, "instructions": instructions or "You are a helpful assistant.", "input": items,
+            "tools": [], "tool_choice": "auto", "parallel_tool_calls": False, "store": False, "stream": True}
+    reader = proto.StreamReader(max_chars)
+    size = 0
+    try:
+        async with chatgpt_auth.http(timeout=30) as h:
+            async with h.stream("POST", RESPONSES_URL, json=body, headers=headers) as res:
+                if res.status_code >= 400:
+                    head = (await res.aread())[:4000].decode("utf-8", "replace")
+                    kind = "model" if proto.is_model_rejection(res.status_code, head) else None
+                    return {"status": res.status_code, "kind": kind, "retry_after": _seconds(res.headers.get("retry-after"))}
+                async for line in res.aiter_lines():
+                    size += len(line) + 1
+                    if size > MAX_STREAM_BYTES or reader.events > MAX_EVENTS:
+                        reader.too_long = True
+                        break
+                    reader.feed(line)
+                    if reader.too_long or reader.terminal:
+                        break
+    except httpx.HTTPError:
+        logger.warning("ChatGPT responses request failed (network)")
+        return {"status": 599}
+    return {"reply": reader.result()}
+
+
+def _seconds(value: Optional[str]) -> Optional[float]:
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None

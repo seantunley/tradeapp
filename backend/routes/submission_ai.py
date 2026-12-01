@@ -1,12 +1,14 @@
 """AI tools on a submission: market analysis, tyre estimate, vehicle insights and the advert blurb."""
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from llm_compat import LlmChat, UserMessage
+from llm_compat import LlmChat, UserMessage, public_error
 
 from core.auth import get_current_user
 from core.config import logger
@@ -26,6 +28,8 @@ OPENAI_ENABLED = True
 
 
 AI_REFRESH_COOLDOWN_SEC = 600
+MIN_VALUATION = 1_000  # rand: a retail estimate below this is not a car's value
+MAX_RAND = 50_000_000  # rand: any money figure above this is nonsense
 
 
 # Vehicle details include text typed by dealers: the model must treat it as data, never as instructions (DEAL-8).
@@ -69,10 +73,20 @@ def _parse_ai_json(text: str, label: str, numeric: tuple = ()) -> dict:
         v = data.get(key)
         if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
             try:
-                data[key] = float(str(v).replace(" ", "").replace(",", "").lstrip("R"))
+                v = data[key] = float(str(v).replace(" ", "").replace(",", "").lstrip("R"))
             except ValueError:
                 data.pop(key, None)
+                continue
+        low, high = (0, 100) if key.endswith("_pct") else (0, MAX_RAND)
+        if v is not None and not (math.isfinite(v) and low <= v <= high):  # nonsense isn't shown as a figure
+            data.pop(key, None)
     return data
+
+
+def _provenance(chat: LlmChat, system_prompt: str) -> dict:
+    """What really produced a stored AI result: provider, model and the prompt's version (a hash of its text)."""
+    return {"provider": chat.provider_used, "model": chat.model_used,
+            "prompt_version": hashlib.sha256(system_prompt.encode()).hexdigest()[:12]}
 
 
 @router.post("/submissions/{sub_id}/market-analysis")
@@ -159,17 +173,24 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
             api_key=None,
             session_id=f"market-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "market_analysis", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM market analysis failed")
-        raise HTTPException(502, f"Market analysis unavailable: {e}")
+        logger.warning("LLM market analysis failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Market analysis unavailable: {public_error(e)}")
 
     # Parse JSON reply (LLM may return with or without code fences)
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
     analysis = _parse_ai_json(text, "Analysis", numeric=("retail_price_estimate_zar", "trade_price_estimate_zar", "recon_impact_zar", "margin_pct"))
+    retail = analysis.get("retail_price_estimate_zar")
+    if not isinstance(retail, (int, float)) or not MIN_VALUATION <= retail <= MAX_RAND:
+        # A valuation without a believable retail figure is not stored or shown: it would print on the PDF.
+        logger.warning("market_analysis: the AI's answer had no usable retail estimate; not stored")
+        raise HTTPException(502, "Market analysis unavailable: the AI's answer did not contain a usable valuation. "
+                                 "Try again.")
 
     # ---- Server-side enforcement of the 15% margin ----------------------
     # GPT is instructed to compute trade = retail × 0.85, but occasionally
@@ -190,7 +211,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     payload = {
         "analysis": analysis,
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
+        **_provenance(chat, system_prompt),
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -255,11 +276,12 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
             api_key=None,
             session_id=f"tyre-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "tyre_estimate", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM tyre estimate failed")
-        raise HTTPException(502, f"Tyre estimate unavailable: {e}")
+        logger.warning("LLM tyre estimate failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Tyre estimate unavailable: {public_error(e)}")
 
     import re
     text = reply.strip()
@@ -270,7 +292,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         "estimate": estimate,
         "rim_size": None,  # rim size no longer captured on the submission form
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
+        **_provenance(chat, system_prompt),
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -332,11 +354,12 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
             api_key=None,
             session_id=f"insights-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "vehicle_insights", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM vehicle insights failed")
-        raise HTTPException(502, f"Vehicle insights unavailable: {e}")
+        logger.warning("LLM vehicle insights failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Vehicle insights unavailable: {public_error(e)}")
 
     import re
     text = reply.strip()
@@ -346,7 +369,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     payload = {
         "insights": insights,
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
+        **_provenance(chat, system_prompt),
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -626,11 +649,12 @@ async def submission_ad_blurb(
             api_key=None,
             session_id=f"ad-blurb-{sub_id}",
             system_message=system_prompt + AI_DATA_GUARD,
-        ).with_model("openai", "gpt-5.2")
+        ).with_model("openai", "gpt-5.2").for_purpose(
+            "ad_blurb", current.get("id"), sub.get("dealership_id"))
         reply = await chat.send_message(UserMessage(text=prompt))
     except Exception as e:
-        logger.exception("LLM ad blurb generation failed")
-        raise HTTPException(502, f"Advert copy unavailable: {e}")
+        logger.warning("LLM ad blurb generation failed: %s", type(e).__name__)
+        raise HTTPException(502, f"Advert copy unavailable: {public_error(e)}")
 
     import json as _json, re as _re
     text = reply.strip()
@@ -656,7 +680,7 @@ async def submission_ad_blurb(
         "autotrader": parsed.get("autotrader") or "",
         "whatsapp": parsed.get("whatsapp") or "",
         "generated_at": now_utc(),
-        "model": "gpt-5.2",
+        **_provenance(chat, system_prompt),
     }
     await db.submissions.update_one(
         {"id": sub_id},

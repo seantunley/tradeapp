@@ -1,18 +1,28 @@
-"""Which AI provider and model power the app's text AI, and the encryption of the ChatGPT sign-in at rest.
+"""Which AI provider and model power the app's text AI, what that AI may be used for, and the encryption of the
+ChatGPT sign-in at rest.
 
 One document, `ai_settings` / id "ai":
 
     provider        "openai_api" (OPENAI_API_KEY, pay per token, the default) or "chatgpt" (an admin's ChatGPT
                     subscription, see services/chatgpt_auth.py)
     models          {"openai_api": "...", "chatgpt": "..."}: the model chosen for each provider
-    chatgpt         the connection: account_id, email, plan, connected_at, expires_at, state, and `token_enc`
-                    (the access/refresh pair, Fernet-encrypted). Never returned by any API.
-    chatgpt_login   a sign-in in progress: started_at and `login_token_enc` (device id + user code, encrypted:
-                    whoever holds both can finish the sign-in and receive the tokens)
+    revision        bumped by every change of provider or model: a change must name the revision it was made
+                    from, so two admins can't silently overwrite each other (409 instead)
+    generation      bumped by every sign-in started, connected, cancelled or disconnected: a sign-in or renewal
+                    finishing after any of those is stale and is revoked, never saved
+    chatgpt         the connection: account_id, email, plan, connected_at, expires_at, state, generation and
+                    `token_enc` (the access/refresh pair, encrypted). Never returned by any API.
+    chatgpt_login   a sign-in in progress, bound to the admin and session that started it
+    revoke_backlog  sign-ins replaced or disconnected but not yet confirmed revoked at OpenAI (encrypted)
 
-Tokens are encrypted with AI_TOKEN_ENCRYPTION_KEY (a Fernet key). Production refuses to store a sign-in without
-it; development and tests fall back to a key derived from JWT_SECRET so a local run works and still never writes
-a raw token. Field names containing "token" are also redacted from the audit trail by governance.sanitize.
+THE SUBSCRIPTION MODE IS FOR TESTING. OpenAI's Sign in with ChatGPT terms bar one person's subscription from
+serving other users' requests, and here one admin's subscription would serve every dealer. Production therefore
+runs on the API key: the mode is off in production unless AI_CHATGPT_SUBSCRIPTION=on (an owner's decision for a
+test window), and on elsewhere unless set off.
+
+Tokens are encrypted with AI_TOKEN_ENCRYPTION_KEY: one Fernet key, or several separated by commas to rotate (the
+first encrypts, any decrypts). Production refuses to store a sign-in without it; development and tests fall back
+to a key derived from JWT_SECRET, so a local run works and still never writes a raw token.
 """
 from __future__ import annotations
 
@@ -22,7 +32,7 @@ import json
 import os
 from typing import Optional
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from core import config
 from core.db import db
@@ -36,30 +46,51 @@ DEFAULT_MODELS = {"openai_api": "gpt-5.2", "chatgpt": proto.DEFAULT_MODEL}
 # them (and rebuild the AI Layer PDF).
 API_MODELS: list[tuple[str, str]] = [("gpt-5.2", "GPT-5.2 (current default)")]
 
+# What the text AI may be used for, and the data each sends. Only these run on the subscription provider; a call
+# without one of them is refused there (llm_compat). Each sends vehicle data only: make, model, year, mileage,
+# condition, specs, VIN and market values, never a seller's name, contact details or ID (test_ai_provider checks).
+PURPOSES = {
+    "market_analysis": "vehicle data and market values",
+    "tyre_estimate": "vehicle data",
+    "vehicle_insights": "vehicle data and specs",
+    "ad_blurb": "vehicle data",
+}
+
 
 class AiConfigError(RuntimeError):
-    """The server is not configured to hold a ChatGPT sign-in (no or bad encryption key, no client id)."""
+    """The server is not configured to hold a ChatGPT sign-in (no or bad encryption key, mode switched off)."""
 
 
 class AiUnavailable(RuntimeError):
-    """An AI call can't be made right now, and why, worded for the person who sees it ("AI unavailable: ...")."""
+    """An AI call can't be made right now, and why, worded for the person who sees it ("AI unavailable: ...").
+    The reason is always our own wording: never text from the provider, which may echo the input."""
 
     def __init__(self, reason: str):
         super().__init__(f"AI unavailable: {reason}")
 
 
-def _fernet() -> Fernet:
-    key = os.environ.get("AI_TOKEN_ENCRYPTION_KEY", "").strip()
-    if key:
+def subscription_enabled() -> bool:
+    value = os.environ.get("AI_CHATGPT_SUBSCRIPTION", "").strip().lower()
+    if value in ("on", "1", "true", "yes"):
+        return True
+    if value in ("off", "0", "false", "no"):
+        return False
+    return not config.IS_PRODUCTION
+
+
+def _fernet() -> MultiFernet:
+    keys = [k.strip() for k in os.environ.get("AI_TOKEN_ENCRYPTION_KEY", "").split(",") if k.strip()]
+    if keys:
         try:
-            return Fernet(key)
+            return MultiFernet([Fernet(k) for k in keys])
         except (ValueError, TypeError):
             raise AiConfigError("AI_TOKEN_ENCRYPTION_KEY is not a valid Fernet key (generate one with "
                                 "`python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\"`).")
     if config.IS_PRODUCTION:
         raise AiConfigError("Refusing to store a ChatGPT sign-in: AI_TOKEN_ENCRYPTION_KEY is not set.")
     # ponytail: dev/test only. Production never reaches this line.
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"tradeapp-ai-tokens:" + config.JWT_SECRET.encode()).digest()))
+    return MultiFernet([Fernet(base64.urlsafe_b64encode(
+        hashlib.sha256(b"tradeapp-ai-tokens:" + config.JWT_SECRET.encode()).digest()))])
 
 
 def encryption_ready() -> bool:
@@ -70,11 +101,11 @@ def encryption_ready() -> bool:
         return False
 
 
-def encrypt(value: dict) -> str:
+def encrypt(value) -> str:
     return _fernet().encrypt(json.dumps(value).encode()).decode()
 
 
-def decrypt(blob: Optional[str]) -> Optional[dict]:
+def decrypt(blob: Optional[str]):
     """The decrypted value, or None when there is none or it can't be read (key changed: sign in again)."""
     if not blob:
         return None
@@ -87,12 +118,18 @@ def decrypt(blob: Optional[str]) -> Optional[dict]:
 async def load() -> dict:
     doc = await db[COLLECTION].find_one({"id": DOC_ID}, {"_id": 0}) or {"id": DOC_ID}
     doc.setdefault("provider", "openai_api")
+    doc.setdefault("revision", 0)
+    doc.setdefault("generation", 0)
     doc["models"] = {**DEFAULT_MODELS, **(doc.get("models") or {})}
     return doc
 
 
-async def save(fields: dict) -> None:
-    await db[COLLECTION].update_one({"id": DOC_ID}, {"$set": fields}, upsert=True)
+async def save(fields: dict, *, bump=None) -> None:
+    """Write `fields`; `bump` ("revision", "generation" or both as a tuple) also moves those counters on."""
+    update: dict = {"$set": fields}
+    if bump:
+        update["$inc"] = {b: 1 for b in ((bump,) if isinstance(bump, str) else bump)}
+    await db[COLLECTION].update_one({"id": DOC_ID}, update, upsert=True)
 
 
 def model_options(provider: str) -> list[dict]:
