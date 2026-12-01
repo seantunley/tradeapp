@@ -8,8 +8,8 @@ import { PHOTO_ORDER } from "@/src/features/admin-dashboard/helpers";
 import { HeroPill, DetailRow } from "@/src/features/admin-dashboard/DetailCells";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 
-/** Service history, warranty, reconditioning, photos and the condition score. */
-export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashboardVM }) {
+/** `part="history"`: service history, warranty, reconditioning and identity. `part="photos"`: photos and the condition score. */
+export function SubmissionConditionAndPhotos({ screen, part }: { screen: WebAdminDashboardVM; part: "history" | "photos" }) {
   const {
     styles,
     colors,
@@ -20,14 +20,15 @@ export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashb
     setConditionInfoOpen,
   } = screen;
   if (!selected) return null; // rendered only once a submission is selected
-  return (
-    <>
+  if (part === "history") {
+    return (
+      <>
       {/* --- end !unseen: Condition + Damage + Paint --- */}
 
               {/* Service history — hidden when the submission is flagged as unseen. */}
               {!selected.unseen && selected.service_history ? (
                 <>
-                  <Text style={styles.groupTitle}>Service History</Text>
+                  <Text style={styles.groupTitle}>Service history</Text>
                   <View style={styles.detailsList}>
                     <DetailRow label="History" value={selected.service_history} />
                     <DetailRow
@@ -91,7 +92,7 @@ export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashb
               {/* Warranty & Maintenance Plan — dealer answer at valuation. */}
               {!selected.unseen && (selected.factory_warranty_status || selected.maintenance_plan_status || selected.factory_warranty !== undefined) ? (
                 <>
-                  <Text style={styles.groupTitle}>Warranty &amp; Maintenance Plan</Text>
+                  <Text style={styles.groupTitle}>Warranty and maintenance plan</Text>
                   <View style={styles.detailsList}>
                     {(() => {
                       const fwStatus = selected.factory_warranty_status
@@ -123,7 +124,7 @@ export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashb
               {/* Reconditioning */}
               {!selected.unseen && selected.reconditioning_items && selected.reconditioning_items.length > 0 ? (
                 <>
-                  <Text style={styles.groupTitle}>Reconditioning Estimate</Text>
+                  <Text style={styles.groupTitle}>Reconditioning estimate</Text>
                   <View style={styles.detailsList}>
                     {selected.reconditioning_items.map((r: any, i) => {
                       const photos: string[] = Array.isArray(r?.photos) && r.photos.length > 0
@@ -179,12 +180,17 @@ export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashb
               {/* Identity */}
               <Text style={styles.groupTitle}>Identity</Text>
               <View style={styles.detailsList}>
-                <DetailRow label="VIN" value={selected.vin || "TBC"} mono />
-                <DetailRow label="Engine No" value={selected.engine_number || "TBC"} mono last />
+                <DetailRow label="VIN" value={selected.vin || null} mono />
+                <DetailRow label="Engine number" value={selected.engine_number || null} mono last />
               </View>
 
+      </>
+    );
+  }
+  return (
+    <>
               {/* Photos */}
-              <Text style={styles.groupTitle}>Photos <Text style={styles.groupHint}>· tap to expand</Text></Text>
+              <Text style={styles.groupTitle}>Photos <Text style={styles.groupHint}>Select one to enlarge</Text></Text>
               <View style={styles.photoRow}>
                 {PHOTO_ORDER.map((p) => {
                   const uri = resolvePhoto(selected.photos, p.key, p.fallback);
@@ -200,14 +206,14 @@ export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashb
                     >
                       <Image source={{ uri }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
                       <View style={styles.photoBadge}>
-                        <Text style={styles.photoBadgeText}>{p.label.toUpperCase()}</Text>
+                        <Text style={styles.photoBadgeText}>{p.label}</Text>
                         <Ionicons name="expand-outline" size={12} color="#fff" />
                       </View>
                     </TouchableOpacity>
                   ) : (
                     <View key={p.key} style={[styles.photo, styles.photoPlaceholder]}>
                       <Ionicons name="image-outline" size={20} color={colors.textDisabled} />
-                      <Text style={styles.photoLabelDim}>{p.label.toUpperCase()}</Text>
+                      <Text style={styles.photoLabelDim}>{p.label}</Text>
                     </View>
                   );
                 })}
@@ -223,7 +229,7 @@ export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashb
                 >
                   <View style={{ flex: 1 }}>
                     <View style={styles.heroTopRow}>
-                      <Text style={styles.heroLabel}>OVERALL CONDITION</Text>
+                      <Text style={styles.heroLabel}>Overall condition</Text>
                       <View style={styles.heroInfoBtn}>
                         <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} />
                         <Text style={styles.heroInfoText}>Guide</Text>
@@ -240,16 +246,16 @@ export function SubmissionConditionAndPhotos({ screen }: { screen: WebAdminDashb
                   <View style={styles.heroBreakdown}>
                     {typeof selected.mechanical_condition === "number" ? (
                       <>
-                        <HeroPill label="MECH" value={selected.mechanical_condition} />
-                        <HeroPill label="COSM" value={selected.cosmetic_condition} />
-                        <HeroPill label="INT" value={selected.interior_condition} />
-                        <HeroPill label="GEN" value={selected.history_condition} />
+                        <HeroPill label="Mech" value={selected.mechanical_condition} />
+                        <HeroPill label="Cosm" value={selected.cosmetic_condition} />
+                        <HeroPill label="Int" value={selected.interior_condition} />
+                        <HeroPill label="Gen" value={selected.history_condition} />
                       </>
                     ) : (
                       <>
-                        <HeroPill label="EXT" value={selected.exterior_condition} />
-                        <HeroPill label="INT" value={selected.interior_condition} />
-                        <HeroPill label="TYRES" value={selected.tyre_condition} />
+                        <HeroPill label="Ext" value={selected.exterior_condition} />
+                        <HeroPill label="Int" value={selected.interior_condition} />
+                        <HeroPill label="Tyres" value={selected.tyre_condition} />
                       </>
                     )}
                   </View>
