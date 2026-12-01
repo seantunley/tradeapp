@@ -152,7 +152,27 @@ describe("operations screen", () => {
     expect(screen.getByText("1 problem needs attention")).toBeTruthy();
     expect(screen.getByText("Database, P2, started 4 min ago")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("ops-ack-i1"));
-    expect(act).toHaveBeenCalledWith("acknowledge", "i1");
+    expect(act).not.toHaveBeenCalled(); // a note first: who is on it and what they are doing
+    expect(screen.getByTestId("ops-ack-confirm-i1").props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(screen.getByTestId("ops-ack-note-i1"), "Sam is restarting the worker");
+    await fireEvent.press(screen.getByTestId("ops-ack-confirm-i1"));
+    expect(act).toHaveBeenCalledWith("acknowledge", "i1", "Sam is restarting the worker");
+  });
+
+  test("an acknowledged problem says who acknowledged it and why", async () => {
+    const data = snapshot({
+      incidents: [SLOW_DB],
+      shared_status: "available",
+      shared: {
+        instances: [],
+        incidents: [{ id: "i1", ...SLOW_DB, opened_at: "2026-11-30T17:56:00+00:00", acknowledged_at: "2026-11-30T17:58:00+00:00",
+          resolved_at: null, acknowledged_by: "ops@example.com", acknowledged_note: "Sam is on it" }],
+      },
+    });
+    await render(<OperationsScreen ops={ops({ data })} onBack={jest.fn()} />);
+    expect(screen.getByTestId("ops-acked-i1")).toBeTruthy();
+    expect(screen.getByText("Acknowledged by ops@example.com")).toBeTruthy();
+    expect(screen.getByText(/Sam is on it/)).toBeTruthy();
   });
 
   test("when the server stops answering, the last reading stays on screen and is marked as old", async () => {

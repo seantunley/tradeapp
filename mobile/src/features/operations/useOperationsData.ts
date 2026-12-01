@@ -126,11 +126,9 @@ export function useOperationsData(enabled: boolean): OperationsData {
     } catch (e: any) {
       setNotice({
         tone: "error",
-        text:
-          kind === "acknowledge"
-            ? "Could not acknowledge. It may already be acknowledged or resolved."
-            : "Could not retire it. " + problem(e),
+        text: (kind === "acknowledge" ? "Could not acknowledge. " : "Could not retire it. ") + problem(e),
       });
+      setRefreshKey((k) => k + 1); // the outcome may be unknown: show what is stored now, never assume
     } finally {
       setBusy(false);
     }

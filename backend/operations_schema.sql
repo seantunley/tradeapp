@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS ops.actions (
 CREATE INDEX IF NOT EXISTS ops_incident_last_seen ON ops.incidents(last_seen);
 CREATE UNIQUE INDEX IF NOT EXISTS ops_active_incident ON ops.incidents(instance,service) WHERE resolved_at IS NULL;
 ALTER TABLE ops.actions ADD COLUMN IF NOT EXISTS reason text;
+ALTER TABLE ops.actions ADD COLUMN IF NOT EXISTS actor_email text;  -- schema 4: who acknowledged, shown in the console
 CREATE TABLE IF NOT EXISTS ops.history (
  instance text NOT NULL, observed_at timestamptz NOT NULL, payload jsonb NOT NULL,
  PRIMARY KEY(instance,observed_at)
@@ -51,5 +52,5 @@ WHERE i.resolved_at IS NULL AND i.notified_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM ops.alert_events e WHERE e.incident_id=i.id);
 -- The schema version the application checks before it writes (core/operations_store.SCHEMA_VERSION).
 CREATE TABLE IF NOT EXISTS ops.meta (key text PRIMARY KEY, value text NOT NULL);
-INSERT INTO ops.meta VALUES ('schema_version','3') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value;
+INSERT INTO ops.meta VALUES ('schema_version','4') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value;
 COMMIT;

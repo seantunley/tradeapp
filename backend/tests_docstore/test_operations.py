@@ -57,11 +57,11 @@ def test_store_failure_and_authorization(monkeypatch):
             response = client.get("/operations/snapshot")
             assert response.status_code == 200
             assert response.json()["shared_status"] == "failed"
-            assert "private" not in response.text
-            assert client.get("/operations/ready").status_code == 503
+            assert "private" not in response.text  # readiness has its own tests (test_operations_status)
         monkeypatch.setenv("OPS_DATABASE_URL","unused")
+        app.dependency_overrides[require_admin] = lambda: {"id":"admin","role":"admin","security_operator":True}
         with patch.object(operations.store,"acknowledge",AsyncMock(return_value=False)):
-            assert client.post("/operations/incidents/acknowledge",json={"incident_id":"a"}).status_code == 409
+            assert client.post("/operations/incidents/acknowledge",json={"incident_id":"a","note":"on it"}).status_code == 409
 
 
 def test_probe_configuration(monkeypatch):

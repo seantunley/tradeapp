@@ -378,7 +378,7 @@ def test_an_older_schema_is_refused_not_written_to(monkeypatch):
         dsn = await _fresh_database()
         monkeypatch.setenv("OPS_DATABASE_URL", dsn)
         conn = await asyncpg.connect(dsn)
-        await conn.execute("UPDATE ops.meta SET value='2' WHERE key='schema_version'")
+        await conn.execute("UPDATE ops.meta SET value='3' WHERE key='schema_version'")
         store = ops.OperationsStore()
         try:
             try:
@@ -387,7 +387,7 @@ def test_an_older_schema_is_refused_not_written_to(monkeypatch):
             except ops.SchemaOutdated as e:
                 refused = str(e)
             written = await conn.fetchval("SELECT count(*) FROM ops.incidents")
-            await conn.execute("UPDATE ops.meta SET value='3' WHERE key='schema_version'")
+            await conn.execute("UPDATE ops.meta SET value='4' WHERE key='schema_version'")
             await store.publish(_snap(ops, [("P2", "disk")]))           # migrated: used again, no restart needed
             after = await conn.fetchval("SELECT count(*) FROM ops.incidents")
             return refused, written, after
@@ -396,4 +396,4 @@ def test_an_older_schema_is_refused_not_written_to(monkeypatch):
             await conn.close()
 
     refused, written, after = asyncio.run(run())
-    assert refused and "version 2" in refused and written == 0 and after == 1
+    assert refused and "version 3" in refused and written == 0 and after == 1

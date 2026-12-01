@@ -24,10 +24,16 @@ export type StoredIncident = {
   handed_over_at?: string | null;
   /** Not seen since then, but recovery not yet confirmed (no traffic, no reading). */
   unconfirmed_since?: string | null;
+  /** Who acknowledged it, and their note (schema 4). */
+  acknowledged_by?: string | null;
+  acknowledged_note?: string | null;
 };
 
+/** One thing done to an incident, newest first (GET /api/operations/incidents/{id}/actions). */
+export type IncidentActionRecord = { action: string; actor_id: string; actor_email: string | null; reason: string | null; at: string };
+
 /** A server process: which one, on which machine, since when. Missing from reports made before it was added. */
-export type Identity = { id: string; host: string; pid: number; started_at: string };
+export type Identity = { id: string; host: string; pid: number; started_at: string; region?: string | null; version?: string | null };
 
 /** A server's last report, as kept in the operations store. */
 export type Instance = { id: string; observed_at: string; stale: boolean; snapshot?: Partial<Snapshot> };

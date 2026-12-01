@@ -245,12 +245,21 @@ class Acknowledgement(BaseModel):
     incident_id: str = Field(min_length=1, max_length=100)
 
 
+class AcknowledgeBody(Acknowledgement):
+    note: str = Field(min_length=3, max_length=500)  # who is on it and what they are doing, for the record
+
+
 @router.post("/incidents/acknowledge")
-async def acknowledge(body: Acknowledgement, current: dict = Depends(require_admin)):
+async def acknowledge(body: AcknowledgeBody, current: dict = Depends(require_admin)):
+    """An operations operator (an admin granted `security_operator`, the one operator model) says someone is on
+    it, with a note; recorded with who and when, and shown on the incident (review of #38, P2-10)."""
+    if not current.get("security_operator"):
+        raise HTTPException(403, "Only an operations operator can acknowledge incidents. Ask another admin to grant "
+                                 "you operator access.")
     if not os.getenv("OPS_DATABASE_URL"):
         raise HTTPException(503, "Operations store not configured")
     try:
-        changed = await store.acknowledge(body.incident_id, str(current["id"]))
+        changed = await store.acknowledge(body.incident_id, str(current["id"]), current.get("email"), body.note.strip())
     except Exception:
         raise HTTPException(503, "Operations store unavailable") from None
     if not changed:
@@ -262,15 +271,6 @@ async def acknowledge(body: Acknowledgement, current: dict = Depends(require_adm
 async def live(response: Response):
     response.headers["Cache-Control"] = "no-store"
     return {"status": "alive"}
-
-
-@router.get("/ready", include_in_schema=False)
-async def ready(response: Response):
-    response.headers["Cache-Control"] = "no-store"
-    result = await database_probe()
-    healthy = result["status"] == "healthy"
-    response.status_code = 200 if healthy else 503
-    return {"status": "database_reachable" if healthy else "unavailable"}
 
 
 @router.get("/history")

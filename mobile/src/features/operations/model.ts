@@ -121,6 +121,9 @@ export type Issue = {
   /** The server instance that raised it (for a heartbeat: the one that stopped). */
   instance: string | null;
   acknowledged: boolean;
+  /** Who acknowledged it and what they said they are doing. */
+  acknowledgedBy: string | null;
+  acknowledgedNote: string | null;
   /** Whether the on-call alert went out. null when alerts do not apply (the incident is not stored). */
   alert: "sent" | "retrying" | "not sent" | "failed" | null;
   /** Its server shut down or was replaced; the replacement adopts it or confirms recovery. */
@@ -174,6 +177,8 @@ function fromStored(i: StoredIncident): Issue {
     incidentId: i.id,
     instance: i.instance ?? null,
     acknowledged: !!i.acknowledged_at,
+    acknowledgedBy: i.acknowledged_by ?? null,
+    acknowledgedNote: i.acknowledged_note ?? null,
     alert: i.alert_failed ? "failed" : i.notified_at ? "sent" : i.last_attempt ? "retrying" : "not sent",
     handedOver: !!i.handed_over_at,
     unconfirmedSince: parseTime(i.unconfirmed_since),
@@ -205,6 +210,8 @@ export function currentIssues(data: Snapshot | null): Issue[] {
       incidentId: null,
       instance: data.instance?.id ?? null,
       acknowledged: false,
+      acknowledgedBy: null,
+      acknowledgedNote: null,
       alert: null,
       handedOver: false,
       unconfirmedSince: null,

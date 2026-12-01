@@ -17,9 +17,14 @@ from core.ops_telemetry import bucket_ms
 INSTANCE = uuid.uuid4().hex
 STARTED = datetime.now(timezone.utc)
 # Who this server process is, so a problem can say which server raised it and where it ran.
-IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat()}
-SCHEMA_VERSION = 3  # ops.meta schema_version that operations_schema.sql sets; older: nothing is written
+IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat(),
+            "region": os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION") or None,
+            "version": (os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("APP_VERSION") or "")[:12] or None}
+SCHEMA_VERSION = 4  # ops.meta schema_version that operations_schema.sql sets; older: nothing is written
 STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
+# What the runtime role must be able to do (review of #38, P2-9): checked at connect, so a role missing a grant is
+# reported plainly instead of failing on the first write.
+WRITES = ("ops.snapshots", "ops.incidents", "ops.actions", "ops.history", "ops.alert_events")
 
 
 def _summary(snapshot: dict) -> dict:
@@ -54,7 +59,16 @@ ORDER BY s.at DESC, s.instance NULLS FIRST LIMIT $3"""
 
 
 class SchemaOutdated(RuntimeError):
-    """The operations database's schema is older than this code needs: refuse rather than fail half-way."""
+    """The operations database can't be used (older schema, missing grants, or it is the business database):
+    refuse rather than fail half-way. Nothing is stored or sent until it is fixed."""
+
+
+def _same_database(a: str, b: str) -> bool:
+    """Whether two connection strings name the same database (host, port and name): the operations store must be
+    independent of the business database, or it fails with it (review of #38, P2-9)."""
+    x, y = urlsplit(a), urlsplit(b)
+    return ((x.hostname or "").lower(), x.port or 5432, x.path.strip("/")) == \
+        ((y.hostname or "").lower(), y.port or 5432, y.path.strip("/"))
 
 
 class OperationsStore:
@@ -69,6 +83,10 @@ class OperationsStore:
     async def connect(self):
         if not os.getenv("OPS_DATABASE_URL"):
             return False
+        if os.getenv("DATABASE_URL") and _same_database(os.environ["OPS_DATABASE_URL"], os.environ["DATABASE_URL"]):
+            self.schema_problem = ("OPS_DATABASE_URL points at the business database. The operations store must be a "
+                                   "separate database, or it goes down with the business data it watches.")
+            raise SchemaOutdated(self.schema_problem)
         async with self._connect_lock:
             if self.pool is None:
                 self.pool = await asyncpg.create_pool(os.environ["OPS_DATABASE_URL"], min_size=1, max_size=2,
@@ -82,9 +100,17 @@ class OperationsStore:
                         version = await conn.fetchval("SELECT value FROM ops.meta WHERE key='schema_version'")
                     except asyncpg.UndefinedTableError:
                         version = None
-                self.schema_problem = None if version and int(version) >= SCHEMA_VERSION else (
-                    f"The operations database is at schema version {version or 'none'}; apply operations_schema.sql "
-                    f"(version {SCHEMA_VERSION}). Nothing is stored or sent until then.")
+                    self.schema_problem = None if version and int(version) >= SCHEMA_VERSION else (
+                        f"The operations database is at schema version {version or 'none'}; apply operations_schema.sql "
+                        f"(version {SCHEMA_VERSION}). Nothing is stored or sent until then.")
+                    if not self.schema_problem:
+                        missing = await conn.fetchval("""SELECT array_agg(t) FROM unnest($1::text[]) t
+                            WHERE NOT (has_table_privilege(t, 'SELECT') AND has_table_privilege(t, 'INSERT')
+                                AND has_table_privilege(t, 'UPDATE') AND has_table_privilege(t, 'DELETE'))""",
+                            list(WRITES))  # each on its own: a comma list is true if ANY one is held
+                        if missing:
+                            self.schema_problem = (f"The operations database role can't read and write {', '.join(missing)}. "
+                                                   "Grant SELECT, INSERT, UPDATE, DELETE on them to the runtime role.")
         if self.schema_problem:
             raise SchemaOutdated(self.schema_problem)
         return True
@@ -203,20 +229,24 @@ class OperationsStore:
             incidents = await conn.fetch("""SELECT i.id,i.instance,i.service,i.severity,i.message,i.opened_at,
                     i.last_seen,i.acknowledged_at,i.resolved_at,i.handed_over_at,i.unconfirmed_since,
                     e.sent_at AS notified_at, CASE WHEN e.attempts > 0 AND e.sent_at IS NULL THEN e.next_attempt END
-                    AS last_attempt, e.dead_at IS NOT NULL AS alert_failed
+                    AS last_attempt, e.dead_at IS NOT NULL AS alert_failed,
+                    a.actor_email AS acknowledged_by, a.reason AS acknowledged_note
                 FROM ops.incidents i LEFT JOIN LATERAL (SELECT sent_at, attempts, next_attempt, dead_at
                     FROM ops.alert_events WHERE incident_id=i.id ORDER BY id DESC LIMIT 1) e ON true
+                LEFT JOIN LATERAL (SELECT actor_email, reason FROM ops.actions
+                    WHERE incident_id=i.id AND action='acknowledge' ORDER BY id DESC LIMIT 1) a ON true
                 ORDER BY (i.resolved_at IS NULL) DESC, i.last_seen DESC LIMIT 100""")
+            open_total = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE resolved_at IS NULL")
             outbox = await ops_outbox.health(conn)
         return {"instances":[{"id":r["instance"],"observed_at":r["observed_at"].isoformat(),
                              "stale":r["stale"],"snapshot":_summary(json.loads(r["payload"])) if r["stale"]
                              else json.loads(r["payload"])} for r in rows],
                 "incidents":[{k:v.isoformat() if hasattr(v,"isoformat") else v for k,v in dict(r).items()} for r in incidents],
-                "outbox": outbox}
+                "open_total": open_total, "outbox": outbox}
 
-    async def acknowledge(self, incident_id, actor_id):
-        """Policy: any admin may acknowledge. It records that someone is on it; it never closes or silences an
-        incident, and a later change (worse, reopened) is still sent."""
+    async def acknowledge(self, incident_id, actor_id, actor_email=None, note=None):
+        """An operations operator says someone is on it, and why (routes/operations: the operator flag and a note).
+        It never closes or silences an incident, and a later change (worse, reopened) is still sent."""
         if not await self.connect():
             return False
         async with self.pool.acquire(timeout=2) as conn:
@@ -224,8 +254,8 @@ class OperationsStore:
                 row = await conn.fetchrow("""UPDATE ops.incidents SET acknowledged_at=now()
                     WHERE id=$1 AND resolved_at IS NULL AND acknowledged_at IS NULL RETURNING id""",incident_id)
                 if row:
-                    await conn.execute("INSERT INTO ops.actions(incident_id,actor_id,action) VALUES($1,$2,'acknowledge')",
-                                       incident_id,actor_id)
+                    await conn.execute("""INSERT INTO ops.actions(incident_id,actor_id,actor_email,action,reason)
+                        VALUES($1,$2,$3,'acknowledge',$4)""", incident_id, actor_id, actor_email, note)
                 return row is not None
 
     async def retire_servers(self, instances, actor_id, reason, incident_id=None):

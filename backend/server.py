@@ -265,12 +265,15 @@ app.include_router(billing_router)
 
 
 from routes.operations import router as operations_router, collector_loop, register_job
+from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
 api_router.include_router(operations_insights_router)
 from routes.operations_thresholds import router as operations_thresholds_router  # noqa: E402
 api_router.include_router(operations_thresholds_router)
+from routes.operations_status import router as operations_status_router  # noqa: E402
+api_router.include_router(operations_status_router)
 ops_telemetry.install_outbound()  # the data flows view: every outbound call, by provider
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
@@ -404,10 +407,12 @@ async def seed_data():
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
     _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
+    ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
     await governance.flush()
     for task in _BACKGROUND_TASKS:
         task.cancel()

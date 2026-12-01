@@ -1,10 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { apiFetch } from "@/src/api";
 import { radius } from "@/src/theme";
 import { formatClock, formatSpan, serviceName, type Issue } from "../model";
 import { explainIssue } from "../noc/explain";
-import type { IncidentAction, Snapshot } from "../types";
+import type { IncidentAction, IncidentActionRecord, Snapshot } from "../types";
 import { Button, StatusMark, useLayout, useOpsStyles } from "../ui";
 
 function metaLine(issue: Issue, nowMs: number | null): string {
@@ -44,13 +45,27 @@ export function IssueRow({
   const { compact } = useLayout();
   const [open, setOpen] = useState(false);
   const [retiring, setRetiring] = useState(false);
+  const [acking, setAcking] = useState(false);
   const [reason, setReason] = useState("");
+  const [history, setHistory] = useState<IncidentActionRecord[] | null>(null);
   const id = issue.incidentId;
   const stopped = "server " + (issue.instance ?? "").slice(0, 6);
   const why = open ? explainIssue(issue, data, nowMs) : null;
   const cancel = () => {
     setRetiring(false);
+    setAcking(false);
     setReason("");
+  };
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && id) {
+      // Who did what to it, newest first. A failed load just shows nothing; the row still works.
+      apiFetch(`/api/operations/incidents/${encodeURIComponent(id)}/actions`).then(
+        (r: { actions: IncidentActionRecord[] }) => setHistory(r.actions),
+        () => setHistory(null),
+      );
+    }
   };
 
   return (
@@ -61,7 +76,7 @@ export function IssueRow({
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
           accessibilityHint="Shows what it means and what to do"
-          onPress={() => setOpen((v) => !v)}
+          onPress={toggle}
           style={({ pressed }) => [{ flex: 1, flexDirection: "row", gap: 12, alignItems: "flex-start" }, pressed && s.pressed]}
         >
           <View style={{ paddingTop: 5 }}>
@@ -76,13 +91,47 @@ export function IssueRow({
         {id ? (
           <View style={{ alignItems: "flex-start", paddingLeft: compact ? 22 : 0 }}>
             {issue.acknowledged ? (
-              <Text style={[s.meta, { fontWeight: "600" }]}>Acknowledged</Text>
-            ) : (
-              <Button testID={"ops-ack-" + id} label="Acknowledge" disabled={busy} onPress={() => void onAction("acknowledge", id)} />
-            )}
+              <Text testID={"ops-acked-" + id} style={[s.meta, { fontWeight: "600" }]}>
+                Acknowledged{issue.acknowledgedBy ? " by " + issue.acknowledgedBy : ""}
+              </Text>
+            ) : !acking ? (
+              <Button testID={"ops-ack-" + id} label="Acknowledge" disabled={busy} onPress={() => setAcking(true)} />
+            ) : null}
           </View>
         ) : null}
       </View>
+      {issue.acknowledged && issue.acknowledgedNote ? (
+        <Text style={[s.meta, { paddingLeft: 22 }]}>&ldquo;{issue.acknowledgedNote}&rdquo;</Text>
+      ) : null}
+      {acking && id ? (
+        <View style={{ paddingLeft: 22, gap: 8 }}>
+          <Text style={s.meta}>Say who is on it and what they are doing. It is recorded with your name and the time.</Text>
+          <TextInput
+            testID={"ops-ack-note-" + id}
+            accessibilityLabel="Acknowledgement note"
+            value={reason}
+            onChangeText={setReason}
+            maxLength={500}
+            placeholder="For example: Sam is restarting the worker"
+            placeholderTextColor={c.textDisabled}
+            style={[s.body, { minHeight: 40, paddingHorizontal: 12, borderRadius: radius.sm + 2, borderWidth: 1,
+              borderColor: c.borderLight, backgroundColor: c.inputBg }]}
+          />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button
+              testID={"ops-ack-confirm-" + id}
+              label="Acknowledge"
+              primary
+              disabled={busy || reason.trim().length < 3}
+              onPress={() => {
+                void onAction("acknowledge", id, reason.trim());
+                cancel();
+              }}
+            />
+            <Button label="Cancel" onPress={cancel} />
+          </View>
+        </View>
+      ) : null}
 
       {why ? (
         <View style={{ paddingLeft: 22, gap: 12 }}>
@@ -99,6 +148,16 @@ export function IssueRow({
               <Text key={i} style={s.body}>{i + 1}. {step}</Text>
             ))}
           </View>
+          {history && history.length ? (
+            <View testID={"ops-history-" + id} style={{ gap: 4 }}>
+              <Text style={[s.meta, { fontWeight: "700", textTransform: "uppercase" }]}>History</Text>
+              {history.map((h, i) => (
+                <Text key={i} style={s.meta}>
+                  {formatClock(Date.parse(h.at))} {h.action} by {h.actor_email || h.actor_id}{h.reason ? ": " + h.reason : ""}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           {!retiring ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {why.view && onOpenView ? <Button label={why.view.label} onPress={() => onOpenView(why.view!.id)} /> : null}
