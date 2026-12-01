@@ -16,6 +16,49 @@ B_IDS = {  # the path prefix decides which of B's records an id parameter points
     "/api/billing/my-invoice/": "inv-b", "/api/push/events/": "push-b",
 }
 SUB_B = "sub-zb"
+CLOUD = f"https://res.cloudinary.com/tradeapp/image/upload/v1733000000/fourbuy/submissions/{SUB_B}"
+OFFER_TEXT = "our offer is R250 000, ask Bea Smith at 12 Oak Street, Sandton"   # free text that must not travel
+
+
+def jpeg_with_exif(text):
+    """A phone photo stored inline (legacy): a JPEG data URL whose EXIF carries `text`, as it would a GPS fix."""
+    import base64
+    import io
+    from PIL import Image
+    exif = Image.Exif()
+    exif[0x013B] = text  # Artist
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), "red").save(buf, "JPEG", exif=exif.tobytes())
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+AI_AT = {"generated_at": "2026-11-30T09:00:00.123456+00:00", "model": "gpt-5.2", "requested_by_email": MARK}
+MARKET_ANALYSIS = {**AI_AT, "analysis": {  # routes/submission_ai.py market_analysis
+    "estimated_market_range_zar": {"low": 180000, "high": 260000, "typical": 215000},
+    "retail_price_estimate_zar": 215000, "trade_price_estimate_zar": 183000, "margin_pct": 15, "confidence": "medium",
+    "recon_impact_zar": 8001015009087,          # an ID number under a known numeric key
+    "account_number": 62123456789,              # and under an unknown one
+    "year_positioning": "2020 Polos list around R230 000. Owner: call 082 123 4567 or bea@beta.example. " + "x" * 2000,
+    "key_factors": ["Full service history", {"owner": MARK}, 42],
+    "owner_note": OFFER_TEXT, "raw": f"{MARK} unparsed reply", "deep": {"deeper": {"bank_account": MARK}}}}
+TYRE_ESTIMATE = {**AI_AT, "estimate": {
+    "tyre_spec": "185/60 R15", "set_of_four_zar": {"low": 4800, "high": 7600, "typical": 6000},
+    "total_replacement_estimate_zar": 6800, "recommended_brands": ["Continental", OFFER_TEXT], "confidence": "high",
+    "raw": MARK}}
+VEHICLE_INSIGHTS = {**AI_AT, "insights": {
+    "recalls": [{"title": "Rear seatbelt latch", "summary": "The rear seatbelt may unlatch in a sharp lane change.",
+                 "severity": "medium", "year_range": "2018-2020", "source_url": f"https://x.example/?t={MARK}"}],
+    "buying_checklist": ["Check the DSG gearbox for judder"], "requested_by": MARK}}
+JLR_OSH = {  # services/landrover_osh.py
+    "status": "ok", "vin": "WVWZZZ1KZAW000002", "source": "osh.landrover.com", "alert_count": 1,
+    "vehicle": {"vin": "WVWZZZ1KZAW000002", "model_name": "Defender / L663", "model_year": "2021",
+                "colour": "Gondwana Stone"},
+    "last_service": {"type": "Annual Service", "distance": "45 000 km", "date": "2024-03-01", "job_number": f"J-{MARK}",
+                     "repairer_name": "Land Rover Sandton", "repairer_location": f"12 Oak Street {MARK}",
+                     "service_items": ["Oil and filter"]},
+    "services": [{"repairer": "Land Rover Sandton", "job_number": f"J-{MARK}", "job_date": "2024-03-01",
+                  "odometer": "45 000", "details": "Annual service"}],
+    "alerts": ["Recall N123: brake booster"]}
 
 
 def all_routes():
@@ -91,23 +134,56 @@ async def seed_b(db):
                                      # shown to cover agents by design (vehicle facts) or pending a client decision
                                      # (who submitted): no marker
                                      "company_name": "Beta Motors", "dealer_first_name": "Bea",
-                                     "market_analysis": {"note": "ok", "requested_by_email": MARK,
-                                                         # private details inside free text under innocuous keys
-                                                         "summary": "Owner: call 082 123 4567 or bea@beta.example, "
-                                                                    "ID 8001015009087. Clean Polo, full history."},
-                                     "photos": {"front": "https://img.example/front.jpg", "front_quarter": "javascript:x",
-                                                "selfie_of_owner": "https://img.example/me.jpg"},
+                                     # dealer answers typed through the API instead of the app's pickers
+                                     "service_history": OFFER_TEXT, "accident_damage": True,
+                                     "accident_damage_types": ["Cosmetic", OFFER_TEXT], "paint_evidence": True,
+                                     "paint_quality": "Fair",
+                                     # TradeAPP's AI write-ups and vendor reports, shaped as their producers write them,
+                                     # with private data, ids and free text slipped in at every level
+                                     "market_analysis": MARKET_ANALYSIS, "tyre_estimate": TYRE_ESTIMATE,
+                                     "vehicle_insights": VEHICLE_INSIGHTS, "landrover_osh": JLR_OSH,
+                                     "outvin_spec": {"status": "ok", "provider": "outvin", "vin": "WVWZZZ1KZAW000002",
+                                                     "make": "Volkswagen", "model": "Polo 1.0 TSI", "power_kw": 70,
+                                                     "options": [{"code": "PJ5", "kind": "OPT",
+                                                                  "description": "Panoramic roof"}],
+                                                     "available_requests": 777777, "raw": {"account": MARK}},
+                                     "photos": {"front": f"{CLOUD}/front.jpg?_a=owner-{MARK}#{MARK}",
+                                                "front_quarter": "javascript:x",
+                                                "rear": "https://evil.example/tradeapp/image/upload/rear.jpg",
+                                                "driver_side": "https://res.cloudinary.com.evil.example/tradeapp/image/upload/x.jpg",
+                                                "passenger_side": "data:text/html;base64,PHNjcmlwdD4=",
+                                                "interior": jpeg_with_exif(MARK),
+                                                "selfie_of_owner": f"{CLOUD}/me.jpg"},
                                      "market_values": {"status": "error", "error": f"{MARK} upstream says no"},
-                                     "reconditioning_items": [{"label": "tyres", "amount_zar": 4000,
-                                                               "supplier": {"contact_phone": MARK}}],
+                                     "reconditioning_items": [
+                                         {"category": "Tyres", "label": "Tyres", "amount_zar": 4000,
+                                          "photos": [f"{CLOUD}/recon/t.jpg?sig={MARK}",
+                                                     "http://res.cloudinary.com/tradeapp/image/upload/plain.jpg"],
+                                          "supplier": {"contact_phone": MARK}},
+                                         {"label": OFFER_TEXT, "amount_zar": 8001015009087}],
                                      # private data nested inside vehicle data, and a field nobody has classified yet
                                      "reports": {"kredo_cartrust": {"status": "completed", "vin": "WVWZZZ1KZAW000002",
                                                                     "ordered_by_email": f"{MARK}@b.example",
                                                                     "ordered_by_id": "ub", "cost_zar": 777777}},
                                      "future_private_field": MARK})
-    await db.report_orders.insert_one({"id": "ro-b", "submission_id": SUB_B, "type": "bmw_options", "status": "delivered",
-                                       "ordered_by": "ub", "ordered_by_name": MARK, "dealer_id": "ub", "cost_zar": 777777,
-                                       "result_data": {"options": ["Sunroof"], "owner_email": MARK}})
+    order = {"submission_id": SUB_B, "status": "delivered", "ordered_by": "ub", "ordered_by_name": MARK,
+             "dealer_id": "ub", "cost_zar": 777777, "ordered_at": "2026-11-30T08:00:00+00:00"}
+    await db.report_orders.insert_many([
+        {**order, "id": "ro-b", "type": "bmw_options", "result_data": {
+            "status": "ok", "source": "bimmervin.xyz", "vin": "WVWZZZ1KZAW000002", "model": "G30 JC52",
+            "options": [{"code": "403", "kind": "SA", "description": "Glass roof, electric"}, "Sunroof",
+                        {"code": "62123456789012345678", "kind": "SA", "owner": MARK}],
+            "raw_vehicle_order": {"owner": MARK}, "owner_email": MARK}},
+        {**order, "id": "ro-b2", "type": "kredo_vin_history", "result_data": {
+            "vin": "WVWZZZ1KZAW000002", "claim_count": 1, "claims": [{
+                "id": f"CLM-{MARK}", "accident_date": "2022-03-04", "creation_date": "2022-03-10", "country": "ZA",
+                "manufacturer": "VOLKSWAGEN", "model": "POLO", "mileage_at_claim": "45000",
+                "damage_locations": ["front", "front-left", OFFER_TEXT], "glass_damage": True, "claimant": MARK}]}},
+        {**order, "id": "ro-b3", "type": "landrover_osh", "result_data": JLR_OSH},
+        # a retired mock report: no projection, so no result data at all
+        {**order, "id": "ro-b4", "type": "lightstone_verification",
+         "result_data": {"summary": MARK, "sections": {"Owner": {"Name": MARK}}}},
+    ])
     await db.stock_items.insert_one({"id": "stock-b", **b, "submission_id": SUB_B, "make_name": MARK, "sold": False})
     await db.suppliers.insert_one({"id": "sup-b", "dealership_id": "DB", "name": f"{MARK} Panel Beaters"})
     await db.drafts.insert_one({"id": "draft-b", **b, "data": {"note": MARK}})
@@ -118,7 +194,9 @@ async def seed_b(db):
     await db.cover_offers.insert_one({"id": "cov-b", "submission_id": SUB_B, "agent_user_id": "ub", "dealership_id": "DB",
                                       "amount_zar": 1000, "note": MARK})
     await db.dealerships.update_one({"id": "DB"}, {"$set": {"name": f"{MARK} Motors"}})
-    await db.users.update_one({"id": "ub"}, {"$set": {"dealer_info": {"first_name": MARK}}})
+    await db.users.update_one({"id": "ub"}, {"$set": {"dealer_info": {"first_name": MARK},
+                                                      "profile_pic": f"{CLOUD}/profile_pic.jpg?token={MARK}",
+                                                      "cover_photo": "https://evil.example/cover.jpg"}})
 
 
 def snapshot_b(db):
@@ -232,23 +310,91 @@ def test_ticker_is_anonymous_across_dealerships(monkeypatch):
 
 
 def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
-    """The allowlist keeps the vehicle facts a cover agent prices from, and nothing private, at any depth."""
-    async def scenario(api, tokens, db):
-        detail = (await api.get(f"/api/submissions/{SUB_B}", headers=auth(tokens["agent"]))).json()["submission"]
-        cover = (await api.get(f"/api/cover/submissions/{SUB_B}", headers=auth(tokens["agent"]))).json()
-        return detail, cover
+    """Typed projections keep the vehicle facts a cover agent prices from and drop everything else, at any depth:
+    unknown keys, ids and account numbers (under known keys too), free text, foreign or tokenised image addresses,
+    and camera metadata."""
+    from core import cover_view
+    monkeypatch.setattr(cover_view, "CLOUDINARY_CLOUD_NAME", "tradeapp")
 
-    detail, cover = run_as_dealer_a(monkeypatch, scenario)
-    for view in (detail, cover):
+    async def scenario(api, tokens, db):
+        h = auth(tokens["agent"])
+        detail = (await api.get(f"/api/submissions/{SUB_B}", headers=h)).json()["submission"]
+        cover = (await api.get(f"/api/cover/submissions/{SUB_B}", headers=h)).json()
+        listed = (await api.get("/api/cover/submissions", headers=h)).json()["submissions"]
+        reports = (await api.get(f"/api/submissions/{SUB_B}/reports", headers=h)).json()["reports"]
+        pdf = await api.get(f"/api/submissions/{SUB_B}/reports/landrover_osh.pdf", headers=h)
+        return detail, cover, listed, reports, pdf.status_code
+
+    detail, cover, listed, reports, pdf_status = run_as_dealer_a(monkeypatch, scenario)
+    card = next(s for s in listed if s["id"] == SUB_B)
+    for view in (detail, cover, card, reports):
         text = json.dumps(view)
-        assert MARK not in text and "777777" not in text and "ordered_by" not in text
-    assert detail["vin"] == "WVWZZZ1KZAW000002" and detail["company_name"] == "Beta Motors"   # client decisions
-    assert detail["reconditioning_items"] == [{"label": "tyres", "amount_zar": 4000}]
-    assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
-    assert cover["report_orders"][0]["result_data"] == {"options": ["Sunroof"]}
+        for secret in (MARK, "777777", "ordered_by", "8001015009087", "62123456789", "R250 000", "Oak Street",
+                       "evil.example", "?", "#", "data:text", "javascript:"):
+            assert secret not in text, secret
+    assert pdf_status == 200                                      # the PDF is built from the same view
+
+    # client decision SD-7: who submitted it, and the vehicle facts
+    assert detail["vin"] == "WVWZZZ1KZAW000002" and detail["company_name"] == "Beta Motors"
+    assert detail["submitter_profile_pic"] == f"{CLOUD}/profile_pic.jpg" and "submitter_cover_photo" not in detail
     assert "future_private_field" not in detail                  # unclassified fields stay private by default
-    summary = detail["market_analysis"]["summary"]
-    assert "082" not in summary and "@" not in summary and "8001015009087" not in summary
-    assert "Clean Polo, full history." in summary                 # the vehicle facts in the text remain
-    assert detail["photos"] == {"front": "https://img.example/front.jpg"}   # known slots, image addresses only
+    assert "service_history" not in detail                       # typed text instead of one of the app's choices
+    assert detail["accident_damage_types"] == ["Cosmetic"] and detail["paint_quality"] == "Fair"
+    assert detail["reconditioning_items"] == [{"category": "Tyres", "label": "Tyres", "amount_zar": 4000,
+                                               "photos": [f"{CLOUD}/recon/t.jpg"]}]   # typed label, ID amount: gone
+    assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
     assert detail["market_values"] == {"status": "error"}         # no raw upstream error text
+
+    # images: our Cloudinary only, query and fragment removed, the six slots; inline photos lose their metadata
+    assert set(detail["photos"]) == {"front", "interior"} and detail["photos"]["front"] == f"{CLOUD}/front.jpg"
+    assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
+    import base64
+    import io
+    from PIL import Image
+    interior = base64.b64decode(detail["photos"]["interior"].split(",", 1)[1])
+    assert MARK.encode() not in interior and not dict(Image.open(io.BytesIO(interior)).getexif())
+
+    # TradeAPP's AI write-ups: typed numbers and classified narrative only
+    ma = detail["market_analysis"]
+    assert set(ma) == {"generated_at", "model", "analysis"}
+    assert set(ma["analysis"]) == {"estimated_market_range_zar", "retail_price_estimate_zar", "trade_price_estimate_zar",
+                                   "margin_pct", "confidence", "year_positioning", "key_factors"}
+    assert ma["analysis"]["key_factors"] == ["Full service history"]
+    narrative = ma["analysis"]["year_positioning"]
+    assert len(narrative) <= 600 and narrative.startswith("2020 Polos list around R230 000")
+    assert "082 123 4567" not in narrative and "@" not in narrative   # defence in depth inside allowed narrative
+    assert detail["tyre_estimate"]["estimate"]["recommended_brands"] == ["Continental"]
+    assert detail["vehicle_insights"]["insights"]["recalls"] == [{
+        "title": "Rear seatbelt latch", "summary": "The rear seatbelt may unlatch in a sharp lane change.",
+        "severity": "medium", "year_range": "2018-2020"}]
+    assert detail["outvin_spec"]["options"] == [{"code": "PJ5", "kind": "OPT", "description": "Panoramic roof"}]
+
+    # vendor reports: a projection per type, no job numbers, addresses or claim references
+    by_type = {r["type"]: r for r in cover["report_orders"]}
+    assert by_type["bmw_options"]["result_data"]["options"] == [
+        {"code": "403", "kind": "SA", "description": "Glass roof, electric"}, {"kind": "SA"}]
+    claim = by_type["kredo_vin_history"]["result_data"]["claims"][0]
+    assert claim["damage_locations"] == ["front", "front-left"] and "id" not in claim
+    osh = by_type["landrover_osh"]["result_data"]
+    assert osh["last_service"] == {"type": "Annual Service", "distance": "45 000 km", "date": "2024-03-01",
+                                   "repairer_name": "Land Rover Sandton", "service_items": ["Oil and filter"]}
+    assert osh["services"] == [{"repairer": "Land Rover Sandton", "job_date": "2024-03-01", "odometer": "45 000",
+                                "details": "Annual service"}]
+    assert "result_data" not in by_type["lightstone_verification"]
+    assert {r["type"] for r in reports} == set(by_type)
+
+
+def test_market_analysis_prompt_carries_vehicle_data_only():
+    """The AI write-up is shown to cover agents as narrative, so its prompt may hold vehicle data only: never the
+    owner's offer, TradeAPP's price, deal data, contact details or anything a dealer typed outside the pickers."""
+    from services.market_analysis_context import _market_analysis_context
+    prompt = _market_analysis_context({
+        "make_name": "VW", "model_name": "Polo", "derivative_name": "1.0 TSI", "year": 2020, "mileage": 60000,
+        "colour": "White", "service_history": OFFER_TEXT, "accident_damage": True,
+        "accident_damage_types": ["Cosmetic", OFFER_TEXT], "reconditioning_total_zar": 4000,
+        "reconditioning_items": [{"label": OFFER_TEXT, "amount_zar": 4000}],
+        "price": 777777, "price_notes": MARK, "dealer_offer": {"note": MARK}, "deal": {"note": MARK},
+        "dealer_email": f"{MARK}@b.example", "dealer_phone": MARK, "company_name": MARK, "dealer_first_name": MARK})
+    for secret in (MARK, "777777", "R250 000", "Oak Street"):
+        assert secret not in prompt, secret
+    assert "Polo" in prompt and "Cosmetic" in prompt and "Other R4 000" in prompt
