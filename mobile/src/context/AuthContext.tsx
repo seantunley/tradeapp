@@ -31,6 +31,8 @@ export type SecondStep = { method: "totp" | "enrol"; ticket: string };
 type AuthContextType = {
   user: User | null;
   loading: boolean;
+  /** Why the app was signed out (the server's reason), shown on the sign-in screen. */
+  notice: string | null;
   /** Null when signed in; a SecondStep when a code is needed first. */
   login: (email: string, password: string) => Promise<SecondStep | null>;
   passkeyLogin: () => Promise<void>;
@@ -82,6 +84,7 @@ async function releasePendingPush(): Promise<void> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const registerForPush = useCallback(async () => {
     if (Platform.OS === "web") return;
@@ -120,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         break;
       } catch (e: any) {
         if (e?.status === 401) {
+          setNotice(e?.message || null);
           await storage.secureRemove(TOKEN_KEY);
           break;
         }
@@ -130,8 +134,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((reason) => {
       storage.secureRemove(TOKEN_KEY);
+      setNotice(reason || null);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
@@ -143,6 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const finishSignIn = async (data: { token: string; user: User }) => {
     await storage.secureSet(TOKEN_KEY, data.token);
+    setNotice(null);
     setUser(data.user);
     registerForPush();
   };
@@ -211,7 +217,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, passkeyLogin, finishSignIn, register, logout, markAgreementAccepted, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, markAgreementAccepted, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

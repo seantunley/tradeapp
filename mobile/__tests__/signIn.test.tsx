@@ -38,6 +38,14 @@ describe("sign-in screen", () => {
     expect(screen.getByTestId("login-passkey-button")).toBeTruthy();
   });
 
+  test("says why the app was signed out", async () => {
+    (mockAuth as any).notice = "Sign in again with your passkey or authenticator code.";
+    const Screen = Login();
+    await render(<Screen />);
+    expect(screen.getByText("Sign in again with your passkey or authenticator code.")).toBeTruthy();
+    (mockAuth as any).notice = null;
+  });
+
   test("hides the passkey button on native", async () => {
     require("react-native").Platform.OS = "ios";
     const Screen = Login();

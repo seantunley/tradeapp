@@ -52,7 +52,7 @@ export default function Login() {
 
   const styles = useMemo(() => makeStyles(colors, layout), [colors, layout]);
 
-  const { login, passkeyLogin } = useAuth();
+  const { login, passkeyLogin, notice } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -191,10 +191,10 @@ export default function Login() {
           />
         </View>
 
-        {error ? (
+        {error || notice ? (
           <View style={styles.errorRow} testID="login-error">
             <Ionicons name="alert-circle" size={16} color={colors.danger} />
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>{error || notice}</Text>
           </View>
         ) : null}
 

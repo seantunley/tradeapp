@@ -81,7 +81,7 @@ export function RecoveryCodes({ codes, onDone, colors }: { codes: string[]; onDo
   return (
     <View style={{ gap: spacing.sm }} testID="recovery-codes">
       <Text style={s.text}>Save these recovery codes somewhere safe. Each one signs you in once if you lose your phone.</Text>
-      <Text style={s.sub}>They won't be shown again.</Text>
+      <Text style={s.sub}>{"They won't be shown again."}</Text>
       <View style={s.box}>
         {codes.map((c) => (
           <Text key={c} style={s.mono} selectable>{c}</Text>
@@ -91,7 +91,7 @@ export function RecoveryCodes({ codes, onDone, colors }: { codes: string[]; onDo
         <Text style={s.link}>Copy all</Text>
       </TouchableOpacity>
       <TouchableOpacity testID="recovery-codes-done" style={s.btn} onPress={onDone}>
-        <Text style={s.btnText}>I've saved them</Text>
+        <Text style={s.btnText}>{"I've saved them"}</Text>
       </TouchableOpacity>
     </View>
   );

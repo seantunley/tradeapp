@@ -1,19 +1,29 @@
 /** Profile → Sign-in security: your passkeys (named when added on web, listed, removed) and your authenticator app
- *  (set up, recovery codes shown once, remove). The server refuses removing an admin's or manager's last factor. */
+ *  (set up, recovery codes shown once, remove). The server refuses removing an admin's or manager's last factor,
+ *  asks to confirm it's you first when the last sign-in was a while ago (428: StepUpPrompt, then the change is
+ *  retried), and ends every other session after a change: this device keeps going with the token it returns. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { apiFetch } from "@/src/api";
+import { apiFetch, TOKEN_KEY } from "@/src/api";
+import { storage } from "@/src/utils/storage";
+import { useAuth } from "@/src/context/AuthContext";
 import { spacing, radius, fonts } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
 import { createPasskey, passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { CodeField, makeMfaStyles, RecoveryCodes, TotpSetupBlock, type TotpSetup } from "@/src/features/auth/mfaUi";
+import StepUpPrompt from "./StepUpPrompt";
 
 type Passkey = { id: string; name: string; created_at: string; last_used_at: string | null };
-type Status = { required: boolean; totp: boolean; recovery_codes_left: number };
+type Status = { required: boolean; totp: boolean; recovery_codes_left: number; passkeys: number };
+
+const fetchSettings = () => Promise.all([apiFetch("/api/auth/mfa"), apiFetch("/api/auth/passkeys")]);
+/** A change that ended the other sessions returns this device's new one. */
+const keepSession = async (data: any) => { if (data?.token) await storage.secureSet(TOKEN_KEY, data.token); };
 
 export default function SecuritySection({ colors }: { colors: Palette }) {
   const s = useMemo(() => ({ ...makeMfaStyles(colors), ...makeStyles(colors) }), [colors]);
+  const { user } = useAuth();
   const [status, setStatus] = useState<Status | null>(null);
   const [keys, setKeys] = useState<Passkey[]>([]);
   const [name, setName] = useState("");
@@ -23,26 +33,25 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
   const [confirming, setConfirming] = useState<string | null>(null); // the remove button tapped once
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null); // waiting for "confirm it's you"
 
-  const load = useCallback(async () => {
-    try {
-      const [st, pk] = await Promise.all([apiFetch("/api/auth/mfa"), apiFetch("/api/auth/passkeys")]);
-      setStatus(st);
-      setKeys(pk.passkeys || []);
-    } catch (e: any) {
-      setError(e?.message || "Couldn't load your sign-in settings.");
-    }
+  const show = useCallback(([st, pk]: any[]) => {
+    setStatus(st);
+    setKeys(pk.passkeys || []);
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    fetchSettings().then(show, (e) => setError(e?.message || "Couldn't load your sign-in settings."));
+  }, [show]);
 
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
-      await load();
+      show(await fetchSettings());
     } catch (e: any) {
-      if (!passkeyCancelled(e)) setError(e?.message || "Something went wrong.");
+      if (e?.status === 428) setRetry(() => fn);
+      else if (!passkeyCancelled(e)) setError(e?.message || "Something went wrong.");
     } finally {
       setBusy(false);
       setConfirming(null);
@@ -59,10 +68,11 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
   });
 
   const remove = (key: string, path: string) =>
-    confirming === key ? act(async () => { await apiFetch(path, { method: "DELETE" }); }) : setConfirming(key);
+    confirming === key ? act(async () => keepSession(await apiFetch(path, { method: "DELETE" }))) : setConfirming(key);
 
   const confirmTotp = () => act(async () => {
     const data = await apiFetch("/api/auth/mfa/totp/confirm", { method: "POST", body: JSON.stringify({ code: code.trim() }) });
+    await keepSession(data);
     setSetup(null);
     setCode("");
     setCodes(data.recovery_codes);
@@ -82,6 +92,16 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
       <Text style={s.title}>Sign-in security</Text>
       {status.required ? (
         <Text style={s.sub}>Your account needs a passkey or an authenticator app. Keep at least one.</Text>
+      ) : null}
+      {retry ? (
+        <StepUpPrompt
+          totp={status.totp}
+          passkeys={status.passkeys}
+          userId={user?.id}
+          colors={colors}
+          onCancel={() => setRetry(null)}
+          onDone={() => { const fn = retry; setRetry(null); act(fn); }}
+        />
       ) : null}
 
       <Text style={s.heading}>Passkeys</Text>
