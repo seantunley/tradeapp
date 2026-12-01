@@ -1,8 +1,9 @@
 /**
  * Operations console → Security: findings from threat detection are listed with who, what and the action taken.
- * Every action on a user or address is confirmed for that target with a reason (and the password when the server
- * asks), shows whether it happened, and is off while the reading may be out of date. Late or stale readings never
- * replace newer ones, and a change of signed-in user clears the screen.
+ * Every action on a user, an address or a finding is confirmed for that target with a reason, shows whether it
+ * happened, and is off while the reading may be out of date. There is no password step-up: when the server wants a
+ * passkey or authenticator code, the console says it is unavailable until passkeys/MFA are live. Older findings load
+ * a page at a time. Late or stale readings never replace newer ones, and a change of signed-in user clears the screen.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -45,6 +46,12 @@ async function openDialog(testID: string) {
   await fireEvent.press(screen.getByTestId(testID));
 }
 
+async function closeE1() {
+  await fireEvent.press(screen.getByTestId("sec-close-e1"));
+  await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Looked at");
+  await fireEvent.press(screen.getByTestId("sec-confirm"));
+}
+
 describe("Security view", () => {
   beforeEach(() => {
     mockUser = { id: "adm" };
@@ -79,41 +86,74 @@ describe("Security view", () => {
     expect(screen.queryByText("Unlock bot@dealer.example?")).toBeNull();
   });
 
-  test("asks for the password when the server wants a fresh sign-in, then sends it", async () => {
-    let asked = false;
-    mockApiFetch.mockImplementation(async (path: string, o?: any) => {
+  test("when the server wants a passkey or authenticator code, it says actions are unavailable until MFA is live", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => {
       if (isOverview(path)) return DATA;
-      if (!JSON.parse(o.body).password) {
-        asked = true;
-        throw httpError(403, "Enter your password to confirm this action.", { step_up: "password" });
-      }
-      return { ok: true };
+      throw httpError(403, "Confirm with your passkey or authenticator code", { step_up: "mfa" });
     });
     await openDialog("sec-address-198.51.100.66");
     expect(screen.getByText("Release address 198.51.100.66?")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "False alarm");
     await fireEvent.press(screen.getByTestId("sec-confirm"));
-    expect(await screen.findByText("Enter your password to confirm this action.")).toBeTruthy();
-    expect(asked).toBe(true);
-    await fireEvent.changeText(screen.getByLabelText("Your password"), "Correct-Horse-1");
-    await fireEvent.press(screen.getByTestId("sec-confirm"));
-    await waitFor(() => expect(posts()).toHaveLength(2));
-    expect(posts()[1][0]).toBe("/api/operations/security/addresses/198.51.100.66/release");
-    expect(JSON.parse(posts()[1][1].body)).toEqual({ reason: "False alarm", password: "Correct-Horse-1" });
-    expect(await screen.findByText("Done: Release address 198.51.100.66.")).toBeTruthy();
+    expect(
+      await screen.findByText("Confirm with your passkey or authenticator code. Unavailable until passkeys/MFA are live."),
+    ).toBeTruthy();
+    expect(screen.getByText(/Actions need a passkey or authenticator-code sign-in.*Unavailable until passkeys\/MFA are live\./)).toBeTruthy();
+    expect(screen.queryByLabelText("Your password")).toBeNull(); // no password step-up
+    expect(screen.queryByText(/password/i)).toBeNull();
+    expect(screen.getByTestId("sec-confirm")).toBeDisabled();
+    expect(posts()).toHaveLength(1);
+    expect(JSON.parse(posts()[0][1].body)).toEqual({ reason: "False alarm" });
   });
 
-  test("a refused action on a protected admin says it was not done", async () => {
-    mockApiFetch.mockImplementation(async (path: string) => {
-      if (isOverview(path)) return DATA;
-      throw httpError(409, "That is the last admin who can sign in, so it can't be locked.");
-    });
+  test("another admin's account needs a second operator's approval, so nothing is sent from here", async () => {
     await openDialog("sec-lock-e3");
     expect(screen.getByText("Lock admin account ops@tradeapp.example?")).toBeTruthy();
+    expect(screen.getByText(/needs a second security operator's approval/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Suspicious");
+    expect(screen.getByTestId("sec-confirm")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("sec-confirm"));
+    expect(posts()).toHaveLength(0);
+  });
+
+  test("a refused action says it was not done, with the server's reason", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => {
+      if (isOverview(path)) return DATA;
+      throw httpError(403, "Security operator permission is needed for this.");
+    });
+    await openDialog("sec-lock-e1");
     await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Suspicious");
     await fireEvent.press(screen.getByTestId("sec-confirm"));
-    expect(await screen.findByText(/^Not done: Lock ops@tradeapp.example\. That is the last admin/)).toBeTruthy();
-    expect(JSON.parse(posts()[0][1].body)).toEqual({ reason: "Suspicious", force: true });
+    expect(await screen.findByText("Not done: Lock bot@dealer.example. Security operator permission is needed for this.")).toBeTruthy();
+  });
+
+  test("closing a finding is confirmed with a reason, like every other action", async () => {
+    await openDialog("sec-close-e1");
+    expect(screen.getByText("Close finding Tripwire hit?")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("sec-confirm"));
+    expect(posts()).toHaveLength(0);
+    await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Pen test, agreed");
+    await fireEvent.press(screen.getByTestId("sec-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0][0]).toBe("/api/operations/security/events/e1/close");
+    expect(JSON.parse(posts()[0][1].body)).toEqual({ reason: "Pen test, agreed" });
+    expect(await screen.findByText("Done: Close finding Tripwire hit.")).toBeTruthy();
+  });
+
+  test("older findings load a page at a time with the server's cursor", async () => {
+    const page2 = { ...DATA, events: [{ ...DATA.events[0], id: "e4", ip: "192.0.2.44", action: "older one" }], next_cursor: null };
+    mockApiFetch.mockImplementation(async (path: string) =>
+      path.includes("cursor=") ? page2 : isOverview(path) ? { ...DATA, summary: { ...DATA.summary, events: 4 }, next_cursor: "2026-12-01T06:00:00+00:00|e3" } : { ok: true },
+    );
+    await render(<SecurityView />);
+    await screen.findByText(/Tripwire hit/);
+    expect(screen.getByText("Showing the latest 3 of 4.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("sec-load-more"));
+    expect(await screen.findByText(/192\.0\.2\.44/)).toBeTruthy();
+    const more = mockApiFetch.mock.calls.find(([p]) => p.includes("cursor="))!;
+    expect(more[0]).toContain(`cursor=${encodeURIComponent("2026-12-01T06:00:00+00:00|e3")}`);
+    expect(screen.queryByText(/Showing the latest/)).toBeNull();
+    expect(screen.queryByTestId("sec-load-more")).toBeNull(); // no more pages
   });
 
   test("no answer from the server is reported as unknown, not as done or failed", async () => {
@@ -125,6 +165,7 @@ describe("Security view", () => {
     await fireEvent.changeText(screen.getByLabelText("Reason, for the audit record"), "Stolen phone");
     await fireEvent.press(screen.getByTestId("sec-confirm"));
     expect(await screen.findByText(/No answer from the server\. Sign out everywhere bot@dealer.example may or may not/)).toBeTruthy();
+    await waitFor(() => expect(mockApiFetch.mock.calls.filter(([p]) => isOverview(p)).length).toBe(2)); // reconciled
   });
 
   test("when the findings can't be loaded it says unavailable, not zero, and actions are off", async () => {
@@ -134,7 +175,7 @@ describe("Security view", () => {
       if (isOverview(path)) throw new Error("Network request failed");
       return { ok: true };
     });
-    await fireEvent.press(screen.getByTestId("sec-close-e1")); // succeeds, then the refresh fails
+    await closeE1(); // succeeds, then the refresh fails
     expect(await screen.findByText(/Security findings are unavailable\. Showing what was known at/)).toBeTruthy();
     expect(screen.getAllByText("Unavailable")).toHaveLength(5);
     expect(screen.queryByText("0")).toBeNull();
@@ -166,10 +207,10 @@ describe("Security view", () => {
       await screen.findByText(/Tripwire hit/);
       await act(async () => jest.advanceTimersByTime(15000)); // the next poll starts, and hangs
       expect(polls).toBe(2);
-      await fireEvent.press(screen.getByTestId("sec-close-e1")); // done, so the view refreshes
+      await closeE1(); // done, so the view refreshes
       expect(await screen.findByText(/192\.0\.2\.9/)).toBeTruthy();
       await act(async () => slow.resolve(DATA)); // the hung poll answers last, with the older reading
-      expect(screen.queryByText(/Tripwire hit/)).toBeNull();
+      expect(screen.queryByText(/Tripwire hit · critical/)).toBeNull();
     } finally {
       jest.useRealTimers();
     }

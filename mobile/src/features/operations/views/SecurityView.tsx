@@ -5,7 +5,7 @@ import { fonts } from "@/src/theme";
 import { formatClock, formatDateTime, parseTime, type Level } from "../model";
 import { Button, Card, Empty, Row, Segmented, StatusLabel, useLayout, useOpsStyles } from "../ui";
 import { useSecurityData, type SecurityEvent, type Target, type UserAction } from "../useSecurityData";
-import { ConfirmAction } from "./ConfirmAction";
+import { ConfirmAction, MFA_UNAVAILABLE } from "./ConfirmAction";
 
 const SIGNAL: Record<SecurityEvent["signal"], { title: string; detail: string }> = {
   honeypot: { title: "Tripwire hit", detail: "Opened a path no screen ever uses. Only something exploring the system finds it." },
@@ -15,6 +15,10 @@ const SIGNAL: Record<SecurityEvent["signal"], { title: string; detail: string }>
   automation: {
     title: "Script or AI agent",
     detail: "Signed in with a script's or an AI agent's user agent. Recorded only: a user agent alone proves nothing.",
+  },
+  dropped: {
+    title: "Findings not recorded",
+    detail: "More low or medium findings in a minute than are kept; only how many were dropped was recorded.",
   },
 };
 const LEVEL: Record<SecurityEvent["severity"], Level> = { critical: "down", high: "down", medium: "warn", low: "none" };
@@ -42,7 +46,8 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
   }
   const off = sec.busy || sec.stale; // no actions on a reading that may be out of date
   const updated = formatClock(sec.receivedAt, true);
-  const events = d.events.filter((e) => show === "all" || e.status === "open");
+  const events = sec.events.filter((e) => show === "all" || e.status === "open");
+  const restrictedTotal = d.summary.locked_users + d.summary.held_users;
   const tiles: [string, number, boolean][] = [
     ["Findings, 7 days", d.summary.events, false],
     ["Open", d.summary.open, d.summary.open > 0],
@@ -61,6 +66,14 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
           ? `Security findings are unavailable. Showing what was known at ${updated}; actions are off until they load again.`
           : `Last updated ${updated}`}
       </Text>
+      {d.mode === "observe" ? (
+        <Text style={s.meta}>Observe mode: findings are recorded, and nobody is throttled, held or locked automatically.</Text>
+      ) : null}
+      {sec.needsMfa ? (
+        <Text accessibilityLiveRegion="polite" style={[s.meta, { color: c.danger }]}>
+          {`Actions need a passkey or authenticator-code sign-in in the last 10 minutes. ${MFA_UNAVAILABLE}`}
+        </Text>
+      ) : null}
       {sec.outcome ? (
         <Text accessibilityLiveRegion="polite" style={[s.body, sec.outcome.tone !== "ok" && { color: c.danger }]}>
           {sec.outcome.text}
@@ -85,8 +98,8 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
             options={[{ value: "open", label: "Open", badge: d.summary.open || undefined }, { value: "all", label: "All" }]} />
         }
       >
-        {d.summary.events > d.events.length ? (
-          <Text style={s.meta}>{`Showing the latest ${d.events.length} of ${d.summary.events}.`}</Text>
+        {d.summary.events > sec.events.length ? (
+          <Text style={s.meta}>{`Showing the latest ${sec.events.length} of ${d.summary.events}.`}</Text>
         ) : null}
         {events.length ? (
           <View style={{ marginTop: -6 }}>
@@ -94,7 +107,9 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
               <Row key={e.id} first={i === 0}>
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                   <StatusLabel level={LEVEL[e.severity]} label={`${SIGNAL[e.signal]?.title ?? e.signal} · ${e.severity}`} />
-                  <Text style={s.body}>{e.email ? `${e.email}${e.role ? ` (${e.role})` : ""}` : "Not signed in"} · {e.ip}</Text>
+                  {e.signal !== "dropped" ? (
+                    <Text style={s.body}>{e.email ? `${e.email}${e.role ? ` (${e.role})` : ""}` : "Not signed in"} · {e.ip}</Text>
+                  ) : null}
                   <Text style={s.meta}>{SIGNAL[e.signal]?.detail}</Text>
                   <Text style={[s.meta, { fontFamily: fonts.mono }]} numberOfLines={1}>{`${e.method ?? ""} ${e.path}`}</Text>
                   <Text style={s.meta} numberOfLines={1}>{e.user_agent || "No user agent"}</Text>
@@ -110,7 +125,8 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
                     </>
                   ) : null}
                   {e.status === "open" ? (
-                    <Button label="Close" disabled={off} testID={`sec-close-${e.id}`} onPress={() => void sec.closeEvent(e.id)} />
+                    <Button label="Close" disabled={off} testID={`sec-close-${e.id}`}
+                      onPress={() => setConfirming({ kind: "event", id: e.id, label: SIGNAL[e.signal]?.title ?? e.signal })} />
                   ) : (
                     <Text style={s.meta}>Closed</Text>
                   )}
@@ -119,13 +135,21 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
             ))}
           </View>
         ) : (
-          <Empty icon="shield-checkmark-outline" title={show === "open" ? "No open findings" : "No findings in the last 7 days"} />
+          <Empty icon="shield-checkmark-outline" title={show === "open" ? (sec.hasMore ? "No open findings in those loaded" : "No open findings") : "No findings in the last 7 days"} />
         )}
+        {sec.hasMore ? (
+          <View style={{ alignItems: "flex-start", marginTop: 8 }}>
+            <Button label="Load more" icon="chevron-down-outline" disabled={off} testID="sec-load-more" onPress={() => void sec.loadMore()} />
+          </View>
+        ) : null}
       </Card>
 
       <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
         <Card title="Locked or held accounts" hint="A hold lapses after 15 minutes. A lock stays until it is lifted here."
           style={wide ? { flex: 1 } : undefined}>
+          {d.truncated?.restricted_users ? (
+            <Text style={s.meta}>{`Showing ${d.restricted_users.length} of ${restrictedTotal}.`}</Text>
+          ) : null}
           {d.restricted_users.length ? (
             d.restricted_users.map((u, i) => (
               <Row key={u.id} first={i === 0}>
@@ -145,6 +169,9 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
           )}
         </Card>
         <Card title="Blocked addresses" hint="Addresses that tripped a check while signed out." style={wide ? { flex: 1 } : undefined}>
+          {d.truncated?.blocked_addresses ? (
+            <Text style={s.meta}>{`Showing ${d.blocked_addresses.length} of ${d.summary.blocked_addresses}.`}</Text>
+          ) : null}
           {d.blocked_addresses.length ? (
             d.blocked_addresses.map((a, i) => (
               <Row key={a.ip} first={i === 0}>
