@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage
 
 from core.auth import get_current_user
+from core.cover_view import AI_PROMPT_VERSION
 from core.config import logger
 from core.db import db
 from core.tenancy import require_owner
@@ -187,6 +188,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         "analysis": analysis,
         "generated_at": now_utc(),
         "model": "gpt-5.2",
+        "prompt_version": AI_PROMPT_VERSION,  # provenance: core/cover_view.VERIFIED_PROMPTS
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -267,6 +269,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         "rim_size": None,  # rim size no longer captured on the submission form
         "generated_at": now_utc(),
         "model": "gpt-5.2",
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},
@@ -343,6 +346,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
         "insights": insights,
         "generated_at": now_utc(),
         "model": "gpt-5.2",
+        "prompt_version": AI_PROMPT_VERSION,
     }
     await db.submissions.update_one(
         {"id": sub_id},
