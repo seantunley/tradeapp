@@ -118,7 +118,7 @@ export function SubmissionOverview({ screen }: { screen: WebAdminDashboardVM }) 
 
               {selected.unseen ? (
                 <View style={styles.detailUnseenBanner} testID="admin-unseen-banner">
-                  <Ionicons name="eye-off" size={20} color="#B3261E" />
+                  <Ionicons name="eye-off" size={20} color={colors.danger} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.detailUnseenTitle}>
                       Vehicle Unseen — Subject to View & Less to Spend

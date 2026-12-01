@@ -233,7 +233,7 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
                 style={styles.homeMtdCta}
                 onPress={() => setView("billing")}
               >
-                <Ionicons name="card-outline" size={14} color="#111111" />
+                <Ionicons name="card-outline" size={14} color={colors.onPrimary} />
                 <Text style={styles.homeMtdCtaText}>Open billing</Text>
               </TouchableOpacity>
             </View>

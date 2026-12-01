@@ -4,7 +4,7 @@ import { Slot, usePathname, useRouter } from "expo-router";
 import WebAdminDashboard from "@/src/components/WebAdminDashboard";
 import { useAuth } from "@/src/context/AuthContext";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
-import { darkPalette } from "@/src/theme/ThemeContext";
+import { useCockpitColors } from "@/src/theme/cockpit";
 import { storage } from "@/src/utils/storage";
 import { AdminSidebar } from "./AdminSidebar";
 import type { AdminDestination } from "./nav";
@@ -25,7 +25,7 @@ function initialsOf(
  * through the Slot); every other section is a view of the cockpit dashboard.
  */
 export function AdminShell() {
-  const c = darkPalette; // matches the dark-only cockpit screens
+  const c = useCockpitColors();
   const router = useRouter();
   const pathname = usePathname() || "/";
   const { user, logout } = useAuth();

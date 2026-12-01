@@ -6,8 +6,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
-import { type Dealer, COCKPIT_PALETTE } from "@/src/features/dealers/model";
+import { type Dealer } from "@/src/features/dealers/model";
 import { makeStyles } from "@/src/features/dealers/styles";
+import { useCockpitColors } from "@/src/theme/cockpit";
 
 // -----------------------------------------------------------------------------
 // Edit dealer modal
@@ -21,8 +22,8 @@ export function EditDealerModal({
   onClose: () => void;
   onSaved: (fresh: Dealer) => void;
 }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -139,8 +140,8 @@ export function Field({
   testID?: string;
   placeholder?: string;
 }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View>

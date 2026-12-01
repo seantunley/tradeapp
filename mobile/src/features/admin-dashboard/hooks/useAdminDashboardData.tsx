@@ -8,13 +8,14 @@ import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { type Submission, type SubmissionFull, type Bucket, type CockpitView } from "@/src/features/admin-dashboard/types";
 import { PHOTO_ORDER } from "@/src/features/admin-dashboard/helpers";
 import { makeStyles } from "@/src/features/admin-dashboard/styles";
+import { useCockpitColors } from "@/src/theme/cockpit";
 
 /** Which cockpit section is showing. Owned by the admin shell (its sidebar) when given; otherwise kept here. */
 export type CockpitNav = { view: CockpitView; setView: (view: CockpitView) => void };
 
 /** Admin cockpit state: the submissions list, the selected submission and VIN history. */
 export function useAdminDashboardData(nav?: CockpitNav) {
-  const colors = useThemeColors();
+  const colors = useCockpitColors();
   const themeMode = useThemeMode();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width } = useWindowDimensions();

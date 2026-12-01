@@ -25,6 +25,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch, openAuthedPdf } from "@/src/api";
 import { clearUnconfirmed, isUnconfirmed, keepUnconfirmed, loadUnconfirmed, newAttemptKey, type MoneyAttempt } from "@/src/utils/moneyAttempt";
 import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
+import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };
 
@@ -109,7 +110,7 @@ const cents = (c: number | null | undefined) => rand(Number(c || 0) / 100);
 // ---------------------------------------------------------------------------
 
 export default function AdminBillingCockpit() {
-  const colors = useThemeColors();
+  const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [rows, setRows] = useState<DealerRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -173,7 +174,7 @@ export default function AdminBillingCockpit() {
           style={styles.secondaryBtn}
           onPress={() => setCompanySettingsOpen(true)}
         >
-          <Ionicons name="business-outline" size={14} color={COCKPIT.textPrimary} />
+          <Ionicons name="business-outline" size={14} color={colors.text} />
           <Text style={styles.secondaryBtnText}>Company details</Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -184,11 +185,11 @@ export default function AdminBillingCockpit() {
             `debtors_report_${new Date().toISOString().slice(0, 10)}.pdf`,
           ).catch((e) => Alert.alert("Couldn't open Debtors Report", e?.message || ""))}
         >
-          <Ionicons name="podium-outline" size={14} color={COCKPIT.textPrimary} />
+          <Ionicons name="podium-outline" size={14} color={colors.text} />
           <Text style={styles.secondaryBtnText}>Debtors Report</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.secondaryBtn} onPress={refreshAll}>
-          <Ionicons name="refresh" size={14} color={COCKPIT.textPrimary} />
+          <Ionicons name="refresh" size={14} color={colors.text} />
           <Text style={styles.secondaryBtnText}>Refresh</Text>
         </TouchableOpacity>
       </View>
@@ -244,7 +245,7 @@ export default function AdminBillingCockpit() {
             <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
           ) : !summary ? (
             <View style={styles.emptyRight}>
-              <Ionicons name="cash-outline" size={40} color={COCKPIT.textMuted} />
+              <Ionicons name="cash-outline" size={40} color={colors.textDisabled} />
               <Text style={styles.muted}>Select a dealership to manage its billing.</Text>
             </View>
           ) : (
@@ -267,7 +268,7 @@ export default function AdminBillingCockpit() {
                         style={styles.editDealerBtn}
                         onPress={() => setEditDealerOpen(true)}
                       >
-                        <Ionicons name="create-outline" size={13} color={COCKPIT.textPrimary} />
+                        <Ionicons name="create-outline" size={13} color={colors.text} />
                         <Text style={styles.editDealerBtnText}>Edit dealership</Text>
                       </TouchableOpacity>
                     </View>
@@ -283,7 +284,7 @@ export default function AdminBillingCockpit() {
                   </View>
                   {summary.dealership.pay_in_arrears ? (
                     <View style={styles.arrearsBanner}>
-                      <Ionicons name="hourglass-outline" size={13} color={INFO_TEXT} />
+                      <Ionicons name="hourglass-outline" size={13} color={colors.info} />
                       <Text style={styles.arrearsBannerText}>
                         Credit terms — this dealer can operate without a positive balance and is billed monthly in arrears.
                       </Text>
@@ -417,7 +418,7 @@ function WalletKpi({ label, value, tone, styles }: { label: string; value: strin
 }
 
 function ActionButton({ icon, label, onPress, colors, styles, testID, primary }: any) {
-  const iconColor = primary ? "#111111" : COCKPIT.textPrimary;
+  const iconColor = primary ? colors.onPrimary : colors.text;
   return (
     <TouchableOpacity
       testID={testID}
@@ -850,13 +851,14 @@ function CompanySettingsModal({ open, onClose, colors, styles }: any) {
 // Modal & form primitives
 // ---------------------------------------------------------------------------
 function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
+  const colors = useCockpitColors();
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.modalBg} onPress={onClose}>
         <Pressable style={[styles.modalCard, wide && { width: "min(720px, 92vw)" as any }]} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{title}</Text>
-            <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={18} color={COCKPIT.textPrimary} /></TouchableOpacity>
+            <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={18} color={colors.text} /></TouchableOpacity>
           </View>
           <ScrollView>{children}</ScrollView>
         </Pressable>
@@ -866,6 +868,7 @@ function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
 }
 
 function FormField({ label, value, onChangeText, keyboardType, multiline, placeholder, styles, style }: any) {
+  const colors = useCockpitColors();
   return (
     <View style={[{ marginBottom: 10 }, style]}>
       <Text style={styles.formLabel}>{label}</Text>
@@ -875,7 +878,7 @@ function FormField({ label, value, onChangeText, keyboardType, multiline, placeh
         onChangeText={onChangeText}
         keyboardType={keyboardType || "default"}
         placeholder={placeholder}
-        placeholderTextColor="#94A3B8"
+        placeholderTextColor={colors.textSecondary}
         multiline={!!multiline}
       />
     </View>
@@ -883,6 +886,7 @@ function FormField({ label, value, onChangeText, keyboardType, multiline, placeh
 }
 
 function ChoiceList({ label, items, value, onChange, styles }: any) {
+  const colors = useCockpitColors();
   return (
     <View style={{ marginTop: 6 }}>
       <Text style={styles.formLabel}>{label}</Text>
@@ -895,7 +899,7 @@ function ChoiceList({ label, items, value, onChange, styles }: any) {
             style={[styles.choiceRow, value === it.id && styles.choiceRowActive]}
             onPress={() => onChange(value === it.id ? "" : it.id)}
           >
-            <Ionicons name={value === it.id ? "radio-button-on" : "radio-button-off"} size={14} color={COCKPIT.textPrimary} />
+            <Ionicons name={value === it.id ? "radio-button-on" : "radio-button-off"} size={14} color={colors.text} />
             <Text style={styles.choiceRowText}>{it.label}</Text>
           </TouchableOpacity>
         ))}
@@ -923,75 +927,57 @@ function PrimaryButton({ label, onPress, disabled, styles, testID }: any) {
 // to the retoned WebAdminDashboard regardless of the user's theme choice.
 // Mobile/native paths do not reach this screen; the module is only rendered
 // behind `Platform.OS === "web" && isAdmin`.
-const COCKPIT = {
-  bg: "#151515",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  textPrimary: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textMuted: "#8A8A8A",
-};
 
 // Semantic status tokens tuned for the charcoal palette.
-const DANGER_BG = "#E5484D22";
-const DANGER_BORDER = "#E5484D66";
-const DANGER_TEXT = "#F87171";
-const SUCCESS_BG = "#1F7A3A22";
-const SUCCESS_BORDER = "#1F7A3A66";
-const SUCCESS_TEXT = "#4ADE80";
-const INFO_BG = "#38BDF822";
-const INFO_BORDER = "#38BDF866";
-const INFO_TEXT = "#60A5FA";
 
-const makeStyles = (_colors: any) =>
+const makeStyles = (colors: CockpitPalette) =>
   StyleSheet.create({
-    root: { flex: 1, padding: spacing.md, backgroundColor: COCKPIT.bg },
+    root: { flex: 1, padding: spacing.md, backgroundColor: colors.bg },
     headerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.md },
-    title: { color: COCKPIT.textPrimary, fontSize: 16, fontWeight: "800", letterSpacing: 0.5, fontFamily: fonts.body },
-    subtitle: { color: COCKPIT.textSecondary, fontSize: 12, marginTop: 2 },
-    secondaryBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1, borderColor: COCKPIT.border, backgroundColor: COCKPIT.card },
-    secondaryBtnText: { color: COCKPIT.textPrimary, fontSize: 12, fontWeight: "700" },
+    title: { color: colors.text, fontSize: 16, fontWeight: "800", letterSpacing: 0.5, fontFamily: fonts.body },
+    subtitle: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+    secondaryBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+    secondaryBtnText: { color: colors.text, fontSize: 12, fontWeight: "700" },
     body: { flex: 1, flexDirection: "row", gap: spacing.md },
-    leftCol: { width: 320, backgroundColor: COCKPIT.card, borderRadius: radius.lg, padding: spacing.md, borderWidth: 1, borderColor: COCKPIT.border },
-    rightCol: { flex: 1, backgroundColor: COCKPIT.card, borderRadius: radius.lg, padding: spacing.md, borderWidth: 1, borderColor: COCKPIT.border },
-    colHeader: { color: COCKPIT.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 0.8, marginBottom: spacing.sm },
+    leftCol: { width: 320, backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, borderWidth: 1, borderColor: colors.border },
+    rightCol: { flex: 1, backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, borderWidth: 1, borderColor: colors.border },
+    colHeader: { color: colors.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 0.8, marginBottom: spacing.sm },
     dealerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: 10, borderRadius: radius.md, marginBottom: 6 },
-    dealerRowActive: { backgroundColor: COCKPIT.cardElev, borderLeftWidth: 3, borderLeftColor: COCKPIT.textPrimary },
-    dealerRowName: { color: COCKPIT.textPrimary, fontSize: 13, fontWeight: "700" },
-    dealerRowMeta: { color: COCKPIT.textSecondary, fontSize: 11, marginTop: 1 },
-    suspendedPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: DANGER_BG, borderWidth: 1, borderColor: DANGER_BORDER },
-    suspendedPillText: { color: DANGER_TEXT, fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },
-    activePill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: SUCCESS_BG, borderWidth: 1, borderColor: SUCCESS_BORDER },
-    activePillText: { color: SUCCESS_TEXT, fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },
-    creditPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: INFO_BG, borderWidth: 1, borderColor: INFO_BORDER },
-    creditPillText: { color: INFO_TEXT, fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },
+    dealerRowActive: { backgroundColor: colors.cardElev, borderLeftWidth: 3, borderLeftColor: colors.text },
+    dealerRowName: { color: colors.text, fontSize: 13, fontWeight: "700" },
+    dealerRowMeta: { color: colors.textSecondary, fontSize: 11, marginTop: 1 },
+    suspendedPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.dangerBg, borderWidth: 1, borderColor: colors.danger },
+    suspendedPillText: { color: colors.danger, fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },
+    activePill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.okBg, borderWidth: 1, borderColor: colors.ok },
+    activePillText: { color: colors.ok, fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },
+    creditPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.infoBg, borderWidth: 1, borderColor: colors.info },
+    creditPillText: { color: colors.info, fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },
     arrearsToggle: {
       flexDirection: "row", alignItems: "center", gap: 6,
       paddingVertical: 4, paddingHorizontal: 8,
       borderRadius: radius.pill, borderWidth: 1,
-      borderColor: COCKPIT.border, backgroundColor: COCKPIT.card,
+      borderColor: colors.border, backgroundColor: colors.card,
     },
-    arrearsToggleOn: { borderColor: INFO_BORDER, backgroundColor: INFO_BG },
-    arrearsToggleText: { color: COCKPIT.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 0.4 },
-    arrearsToggleTextOn: { color: INFO_TEXT },
+    arrearsToggleOn: { borderColor: colors.info, backgroundColor: colors.infoBg },
+    arrearsToggleText: { color: colors.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 0.4 },
+    arrearsToggleTextOn: { color: colors.info },
     arrearsKnob: {
       width: 10, height: 10, borderRadius: 5,
-      backgroundColor: COCKPIT.textMuted,
+      backgroundColor: colors.textDisabled,
     },
-    arrearsKnobOn: { backgroundColor: INFO_TEXT },
+    arrearsKnobOn: { backgroundColor: colors.info },
     arrearsBanner: {
       flexDirection: "row", alignItems: "flex-start", gap: 6,
       marginTop: spacing.sm, padding: 8,
       borderRadius: radius.md, borderWidth: 1,
-      borderColor: INFO_BORDER, backgroundColor: INFO_BG,
+      borderColor: colors.info, backgroundColor: colors.infoBg,
     },
-    arrearsBannerText: { flex: 1, color: INFO_TEXT, fontSize: 11, lineHeight: 15, fontWeight: "600" },
-    muted: { color: COCKPIT.textSecondary, fontSize: 12 },
+    arrearsBannerText: { flex: 1, color: colors.info, fontSize: 11, lineHeight: 15, fontWeight: "600" },
+    muted: { color: colors.textSecondary, fontSize: 12 },
     emptyRight: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
-    // walletCard sits inside rightCol (COCKPIT.card). Dropping it to
-    // COCKPIT.bg gives the nested card contrast against its parent.
-    walletCard: { flexDirection: "row", padding: spacing.md, backgroundColor: COCKPIT.bg, borderRadius: radius.md, borderWidth: 1, borderColor: COCKPIT.border, marginBottom: spacing.md },
+    // walletCard sits inside rightCol (colors.card). Dropping it to
+    // colors.bg gives the nested card contrast against its parent.
+    walletCard: { flexDirection: "row", padding: spacing.md, backgroundColor: colors.bg, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, marginBottom: spacing.md },
     walletTitleRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1006,19 +992,19 @@ const makeStyles = (_colors: any) =>
       paddingHorizontal: 8,
       borderRadius: radius.pill,
       borderWidth: 1,
-      borderColor: COCKPIT.textPrimary + "55",
+      borderColor: colors.text + "55",
       backgroundColor: "transparent",
     },
     editDealerBtnText: {
-      color: COCKPIT.textPrimary,
+      color: colors.text,
       fontSize: 11,
       fontWeight: "800",
       letterSpacing: 0.3,
     },
-    walletDealer: { color: COCKPIT.textPrimary, fontSize: 15, fontWeight: "800" },
-    walletMeta: { color: COCKPIT.textSecondary, fontSize: 12, marginTop: 2, marginBottom: spacing.md },
+    walletDealer: { color: colors.text, fontSize: 15, fontWeight: "800" },
+    walletMeta: { color: colors.textSecondary, fontSize: 12, marginTop: 2, marginBottom: spacing.md },
     autoInvoiceHint: {
-      color: COCKPIT.textSecondary,
+      color: colors.textSecondary,
       fontSize: 11,
       fontStyle: "italic",
       marginTop: -6,
@@ -1026,51 +1012,51 @@ const makeStyles = (_colors: any) =>
       lineHeight: 16,
     },
     walletKpiRow: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
-    kpi: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1, borderColor: COCKPIT.border, backgroundColor: COCKPIT.card, minWidth: 130 },
-    kpiDanger: { borderColor: DANGER_BORDER, backgroundColor: DANGER_BG },
-    kpiLabel: { color: COCKPIT.textSecondary, fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
-    kpiValue: { color: COCKPIT.textPrimary, fontSize: 16, fontWeight: "800", marginTop: 2 },
-    kpiValueDanger: { color: DANGER_TEXT },
+    kpi: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, minWidth: 130 },
+    kpiDanger: { borderColor: colors.danger, backgroundColor: colors.dangerBg },
+    kpiLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
+    kpiValue: { color: colors.text, fontSize: 16, fontWeight: "800", marginTop: 2 },
+    kpiValueDanger: { color: colors.danger },
     actionRow: { flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: spacing.md },
-    actionBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: radius.md, borderWidth: 1, borderColor: COCKPIT.border, backgroundColor: COCKPIT.card },
+    actionBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
     // Primary CTA is inverted: ivory ground with #111 text (matches
     // Batch A/B pattern established in WebAdminDashboard).
-    actionBtnPrimary: { backgroundColor: COCKPIT.textPrimary, borderColor: COCKPIT.textPrimary },
-    actionBtnText: { color: COCKPIT.textPrimary, fontSize: 12, fontWeight: "700" },
-    actionBtnTextPrimary: { color: "#111111" },
+    actionBtnPrimary: { backgroundColor: colors.text, borderColor: colors.text },
+    actionBtnText: { color: colors.text, fontSize: 12, fontWeight: "700" },
+    actionBtnTextPrimary: { color: colors.onPrimary },
     tabsRow: {
       flexDirection: "row",
       gap: 6,
       marginTop: spacing.sm,
       marginBottom: 10,
       borderBottomWidth: 1,
-      borderBottomColor: COCKPIT.border,
+      borderBottomColor: colors.border,
       paddingBottom: 6,
     },
     tabBtn: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: radius.md },
-    tabBtnActive: { backgroundColor: COCKPIT.textPrimary },
-    tabBtnText: { color: COCKPIT.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
-    tabBtnTextActive: { color: "#111111" },
-    ledgerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: COCKPIT.border },
-    ledgerLine1: { color: COCKPIT.textPrimary, fontSize: 13, fontWeight: "700" },
-    ledgerLine2: { color: COCKPIT.textSecondary, fontSize: 11, marginTop: 1 },
-    ledgerAmount: { color: COCKPIT.textPrimary, fontSize: 13, fontWeight: "800" },
-    ledgerLink: { color: INFO_TEXT, fontSize: 11, fontWeight: "700", marginTop: 2 },
+    tabBtnActive: { backgroundColor: colors.text },
+    tabBtnText: { color: colors.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+    tabBtnTextActive: { color: colors.onPrimary },
+    ledgerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
+    ledgerLine1: { color: colors.text, fontSize: 13, fontWeight: "700" },
+    ledgerLine2: { color: colors.textSecondary, fontSize: 11, marginTop: 1 },
+    ledgerAmount: { color: colors.text, fontSize: 13, fontWeight: "800" },
+    ledgerLink: { color: colors.info, fontSize: 11, fontWeight: "700", marginTop: 2 },
     modalBg: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: spacing.md },
-    modalCard: { width: "min(520px, 92vw)" as any, maxHeight: "85vh" as any, backgroundColor: COCKPIT.card, borderRadius: radius.lg, padding: spacing.md, borderWidth: 1, borderColor: COCKPIT.border },
+    modalCard: { width: "min(520px, 92vw)" as any, maxHeight: "85vh" as any, backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, borderWidth: 1, borderColor: colors.border },
     modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.sm },
-    modalTitle: { color: COCKPIT.textPrimary, fontSize: 15, fontWeight: "800", letterSpacing: 0.4 },
-    formLabel: { color: COCKPIT.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.4, marginBottom: 3 },
-    formInput: { color: COCKPIT.textPrimary, fontSize: 13, paddingVertical: 8, paddingHorizontal: 10, borderRadius: radius.md, borderWidth: 1, borderColor: COCKPIT.border, backgroundColor: COCKPIT.bg },
-    formHint: { color: COCKPIT.textSecondary, fontSize: 11, lineHeight: 16, marginBottom: spacing.sm, fontStyle: "italic" },
+    modalTitle: { color: colors.text, fontSize: 15, fontWeight: "800", letterSpacing: 0.4 },
+    formLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.4, marginBottom: 3 },
+    formInput: { color: colors.text, fontSize: 13, paddingVertical: 8, paddingHorizontal: 10, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg },
+    formHint: { color: colors.textSecondary, fontSize: 11, lineHeight: 16, marginBottom: spacing.sm, fontStyle: "italic" },
     pillRow: { flexDirection: "row", gap: 6, marginBottom: 8 },
-    pill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: COCKPIT.border, backgroundColor: COCKPIT.bg },
-    pillActive: { backgroundColor: COCKPIT.textPrimary, borderColor: COCKPIT.textPrimary },
-    pillText: { fontSize: 10, fontWeight: "800", letterSpacing: 0.4, color: COCKPIT.textSecondary },
-    pillTextActive: { color: "#111111" },
+    pill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg },
+    pillActive: { backgroundColor: colors.text, borderColor: colors.text },
+    pillText: { fontSize: 10, fontWeight: "800", letterSpacing: 0.4, color: colors.textSecondary },
+    pillTextActive: { color: colors.onPrimary },
     choiceRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 8, borderRadius: radius.md },
-    choiceRowActive: { backgroundColor: COCKPIT.cardElev },
-    choiceRowText: { color: COCKPIT.textPrimary, fontSize: 12, flex: 1 },
-    primaryBtn: { marginTop: spacing.md, alignItems: "center", justifyContent: "center", paddingVertical: 12, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: COCKPIT.textPrimary },
-    primaryBtnText: { color: "#111111", fontSize: 14, fontWeight: "800", letterSpacing: 0.3 },
+    choiceRowActive: { backgroundColor: colors.cardElev },
+    choiceRowText: { color: colors.text, fontSize: 12, flex: 1 },
+    primaryBtn: { marginTop: spacing.md, alignItems: "center", justifyContent: "center", paddingVertical: 12, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.text },
+    primaryBtnText: { color: colors.onPrimary, fontSize: 14, fontWeight: "800", letterSpacing: 0.3 },
   });

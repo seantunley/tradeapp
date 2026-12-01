@@ -69,7 +69,7 @@ export default function Dealers() {
               // Web admin cockpit CTA parity with Batch A/B/C1 — ivory
               // ground instead of success-green (which COCKPIT_PALETTE
               // reserves for "status: active" semantics).
-              Platform.OS === "web" && { backgroundColor: "#F6F6F4", borderColor: "#F6F6F4" },
+              Platform.OS === "web" && { backgroundColor: colors.text, borderColor: colors.text },
             ]}
           >
             <Ionicons name="add-circle" size={14} color="#000" />
@@ -84,7 +84,7 @@ export default function Dealers() {
             style={[
               styles.archTgl,
               showArchived && styles.archTglActive,
-              Platform.OS === "web" && showArchived && { backgroundColor: "#F6F6F4", borderColor: "#F6F6F4" },
+              Platform.OS === "web" && showArchived && { backgroundColor: colors.text, borderColor: colors.text },
             ]}
           >
             <Ionicons

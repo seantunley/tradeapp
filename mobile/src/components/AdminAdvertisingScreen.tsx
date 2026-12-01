@@ -24,6 +24,7 @@ import * as ImagePicker from "expo-image-picker";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 
 // -----------------------------------------------------------------------------
 // Types
@@ -67,37 +68,13 @@ type Dealership = { id: string; name: string; active?: boolean };
 // reads but the Palette type does not declare: `paperElevated`,
 // `background`, `surface`. All resolve to charcoal values on web; on
 // native they remain undefined (same as before).
-const COCKPIT_PALETTE: any = {
-  bg: "#151515",
-  background: "#151515",
-  paper: "#202020",
-  paperElevated: "#242424",
-  surface: "#202020",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  borderLight: "#3E3E3E",
-  primary: "#F6F6F4",
-  primaryDark: "#F6F6F4",
-  neon: "#4ADE80",
-  glow: "#F6F6F4",
-  accent: "#60A5FA",
-  warning: "#FBBF24",
-  success: "#4ADE80",
-  danger: "#F87171",
-  text: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textDisabled: "#8A8A8A",
-  inputBg: "#151515",
-  onPrimary: "#111111",
-  onDanger: "#FFFFFF",
-  overlay: "rgba(0,0,0,0.55)",
-};
 
 // Semantic status tokens for SlotCard pills on charcoal.
-const PILL_EMPTY   = { color: "#8A8A8A", bg: "#2A2A2A" };
-const PILL_ACTIVE  = { color: "#4ADE80", bg: "#1F7A3A22" };
-const PILL_EXPIRED = { color: "#FBBF24", bg: "#F59E0B22" };
+const pills = (colors: CockpitPalette) => ({
+  empty: { color: colors.textDisabled, bg: colors.cardElev },
+  active: { color: colors.ok, bg: colors.okBg },
+  expired: { color: colors.warn, bg: colors.warnBg },
+});
 
 
 // -----------------------------------------------------------------------------
@@ -118,10 +95,10 @@ const bytesToMB = (b: number) => (b / (1024 * 1024)).toFixed(1);
 // Screen
 // -----------------------------------------------------------------------------
 export default function AdminAdvertisingScreen() {
-  const _themeColors = useThemeColors();
+  const _themeColors = useCockpitColors();
   // Platform-gated palette (idiom identical to Batch C2a/C2b/C2b):
   // web admin cockpit renders on charcoal; native keeps the theme palette.
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const colors = _themeColors;
   const { width } = useWindowDimensions();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const isWide = width >= 900;
@@ -252,8 +229,8 @@ export default function AdminAdvertisingScreen() {
 // SpecItem
 // -----------------------------------------------------------------------------
 function SpecItem({ label, value }: { label: string; value: string }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.specItem}>
@@ -269,19 +246,19 @@ function SpecItem({ label, value }: { label: string; value: string }) {
 function SlotCard({
   slot, styles, colors, onPress,
 }: {
-  slot: AdSlot; styles: ReturnType<typeof makeStyles>; colors: Palette; onPress: () => void;
+  slot: AdSlot; styles: ReturnType<typeof makeStyles>; colors: CockpitPalette; onPress: () => void;
 }) {
   // SlotCard status pill tokens — on web, flip to charcoal-tuned
   // SUCCESS / WARNING / muted semantics (Batch C3a recon). Native keeps
   // the previous rgba triples so byte-identity is preserved.
   const status = Platform.OS === "web"
     ? (!slot.has_image
-        ? { text: "EMPTY",   ...PILL_EMPTY }
+        ? { text: "EMPTY",   ...pills(colors).empty }
         : slot.active
-          ? { text: "ACTIVE",  ...PILL_ACTIVE }
-          : { text: "EXPIRED", ...PILL_EXPIRED })
+          ? { text: "ACTIVE",  ...pills(colors).active }
+          : { text: "EXPIRED", ...pills(colors).expired })
     : (!slot.has_image
-        ? { text: "EMPTY", color: colors.textSecondary, bg: "rgba(255,255,255,0.05)" }
+        ? { text: "EMPTY", color: colors.textSecondary, bg: colors.cardElev }
         : slot.active
           ? { text: "ACTIVE", color: colors.success, bg: "rgba(46,204,113,0.15)" }
           : { text: "EXPIRED", color: colors.warning, bg: "rgba(255,193,7,0.15)" });
@@ -345,8 +322,8 @@ function SlotEditorModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width } = useWindowDimensions();
   const isWide = width >= 720;
@@ -472,10 +449,10 @@ function SlotEditorModal({
             styles.modalCard,
             isWide && styles.modalCardWide,
             // C3a polish fix (ties the C2b tester note): promote the
-            // modal card to COCKPIT.cardElev so it lifts above the
+            // modal card to colors.cardElev so it lifts above the
             // same-tone cockpit backdrop/root. Native keeps its paper
             // value byte-identical.
-            Platform.OS === "web" && { backgroundColor: "#242424" },
+            Platform.OS === "web" && { backgroundColor: colors.cardElev },
           ]}
         >
           {/* Modal header */}
@@ -660,10 +637,10 @@ function SlotEditorModal({
               disabled={saving || !imageDataUrl || !dealershipId}
             >
               {saving ? (
-                <ActivityIndicator size="small" color={Platform.OS === "web" ? "#111111" : "#000"} />
+                <ActivityIndicator size="small" color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
               ) : (
                 <>
-                  <Ionicons name="checkmark" size={16} color={Platform.OS === "web" ? "#111111" : "#000"} />
+                  <Ionicons name="checkmark" size={16} color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
                   <Text style={styles.footerBtnPrimaryTxt}>
                     {isExtension ? "Extend & bill" : "Save & bill"}
                   </Text>
@@ -680,7 +657,7 @@ function SlotEditorModal({
 // -----------------------------------------------------------------------------
 // Styles
 // -----------------------------------------------------------------------------
-function makeStyles(colors: Palette) {
+function makeStyles(colors: CockpitPalette) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
     scroll: { padding: spacing.lg, gap: spacing.lg },
@@ -756,7 +733,7 @@ function makeStyles(colors: Palette) {
         web: { cursor: "pointer" as any },
       }),
     },
-    cardImgWrap: { width: "100%", aspectRatio: 16 / 10, backgroundColor: "#111", overflow: "hidden" },
+    cardImgWrap: { width: "100%", aspectRatio: 16 / 10, backgroundColor: colors.onPrimary, overflow: "hidden" },
     cardImg: { width: "100%", height: "100%" },
     cardImgEmpty: {
       width: "100%", height: "100%",
@@ -819,7 +796,7 @@ function makeStyles(colors: Palette) {
       aspectRatio: 16 / 10,
       borderRadius: radius.md,
       overflow: "hidden",
-      backgroundColor: "#111",
+      backgroundColor: colors.onPrimary,
       borderWidth: 1,
       borderColor: colors.border,
       marginTop: 4,
@@ -840,7 +817,7 @@ function makeStyles(colors: Palette) {
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.cardElev || "rgba(255,255,255,0.03)",
+      backgroundColor: colors.cardElev || colors.cardElev,
       marginTop: 8,
     },
     uploadBtnTxt: { color: colors.text, fontSize: 13, fontWeight: "700" },
@@ -854,7 +831,7 @@ function makeStyles(colors: Palette) {
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.cardElev || "rgba(255,255,255,0.03)",
+      backgroundColor: colors.cardElev || colors.cardElev,
     },
     dropdownTxt: { color: colors.text, fontSize: 14, fontWeight: "600" },
     dropdownList: {
@@ -872,7 +849,7 @@ function makeStyles(colors: Palette) {
       paddingVertical: 10,
       borderBottomWidth: 1, borderBottomColor: colors.border,
     },
-    dropdownItemActive: { backgroundColor: "rgba(255,255,255,0.05)" },
+    dropdownItemActive: { backgroundColor: colors.cardElev },
     dropdownItemTxt: { color: colors.text, fontSize: 13, flex: 1 },
     dropdownItemTxtActive: { fontWeight: "700" },
     dropdownInactive: { color: colors.textSecondary, fontSize: 10, letterSpacing: 1, fontWeight: "700" },
@@ -889,7 +866,7 @@ function makeStyles(colors: Palette) {
       width: 40, height: 40, borderRadius: 20,
       alignItems: "center", justifyContent: "center",
       borderWidth: 1, borderColor: colors.border,
-      backgroundColor: colors.cardElev || "rgba(255,255,255,0.03)",
+      backgroundColor: colors.cardElev || colors.cardElev,
     },
     stepperValueWrap: { alignItems: "center", justifyContent: "center", minWidth: 80 },
     stepperValue: {

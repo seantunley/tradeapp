@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { View, Text } from "react-native";
 import { fonts } from "@/src/theme";
-import { useThemeColors } from "@/src/theme/ThemeContext";
+import { useCockpitColors } from "@/src/theme/cockpit";
 import { makeStyles } from "@/src/features/admin-dashboard/styles";
 
 export function HeroPill({ label, value }: { label: string; value?: number }) {
-  const colors = useThemeColors();
+  const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.heroPill}>
@@ -28,7 +28,7 @@ export function DetailRow({
   last?: boolean;
   mono?: boolean;
 }) {
-  const themeColors = useThemeColors();
+  const themeColors = useCockpitColors();
   const styles = useMemo(() => makeStyles(themeColors), [themeColors]);
   return (
     <View style={[styles.detailRow, last && { borderBottomWidth: 0 }]}>

@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { useCockpitColors } from "@/src/theme/cockpit";
 
 type CatalogueModel = {
   name: string;
@@ -43,32 +44,6 @@ type CataloguePayload = {
 // codebase consistency. COCKPIT_PALETTE adds a `surface` key (not on the
 // Palette type) because this file reads colors.card for several
 // backgrounds (search box, bulk CTAs, make cards, chips).
-const COCKPIT_PALETTE: any = {
-  bg: "#151515",
-  background: "#151515",
-  paper: "#202020",
-  paperElevated: "#242424",
-  surface: "#202020",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  borderLight: "#3E3E3E",
-  primary: "#F6F6F4",
-  primaryDark: "#F6F6F4",
-  neon: "#4ADE80",
-  glow: "#F6F6F4",
-  accent: "#60A5FA",
-  warning: "#FBBF24",
-  success: "#4ADE80",
-  danger: "#F87171",
-  text: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textDisabled: "#8A8A8A",
-  inputBg: "#151515",
-  onPrimary: "#111111",
-  onDanger: "#FFFFFF",
-  overlay: "rgba(0,0,0,0.55)",
-};
 
 
 /**
@@ -88,10 +63,10 @@ const COCKPIT_PALETTE: any = {
  *  - Warning icon on makes with live submissions
  */
 export default function AdminCatalogueScreen() {
-  const _themeColors = useThemeColors();
+  const _themeColors = useCockpitColors();
   // Platform-gated palette (idiom identical to Batch C2a/C2b/C3a):
   // web admin cockpit renders on charcoal; native keeps the theme palette.
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [loading, setLoading] = useState(true);
@@ -330,7 +305,7 @@ export default function AdminCatalogueScreen() {
                       ]}
                     >
                       {mk.enabled && (
-                        <Ionicons name="checkmark" size={14} color={Platform.OS === "web" ? "#111111" : "#fff"} />
+                        <Ionicons name="checkmark" size={14} color={Platform.OS === "web" ? colors.onPrimary : "#fff"} />
                       )}
                     </View>
                   </TouchableOpacity>
@@ -388,7 +363,7 @@ export default function AdminCatalogueScreen() {
                             ]}
                           >
                             {md.enabled && mk.enabled && (
-                              <Ionicons name="checkmark" size={11} color={Platform.OS === "web" ? "#111111" : "#fff"} />
+                              <Ionicons name="checkmark" size={11} color={Platform.OS === "web" ? colors.onPrimary : "#fff"} />
                             )}
                           </View>
                           <Text

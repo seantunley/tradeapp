@@ -1,4 +1,4 @@
-import { type Palette } from "@/src/theme/ThemeContext";
+import type { CockpitPalette as Palette } from "@/src/theme/cockpit";
 import { makeStylesPart1 } from "./styles.part1";
 import { makeStylesPart2 } from "./styles.part2";
 import { makeStylesPart3 } from "./styles.part3";

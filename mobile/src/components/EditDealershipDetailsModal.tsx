@@ -18,6 +18,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { spacing, radius, fonts } from "@/src/theme";
 import { apiFetch } from "@/src/api";
+import { useCockpitColors } from "@/src/theme/cockpit";
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };
 type DealershipStub = {
@@ -39,30 +40,6 @@ type DealershipStub = {
 // (charcoal); on native, colors continues to point at the theme palette.
 // Token values are identical to the C2a COCKPIT_PALETTE for cross-file
 // consistency.
-const COCKPIT_PALETTE: any = {
-  bg: "#151515",
-  background: "#151515",   // this file reads colors.background for input ground
-  paper: "#202020",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  borderLight: "#3E3E3E",
-  primary: "#F6F6F4",
-  primaryDark: "#F6F6F4",
-  neon: "#4ADE80",
-  glow: "#F6F6F4",
-  accent: "#60A5FA",
-  warning: "#FBBF24",
-  success: "#4ADE80",
-  danger: "#F87171",
-  text: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textDisabled: "#8A8A8A",
-  inputBg: "#151515",
-  onPrimary: "#111111",
-  onDanger: "#FFFFFF",
-  overlay: "rgba(0,0,0,0.55)",
-};
 
 export default function EditDealershipDetailsModal({
   open, onClose, dealership, onSaved,
@@ -72,11 +49,11 @@ export default function EditDealershipDetailsModal({
   dealership: DealershipStub | null;
   onSaved?: () => void;
 }) {
-  const _themeColors = useThemeColors();
+  const _themeColors = useCockpitColors();
   // Platform-gated palette (idiom identical to Batch C2a dealers.tsx):
   // web admin cockpit renders on charcoal; native keeps the existing
   // theme-driven palette so any native entry point stays byte-identical.
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [values, setValues] = useState<any>({});
   const [busy, setBusy] = useState(false);

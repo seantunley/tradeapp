@@ -130,10 +130,10 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                         : "PENDING OUTCOME";
                   const outcomePillStyle =
                     outcome === "deal_done"
-                      ? { backgroundColor: "#1F7A3A" }
+                      ? { backgroundColor: colors.ok }
                       : outcome === "no_deal"
-                        ? { backgroundColor: "#5A5A5F" }
-                        : { backgroundColor: "#B67900" };
+                        ? { backgroundColor: colors.textSecondary }
+                        : { backgroundColor: colors.warn };
                   const outcomeIcon: "checkmark-circle" | "close-circle" | "hourglass-outline" =
                     outcome === "deal_done"
                       ? "checkmark-circle"
@@ -200,8 +200,8 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                           style={[
                             styles.dealAdminPnl,
                             selected.deal_profit.profit_zar >= 0
-                              ? { borderColor: "#1F7A3A66", backgroundColor: "#1F7A3A1A" }
-                              : { borderColor: "#B3261E66", backgroundColor: "#B3261E1A" },
+                              ? { borderColor: colors.ok, backgroundColor: colors.okBg }
+                              : { borderColor: colors.danger, backgroundColor: colors.dangerBg },
                           ]}
                         >
                           <Text style={styles.dealAdminPnlLbl}>
@@ -210,7 +210,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                           <Text
                             style={[
                               styles.dealAdminPnlVal,
-                              { color: selected.deal_profit.profit_zar >= 0 ? "#1F7A3A" : "#B3261E" },
+                              { color: selected.deal_profit.profit_zar >= 0 ? colors.ok : colors.danger },
                             ]}
                           >
                             {fmtZar(selected.deal_profit.profit_zar)}

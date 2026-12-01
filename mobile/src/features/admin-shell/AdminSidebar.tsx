@@ -1,9 +1,14 @@
 import React, { useMemo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react-native";
+import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react-native";
 import { BRAND, type Palette } from "@/src/theme";
-import { darkPalette } from "@/src/theme/ThemeContext";
+import { useTheme } from "@/src/theme/ThemeContext";
+import { useCockpitColors } from "@/src/theme/cockpit";
 import { NAV_GROUPS, type AdminDestination, type NavItem } from "./nav";
+
+// The brand wordmark is white; this is the same artwork inverted for light backgrounds.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const LOGO_ON_LIGHT = require("@/assets/images/logo-tradeapp-on-light.png");
 
 export const SIDEBAR_WIDTH = 240;
 export const SIDEBAR_COLLAPSED_WIDTH = 68;
@@ -21,7 +26,7 @@ function makeStyles(c: Palette) {
       minHeight: 40,
       paddingHorizontal: 18,
     },
-    logo: { width: 112, height: 30 },
+    logo: { width: 100, height: 36 },
     nav: { flex: 1, paddingHorizontal: 12, paddingTop: 20, gap: 20 },
     groupLabel: { color: c.textSecondary, fontSize: 12, fontWeight: "600", paddingHorizontal: 10, marginBottom: 4 },
     item: {
@@ -152,9 +157,8 @@ export function AdminSidebar({
   user: { name?: string | null; email?: string | null; initials: string };
   onLogout: () => void;
 }) {
-  // The cockpit screens are dark-only (they draw with the fixed COCKPIT palette), so the sidebar matches them
-  // rather than following the app theme. Switch to useThemeColors() once the screens support light mode.
-  const c = darkPalette;
+  const c = useCockpitColors();
+  const { mode, toggle } = useTheme();
   const s = useMemo(() => makeStyles(c), [c]);
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (
@@ -203,6 +207,17 @@ export function AdminSidebar({
       </View>
 
       <View style={s.foot}>
+        <NavRow
+          item={{
+            label: mode === "light" ? "Dark mode" : "Light mode",
+            icon: mode === "light" ? Moon : Sun,
+            testID: "admin-theme-toggle",
+          }}
+          collapsed={collapsed}
+          onPress={toggle}
+          s={s}
+          c={c}
+        />
         <NavRow
           item={{ label: "Sign out", icon: LogOut, testID: "admin-logout" }}
           collapsed={collapsed}

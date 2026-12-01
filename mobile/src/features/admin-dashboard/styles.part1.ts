@@ -1,7 +1,6 @@
 import { StyleSheet } from "react-native";
 import { spacing, radius, fonts } from "@/src/theme";
-import { type Palette } from "@/src/theme/ThemeContext";
-import { COCKPIT } from "@/src/features/admin-dashboard/helpers";
+import type { CockpitPalette as Palette } from "@/src/theme/cockpit";
 
 export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
@@ -68,9 +67,9 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   // COCKPIT ivory token (#F6F6F4) rather than colors.primary which the
   // theme palette resolves to pure white. Keeps the inverted-primary
   // pattern consistent with every retoned admin surface (A/C/D).
-  viewBtnActive: { backgroundColor: COCKPIT.textPrimary, borderColor: COCKPIT.textPrimary },
+  viewBtnActive: { backgroundColor: colors.text, borderColor: colors.text },
   viewBtnText: { color: colors.text, fontSize: 11, fontWeight: "700", letterSpacing: 0.3 },
-  viewBtnTextActive: { color: "#111111", fontWeight: "800" },
+  viewBtnTextActive: { color: colors.onPrimary, fontWeight: "800" },
   // ----------------- Cockpit Home landing view -----------------
   // Charcoal palette (Batch A — approved 2026-01-29). All values
   // below are hardcoded to the COCKPIT constants so the Home view
@@ -82,17 +81,17 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     maxWidth: 1400,
     width: "100%",
     alignSelf: "center",
-    backgroundColor: COCKPIT.bg,
+    backgroundColor: colors.bg,
   },
   homeHeader: { gap: 6 },
   homeTitle: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 28,
     fontWeight: "800",
     letterSpacing: -0.4,
   },
   homeSubtitle: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -103,7 +102,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   // the Submissions view and Billing-reserved blocks).
   // --------------------------------------------------------------
   topbarDate: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 12,
     fontWeight: "600",
     marginRight: 4,
@@ -112,14 +111,14 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: COCKPIT.card,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
   topbarAvatarText: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 0.4,
@@ -136,7 +135,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     gap: spacing.sm,
   },
   homeDateText: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: "500",
   },
@@ -148,11 +147,11 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
-    backgroundColor: COCKPIT.card,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
   },
   homeGhostBtnText: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 0.3,
@@ -165,9 +164,9 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   homeKpiTile: {
     flex: 1,
     minWidth: 220,
-    backgroundColor: COCKPIT.card,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.md,
     gap: 6,
@@ -176,32 +175,32 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: radius.md,
-    backgroundColor: COCKPIT.cardElev,
+    backgroundColor: colors.cardElev,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 2,
   },
   homeKpiLabel: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 1.2,
   },
   homeKpiValue: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 30,
     fontWeight: "800",
     letterSpacing: -0.4,
     marginTop: 2,
   },
   homeKpiSub: {
-    color: COCKPIT.textMuted,
+    color: colors.textDisabled,
     fontSize: 12,
     marginTop: 2,
   },
   homeSectionHead: { marginTop: 2, marginBottom: -4 },
   homeSectionTitle: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 15,
     fontWeight: "800",
     letterSpacing: 0.2,
@@ -221,26 +220,26 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     gap: spacing.sm,
     paddingVertical: 14,
     paddingHorizontal: spacing.md,
-    backgroundColor: COCKPIT.card,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     borderRadius: radius.lg,
   },
   homeQuickIconWrap: {
     width: 36,
     height: 36,
     borderRadius: radius.md,
-    backgroundColor: COCKPIT.cardElev,
+    backgroundColor: colors.cardElev,
     alignItems: "center",
     justifyContent: "center",
   },
   homeQuickLabel: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 14,
     fontWeight: "700",
   },
   homeQuickSub: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 12,
     marginTop: 1,
   },
@@ -253,9 +252,9 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     flexGrow: 65,
     flexBasis: 540,
     minWidth: 480,
-    backgroundColor: COCKPIT.card,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.md,
     gap: 4,
@@ -264,9 +263,9 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     flexGrow: 35,
     flexBasis: 320,
     minWidth: 300,
-    backgroundColor: COCKPIT.card,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.md,
   },
@@ -277,7 +276,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     marginBottom: spacing.sm,
   },
   homeCardTitle: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 16,
     fontWeight: "800",
     letterSpacing: 0.1,
@@ -288,15 +287,15 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     gap: spacing.sm,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: COCKPIT.border,
+    borderBottomColor: colors.border,
   },
   homeRecentThumb: {
     width: 60,
     height: 44,
     borderRadius: radius.sm,
-    backgroundColor: COCKPIT.cardElev,
+    backgroundColor: colors.cardElev,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -304,19 +303,19 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   homeRecentThumbImg: { width: "100%", height: "100%" },
   homeRecentMain: { flex: 1.6, minWidth: 160 },
   homeRecentTitle: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 13,
     fontWeight: "700",
   },
   homeRecentSub: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 11,
     marginTop: 1,
   },
   homeRecentSubmitter: {
     flex: 1,
     minWidth: 120,
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 12,
   },
   homeStatusPill: {
@@ -335,7 +334,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   homeSkelLine: {
     height: 10,
     borderRadius: 4,
-    backgroundColor: COCKPIT.cardElev,
+    backgroundColor: colors.cardElev,
   },
   homeEmptyBox: {
     alignItems: "center",
@@ -344,7 +343,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     gap: 6,
   },
   homeEmptyText: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 13,
   },
   homeMtdKv: {
@@ -354,18 +353,18 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     paddingVertical: 7,
   },
   homeMtdKvLabel: {
-    color: COCKPIT.textSecondary,
+    color: colors.textSecondary,
     fontSize: 12,
   },
   homeMtdKvValue: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 13,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
   homeMtdDivider: {
     height: 1,
-    backgroundColor: COCKPIT.border,
+    backgroundColor: colors.border,
     marginVertical: 8,
   },
   homeMtdCta: {
@@ -376,10 +375,10 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     gap: 6,
     paddingVertical: 11,
     borderRadius: radius.md,
-    backgroundColor: COCKPIT.textPrimary,
+    backgroundColor: colors.text,
   },
   homeMtdCtaText: {
-    color: "#111111",
+    color: colors.onPrimary,
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 0.3,

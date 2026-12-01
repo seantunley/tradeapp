@@ -139,7 +139,7 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                         </Text>
                         {s.unseen ? (
                           <View style={styles.rowUnseenPill}>
-                            <Ionicons name="eye-off" size={10} color="#B3261E" />
+                            <Ionicons name="eye-off" size={10} color={colors.danger} />
                             <Text style={styles.rowUnseenPillText}>UNSEEN · SUBJECT TO VIEW</Text>
                           </View>
                         ) : null}

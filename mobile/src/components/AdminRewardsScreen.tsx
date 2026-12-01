@@ -10,6 +10,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
+import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 
 type Redemption = {
   id: string;
@@ -59,7 +60,7 @@ type Leaderboard = {
 };
 
 export default function AdminRewardsScreen() {
-  const colors = useThemeColors();
+  const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const statusStyles = buildStatusStyles(colors);
   const statusTextStyles = buildStatusTextStyles(colors);
@@ -276,7 +277,7 @@ export default function AdminRewardsScreen() {
           <Text style={styles.sub}>Fulfil each request by pasting the Takealot voucher code. Rejecting refunds the user&apos;s points.</Text>
         </View>
         <TouchableOpacity testID="grant-bonus-btn" style={styles.grantBtn} onPress={openGrant}>
-          <Ionicons name="add-circle-outline" size={16} color="#111111" />
+          <Ionicons name="add-circle-outline" size={16} color={colors.onPrimary} />
           <Text style={styles.grantBtnText}>Grant points</Text>
         </TouchableOpacity>
       </View>
@@ -300,7 +301,7 @@ export default function AdminRewardsScreen() {
         <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.primary} />
       ) : redemptions.length === 0 ? (
         <View style={styles.emptyBox}>
-          <Ionicons name="checkmark-done-outline" size={24} color="#8A8A8A" />
+          <Ionicons name="checkmark-done-outline" size={24} color={colors.textDisabled} />
           <Text style={styles.empty}>
             {filter === "pending"
               ? "No pending voucher requests. You're all caught up."
@@ -346,7 +347,7 @@ export default function AdminRewardsScreen() {
                     style={[styles.actionBtn, styles.rejectBtn]}
                     onPress={() => openReject(r)}
                   >
-                    <Ionicons name="close-circle-outline" size={16} color="#F87171" />
+                    <Ionicons name="close-circle-outline" size={16} color={colors.danger} />
                     <Text style={styles.rejectBtnText}>Reject & refund</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -354,7 +355,7 @@ export default function AdminRewardsScreen() {
                     style={[styles.actionBtn, styles.fulfillBtn]}
                     onPress={() => openFulfill(r)}
                   >
-                    <Ionicons name="checkmark-circle" size={16} color="#111111" />
+                    <Ionicons name="checkmark-circle" size={16} color={colors.onPrimary} />
                     <Text style={styles.fulfillBtnText}>Fulfil with code</Text>
                   </TouchableOpacity>
                 </View>
@@ -374,7 +375,7 @@ export default function AdminRewardsScreen() {
           style={styles.leaderHead}
           testID="rewards-leaderboard-toggle"
         >
-          <Ionicons name="trophy" size={16} color="#F6F6F4" />
+          <Ionicons name="trophy" size={16} color={colors.text} />
           <Text style={styles.leaderTitle}>Leaderboard</Text>
           {leaderOpen ? (
             <View style={styles.leaderTabs}>
@@ -400,7 +401,7 @@ export default function AdminRewardsScreen() {
           <Ionicons
             name={leaderOpen ? "chevron-up" : "chevron-down"}
             size={16}
-            color="#B9B9B9"
+            color={colors.textSecondary}
             style={{ marginLeft: 6 }}
           />
         </TouchableOpacity>
@@ -469,7 +470,7 @@ export default function AdminRewardsScreen() {
                   value={voucherCode}
                   onChangeText={setVoucherCode}
                   placeholder="TAKEALOT-XXXX-XXXX-XXXX"
-                  placeholderTextColor="#8A8A8A"
+                  placeholderTextColor={colors.textDisabled}
                   editable={!submitting}
                   autoCapitalize="characters"
                 />
@@ -486,7 +487,7 @@ export default function AdminRewardsScreen() {
               onChangeText={setAdminNote}
               multiline
               placeholder={actionModal.type === "reject" ? "Reason for rejection" : "Any note for the dealer"}
-              placeholderTextColor="#8A8A8A"
+              placeholderTextColor={colors.textDisabled}
               editable={!submitting}
             />
             <View style={styles.modalActions}>
@@ -499,7 +500,7 @@ export default function AdminRewardsScreen() {
                 onPress={submit}
                 disabled={submitting}
               >
-                {submitting ? <ActivityIndicator color={actionModal.type === "fulfill" ? "#111111" : "#FFFFFF"} /> : (
+                {submitting ? <ActivityIndicator color={actionModal.type === "fulfill" ? colors.onPrimary : "#FFFFFF"} /> : (
                   <Text style={actionModal.type === "fulfill" ? styles.modalBtnPrimaryText : styles.modalBtnDangerText}>
                     {actionModal.type === "fulfill" ? "Send" : "Reject"}
                   </Text>
@@ -542,7 +543,7 @@ export default function AdminRewardsScreen() {
                   value={grantSearch}
                   onChangeText={setGrantSearch}
                   placeholder="Search by name, email or dealership"
-                  placeholderTextColor="#8A8A8A"
+                  placeholderTextColor={colors.textDisabled}
                   autoCapitalize="none"
                 />
                 <ScrollView style={styles.userList} nestedScrollEnabled>
@@ -592,7 +593,7 @@ export default function AdminRewardsScreen() {
                   onChangeText={setGrantPoints}
                   keyboardType="numbers-and-punctuation"
                   placeholder="50"
-                  placeholderTextColor="#8A8A8A"
+                  placeholderTextColor={colors.textDisabled}
                   editable={!grantSubmitting}
                 />
                 <View style={styles.quickRow}>
@@ -614,7 +615,7 @@ export default function AdminRewardsScreen() {
                   onChangeText={setGrantReason}
                   multiline
                   placeholder="Bonus for onboarding / correction / verification test…"
-                  placeholderTextColor="#8A8A8A"
+                  placeholderTextColor={colors.textDisabled}
                   editable={!grantSubmitting}
                 />
               </>
@@ -639,7 +640,7 @@ export default function AdminRewardsScreen() {
                 disabled={grantSubmitting || !grantSelected || !grantPoints.trim() || !grantReason.trim()}
               >
                 {grantSubmitting ? (
-                  <ActivityIndicator color="#111111" />
+                  <ActivityIndicator color={colors.onPrimary} />
                 ) : (
                   <Text style={styles.modalBtnPrimaryText}>Apply</Text>
                 )}
@@ -657,74 +658,55 @@ export default function AdminRewardsScreen() {
 // used in AdminBillingCockpit (Batch C1a) and WebAdminDashboard
 // (Batch A/B). This screen is only rendered inside WebAdminDashboard
 // (Platform.OS === "web" && isAdmin), so native paths are unaffected.
-const COCKPIT = {
-  bg: "#151515",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  textPrimary: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textMuted: "#8A8A8A",
-};
 
-const DANGER_BG = "#E5484D22";
-const DANGER_BORDER = "#E5484D66";
-const DANGER_TEXT = "#F87171";
-const SUCCESS_BG = "#1F7A3A22";
-const SUCCESS_BORDER = "#1F7A3A66";
-const SUCCESS_TEXT = "#4ADE80";
-const WARNING_BG = "#F59E0B22";
-const WARNING_BORDER = "#F59E0B66";
-const WARNING_TEXT = "#FBBF24";
-const INFO_TEXT = "#60A5FA";
 
-const buildStatusStyles = (_colors: Palette) => ({
-  pending: { backgroundColor: WARNING_BG, borderColor: WARNING_BORDER },
-  fulfilled: { backgroundColor: SUCCESS_BG, borderColor: SUCCESS_BORDER },
-  rejected: { backgroundColor: DANGER_BG, borderColor: DANGER_BORDER },
+const buildStatusStyles = (colors: CockpitPalette) => ({
+  pending: { backgroundColor: colors.warnBg, borderColor: colors.warn },
+  fulfilled: { backgroundColor: colors.okBg, borderColor: colors.ok },
+  rejected: { backgroundColor: colors.dangerBg, borderColor: colors.danger },
 } as Record<string, any>);
-const buildStatusTextStyles = (_colors: Palette) => ({
-  pending: { color: WARNING_TEXT },
-  fulfilled: { color: SUCCESS_TEXT },
-  rejected: { color: DANGER_TEXT },
+const buildStatusTextStyles = (colors: CockpitPalette) => ({
+  pending: { color: colors.warn },
+  fulfilled: { color: colors.ok },
+  rejected: { color: colors.danger },
 } as Record<string, any>);
 
-const makeStyles = (_colors: Palette) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: COCKPIT.bg, padding: spacing.md },
+const makeStyles = (colors: CockpitPalette) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.bg, padding: spacing.md },
   header: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md, marginBottom: spacing.md },
-  h1: { color: COCKPIT.textPrimary, fontSize: 22, fontWeight: "800", letterSpacing: 0.4 },
-  sub: { color: COCKPIT.textSecondary, fontSize: 13, marginTop: 4 },
+  h1: { color: colors.text, fontSize: 22, fontWeight: "800", letterSpacing: 0.4 },
+  sub: { color: colors.textSecondary, fontSize: 13, marginTop: 4 },
   grantBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: COCKPIT.textPrimary,
+    backgroundColor: colors.text,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
     borderRadius: radius.sm,
   },
-  grantBtnText: { color: "#111111", fontWeight: "800", letterSpacing: 0.4, fontSize: 12 },
+  grantBtnText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 0.4, fontSize: 12 },
   tabs: { flexDirection: "row", gap: 4, marginBottom: spacing.md },
-  tab: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: COCKPIT.border, backgroundColor: COCKPIT.card },
-  tabActive: { backgroundColor: COCKPIT.textPrimary, borderColor: COCKPIT.textPrimary },
+  tab: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+  tabActive: { backgroundColor: colors.text, borderColor: colors.text },
   tabBadge: {
     minWidth: 20,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 10,
-    backgroundColor: WARNING_TEXT,
+    backgroundColor: colors.warn,
     alignItems: "center",
     justifyContent: "center",
   },
   tabBadgeText: {
-    color: "#111111",
+    color: colors.onPrimary,
     fontSize: 10,
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
-  tabText: { color: COCKPIT.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 1 },
-  tabTextActive: { color: "#111111" },
-  empty: { color: COCKPIT.textSecondary, textAlign: "center", padding: spacing.xl },
+  tabText: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 1 },
+  tabTextActive: { color: colors.onPrimary },
+  empty: { color: colors.textSecondary, textAlign: "center", padding: spacing.xl },
   emptyBox: {
     alignItems: "center",
     justifyContent: "center",
@@ -732,78 +714,78 @@ const makeStyles = (_colors: Palette) => StyleSheet.create({
     gap: 8,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
-    backgroundColor: COCKPIT.card,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
     marginBottom: spacing.md,
   },
   list: { gap: 8 },
-  card: { backgroundColor: COCKPIT.card, borderRadius: radius.md, borderWidth: 1, borderColor: COCKPIT.border, padding: spacing.md },
+  card: { backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
   cardTop: { flexDirection: "row", gap: spacing.md },
-  userName: { color: COCKPIT.textPrimary, fontSize: 14, fontWeight: "700" },
-  jobTitle: { color: COCKPIT.textSecondary, fontStyle: "italic", fontWeight: "500" },
-  userEmail: { color: COCKPIT.textSecondary, fontSize: 12, marginTop: 2 },
-  mono: { fontFamily: fonts.mono, color: COCKPIT.textPrimary },
+  userName: { color: colors.text, fontSize: 14, fontWeight: "700" },
+  jobTitle: { color: colors.textSecondary, fontStyle: "italic", fontWeight: "500" },
+  userEmail: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+  mono: { fontFamily: fonts.mono, color: colors.text },
   rightCol: { alignItems: "flex-end", gap: 4 },
-  amount: { color: COCKPIT.textPrimary, fontSize: 20, fontWeight: "800", fontFamily: fonts.number },
-  provider: { color: COCKPIT.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+  amount: { color: colors.text, fontSize: 20, fontWeight: "800", fontFamily: fonts.number },
+  provider: { color: colors.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
   statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4, borderWidth: 1, marginTop: 4 },
   statusPillText: { fontSize: 10, fontWeight: "800", letterSpacing: 1 },
-  codeBox: { marginTop: spacing.sm, padding: spacing.sm, backgroundColor: COCKPIT.bg, borderRadius: radius.sm, borderWidth: 1, borderColor: COCKPIT.border },
-  codeLabel: { color: COCKPIT.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 1.2 },
-  code: { color: COCKPIT.textPrimary, fontFamily: fonts.mono, fontSize: 14, fontWeight: "800", marginTop: 4 },
-  noteTxt: { color: COCKPIT.textSecondary, fontSize: 12, marginTop: 4, fontStyle: "italic" },
-  rejectNote: { color: DANGER_TEXT, fontSize: 12, marginTop: 6, fontStyle: "italic" },
+  codeBox: { marginTop: spacing.sm, padding: spacing.sm, backgroundColor: colors.bg, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border },
+  codeLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 1.2 },
+  code: { color: colors.text, fontFamily: fonts.mono, fontSize: 14, fontWeight: "800", marginTop: 4 },
+  noteTxt: { color: colors.textSecondary, fontSize: 12, marginTop: 4, fontStyle: "italic" },
+  rejectNote: { color: colors.danger, fontSize: 12, marginTop: 6, fontStyle: "italic" },
   actionsRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
   actionBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderRadius: radius.sm, borderWidth: 1 },
   // Reject row button is low-emphasis: transparent background with
   // a danger-tinted border + text so it reads as a destructive
   // option without competing with the primary Fulfil CTA next to it.
-  rejectBtn: { borderColor: DANGER_BORDER, backgroundColor: "transparent" },
-  rejectBtnText: { color: DANGER_TEXT, fontWeight: "700" },
+  rejectBtn: { borderColor: colors.danger, backgroundColor: "transparent" },
+  rejectBtnText: { color: colors.danger, fontWeight: "700" },
   // Fulfil row button is the primary action — inverted ivory
   // (matches the Batch A/B / C1a pattern).
-  fulfillBtn: { backgroundColor: COCKPIT.textPrimary, borderColor: COCKPIT.textPrimary },
-  fulfillBtnText: { color: "#111111", fontWeight: "800", letterSpacing: 0.4 },
+  fulfillBtn: { backgroundColor: colors.text, borderColor: colors.text },
+  fulfillBtnText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 0.4 },
 
   // Modal (overlays)
   modalBackdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: spacing.md },
-  // modalCard lifts to COCKPIT.card so it visibly rises above the
-  // charcoal backdrop (previously was COCKPIT.bg, which blended into
+  // modalCard lifts to colors.card so it visibly rises above the
+  // charcoal backdrop (previously was colors.bg, which blended into
   // the darkened scrim).
-  modalCard: { width: "100%", maxWidth: 480, backgroundColor: COCKPIT.card, borderRadius: radius.lg, borderWidth: 1, borderColor: COCKPIT.border, padding: spacing.lg, gap: spacing.sm },
-  modalTitle: { color: COCKPIT.textPrimary, fontSize: 18, fontWeight: "800", letterSpacing: 0.4 },
-  modalSub: { color: COCKPIT.textSecondary, fontSize: 13 },
-  modalLabel: { color: COCKPIT.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, marginTop: 4 },
-  modalHint: { color: COCKPIT.textSecondary, fontSize: 12, fontStyle: "italic" },
+  modalCard: { width: "100%", maxWidth: 480, backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: spacing.sm },
+  modalTitle: { color: colors.text, fontSize: 18, fontWeight: "800", letterSpacing: 0.4 },
+  modalSub: { color: colors.textSecondary, fontSize: 13 },
+  modalLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, marginTop: 4 },
+  modalHint: { color: colors.textSecondary, fontSize: 12, fontStyle: "italic" },
   modalInput: {
-    backgroundColor: COCKPIT.bg,
+    backgroundColor: colors.bg,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     borderRadius: radius.sm,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 14,
   },
   modalActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
   modalBtn: { flex: 1, paddingVertical: 12, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
-  modalBtnGhost: { borderWidth: 1, borderColor: COCKPIT.border, backgroundColor: COCKPIT.card },
-  modalBtnGhostText: { color: COCKPIT.textSecondary, fontWeight: "700" },
-  modalBtnPrimary: { backgroundColor: COCKPIT.textPrimary },
-  modalBtnPrimaryText: { color: "#111111", fontWeight: "800", letterSpacing: 1 },
+  modalBtnGhost: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+  modalBtnGhostText: { color: colors.textSecondary, fontWeight: "700" },
+  modalBtnPrimary: { backgroundColor: colors.text },
+  modalBtnPrimaryText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 1 },
   // Destructive confirm button uses a solid red ground (high
   // emphasis) — only reachable from the explicit "Reject request"
   // modal, so the saturated colour is intentional.
-  modalBtnDanger: { backgroundColor: "#E5484D" },
+  modalBtnDanger: { backgroundColor: colors.danger },
   modalBtnDangerText: { color: "#FFFFFF", fontWeight: "800", letterSpacing: 1 },
 
   // Grant modal specifics
   userList: {
     maxHeight: 220,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     borderRadius: radius.sm,
-    backgroundColor: COCKPIT.bg,
+    backgroundColor: colors.bg,
     marginTop: 4,
   },
   userRow: {
@@ -813,16 +795,16 @@ const makeStyles = (_colors: Palette) => StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: COCKPIT.border,
+    borderBottomColor: colors.border,
   },
   balancePill: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontFamily: fonts.mono,
     fontSize: 12,
     fontWeight: "800",
-    backgroundColor: COCKPIT.cardElev,
+    backgroundColor: colors.cardElev,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 3,
@@ -832,30 +814,30 @@ const makeStyles = (_colors: Palette) => StyleSheet.create({
     alignItems: "center",
     gap: spacing.sm,
     padding: spacing.md,
-    backgroundColor: COCKPIT.cardElev,
+    backgroundColor: colors.cardElev,
     borderRadius: radius.sm,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     marginTop: 4,
   },
-  changeUserLink: { color: COCKPIT.textSecondary, fontSize: 11, marginTop: 4, textDecorationLine: "underline" },
+  changeUserLink: { color: colors.textSecondary, fontSize: 11, marginTop: 4, textDecorationLine: "underline" },
   quickRow: { flexDirection: "row", gap: 6, marginTop: 6 },
   quickChip: {
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
-    backgroundColor: COCKPIT.cardElev,
+    borderColor: colors.border,
+    backgroundColor: colors.cardElev,
   },
-  quickChipText: { color: COCKPIT.textPrimary, fontSize: 12, fontWeight: "700", fontFamily: fonts.mono },
+  quickChipText: { color: colors.text, fontSize: 12, fontWeight: "700", fontFamily: fonts.mono },
 
   // Leaderboard
   leaderCard: {
-    backgroundColor: COCKPIT.card,
+    backgroundColor: colors.card,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
@@ -866,7 +848,7 @@ const makeStyles = (_colors: Palette) => StyleSheet.create({
     marginBottom: spacing.sm,
   },
   leaderTitle: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 1.2,
@@ -876,40 +858,40 @@ const makeStyles = (_colors: Palette) => StyleSheet.create({
   leaderTabs: {
     flexDirection: "row",
     gap: 4,
-    backgroundColor: COCKPIT.bg,
+    backgroundColor: colors.bg,
     borderRadius: 999,
     padding: 3,
     borderWidth: 1,
-    borderColor: COCKPIT.border,
+    borderColor: colors.border,
   },
   leaderTab: {
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
-  leaderTabActive: { backgroundColor: COCKPIT.textPrimary },
-  leaderTabText: { color: COCKPIT.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
-  leaderTabTextActive: { color: "#111111" },
-  leaderEmpty: { color: COCKPIT.textSecondary, fontSize: 12, textAlign: "center", paddingVertical: spacing.md },
+  leaderTabActive: { backgroundColor: colors.text },
+  leaderTabText: { color: colors.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  leaderTabTextActive: { color: colors.onPrimary },
+  leaderEmpty: { color: colors.textSecondary, fontSize: 12, textAlign: "center", paddingVertical: spacing.md },
   leaderRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: COCKPIT.border,
+    borderBottomColor: colors.border,
   },
   leaderRank: { width: 28, alignItems: "center", justifyContent: "center" },
   leaderMedal: { fontSize: 18 },
-  leaderRankNum: { color: COCKPIT.textSecondary, fontSize: 12, fontWeight: "800", fontFamily: fonts.mono },
-  leaderName: { color: COCKPIT.textPrimary, fontSize: 13, fontWeight: "700" },
-  leaderJob: { color: COCKPIT.textSecondary, fontWeight: "500", fontStyle: "italic" },
-  leaderMeta: { color: COCKPIT.textSecondary, fontSize: 11, marginTop: 1 },
+  leaderRankNum: { color: colors.textSecondary, fontSize: 12, fontWeight: "800", fontFamily: fonts.mono },
+  leaderName: { color: colors.text, fontSize: 13, fontWeight: "700" },
+  leaderJob: { color: colors.textSecondary, fontWeight: "500", fontStyle: "italic" },
+  leaderMeta: { color: colors.textSecondary, fontSize: 11, marginTop: 1 },
   leaderValue: {
-    color: COCKPIT.textPrimary,
+    color: colors.text,
     fontSize: 16,
     fontWeight: "800",
     fontFamily: fonts.number,
   },
-  leaderValueUnit: { color: COCKPIT.textSecondary, fontSize: 11, fontWeight: "700" },
+  leaderValueUnit: { color: colors.textSecondary, fontSize: 11, fontWeight: "700" },
 });

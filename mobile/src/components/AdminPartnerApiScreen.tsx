@@ -25,6 +25,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { spacing, radius } from "@/src/theme";
+import { useCockpitColors } from "@/src/theme/cockpit";
 
 // -----------------------------------------------------------------------------
 // Batch C4a — Web admin cockpit charcoal palette.
@@ -40,32 +41,6 @@ import { spacing, radius } from "@/src/theme";
 // functions alias colors to COCKPIT_PALETTE (charcoal); on native, colors
 // continues to point at the theme palette. Token values are identical to
 // the C2a/C2b/C3a COCKPIT_PALETTE for cross-file consistency.
-const COCKPIT_PALETTE: any = {
-  bg: "#151515",
-  background: "#151515",
-  paper: "#202020",
-  paperElevated: "#242424",
-  surface: "#202020",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  borderLight: "#3E3E3E",
-  primary: "#F6F6F4",
-  primaryDark: "#F6F6F4",
-  neon: "#4ADE80",
-  glow: "#F6F6F4",
-  accent: "#60A5FA",
-  warning: "#FBBF24",
-  success: "#4ADE80",
-  danger: "#F87171",
-  text: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textDisabled: "#8A8A8A",
-  inputBg: "#151515",
-  onPrimary: "#111111",
-  onDanger: "#FFFFFF",
-  overlay: "rgba(0,0,0,0.55)",
-};
 
 
 type PartnerClient = {
@@ -110,10 +85,10 @@ function currentMonthKey() {
 }
 
 export default function AdminPartnerApiScreen() {
-  const _themeColors = useThemeColors();
+  const _themeColors = useCockpitColors();
   // Platform-gated palette (idiom identical to Batch C2a/C2b/C3a/C3b):
   // web admin cockpit renders on charcoal; native keeps the theme palette.
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [clients, setClients] = useState<PartnerClient[]>([]);
@@ -368,9 +343,9 @@ export default function AdminPartnerApiScreen() {
                 styles.card,
                 { backgroundColor: colors.paper },
                 // C4a modal elevation (recon § 3): on web, promote to
-                // COCKPIT.cardElev so the overlay lifts above the
+                // colors.cardElev so the overlay lifts above the
                 // same-tone cockpit backdrop. Native keeps paper.
-                Platform.OS === "web" && { backgroundColor: "#242424" },
+                Platform.OS === "web" && { backgroundColor: colors.cardElev },
               ]}
             >
               <Text style={styles.cardTitle}>{newKeyOverlay.name} — new API key</Text>
@@ -411,7 +386,7 @@ export default function AdminPartnerApiScreen() {
               style={[
                 styles.usageSheet,
                 { backgroundColor: colors.paper },
-                Platform.OS === "web" && { backgroundColor: "#242424" },
+                Platform.OS === "web" && { backgroundColor: colors.cardElev },
               ]}
             >
               <View style={styles.usageHead}>
@@ -508,8 +483,8 @@ function CreatePartnerModal({
   onClose: () => void;
   onCreated: (key: string, name: string) => void;
 }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [name, setName] = useState("");
   const [rate, setRate] = useState("10");
@@ -555,7 +530,7 @@ function CreatePartnerModal({
           style={[
             styles.card,
             { backgroundColor: colors.paper },
-            Platform.OS === "web" && { backgroundColor: "#242424" },
+            Platform.OS === "web" && { backgroundColor: colors.cardElev },
           ]}
         >
           <Text style={styles.cardTitle}>Add partner</Text>
@@ -588,8 +563,8 @@ function CreatePartnerModal({
 }
 
 function StatTile({ label, value, tint, big }: { label: string; value: string; tint: string; big?: boolean }) {
-  const _themeColors = useThemeColors();
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const _themeColors = useCockpitColors();
+  const colors = _themeColors;
   return (
     <View style={{
       backgroundColor: tint + "18",
