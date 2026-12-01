@@ -8,9 +8,10 @@ import { Segmented, StatusMark, useLayout, useOpsStyles } from "./ui";
 import { IncidentsView } from "./views/IncidentsView";
 import { OverviewView } from "./views/OverviewView";
 import { PerformanceView } from "./views/PerformanceView";
+import { SecurityView } from "./views/SecurityView";
 import { SystemView } from "./views/SystemView";
 
-type Tab = "overview" | "incidents" | "performance" | "system";
+type Tab = "overview" | "incidents" | "security" | "performance" | "system";
 
 /** "Live, updated 3 s ago". Ticks on its own timer so the rest of the screen does not re-render every second. */
 function Freshness({ ops }: { ops: OperationsData }) {
@@ -59,6 +60,7 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
       options={[
         { value: "overview", label: "Overview" },
         { value: "incidents", label: "Incidents", badge: issues.length || undefined },
+        { value: "security", label: "Security" },
         { value: "performance", label: compact ? "Speed" : "Performance" },
         { value: "system", label: "System" },
       ]}
@@ -130,6 +132,7 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
             />
           ) : null}
           {tab === "incidents" ? <IncidentsView ops={ops} issues={issues} /> : null}
+          {tab === "security" ? <SecurityView /> : null}
           {tab === "performance" ? <PerformanceView ops={ops} /> : null}
           {tab === "system" ? <SystemView ops={ops} /> : null}
         </View>
