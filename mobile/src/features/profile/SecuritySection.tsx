@@ -1,0 +1,196 @@
+/** Profile → Sign-in security: your passkeys (named when added on web, listed, removed) and your authenticator app
+ *  (set up, recovery codes shown once, remove). The server refuses removing an admin's or manager's last factor,
+ *  asks to confirm it's you first when the last sign-in was a while ago (428: StepUpPrompt, then the change is
+ *  retried), and ends every other session after a change: this device keeps going with the token it returns. */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { View, Text, TextInput, StyleSheet, ActivityIndicator } from "react-native";
+import { TouchableOpacity } from "@/src/components/HapticButtons";
+import { apiFetch, TOKEN_KEY } from "@/src/api";
+import { storage } from "@/src/utils/storage";
+import { useAuth } from "@/src/context/AuthContext";
+import { spacing, radius, fonts } from "@/src/theme";
+import type { Palette } from "@/src/theme/ThemeContext";
+import { createPasskey, passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
+import { CodeField, makeMfaStyles, RecoveryCodes, TotpSetupBlock, type TotpSetup } from "@/src/features/auth/mfaUi";
+import StepUpPrompt from "./StepUpPrompt";
+
+type Passkey = { id: string; name: string; created_at: string; last_used_at: string | null };
+type Status = { required: boolean; totp: boolean; recovery_codes_left: number; passkeys: number };
+
+const fetchSettings = () => Promise.all([apiFetch("/api/auth/mfa"), apiFetch("/api/auth/passkeys")]);
+/** A change that ended the other sessions returns this device's new one. */
+const keepSession = async (data: any) => { if (data?.token) await storage.secureSet(TOKEN_KEY, data.token); };
+
+export default function SecuritySection({ colors }: { colors: Palette }) {
+  const s = useMemo(() => ({ ...makeMfaStyles(colors), ...makeStyles(colors) }), [colors]);
+  const { user } = useAuth();
+  const [status, setStatus] = useState<Status | null>(null);
+  const [keys, setKeys] = useState<Passkey[]>([]);
+  const [name, setName] = useState("");
+  const [setup, setSetup] = useState<TotpSetup | null>(null);
+  const [code, setCode] = useState("");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null); // the remove button tapped once
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null); // waiting for "confirm it's you"
+
+  const show = useCallback(([st, pk]: any[]) => {
+    setStatus(st);
+    setKeys(pk.passkeys || []);
+  }, []);
+  useEffect(() => {
+    fetchSettings().then(show, (e) => setError(e?.message || "Couldn't load your sign-in settings."));
+  }, [show]);
+
+  const act = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      show(await fetchSettings());
+    } catch (e: any) {
+      if (e?.status === 428) setRetry(() => fn);
+      else if (!passkeyCancelled(e)) setError(e?.message || "Something went wrong.");
+    } finally {
+      setBusy(false);
+      setConfirming(null);
+    }
+  };
+
+  const addPasskey = () => act(async () => {
+    const { challenge_id, options } = await apiFetch("/api/auth/passkeys/register/options", { method: "POST" });
+    const credential = await createPasskey(options);
+    await apiFetch("/api/auth/passkeys/register/verify", {
+      method: "POST", body: JSON.stringify({ challenge_id, credential, name: name.trim() }),
+    });
+    setName("");
+  });
+
+  const remove = (key: string, path: string) =>
+    confirming === key ? act(async () => keepSession(await apiFetch(path, { method: "DELETE" }))) : setConfirming(key);
+
+  const confirmTotp = () => act(async () => {
+    const data = await apiFetch("/api/auth/mfa/totp/confirm", { method: "POST", body: JSON.stringify({ code: code.trim() }) });
+    await keepSession(data);
+    setSetup(null);
+    setCode("");
+    setCodes(data.recovery_codes);
+  });
+
+  if (!status) {
+    return (
+      <View style={s.section}>
+        <Text style={s.title}>Sign-in security</Text>
+        {error ? <Text style={s.error}>{error}</Text> : <ActivityIndicator color={colors.textSecondary} />}
+      </View>
+    );
+  }
+
+  return (
+    <View style={s.section} testID="security-section">
+      <Text style={s.title}>Sign-in security</Text>
+      {status.required ? (
+        <Text style={s.sub}>Your account needs a passkey or an authenticator app. Keep at least one.</Text>
+      ) : null}
+      {retry ? (
+        <StepUpPrompt
+          totp={status.totp}
+          passkeys={status.passkeys}
+          userId={user?.id}
+          colors={colors}
+          onCancel={() => setRetry(null)}
+          onDone={() => { const fn = retry; setRetry(null); act(fn); }}
+        />
+      ) : null}
+
+      <Text style={s.heading}>Passkeys</Text>
+      {keys.length === 0 ? <Text style={s.sub}>No passkeys yet.</Text> : null}
+      {keys.map((k) => (
+        <View key={k.id} style={s.item}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.text}>{k.name}</Text>
+            <Text style={s.sub}>
+              Added {k.created_at.slice(0, 10)}{k.last_used_at ? ` · last used ${k.last_used_at.slice(0, 10)}` : ""}
+            </Text>
+          </View>
+          <TouchableOpacity onPress={() => remove(k.id, `/api/auth/passkeys/${k.id}`)} disabled={busy}>
+            <Text style={[s.link, { color: colors.danger }]}>{confirming === k.id ? "Tap to confirm" : "Remove"}</Text>
+          </TouchableOpacity>
+        </View>
+      ))}
+      {passkeysAvailable() ? (
+        <View style={s.rowWide}>
+          <TextInput
+            style={[s.nameInput]}
+            value={name}
+            onChangeText={setName}
+            placeholder="Name, e.g. Work laptop"
+            placeholderTextColor={colors.textDisabled}
+            maxLength={60}
+          />
+          <TouchableOpacity testID="add-passkey" style={[s.btn, s.smallBtn]} onPress={addPasskey} disabled={busy}>
+            <Text style={s.btnText}>Add passkey</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <Text style={s.sub}>Add passkeys from TradeAPP on the web.</Text>
+      )}
+
+      <Text style={s.heading}>Authenticator app</Text>
+      {codes ? (
+        <RecoveryCodes codes={codes} colors={colors} onDone={() => setCodes(null)} />
+      ) : setup ? (
+        <View style={{ gap: spacing.sm }}>
+          <TotpSetupBlock setup={setup} colors={colors} />
+          <Text style={s.sub}>Enter the 6-digit code it shows.</Text>
+          <CodeField value={code} onChange={setCode} onSubmit={confirmTotp} colors={colors} />
+          <View style={s.row}>
+            <TouchableOpacity testID="totp-confirm" style={[s.btn, s.smallBtn]} onPress={confirmTotp} disabled={busy}>
+              <Text style={s.btnText}>Confirm</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setSetup(null)}>
+              <Text style={s.link}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : (
+        <View style={s.item}>
+          <Text style={[s.text, { flex: 1 }]}>
+            {status.totp ? `Set up · ${status.recovery_codes_left} recovery codes left` : "Not set up"}
+          </Text>
+          <TouchableOpacity
+            testID="totp-setup"
+            disabled={busy}
+            onPress={() => act(async () => setSetup(await apiFetch("/api/auth/mfa/totp/setup", { method: "POST" })))}
+          >
+            <Text style={s.link}>{status.totp ? "Replace" : "Set up"}</Text>
+          </TouchableOpacity>
+          {status.totp ? (
+            <TouchableOpacity onPress={() => remove("totp", "/api/auth/mfa/totp")} disabled={busy}>
+              <Text style={[s.link, { color: colors.danger }]}>{confirming === "totp" ? "Tap to confirm" : "Remove"}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
+      {error ? <Text style={s.error} testID="security-error">{error}</Text> : null}
+    </View>
+  );
+}
+
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    section: {
+      backgroundColor: c.card, borderRadius: radius.lg, padding: spacing.lg, marginBottom: spacing.md,
+      borderWidth: 1, borderColor: c.border, gap: spacing.sm,
+    },
+    title: { color: c.text, fontSize: 16, fontWeight: "700", fontFamily: fonts.heading },
+    heading: { color: c.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 1, textTransform: "uppercase", marginTop: spacing.sm },
+    item: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 6 },
+    rowWide: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" },
+    nameInput: {
+      flex: 1, minWidth: 160, backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.border, borderRadius: radius.md,
+      paddingHorizontal: spacing.md, paddingVertical: 10, color: c.text, fontSize: 14,
+    },
+    smallBtn: { paddingHorizontal: spacing.md, paddingVertical: 10 },
+  });

@@ -39,7 +39,8 @@ def run(monkeypatch, scenario):
         await db.submissions.insert_one({"id": "sub-b", "reference": "TA-9", "dealership_id": "DB", "dealer_id": "ub",
                                          "status": "pending", "vin": "WVWZZZ1KZAW000001", "year": 2020,
                                          "make_name": "VW", "model_name": "Polo", "created_at": "2026-11-01T00:00:00+00:00"})
-        tokens = {k: server.sign_token(u["id"], u["email"], u["role"]) for k, u in users.items()}
+        # Signed in fully (password and a code), just now: admins need a second factor (core.auth).
+        tokens = {k: server.sign_token(u["id"], u["email"], u["role"], amr=("pwd", "otp")) for k, u in users.items()}
         api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t")
         try:
             return await scenario(api, tokens, db)

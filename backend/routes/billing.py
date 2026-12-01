@@ -1649,9 +1649,67 @@ async def admin_update_billing_terms(
     return {"dealership_id": dealership_id, "pay_in_arrears": bool(payload.pay_in_arrears)}
 
 
+OVERVIEW_MAX_DEALERSHIPS = 2000
+
+
+def _whole_cents(k: str) -> str:
+    """SQL: the invoice field is a JSON number that is a non-negative whole number of cents (CASE, so nothing
+    that isn't a number is ever cast)."""
+    return (f"COALESCE(CASE WHEN jsonb_typeof(doc -> '{k}') = 'number' "
+            f"THEN (doc ->> '{k}')::numeric >= 0 AND (doc ->> '{k}')::numeric % 1 = 0 END, false)")
+
+
+async def _owed_by_dealership() -> tuple[dict, int]:
+    """What each dealership still owes on unpaid invoices: the debtors report's sum (unpaid part of every invoice
+    not marked paid), computed by PostgreSQL in one grouped query, so the database returns one row per dealership
+    instead of every invoice. Returns ({dealership_id: (cents, invoice_count, malformed_count)}, orphan_count).
+    An invoice is summed only if total_cents is a non-negative whole number and total_paid_cents is missing, null
+    or a non-negative whole number; any other invoice (text, negative, fractional) is left out of the sum and
+    counted as malformed, never taken as zero. Unpaid invoices whose dealership doesn't exist are counted as
+    orphans: they are in no dealer's total."""
+    inv, dlr = _db.dealer_invoices, _db.dealerships
+    pool = await inv._conn_pool()
+    await dlr._conn_pool()  # the dealerships table exists before it is joined
+    ok = (f"({_whole_cents('total_cents')} AND (COALESCE(jsonb_typeof(doc -> 'total_paid_cents'), 'null') = 'null' "
+          f"OR {_whole_cents('total_paid_cents')}))")
+    due = (f"CASE WHEN {ok} THEN GREATEST(0, (doc ->> 'total_cents')::numeric "
+           f"- COALESCE((doc ->> 'total_paid_cents')::numeric, 0)) END")
+    async with docstore._acquire(pool) as c:
+        rows = await c.fetch(f"SELECT d, SUM(due)::bigint AS cents, COUNT(*) FILTER (WHERE due > 0) AS n, "
+                             f"COUNT(*) FILTER (WHERE due IS NULL) AS bad, COUNT(*) AS cnt, "
+                             f"EXISTS (SELECT 1 FROM {dlr._tbl} x WHERE x.doc ->> 'id' = d) AS known "
+                             f"FROM (SELECT doc ->> 'dealership_id' AS d, {due} AS due FROM {inv._tbl} "
+                             f"WHERE doc ->> 'status' IS DISTINCT FROM 'paid') i GROUP BY d")
+    owed = {r["d"]: (int(r["cents"] or 0), int(r["n"]), int(r["bad"])) for r in rows if r["n"] or r["bad"]}
+    return owed, sum(int(r["cnt"]) for r in rows if not r["known"])
+
+
+async def _overview_page(after: tuple[str, str] | None, limit: int) -> list[tuple[str, str]]:
+    """(name key, id) of the next `limit` dealerships after `after` in (name, id) byte order: a keyset page, so
+    dealerships added, renamed or removed meanwhile never shift a later page onto rows already shown."""
+    coll = _db.dealerships
+    pool = await coll._conn_pool()
+    key = ("COALESCE(doc ->> 'name', '') COLLATE \"C\"", "COALESCE(doc ->> 'id', '') COLLATE \"C\"")
+    async with docstore._acquire(pool) as c:
+        rows = await c.fetch(f"SELECT {key[0]} AS k, {key[1]} AS id FROM {coll._tbl} "
+                             f"WHERE ({key[0]}, {key[1]}) > ($1, $2) ORDER BY 1, 2 LIMIT {int(limit)}",
+                             *(after or ("", "")))
+    return [(r["k"], r["id"]) for r in rows]
+
+
 @router.get("/admin/billing/overview")
-async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
-    dealerships = await _db.dealerships.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
+async def admin_billing_overview(after_name: str | None = None, after_id: str | None = None,
+                                 current: dict = Depends(_dep_require_admin)):
+    """One page of up to OVERVIEW_MAX_DEALERSHIPS in (name, id) order; while more remain, `next` is the cursor to
+    pass back as after_name/after_id for the next page."""
+    total = await _db.dealerships.count_documents({})
+    keys = await _overview_page((after_name or "", after_id) if after_id is not None else None,
+                                OVERVIEW_MAX_DEALERSHIPS + 1)
+    more, keys = len(keys) > OVERVIEW_MAX_DEALERSHIPS, keys[:OVERVIEW_MAX_DEALERSHIPS]
+    found = {d["id"]: d for d in await _db.dealerships.find({"id": {"$in": [i for _, i in keys]}}, {"_id": 0})
+             .to_list(None)}
+    dealerships = [found[i] for _, i in keys if i in found]
+    owed, orphans = await _owed_by_dealership()
     rows = []
     for d in dealerships:
         # Only recompute occasionally to keep the overview cheap; use cached value if present.
@@ -1669,8 +1727,15 @@ async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
             "wallet_credits_zar": cents_to_zar(d.get("wallet_credits_cents") or 0),
             "pay_in_arrears": pay_in_arrears,
             "suspended": (not pay_in_arrears) and balance <= 0,
+            "outstanding_zar": cents_to_zar(owed.get(d["id"], (0, 0, 0))[0]),
+            "unpaid_invoice_count": owed.get(d["id"], (0, 0, 0))[1],
+            "malformed_invoice_count": owed.get(d["id"], (0, 0, 0))[2],
+            "totals_complete": not owed.get(d["id"], (0, 0, 0))[2],  # False: outstanding_zar leaves invoices out
         })
-    return {"dealerships": rows}
+    # Say so when the list is cut short, rather than silently showing part of it.
+    return {"dealerships": rows, "total": total, "truncated": more,
+            "next": {"name": keys[-1][0], "id": keys[-1][1]} if more else None,
+            "malformed_invoices": sum(v[2] for v in owed.values()), "orphan_invoices": orphans}
 
 
 @router.get("/billing/my-summary")

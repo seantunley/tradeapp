@@ -10,10 +10,11 @@ from pdf_valuation import _build_valuation_pdf
 from core.auth import get_user_flexible
 from core.config import logger
 from core.db import db
-from core.dealerships import _can_access_submission, _get_user_dealership_id
+from core.dealerships import _get_user_dealership_id
 from core.deals import _compute_deal_profit, compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
 from core.storage import upload_pdf_bytes_to_cloudinary
+from core.tenancy import owns
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from pdf_documents.profit import _build_profit_pdf
 
@@ -61,7 +62,7 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if not await _can_access_submission(sub, current):
+    if not await owns(current, sub):
         raise HTTPException(403, "Not authorized")
     # Aug 2026 business rule: the owning dealer can download a
     # snapshot PDF at any time, regardless of whether TradeAPP has
@@ -163,7 +164,7 @@ async def download_reconditioning_pdf(sub_id: str, current: dict = Depends(get_u
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if not await _can_access_submission(sub, current):
+    if not await owns(current, sub):
         raise HTTPException(403, "Not authorized")
 
     deal = sub.get("deal") or {}

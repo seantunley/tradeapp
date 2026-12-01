@@ -732,3 +732,49 @@ def test_only_canonical_utc_charge_dates_are_invoiced_across_the_sast_month_boun
     assert invoices == {("2026-11-01", "utc"), ("2026-12-01", "dec-start")}   # canonical forms, each in its SAST month
     assert open_ == ["submissions:compact", "submissions:date-only", "submissions:naive", "submissions:offset",
                      "submissions:space", "submissions:zulu"]
+
+
+def test_overview_lists_what_each_dealer_still_owes(monkeypatch):
+    """The admin cockpit's to-do list reads unpaid invoices from the overview: only the unpaid part of valid invoices;
+    corrupt, negative or fractional amounts are left out and counted; orphans are counted; pages are keyset."""
+    async def scenario(billing, db):
+        await db.dealerships.insert_many([{"id": "D1", "name": "Owes Motors"}, {"id": "D2", "name": "Paid Up Cars"}])
+        await db.dealer_invoices.insert_many([
+            {"id": "i1", "dealership_id": "D1", "status": "issued", "total_cents": 11500, "total_paid_cents": 1500},
+            {"id": "i2", "dealership_id": "D1", "status": "partially_paid", "total_cents": 5000, "total_paid_cents": 0},
+            {"id": "i3", "dealership_id": "D2", "status": "paid", "total_cents": 9000, "total_paid_cents": 9000},
+            {"id": "i4", "dealership_id": "D1", "status": "issued", "total_cents": 2000, "total_paid_cents": None},
+            # malformed: never summed, never taken as zero
+            {"id": "b1", "dealership_id": "D1", "status": "issued", "total_cents": "abc"},
+            {"id": "b2", "dealership_id": "D1", "status": "issued"},
+            {"id": "b3", "dealership_id": "D1", "status": "issued", "total_cents": 3000, "total_paid_cents": "x"},
+            {"id": "b4", "dealership_id": "D1", "status": "issued", "total_cents": -500},
+            {"id": "b5", "dealership_id": "D1", "status": "issued", "total_cents": 1000.5},
+            {"id": "b6", "dealership_id": "D1", "status": "issued", "total_cents": 1000, "total_paid_cents": -200},
+            {"id": "b7", "dealership_id": "D1", "status": "issued", "total_cents": 1000, "total_paid_cents": 0.5},
+            # orphans: unpaid, for a dealership that doesn't exist (or none at all); a paid one isn't counted
+            {"id": "o1", "dealership_id": "GONE", "status": "issued", "total_cents": 4000},
+            {"id": "o2", "dealership_id": "GONE", "status": "paid", "total_cents": 4000, "total_paid_cents": 4000},
+            {"id": "o3", "status": "issued", "total_cents": 100},
+        ])
+        out = await billing.admin_billing_overview(current={"role": "admin"})
+
+        # Keyset pages: a dealership added before the cursor, and the shown one removed, shift nothing.
+        await db.dealerships.insert_many([{"id": "D4", "name": "Paid Up Cars"}, {"id": "D3", "name": "Zed Cars"}])
+        monkeypatch.setattr(billing, "OVERVIEW_MAX_DEALERSHIPS", 1)
+        pages = [await billing.admin_billing_overview(current={"role": "admin"})]
+        await db.dealerships.insert_one({"id": "A0", "name": "Aardvark Autos"})
+        await db.dealerships.delete_one({"id": "D1"})
+        while pages[-1]["next"]:
+            nxt = pages[-1]["next"]
+            pages.append(await billing.admin_billing_overview(after_name=nxt["name"], after_id=nxt["id"],
+                                                              current={"role": "admin"}))
+        rows = {r["id"]: (r["outstanding_zar"], r["unpaid_invoice_count"], r["malformed_invoice_count"],
+                          r["totals_complete"]) for r in out["dealerships"]}
+        return rows, out, [[d["id"] for d in p["dealerships"]] for p in pages], [p["truncated"] for p in pages]
+
+    rows, out, pages, truncated = run_with_db(monkeypatch, scenario)
+    assert rows == {"D1": (170.0, 3, 7, False), "D2": (0.0, 0, 0, True)}  # 100 + 50 + 20; seven left out, flagged
+    assert (out["truncated"], out["next"], out["malformed_invoices"], out["orphan_invoices"]) == (False, None, 7, 2)
+    assert pages == [["D1"], ["D2"], ["D4"], ["D3"]]               # (name, id) order; nothing skipped or repeated
+    assert truncated == [True, True, True, False]

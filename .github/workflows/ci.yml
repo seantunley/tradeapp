@@ -21,6 +21,7 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
     services:
       postgres:
         image: postgres:18
@@ -56,13 +57,22 @@ jobs:
           test -z "$out"
       - name: Import the app (catches missing modules and config errors)
         working-directory: backend
+        env:  # production mode (the default) requires a TLS-verified database URL; importing doesn't connect
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test?sslmode=verify-full
+          WEBAUTHN_RP_ID: tradeapp.example  # CI-only values; production also requires both
+          WEBAUTHN_ORIGINS: https://app.tradeapp.example
+          MFA_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=  # CI only: 32 "0" bytes, never a real key
         run: .venv/bin/python -c "import server; print('routes:', len(server.app.routes))"
       - name: Postgres layer tests
         working-directory: backend
-        run: .venv/bin/python -m pytest -q tests_docstore
+        timeout-minutes: 20
+        # A test still running after 5 minutes prints every thread's stack (built-in faulthandler), so a hang names
+        # itself in the log; the slowest tests are listed at the end.
+        run: .venv/bin/python -m pytest -q -o faulthandler_timeout=300 --durations=10 tests_docstore
 
   mobile:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mobile
@@ -99,6 +109,7 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -110,6 +121,7 @@ jobs:
 
   audit-python:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -120,11 +132,14 @@ jobs:
 
   audit-mobile:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Mobile dependencies (yarn audit, blocking on high/critical without an accepted exception)
+      - name: Audit gate tests (a failed or incomplete audit must never pass)
+        run: node --test .github/scripts/yarn-audit-gate.test.mjs
+      - name: Mobile dependencies and devDependencies (yarn audit, fail closed; blocking on high/critical without an accepted exception)
         working-directory: mobile
         run: node ../.github/scripts/yarn-audit-gate.mjs

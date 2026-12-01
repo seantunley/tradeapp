@@ -4,16 +4,17 @@ import { Alert, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
-import { type Dealer, COCKPIT_PALETTE } from "@/src/features/dealers/model";
+import { type Dealer } from "@/src/features/dealers/model";
 import { makeStyles } from "@/src/features/dealers/styles";
+import { useCockpitColors } from "@/src/theme/cockpit";
 
 /** Dealer list state and loading, creating dealerships, inviting users and confirmations. */
 export function useDealersData() {
-  const _themeColors = useThemeColors();
+  const _themeColors = useCockpitColors();
   // Platform-gated palette: web admin cockpit renders on charcoal; native
   // keeps the existing theme-driven palette so the native Dealers route
   // (hidden tab, admin home tile) stays byte-identical.
-  const colors = Platform.OS === "web" ? COCKPIT_PALETTE : _themeColors;
+  const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   // Safe fallback for when this screen is embedded in the web admin cockpit
   // (which is outside a bottom-tab navigator).
@@ -96,8 +97,8 @@ export function useDealersData() {
         return;
       }
     }
-    if (inviteForm.password.length < 6) {
-      setInviteError("Password must be at least 6 characters");
+    if (inviteForm.password.length < 12) {
+      setInviteError("Password must be at least 12 characters");
       return;
     }
     const digits = inviteForm.sa_id_number.replace(/\D+/g, "");
