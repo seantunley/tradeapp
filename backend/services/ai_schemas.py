@@ -46,8 +46,11 @@ def text(limit: int):
 def texts(items: int, limit: int):
     one = text(limit)
 
-    def check(v):  # a list (possibly empty: "none") of texts; anything else is not an answer
-        return [t for t in (one(x) for x in v[:items]) if t] if isinstance(v, list) else None
+    def check(v):  # a list (possibly empty: "none") of texts, every one valid; anything else is not an answer
+        if not isinstance(v, list) or len(v) > items:
+            return None
+        out = [one(x) for x in v]
+        return None if any(t is None for t in out) else out
     return check
 
 
@@ -69,10 +72,11 @@ def money_range(v):
 
 def items(limit: int, schema: dict, required: tuple = ()):
     """A list (possibly empty: "none known") of objects cut to `schema`; one lacking a `required` field is dropped."""
-    def check(v):
-        if not isinstance(v, list):
+    def check(v):  # every entry valid, or the whole list is not an answer: a broken recall is never "none"
+        if not isinstance(v, list) or len(v) > limit:
             return None
-        return [o for o in (shape(x, schema) for x in v[:limit]) if o and all(k in o for k in required)]
+        out = [shape(x, schema) for x in v]
+        return None if any(not o or not all(k in o for k in required) for o in out) else out
     return check
 
 
@@ -114,6 +118,9 @@ SCHEMAS: dict[str, dict] = {
         "whatsapp": text(3000),
     },
 }
+
+# Required lists that must not be empty (an empty buying checklist is not a useful answer).
+NONEMPTY: dict[str, tuple] = {"vehicle_insights": ("buying_checklist",)}
 
 REQUIRED: dict[str, tuple] = {
     "market_analysis": ("retail_price_estimate_zar",),

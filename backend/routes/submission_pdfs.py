@@ -95,6 +95,8 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
     # fresh, upload (best-effort), and store the pointer back on the
     # submission doc. Any upload failure is logged but does NOT block
     # the download — stale cache is self-healing on next retry.
+    from routes.submission_ai import current_ai_results
+    sub = await current_ai_results(sub)  # never print an AI result whose inputs changed since it was made
     submitter_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
     submitter = await db.users.find_one(
         {"id": submitter_id}, {"_id": 0, "email": 1, "dealer_info": 1, "profile_pic": 1, "role": 1}

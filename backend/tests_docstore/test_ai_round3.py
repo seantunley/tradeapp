@@ -178,8 +178,7 @@ def test_answers_are_cut_to_each_features_schema():
         "recalls": [{"title": "Brakes", "summary": "s", "severity": "HIGH", "extra": "x"}, "junk", {"title": 5}],
         "common_issues": "not a list", "buying_checklist": ["check A", 7, "check\x00B"], "confidence": "sure",
         "injected": "<b>hi</b>"}, ai_schemas.SCHEMAS["vehicle_insights"])
-    assert shape == {"recalls": [{"title": "Brakes", "summary": "s", "severity": "high"}],
-                     "buying_checklist": ["check A", "checkB"]}
+    assert shape is None  # strict since round 5: a list with any broken entry is not an answer at all
     tyre = ai_schemas.shape({"per_tyre_range_zar": {"low": 3000, "typical": 2000, "high": 4000},
                              "set_of_four_zar": {"low": "R 8 000", "typical": 10000, "high": 12000},
                              "total_replacement_estimate_zar": "1e9"}, ai_schemas.SCHEMAS["tyre_estimate"])

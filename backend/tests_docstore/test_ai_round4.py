@@ -100,7 +100,4 @@ def test_an_insights_answer_must_be_a_real_one(monkeypatch, fake, reply):
     from services import ai_schemas
     got = ai_schemas.shape(reply, ai_schemas.SCHEMAS["vehicle_insights"]) or {}
     missing = [k for k in ai_schemas.REQUIRED["vehicle_insights"] if k not in got]
-    if reply.get("recalls") and isinstance(reply["recalls"], list):
-        assert got["recalls"] == []  # a recall without a title and summary is dropped
-    else:
-        assert missing  # refused (502) at the endpoint: test_answers_in_the_wrong_shape_are_not_stored
+    assert missing  # refused (502): a broken recall list is never "none known", an empty checklist no answer
