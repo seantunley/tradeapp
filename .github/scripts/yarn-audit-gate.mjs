@@ -17,11 +17,15 @@ const SEVERE = ["high", "critical"];
 const BITS = { info: 1, low: 2, moderate: 4, high: 8, critical: 16 };
 const IGNORED = new Set(["warning", "info"]); // yarn's notices; anything else unexpected fails
 
-const isCount = (n) => Number.isInteger(n) && n >= 0;
+const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
+const text = (v) => typeof v === "string" && v.trim() !== "";
+const EXCEPTION_FIELDS = ["id", "package", "severity", "reason", "scope", "owner", "expires"];
 
 /** A real calendar date written YYYY-MM-DD (2027-02-30 is not one). */
 export function isIsoDate(s) {
-  return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s;
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + "T00:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; // 2027-13-01 is NaN, never a throw
 }
 
 /** The verdict for one audit run: its stdout, how the process ended ({status, signal, error}), the exceptions and
@@ -30,6 +34,7 @@ export function evaluate(output, exit, exceptions, today) {
   const problems = [];
   const notes = [];
   const rows = []; // high/critical advisory rows
+  const listedPaths = new Set(); // advisory + path: yarn lists each once
   const summaries = [];
   const lines = String(output || "").split("\n").filter((l) => l.trim());
   if (exit?.error) problems.push(`yarn audit could not run: ${exit.error.code || exit.error.message}`);
@@ -44,8 +49,14 @@ export function evaluate(output, exit, exceptions, today) {
     }
     if (row?.type === "auditAdvisory") {
       const a = row.data?.advisory;
-      if (!a?.github_advisory_id || !a?.module_name || !(a?.severity in BITS)) problems.push("an advisory row without an id, package or known severity");
-      else if (SEVERE.includes(a.severity)) rows.push(a);
+      const path = row.data?.resolution?.path;
+      if (!text(a?.github_advisory_id) || !text(a?.module_name) || !Object.hasOwn(BITS, a?.severity) || !text(path))
+        problems.push("an advisory row without an id, package, known severity or path");
+      else if (listedPaths.has(a.github_advisory_id + " " + path)) problems.push(`advisory ${a.github_advisory_id} listed twice for ${path}`);
+      else {
+        listedPaths.add(a.github_advisory_id + " " + path);
+        if (SEVERE.includes(a.severity)) rows.push(a);
+      }
     } else if (row?.type === "auditSummary") {
       summaries.push({ data: row.data, last: i === lines.length - 1 });
     } else if (row?.type === "error") {
@@ -72,7 +83,9 @@ export function evaluate(output, exit, exceptions, today) {
   }
 
   const usable = exceptions.filter((ex) => {
-    if (!ex.id || !ex.package || !SEVERE.includes(ex.severity)) problems.push(`exception ${ex.id ?? "?"} needs an id, package and high/critical severity`);
+    const missing = EXCEPTION_FIELDS.filter((f) => !text(ex?.[f]));
+    if (missing.length) problems.push(`exception ${text(ex?.id) ? ex.id : "?"} is missing ${missing.join(", ")}`);
+    else if (!SEVERE.includes(ex.severity)) problems.push(`exception ${ex.id}: severity must be high or critical`);
     else if (!isIsoDate(ex.expires)) problems.push(`exception ${ex.id}: expiry ${JSON.stringify(ex.expires)} is not a YYYY-MM-DD date`);
     else if (ex.expires < today) problems.push(`exception for ${ex.package} ${ex.id} expired on ${ex.expires}`);
     else return true;
