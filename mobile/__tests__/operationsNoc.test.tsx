@@ -11,6 +11,8 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockA
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
 
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
+const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
+let mockStored: any;
 
 const minute = (i: number, requests: number, errors = 0) =>
   ({ at: new Date(Date.parse("2026-12-01T10:00:00Z") + i * 60000).toISOString(), requests, server_errors: errors, p95_ms: 40 + i });
@@ -30,17 +32,18 @@ const RESPONSES: Record<string, any> = {
     outbound: [row("Kredo", { requests: 10, per_minute: 2, server_errors: 2, error_rate: 0.2 })],
     series: { api: [minute(0, 10)], providers: { Kredo: [minute(0, 2, 1)] } } },
   "/api/operations/database": { connections: { by_state: { active: 3, idle: 6 }, total: 9, max: 10, pool: { size: 5, idle: 2, max: 10 } },
-    running: [], waiting_locks: 0, cache_hit_ratio: 0.99, deadlocks: 0, commits: 1000, rollbacks: 2, temp_bytes: 0,
+    running: [{ pid: 7, state: "active", wait_event_type: "Lock", wait_event: "tuple", seconds: 2, query: { statement: "UPDATE users SET name = ? WHERE id = ?", id: "a1" } }],
+    complete: true, age_seconds: 1, waiting_locks: 0, cache_hit_ratio: 0.99, deadlocks: 0, commits: 1000, rollbacks: 2, temp_bytes: 0,
     size: { bytes: 80e6, limit_bytes: null, limit_source: "not configured" }, tables: [{ name: "submissions", bytes: 1e6, rows: 100, dead_rows: 1 }],
     replication: { status: "measured", replicas: [] }, instance_disk: { total_bytes: 100, used_bytes: 50, free_bytes: 50 } },
   "/api/operations/encryption": { checked_at: "2026-12-01T10:00:00Z", checks: [
     { id: "database_in_transit", label: "Database connection encrypted (TLS)", status: "ok", detail: "TLSv1.3" },
     { id: "mfa_key", label: "MFA secret encryption key loaded", status: "fail" }] },
-  "/api/operations/history": { hours: 12, points: [] },
+  "/api/operations/history": { hours: 12, status: "available", minutes: 2, points: [], totals: [] },
 };
 function respond(path: string, options?: any) {
-  if (options?.method === "PUT") return Promise.resolve({ thresholds: {} });
-  if (path.startsWith("/api/operations/thresholds")) return Promise.reject(new Error("not stored yet")); // defaults apply
+  if (options?.method === "PATCH") return mockStored.patch ?? Promise.resolve({ thresholds: DEFAULT_THRESHOLDS, revision: 4 });
+  if (path.startsWith("/api/operations/thresholds")) return Promise.resolve(mockStored);
   const key = Object.keys(RESPONSES).find((k) => path.startsWith(k));
   return key ? Promise.resolve(RESPONSES[key]) : Promise.reject(new Error(`unexpected ${path}`));
 }
@@ -55,6 +58,7 @@ const ops = () => ({
 describe("operations NOC views", () => {
   beforeEach(() => {
     mockApiFetch.mockReset();
+    mockStored = { thresholds: DEFAULT_THRESHOLDS, revision: 3, can_change: true };
     mockApiFetch.mockImplementation(respond);
   });
 
@@ -104,17 +108,37 @@ describe("operations NOC views", () => {
     expect(screen.queryByTestId("noc-wall")).toBeNull();
   });
 
-  test("thresholds need a reason, and the change is sent to the server", async () => {
+  test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));
-    await fireEvent.changeText(screen.getByTestId("th-api_p95_ms-warn"), "400");
+    await fireEvent.changeText(await screen.findByTestId("th-api_p95_ms-warn"), "400");
     expect(screen.getByTestId("th-save").props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(screen.getByTestId("th-reason"), "Tighter target for launch");
     await fireEvent.press(screen.getByTestId("th-save"));
-    await waitFor(() => expect(mockApiFetch.mock.calls.some(([, o]) => o?.method === "PUT")).toBe(true));
-    const put = mockApiFetch.mock.calls.find(([, o]) => o?.method === "PUT")!;
-    const body = JSON.parse(put[1].body);
-    expect(body.values.api_p95_ms).toEqual({ warn: 400, crit: 800 });
-    expect(body.reason).toBe("Tighter target for launch");
+    await waitFor(() => expect(mockApiFetch.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(true));
+    const body = JSON.parse(mockApiFetch.mock.calls.find(([, o]) => o?.method === "PATCH")![1].body);
+    expect(body).toEqual({ revision: 3, values: { api_p95_ms: { warn: 400, crit: 800 } }, reason: "Tighter target for launch" });
+  });
+
+  test("a change someone else beat is not saved and says so; a level past its range can't be saved", async () => {
+    mockStored.patch = Promise.reject(Object.assign(new Error("conflict"), { status: 409 }));
+    mockStored.patch.catch(() => undefined);
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));
+    await fireEvent.changeText(await screen.findByTestId("th-api_error_rate-crit"), "7");
+    expect(screen.getByText("Between 0 and 1")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("th-api_error_rate-crit"), "0.2");
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Noisy provider week");
+    await fireEvent.press(screen.getByTestId("th-save"));
+    expect(await screen.findByText(/someone else changed the levels/)).toBeTruthy();
+  });
+
+  test("an admin who is not an operator sees the levels read only", async () => {
+    mockStored.can_change = false;
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));
+    expect(await screen.findByTestId("th-api_p95_ms-warn")).toBeTruthy();
+    expect(screen.queryByTestId("th-save")).toBeNull();
+    expect(screen.getByText(/Read only/)).toBeTruthy();
   });
 });

@@ -20,6 +20,8 @@ export type Endpoints = { scope: string; accuracy: string; minutes: number; rows
 export type Flows = {
   scope: string;
   accuracy: string;
+  /** What outbound counting covers and how a failure is classed. */
+  outbound_scope?: string;
   minutes: number;
   inbound: { requests: number; per_minute: number; server_errors: number };
   outbound: MeterRow[];
@@ -37,36 +39,54 @@ export type TopologyNode = {
 
 export type Topology = { nodes: TopologyNode[]; edges: { from: string; to: string }[]; flows: MeterRow[] };
 
+/** Every figure is null when it didn't arrive within the server's deadline (unknown, not zero). */
 export type Database = {
-  connections: { by_state: Record<string, number>; total: number; max: number; pool: { size: number; idle: number; max: number } };
-  running: { pid: number; state: string; wait_event_type: string | null; seconds: number; query: string }[];
-  waiting_locks: number;
+  connections: { by_state: Record<string, number>; total: number; max: number; pool: { size: number; idle: number; max: number } } | null;
+  /** A statement's shape without its values (literals, numbers and comments removed) and an id to match it by. */
+  running: { pid: number; state: string; wait_event_type: string | null; wait_event: string | null; seconds: number | null;
+    query: { statement: string; id: string } | null }[] | null;
+  waiting_locks: number | null;
   cache_hit_ratio: number | null;
-  deadlocks: number;
-  commits: number;
-  rollbacks: number;
-  temp_bytes: number;
-  size: { bytes: number; limit_bytes: number | null; limit_source: string };
-  tables: { name: string; bytes: number; rows: number; dead_rows: number }[];
-  replication: { status: string; replicas: { application_name: string; state: string; sync_state: string; replay_lag_seconds: number | null }[] };
+  deadlocks: number | null;
+  commits: number | null;
+  rollbacks: number | null;
+  temp_bytes: number | null;
+  size: { bytes: number | null; limit_bytes: number | null; limit_source: string };
+  tables: { name: string; bytes: number; rows: number; dead_rows: number }[] | null;
+  /** none_visible: this database user sees no replica; a managed provider's replicas may still exist. */
+  replication: { status: "measured" | "none_visible" | "not_permitted" | "unknown";
+    replicas: { application_name: string; state: string; sync_state: string; replay_lag_seconds: number | null }[] };
   instance_disk: { total_bytes?: number; used_bytes?: number; free_bytes?: number; status?: string };
+  complete: boolean;
+  age_seconds: number;
 };
 
 export type EncryptionCheck = { id: string; label: string; status: "ok" | "warn" | "fail" | "provider" | "not_measured"; detail?: string; days_left?: number };
 
 export type Encryption = { checked_at: string; checks: EncryptionCheck[] };
 
+/** One stored bucket (backend core/operations_store.history). A bucket nobody reported is absent: unknown, not zero. */
+export type HistoryBucket = {
+  at: string;
+  minutes: number;
+  /** Share of the bucket's minutes that were reported (below 1: partial, or an outage). */
+  coverage: number;
+  requests: number | null;
+  errors: number | null;
+  requests_per_minute: number | null;
+  errors_per_minute: number | null;
+  /** The bucket's own p95 from the merged requests (within 2%), not an average of minutes. */
+  api_p95_ms: number | null;
+  database_ms: number | null;
+  db_size_bytes: number | null;
+  connections: number | null;
+};
+
 export type HistoryRange = {
   hours: number;
-  points: {
-    instance: string;
-    at: string;
-    minutes: number;
-    database_ms: number | null;
-    api_p95_ms: number | null;
-    requests: number | null;
-    errors: number | null;
-    db_size_bytes: number | null;
-    connections: number | null;
-  }[];
+  status: "available" | "not_configured";
+  minutes?: number;
+  truncated?: boolean;
+  points: (HistoryBucket & { instance: string })[];
+  totals: (HistoryBucket & { servers: number })[];
 };

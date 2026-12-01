@@ -1,3 +1,5 @@
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -35,6 +37,14 @@ app = FastAPI(
     redoc_url="/api/redoc",
 )
 api_router = APIRouter(prefix="/api")
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(request, exc):
+    """422 with what was wrong and where, without the submitted values: they may be secrets, and NaN or Infinity
+    can't be written as JSON (the default handler then failed with a 500)."""
+    return JSONResponse(status_code=422, content={"detail": [{k: e[k] for k in ("type", "loc", "msg") if k in e}
+                                                             for e in exc.errors()]})
 
 
 # ============ TradeAPP Rewards helpers ============
@@ -254,7 +264,7 @@ _init_billing(
 app.include_router(billing_router)
 
 
-from routes.operations import router as operations_router, observe as observe_operations, collector_loop, register_job
+from routes.operations import router as operations_router, collector_loop, register_job
 api_router.include_router(operations_router)
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
@@ -327,7 +337,7 @@ async def _operations_metrics(request, call_next):
             # Only registered route templates, never user-supplied URLs or identifiers.
             module = template.split("/")[2] if template.startswith("/api/") else "other"
             elapsed = (monotonic() - start) * 1000
-            observe_operations(status, elapsed, module)
+            ops_telemetry.modules.add(module, status, elapsed)
             ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed)
 
 

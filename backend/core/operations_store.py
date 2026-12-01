@@ -10,16 +10,44 @@ from urllib.parse import urlsplit
 import asyncpg
 import httpx
 
+from core.ops_telemetry import bucket_ms
+
 INSTANCE = uuid.uuid4().hex
 STARTED = datetime.now(timezone.utc)
 # Who this server process is, so a problem can say which server raised it and where it ran.
 IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "started_at": STARTED.isoformat()}
 STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
 
+HISTORY_ROWS = 20000
+# Per (server, bucket) and per bucket across servers (GROUPING SETS: instance NULL). The p95 walks the merged
+# histogram buckets in order to the one holding the 95th percentile request.
+HISTORY_SQL = """
+WITH m AS (
+  SELECT instance, date_bin(make_interval(mins => $2), observed_at, timestamptz '2000-01-01') AS at, payload
+  FROM ops.history WHERE observed_at > now() - make_interval(hours => $1) AND payload ? 'minute'),
+h AS (
+  SELECT instance, at, kv.key::int AS b, sum(kv.value::bigint) AS n
+  FROM m, jsonb_each_text(m.payload->'hist') kv GROUP BY GROUPING SETS ((instance, at, kv.key), (at, kv.key))),
+c AS (
+  SELECT instance, at, b, sum(n) OVER (PARTITION BY instance, at ORDER BY b) AS cum,
+         sum(n) OVER (PARTITION BY instance, at) AS total FROM h),
+p AS (
+  SELECT DISTINCT ON (instance, at) instance, at, b FROM c WHERE cum >= ceil(total * 0.95) ORDER BY instance, at, b),
+s AS (
+  SELECT instance, at, count(DISTINCT payload->>'minute') AS minutes_reported, count(DISTINCT instance) AS servers,
+         sum((payload->>'requests')::bigint) AS requests, sum((payload->>'errors')::bigint) AS errors,
+         avg((payload->>'database_ms')::float) AS database_ms, max((payload->>'db_size_bytes')::bigint) AS db_size_bytes,
+         avg((payload->>'connections')::float) AS connections
+  FROM m GROUP BY GROUPING SETS ((instance, at), (at)))
+SELECT s.*, p.b AS p95_bucket FROM s LEFT JOIN p ON p.instance IS NOT DISTINCT FROM s.instance AND p.at = s.at
+ORDER BY s.at DESC, s.instance NULLS FIRST LIMIT $3"""
+
+
 class OperationsStore:
     def __init__(self):
         self.pool = None
         self._connect_lock = asyncio.Lock()
+        self.written_through = None  # the last minute of this server's history stored
 
     async def connect(self):
         if not os.getenv("OPS_DATABASE_URL"):
@@ -38,7 +66,8 @@ class OperationsStore:
                 self.pool.terminate()
             self.pool = None
 
-    async def publish(self, snapshot):
+    async def publish(self, snapshot, minutes=()):
+        """The latest snapshot, its incidents, and complete minutes of history (routes/operations.history_minutes)."""
         if not await self.connect():
             return
         async with self.pool.acquire(timeout=2) as conn:
@@ -84,34 +113,43 @@ class OperationsStore:
                     ON CONFLICT(instance,service) WHERE resolved_at IS NULL DO UPDATE SET last_seen=now()""")
                 await conn.execute("""UPDATE ops.incidents SET resolved_at=now()
                     WHERE instance=$1 AND service='heartbeat' AND resolved_at IS NULL""", INSTANCE)
-                await conn.execute("""INSERT INTO ops.history(instance,observed_at,payload)
-                    VALUES($1,date_trunc('minute',now()),$2::jsonb)
-                    ON CONFLICT(instance,observed_at) DO UPDATE SET payload=EXCLUDED.payload""", INSTANCE, json.dumps(snapshot))
+                if minutes:
+                    await conn.executemany("""INSERT INTO ops.history(instance,observed_at,payload)
+                        VALUES($1,to_timestamp($2::bigint*60),$3::jsonb)
+                        ON CONFLICT(instance,observed_at) DO UPDATE SET payload=EXCLUDED.payload""",
+                        [(INSTANCE, m["minute"], json.dumps(m)) for m in minutes])
                 await conn.execute("DELETE FROM ops.history WHERE observed_at < now()-interval '7 days'")
                 await conn.execute("DELETE FROM ops.snapshots WHERE observed_at < now()-interval '7 days'")
                 await conn.execute("DELETE FROM ops.incidents WHERE resolved_at < now()-interval '90 days'")
+        if minutes:
+            self.written_through = minutes[-1]["minute"]
 
     async def history(self, hours=1):
-        """Per instance, minutes averaged into buckets of max(1, hours*60/360) minutes, newest first. Requests and
-        errors are summed over the bucket (exact); latencies and sizes are averaged."""
+        """Stored minutes in buckets of max(1, hours*60/360) minutes, newest first: per server (points) and all
+        servers together (totals). Requests and errors are exact sums of complete minutes; p95 is the percentile of
+        the whole bucket from the merged histograms (within 2%), not an average of minutes. coverage: the share of
+        the bucket's minutes that were reported, so a partial bucket or an outage shows as such; a bucket with no
+        report is absent (unknown), never zero. None when the store is not configured."""
         if not await self.connect():
-            return []
+            return None
         step = max(1, hours * 60 // 360)
         async with self.pool.acquire(timeout=2) as conn:
-            rows = await conn.fetch("""SELECT instance,
-                    date_bin(make_interval(mins => $2), observed_at, timestamptz '2000-01-01') AS at,
-                    avg((payload->'database'->>'latency_ms')::float) AS database_ms,
-                    avg((payload->'api'->>'p95_ms')::float) AS api_p95_ms,
-                    sum((payload->'api'->>'requests')::int) AS requests,
-                    sum((payload->'api'->>'errors')::int) AS errors,
-                    max((payload->'database'->>'size_bytes')::bigint) AS db_size_bytes,
-                    avg((payload->'database'->'stats'->>'numbackends')::float) AS connections
-                FROM ops.history WHERE observed_at > now() - make_interval(hours => $1)
-                GROUP BY 1, 2 ORDER BY 2 DESC LIMIT 4000""", hours, step)
-        return [{"instance": r["instance"], "at": r["at"].isoformat(), "minutes": step,
-                 **{k: (round(r[k], 2) if isinstance(r[k], float) else r[k])
-                    for k in ("database_ms", "api_p95_ms", "requests", "errors", "db_size_bytes", "connections")}}
-                for r in rows]
+            rows = await conn.fetch(HISTORY_SQL, hours, step, HISTORY_ROWS + 1)
+        out = {"points": [], "totals": [], "minutes": step, "truncated": len(rows) > HISTORY_ROWS}
+        for r in rows[:HISTORY_ROWS]:
+            minutes = r["minutes_reported"]
+            point = {"at": r["at"].isoformat(), "minutes": step, "coverage": round(minutes / step, 3),
+                     "requests": r["requests"], "errors": r["errors"],
+                     "requests_per_minute": round(r["requests"] / minutes, 2) if r["requests"] is not None else None,
+                     "errors_per_minute": round(r["errors"] / minutes, 2) if r["errors"] is not None else None,
+                     "api_p95_ms": bucket_ms(r["p95_bucket"]) if r["p95_bucket"] is not None else None,
+                     **{k: (round(r[k], 2) if isinstance(r[k], float) else r[k])
+                        for k in ("database_ms", "db_size_bytes", "connections")}}
+            if r["instance"] is None:
+                out["totals"].append({**point, "servers": r["servers"]})
+            else:
+                out["points"].append({"instance": r["instance"], **point})
+        return out
 
     async def read(self):
         if not await self.connect():

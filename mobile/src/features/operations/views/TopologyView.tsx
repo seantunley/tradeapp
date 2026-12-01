@@ -74,7 +74,7 @@ export function TopologyView() {
           ))}
         </View>
       </Card>
-      <Card title="Data flows" hint={f ? `Last 5 minutes. ${f.scope}. ${f.accuracy}.` : "Loading"}>
+      <Card title="Data flows" hint={f ? `Last 5 minutes. ${f.scope}. ${f.accuracy}.${f.outbound_scope ? ` Outbound: ${f.outbound_scope}.` : ""}` : "Loading"}>
         {f ? (
           <View style={{ gap: 14 }}>
             <Text style={s.body}>

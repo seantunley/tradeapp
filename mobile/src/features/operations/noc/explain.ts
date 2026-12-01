@@ -3,7 +3,7 @@
  * Pure, so the wording is tested without rendering. Keep the steps in line with runbooks.ts and the Operations
  * Centre document, section 7.
  */
-import { LIMITS, formatClock, formatDateTime, formatMs, formatNumber, formatSpan, parseTime, serviceName, type Issue } from "../model";
+import { limitsOf, formatClock, formatDateTime, formatMs, formatNumber, formatSpan, parseTime, serviceName, type Issue } from "../model";
 import type { Identity, Instance, Snapshot } from "../types";
 
 export type Explanation = {
@@ -79,22 +79,22 @@ function api(report: Partial<Snapshot> | null | undefined, label: string): Pick<
   if (a) {
     evidence.push(
       label + ", last minute: " + formatNumber(a.requests) + " requests, " + formatNumber(a.errors) +
-        " failed with a server error, slowest 5% took " + formatMs(a.p95_ms) + " (limit " + LIMITS.apiMs + " ms).",
+        " failed with a server error, slowest 5% took " + formatMs(a.p95_ms) + " (limit " + limitsOf(report).apiMs + " ms).",
     );
   }
   const rows = report?.endpoints ?? [];
   const failing = rows.filter((r) => r.server_errors > 0).sort((x, y) => y.server_errors - x.server_errors).slice(0, 3);
-  const slow = rows.filter((r) => (r.p95_ms ?? 0) > LIMITS.apiMs).sort((x, y) => (y.p95_ms ?? 0) - (x.p95_ms ?? 0)).slice(0, 3);
+  const slow = rows.filter((r) => (r.p95_ms ?? 0) > limitsOf(report).apiMs).sort((x, y) => (y.p95_ms ?? 0) - (x.p95_ms ?? 0)).slice(0, 3);
   for (const r of failing) {
     const at = parseTime(r.last_server_error);
     evidence.push(r.key + ": " + r.server_errors + " of " + r.requests + " failed" + (at != null ? ", last at " + formatDateTime(at) : "") + ".");
   }
   for (const r of slow) if (!failing.includes(r)) evidence.push(r.key + ": slowest 5% took " + formatMs(r.p95_ms) + ".");
-  if (a && !a.errors && (a.p95_ms == null || a.p95_ms <= LIMITS.apiMs))
+  if (a && !a.errors && (a.p95_ms == null || a.p95_ms <= limitsOf(report).apiMs))
     evidence.push("Nothing failed or was slow in the last minute. It closes on the next healthy minute with traffic.");
   return {
     meaning:
-      "Requests to the API failed with a server error (5xx), or the slowest 5% took longer than " + LIMITS.apiMs +
+      "Requests to the API failed with a server error (5xx), or the slowest 5% took longer than " + limitsOf(report).apiMs +
       " ms. Users see errors or a slow app on the routes listed.",
     evidence,
     steps: [
@@ -113,7 +113,7 @@ function database(issue: Issue, report: Partial<Snapshot> | null | undefined, la
   const failed = issue.title === "The database is not responding";
   const used = d?.pool_size != null && d.pool_idle != null ? d.pool_size - d.pool_idle : null;
   const evidence = [
-    label + ": " + (d?.status === "failed" ? "the last test query got no answer within 3 seconds" : "test query answered in " + formatMs(d?.latency_ms) + " (limit " + LIMITS.databaseMs + " ms)") + ".",
+    label + ": " + (d?.status === "failed" ? "the last test query got no answer within 3 seconds" : "test query answered in " + formatMs(d?.latency_ms) + " (limit " + limitsOf(report).databaseMs + " ms)") + ".",
   ];
   if (used != null && d?.pool_max) evidence.push("Connections from this server: " + used + " of " + d.pool_max + " in use.");
   return {

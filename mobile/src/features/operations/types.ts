@@ -40,7 +40,10 @@ export type Snapshot = {
     pool_max?: number;
     stats?: Record<string, number> | null;
   };
-  api: { requests: number; errors: number; p95_ms: number | null; scope: string };
+  /** The last complete minute; requests null: this server was not running for all of it (unknown). */
+  api: { requests: number | null; errors: number | null; p95_ms: number | null; scope: string; minute?: string };
+  /** The critical levels the server raised this snapshot's incidents at (the shared thresholds). */
+  limits?: { api_p95_ms: number; api_error_rate: number; db_latency_ms: number };
   services: ServiceStatus[];
   incidents: Observation[];
   deployment: { version: string | null; region: string | null };

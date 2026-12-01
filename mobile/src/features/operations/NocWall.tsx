@@ -72,8 +72,8 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
   const dbMs = ops.data?.database.latency_ms ?? null;
   const [start, end] = span(ep.data?.series);
   const d = db.data;
-  const connPct = d ? (d.connections.total / d.connections.max) * 100 : null;
-  const sizePct = d?.size.limit_bytes ? (d.size.bytes / d.size.limit_bytes) * 100 : null;
+  const connPct = d?.connections ? (d.connections.total / d.connections.max) * 100 : null;
+  const sizePct = d?.size.limit_bytes && d.size.bytes != null ? (d.size.bytes / d.size.limit_bytes) * 100 : null;
   const headColor = color(head.level);
 
   return (
@@ -148,7 +148,7 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
           ) : panel === 1 ? (
             <Grid>
               <Gauge label="Connections" percent={connPct} level={levelFor(th, "db_connections_pct", connPct)}
-                detail={d ? `${d.connections.total} of ${d.connections.max}` : "Loading"} />
+                detail={d ? (d.connections ? `${d.connections.total} of ${d.connections.max}` : "Unknown: no answer in time") : "Loading"} />
               <Gauge label="Size of plan" percent={sizePct} level={levelFor(th, "db_size_pct", sizePct)}
                 detail={d?.size.limit_bytes ? "Against OPS_DB_SIZE_LIMIT_GB" : "Plan limit not configured"} />
               <Gauge label="Cache hit" percent={d?.cache_hit_ratio == null ? null : d.cache_hit_ratio * 100}

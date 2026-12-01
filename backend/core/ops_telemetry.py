@@ -2,10 +2,11 @@
 process, over the last 15 minutes in one-minute buckets. Counts and errors are exact. Latency goes into
 log-scale buckets 4% wide and a percentile is reported at its bucket's geometric centre, so it is within 2% of the
 true value (ACCURACY) with no stored samples; memory stays bounded however many requests arrive, and histograms
-from several instances add up exactly.
+from several instances or minutes add up exactly.
 
-Keys are route templates (never raw URLs or ids) and provider names derived from the host, capped at MAX_KEYS.
-ponytail: per process; a multi-replica view comes from the operations store, which merges instance snapshots."""
+A minute before this process started is unknown (None), never zero. Keys are route templates (never raw URLs or
+ids) and provider names from an explicit host list, capped at MAX_KEYS.
+ponytail: per process; a multi-replica view comes from the operations store, which merges instance minutes."""
 from __future__ import annotations
 
 import math
@@ -13,28 +14,38 @@ import time
 
 RATIO = 1.04  # bucket width
 ACCURACY = "percentiles within 2% (log buckets); counts exact"
+OUTBOUND_SCOPE = ("calls made with httpx.AsyncClient (every provider client in this app); timed to the response "
+                  "headers, so a streamed body's transfer is not included; 4xx, 429 and no answer count as failures")
 WINDOW = 15  # minutes kept
 MAX_KEYS = 400
 
-# Host fragment -> provider shown in the data flow view. Unknown hosts count as "other" (no hostname is kept).
-PROVIDERS = (
-    ("kredo", "Kredo"), ("transunion", "TransUnion"), ("cartrust", "CarTrust"), ("autotrader", "AutoTrader"),
-    ("cars.co.za", "Cars.co.za"), ("outvin", "OutVIN"), ("landrover", "Land Rover OSH"), ("mbtools", "MB Tools"),
-    ("vinrequest", "VIN Request"), ("cloudflare", "Cloudflare Turnstile"), ("pwnedpasswords", "HIBP"),
-    ("openai", "OpenAI"), ("anthropic", "Anthropic"), ("googleapis", "Google (FCM)"), ("push.apple", "Apple Push"),
-    ("resend", "E-mail"), ("sendgrid", "E-mail"), ("mailgun", "E-mail"), ("amazonaws", "Storage"),
-    ("r2.cloudflarestorage", "Storage"), ("vercel", "Vercel"), ("railway", "Railway"),
-)
+# Registered domain -> provider shown in the data flow view. A host matches its domain exactly or as a subdomain;
+# anything else is "Other" (no hostname is kept).
+PROVIDERS = {
+    "kredo.co.za": "Kredo", "transunion.co.za": "TransUnion", "cartrust.co.za": "CarTrust",
+    "autotrader.co.za": "AutoTrader", "cars.co.za": "Cars.co.za", "outvin.com": "OutVIN",
+    "osh.landrover.com": "Land Rover OSH", "mbtools.com": "MB Tools", "vinrequest.xyz": "VIN Request",
+    "challenges.cloudflare.com": "Cloudflare Turnstile", "pwnedpasswords.com": "HIBP",
+    "api.openai.com": "OpenAI", "api.anthropic.com": "Anthropic", "googleapis.com": "Google (FCM)",
+    "push.apple.com": "Apple Push", "resend.com": "E-mail", "amazonaws.com": "Storage",
+    "r2.cloudflarestorage.com": "Storage", "api.vercel.com": "Vercel", "railway.app": "Railway",
+}
 
 
 def provider(host: str | None) -> str:
-    host = (host or "").lower()
-    return next((name for frag, name in PROVIDERS if frag in host), "Other")
+    parts = (host or "").lower().rstrip(".").split(".")
+    for i in range(len(parts) - 1):  # the host itself, then each parent domain
+        name = PROVIDERS.get(".".join(parts[i:]))
+        if name:
+            return name
+    return "Other"
 
 
 class Meter:
-    def __init__(self) -> None:
+    def __init__(self, client_errors_fail: bool = False) -> None:
         self.minutes: dict[int, dict[str, list]] = {}
+        self.since = int(time.time() // 60)  # the minute this process started counting
+        self.client_errors_fail = client_errors_fail  # outbound: a 4xx or 429 from a provider is our failure
 
     def add(self, key: str, status: int, ms: float, now: float | None = None) -> None:
         minute = int((now or time.time()) // 60)
@@ -47,10 +58,11 @@ class Meter:
         if row is None:
             if len(bucket) >= MAX_KEYS:
                 key = "(other)"
-            row = bucket.setdefault(key, [0, 0, 0, {}, None])
+            row = bucket.setdefault(key, [0, 0, 0, {}, None, 0])
         row[0] += 1
         if 400 <= status < 500:
             row[1] += 1
+            row[5] += status == 429
         elif status >= 500:
             row[2] += 1
             row[4] = now or time.time()
@@ -58,36 +70,53 @@ class Meter:
         row[3][b] = row[3].get(b, 0) + 1
 
     def summary(self, minutes: int = 5, now: float | None = None) -> list[dict]:
-        """One row per key over the last `minutes`, busiest first."""
-        start = int((now or time.time()) // 60) - minutes + 1
+        """One row per key over the `minutes` ending with the minute of `now`, busiest first."""
+        end = int((now or time.time()) // 60)
         rows: dict[str, list] = {}
         for minute, bucket in self.minutes.items():
-            if minute < start:
+            if not end - minutes < minute <= end:
                 continue
-            for key, (n, e4, e5, hist, last) in bucket.items():
-                acc = rows.setdefault(key, [0, 0, 0, {}, None])
+            for key, (n, e4, e5, hist, last, e429) in bucket.items():
+                acc = rows.setdefault(key, [0, 0, 0, {}, None, 0])
                 acc[0] += n
                 acc[1] += e4
                 acc[2] += e5
                 _merge(acc[3], hist)
                 acc[4] = max(filter(None, (acc[4], last)), default=None)
+                acc[5] += e429
         out = [{"key": k, "requests": n, "per_minute": round(n / minutes, 1), "client_errors": e4, "server_errors": e5,
-                "error_rate": round(e5 / n, 4) if n else 0, "p50_ms": _pct(h, 50), "p95_ms": _pct(h, 95),
-                "p99_ms": _pct(h, 99), "last_server_error": last and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last))}
-               for k, (n, e4, e5, h, last) in rows.items()]
+                "throttled": e429, "error_rate": round(((e4 if self.client_errors_fail else 0) + e5) / n, 4) if n else 0,
+                "p50_ms": _pct(h, 50), "p95_ms": _pct(h, 95), "p99_ms": _pct(h, 99),
+                "last_server_error": last and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last))}
+               for k, (n, e4, e5, h, last, e429) in rows.items()]
         return sorted(out, key=lambda r: -r["requests"])
 
+    def totals(self, minute: int) -> dict | None:
+        """Every key added up for one minute (epoch minutes), with its merged latency histogram. None: this process
+        was not running for the whole minute, so it is unknown (not zero)."""
+        if minute <= self.since:
+            return None
+        rows = self.minutes.get(minute, {}).values()
+        hist: dict = {}
+        for r in rows:
+            _merge(hist, r[3])
+        return {"requests": sum(r[0] for r in rows), "client_errors": sum(r[1] for r in rows),
+                "errors": sum(r[2] for r in rows), "hist": hist}
+
     def series(self, key: str | None = None, now: float | None = None) -> list[dict]:
-        """Per-minute requests, server errors and p95 for one key (or all keys), oldest first, gaps as zero."""
+        """Per-minute requests, server errors and p95 for one key (or all keys), oldest first. A minute with no
+        traffic is zero; one before this process started is None (unknown)."""
         end = int((now or time.time()) // 60)
         points = []
         for minute in range(end - WINDOW + 1, end + 1):
+            known = minute > self.since  # the minute it started in is partial
             rows = [r for k, r in self.minutes.get(minute, {}).items() if key is None or k == key]
             hist: dict = {}
             for r in rows:
                 _merge(hist, r[3])
             points.append({"at": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(minute * 60)),
-                           "requests": sum(r[0] for r in rows), "server_errors": sum(r[2] for r in rows),
+                           "requests": sum(r[0] for r in rows) if known else None,
+                           "server_errors": sum(r[2] for r in rows) if known else None,
                            "p95_ms": _pct(hist, 95) if hist else None})
         return points
 
@@ -110,16 +139,21 @@ def _pct(hist: dict, p: int):
     for b in sorted(hist):
         seen += hist[b]
         if seen >= need:
-            return round(RATIO ** (b + 0.5), 1)
+            return bucket_ms(b)
     return None
 
 
+def bucket_ms(b: int) -> float:
+    return round(RATIO ** (b + 0.5), 1)
+
+
 endpoints = Meter()
-outbound = Meter()
+modules = Meter()
+outbound = Meter(client_errors_fail=True)
 
 
 def install_outbound() -> None:
-    """Count every outbound httpx call by provider: rate, errors, latency. Wraps AsyncClient.send once."""
+    """Count every outbound httpx.AsyncClient call by provider: rate, failures, latency. Wraps send once."""
     import httpx
     original = httpx.AsyncClient.send
     if getattr(original, "_ops_metered", False):
@@ -140,6 +174,7 @@ def install_outbound() -> None:
 
 if __name__ == "__main__":  # self-check: python -m core.ops_telemetry
     m, t = Meter(), 1_000_000.0
+    m.since = int(t // 60) - 5
     for i in range(100):
         m.add("GET /api/x", 500 if i < 5 else 200, 30 if i < 90 else 700, now=t)
     m.add("GET /api/x", 404, 5, now=t - 20 * 60)  # outside the window: pruned on the next new minute
@@ -148,6 +183,7 @@ if __name__ == "__main__":  # self-check: python -m core.ops_telemetry
     x = rows["GET /api/x"]
     assert x["requests"] == 100 and x["server_errors"] == 5 and x["client_errors"] == 0, x
     assert abs(x["p50_ms"] - 30) <= 0.6 and abs(x["p95_ms"] - 700) <= 14 and x["error_rate"] == 0.05, x
+    assert [r["key"] for r in m.summary(1, now=t)] == ["GET /api/x"]  # a past minute only, not the one after it
     import random
     exact, h = sorted(random.uniform(1, 5000) for _ in range(20000)), {}
     for v in exact:
@@ -155,6 +191,8 @@ if __name__ == "__main__":  # self-check: python -m core.ops_telemetry
     for q in (50, 95, 99):
         true = exact[math.ceil(len(exact) * q / 100) - 1]
         assert abs(_pct(h, q) - true) / true <= 0.021, (q, _pct(h, q), true)
-    assert len(m.series(now=t + 60)) == WINDOW and m.series("GET /api/y", now=t + 60)[-1]["requests"] == 1
+    s = m.series(now=t + 60)
+    assert len(s) == WINDOW and s[-1]["requests"] == 1 and s[0]["requests"] is None  # before start: unknown
     assert provider("api.kredo.co.za") == "Kredo" and provider("evil.example") == "Other"
+    assert provider("kredo.co.za.evil.example") == "Other" and provider("notkredo.co.za") == "Other"
     print("ok")

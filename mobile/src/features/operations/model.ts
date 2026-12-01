@@ -10,6 +10,11 @@ export type Level = "ok" | "warn" | "down" | "none";
 /** The limits the server uses to raise an incident (backend/routes/operations.py, collect()). */
 export const LIMITS = { apiMs: 800, databaseMs: 500, poolPercent: 90 };
 
+/** The critical levels the server is using (its shared thresholds), or the defaults until a snapshot says. */
+export function limitsOf(data: Pick<Snapshot, "limits"> | null | undefined) {
+  return { ...LIMITS, apiMs: data?.limits?.api_p95_ms ?? LIMITS.apiMs, databaseMs: data?.limits?.db_latency_ms ?? LIMITS.databaseMs };
+}
+
 const OK = new Set(["healthy", "available", "running", "ready", "reporting"]);
 const WARN = new Set(["degraded", "stale"]);
 const DOWN = new Set(["failed", "unavailable", "error"]);
@@ -234,15 +239,16 @@ export function vitals(data: Snapshot | null, history: HistoryPoint[]): Vital[] 
   const points = latestInstancePoints(history).slice(-30);
   const trend = (key: "api_p95_ms" | "database_ms") =>
     points.map((p) => p[key]).filter((v): v is number => v != null && Number.isFinite(v));
+  const limits = limitsOf(data);
   const api = data?.api;
   const db = data?.database;
-  const apiSlow = api?.p95_ms != null && api.p95_ms > LIMITS.apiMs;
+  const apiSlow = api?.p95_ms != null && api.p95_ms > limits.apiMs;
   const dbDown = levelOf(db?.status) === "down";
-  const dbSlow = db?.latency_ms != null && db.latency_ms > LIMITS.databaseMs;
-  const failedShare = api && api.requests > 0 ? (100 * api.errors) / api.requests : null;
+  const dbSlow = db?.latency_ms != null && db.latency_ms > limits.databaseMs;
+  const failedShare = api?.requests ? (100 * (api.errors ?? 0)) / api.requests : null;
   const used = db?.pool_size != null && db.pool_idle != null ? Math.max(0, db.pool_size - db.pool_idle) : null;
   const poolPercent = used != null && db?.pool_max ? (100 * used) / db.pool_max : null;
-  const poolFull = poolPercent != null && poolPercent >= LIMITS.poolPercent;
+  const poolFull = poolPercent != null && poolPercent >= limits.poolPercent;
   return [
     {
       key: "api",
@@ -252,7 +258,7 @@ export function vitals(data: Snapshot | null, history: HistoryPoint[]): Vital[] 
         api?.p95_ms == null
           ? "No requests in the last minute"
           : apiSlow
-            ? "Above the " + LIMITS.apiMs + " ms limit"
+            ? "Above the " + limits.apiMs + " ms limit"
             : "95% of requests are faster",
       level: api?.p95_ms == null ? "none" : apiSlow ? "warn" : "ok",
       trend: trend("api_p95_ms"),
@@ -278,7 +284,7 @@ export function vitals(data: Snapshot | null, history: HistoryPoint[]): Vital[] 
       note: dbDown
         ? "The last check failed"
         : dbSlow
-          ? "Above the " + LIMITS.databaseMs + " ms limit"
+          ? "Above the " + limits.databaseMs + " ms limit"
           : db?.latency_ms == null
             ? ""
             : "Time to answer a test query",

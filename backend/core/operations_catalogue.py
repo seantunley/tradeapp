@@ -38,10 +38,15 @@ CATALOGUE: tuple[dict, ...] = (
 IDS = tuple(s["id"] for s in CATALOGUE)
 
 
+def _on(value: str | None) -> bool:
+    """A yes/no switch: only 1, true, yes or on (any case) switch it on; "false", "0" or a typo leave it off."""
+    return (value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _switches() -> dict:
     """The catalogue's switches, read by name so every variable the code reads is listed (tests/test_env_example).
     A new `enabled_by` needs its line here and in .env.example."""
-    return {"CLOUDFLARE_ZONE_ID": os.getenv("CLOUDFLARE_ZONE_ID"), "OPS_HA_ENABLED": os.getenv("OPS_HA_ENABLED"),
+    return {"CLOUDFLARE_ZONE_ID": os.getenv("CLOUDFLARE_ZONE_ID"), "OPS_HA_ENABLED": _on(os.getenv("OPS_HA_ENABLED")),
             "OPS_BACKUP_STATUS_URL": os.getenv("OPS_BACKUP_STATUS_URL"),
             "OPS_EXTERNAL_MONITOR_URL": os.getenv("OPS_EXTERNAL_MONITOR_URL")}
 

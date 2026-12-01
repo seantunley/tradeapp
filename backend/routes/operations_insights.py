@@ -4,7 +4,10 @@ from here is reported as not measured, never guessed."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import math
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -12,6 +15,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+import asyncpg
 from fastapi import APIRouter, Depends, Query, Response
 
 from core import ops_telemetry
@@ -19,7 +23,7 @@ from core.auth import require_admin
 from core.db import client
 
 router = APIRouter(prefix="/operations", tags=["operations"])
-_cert_cache: dict[str, tuple[float, dict]] = {}
+_cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, seconds it stays fresh)
 
 
 def _no_store(response: Response) -> None:
@@ -44,8 +48,8 @@ async def flows(response: Response, minutes: int = Query(5, ge=1, le=ops_telemet
     _no_store(response)
     api = ops_telemetry.endpoints.summary(minutes)
     total = sum(r["requests"] for r in api)
-    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "minutes": minutes,
-            "inbound": {"requests": total, "per_minute": round(total / minutes, 1),
+    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
+            "minutes": minutes, "inbound": {"requests": total, "per_minute": round(total / minutes, 1),
                         "server_errors": sum(r["server_errors"] for r in api)},
             "outbound": ops_telemetry.outbound.summary(minutes),
             "series": {"api": ops_telemetry.endpoints.series(), "providers": {
@@ -68,47 +72,123 @@ async def topology(response: Response, _admin: dict = Depends(require_admin)):
 @router.get("/database")
 async def database(response: Response, _admin: dict = Depends(require_admin)):
     """Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables,
-    replication, and size against the plan limit (OPS_DB_SIZE_LIMIT_GB)."""
+    replication, and size against the plan limit (OPS_DB_SIZE_LIMIT_GB). One run at a time for every admin, at
+    most every DB_EVERY seconds, on one connection, within DB_DEADLINE seconds; a figure that didn't arrive in time
+    is None (unknown). Statements are shown as fingerprints: literals, numbers and comments removed."""
+    global _db_cache
     _no_store(response)
-    pool = await client._pool.get()
-    async with pool.acquire(timeout=2) as conn:
-        q = lambda sql: conn.fetch(sql, timeout=2)  # noqa: E731
-        by_state = {r["state"] or "background": r["n"] for r in await q(
-            "SELECT state, count(*) AS n FROM pg_stat_activity WHERE datname = current_database() GROUP BY state")}
-        max_conn = int(await conn.fetchval("SHOW max_connections", timeout=2))
-        running = [dict(r) for r in await q("""
-            SELECT pid, state, wait_event_type, extract(epoch FROM now() - query_start)::float AS seconds,
-                   left(regexp_replace(query, '\\s+', ' ', 'g'), 160) AS query
-            FROM pg_stat_activity WHERE datname = current_database() AND state <> 'idle' AND pid <> pg_backend_pid()
-            ORDER BY query_start LIMIT 10""")]
-        waiting_locks = await conn.fetchval("SELECT count(*) FROM pg_locks WHERE NOT granted", timeout=2)
-        stats = dict(await conn.fetchrow("""
-            SELECT blks_hit, blks_read, deadlocks, xact_commit, xact_rollback, temp_bytes,
-                   pg_database_size(current_database()) AS size_bytes
-            FROM pg_stat_database WHERE datname = current_database()""", timeout=2))
-        tables = [dict(r) for r in await q("""
-            SELECT relname AS name, pg_total_relation_size(relid) AS bytes, n_live_tup AS rows, n_dead_tup AS dead_rows
-            FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10""")]
-        try:
-            replicas = [dict(r) for r in await q("""SELECT application_name, state, sync_state,
-                extract(epoch FROM replay_lag)::float AS replay_lag_seconds FROM pg_stat_replication""")]
-            replication = {"status": "measured", "replicas": replicas}
-        except Exception:
-            replication = {"status": "not_permitted", "replicas": []}
-    reads = (stats["blks_hit"] or 0) + (stats["blks_read"] or 0)
-    limit_gb = float(os.getenv("OPS_DB_SIZE_LIMIT_GB") or 0)
-    return {
-        "connections": {"by_state": by_state, "total": sum(by_state.values()), "max": max_conn,
-                        "pool": {"size": pool.get_size(), "idle": pool.get_idle_size(), "max": pool.get_max_size()}},
-        "running": running, "waiting_locks": waiting_locks,
-        "cache_hit_ratio": round(stats["blks_hit"] / reads, 4) if reads else None,
-        "deadlocks": stats["deadlocks"], "commits": stats["xact_commit"], "rollbacks": stats["xact_rollback"],
-        "temp_bytes": stats["temp_bytes"],
-        "size": {"bytes": stats["size_bytes"], "limit_bytes": int(limit_gb * 1024 ** 3) or None,
-                 "limit_source": "OPS_DB_SIZE_LIMIT_GB" if limit_gb else "not configured"},
-        "tables": tables, "replication": replication,
-        "instance_disk": _disk(),
-    }
+    async with _db_lock:
+        if _db_cache is None or time.monotonic() - _db_cache[0] >= DB_EVERY:
+            _db_cache = (time.monotonic(), await _database_now())
+    return {**_db_cache[1], "age_seconds": round(time.monotonic() - _db_cache[0], 1)}
+
+
+DB_EVERY, DB_DEADLINE, TABLES_EVERY = 10, 4.0, 300
+_db_lock = asyncio.Lock()
+_db_cache: tuple[float, dict] | None = None
+_tables_cache: tuple[float, list] | None = None
+# Anything that can carry a value: quoted or dollar-quoted strings (to the end when the text was cut off), numbers,
+# comments. Backslash escapes count as part of a string, so `E'it\'s'` can't end it early (over-removal is safe).
+_LITERAL = re.compile(r"\$(\w*)\$.*?(?:\$\1\$|\Z)|'(?:[^'\\]|''|\\.)*(?:'|\Z)|\b\d+(?:\.\d+)?\b|--[^\n]*|/\*.*?(?:\*/|\Z)",
+                      re.S)
+
+
+def fingerprint(sql: str | None) -> dict | None:
+    """The statement's shape without its values, and a short id to match the same statement across readings."""
+    if not sql:
+        return None
+    shape = re.sub(r"\s+", " ", _LITERAL.sub("?", sql)).strip()
+    shape = re.sub(r"\(\s*\?(?:\s*,\s*\?)+\s*\)", "(?)", shape)  # IN (?, ?, ?) -> IN (?)
+    return {"statement": shape[:160], "id": hashlib.sha1(shape.encode()).hexdigest()[:10]}
+
+
+async def _database_now() -> dict:
+    out: dict = {"connections": None, "running": None, "waiting_locks": None, "cache_hit_ratio": None,
+                 "deadlocks": None, "commits": None, "rollbacks": None, "temp_bytes": None, "tables": None,
+                 "replication": {"status": "unknown", "replicas": []}, "instance_disk": _disk(),
+                 "size": {"bytes": None, **_size_limit()}}
+    deadline = time.monotonic() + DB_DEADLINE
+    left = lambda: deadline - time.monotonic()  # noqa: E731
+    try:
+        pool = await client._pool.get()
+        out["pool"] = {"size": pool.get_size(), "idle": pool.get_idle_size(), "max": pool.get_max_size()}
+        async with pool.acquire(timeout=min(1.5, left())) as conn:
+            async def fetch(sql, one=False):
+                if left() < 0.2:
+                    raise TimeoutError
+                return await (conn.fetchrow if one else conn.fetch)(sql, timeout=min(1.5, left()))
+
+            async def field(name, read):
+                try:
+                    out[name] = await read()
+                except Exception:  # timed out, not permitted: unknown
+                    pass
+
+            async def connections():
+                by_state = {r["state"] or "background": r["n"] for r in await fetch(
+                    "SELECT state, count(*) AS n FROM pg_stat_activity WHERE datname = current_database() GROUP BY state")}
+                limit = await fetch("SELECT current_setting('max_connections')::int AS n", one=True)
+                return {"by_state": by_state, "total": sum(by_state.values()), "max": limit["n"], "pool": out.get("pool")}
+
+            async def running():
+                rows = await fetch("""
+                    SELECT pid, state, wait_event_type, wait_event, extract(epoch FROM now() - query_start)::float AS seconds,
+                           query
+                    FROM pg_stat_activity WHERE datname = current_database() AND state <> 'idle' AND pid <> pg_backend_pid()
+                    ORDER BY query_start LIMIT 10""")
+                return [{**{k: r[k] for k in ("pid", "state", "wait_event_type", "wait_event", "seconds")},
+                         "query": fingerprint(r["query"])} for r in rows]
+
+            async def stats():
+                row = await fetch("""SELECT blks_hit, blks_read, deadlocks, xact_commit, xact_rollback, temp_bytes,
+                        pg_database_size(current_database()) AS size_bytes
+                    FROM pg_stat_database WHERE datname = current_database()""", one=True)
+                reads = (row["blks_hit"] or 0) + (row["blks_read"] or 0)
+                out.update(cache_hit_ratio=round(row["blks_hit"] / reads, 4) if reads else None, deadlocks=row["deadlocks"],
+                           commits=row["xact_commit"], rollbacks=row["xact_rollback"], temp_bytes=row["temp_bytes"])
+                out["size"]["bytes"] = row["size_bytes"]
+
+            async def tables():
+                global _tables_cache
+                if _tables_cache is None or time.monotonic() - _tables_cache[0] >= TABLES_EVERY:
+                    _tables_cache = (time.monotonic(), [dict(r) for r in await fetch("""
+                        SELECT relname AS name, pg_total_relation_size(relid) AS bytes, n_live_tup AS rows,
+                               n_dead_tup AS dead_rows
+                        FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10""")])
+                return _tables_cache[1]
+
+            async def replication():
+                try:
+                    rows = await fetch("""SELECT application_name, state, sync_state,
+                        extract(epoch FROM replay_lag)::float AS replay_lag_seconds FROM pg_stat_replication""")
+                except asyncpg.InsufficientPrivilegeError:
+                    return {"status": "not_permitted", "replicas": []}
+                # A managed provider (Neon) runs its replicas where this user can't see them: none visible proves nothing.
+                return {"status": "measured" if rows else "none_visible", "replicas": [dict(r) for r in rows]}
+
+            await field("connections", connections)
+            await field("running", running)
+            await field("waiting_locks", lambda: conn.fetchval("SELECT count(*) FROM pg_locks WHERE NOT granted",
+                                                               timeout=max(0.1, min(1.5, left()))))
+            await field("_stats", stats)
+            await field("tables", tables)
+            await field("replication", replication)
+    except Exception:  # no connection within the deadline: everything stays unknown
+        pass
+    out.pop("_stats", None)
+    out["complete"] = all(out[k] is not None for k in ("connections", "running", "waiting_locks", "cache_hit_ratio", "tables"))
+    return out
+
+
+def _size_limit() -> dict:
+    raw = (os.getenv("OPS_DB_SIZE_LIMIT_GB") or "").strip()
+    try:
+        gb = float(raw) if raw else 0.0
+    except ValueError:
+        gb = -1.0
+    if not math.isfinite(gb) or gb < 0:
+        return {"limit_bytes": None, "limit_source": "OPS_DB_SIZE_LIMIT_GB is not a number of gigabytes"}
+    return {"limit_bytes": int(gb * 1024 ** 3) or None, "limit_source": "OPS_DB_SIZE_LIMIT_GB" if gb else "not configured"}
 
 
 def _disk() -> dict:
@@ -123,18 +203,24 @@ def _disk() -> dict:
 @router.get("/encryption")
 async def encryption(response: Response, _admin: dict = Depends(require_admin)):
     """What is encrypted, checked from here: the database connection's TLS, keys present (never their values),
-    and certificate expiry for the public hosts. At-rest encryption is the provider's and is reported as such."""
+    and certificate expiry for the public hosts. At-rest encryption is the provider's and is reported as such.
+    Certificates are read at most hourly, one refresh at a time, within CERT_DEADLINE seconds; each says when."""
     _no_store(response)
-    pool = await client._pool.get()
-    async with pool.acquire(timeout=2) as conn:
-        row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=2)
-    db_tls = dict(row) if row else {"ssl": None}
-    hosts = _public_hosts()
-    certs = await asyncio.gather(*(_certificate(h) for h in hosts))
+    db_tls: dict = {"ssl": None}
+    try:
+        pool = await client._pool.get()
+        async with pool.acquire(timeout=1.5) as conn:
+            row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
+        db_tls = dict(row) if row else db_tls
+    except Exception:
+        db_tls = {"ssl": None, "unknown": True}
+    hosts, invalid = _public_hosts()
+    certs = await _certificates(hosts)
     checks = [
         {"id": "database_in_transit", "label": "Database connection encrypted (TLS)",
-         "status": "ok" if db_tls.get("ssl") else "fail", "detail": f"{db_tls.get('version')} {db_tls.get('cipher')}"
-         if db_tls.get("ssl") else "Plain connection"},
+         "status": "not_measured" if db_tls.get("unknown") else "ok" if db_tls.get("ssl") else "fail",
+         "detail": "The database did not answer in time" if db_tls.get("unknown")
+         else f"{db_tls.get('version')} {db_tls.get('cipher')}" if db_tls.get("ssl") else "Plain connection"},
         {"id": "database_at_rest", "label": "Database encrypted at rest", "status": "provider",
          "detail": "Managed by the database provider; not verifiable from the application"},
         {"id": "mfa_key", "label": "MFA secret encryption key loaded",
@@ -142,6 +228,8 @@ async def encryption(response: Response, _admin: dict = Depends(require_admin)):
         {"id": "jwt_secret", "label": "Session signing secret at least 32 characters",
          "status": "ok" if len(os.getenv("JWT_SECRET") or "") >= 32 else "fail"},
         *({"id": f"certificate:{c['host']}", "label": f"Certificate {c['host']}", **c} for c in certs),
+        *({"id": "certificate_hosts", "label": "Certificate host list", "status": "fail",
+           "detail": f"Not a host name, skipped: {', '.join(invalid)}"} for _ in invalid[:1]),
     ]
     if not hosts:
         checks.append({"id": "certificates", "label": "Public certificates", "status": "not_measured",
@@ -149,29 +237,45 @@ async def encryption(response: Response, _admin: dict = Depends(require_admin)):
     return {"checked_at": datetime.now(timezone.utc).isoformat(), "checks": checks}
 
 
-def _public_hosts() -> list[str]:
-    explicit = [h.strip() for h in (os.getenv("OPS_TLS_HOSTS") or "").split(",") if h.strip()]
+_HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+CERT_EVERY, CERT_RETRY, CERT_DEADLINE = 3600, 300, 6.0
+_cert_lock = asyncio.Lock()
+
+
+def _public_hosts() -> tuple[list[str], list[str]]:
+    """Host names to check (at most 10) and any configured entries that aren't host names (IPs, ports, URLs)."""
+    explicit = [h.strip().lower() for h in (os.getenv("OPS_TLS_HOSTS") or "").split(",") if h.strip()]
     if explicit or os.getenv("APP_ENV", "production") != "production":
-        return explicit[:10]
-    origins = os.getenv("CORS_ALLOWED_ORIGINS", "https://www.tradeapp.co.za,https://tradeapp.co.za").split(",")
-    return [urlsplit(o.strip()).hostname for o in origins if o.strip().startswith("https://")][:10]
+        names = explicit
+    else:
+        origins = os.getenv("CORS_ALLOWED_ORIGINS", "https://www.tradeapp.co.za,https://tradeapp.co.za").split(",")
+        names = [(urlsplit(o.strip()).hostname or "") for o in origins if o.strip().startswith("https://")]
+    return [h for h in names if _HOST.match(h)][:10], [h for h in names if not _HOST.match(h)][:10]
 
 
-async def _certificate(host: str) -> dict:
-    cached = _cert_cache.get(host)
-    if cached and time.monotonic() - cached[0] < 3600:
-        return cached[1]
+async def _certificates(hosts: list[str]) -> list[dict]:
+    async with _cert_lock:  # one refresh at a time, however many admins are looking
+        due = [h for h in hosts if h not in _cert_cache or time.monotonic() - _cert_cache[h][0] >= _cert_cache[h][2]]
+        if due:
+            tasks = [asyncio.ensure_future(asyncio.to_thread(_read_certificate, h)) for h in due]
+            done, _ = await asyncio.wait(tasks, timeout=CERT_DEADLINE)
+            for host, task in zip(due, tasks):
+                if task in done and task.exception() is None:
+                    result = task.result()
+                elif task in done:  # invalid chain, expired, unreachable
+                    result = {"host": host, "status": "fail", "detail": type(task.exception()).__name__}
+                else:
+                    task.add_done_callback(lambda t: t.exception())  # the thread finishes on its own; nothing waits
+                    result = {"host": host, "status": "not_measured", "detail": f"No answer within {CERT_DEADLINE:g} s"}
+                result["checked_at"] = datetime.now(timezone.utc).isoformat()
+                _cert_cache[host] = (time.monotonic(), result, CERT_EVERY if result["status"] != "not_measured" else CERT_RETRY)
+    return [_cert_cache[h][1] for h in hosts]
 
-    def read() -> dict:
-        ctx = ssl.create_default_context()
-        with socket.create_connection((host, 443), timeout=3) as sock, ctx.wrap_socket(sock, server_hostname=host) as s:
-            expires = ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
-        days = int((expires - time.time()) // 86400)
-        return {"host": host, "status": "ok" if days > 21 else "warn" if days > 7 else "fail",
-                "detail": f"Valid, expires in {days} days", "days_left": days}
-    try:
-        result = await asyncio.to_thread(read)
-    except Exception as e:  # invalid chain, expired, unreachable
-        result = {"host": host, "status": "fail", "detail": type(e).__name__}
-    _cert_cache[host] = (time.monotonic(), result)
-    return result
+
+def _read_certificate(host: str) -> dict:
+    ctx = ssl.create_default_context()  # verifies the chain and that the certificate names this host
+    with socket.create_connection((host, 443), timeout=3) as sock, ctx.wrap_socket(sock, server_hostname=host) as s:
+        expires = ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
+    days = int((expires - time.time()) // 86400)
+    return {"host": host, "status": "ok" if days > 21 else "warn" if days > 7 else "fail",
+            "detail": f"Valid, expires in {days} days", "days_left": days}

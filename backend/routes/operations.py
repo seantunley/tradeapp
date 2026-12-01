@@ -2,11 +2,11 @@
 import asyncio
 import os
 import time
-from collections import deque
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Response, HTTPException
-from core.operations_store import store
+from core import ops_telemetry
+from core.operations_store import IDENTITY, store
 from core.operations_registry import provider_health
 from core.operations_deployments import deployments
 from pydantic import BaseModel, Field
@@ -14,7 +14,6 @@ from core.auth import require_admin
 from core.db import client
 
 router = APIRouter(prefix="/operations", tags=["operations"])
-_samples = deque(maxlen=2000)
 _probe_lock = asyncio.Lock()
 _probe_cache = None
 _size_cache = None
@@ -43,15 +42,33 @@ def job_health():
     return jobs
 
 
-def observe(status: int, elapsed_ms: float, module: str = 'other'):
-    _samples.append((time.monotonic(), status, elapsed_ms, module))
+def request_metrics(now=None):
+    """The API over the last complete minute: exact counts and the merged p95 (within 2%). Requests None: this server
+    was not running for that whole minute (unknown, not zero)."""
+    minute = int((now or time.time()) // 60) - 1
+    t = ops_telemetry.endpoints.totals(minute)
+    return {"requests": t and t["requests"], "errors": t and t["errors"],
+            "p95_ms": ops_telemetry._pct(t["hist"], 95) if t else None,
+            "minute": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(minute * 60)),
+            "scope": "this server; the last complete minute"}
 
-def request_metrics():
-    recent = [(status, ms) for at, status, ms, _ in _samples if time.monotonic() - at <= 60]
-    values = sorted(ms for _, ms in recent)
-    return {"requests": len(values), "errors": sum(s >= 500 for s, _ in recent),
-            "p95_ms": round(values[max(0, (95 * len(values) + 99) // 100 - 1)], 2) if values else None,
-            "scope": "local instance; bounded last 60 seconds"}
+
+def history_minutes(after, db):
+    """Complete minutes this server has not stored yet (at most the meter window): exact per-minute counts and
+    the latency histogram, so stored minutes never overlap and add up across servers. The database reading belongs
+    to the latest minute only; earlier ones (after a store outage) leave it unknown."""
+    last = int(time.time() // 60) - 1
+    first = max(last - ops_telemetry.WINDOW + 2, (after or 0) + 1)
+    rows = []
+    for minute in range(first, last + 1):
+        t = ops_telemetry.endpoints.totals(minute)
+        if t is not None:
+            rows.append({"minute": minute, "started_at": IDENTITY["started_at"], **t})
+    if rows and rows[-1]["minute"] == last:
+        rows[-1].update(database_ms=db.get("latency_ms"), db_size_bytes=db.get("size_bytes"),
+                        connections=(db.get("stats") or {}).get("numbackends"))
+    return rows
+
 
 async def database_probe():
     global _probe_cache, _size_cache, _stats_cache
@@ -89,17 +106,22 @@ async def database_probe():
         return result
 
 async def collect():
+    from routes.operations_thresholds import effective
+    th = await effective()
     db = await database_probe()
     api = request_metrics()
     incidents = []
     if db["status"] == "failed":
         incidents.append({"severity": "P1", "service": "database", "message": "Database probe failed"})
-    if db["status"] == "healthy" and db["latency_ms"] is not None and db["latency_ms"] > 500:
-        incidents.append({"severity": "P2", "service": "database", "message": "Database response exceeds 500 ms"})
+    if db["status"] == "healthy" and db["latency_ms"] is not None and db["latency_ms"] > th["db_latency_ms"]["crit"]:
+        incidents.append({"severity": "P2", "service": "database",
+                          "message": f"Database response exceeds {th['db_latency_ms']['crit']:g} ms"})
         db = {**db, "status": "degraded"}
-    api_degraded = bool(api["errors"] or (api["p95_ms"] is not None and api["p95_ms"] > 800))
+    rate = api["errors"] / api["requests"] if api["requests"] else 0
+    api_degraded = bool(rate > th["api_error_rate"]["crit"]
+                        or (api["p95_ms"] is not None and api["p95_ms"] > th["api_p95_ms"]["crit"]))
     if api_degraded:
-        incidents.append({"severity": "P2", "service": "api", "message": "Server errors or elevated latency in local sample window"})
+        incidents.append({"severity": "P2", "service": "api", "message": "Server errors or elevated latency in the last minute"})
     providers = await provider_health()
     jobs = job_health()
     if jobs:
@@ -107,16 +129,12 @@ async def collect():
     for service in providers:
         if service["status"] == "failed":
             incidents.append({"severity": "P2", "service": service["id"], "message": "Configured service probe failed"})
-    modules = {}
-    for at, status, ms, module in _samples:
-        if time.monotonic() - at <= 60:
-            counts = modules.setdefault(module, {"requests": 0, "errors": 0})
-            counts["requests"] += 1
-            counts["errors"] += int(status >= 500)
-    from core import ops_telemetry
-    from core.operations_store import IDENTITY
+    minute = time.time() - 60
+    modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
+               for r in ops_telemetry.modules.summary(1, now=minute)}
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
-            "endpoints": ops_telemetry.endpoints.summary(1)[:30], "flows": ops_telemetry.outbound.summary(1), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
+            "limits": {k: th[k]["crit"] for k in ("api_p95_ms", "api_error_rate", "db_latency_ms")},
+            "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
                          {"id": "database", "status": db["status"]}] + providers,
@@ -128,7 +146,8 @@ async def collector_loop():
         while True:
             try:
                 if os.getenv("OPS_DATABASE_URL"):
-                    await store.publish(await collect())
+                    snap = await collect()
+                    await store.publish(snap, history_minutes(store.written_through, snap["database"]))
                     await store.notify()
             except Exception:
                 # Operations must never stop the business runtime. Do not log DSNs or provider responses.
@@ -192,10 +211,13 @@ async def ready(response: Response):
 
 @router.get("/history")
 async def history(response: Response, hours: int = Query(1, ge=1, le=168), _admin: dict = Depends(require_admin)):
-    """Stored minutes for the last `hours` (up to 7 days), averaged into at most ~360 points per instance."""
+    """Stored minutes for the last `hours` (up to 7 days), in at most ~360 buckets (core/operations_store.history)."""
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        return {"hours": hours, "points": await store.history(hours)}
+        got = await store.history(hours)
+        if got is None:
+            return {"hours": hours, "status": "not_configured", "points": [], "totals": []}
+        return {"hours": hours, "status": "available", **got}
     except Exception:
         raise HTTPException(503, "Operations history unavailable") from None
 
