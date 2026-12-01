@@ -19,7 +19,8 @@ Free text is refused unless classified here:
   * Dealer-typed fields are shown only as the app's fixed choices (service history, paint quality, windscreen,
     accident types, reconditioning categories); anything else typed into them is dropped.
   * Narrative is allowed only from TradeAPP's own AI write-ups (market analysis, tyre estimate, vehicle insights),
-    written after the prompt fix (AI_PROMPT_FIX_AT; older ones show only their typed numbers), whose prompts
+    stamped with a verified prompt version (VERIFIED_PROMPTS; any other, or none, shows only its typed numbers),
+    whose prompts
     carry vehicle data only: make, model, derivative, year, mileage, ratings, the app's fixed
     choices, reconditioning amounts, TransUnion values and report counts; never the owner's offer, TradeAPP's
     price, deal data or contact details (tests_docstore/test_tenancy.py checks the market-analysis prompt). The
@@ -39,7 +40,6 @@ from __future__ import annotations
 import base64
 import io
 import re
-from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
@@ -224,27 +224,32 @@ _CONFIDENCE = _enum("low", "medium", "high")
 _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 
 
-# Write-ups generated before the prompt fix (commit 183e077: dealer answers reach the prompt only as the app's fixed
-# choices) may echo text a dealer typed. For those only the typed numbers are shown, no narrative or labels;
-# regenerating one gives it a new generated_at and its narrative back.
-AI_PROMPT_FIX_AT = datetime(2026, 12, 1, 9, 10, 9, tzinfo=timezone.utc)  # 183e077: 2026-12-01T11:10:09+02:00
+# Provenance, not dates: routes/submission_ai.py stamps each write-up with the version of the prompt that produced
+# it. Narrative reaches a cover agent only from a version listed here, whose prompt was checked to carry vehicle
+# data only (dealer answers only as the app's fixed choices; tests_docstore/test_tenancy.py). A write-up without a
+# stamp (generated before 183e077, imported, or from an older worker) or with any other stamp shows only its typed
+# numbers, however recent its date; regenerating it stamps it and brings its narrative back. A prompt change that
+# could let other text in gets a new version, added here only once checked.
+AI_PROMPT_VERSION = "vehicle-only-1"
+VERIFIED_PROMPTS = frozenset({AI_PROMPT_VERSION})
+# The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
+# test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
+# version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
+AI_PROMPT_SOURCE = "f471835292a92f48"
+# Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
-def _after_prompt_fix(v: Any) -> bool:
-    try:
-        t = datetime.fromisoformat(str(v).strip())
-    except ValueError:
-        return False  # no readable date: treated as old
-    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= AI_PROMPT_FIX_AT
+def _verified(v: Any) -> bool:
+    return isinstance(v, dict) and isinstance(v.get("prompt_version"), str) and v["prompt_version"] in VERIFIED_PROMPTS
 
 
 def _ai(key: str, numeric: tuple[str, ...], **result: Field) -> Field:
-    """`numeric`: the typed number fields kept for a write-up from before the prompt fix."""
+    """`numeric`: the typed number fields kept for a write-up whose prompt is not verified."""
     full = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400),
                                                                      **result)})
     legacy = _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE,
                                                                        **{k: result[k] for k in numeric})})
-    return lambda v: (full if isinstance(v, dict) and _after_prompt_fix(v.get("generated_at")) else legacy)(v)
+    return lambda v: (full if _verified(v) else legacy)(v)
 
 
 # The AI's trade price estimate and margin are hidden until the client confirms under SD-7: TradeAPP's price is
