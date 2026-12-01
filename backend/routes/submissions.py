@@ -579,6 +579,23 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
+    # Enrich with the submitter's profile pic + cover photo so the
+    # detail page can show a WhatsApp-Business-style header banner
+    # without a separate request. Exposed to EVERY viewer — admins,
+    # owner-dealership members AND pricing agents (SD-7) — so the "Give Cover"
+    # network can see who's submitting the vehicle they're pricing. Done before
+    # the cover-agent view below, which checks the image addresses.
+    submitter_uid = sub.get("submitted_by_user_id") or sub.get("dealer_id")
+    if submitter_uid:
+        submitter = await db.users.find_one(
+            {"id": submitter_uid},
+            {"_id": 0, "profile_pic": 1, "cover_photo": 1},
+        )
+        if submitter:
+            if submitter.get("profile_pic"):
+                sub["submitter_profile_pic"] = submitter["profile_pic"]
+            if submitter.get("cover_photo"):
+                sub["submitter_cover_photo"] = submitter["cover_photo"]
     # If a pricing agent (from a different dealership) is reading the
     # submission via the standard endpoint, strip the TradeAPP admin
     # offer/pricing so their cover isn't anchored by our number.
@@ -603,22 +620,5 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
         await _enrich_submissions_with_covers([sub])
-
-    # Enrich with the submitter's profile pic + cover photo so the
-    # detail page can show a WhatsApp-Business-style header banner
-    # without a separate request. Now exposed to EVERY viewer — admins,
-    # owner-dealership members AND pricing agents — so the "Give Cover"
-    # network can see who's submitting the vehicle they're pricing.
-    submitter_uid = sub.get("submitted_by_user_id") or sub.get("dealer_id")
-    if submitter_uid:
-        submitter = await db.users.find_one(
-            {"id": submitter_uid},
-            {"_id": 0, "profile_pic": 1, "cover_photo": 1},
-        )
-        if submitter:
-            if submitter.get("profile_pic"):
-                sub["submitter_profile_pic"] = submitter["profile_pic"]
-            if submitter.get("cover_photo"):
-                sub["submitter_cover_photo"] = submitter["cover_photo"]
 
     return {"submission": sub}

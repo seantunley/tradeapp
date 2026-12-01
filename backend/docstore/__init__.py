@@ -691,7 +691,11 @@ class Collection:
         sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
         async with _acquire(pool) as conn:
             try:
-                await conn.execute(sql)
+                # Two processes creating the same index at once (replicas starting together) can make Postgres
+                # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
+                async with conn.transaction():
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "index:" + idx)
+                    await conn.execute(sql)
             except asyncpg.PostgresError as e:
                 raise OperationFailure(f"index build failed: {e}") from None
         return name

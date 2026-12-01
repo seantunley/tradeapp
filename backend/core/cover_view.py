@@ -1,124 +1,287 @@
-"""What a cover agent from another dealership may see of a submission (tenancy, PR #79 review).
+"""What a cover agent from another dealership may see of a submission (tenancy, PR #79 reviews).
 
-An explicit allowlist, field by field and inside nested data: a field added to submissions later stays private until
-someone adds it here on purpose. Client decisions (1 December 2026): cover agents see who submitted the car (name,
-dealership, photo) and the paid vehicle data (reports, TransUnion values, AI analysis, reconditioning lines). They
-never see TradeAPP's price, the owner's own offer, deal, billing or stock data, contact details, staff or user ids,
-who ordered or paid for a report, or other agents' covers.
+Client decision SD-7 (1 December 2026): cover agents see who submitted the car (name, dealership, profile photo)
+and the paid vehicle data (vehicle reports, TransUnion values, AI analysis, reconditioning lines). They never see
+TradeAPP's price, the owner's offer, deal, billing or stock data, contact details, user ids, who ordered or paid
+for a report, or other agents' covers.
 
-Free-form vendor and AI payloads (report results, analysis text) have no fixed schema, so they pass through `_scrub`,
-which drops any key that names personal or commercial data at any depth, and every string anywhere in the view passes
-through `_text`, which hides e-mail addresses, phone numbers, ID numbers and long account-style digit runs whatever
-key they sit under. Photo slots are the six known ones and must hold an image address. Raw upstream error text is
-never passed on."""
+Typed projections, default deny. Every field a cover agent receives is named below with its type: a number in a
+sensible range (never a bool), a value from a fixed list, a date, a bool, a short code (VIN, engine number, M&M
+code, option code), a short one-line label, or an image. Each vendor payload has its own projection, written from
+the code that produces it (services/*_client.py, landrover_osh.py, porsche_vin.py, ferrari_vin.py,
+routes/kredo_vin_history.py) and the screens that show it (ReportResultBody, MarketAnalysisCard, TyreEstimateCard,
+VehicleInsightsCard). Anything not named, at any depth, is dropped; so is a named value of the wrong type or out
+of range, which is how an account or ID number under a known key is refused. Report types without a projection
+(the retired mock reports) show no result data.
+
+Free text is refused unless classified here:
+  * Dealer-typed fields are shown only as the app's fixed choices (service history, paint quality, windscreen,
+    accident types, reconditioning categories); anything else typed into them is dropped.
+  * Narrative is allowed only from TradeAPP's own AI write-ups (market analysis, tyre estimate, vehicle insights),
+    whose prompts carry vehicle data only: make, model, derivative, year, mileage, ratings, the app's fixed
+    choices, reconditioning amounts, TransUnion values and report counts; never the owner's offer, TradeAPP's
+    price, deal data or contact details (tests_docstore/test_tenancy.py checks the market-analysis prompt). The
+    model's unparsed `raw` reply is not narrative and is dropped.
+  * Vendor labels keyed on the VIN (option descriptions, JLR service lines and alerts, VIN decoder notes) are
+    short one-line labels, since the owning dealer cannot write to them. Repairer job numbers, repairer addresses,
+    insurance claim references and vendor account data are dropped.
+All allowed text is length-capped and also passes `_text`, which hides e-mail addresses and long digit runs:
+defence in depth, not the boundary.
+
+Images: https://res.cloudinary.com/<our cloud>/image/upload/... only (query and fragment removed), or a legacy
+data:image/{jpeg,png,webp} photo up to 3 MB, re-encoded so no camera metadata (EXIF, GPS) survives. The six
+known photo slots, five photos per reconditioning line. Raw upstream error text is never passed on."""
 from __future__ import annotations
 
+import base64
+import io
 import re
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
-_SCALAR = (str, int, float, bool, type(None))
-# Keys that never leave the owning dealership, wherever they appear inside a vendor or AI payload.
-_PRIVATE_KEY = re.compile(r"e-?mail|phone|cell|mobile|id_?number|identity|owner|address|account|bank|dealer|"
-                          r"user_?id|ordered_by|invoice|billing|charge|cost|paid|wallet|price_?history|offer", re.I)
+from core.config import CLOUDINARY_CLOUD_NAME
 
+PHOTO_SLOTS = ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior")
+# The app's fixed choices (models/submission.py, mobile/src/features/submit/options.ts).
+ACCIDENT_TYPES = ("Cosmetic", "Structural", "Mechanical", "Glass", "Electrical / Functional")
+RECON_CATEGORIES = ("Bodywork", "Interior / Trim", "Mechanical", "Rims", "Tyres", "Valet", "Windscreen")
+SERVICE_HISTORY = ("Full Service History with Agents", "Full Service History with Agents & Non-Agents",
+                   "Partial Service History", "No Service History")
+DAMAGE_LOCATIONS = ("front", "front-left", "front-right", "rear", "rear-left", "rear-right", "side-left",
+                    "side-right", "roof", "underbody", "interior", "mechanical")  # routes/kredo_vin_history.py
 
-# Contact details and identifiers inside free text, whatever key they sit under (PR #79 re-review).
+# Contact details and identifiers inside allowed text (defence in depth).
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _DIGITS = re.compile(r"\+?\d[\d\s().-]{7,}\d")  # phone numbers, ID numbers, bank and VAT numbers: 9+ digits
-PHOTO_SLOTS = ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior")
 
 
 def _text(v: str) -> str:
     def digits(m: re.Match) -> str:
         return "[hidden]" if sum(c.isdigit() for c in m.group(0)) >= 9 else m.group(0)
-    return _DIGITS.sub(digits, _EMAIL.sub("[hidden]", v[:5000]))
+    return _DIGITS.sub(digits, _EMAIL.sub("[hidden]", v))
 
 
-def _scalar(v: Any) -> Any:
+Field = Callable[[Any], Any]
+
+
+def _num(lo: float, hi: float) -> Field:
+    return lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else None
+
+
+def _enum(*values: str) -> Field:
+    return lambda v: v if isinstance(v, str) and v in values else None
+
+
+def _bool(v: Any) -> Optional[bool]:
+    return v if isinstance(v, bool) else None
+
+
+def _code(n: int) -> Field:  # VIN, engine number, M&M code, option code, reference
+    pattern = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ./_-]{0,%d}" % (n - 1))
+    return lambda v: v.strip() if isinstance(v, str) and pattern.fullmatch(v.strip()) else None
+
+
+def _label(n: int) -> Field:  # a short one-line label; longer text is not a label and is dropped, not cut
+    return lambda v: _text(v.strip()) if isinstance(v, str) and 0 < len(v.strip()) <= n and "\n" not in v else None
+
+
+def _narrative(n: int) -> Field:  # TradeAPP's own AI write-up from a vehicle-only prompt (module docstring)
+    return lambda v: _text(v.strip()[:n]) if isinstance(v, str) and v.strip() else None
+
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ][\d:.]+)?(Z|[+-]\d{2}:?\d{2})?|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}"
+                   r"|\d{1,2}[ -][A-Za-z]{3,9}[ -]\d{4}")
+_DISTANCE = re.compile(r"\d[\d ,.]{0,10}( ?(km|mi|miles))?", re.I)
+
+
+def _date(v: Any) -> Optional[str]:
+    return v.strip() if isinstance(v, str) and _DATE.fullmatch(v.strip()) else None
+
+
+def _distance(v: Any) -> Any:  # an odometer reading, as a number or "45 000 km"
     if isinstance(v, str):
-        return _text(v)
-    return v if isinstance(v, _SCALAR) else None
+        return v.strip() if _DISTANCE.fullmatch(v.strip()) else None
+    return _num(0, 3_000_000)(v)
 
 
-def _scrub(v: Any, depth: int = 0) -> Any:
-    if depth > 6:
-        return None
-    if isinstance(v, dict):
-        return {k: _scrub(x, depth + 1) for k, x in v.items() if isinstance(k, str) and not _PRIVATE_KEY.search(k)}
-    if isinstance(v, list):
-        return [_scrub(x, depth + 1) for x in v[:200]]
-    return _scalar(v)
-
-
-def _fields(*names: str, nested: Optional[dict] = None) -> Callable[[Any], Any]:
-    """A dict with only these keys (scalars), plus nested keys with their own filters."""
-    nested = nested or {}
-
-    def pick(v: Any) -> Any:
+def _obj(**spec: Field) -> Field:
+    """A dict with only these keys, each through its own type; unknown keys and wrong types are dropped."""
+    def pick(v: Any) -> Optional[dict]:
         if not isinstance(v, dict):
             return None
-        out = {k: _scalar(v[k]) for k in names if k in v}
-        out.update({k: f(v[k]) for k, f in nested.items() if k in v})
-        return out
+        out = {k: f(v[k]) for k, f in spec.items() if k in v}
+        return {k: x for k, x in out.items() if x is not None}
     return pick
 
 
-def _each(f: Callable[[Any], Any]) -> Callable[[Any], Any]:
-    return lambda v: [x for x in (f(i) for i in v[:200]) if x is not None] if isinstance(v, list) else None
+def _list(f: Field, cap: int) -> Field:  # entries with nothing allowed in them are dropped
+    return lambda v: [x for x in map(f, v[:cap]) if x is not None and x != {}] if isinstance(v, list) else None
 
 
-def _image(x: Any) -> bool:
-    return isinstance(x, str) and (x.startswith("https://") or x.startswith("data:image/"))
+# Images ------------------------------------------------------------------------------------------------------
+_CLOUDINARY_PATH = re.compile(r"/([\w-]+)/image/upload/[\w\-./,%]+")
+_DATA_IMAGE = re.compile(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)")
 
 
-def _photos(v: Any) -> Any:  # the six known slots, each an image address
+def _image(v: Any) -> Optional[str]:
+    if not isinstance(v, str) or len(v) > 3_000_000:
+        return None
+    if v.startswith("data:"):
+        return _data_image(v)
+    u = urlsplit(v.strip())
+    m = _CLOUDINARY_PATH.fullmatch(u.path)
+    if u.scheme != "https" or u.netloc != "res.cloudinary.com" or not m or len(v) > 1000:
+        return None
+    if CLOUDINARY_CLOUD_NAME and m.group(1) != CLOUDINARY_CLOUD_NAME:
+        return None
+    return f"https://res.cloudinary.com{u.path}"
+
+
+def _data_image(v: str) -> Optional[str]:
+    """A legacy photo stored inline (before Cloudinary, or when an upload failed), re-encoded without metadata."""
+    from PIL import Image
+    m = _DATA_IMAGE.fullmatch(v)
+    if not m:
+        return None
+    # ponytail: re-encoded on every read; cache or migrate legacy inline photos to Cloudinary if reads get slow.
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(m.group(2)))) as im:
+            if (im.format or "").lower() != m.group(1) or im.width * im.height > 40_000_000:
+                return None
+            out = io.BytesIO()
+            im.save(out, format=im.format)  # Pillow writes no EXIF, XMP or text chunks unless asked to
+    except Exception:
+        return None
+    return f"data:image/{m.group(1)};base64,{base64.b64encode(out.getvalue()).decode('ascii')}"
+
+
+def photos(v: Any) -> Optional[dict]:  # the six known slots
     if not isinstance(v, dict):
         return None
-    return {k: v[k] for k in PHOTO_SLOTS if _image(v.get(k))}
+    return {k: img for k in PHOTO_SLOTS if (img := _image(v.get(k)))}
 
 
-def _images(v: Any) -> Any:  # a list of image addresses (or a dict of them)
-    if isinstance(v, dict):
-        v = list(v.values())
-    return [x for x in v if _image(x)][:50] if isinstance(v, list) else None
+# Vendor reports (report_orders.result_data, and the copies mirrored onto the submission) ----------------------
+_ZAR = _num(0, 100_000_000)
+_KM = _num(0, 3_000_000)
+_YEAR = _num(1900, 2100)
+_COUNT = _num(0, 10_000)
+_VIN = _code(20)
+_OK = _enum("ok")
+
+_OPTIONS = _obj(  # bmw_options (bimmervin_client), mb_options (mbtools_client), outvin_spec (outvin_client)
+    status=_OK, provider=_label(20), source=_label(40), vin=_VIN, make=_label(40), model=_label(120),
+    series=_code(20), type_key=_code(20), generation=_label(40), body=_label(30), body_type=_label(30),
+    production_date=_date, build_date=_date, report_date=_date, year=_YEAR, engine_code=_code(20),
+    displacement=_code(10), power_kw=_num(0, 2000), fuel_type=_label(30), fuel=_label(30), transmission=_label(40),
+    drive_type=_label(20), colour=_label(80), interior=_label(120), colour_code=_code(10), fabric_code=_code(10),
+    is_facelift=_bool, headunit=_obj(generation=_label(30), is_high=_bool, navi_region=_label(60)),
+    options=_list(_obj(code=_code(16), kind=_enum("SA", "E", "HO", "OPT"), description=_label(160)), 500),
+    options_total=_COUNT, options_with_desc=_COUNT,
+    option_counts=_obj(sa=_COUNT, e=_COUNT, ho=_COUNT, described=_COUNT, unknown=_COUNT),
+)
+_OSH = _obj(  # landrover_osh (services/landrover_osh.py): no job numbers, no repairer address
+    status=_OK, vin=_VIN, source=_label(40), captured_at=_date, alert_count=_COUNT,
+    vehicle=_obj(vin=_VIN, model_name=_label(80), model_year=_code(10), engine=_label(80), colour=_label(60),
+                 warranty_start_date=_date, registration_country=_label(40)),
+    last_service=_obj(type=_label(80), distance=_distance, date=_date, repairer_name=_label(80),
+                      repairer_type=_label(40), service_items=_list(_label(160), 50)),
+    services=_list(_obj(repairer=_label(80), job_date=_date, odometer=_distance, details=_label(300)), 200),
+    alerts=_list(_label(300), 30),
+)
+_CLAIMS = _obj(  # kredo_vin_history (routes/kredo_vin_history.py): no claim reference
+    vin=_VIN, claim_count=_COUNT, last_claim_date=_date,
+    claims=_list(_obj(accident_date=_date, creation_date=_date, first_registration=_date, country=_label(40),
+                      manufacturer=_label(40), model=_label(80), mileage_at_claim=_distance,
+                      damage_locations=_list(_enum(*DAMAGE_LOCATIONS), 12), glass_damage=_bool), 100),
+)
+_POSITIONS = _obj(**{k: _code(6) for k in [str(i) for i in range(1, 13)] + ["13-17", "12-17"]})
+_VIN_DECODE = _obj(  # porsche_vin, ferrari_vin: decoded from the VIN alone, notes are TradeAPP's own text
+    status=_OK, vin=_VIN, manufacturer=_enum("Porsche", "Ferrari"), country=_label(40), vehicle_class=_label(40),
+    market=_label(60), market_code=_code(4), model_code=_code(10), model=_label(80), generation=_label(60),
+    era=_label(60), model_year=_YEAR, model_year_ambiguous=_bool, factory=_label(60), factory_code=_code(4),
+    plant=_label(60), plant_code=_code(4), wmi=_code(4), layout=_label(40), engine_code=_code(10),
+    safety_code=_code(10), serial=_code(8), check_digit=_code(2), check_digit_computed=_code(2),
+    check_digit_valid=_bool, positions=_POSITIONS, warnings=_list(_label(300), 10), disclaimer=_label(600),
+)
+_RESULT_DATA = {"bmw_options": _OPTIONS, "mb_options": _OPTIONS, "outvin_spec": _OPTIONS, "landrover_osh": _OSH,
+                "kredo_vin_history": _CLAIMS, "porsche_vin": _VIN_DECODE, "ferrari_vin": _VIN_DECODE}
+
+# TradeAPP's AI write-ups (routes/submission_ai.py) ----------------------------------------------------------
+_CONFIDENCE = _enum("low", "medium", "high")
+_RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 
 
-_REPORT = _fields("status", "vin", "ordered_at", "completed_at")           # who ordered it and what it cost: never
-_NESTED = {
-    "photos": _photos,
-    "paint_evidence": _images,
-    "accident_damage_types": lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else None,
-    "variant_manufacture_range": _fields("min", "max"),
-    "reconditioning_items": _each(_fields("label", "category", "amount_zar", nested={"photo": lambda x: x if _image(x) else None,
-                                                                                    "photos": _images})),
-    "market_values": _fields("status", "source", "fetched_at", "mm_code", "resolved_make", "resolved_model",
-                             "resolved_derivative", "resolved_year", "new_list_price_zar", "retail_price_zar",
-                             "trade_price_zar", "market_price_zar", "adjusted_retail_zar", "input_mileage",
-                             "input_condition", "unresolvable"),  # no raw upstream error text
-    "reports": lambda v: {k: _REPORT(r) for k, r in v.items() if isinstance(k, str)} if isinstance(v, dict) else None,
-    "market_analysis": _scrub, "vehicle_insights": _scrub, "tyre_estimate": _scrub,
-    "landrover_osh": _scrub, "outvin_spec": _scrub,
-}
-_SCALARS = {
+def _ai(key: str, **result: Field) -> Field:
+    return _obj(generated_at=_date, model=_label(20), **{key: _obj(confidence=_CONFIDENCE, disclaimer=_narrative(400),
+                                                                     **result)})
+
+
+_MARKET_ANALYSIS = _ai("analysis", estimated_market_range_zar=_RANGE, trade_price_estimate_zar=_ZAR,
+                       retail_price_estimate_zar=_ZAR, recon_impact_zar=_ZAR, margin_pct=_num(0, 100),
+                       year_positioning=_narrative(600), mileage_positioning=_narrative(600),
+                       listings_summary=_narrative(800), kredo_alignment=_narrative(600),
+                       key_factors=_list(_narrative(300), 10))
+_TYRE_ESTIMATE = _ai("estimate", tyre_spec=_label(40), per_tyre_range_zar=_RANGE, set_of_four_zar=_RANGE,
+                     fitment_and_balance_zar=_ZAR, total_replacement_estimate_zar=_ZAR,
+                     recommended_brands=_list(_label(40), 6), notes=_narrative(400))
+_VEHICLE_INSIGHTS = _ai("insights",
+                        recalls=_list(_obj(title=_label(120), summary=_narrative(400),
+                                           severity=_CONFIDENCE, year_range=_label(20)), 20),
+                        common_issues=_list(_obj(title=_label(120), summary=_narrative(400),
+                                                 typical_cost_zar=_label(40)), 20),
+                        buying_checklist=_list(_narrative(200), 20))
+
+# The submission ---------------------------------------------------------------------------------------------
+_REPORT_STATUS = _obj(status=_label(20), vin=_VIN, ordered_at=_date, completed_at=_date)  # not who ordered or paid
+
+
+def _reports(v: Any) -> Optional[dict]:  # {report type: status}
+    if not isinstance(v, dict):
+        return None
+    return {k: _REPORT_STATUS(r) for k, r in v.items() if isinstance(k, str) and re.fullmatch(r"[a-z_]{1,40}", k)
+            and isinstance(r, dict)}
+
+
+_RATING = _num(0, 10)
+_PLAN = _enum("active", "expired")
+_SUBMISSION = _obj(
     # the vehicle
-    "id", "reference", "status", "bucket", "created_at", "submitted_at", "seeking_cover", "year", "year_of_production",
-    "year_registered", "make", "make_name", "model", "model_name", "derivative", "derivative_name", "mm_code", "vin",
-    "engine_number", "colour", "mileage", "fuel_type", "transmission", "rim_size", "condition", "cosmetic_condition",
-    "exterior_condition", "interior_condition", "mechanical_condition", "history_condition", "tyre_condition",
-    "windscreen_condition", "paint_quality", "accident_damage", "factory_warranty", "factory_warranty_status",
-    "maintenance_plan_status", "service_plan_status", "service_history", "last_service_date", "last_service_mileage",
-    # (free text such as service_history passes through _text like every other string)
-    "registered_after_discontinued", "manual_entry",
-    # who submitted it (client decision)
-    "company_name", "dealer_first_name", "dealer_name", "submitted_by_name", "submitted_by_job_title",
-    "submitter_profile_pic", "submitter_cover_photo",
-    # paid vehicle data (client decision)
-    "market_analysis_at", "vehicle_insights_at", "tyre_estimate_at", "tu_values_fetched_at", "tu_values_list_price",
-    "tu_values_mm_code", "tu_values_retail", "tu_values_trade", "tu_values_result_code", "tu_values_result_description",
-    "reconditioning_total_zar",
-}
-_REPORT_ORDER = _fields("id", "type", "name", "make", "vin", "status", "ordered_at", "delivered_at", "mocked",
-                        nested={"result_data": _scrub})
+    id=_code(64), reference=_code(30), status=_label(20), bucket=_label(20), created_at=_date, submitted_at=_date,
+    seeking_cover=_bool, year=_YEAR, year_of_production=_YEAR, year_registered=_YEAR, make=_label(80),
+    make_name=_label(80), model=_label(120), model_name=_label(120), derivative=_label(160),
+    derivative_name=_label(160), mm_code=_code(20), vin=_VIN, engine_number=_code(30), colour=_label(40),
+    mileage=_KM, fuel_type=_label(30), transmission=_label(30), rim_size=_num(10, 30), condition=_RATING,
+    cosmetic_condition=_RATING, exterior_condition=_RATING, interior_condition=_RATING,
+    mechanical_condition=_RATING, history_condition=_RATING, tyre_condition=_RATING,
+    windscreen_condition=_enum("Perfect", "Chip Repairs", "Needs Replacement", "Chip", "Crack"),
+    paint_evidence=_bool, paint_quality=_enum("Excellent", "Fair", "Poor"), accident_damage=_bool,
+    accident_damage_types=_list(_enum(*ACCIDENT_TYPES), len(ACCIDENT_TYPES)), factory_warranty=_bool,
+    factory_warranty_status=_PLAN, maintenance_plan_status=_PLAN, service_plan_status=_PLAN,
+    service_history=_enum(*SERVICE_HISTORY), last_service_date=_date, last_service_mileage=_KM,
+    registered_after_discontinued=_bool, manual_entry=_bool,
+    variant_manufacture_range=_obj(min=_YEAR, max=_YEAR), photos=photos,
+    reconditioning_items=_list(_obj(category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES),
+                                    amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30),
+    reconditioning_total_zar=_ZAR,
+    # who submitted it (SD-7)
+    company_name=_label(80), dealer_first_name=_label(60), dealer_name=_label(80), submitted_by_name=_label(80),
+    submitted_by_job_title=_label(60), submitter_profile_pic=_image, submitter_cover_photo=_image,
+    # paid vehicle data (SD-7); no raw upstream error text
+    market_values=_obj(status=_label(20), source=_label(40), fetched_at=_date, mm_code=_code(20),
+                       resolved_make=_label(80), resolved_model=_label(120), resolved_derivative=_label(160),
+                       resolved_year=lambda v: _YEAR(int(v)) if isinstance(v, str) and v.isdigit() else _YEAR(v),
+                       new_list_price_zar=_ZAR, retail_price_zar=_ZAR, trade_price_zar=_ZAR, market_price_zar=_ZAR,
+                       adjusted_retail_zar=_ZAR, input_mileage=_KM, input_condition=_label(20),
+                       unresolvable=_bool),
+    tu_values_fetched_at=_date, tu_values_list_price=_ZAR, tu_values_mm_code=_code(20), tu_values_retail=_ZAR,
+    tu_values_trade=_ZAR, tu_values_result_code=_code(20), tu_values_result_description=_label(120),
+    reports=_reports,
+    market_analysis=_MARKET_ANALYSIS, market_analysis_at=_date, tyre_estimate=_TYRE_ESTIMATE, tyre_estimate_at=_date,
+    vehicle_insights=_VEHICLE_INSIGHTS, vehicle_insights_at=_date, landrover_osh=_OSH, outvin_spec=_OPTIONS,
+)
+_REPORT_ORDER = _obj(id=_code(64), type=_code(40), name=_label(80), vin=_VIN, status=_label(20), ordered_at=_date,
+                     delivered_at=_date, mocked=_bool)
 
 
 def report_orders(orders: Any, agent_id: Optional[str]) -> list:
@@ -126,13 +289,28 @@ def report_orders(orders: Any, agent_id: Optional[str]) -> list:
     keep = [o for o in orders if isinstance(o, dict) and (o.get("type") != "cover_offer"
                                                           or (agent_id and o.get("ordered_by") == agent_id))] \
         if isinstance(orders, list) else []
-    return [_REPORT_ORDER(o) for o in keep]
+    out = []
+    for o in keep:
+        row = _REPORT_ORDER(o)
+        project = _RESULT_DATA.get(o.get("type"))
+        result = project(o.get("result_data")) if project else None
+        if result:
+            row["result_data"] = result
+        out.append(row)
+    return out
 
 
 def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
     """The submission as a cover agent from another dealership may see it."""
-    out = {k: _scalar(sub[k]) for k in _SCALARS if k in sub}
-    out.update({k: f(sub[k]) for k, f in _NESTED.items() if k in sub})
+    out = _SUBMISSION(sub) or {}
     if "report_orders" in sub:
         out["report_orders"] = report_orders(sub["report_orders"], agent_id)
     return out
+
+
+def list_card(sub: dict) -> dict:
+    """A cover-list row: the same view without photos, plus the first allowed photo as its thumbnail."""
+    card = for_cover_agent({k: v for k, v in sub.items() if k != "photos"})
+    p = sub.get("photos") if isinstance(sub.get("photos"), dict) else {}
+    card["thumbnail"] = next((img for k in PHOTO_SLOTS if (img := _image(p.get(k)))), None)
+    return card
