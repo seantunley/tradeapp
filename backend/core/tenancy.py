@@ -3,6 +3,9 @@ answers the same way and wider access (dealer groups) is added here, not in each
 
 - TradeAPP admins: every dealership (scope None).
 - Dealer users: their own dealership.
+- Group managers (a dealer user with dealer_group_id): their own dealership plus every dealership in the group.
+  They act for one of them at a time (the app's X-Dealership-Id header, checked in attach_group), so records
+  they create and bill go to that dealership, or view all of them at once ("all") on list screens.
 Cover agents' blind read of other dealerships' submissions is a separate, narrower rule
 (core.dealerships._can_access_submission) used only where the response hides the owner and TradeAPP's price."""
 from __future__ import annotations
@@ -11,26 +14,160 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from core.dealerships import _get_user_dealership_id
+from core.dealerships import ALL_REFUSED, _get_user_dealership_id
+
+
+def live(d: Optional[dict]) -> bool:
+    """A dealership that may act: exists, not suspended, archived or deleted."""
+    return d is not None and d.get("active") is not False and not d.get("archived_at") and not d.get("deleted_at")
 
 
 async def dealership_scope(user: dict) -> Optional[frozenset[str]]:
     """None means every dealership. Otherwise the dealerships this user acts for (possibly none)."""
     if user.get("role") == "admin":
         return None
+    if user.get("dealership_ids"):
+        return frozenset(user["dealership_ids"])
     own = await _get_user_dealership_id(user)
     return frozenset([own]) if own else frozenset()
 
 
-async def owns(user: dict, record: dict) -> bool:
+async def visible_dealerships(user: dict):
+    """The `dealership_id` value for a list query: the acting dealership, or all of a group manager's dealerships
+    when they view them together. Admins are handled by the caller (no filter)."""
+    if user.get("view_all") and user.get("dealership_ids"):
+        return {"$in": list(user["dealership_ids"])}
+    return await _get_user_dealership_id(user)
+
+
+async def attach_group(user: dict, acting: Optional[str], writing: bool = False) -> None:
+    """For a group manager: the group's live dealerships, and the one this request acts for. Called for every
+    request by core.auth, so removing someone from a group, or a dealership from a group, or suspending, archiving
+    or deleting a dealership, applies at once. A group that no longer exists gives no reach at all. A request that
+    changes data may only touch the dealership it acts for (see owns)."""
+    from core.db import db
+    home = user.get("dealership_id")
+    group = await db.dealer_groups.find_one({"id": user["dealer_group_id"]}, {"_id": 0, "dealership_ids": 1, "name": 1})
+    if not group:  # removed group (or a stale id): an ordinary dealer again
+        if acting and acting not in ("all", home):
+            raise HTTPException(403, "That dealership is not one of yours.")
+        return
+    others = [d for d in group.get("dealership_ids") or [] if d and d != home]
+    rows = await db.dealerships.find({"id": {"$in": others}},
+                                     {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1}).to_list(500)
+    ok = {d["id"] for d in rows if live(d)}
+    ids = list(dict.fromkeys([d for d in [home, *others] if d and (d == home or d in ok)]))
+    user.update(dealership_ids=ids, home_dealership_id=home, dealer_group_name=group.get("name"), _writing=writing)
+    if acting == "all":
+        user["view_all"] = True
+    elif acting and acting != home:
+        if acting not in ids:
+            raise HTTPException(403, "That dealership is not one of yours.")
+        user["dealership_id"] = acting
+
+
+async def in_scope(user: dict, record: dict) -> bool:
+    """Is this record one of the user's dealerships at all (the whole group, reading or writing)? For rules such as
+    "a group never covers its own cars"; changing a record is decided by owns()."""
+    scope = await dealership_scope(user)
+    return scope is None or (bool(record.get("dealership_id")) and record["dealership_id"] in scope)
+
+
+async def owns(user: dict, record: dict, write: Optional[bool] = None) -> bool:
     """May this user act on this record as its dealership? Rows from before dealerships existed carry only the
-    submitting user's id, so they belong to that user alone."""
+    submitting user's id, so they belong to that user alone.
+
+    write: does the caller change anything (a write, a charge, a vendor lookup)? By default a request that isn't
+    GET/HEAD/OPTIONS is a write; a read with a side effect passes write=True for that side effect."""
     scope = await dealership_scope(user)
     if scope is None:
         return True
+    if (user.get("_writing") if write is None else write) and user.get("dealership_ids"):
+        # A group manager changes only the dealership they act for, so a charge, invoice or audit entry can never
+        # land on a different dealership from the record it concerns. "All" names no dealership: no change at all.
+        if user.get("view_all"):
+            return False
+        scope = frozenset([user.get("dealership_id")])
     if record.get("dealership_id"):
         return record["dealership_id"] in scope
     return bool(record.get("dealer_id")) and record.get("dealer_id") == user.get("id")
+
+
+async def _locked_self(user: dict) -> dict:
+    """Inside a transaction: the acting user's row, locked until it commits, if the account and this session are
+    still good (live, not security-locked or on hold; the session not ended or issued under another password)."""
+    from datetime import datetime, timezone
+
+    from core.auth import _epoch, password_version
+    from core.db import db
+    me = (await db.users.find_locked({"id": user.get("id")}) or [None])[0]
+    if not me or not live(me) or me.get("security_locked_at"):
+        raise HTTPException(403, "Your account is no longer active.")
+    if (me.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
+        raise HTTPException(429, "Unusual activity was detected on this account. Please try again in 15 minutes.")
+    session = user.get("_session") or {}
+    ended = me.get("sessions_valid_from") or 0  # the time cut-off; sv is the session generation counter (#83)
+    if (ended and session.get("iat", 0) <= ended) or session.get("sv") != _epoch(me) \
+            or (session.get("pwv") and session["pwv"] != password_version(me.get("password_hash"))):
+        raise HTTPException(401, "You were signed out. Please sign in again.")
+    return me
+
+
+async def recheck_admin(user: dict) -> None:
+    """Inside an admin's money or dealership write (payments, deposit refunds, held late reports, dealership
+    changes): the same account and session checks as a purchase, on the locked row, and the role as stored now must
+    be admin. A demoted, locked or signed-out admin's request already under way can't move money or suspend a
+    dealership."""
+    if (await _locked_self(user)).get("role") != "admin":
+        raise HTTPException(403, "Admin access required")
+
+
+async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
+    """Inside a paid write's transaction (billing.spend_guard): may this session still charge this dealership?
+    No dealership (nothing charged) passes only for a user whose role, read here under lock, is admin: a stale
+    "admin" in the session is never trusted, and a dealer without a dealership is refused (400), not let through.
+    A group manager may charge only the dealership they act for (user["dealership_id"], set by attach_group).
+
+    Sign-in read the account, its group and dealerships when the request started. Here every row that can revoke
+    that is read again FOR UPDATE: the user (sign-out, password change or reset, MFA change, suspension, archive,
+    deletion, security lock or hold, group membership), the dealership charged and the user's home dealership
+    (suspension, archive), and the group (its dealerships, its deletion). Every revocation, whichever route makes it,
+    writes one of these rows, so it either committed before this check and is seen, or waits for the row lock until
+    the purchase has committed. One protocol, no per-route lock to forget. The session itself is checked as on
+    every request: ended (the session generation sv, or the sessions_valid_from cut-off) or issued under another
+    password (pwv) refuses; a session without sv is refused. An MFA change ends sessions, so it is caught here too.
+
+    Lock order, the one every writer of these rows uses (purchases here, sign-in and factor changes in core.mfa.hold,
+    a dealership suspension): the dealerships one by one sorted by id, then the user row, then the group (after the
+    wallet-spend lock spend_guard took first). Rows taken in one order by everyone can't wait on each other in a
+    cycle. The user's home dealership is read before it is locked; if the account changed between that read and
+    the user's lock, the purchase is refused (409) rather than checked against the wrong dealership."""
+    from core.db import db
+    if user.get("view_all"):
+        raise HTTPException(400, ALL_REFUSED)
+    seen = await db.users.find_one({"id": user.get("id")}, {"_id": 0, "role": 1, "dealership_id": 1}) or {}
+    home = seen.get("dealership_id")
+    ids = [] if seen.get("role") == "admin" else sorted({dealership_id, home} - {None})
+    rows = {i: (await db.dealerships.find_locked({"id": i}) or [None])[0] for i in ids}
+    me = await _locked_self(user)
+    if (me.get("role"), me.get("dealership_id")) != (seen.get("role"), home):
+        raise HTTPException(409, "Your account changed while this was being saved. Try again.")
+    if me.get("role") == "admin":  # the role as it is now, not as the session says
+        return
+    if not dealership_id:
+        raise HTTPException(400, "Your account has no dealership to charge. Please contact TradeAPP.")
+    if (me.get("dealer_group_id") or user.get("dealership_ids")) and dealership_id != user.get("dealership_id"):
+        raise HTTPException(403, "You can only be charged for the dealership you are acting for.")
+    if not live(rows.get(dealership_id)):
+        raise HTTPException(403, "That dealership is suspended or no longer exists.")
+    if home and not live(rows.get(home)):
+        raise HTTPException(403, "Your dealership is suspended. Please contact TradeAPP.")
+    if dealership_id == home:
+        return
+    gid = me.get("dealer_group_id")
+    group = (await db.dealer_groups.find_locked({"id": gid}) or [None])[0] if gid else None
+    if not group or dealership_id not in (group.get("dealership_ids") or []):
+        raise HTTPException(403, "That dealership is not one of yours.")
 
 
 async def require_owner(user: dict, record: dict, message: str = "Not authorized") -> None:

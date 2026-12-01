@@ -215,6 +215,8 @@ from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
 api_router.include_router(stats_router)
 api_router.include_router(admin_dealers_router)
+from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
+api_router.include_router(dealer_groups_router)
 api_router.include_router(licence_disc_router)
 api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)
@@ -312,7 +314,7 @@ app.add_middleware(
     ],
     # Only what the apps send (SEC-13). Accept and Content-Language are always allowed by browsers.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id"],  # X-Dealership-Id: dealer groups
 )
 
 

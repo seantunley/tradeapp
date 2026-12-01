@@ -4,6 +4,7 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
+import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import AgreementModal from "@/src/components/AgreementModal";
 import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
@@ -11,6 +12,7 @@ import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
 export default function AppLayout() {
   const colors = useThemeColors();
   const { user, logout } = useAuth();
+  const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
   const router = useRouter();
   const { width } = useWindowDimensions();
   const pathname = usePathname() || "/";
@@ -75,6 +77,7 @@ export default function AppLayout() {
   return (
     <View style={{ flex: 1 }}>
       <WalletSuspendBanner />
+      <DealershipSwitcher />
       {isWebDealerWide ? (
         <View style={webChromeStyles.topNav} testID="web-top-nav">
           <View style={webChromeStyles.topNavInner}>
@@ -124,6 +127,7 @@ export default function AppLayout() {
         </View>
       ) : null}
       <Tabs
+        key={acting ?? "home"}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.primary,

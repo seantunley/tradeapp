@@ -16,7 +16,7 @@ from core.auth import get_current_user, is_cover_agent
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
-from core.tenancy import owns
+from core.tenancy import dealership_scope, owns, visible_dealerships
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket
 from core.storage import _looks_like_base64_image, _valid_front_photo, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
 from core.util import agreement_is_current, is_billable, now_utc
@@ -97,7 +97,7 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     from routes.billing import spend_guard
     try:
-        async with spend_guard(dealership_for_billing, "new submissions"):  # checked again, then charged, as one step
+        async with spend_guard(dealership_for_billing, "new submissions", current):  # checked again, then charged, as one step
             await db.submissions.insert_one(doc)
     except DuplicateKeyError:
         if not idempotency_key:
@@ -245,7 +245,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # a brand-new submission).
     doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
     from routes.billing import spend_guard
-    async with spend_guard(doc.get("dealership_id"), "Edit & Re-submit"):  # checked again, then charged, as one step
+    async with spend_guard(doc.get("dealership_id"), "Edit & Re-submit", current):  # checked again, then charged, as one step
         await db.submissions.insert_one(doc)
 
     # Backfill `original_ref` on the retracted record so subsequent
@@ -325,7 +325,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         # Include legacy submissions that pre-date dealership_id but were
         # authored by this user, so nothing goes missing during migration.
         query = {"$or": [
-            {"dealership_id": dealership_id},
+            {"dealership_id": await visible_dealerships(current)},
             {"dealer_id": current["id"], "dealership_id": {"$in": [None, ""]}},
         ]}
     else:
@@ -398,7 +398,7 @@ async def recent_submissions_ticker(
     """Cross-dealer recent-submissions feed for the dealer-home ticker. Other dealerships' entries are anonymous
     (no name, dealership or id): the feed shows market activity, never who is trading what (tenancy)."""
     limit = max(1, min(int(limit or 20), 50))
-    my_dealership = await _get_user_dealership_id(current)
+    mine_ids = await dealership_scope(current) or frozenset()  # a group manager's own dealerships
 
     # Dealer-authored submissions — exclude drafts and retracted
     # Edit & Re-submit originals.
@@ -453,7 +453,7 @@ async def recent_submissions_ticker(
         created = s.get("created_at") or s.get("submitted_at")
         if not (year and make and model and created):
             continue
-        mine = current.get("role") == "admin" or (my_dealership and s.get("dealership_id") == my_dealership)
+        mine = current.get("role") == "admin" or s.get("dealership_id") in mine_ids
         merged.append({
             "id": (s.get("id") or "") if mine else f"t{len(merged)}",
             "first_name": (s.get("dealer_first_name") or "").strip() if mine else "A dealer",
@@ -510,7 +510,7 @@ async def submission_history(
         dealership_id = await _get_user_dealership_id(current)
         if dealership_id:
             query = {"$or": [
-                {"dealership_id": dealership_id},
+                {"dealership_id": await visible_dealerships(current)},
                 {"dealer_id": current["id"], "dealership_id": {"$in": [None, ""]}},
             ]}
         else:
@@ -568,7 +568,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
     # opens the submission; subsequent GETs are instant. Errors are
     # captured on the submission document so the UI can render them.
     try:
-        if await owns(current, sub):  # a cover agent's read must not start a paid lookup on someone else's car
+        # A vendor lookup that writes to the record: only for its own dealership acting as itself (never a cover
+        # agent, nor a group manager reading another of their dealerships' cars or viewing "all").
+        if await owns(current, sub, write=True):
             await _ensure_market_values(sub)
     except Exception as e:  # ultra-defensive; helper already swallows errors
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)
@@ -597,7 +599,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
     # If a pricing agent (from a different dealership) is reading the
     # submission via the standard endpoint, strip the TradeAPP admin
     # offer/pricing so their cover isn't anchored by our number.
-    is_owner = sub.get("dealership_id") and sub["dealership_id"] == await _get_user_dealership_id(current)
+    is_owner = await owns(current, sub)
     if (
         current.get("role") != "admin"
         and is_cover_agent(current)

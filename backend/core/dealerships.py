@@ -70,11 +70,19 @@ async def _ensure_dealership_for_user(user: dict) -> str:
     return dealership_id
 
 
+ALL_REFUSED = 'Choose which of your dealerships this is for: "all dealerships" is for viewing only.'
+
+
 async def _get_user_dealership_id(user: dict) -> Optional[str]:
     """Return the user's dealership_id, creating one on the fly for a legacy
     dealer that doesn't yet have one. Admins return None."""
     if user.get("role") != "dealer":
         return None
+    if user.get("view_all") and user.get("_writing"):
+        # A group manager viewing all their dealerships must name the one a change is for; it is never assumed
+        # to be their home dealership (a charge or record would land somewhere they didn't choose).
+        from fastapi import HTTPException
+        raise HTTPException(400, ALL_REFUSED)
     if user.get("dealership_id"):
         return user["dealership_id"]
     return await _ensure_dealership_for_user(user)
@@ -89,12 +97,8 @@ async def _can_access_submission(sub: dict, user: dict) -> bool:
     Falls back to the legacy `dealer_id == user.id` check for
     pre-migration submissions that don't yet carry a `dealership_id`.
     """
-    if user.get("role") == "admin":
-        return True
-    if sub.get("dealership_id"):
-        if sub["dealership_id"] == await _get_user_dealership_id(user):
-            return True
-    elif sub.get("dealer_id") == user.get("id"):
+    from core.tenancy import owns  # the owner rule, dealer groups included (core.tenancy imports this module)
+    if await owns(user, sub):
         return True
     # Pricing agents: cross-dealership read-only access for cover placement.
     if is_cover_agent(user):

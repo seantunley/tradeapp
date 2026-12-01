@@ -288,7 +288,7 @@ async def order_vin_report(
     # The pending order counts against the wallet until it completes or fails (#37 RR-4): checked and written as
     # one step, so simultaneous orders can't all pass a check made before any of them existed.
     from routes.billing import spend_guard
-    async with spend_guard(dealer_id if current.get("role") == "dealer" else None, "VIN reports"):
+    async with spend_guard(dealer_id if current.get("role") == "dealer" else None, "VIN reports", current):
         await db.vin_report_orders.insert_one(base_row)
 
     # Dispatch to the appropriate vendor.

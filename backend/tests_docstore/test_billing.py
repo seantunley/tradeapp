@@ -23,7 +23,8 @@ def run_with_db(monkeypatch, scenario):
     async def go():
         client = AsyncIOMotorClient(URL)
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
-        monkeypatch.setattr(billing, "_db", db)
+        from conftest import use_test_db
+        use_test_db(monkeypatch, db)  # every module's handle, not only billing's (the purchase re-check reads core.db)
         monkeypatch.setattr(billing, "_send_email", None)
         try:
             await billing.ensure_billing_indexes()
@@ -254,10 +255,12 @@ def test_wallet_check_reads_once_and_in_flight_orders_expire(monkeypatch):
 def test_payments_credit_wallet_without_vat_and_cannot_overpay(monkeypatch):
     async def scenario(billing, db):
         await seed(db)
+        await db.users.insert_one({"id": "admin", "role": "admin", "active": True})  # re-checked under lock (#89)
         inv = await billing._create_invoice("D1", 2026, 11, "admin")
         keys = iter(range(100))
+        admin = {"id": "admin", "role": "admin", "_session": {"sv": 0}}
         pay = lambda zar, **kw: billing.admin_record_payment(  # noqa: E731
-            "D1", billing.DealerPaymentCreate(amount_zar=zar, payment_date="2026-12-05", bank_reference="EFT", **kw), current={"id": "admin"},
+            "D1", billing.DealerPaymentCreate(amount_zar=zar, payment_date="2026-12-05", bank_reference="EFT", **kw), current=admin,
             idempotency_key=f"k{next(keys)}")  # every payment carries its own key (#37 RR-3)
         with pytest.raises(HTTPException) as over:
             await pay(inv["total_cents"] / 100 + 1, invoice_id=inv["id"])
@@ -283,12 +286,15 @@ def test_guarded_purchases_never_deadlock_the_pool(monkeypatch):
     monkeypatch.setenv("DB_POOL_SIZE", "1")
 
     async def scenario(billing, db):
+        import core.db
+        monkeypatch.setattr(core.db, "db", db)  # the buyer's role is read again, under lock (core.tenancy)
+        await db.users.insert_one({"id": "adm", "role": "admin"})
         await db.dealerships.insert_many([{"id": f"D{i}", "name": f"Dealer {i}"} for i in range(3)])
         await db.dealer_payments.insert_many([{"id": f"p{i}", "dealership_id": f"D{i}", "amount_cents": 100000,
                                                "wallet_credit_cents": 100000} for i in range(3)])
 
         async def buy(n, dealership):
-            async with billing.spend_guard(dealership, "reports"):
+            async with billing.spend_guard(dealership, "reports", {"id": "adm", "role": "admin", "_session": {"iat": 9e9, "sv": 0}}):
                 await db.report_orders.insert_one({"id": f"r{n}", "dealership_id": dealership, "type": "t",
                                                    "billing_charge_cents": 1000, "status": "delivered"})
         await asyncio.wait_for(buy(0, "D0"), 15)                               # pool of one: no second connection

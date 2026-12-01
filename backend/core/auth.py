@@ -146,16 +146,18 @@ def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> s
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
-async def _user_from_token(token: str, *, url_path: Optional[str] = None) -> dict:
-    return (await _session_from_token(token, url_path=url_path))[0]
+async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
+                           writing: bool = False) -> dict:
+    return (await _session_from_token(token, url_path=url_path, acting=acting, writing=writing))[0]
 
 
-async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> tuple[dict, dict]:
+async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
+                              writing: bool = False) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
     sessions alike, and admin or manager sessions signed in without a second factor are refused (older sessions,
-    or a dealer since made a manager)."""
+    or a dealer since made a manager). A group manager's acting dealership is attached here (core.tenancy.attach_group)."""
     try:
         decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.ExpiredSignatureError:
@@ -188,6 +190,10 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
         raise HTTPException(401, "Your password was changed. Please sign in again.")
     if decoded.get("typ") != "download" and second_factor_required(user) and not SECOND_FACTORS & set(decoded.get("amr") or ()):
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
+    if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
+        from core.tenancy import attach_group
+        await attach_group(user, acting, writing)
+    user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv")}
     governance.set_actor(user)
     return user, decoded
 
@@ -230,15 +236,20 @@ def end_sessions(update: Optional[dict] = None) -> dict:
     return update
 
 
-async def current_session(authorization: Optional[str] = Header(None)) -> tuple[dict, dict]:
-    """The user and the session token's claims."""
+async def current_session(request: Request, authorization: Optional[str] = Header(None),
+                          x_dealership_id: Optional[str] = Header(None)) -> tuple[dict, dict]:
+    """The user and the session token's claims. A group manager's app names the dealership it is working in
+    (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing or invalid Authorization header")
-    return await _session_from_token(authorization.split(" ", 1)[1])
+    return await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
+                                     writing=request.method not in ("GET", "HEAD", "OPTIONS"))
 
 
-async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
-    return (await current_session(authorization))[0]
+async def get_current_user(request: Request, authorization: Optional[str] = Header(None),
+                           x_dealership_id: Optional[str] = Header(None)) -> dict:
+    """The signed-in user (see current_session)."""
+    return (await current_session(request, authorization, x_dealership_id))[0]
 
 
 async def recent_session(session: tuple[dict, dict] = Depends(current_session)) -> tuple[dict, dict]:
