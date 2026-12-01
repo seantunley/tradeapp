@@ -1,0 +1,3 @@
+# False positive (PR #74): gitleaks' generic-api-key rule read `openapi_url=None if IS_PRODUCTION else "/api/openapi.json"`
+# as a key. It is the API documentation path; the line was reworded in the next commit. Fingerprint: commit:file:rule:line
+c766495c627e2035364401212957da809a3162ed:backend/server.py:generic-api-key:35

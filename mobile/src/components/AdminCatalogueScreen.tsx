@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
-import { spacing, radius, fonts } from "@/src/theme";
+import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 
@@ -449,7 +449,7 @@ const makeStyles = (colors: Palette) =>
       paddingTop: spacing.md,
       paddingBottom: spacing.sm,
     },
-    title: { fontSize: 20, fontWeight: "900", color: colors.text, ...(fonts?.heading || {}) },
+    title: { fontSize: 20, fontWeight: "900", color: colors.text },
     subtitle: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
     savingChip: {
       flexDirection: "row",

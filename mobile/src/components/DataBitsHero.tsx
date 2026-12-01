@@ -23,6 +23,7 @@ import Animated, {
   withTiming,
   Easing,
   interpolate,
+  type SharedValue,
 } from "react-native-reanimated";
 import { BRAND } from "@/src/theme";
 
@@ -128,7 +129,7 @@ function Chip({
   spec,
   color,
 }: {
-  progress: Animated.SharedValue<number>;
+  progress: SharedValue<number>;
   spec: ReturnType<() => any>;
   color: string;
 }) {
@@ -158,7 +159,7 @@ function ResolvedLogo({
   progress,
   height,
 }: {
-  progress: Animated.SharedValue<number>;
+  progress: SharedValue<number>;
   height: number;
 }) {
   const style = useAnimatedStyle(() => {
