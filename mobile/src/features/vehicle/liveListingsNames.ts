@@ -32,6 +32,34 @@ export function siteNames(
   return { make, model };
 }
 
+// Hosts each site's adverts and photos live on. The server already drops anything else; the app checks again
+// before opening a link (defence in depth), so a bad record is never opened.
+const SITE_HOSTS: Record<ListingsSite, string[]> = {
+  autotrader: ["www.autotrader.co.za", "img.autotrader.co.za"],
+  webuycars: ["www.webuycars.co.za", "photos.webuycars.co.za"],
+  carscoza: ["www.cars.co.za", "img-ik.cars.co.za"],
+};
+
+/** The URL if it is HTTPS on one of the site's own hosts (no credentials, default port), else null. */
+export function safeListingUrl(url: unknown, site: ListingsSite): string | null {
+  if (typeof url !== "string" || url.length > 2048) return null;
+  try {
+    const u = new URL(url);
+    const ok = u.protocol === "https:" && !u.username && !u.password && (u.port === "" || u.port === "443")
+      && SITE_HOSTS[site].includes(u.hostname);
+    return ok ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The site's own search page: the fallback when its results can't be read. */
+export const SITE_SEARCH: Record<ListingsSite, string> = {
+  autotrader: "https://www.autotrader.co.za/cars-for-sale",
+  webuycars: "https://www.webuycars.co.za/buy-a-car",
+  carscoza: "https://www.cars.co.za/usedcars/",
+};
+
 /** Each site's label, logo and brand accent, for the listings tabs, tiles and headers. */
 export const SITE_META: Record<ListingsSite, { label: string; logo: number; accent: string }> = {
   autotrader: { label: "AutoTrader", logo: require("@/assets/brands/autotrader.png"), accent: "#0A84E3" },

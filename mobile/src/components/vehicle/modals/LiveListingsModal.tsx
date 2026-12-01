@@ -14,11 +14,11 @@ export type LiveListingsBrand = ListingsSite;
 
 const TABS: { site: LiveListingsBrand; label: string; advisory: string }[] = [
   { site: "autotrader", label: "AutoTrader",
-    advisory: "AutoTrader lists mostly dealer stock, typically reconditioned and warrantied: treat it as the retail ceiling." },
+    advisory: "AutoTrader: dealer stock from dealers rated 3 stars or more. Asking prices, not sold prices." },
   { site: "webuycars", label: "WeBuyCars",
-    advisory: "WeBuyCars stock is in mixed condition and NOT reconditioned: closer to trade, but condition varies by car." },
+    advisory: "WeBuyCars: its own stock, not reconditioned; condition varies by car. Asking prices." },
   { site: "carscoza", label: "Cars.co.za",
-    advisory: "Cars.co.za mixes dealer and private sellers, so condition and pricing vary widely." },
+    advisory: "Cars.co.za: dealers and private sellers; condition and pricing vary widely. Asking prices." },
 ];
 
 export type LiveListingsModalProps = {

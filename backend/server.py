@@ -369,6 +369,8 @@ async def shutdown_db_client():
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
+    from services import live_listings_net
+    await live_listings_net.aclose()
     await client._pool.close()
 
 

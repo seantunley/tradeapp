@@ -10,7 +10,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch } from "@/src/api";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
-import { SITE_META, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { SITE_META, SITE_SEARCH, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 
 type Listing = {
   year: number | null; variant: string; price: number | null; mileage_km: number | null; colour: string | null;
@@ -27,6 +27,7 @@ type Result = {
   status: "ok" | "unavailable"; site: string; search_url: string; message?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null };
+  fetched_at?: number;
 };
 
 export type LiveListingsResultsProps = {
@@ -40,7 +41,11 @@ export type LiveListingsResultsProps = {
 };
 
 const km = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("en-ZA")} km`);
-const open = (url: string) => (Platform.OS === "web" ? Linking.openURL(url) : WebBrowser.openBrowserAsync(url));
+const openSafe = (url: unknown, site: ListingsSite) => {
+  const safe = safeListingUrl(url, site);  // never open a link that isn't the site's own HTTPS page
+  if (safe) (Platform.OS === "web" ? Linking.openURL(safe) : WebBrowser.openBrowserAsync(safe));
+};
+const asAt = (t?: number) => (t ? new Date(t * 1000).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
 
 export function LiveListingsResults({
   site, make, model, derivative, year, yearTo, fuel, transmission, colors, wide,
@@ -54,7 +59,10 @@ export function LiveListingsResults({
     ? `${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}`
     : null;
   const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string } | null>(null);
-  const [exactOnly, setExactOnly] = useState(true);
+  // The "closest match / all" choice belongs to one search; a new vehicle or site starts on closest match.
+  const [scope, setScope] = useState<{ key: string | null; exact: boolean }>({ key: null, exact: true });
+  const exactOnly = scope.key === key ? scope.exact : true;
+  const setExactOnly = (exact: boolean) => setScope({ key, exact });
 
   useEffect(() => {
     if (!key || !names || !year) return;
@@ -104,7 +112,7 @@ export function LiveListingsResults({
       <View style={styles.block} testID="live-listings-unavailable">
         {header(meta.label)}
         <Text style={styles.note}>{current.error || r?.message}</Text>
-        {r?.search_url ? <SiteLink url={r.search_url} site={meta.label} styles={styles} colors={colors} /> : null}
+        <SiteLink url={safeListingUrl(r?.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
       </View>
     );
   }
@@ -120,7 +128,7 @@ export function LiveListingsResults({
       {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
         site === "autotrader" ? "dealers rated 3+" : null, "asking prices"].filter(Boolean).join(" · "))}
       <View style={styles.scopeRow}>
-        <Chip label={`Same derivative (${exactCount})`} active={useExact} disabled={!exactCount}
+        <Chip label={`Closest match (${exactCount})`} active={useExact} disabled={!exactCount}
           onPress={() => setExactOnly(true)} styles={styles} testID="live-listings-scope-exact" />
         <Chip label={`All ${years} ${names!.model} (${r.summary?.count ?? 0})`} active={!useExact}
           onPress={() => setExactOnly(false)} styles={styles} testID="live-listings-scope-all" />
@@ -151,25 +159,28 @@ export function LiveListingsResults({
           <Text style={styles.sectionTitle}>{rows.length} listing{rows.length === 1 ? "" : "s"}</Text>
           {rows.map((l) => (
             <ListingCard key={l.url} l={l} title={`${l.year ?? ""} ${names!.make} ${names!.model} ${l.variant}`.trim()}
-              site={meta.label} styles={styles} colors={colors} />
+              site={site} styles={styles} colors={colors} />
           ))}
         </>
       )}
       <Text style={styles.note}>
-        Read {r.summary?.count ?? 0} of {r.total_on_site ?? 0} listings on {meta.label}. Prices are asking prices.
+        Read {r.summary?.count ?? 0} of {r.total_on_site ?? 0} listings on {meta.label}
+        {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
+        public adverts, not sold prices or a valuation. {"\"Closest match\""} compares engine size and trim words in each
+        advert, so treat it as a guide.
       </Text>
-      <SiteLink url={r.search_url} site={meta.label} styles={styles} colors={colors} />
+      <SiteLink url={safeListingUrl(r.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
     </View>
   );
 }
 
 function ListingCard({ l, title, site, styles, colors }: {
-  l: Listing; title: string; site: string; styles: Styles; colors: any;
+  l: Listing; title: string; site: ListingsSite; styles: Styles; colors: any;
 }) {
   const specs = [km(l.mileage_km), l.transmission, l.fuel, l.body, l.colour].filter(Boolean) as string[];
   return (
-    <TouchableOpacity style={styles.card} onPress={() => open(l.url)} testID="live-listings-row"
-      accessibilityRole="link" accessibilityLabel={`Open ${title} on ${site}`} activeOpacity={0.85}>
+    <TouchableOpacity style={styles.card} onPress={() => openSafe(l.url, site)} testID="live-listings-row"
+      accessibilityRole="link" accessibilityLabel={`Open ${title} on ${SITE_META[site].label}`} activeOpacity={0.85}>
       <View style={styles.photoWrap}>
         {l.photo ? (
           <Image source={{ uri: l.photo }} style={styles.photo} contentFit="cover" transition={150}
@@ -177,7 +188,7 @@ function ListingCard({ l, title, site, styles, colors }: {
         ) : (
           <Ionicons name="car-outline" size={28} color={colors.textSecondary} />
         )}
-        {l.exact ? <Text style={styles.badge}>SAME DERIVATIVE</Text> : null}
+        {l.exact ? <Text style={styles.badge}>CLOSEST MATCH</Text> : null}
       </View>
       <View style={styles.cardBody}>
         <View style={styles.cardTop}>
@@ -231,10 +242,10 @@ function Chip({ label, active, disabled, onPress, styles, testID }: {
   );
 }
 
-function SiteLink({ url, site, styles, colors }: { url: string; site: string; styles: Styles; colors: any }) {
+function SiteLink({ url, site, styles, colors }: { url: string; site: ListingsSite; styles: Styles; colors: any }) {
   return (
-    <TouchableOpacity style={styles.siteLink} onPress={() => open(url)} testID="live-listings-open-site">
-      <Text style={styles.siteLinkTxt}>Open this search on {site}</Text>
+    <TouchableOpacity style={styles.siteLink} onPress={() => openSafe(url, site)} testID="live-listings-open-site">
+      <Text style={styles.siteLinkTxt}>Open this search on {SITE_META[site].label}</Text>
       <Ionicons name="open-outline" size={14} color={colors.primary} />
     </TouchableOpacity>
   );

@@ -93,3 +93,33 @@ test("Cars.co.za is offered next to AutoTrader and WeBuyCars", async () => {
   expect(screen.getByText("AutoTrader")).toBeTruthy();
   expect(screen.getByText("WeBuyCars")).toBeTruthy();
 });
+
+describe("live listings: review hardening (PR #60)", () => {
+  const WebBrowser = require("expo-web-browser");
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+    WebBrowser.openBrowserAsync.mockClear();
+  });
+
+  test("only the site's own HTTPS adverts are opened, and freshness is shown", async () => {
+    const good = { ...row("1.8 Prestige", 206900, 83115, "White", true), url: "https://www.cars.co.za/for-sale/1" };
+    const bad = { ...row("1.8 Prestige", 199900, 90000, "Silver", true), url: "javascript:alert(1)" };
+    mockApiFetch.mockResolvedValue({ ...OK, fetched_at: 1764576000, listings: [bad, good] });
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    const rows = await screen.findAllByTestId("live-listings-row");
+    await fireEvent.press(rows[0]);
+    expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();               // a bad link is never opened
+    await fireEvent.press(rows[1]);
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://www.cars.co.za/for-sale/1");
+    expect(screen.getByText(/as at .* \(refreshed every 30 minutes\)/)).toBeTruthy();
+    expect(screen.getByText(/not sold prices or a valuation/)).toBeTruthy();
+  });
+
+  test("when the request itself fails, the site's own search is still offered", async () => {
+    mockApiFetch.mockRejectedValue(new Error("Network request failed"));
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    expect(await screen.findByText(/Network request failed/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("live-listings-open-site"));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://www.cars.co.za/usedcars/");
+  });
+});

@@ -35,4 +35,4 @@ async def get_live_listings(
         raise HTTPException(422, "Year range out of bounds")
     c = live_listings.Criteria(year, year_to, live_listings.normalise_fuel(fuel),
                                live_listings.normalise_transmission(transmission))
-    return await live_listings.search(source, make.strip(), model.strip(), c, derivative)
+    return await live_listings.search(source, make.strip(), model.strip(), c, derivative, user_id=current["id"])
