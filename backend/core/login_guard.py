@@ -1,0 +1,164 @@
+"""Sign-in limits (SEC-01). Every attempt is a row in `login_failures` (key, address, time, state), held in the
+database so every server sees the same counts. An attempt is admitted *before* the password is checked: inside one
+transaction, holding a lock on its key and on its address, it is inserted and counted, and withdrawn (rolled back) if
+over the limit, so simultaneous attempts on any server queue behind each other and can't slip under it. The row is
+"pending" while its password is checked and "failed" once it is wrong; both count. A correct password removes the
+key's failures and its own pending row only, never another attempt still in flight. A key (an e-mail address, or
+"reset:<address>" for password resets) is locked for a while after repeated failures whether or not it has an
+account, so a lock reveals nothing about who is registered. An address is capped too, so guessing spread across many
+e-mails is limited. Before any of that, each process admits at most MAX_ADMISSIONS attempts a minute, so a flood is
+refused without touching the database. Password hashing is deliberately slow, so only a few run at once; the rest
+wait at most HASHING_WAIT seconds for a turn, then are told to try again, rather than queueing without end.
+
+Indexes: the look-ups here are equality filters on email, ip, id and state, which the GIN index every docstore table
+has on `doc` already serves; the time-to-live index keeps the table to two windows of rows."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import time
+import uuid
+from collections import deque
+from datetime import datetime, timedelta, timezone
+
+from fastapi import HTTPException
+
+import docstore
+from core.config import logger
+from core.db import db
+
+WINDOW = timedelta(minutes=15)
+MAX_PER_EMAIL = 5  # attempts per key within WINDOW; the next is refused until the oldest ages out
+MAX_PER_IP = 20  # attempts per address within WINDOW
+MAX_HASHING = 8  # bcrypt checks running at once (each is ~0.25 s of CPU at cost 12)
+HASHING_WAIT = 5  # seconds an attempt waits for a hashing turn before it is refused
+MAX_ADMISSIONS = 200  # attempts admitted per process per minute, all keys together
+MAX_NOTICES = 50  # lock e-mails waiting to be sent; beyond that they are logged and dropped
+LOCKED = "Too many sign-in attempts. Try again in 15 minutes, or reset your password."
+BUSY = "Busy, try again"
+
+_indexed_for = None  # the database the indexes were created in (once per process and database)
+_per_loop: dict = {}  # the event loop's semaphore, admissions and index lock (one loop per process in production)
+_notices: set = set()
+
+
+def _loop_state() -> dict:
+    loop = asyncio.get_running_loop()
+    if loop not in _per_loop:
+        _per_loop.clear()
+        _per_loop[loop] = {"sem": asyncio.Semaphore(MAX_HASHING), "admitted": deque(), "ready": asyncio.Lock()}
+    return _per_loop[loop]
+
+
+async def _ready() -> None:
+    """The time-to-live and unique indexes, created once (not on every attempt). One request creates them while any
+    others arriving at the same moment wait: Postgres can refuse simultaneous CREATE INDEX IF NOT EXISTS."""
+    global _indexed_for
+    if _indexed_for is db:
+        return
+    async with _loop_state()["ready"]:
+        if _indexed_for is not db:
+            # Tables first, outside any transaction: created inside reserve()'s transaction they would need a second
+            # pooled connection, and a burst holding the pool while queued on one lock would wait forever (#74).
+            await docstore.prepare(db, ("login_failures", "login_lock_notices"))
+            await db.login_failures.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
+            await db.login_lock_notices.create_index("id", unique=True)
+            await db.login_lock_notices.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()) * 2)
+            _indexed_for = db
+
+
+@contextlib.asynccontextmanager
+async def hashing():
+    """A turn at password hashing: at most MAX_HASHING at once, and at most HASHING_WAIT seconds' wait (429)."""
+    sem = _loop_state()["sem"]
+    try:
+        await asyncio.wait_for(sem.acquire(), HASHING_WAIT)
+    except asyncio.TimeoutError:
+        raise HTTPException(429, BUSY)
+    try:
+        yield
+    finally:
+        sem.release()
+
+
+def _admit() -> None:
+    """This process's cap on attempts a minute, checked before the database is touched."""
+    admitted, now = _loop_state()["admitted"], time.monotonic()
+    while admitted and now - admitted[0] >= 60:
+        admitted.popleft()
+    if len(admitted) >= MAX_ADMISSIONS:
+        raise HTTPException(429, BUSY)
+    admitted.append(now)
+
+
+async def _count(**match) -> int:
+    since = datetime.now(timezone.utc) - WINDOW
+    return await db.login_failures.count_documents({**match, "at": {"$gte": since}})
+
+
+async def reserve(key: str, ip: str) -> str:
+    """Admit this attempt as a pending row and return its id; over a limit, refused (429) and nothing is kept.
+    Key lock before address lock, always, so two attempts can't wait on each other."""
+    _admit()
+    await _ready()
+    attempt = uuid.uuid4().hex
+    async with docstore.transaction(db):
+        await docstore.lock("login:" + key)
+        await docstore.lock("login-ip:" + ip)
+        await db.login_failures.insert_one({"id": attempt, "email": key, "ip": ip, "state": "pending",
+                                            "at": datetime.now(timezone.utc)})
+        if await _count(email=key) > MAX_PER_EMAIL or await _count(ip=ip) > MAX_PER_IP:
+            raise HTTPException(429, LOCKED)  # rolls the insert back
+    return attempt
+
+
+async def failed(key: str, ip: str, user: dict | None, attempt: str | None = None,
+                 notify_email: str | None = None) -> None:
+    """The reserved attempt becomes a failure. On reaching the limit, the owner is told once per window, at
+    `notify_email` (the account's address) when the key isn't one, such as "mfa:<user id>"."""
+    if attempt:
+        await db.login_failures.update_one({"id": attempt}, {"$set": {"state": "failed"}})
+    if not user or await _count(email=key) < MAX_PER_EMAIL:
+        return
+    email = notify_email or key
+    bucket = int(datetime.now(timezone.utc).timestamp() // WINDOW.total_seconds())
+    try:  # the unique notice id makes "once per window" hold however many requests race here
+        await db.login_lock_notices.insert_one({"id": f"{key}:{bucket}", "at": datetime.now(timezone.utc)})
+    except Exception:
+        return
+    import governance
+    await governance.record("auth.locked", "Sign-in locked after repeated failures", entity_type="users",
+                            entity_id=user.get("id"), details={"email": email, "ip": ip})
+    if len(_notices) >= MAX_NOTICES:
+        logger.warning("login_guard: lock notice for %s not sent (queue full)", email)
+        return
+    task = asyncio.ensure_future(_tell_owner(email))  # never makes the sign-in response wait on e-mail
+    _notices.add(task)
+    task.add_done_callback(_notices.discard)
+
+
+async def done(attempt: str) -> None:
+    """Withdraw one reserved attempt (it succeeded, or never got to check a password)."""
+    await db.login_failures.delete_one({"id": attempt})
+
+
+async def clear(key: str, attempt: str | None = None) -> None:
+    """The key's failures, and the caller's own attempt. Other attempts still in flight keep counting."""
+    await db.login_failures.delete_many({"email": key, "state": {"$ne": "pending"}})
+    if attempt:
+        await done(attempt)
+
+
+async def _tell_owner(email: str) -> None:
+    from email_direct import resend_configured, send_via_resend
+    if not resend_configured():
+        return
+    html = ("<p>Someone tried to sign in to your TradeAPP account with the wrong password several times, so sign-in "
+            "is paused for 15 minutes.</p><p>If this was you, wait and try again, or reset your password. If it "
+            "wasn't, reset your password now and tell TradeAPP.</p>")
+    try:
+        await send_via_resend(to=email, subject="TradeAPP sign-in paused", html=html,
+                              from_name=(os.environ.get("EMAIL_FROM_NAME") or "TradeAPP").strip())
+    except Exception:
+        logger.warning("login_guard: lock notice e-mail failed", exc_info=True)

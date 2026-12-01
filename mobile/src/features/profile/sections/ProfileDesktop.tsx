@@ -1,6 +1,7 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image, ActivityIndicator } from "react-native";
 import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
+import SecuritySection from "@/src/features/profile/SecuritySection";
 import { Ionicons } from "@expo/vector-icons";
 import { webDesktopStyles } from "@/src/features/profile/styles";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
@@ -255,6 +256,8 @@ export function ProfileDesktop({ view }: { view: ProfileVM }) {
                   </View>
                   <NotificationPreferencesSection colors={colors} />
                 </View>
+
+                <SecuritySection colors={colors} />
               </View>
             </View>
 

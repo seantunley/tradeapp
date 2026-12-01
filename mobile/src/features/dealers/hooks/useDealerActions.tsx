@@ -135,19 +135,19 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
   };
   const promptResetPassword = (dealer: Dealer) => {
     // Cross-platform prompt: on web `Alert.prompt` doesn't exist so use window.prompt
-    // We'll just call the API with a generated password if no prompt is available.
+    // An empty password asks the server to generate a strong random one, returned once to show here.
     const doReset = async (pw: string) => {
-      if (!pw || pw.length < 6) {
-        showError("Password must be at least 6 characters");
+      if (pw && pw.length < 12) {
+        showError("Password must be at least 12 characters");
         return;
       }
       setResettingId(dealer.id);
       try {
-        await apiFetch(`/api/admin/dealers/${dealer.id}/password`, {
+        const res = await apiFetch(`/api/admin/dealers/${dealer.id}/password`, {
           method: "POST",
-          body: JSON.stringify({ new_password: pw }),
+          body: JSON.stringify({ new_password: pw || null }),
         });
-        const msg = `New password for ${dealer.email}:\n\n${pw}\n\nShare this securely with the dealer.`;
+        const msg = `New password for ${dealer.email}:\n\n${pw || res?.password}\n\nShare this securely with the dealer.`;
         if (Platform.OS === "web" && typeof globalThis.alert === "function") {
           globalThis.alert(msg);
         } else {
@@ -162,7 +162,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
 
     if (Platform.OS === "web" && typeof globalThis.prompt === "function") {
       const pw = globalThis.prompt(
-        `Enter a new password for ${dealer.email} (min 6 chars):`,
+        `Enter a new password for ${dealer.email} (min 12 chars), or leave empty to generate one:`,
         ""
       );
       if (pw !== null && pw !== undefined) doReset(pw);
@@ -171,7 +171,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
     if ((Alert as any).prompt) {
       (Alert as any).prompt(
         "Reset password",
-        `Enter a new password for ${dealer.email} (min 6 chars).`,
+        `Enter a new password for ${dealer.email} (min 12 chars), or leave empty to generate one.`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Reset", onPress: (v: string) => doReset(v) },
@@ -180,13 +180,12 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
         ""
       );
     } else {
-      const auto = "TradeAPP" + Math.floor(1000 + Math.random() * 9000);
       Alert.alert(
         "Confirm password reset",
-        `Generate a new password for ${dealer.email}?\n\nSuggested: ${auto}`,
+        `Generate a new random password for ${dealer.email}? It is shown once.`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Reset", onPress: () => doReset(auto) },
+          { text: "Reset", onPress: () => doReset("") },
         ]
       );
     }

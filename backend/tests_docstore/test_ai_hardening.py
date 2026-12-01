@@ -296,7 +296,7 @@ def test_ai_results_record_what_produced_them_and_send_no_personal_data(monkeypa
 
     res, stored = run(monkeypatch, scenario)
     assert res.status_code == 200, res.text
-    assert stored["provider"] == "chatgpt" and stored["model"] == "gpt-6-sol" and len(stored["prompt_version"]) == 12
+    assert stored["provider"] == "chatgpt" and stored["model"] == "gpt-6-sol" and stored["prompt_version"] == "vehicle-only-2"
     sent = fake.requests_to("/codex/responses")[-1].content.decode()
     for personal in ("Thandi", "+27821234567", "thandi@example.com", "8001015009087"):
         assert personal not in sent

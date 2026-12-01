@@ -408,3 +408,21 @@ def test_nul_in_filters_finds_nothing_instead_of_failing():
         assert await db.things.find_one({"_id": {"$in": ["a\x00", "a"]}}) is not None
         assert await db.things.count_documents({"reference": {"$in": ["x\x00"]}}) == 0
     run(t)
+
+def test_a_table_first_used_inside_a_transaction_with_no_free_connection_fails_instead_of_hanging(monkeypatch):
+    """Creating a table inside a transaction needs a second connection. With the pool held, it waits TABLE_WAIT
+    seconds and fails with how to fix it (docstore.prepare), never forever (the PR #74 CI hang)."""
+    import docstore
+    monkeypatch.setenv("DB_POOL_SIZE", "1")
+    monkeypatch.setattr(docstore, "TABLE_WAIT", 0.5)
+
+    async def t(db):
+        await db.prepared.insert_one({"id": "x"})  # schema and one table exist
+        with pytest.raises(RuntimeError, match="prepare"):
+            async with docstore.transaction(db):  # holds the only connection
+                await db.not_created_yet.insert_one({"id": "y"})
+        await docstore.prepare(db, ["not_created_yet"])
+        async with docstore.transaction(db):  # prepared first: no second connection needed
+            await db.not_created_yet.insert_one({"id": "y"})
+        assert await db.not_created_yet.count_documents({}) == 1
+    run(t)

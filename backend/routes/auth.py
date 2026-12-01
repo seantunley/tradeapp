@@ -37,8 +37,10 @@ from pydantic import BaseModel, EmailStr, Field
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
-from core.auth import (DOWNLOAD_GRANT_SECONDS, get_current_user, hash_password, is_cover_agent, is_manager, sign_download_grant,
-                       sign_token, verify_password)
+from core import login_guard, mfa
+from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
+                       hash_password, is_cover_agent, is_manager, needs_rehash, password_version,
+                       sign_download_grant, validate_new_password, verify_password)
 from core.config import logger, JWT_SECRET
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -76,16 +78,44 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
 
 
 @router.post("/auth/login")
-async def login(payload: LoginRequest):
+async def login(payload: LoginRequest, request: Request):
     import governance
-    user = await db.users.find_one({"email": payload.email.lower()})
-    if not user or not await asyncio.to_thread(verify_password, payload.password, user.get("password_hash")):
+    email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
+    attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
+    user = await db.users.find_one({"email": email})
+    try:
+        async with login_guard.hashing():
+            # An unknown e-mail costs the same bcrypt work as a known one, so timing doesn't reveal who has an account.
+            ok = await asyncio.to_thread(verify_password, payload.password, (user or {}).get("password_hash") or DUMMY_HASH)
+    except HTTPException:  # too busy to check: no password was tried, so the attempt doesn't count
+        await login_guard.done(attempt)
+        raise
+    if not user or not ok:
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
-                                entity_id=(user or {}).get("id"), details={"email": payload.email.lower(), "known_account": bool(user)})
+                                entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
+        await login_guard.failed(email, ip, user, attempt)
         raise HTTPException(401, "Invalid email or password")
-    # Soft-deleted accounts (self-service deletion, 30-day tombstone)
-    # cannot log in — the sensitive Auth path fails ambiguously so we
-    # never leak whether the email exists in the tombstone table.
+    await login_guard.done(attempt)  # the right password: not a guess to count (failures clear at issue_session)
+    if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
+        try:
+            async with login_guard.hashing():
+                stronger = await asyncio.to_thread(hash_password, payload.password)
+            # Only if the password hasn't changed meanwhile (a reset racing this sign-in must win).
+            upgraded = await db.users.update_one({"id": user["id"], "password_hash": user["password_hash"]},
+                                                 {"$set": {"password_hash": stronger}})
+            if upgraded.modified_count:
+                user["password_hash"] = stronger
+        except HTTPException:  # too busy: the upgrade waits for the next sign-in
+            pass
+    await check_can_sign_in(user)
+    if mfa.required(user):  # admins and managers: a password alone never gives a session
+        return await mfa.second_step(user)
+    return await issue_session(user)
+
+
+async def check_can_sign_in(user: dict) -> None:
+    """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
+    # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
         raise HTTPException(401, "Invalid email or password")
     # Suspended or archived dealers cannot log in. Admins are always allowed.
@@ -95,15 +125,36 @@ async def login(payload: LoginRequest):
                 403,
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
-        if user.get("active") is False:
+        dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
+        if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
-    token = sign_token(user["id"], user["email"], user["role"])
+
+
+AMR = {"password": ("pwd",), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
+
+
+async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
+                        pwv: Optional[str] = None, passkey_id: Optional[str] = None) -> dict:
+    """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
+    session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
+    read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
+    per-user lock and binds the token to them."""
+    import governance
+    await check_can_sign_in(user)
+    token, user = await mfa.issue_token(
+        user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+        pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+        amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+        passkey_id=passkey_id)
+    await check_can_sign_in(user)  # as it is now, not as it was read
+    await login_guard.clear(user["email"])
+    await login_guard.clear(f"mfa:{user['id']}")
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"))
+                            dealership_id=user.get("dealership_id"), details={"method": method})
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None
@@ -371,15 +422,16 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
 
 
 @router.post("/auth/reset-password")
-async def reset_password(payload: ResetPasswordRequest):
+async def reset_password(payload: ResetPasswordRequest, request: Request):
     """Consume a reset token and set the new password. Enforces:
-      • JWT signature + type + expiry
-      • jti has not already been consumed (single-use)
-      • Minimum password length (6 chars, matches /auth/register)
+      • a per-address attempt limit (login_guard), before any work
+      • JWT signature + type + expiry, and the token not yet used, before the password is checked remotely
+      • the password rules (validate_new_password), then single use (jti consumed atomically)
     """
+    import governance
+    attempt_key = "reset:" + (governance.request_ip(request) or "unknown")
+    attempt = await login_guard.reserve(attempt_key, governance.request_ip(request) or "unknown")
     new_password = (payload.new_password or "").strip()
-    if len(new_password) < 6:
-        raise HTTPException(400, "Password must be at least 6 characters.")
     try:
         decoded = pyjwt.decode(payload.token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.ExpiredSignatureError:
@@ -400,10 +452,13 @@ async def reset_password(payload: ResetPasswordRequest):
         raise HTTPException(400, "This reset link is invalid.")
     if record.get("consumed_at"):
         raise HTTPException(400, "This reset link has already been used. Please request a new one.")
+    await validate_new_password(new_password)  # only now: the breached-password check is a remote call
 
     user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1})
     if not user:
         raise HTTPException(400, "Account no longer exists.")
+    await login_guard.clear(user["email"])
+    await login_guard.clear(attempt_key, attempt)
 
     # Atomically mark the jti consumed BEFORE writing the new hash so a
     # race between two clicks can't set two different passwords.
@@ -417,14 +472,15 @@ async def reset_password(payload: ResetPasswordRequest):
     new_hash = await asyncio.to_thread(hash_password, new_password)
     await db.users.update_one(
         {"id": user_id},
-        {"$set": {
+        # A reset signs the account out everywhere (a stolen session stops working).
+        end_sessions({"$set": {
             "password_hash": new_hash,
             # Reset lockout state so a locked account can log in again
             # immediately after a successful reset.
             "failed_login_count": 0,
             "account_locked_until": None,
             "password_updated_at": datetime.now(timezone.utc).isoformat(),
-        }},
+        }}),
     )
 
     return {"status": "ok", "message": "Password updated. You can now sign in."}
@@ -435,12 +491,14 @@ class DownloadGrantRequest(BaseModel):
 
 
 @router.post("/auth/download-grant")
-async def download_grant(payload: DownloadGrantRequest, current: dict = Depends(get_current_user)):
+async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends(current_session)):
     """A five-minute link token for one document path, for opening it outside the app (in-app browser, file
-    download). The endpoint itself still checks the user may see that document."""
+    download). It ends with the session that asked for it. The endpoint itself still checks the user may see that
+    document."""
     if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
         raise HTTPException(400, "Invalid path")
-    return {"token": sign_download_grant(current["id"], payload.path), "expires_in": DOWNLOAD_GRANT_SECONDS}
+    user, claims = session
+    return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
 @router.get("/auth/me")
