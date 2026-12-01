@@ -192,7 +192,7 @@ async def admin_update_dealership(
         else:
             await db.users.update_many(
                 {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
-                {"$set": {"active": False, "disabled_by_dealership": True, **end_sessions()}},
+                end_sessions({"$set": {"active": False, "disabled_by_dealership": True}}),
             )
     fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     return {"dealership": fresh}
@@ -412,7 +412,7 @@ async def admin_reset_dealer_password(
         await validate_new_password(new_password)
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password), **end_sessions()}},
+        end_sessions({"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}}),
     )
     await login_guard.clear(user["email"])
     return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
@@ -428,8 +428,8 @@ async def admin_toggle_dealer_active(
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
-    await db.users.update_one({"id": dealer_id}, {"$set": {"active": bool(payload.active),
-                                                           **({} if payload.active else end_sessions())}})
+    change = {"$set": {"active": bool(payload.active)}}
+    await db.users.update_one({"id": dealer_id}, change if payload.active else end_sessions(change))
     return {"active": bool(payload.active)}
 
 
@@ -511,7 +511,7 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
     ts = now_utc()
     await db.users.update_one(
         {"id": dealer_id},
-        {"$set": {"archived_at": ts, "active": False, **end_sessions()}},
+        end_sessions({"$set": {"archived_at": ts, "active": False}}),
     )
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
     return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}

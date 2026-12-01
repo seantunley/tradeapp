@@ -79,8 +79,8 @@ def password_version(password_hash: Optional[str]) -> str:
 
 
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
-               epoch: Optional[float] = None) -> str:
-    """A session. `password_hash` binds it to that password (pwv), `epoch` to the user's sessions_valid_from when
+               epoch: int = 0) -> str:
+    """A session. `password_hash` binds it to that password (pwv), `epoch` to the user's session generation when
     the sign-in was checked (sv): a change of either, at any moment after, ends it (see sign_session)."""
     now = datetime.now(timezone.utc)
     payload = {
@@ -89,11 +89,10 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         "role": role,
         "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
         "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
+        "sv": epoch,
     }
     if password_hash is not None:  # bound to the password: any later change of password ends this session
         payload["pwv"] = password_version(password_hash)
-    if epoch is not None:
-        payload["sv"] = epoch
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 
@@ -113,16 +112,17 @@ def recent_strong_auth(token: str) -> bool:
     return fresh and bool({"otp", "hwk"} & set(claims.get("amr") or []))
 
 
-def _epoch(user: dict) -> float:
-    return user.get("sessions_valid_from") or 0
+def _epoch(user: dict) -> int:
+    """The user's session generation: raised by one by every end_sessions(), never by anything else."""
+    return int(user.get("session_gen") or 0)
 
 
 async def sign_session(user: dict) -> str:
     """A session for `user`, the record read BEFORE its password was checked, carrying the hash that was verified.
     The account is read again just before signing: a different password, or sessions ended, or the account
     suspended, archived or deleted since that read, and it is refused (401). The token is bound to the verified
-    password and to the epoch of that first read (pwv, sv), so a reset or sign-out committing at any moment after
-    it (even between this re-read and the signature) ends the session too, whatever the clocks say."""
+    password and to the generation of that first read (pwv, sv), so a reset or sign-out committing at any moment
+    after it (even between this re-read and the signature) ends the session too, whatever the clocks say."""
     fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0}) or {}
     if (fresh.get("password_hash") != user.get("password_hash") or _epoch(fresh) != _epoch(user)
             or fresh.get("deleted_at") or fresh.get("archived_at")
@@ -138,11 +138,11 @@ DOWNLOAD_GRANT_SECONDS = 300
 def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> str:
     """A five-minute token for one GET path, for downloads that open outside the app (an in-app browser can't
     send headers). Session tokens are never put in URLs, where browser history and proxy logs keep them. The grant
-    inherits the issuing session's binding: its issue time (iat), password (pwv) and the epoch it was checked
-    under (sv), so it is checked exactly as the session is and ends with it."""
+    inherits the issuing session's binding: its issue time (iat), password (pwv) and the generation it was
+    checked under (sv), so it is checked exactly as the session is and ends with it."""
     now = datetime.now(timezone.utc)
     payload = {"sub": user_id, "typ": "download", "path": path, "iat": session.get("iat", now.timestamp()),
-               "sv": session.get("sv", _epoch(user)), "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
+               "sv": session["sv"], "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
     if session.get("pwv"):
         payload["pwv"] = session["pwv"]
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
@@ -184,7 +184,9 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
     # in ~15 ms steps, so equal times happen).
     if user.get("sessions_valid_from") and decoded.get("iat", 0) <= user["sessions_valid_from"]:
         raise HTTPException(401, "You were signed out. Please sign in again.")
-    if "sv" in decoded and decoded["sv"] != _epoch(user):  # sessions ended since it was checked
+    # Sessions ended since it was checked. A token without an integer sv (issued before generations existed) is
+    # refused: everyone signed in before this release signs in once more, and no old token outlives a revocation.
+    if type(decoded.get("sv")) is not int or decoded["sv"] != _epoch(user):
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
@@ -202,9 +204,15 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None) -> 
     return user, decoded
 
 
-def end_sessions() -> dict:
-    """The $set that signs a user out everywhere: every token issued before now stops working."""
-    return {"sessions_valid_from": datetime.now(timezone.utc).timestamp()}
+def end_sessions(update: Optional[dict] = None) -> dict:
+    """`update` (a Mongo-style update of the user) that also signs the user out everywhere: session_gen goes up by
+    one, atomically under the row lock, so two revocations in the same clock tick still give two generations and
+    every token issued under an older one stops working. sessions_valid_from ($max: never moves back) is kept as a
+    second, time-based cut-off."""
+    update = {**(update or {})}
+    update["$inc"] = {**update.get("$inc", {}), "session_gen": 1}
+    update["$max"] = {**update.get("$max", {}), "sessions_valid_from": datetime.now(timezone.utc).timestamp()}
+    return update
 
 
 async def current_session(authorization: Optional[str] = Header(None)) -> tuple[dict, dict]:

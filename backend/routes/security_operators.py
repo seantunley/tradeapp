@@ -56,8 +56,8 @@ def step_up(request: Request) -> Optional[JSONResponse]:
 def _session_current(user: dict, claims: dict) -> bool:
     """THE session comparison for security actions (the actor's token claims, or the approver session recorded on an
     approval): not ended since it began (iat), same epoch (sv) and same password (pwv) as the user row now."""
-    epoch = _epoch(user)
-    return not ((epoch and claims.get("iat", 0) <= epoch) or ("sv" in claims and claims["sv"] != epoch)
+    ended = user.get("sessions_valid_from") or 0  # the time cut-off; sv is the session generation counter (#83)
+    return not ((ended and claims.get("iat", 0) <= ended) or claims.get("sv") != _epoch(user)
                 or (claims.get("pwv") and claims["pwv"] != password_version(user.get("password_hash"))))
 
 
