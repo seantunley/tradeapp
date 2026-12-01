@@ -2,24 +2,6 @@
   "_about": "High/critical dependency advisories accepted for a limited time. The audit job fails on any high/critical advisory not listed here, and on any entry past its expiry. Each entry needs a reason, the scope it affects, an owner and an expiry date. Remove an entry as soon as a fix is available.",
   "mobile": [
     {
-      "id": "GHSA-6j4f-fj2g-mc7p",
-      "package": "brace-expansion",
-      "severity": "high",
-      "reason": "Fixed only in brace-expansion 5.x; minimatch/glob versions used by ESLint, typescript-eslint and the Expo CLI require 1.x/2.x and can't be forced to 5.x.",
-      "scope": "Development and build tooling only (lint, type-aware lint, CLI file globbing). Not in the shipped app bundle; inputs are the repository's own file patterns.",
-      "owner": "Repository owner",
-      "expires": "2027-02-28"
-    },
-    {
-      "id": "GHSA-qhr7-859c-m2p7",
-      "package": "brace-expansion",
-      "severity": "high",
-      "reason": "As above: the fix is a new major that the dependent tools can't use yet.",
-      "scope": "Development and build tooling only. Not in the shipped app bundle.",
-      "owner": "Repository owner",
-      "expires": "2027-02-28"
-    },
-    {
       "id": "GHSA-mrhx-c7xc-m3w5",
       "package": "zod",
       "severity": "high",

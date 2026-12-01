@@ -45,21 +45,108 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # Expo SDK 57 policy (issue #51). Packages the SDK manages must move together with the SDK, by hand
+    # (`npx expo install --fix`, then a device build), so Dependabot never proposes their majors or minors.
+    # - The list is explicit: the app's dependencies that appear in expo/bundledNativeModules.json for the installed
+    #   SDK, plus expo itself, @react-native/jest-preset (tracks react-native) and @types/react (tracks react).
+    #   Regenerate it when the SDK changes (PR #50 shows the one-line command). Anything not listed gets normal
+    #   grouped minor and patch updates.
+    # - Patches still arrive. CI's Expo compatibility check (`expo install --check`, offline, against the installed
+    #   SDK) fails any patch the SDK doesn't accept, e.g. a bump past an exact pin like react-native-reanimated
+    #   4.5.1; such a PR is closed, not merged.
+    # - Security updates are unaffected: `update-types` rules apply only to version updates, so Dependabot still
+    #   opens security PRs for these packages. If the fixed version is outside the SDK (the compatibility check
+    #   fails), the route is the manual one: upgrade the package with `npx expo install <pkg>` or the SDK, verify
+    #   on a device build, or record a dated exception in .github/audit-exceptions.json until that is done.
     ignore:
-      # Expo SDK upgrades move expo, expo-*, react-native and react together, and need a device
-      # build to verify. Done by hand with `npx expo install --fix`; security advisories still arrive.
       - dependency-name: "expo"
-        update-types: [version-update:semver-major]
-      - dependency-name: "expo-*"
-        update-types: [version-update:semver-major]
-      - dependency-name: "@expo/*"
-        update-types: [version-update:semver-major]
-      - dependency-name: "react-native"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "@expo/metro-runtime"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "@expo/vector-icons"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "@react-native-async-storage/async-storage"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "eslint-config-expo"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-blur"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-camera"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-clipboard"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-constants"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-device"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-document-picker"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-file-system"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-font"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-haptics"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-image"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-image-manipulator"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-image-picker"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-linear-gradient"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-linking"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-notifications"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-router"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-secure-store"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-sharing"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-splash-screen"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-status-bar"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-symbols"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-system-ui"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-updates"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-video"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-web-browser"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "jest-expo"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react"
-        update-types: [version-update:semver-major]
+        update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-dom"
-        update-types: [version-update:semver-major]
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-gesture-handler"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-keyboard-controller"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-reanimated"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-safe-area-context"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-screens"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-web"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-webview"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-worklets"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "@react-native/jest-preset"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "@types/react"
+        update-types: [version-update:semver-major, version-update:semver-minor]
     labels: [dependencies, mobile]
     commit-message:
       prefix: "chore(deps)"

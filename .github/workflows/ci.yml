@@ -76,6 +76,12 @@ jobs:
           cache: yarn
           cache-dependency-path: mobile/yarn.lock
       - run: yarn install --frozen-lockfile
+      # Every Expo-managed package must be the version the installed SDK expects (Dependabot policy, issue #51).
+      # Read-only; offline so it checks against the installed SDK's own list, not Expo's latest patch list.
+      - name: Expo SDK compatibility
+        run: npx expo install --check
+        env:
+          EXPO_OFFLINE: "1"
       # Ratchets: the inherited code has type and lint errors (.github/quality-baseline.json).
       # A change may reduce them but never add new ones. Lower the baseline as they are fixed.
       - name: Type check (ratchet)
