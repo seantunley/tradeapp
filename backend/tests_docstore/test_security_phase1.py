@@ -154,6 +154,23 @@ def test_a_burst_of_attempts_cannot_slip_under_the_limit(monkeypatch):
     assert notices <= 1                                        # never more than one notice, however many raced
 
 
+def test_a_burst_larger_than_the_pool_on_a_fresh_server_never_hangs(monkeypatch):
+    """The CI hang (PR #74 review): the first sign-in on a fresh server created the attempts table inside its
+    transaction, which needs a second pooled connection; with the pool held by the other sign-ins queued on the same
+    lock, nothing could move, forever. The tables are created before the transaction now, and a table still created
+    inside one waits a bounded time and fails loudly."""
+    import governance
+    monkeypatch.setenv("DB_POOL_SIZE", "2")
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(governance, "_db", db)
+        burst = asyncio.gather(*[login(api, "b@example.com", f"guess-{i}") for i in range(8)])
+        return sorted(r.status_code for r in await asyncio.wait_for(burst, 60))
+
+    codes = run(monkeypatch, scenario)
+    assert set(codes) <= {401, 429} and codes.count(401) <= 5
+
+
 def test_unknown_email_costs_the_same_password_check(monkeypatch):
     import routes.auth as auth_routes
     seen = []
