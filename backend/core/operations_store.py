@@ -5,7 +5,7 @@ import os
 import socket
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import asyncpg
@@ -64,6 +64,7 @@ class OperationsStore:
         self.written_through = None  # the last minute of this server's history stored
         self.pruned_at = float("-inf")  # when the retention deletes last ran
         self.schema_problem = None  # why this database can't be used yet (an older schema), or None
+        self.clock_offset = timedelta(0)  # the database's clock minus this server's, measured at connect
 
     async def connect(self):
         if not os.getenv("OPS_DATABASE_URL"):
@@ -73,6 +74,8 @@ class OperationsStore:
                 self.pool = await asyncpg.create_pool(os.environ["OPS_DATABASE_URL"], min_size=1, max_size=2,
                                                       timeout=3, command_timeout=3)
                 self.schema_problem = "unchecked"
+                async with self.pool.acquire(timeout=2) as conn:
+                    self.clock_offset = await conn.fetchval("SELECT now()") - datetime.now(timezone.utc)
             if self.schema_problem:  # checked until the database is migrated, then never again
                 async with self.pool.acquire(timeout=2) as conn:
                     try:
@@ -85,6 +88,11 @@ class OperationsStore:
         if self.schema_problem:
             raise SchemaOutdated(self.schema_problem)
         return True
+
+    def started(self) -> datetime:
+        """When this server started, in the database's clock: hand-overs and last reports are stamped by the
+        database (now()), and the two clocks can differ by seconds (app host vs database host)."""
+        return STARTED + self.clock_offset
 
     async def close(self):
         if self.pool:
@@ -111,9 +119,9 @@ class OperationsStore:
                 active = {item["service"]: item for item in snapshot["incidents"]}
                 cleared = [s for s in snapshot.get("cleared", []) if s not in active]
                 for item in active.values():
-                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], STARTED)
+                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], self.started())
                 for service in cleared:
-                    await lifecycle.clear(conn, INSTANCE, service, IDENTITY["host"], STARTED)
+                    await lifecycle.clear(conn, INSTANCE, service, IDENTITY["host"], self.started())
                 await lifecycle.unconfirmed(conn, INSTANCE, list(active) + cleared)
                 # Replaced instances: one on this machine that went quiet before this one started was restarted (a
                 # reload, a crash and restart, a release on the same host). Its report goes; its open incidents are
@@ -121,7 +129,7 @@ class OperationsStore:
                 replaced = await conn.fetch(f"""DELETE FROM ops.snapshots WHERE instance<>$1
                         AND observed_at < now()-interval '{STALE}' AND observed_at < $3
                         AND payload->'instance'->>'host' = $2 RETURNING instance""",
-                    INSTANCE, IDENTITY["host"], STARTED)
+                    INSTANCE, IDENTITY["host"], self.started())
                 if replaced:
                     await lifecycle.hand_over(conn, [r["instance"] for r in replaced], "system",
                                               f"Replaced by server {INSTANCE[:6]} on the same machine", successor=INSTANCE)

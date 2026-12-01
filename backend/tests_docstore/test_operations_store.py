@@ -121,7 +121,7 @@ def test_incident_lifecycle_and_alert_events(monkeypatch):
             await store.retire()
             out["handed over"] = await conn.fetchval("SELECT handed_over_at IS NOT NULL FROM ops.incidents WHERE id=$1", api_id)
             monkeypatch.setattr(ops, "INSTANCE", "next-server")               # its successor on the same machine
-            monkeypatch.setattr(ops, "STARTED", datetime.now(timezone.utc))
+            monkeypatch.setattr(ops, "STARTED", datetime.now(timezone.utc) + timedelta(seconds=1))  # starts after it
             await store.publish(_snap(ops, [("P2", "api")]))
             out["adopted"] = await conn.fetchval("SELECT instance FROM ops.incidents WHERE id=$1 AND resolved_at IS NULL", api_id)
             out["api events"] = await _events(conn, api_id)
@@ -299,7 +299,7 @@ def test_local_problems_go_only_to_the_successor_shared_ones_to_anyone(monkeypat
             await store.publish(_snap(ops, cleared=["disk", "database"]))
             state = {r["service"]: r["open"] for r in await conn.fetch(
                 "SELECT service, resolved_at IS NULL AS open FROM ops.incidents WHERE instance='A'")}
-            be("C", "machine-1", datetime.now(timezone.utc))
+            be("C", "machine-1", datetime.now(timezone.utc) + timedelta(seconds=1))  # started after A handed over
             await store.publish(_snap(ops, cleared=["disk"]))
             disk_after_c = await conn.fetchval("SELECT resolved_at IS NOT NULL FROM ops.incidents WHERE service='disk'")
             return state, disk_after_c
