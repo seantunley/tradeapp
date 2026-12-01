@@ -259,6 +259,8 @@ api_router.include_router(operations_router)
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
 api_router.include_router(operations_insights_router)
+from routes.operations_thresholds import router as operations_thresholds_router  # noqa: E402
+api_router.include_router(operations_thresholds_router)
 ops_telemetry.install_outbound()  # the data flows view: every outbound call, by provider
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402

@@ -85,8 +85,16 @@ function makeStyles(c: Palette) {
 
 export type Styles = ReturnType<typeof makeStyles>;
 
+/** A palette forced on part of the console (the NOC wall is always dark), whatever the app's theme. */
+export const PaletteOverride = React.createContext<Palette | null>(null);
+
+export function useOpsColors(): Palette {
+  const themed = useThemeColors();
+  return React.useContext(PaletteOverride) ?? themed;
+}
+
 export function useOpsStyles(): { s: Styles; c: Palette } {
-  const c = useThemeColors();
+  const c = useOpsColors();
   const s = useMemo(() => makeStyles(c), [c]);
   return { s, c };
 }
@@ -96,17 +104,17 @@ export function useOpsStyles(): { s: Styles; c: Palette } {
  * outside its limit, a red square is failing, a faint ring is not monitored.
  */
 export function StatusMark({ level, size = 10 }: { level: Level; size?: number }) {
-  const c = useThemeColors();
+  const c = useOpsColors();
   const base: ViewStyle = { width: size, height: size, borderRadius: size / 2 };
   if (level === "ok") return <View style={[base, { backgroundColor: c.success }]} />;
   if (level === "down") return <View style={[base, { borderRadius: 2, backgroundColor: c.danger }]} />;
-  if (level === "warn") return <View style={[base, { borderWidth: Math.max(2, size / 4), borderColor: c.danger }]} />;
+  if (level === "warn") return <View style={[base, { borderWidth: Math.max(2, size / 4), borderColor: c.warning }]} />;
   return <View style={[base, { borderWidth: 1.5, borderColor: c.textDisabled }]} />;
 }
 
 export function StatusLabel({ level, label }: { level: Level; label: string }) {
   const { s, c } = useOpsStyles();
-  const color = level === "down" || level === "warn" ? c.danger : level === "ok" ? c.text : c.textSecondary;
+  const color = level === "down" ? c.danger : level === "warn" ? c.warning : level === "ok" ? c.text : c.textSecondary;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
       <StatusMark level={level} size={8} />

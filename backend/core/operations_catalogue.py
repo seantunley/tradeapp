@@ -38,9 +38,21 @@ CATALOGUE: tuple[dict, ...] = (
 IDS = tuple(s["id"] for s in CATALOGUE)
 
 
+def _switches() -> dict:
+    """The catalogue's switches, read by name so every variable the code reads is listed (tests/test_env_example).
+    A new `enabled_by` needs its line here and in .env.example."""
+    return {"CLOUDFLARE_ZONE_ID": os.getenv("CLOUDFLARE_ZONE_ID"), "OPS_HA_ENABLED": os.getenv("OPS_HA_ENABLED"),
+            "OPS_BACKUP_STATUS_URL": os.getenv("OPS_BACKUP_STATUS_URL"),
+            "OPS_EXTERNAL_MONITOR_URL": os.getenv("OPS_EXTERNAL_MONITOR_URL")}
+
+
 def planned(service: dict) -> bool:
     """Declared, but what it needs isn't switched on yet (for example HA before the replica exists)."""
-    return bool(service.get("enabled_by")) and not os.getenv(service["enabled_by"])
+    if not service.get("enabled_by"):
+        return False
+    switches = _switches()
+    assert service["enabled_by"] in switches, f"add {service['enabled_by']} to _switches()"
+    return not switches[service["enabled_by"]]
 
 
 def topology(statuses: dict[str, dict]) -> dict:

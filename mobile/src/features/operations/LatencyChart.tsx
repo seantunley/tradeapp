@@ -11,7 +11,7 @@ const GUTTER = 64; // room for the y-axis labels
 const GAP_MS = 90000; // readings arrive once a minute; a longer silence is drawn as a gap
 
 /** A straight line between two points, drawn as a rotated bar so it needs no SVG library. */
-function Segment({
+export function Segment({
   x1,
   y1,
   x2,
@@ -47,7 +47,7 @@ function Segment({
 }
 
 /** A round top for the scale: 1, 2 or 5 times a power of ten. */
-function niceTop(value: number): number {
+export function niceTop(value: number): number {
   if (!(value > 0)) return 1;
   const power = Math.pow(10, Math.floor(Math.log10(value)));
   const lead = value / power;

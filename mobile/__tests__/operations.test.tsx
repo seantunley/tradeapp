@@ -172,7 +172,7 @@ describe("operations screen", () => {
     for (const [tab, text] of [
       ["Incidents", "No open incidents"],
       ["Performance", "Requests by area"],
-      ["System", "Running version"],
+      ["Infrastructure", "Running version"],
     ]) {
       await fireEvent.press(screen.getByText(tab));
       expect(screen.getByText(text)).toBeTruthy();

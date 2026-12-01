@@ -41,3 +41,32 @@ def test_snapshot_counts_requests_under_their_module(monkeypatch):
         return (await api.get("/api/operations/snapshot", headers=auth(tokens["admin"]))).json()["modules"]
 
     assert run(monkeypatch, scenario).get("auth", {}).get("requests", 0) >= 1   # was always filed under "other"
+
+
+def test_thresholds_are_shared_validated_and_audited(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
+        adm, url = auth(tokens["admin"]), "/api/operations/thresholds"
+        ok = {"values": {"api_p95_ms": {"warn": 400, "crit": 700}}, "reason": "Tighter launch target"}
+        return {
+            "dealer": (await api.get(url, headers=auth(tokens["a"]))).status_code,
+            "dealer put": (await api.put(url, json=ok, headers=auth(tokens["a"]))).status_code,
+            "defaults": (await api.get(url, headers=adm)).json()["thresholds"]["api_p95_ms"],
+            "no reason": (await api.put(url, json={**ok, "reason": ""}, headers=adm)).status_code,
+            "unknown": (await api.put(url, json={**ok, "values": {"nope": {"warn": 1, "crit": 2}}}, headers=adm)).status_code,
+            "backwards": (await api.put(url, json={**ok, "values": {"api_p95_ms": {"warn": 900, "crit": 700}}}, headers=adm)).status_code,
+            "lower is worse": (await api.put(url, json={**ok, "values": {"cert_days": {"warn": 30, "crit": 10}}}, headers=adm)).status_code,
+            "saved": (await api.put(url, json=ok, headers=adm)).status_code,
+            "after": (await api.get(url, headers=adm)).json(),
+            "audit": await db.audit_events.count_documents({"event": "operations.thresholds"}),
+        }
+
+    out = run(monkeypatch, scenario)
+    assert out["dealer"] == 403 and out["dealer put"] == 403
+    assert out["defaults"]["warn"] == 500 and out["defaults"]["crit"] == 800
+    assert out["no reason"] == 422 and out["unknown"] == 400 and out["backwards"] == 400
+    assert out["lower is worse"] == 200 and out["saved"] == 200
+    assert out["after"]["thresholds"]["api_p95_ms"]["warn"] == 400 and out["after"]["updated_by"] == "admin@example.com"
+    assert out["after"]["thresholds"]["db_latency_ms"]["warn"] == 200      # untouched measures keep their defaults
+    assert out["audit"] >= 1
