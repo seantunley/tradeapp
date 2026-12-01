@@ -89,7 +89,7 @@ export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
                 style={[styles.hero, heroEnded && styles.heroHidden]}
                 contentFit="cover"
                 nativeControls={false}
-                allowsFullscreen={false}
+                fullscreenOptions={{ enable: false }}
                 allowsPictureInPicture={false}
                 accessibilityLabel="TradeAPP"
               />

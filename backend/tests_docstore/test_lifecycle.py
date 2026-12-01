@@ -687,18 +687,19 @@ def test_money_endpoints_work_with_a_pool_of_one(monkeypatch):
 
 
 def test_only_a_configured_owner_designates_finance_approvers(monkeypatch):
-    """#37 RR-38: not any admin: only an owner named in BILLING_OWNER_EMAILS, never for themselves, with every
-    designation and revocation kept in an append-only record."""
+    """#37 RR-38, RR-40: not any admin: only an owner whose user id is in BILLING_OWNER_USER_IDS (an e-mail could be
+    edited), never for themselves, with every designation and revocation kept in an append-only record."""
     from core import config
 
     async def scenario(api, tokens, db):
         admin = auth(tokens["admin"])
         put = lambda uid, on: api.put(f"/api/admin/billing/finance-approvers/{uid}", headers=admin, json={"approver": on})  # noqa: E731
-        monkeypatch.setattr(config, "BILLING_OWNER_EMAILS", set())
+        monkeypatch.setattr(config, "BILLING_OWNER_USER_IDS", set())
         out = {"none configured": (await put("ua", True)).status_code}
-        monkeypatch.setattr(config, "BILLING_OWNER_EMAILS", {"owner@example.com"})
-        out["admin, not owner"] = (await put("ua", True)).status_code
-        monkeypatch.setattr(config, "BILLING_OWNER_EMAILS", {"admin@example.com"})
+        monkeypatch.setattr(config, "BILLING_OWNER_USER_IDS", {"owner-id"})
+        await db.users.update_one({"id": "adm"}, {"$set": {"email": "owner-id"}})   # taking the owner's identifier
+        out["admin, not owner"] = (await put("ua", True)).status_code               # as an e-mail grants nothing
+        monkeypatch.setattr(config, "BILLING_OWNER_USER_IDS", {"adm"})
         out["self"] = (await put("adm", True)).status_code
         out["designate"] = (await put("ua", True)).status_code
         out["revoke"] = (await put("ua", False)).status_code
