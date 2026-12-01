@@ -32,7 +32,8 @@ def jpeg_with_exif(text):
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-AI_AT = {"generated_at": "2026-12-01T10:00:00.123456+00:00", "model": "gpt-5.2", "requested_by_email": MARK}
+AI_AT = {"generated_at": "2026-12-01T10:00:00.123456+00:00", "model": "gpt-5.2", "prompt_version": "vehicle-only-1",
+         "requested_by_email": MARK}
 MARKET_ANALYSIS = {**AI_AT, "analysis": {  # routes/submission_ai.py market_analysis
     "estimated_market_range_zar": {"low": 180000, "high": 260000, "typical": 215000},
     "retail_price_estimate_zar": 215000, "trade_price_estimate_zar": 183000, "margin_pct": 15, "confidence": "medium",
@@ -390,29 +391,43 @@ def _config_env():  # core.config needs these when this test runs alone
     os.environ.setdefault("DB_NAME", "unused")
 
 
-def test_ai_write_ups_from_before_the_prompt_fix_show_numbers_only():
-    """A write-up generated before the prompt fix may echo dealer-typed text: only its typed numbers reach a cover
-    agent. One generated after it keeps its narrative. The AI trade price and margin never do (SD-7, unconfirmed)."""
+def test_ai_narrative_needs_a_verified_prompt_version_not_a_date():
+    """Narrative reaches a cover agent only from a write-up stamped with a verified prompt version. One without a stamp
+    (older, imported, or from an old worker) or with an unknown stamp shows only its typed numbers, even when dated
+    after the prompt fix or in the future. The AI trade price and margin never show (SD-7, unconfirmed)."""
     _config_env()
-    from core.cover_view import AI_PROMPT_FIX_AT, for_cover_agent
-    before = {"generated_at": "2026-12-01T09:10:08+00:00", "model": "gpt-5.2"}
-    after = {"generated_at": AI_PROMPT_FIX_AT.isoformat(), "model": "gpt-5.2"}
-    sub = {"market_analysis": {**before, "analysis": MARKET_ANALYSIS["analysis"]},
-           "tyre_estimate": {**before, "estimate": TYRE_ESTIMATE["estimate"]},
-           "vehicle_insights": {**before, "insights": VEHICLE_INSIGHTS["insights"]}}
-    old = for_cover_agent(sub)
-    assert old["market_analysis"]["analysis"] == {"estimated_market_range_zar": {"low": 180000, "high": 260000,
-                                                                                  "typical": 215000},
-                                                  "retail_price_estimate_zar": 215000, "confidence": "medium"}
-    assert old["tyre_estimate"]["estimate"] == {"set_of_four_zar": {"low": 4800, "high": 7600, "typical": 6000},
-                                                "total_replacement_estimate_zar": 6800, "confidence": "high"}
-    assert old["vehicle_insights"]["insights"] == {}
-    undated = for_cover_agent({"market_analysis": {"analysis": MARKET_ANALYSIS["analysis"]}})
-    assert "year_positioning" not in undated["market_analysis"]["analysis"]       # no date: treated as old
-    new = for_cover_agent({"market_analysis": {**after, "analysis": MARKET_ANALYSIS["analysis"]}})["market_analysis"]
+    from core.cover_view import AI_PROMPT_VERSION, for_cover_agent
+    dated_later = {"generated_at": "2027-06-01T00:00:00+00:00", "model": "gpt-5.2"}
+    for stamp in ({}, {"prompt_version": "vehicle-only-0"}, {"prompt_version": None}, {"prompt_version": [AI_PROMPT_VERSION]}):
+        old = for_cover_agent({"market_analysis": {**dated_later, **stamp, "analysis": MARKET_ANALYSIS["analysis"]},
+                               "tyre_estimate": {**dated_later, **stamp, "estimate": TYRE_ESTIMATE["estimate"]},
+                               "vehicle_insights": {**dated_later, **stamp, "insights": VEHICLE_INSIGHTS["insights"]}})
+        assert old["market_analysis"]["analysis"] == {"estimated_market_range_zar": {"low": 180000, "high": 260000,
+                                                                                      "typical": 215000},
+                                                      "retail_price_estimate_zar": 215000, "confidence": "medium"}, stamp
+        assert old["tyre_estimate"]["estimate"] == {"set_of_four_zar": {"low": 4800, "high": 7600, "typical": 6000},
+                                                    "total_replacement_estimate_zar": 6800, "confidence": "high"}, stamp
+        assert old["vehicle_insights"]["insights"] == {}, stamp
+    stamped = {"generated_at": "2026-11-01T00:00:00+00:00", "model": "gpt-5.2", "prompt_version": AI_PROMPT_VERSION}
+    new = for_cover_agent({"market_analysis": {**stamped, "analysis": MARKET_ANALYSIS["analysis"]}})["market_analysis"]
     assert "year_positioning" in new["analysis"] and "key_factors" in new["analysis"]
+    assert "prompt_version" not in new
     for view in (old, new):
         assert "trade_price_estimate_zar" not in json.dumps(view) and "margin_pct" not in json.dumps(view)
+
+
+def test_generated_write_ups_are_stamped_with_their_prompt_version():
+    """Every write-up shown to cover agents records the prompt version that produced it."""
+    import ast
+    from pathlib import Path
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "routes" / "submission_ai.py").read_text(encoding="utf-8"))
+    stamped = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            keys = {k.value for k in node.keys if isinstance(k, ast.Constant)}
+            if "prompt_version" in keys:
+                stamped |= keys & {"analysis", "estimate", "insights"}
+    assert stamped == {"analysis", "estimate", "insights"}
 
 
 def test_inline_photos_are_bounded_before_decoding(monkeypatch):
