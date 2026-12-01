@@ -2,9 +2,13 @@
  * State and actions for the cockpit's AI page, over /api/admin/ai (backend/routes/admin_ai.py): the provider and
  * model behind the app's text AI, and the ChatGPT sign-in (a test-only mode; production uses the API key).
  *
- * Every change asks for the admin's password first (`ask`, answered by the page's PasswordConfirm), and a
- * provider/model change names the settings revision it was made from: if another admin changed them meanwhile
- * the server says so (409) and the page reloads.
+ * Every change is confirmed first (`ask`, answered by the page's ConfirmDialog). The server holds it to the
+ * security-operator rule (a passkey or authenticator code in the last 10 minutes); its 428 is handled by the dialog,
+ * which asks for one and retries. A provider/model change names the settings revision it was made from: if another
+ * admin changed them meanwhile the server says so (409) and the page reloads.
+ *
+ * The subscription serves only the admin who connected it: their own AI requests use their ChatGPT plan, and
+ * everyone else stays on the API key (OpenAI's terms; the status says whose account it serves).
  *
  * The sign-in is OpenAI's device-code flow: Start returns a code, the admin enters it at OpenAI in any browser,
  * and this polls /chatgpt/complete at the pace the server sets. A failed poll is retried with backoff until the
@@ -32,7 +36,8 @@ export type AiStatus = {
   revision: number;
   openai_api: { configured: boolean };
   chatgpt: {
-    state: "connected" | "disconnected" | "expired" | "unreadable";
+    state: "connected" | "renewal_due" | "disconnected" | "expired" | "unreadable";
+    serves?: string | null;
     email?: string | null;
     plan?: string | null;
     account?: string | null;
@@ -48,11 +53,11 @@ export type AiStatus = {
 
 export type AiModel = { id: string; label: string; default: boolean };
 
-export type PasswordAsk = { title: string; message: string; confirmLabel: string; run: (password: string) => Promise<void> };
+export type ConfirmAsk = { title: string; message: string; confirmLabel: string; run: () => Promise<void> };
 
 export const PROVIDER_LABEL: Record<AiProvider, string> = {
   openai_api: "OpenAI API key",
-  chatgpt: "ChatGPT subscription (testing)",
+  chatgpt: "ChatGPT subscription (your own requests, testing)",
 };
 
 type Busy = null | "start" | "disconnect" | "save" | "cancel" | "revoke";
@@ -66,7 +71,7 @@ export function useAiSettings() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
-  const [ask, setAsk] = useState<PasswordAsk | null>(null);
+  const [ask, setAsk] = useState<ConfirmAsk | null>(null);
   const loads = useRef(0); // only the latest load may set the status (an older answer can arrive later)
 
   const load = useCallback(async () => {
@@ -147,7 +152,7 @@ export function useAiSettings() {
       try {
         await fn();
       } catch (e) {
-        setError(message(e));
+        if (statusOf(e) !== 428) setError(message(e)); // 428: the dialog asks for a passkey or code, then retries
         if (statusOf(e) === 409) void load(); // changed elsewhere: show what is saved now
         throw e;
       } finally {
@@ -157,18 +162,19 @@ export function useAiSettings() {
     [load],
   );
 
-  /** Ask for the password, then run `action` with it; the dialog shows a wrong password and stays open. */
+  /** Confirm, then run `action`; the dialog shows a refusal and stays open, and handles a step-up (428). */
   const confirm = useCallback(
-    (title: string, msg: string, confirmLabel: string, kind: Busy, action: (password: string) => Promise<void>) =>
-      setAsk({ title, message: msg, confirmLabel, run: (password) => run(kind, () => action(password)) }),
+    (title: string, msg: string, confirmLabel: string, kind: Busy, action: () => Promise<void>) =>
+      setAsk({ title, message: msg, confirmLabel, run: () => run(kind, action) }),
     [run],
   );
 
   const startSignIn = useCallback(
     () =>
-      confirm("Sign in with ChatGPT", "Enter your password to start a ChatGPT sign-in for the AI.", "Start", "start",
-        async (password) => {
-          const r = await apiFetch("/api/admin/ai/chatgpt/start", { method: "POST", body: JSON.stringify({ password }) });
+      confirm("Sign in with ChatGPT",
+        "Your own AI requests will run on the ChatGPT plan you sign in with. Everyone else stays on the OpenAI API key.",
+        "Start", "start", async () => {
+          const r = await apiFetch("/api/admin/ai/chatgpt/start", { method: "POST" });
           await load();
           // Web opens a new tab; native opens the system browser. If it is blocked, the page offers a link.
           Linking.openURL(r.verification_url).catch(() => undefined);
@@ -178,9 +184,8 @@ export function useAiSettings() {
 
   const cancelSignIn = useCallback(
     () =>
-      confirm("Cancel the sign-in?", "The code stops working. Enter your password to cancel it.", "Cancel sign-in",
-        "cancel", async (password) => {
-          const r = await apiFetch("/api/admin/ai/chatgpt/cancel", { method: "POST", body: JSON.stringify({ password }) });
+      confirm("Cancel the sign-in?", "The code stops working.", "Cancel sign-in", "cancel", async () => {
+          const r = await apiFetch("/api/admin/ai/chatgpt/cancel", { method: "POST" });
           setStatus(r.status);
           setNotice("Sign-in cancelled.");
         }),
@@ -190,9 +195,9 @@ export function useAiSettings() {
   const disconnect = useCallback(
     () =>
       confirm("Disconnect ChatGPT?",
-        "The sign-in is revoked at OpenAI and the AI provider goes back to the OpenAI API key. Enter your password.",
-        "Disconnect", "disconnect", async (password) => {
-          const r = await apiFetch("/api/admin/ai/chatgpt/disconnect", { method: "POST", body: JSON.stringify({ password }) });
+        "The sign-in is revoked at OpenAI and the AI provider goes back to the OpenAI API key.",
+        "Disconnect", "disconnect", async () => {
+          const r = await apiFetch("/api/admin/ai/chatgpt/disconnect", { method: "POST" });
           setStatus(r.status);
           setNotice(r.revoked
             ? "ChatGPT disconnected and its sign-in revoked."
@@ -203,22 +208,22 @@ export function useAiSettings() {
 
   const retryRevoke = useCallback(
     () =>
-      run("revoke", async () => {
+      confirm("Retry revoking?", "Asks OpenAI again to revoke the old sign-ins.", "Retry", "revoke", async () => {
         const r = await apiFetch("/api/admin/ai/chatgpt/retry-revoke", { method: "POST" });
         setStatus(r.status);
         setNotice(r.revoke_pending ? "OpenAI still hasn't confirmed; try again later." : "Old sign-ins revoked at OpenAI.");
-      }).catch(() => undefined),
-    [run],
+      }),
+    [confirm],
   );
 
   const save = useCallback(
     (provider: AiProvider, model: string, revision: number) =>
       confirm("Change the AI?",
-        `Market analysis, tyre estimates, insights and advert copy will run on ${PROVIDER_LABEL[provider]}, model ${model}. Enter your password.`,
-        "Save", "save", async (password) => {
+        `Market analysis, tyre estimates, insights and advert copy will run on ${PROVIDER_LABEL[provider]}, model ${model}.`,
+        "Save", "save", async () => {
           setStatus(await apiFetch("/api/admin/ai/settings", {
             method: "PUT",
-            body: JSON.stringify({ provider, model, revision, password }),
+            body: JSON.stringify({ provider, model, revision }),
           }));
           setNotice("Saved. New AI requests use this choice.");
         }),

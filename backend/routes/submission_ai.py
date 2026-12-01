@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
+import docstore
 from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage, public_error
 
@@ -54,29 +56,85 @@ def _recent_ai_result(cached: Optional[dict], current: dict) -> Optional[dict]:
     return {**cached, "cached": True} if age < AI_REFRESH_COOLDOWN_SEC else None
 
 
-def _parse_ai_json(text: str, label: str, numeric: tuple = ()) -> dict:
-    """The model's reply as a JSON object (DEAL-8). Not JSON, or JSON that isn't an object, comes back as
-    {"raw": ...} for display instead of crashing with a 500 after the call was paid for; numeric fields
-    that aren't numbers are dropped rather than shown as nonsense."""
+_MONEY = re.compile(r"^R?\s*(\d{1,3}(?:[ ,]\d{3})+|\d+)(\.\d{1,2})?$")  # 199 999 / 199,999 / 199999.00 only
+MAX_TEXT, MAX_ITEMS, MAX_KEYS = 3000, 20, 40
+
+
+def _number(v) -> Optional[float]:
+    """A figure in a format that can't be misread, else None: "199999,00" (a decimal comma) is refused, not read as
+    19 999 900."""
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = _MONEY.match(str(v).strip())
+    return float(m.group(1).replace(" ", "").replace(",", "") + (m.group(2) or "")) if m else None
+
+
+def _plain(value, depth: int = 0):
+    """Only plain, bounded data from the model: strings cut at MAX_TEXT, lists at MAX_ITEMS, objects at MAX_KEYS,
+    three levels deep; anything else (and non-finite numbers) dropped."""
+    if isinstance(value, str):
+        return value[:MAX_TEXT]
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value if math.isfinite(value) else None
+    if isinstance(value, list) and depth < 3:
+        return [c for c in (_plain(x, depth + 1) for x in value[:MAX_ITEMS]) if c is not None]
+    if isinstance(value, dict) and depth < 3:
+        out = {}
+        for k, x in list(value.items())[:MAX_KEYS]:
+            c = _plain(x, depth + 1)
+            if c is not None:
+                out[str(k)[:60]] = c
+        return out
+    return None
+
+
+def _parse_ai_json(text: str, label: str, numeric: tuple = (), required: tuple = ()) -> dict:
+    """The model's reply as a JSON object of plain, bounded data (DEAL-8, #108 review). Anything else is refused
+    (502) and nothing is stored: a reply in the wrong shape is not shown as if it were an answer. Figures must be
+    in an unambiguous format and in range (money R0 to R50m, percentages 0 to 100), else dropped; `required`
+    figures must be present."""
     try:
         data = json.loads(text)
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        logger.warning("AI %s reply was not a JSON object", label.lower())
-        return {"raw": text[:4000], "disclaimer": f"{label} returned in an unexpected format"}
+        logger.warning("AI %s reply was not a JSON object; not stored", label.lower())
+        raise HTTPException(502, f"{label} unavailable: the AI's answer was not in the expected format. Try again.")
+    data = _plain(data)
     for key in numeric:
-        v = data.get(key)
-        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
-            try:
-                v = data[key] = float(str(v).replace(" ", "").replace(",", "").lstrip("R"))
-            except ValueError:
-                data.pop(key, None)
-                continue
+        if key not in data:
+            continue
+        v = _number(data[key])
         low, high = (0, 100) if key.endswith("_pct") else (0, MAX_RAND)
-        if v is not None and not (math.isfinite(v) and low <= v <= high):  # nonsense isn't shown as a figure
+        if v is None or not (low <= v <= high):  # nonsense isn't shown as a figure
             data.pop(key, None)
+        else:
+            data[key] = v
+    missing = [k for k in required if k not in data]
+    if missing:
+        logger.warning("AI %s reply lacked %s; not stored", label.lower(), ", ".join(missing))
+        raise HTTPException(502, f"{label} unavailable: the AI's answer was missing {', '.join(missing)}. Try again.")
     return data
+
+
+async def _store(sub_id: str, current: dict, fields: dict) -> None:
+    """Save an AI result only if the caller may still act on the submission: re-read under a row lock, so a
+    transfer or a change of access during the (long) AI call is honoured, not overwritten."""
+    await docstore.prepare(db, ["submissions"])
+    async with docstore.transaction(db):
+        fresh = (await db.submissions.find_locked({"id": sub_id}) or [None])[0]
+        if not fresh:
+            raise HTTPException(404, "Submission not found")
+        await _require_ai_access(fresh, current)
+        await db.submissions.update_one({"id": sub_id}, {"$set": fields})
+
+
+def _text(value, limit: int) -> str:
+    return value[:limit] if isinstance(value, str) else ""
 
 
 def _provenance(chat: LlmChat) -> dict:
@@ -179,7 +237,8 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    analysis = _parse_ai_json(text, "Analysis", numeric=("retail_price_estimate_zar", "trade_price_estimate_zar", "recon_impact_zar", "margin_pct"))
+    analysis = _parse_ai_json(text, "Market analysis", numeric=("retail_price_estimate_zar", "trade_price_estimate_zar",
+                                                                "recon_impact_zar", "margin_pct"))
     retail = analysis.get("retail_price_estimate_zar")
     if not isinstance(retail, (int, float)) or not MIN_VALUATION <= retail <= MAX_RAND:
         # A valuation without a believable retail figure is not stored or shown: it would print on the PDF.
@@ -209,10 +268,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}},
-    )
+    await _store(sub_id, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]})
     return payload
 
 
@@ -282,7 +338,8 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    estimate = _parse_ai_json(text, "Estimate", numeric=("fitment_and_balance_zar", "total_replacement_estimate_zar"))
+    estimate = _parse_ai_json(text, "Tyre estimate", numeric=("fitment_and_balance_zar", "total_replacement_estimate_zar"),
+                              required=("total_replacement_estimate_zar",))
 
     payload = {
         "estimate": estimate,
@@ -291,10 +348,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]}},
-    )
+    await _store(sub_id, current, {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]})
     return payload
 
 
@@ -361,7 +415,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    insights = _parse_ai_json(text, "Insights")
+    insights = _parse_ai_json(text, "Vehicle insights")
 
     payload = {
         "insights": insights,
@@ -369,10 +423,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]}},
-    )
+    await _store(sub_id, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]})
     return payload
 
 
@@ -654,35 +705,19 @@ async def submission_ad_blurb(
         logger.warning("LLM ad blurb generation failed: %s", type(e).__name__)
         raise HTTPException(502, f"Advert copy unavailable: {public_error(e)}")
 
-    import json as _json, re as _re
-    text = reply.strip()
-    text = _re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=_re.MULTILINE).strip()
-    try:
-        parsed = _json.loads(text)
-    except Exception:
-        # Fallback — return the raw text so the UI can at least show
-        # something even if the LLM broke JSON. Not fatal.
-        logger.warning("submission_ad_blurb: handled failure, continuing with: parsed = {'headline': '', 'highlights': [], 'facebook': text", exc_info=True)
-        parsed = {
-            "headline": "",
-            "highlights": [],
-            "facebook": text,
-            "autotrader": text,
-            "whatsapp": text,
-        }
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.strip(), flags=re.MULTILINE).strip()
+    parsed = _parse_ai_json(text, "Advert copy")
+    highlights = [h[:200] for h in (parsed.get("highlights") or []) if isinstance(h, str)][:10]
 
     payload = {
-        "headline": parsed.get("headline") or "",
-        "highlights": parsed.get("highlights") or [],
-        "facebook": parsed.get("facebook") or "",
-        "autotrader": parsed.get("autotrader") or "",
-        "whatsapp": parsed.get("whatsapp") or "",
+        "headline": _text(parsed.get("headline"), 200),
+        "highlights": highlights,
+        "facebook": _text(parsed.get("facebook"), MAX_TEXT),
+        "autotrader": _text(parsed.get("autotrader"), MAX_TEXT),
+        "whatsapp": _text(parsed.get("whatsapp"), MAX_TEXT),
         "generated_at": now_utc(),
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await db.submissions.update_one(
-        {"id": sub_id},
-        {"$set": {"ad_blurb": payload}},
-    )
+    await _store(sub_id, current, {"ad_blurb": payload})
     return payload

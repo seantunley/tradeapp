@@ -232,12 +232,14 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # could let other text in gets a new version, added here only once checked.
 # vehicle-only-2 (#108): the same prompt text as -1; the calls name their purpose and caller and record the provider
 # and model that answered. Rechecked: vehicle data only (no seller name, contact or ID; test_ai_hardening).
-AI_PROMPT_VERSION = "vehicle-only-2"
-VERIFIED_PROMPTS = frozenset({"vehicle-only-1", AI_PROMPT_VERSION})
+# vehicle-only-3 (#108 round 2): the same prompt text again; what leaves is masked first (llm_compat.minimise:
+# e-mails, phone and ID numbers, the VIN serial), answers are held to strict formats, results saved under a lock.
+AI_PROMPT_VERSION = "vehicle-only-3"
+VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
-AI_PROMPT_SOURCE = "399145e9fbd07417"
+AI_PROMPT_SOURCE = "2f7a79782b43d875"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 

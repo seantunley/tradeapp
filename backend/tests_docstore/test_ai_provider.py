@@ -17,7 +17,6 @@ from test_api_core import URL, auth, run
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
-PASSWORD = {"password": "Correct-Horse-1"}  # the test admin's (test_api_core)
 REFRESH_1 = "RT-SECRET-first-refresh-token"
 REFRESH_2 = "RT-SECRET-second-refresh-token"
 
@@ -99,7 +98,6 @@ def fake(monkeypatch):
     import server  # noqa: F401
     import governance
     import docstore
-    from routes import admin_ai
     from services import ai_guard, chatgpt_auth
 
     f = FakeOpenAI()
@@ -111,7 +109,6 @@ def fake(monkeypatch):
     monkeypatch.delenv("AI_CHATGPT_SUBSCRIPTION", raising=False)
     monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # document writes audited too
     ai_guard.reset()
-    admin_ai._wrong.clear()
     return f
 
 
@@ -125,9 +122,15 @@ async def setup_audit(monkeypatch, db):
     monkeypatch.setattr(governance, "_db", db)
 
 
-async def connect(api, tokens, fake, who="admin"):
+async def make_operator(db, uid="adm"):
+    """AI changes need a security operator (#85) with a recent second factor; the test tokens carry one (#80)."""
+    await db.users.update_one({"id": uid}, {"$set": {"security_operator": True}})
+
+
+async def connect(api, tokens, fake, db, who="admin"):
+    await make_operator(db)
     admin = auth(tokens[who])
-    start = await api.post("/api/admin/ai/chatgpt/start", json=PASSWORD, headers=admin)
+    start = await api.post("/api/admin/ai/chatgpt/start", headers=admin)
     assert start.status_code == 200, start.text
     code = start.json()["user_code"]
     waiting = await api.post("/api/admin/ai/chatgpt/complete", json={"user_code": code}, headers=admin)
@@ -137,10 +140,11 @@ async def connect(api, tokens, fake, who="admin"):
     return start, waiting, done
 
 
-async def choose(api, tokens, **change):
+async def choose(api, tokens, db, **change):
+    await make_operator(db)
     admin = auth(tokens["admin"])
     revision = (await api.get("/api/admin/ai", headers=admin)).json()["revision"]
-    return await api.put("/api/admin/ai/settings", json={**change, "revision": revision, **PASSWORD}, headers=admin)
+    return await api.put("/api/admin/ai/settings", json={**change, "revision": revision}, headers=admin)
 
 
 def chat(system: str = "", purpose: str = "vehicle_insights"):
@@ -161,13 +165,13 @@ def test_admin_only_and_never_cached(monkeypatch, fake):
         dealer = auth(tokens["a"])
         refused = [
             await api.get("/api/admin/ai", headers=dealer),
-            await api.post("/api/admin/ai/chatgpt/start", json=PASSWORD, headers=dealer),
+            await api.post("/api/admin/ai/chatgpt/start", headers=dealer),
             await api.post("/api/admin/ai/chatgpt/complete", json={"user_code": "X"}, headers=dealer),
-            await api.post("/api/admin/ai/chatgpt/cancel", json=PASSWORD, headers=dealer),
-            await api.post("/api/admin/ai/chatgpt/disconnect", json=PASSWORD, headers=dealer),
+            await api.post("/api/admin/ai/chatgpt/cancel", headers=dealer),
+            await api.post("/api/admin/ai/chatgpt/disconnect", headers=dealer),
             await api.post("/api/admin/ai/chatgpt/retry-revoke", headers=dealer),
             await api.get("/api/admin/ai/models", headers=dealer),
-            await api.put("/api/admin/ai/settings", json={"model": "gpt-5.2", "revision": 0, **PASSWORD}, headers=dealer),
+            await api.put("/api/admin/ai/settings", json={"model": "gpt-5.2", "revision": 0}, headers=dealer),
         ]
         anonymous = await api.get("/api/admin/ai")
         ok = await api.get("/api/admin/ai", headers=auth(tokens["admin"]))
@@ -191,7 +195,7 @@ def test_sign_in_stores_tokens_encrypted_and_never_returns_them(monkeypatch, fak
     async def scenario(api, tokens, db):
         await setup_audit(monkeypatch, db)
         admin = auth(tokens["admin"])
-        start, waiting, done = await connect(api, tokens, fake)
+        start, waiting, done = await connect(api, tokens, fake, db)
         stale = await api.post("/api/admin/ai/chatgpt/complete", json={"user_code": "OTHER"}, headers=admin)
         status = await api.get("/api/admin/ai", headers=admin)
         stored = await raw_rows(db, "ai_settings") + await raw_rows(db, "audit_events")
@@ -218,12 +222,13 @@ def test_production_refuses_the_subscription_and_tokens_without_the_key(monkeypa
 
     async def scenario(api, tokens, db):
         admin = auth(tokens["admin"])
+        await make_operator(db)
         monkeypatch.setattr(config, "IS_PRODUCTION", True)
-        off = await api.post("/api/admin/ai/chatgpt/start", json=PASSWORD, headers=admin)
+        off = await api.post("/api/admin/ai/chatgpt/start", headers=admin)
         off_status = (await api.get("/api/admin/ai", headers=admin)).json()["config"]
         monkeypatch.setenv("AI_CHATGPT_SUBSCRIPTION", "on")  # an owner's test window
         monkeypatch.delenv("AI_TOKEN_ENCRYPTION_KEY")
-        no_key = await api.post("/api/admin/ai/chatgpt/start", json=PASSWORD, headers=admin)
+        no_key = await api.post("/api/admin/ai/chatgpt/start", headers=admin)
         status = (await api.get("/api/admin/ai", headers=admin)).json()["config"]
         return off, off_status, no_key, status, await db.ai_settings.find_one({"id": "ai"})
 
@@ -242,8 +247,8 @@ def test_refreshes_before_expiry_and_reports_a_dead_sign_in(monkeypatch, fake):
     async def scenario(api, tokens, db):
         await setup_audit(monkeypatch, db)
         admin = auth(tokens["admin"])
-        await connect(api, tokens, fake)
-        chosen = await choose(api, tokens, provider="chatgpt")
+        await connect(api, tokens, fake, db)
+        chosen = await choose(api, tokens, db, provider="chatgpt")
         # Two minutes left: inside the renewal margin, so the next call renews first.
         await db.ai_settings.update_one({"id": "ai"}, {"$set": {"chatgpt.expires_ts": time.time() + 120}})
         reply = await chat("sys").send_message(UserMessage(text="hi"))
@@ -274,8 +279,8 @@ def test_renewal_outage_keeps_a_still_valid_token(monkeypatch, fake):
     from llm_compat import UserMessage
 
     async def scenario(api, tokens, db):
-        await connect(api, tokens, fake)
-        await choose(api, tokens, provider="chatgpt")
+        await connect(api, tokens, fake, db)
+        await choose(api, tokens, db, provider="chatgpt")
         fake.refresh = "down"
         await db.ai_settings.update_one({"id": "ai"}, {"$set": {"chatgpt.expires_ts": time.time() + 60}})
         ok = await chat().send_message(UserMessage(text="hi"))
@@ -295,11 +300,11 @@ def test_provider_and_model_choice_is_validated_revisioned_and_audited(monkeypat
     async def scenario(api, tokens, db):
         await setup_audit(monkeypatch, db)
         admin = auth(tokens["admin"])
-        too_early = await choose(api, tokens, provider="chatgpt")
-        await connect(api, tokens, fake)
-        unknown = await choose(api, tokens, provider="chatgpt", model="gpt-banana")
-        chosen = await choose(api, tokens, provider="chatgpt", model="gpt-5.6-terra")
-        stale = await api.put("/api/admin/ai/settings", json={"model": "gpt-6-luna", "revision": 0, **PASSWORD},
+        too_early = await choose(api, tokens, db, provider="chatgpt")
+        await connect(api, tokens, fake, db)
+        unknown = await choose(api, tokens, db, provider="chatgpt", model="gpt-banana")
+        chosen = await choose(api, tokens, db, provider="chatgpt", model="gpt-5.6-terra")
+        stale = await api.put("/api/admin/ai/settings", json={"model": "gpt-6-luna", "revision": 0},
                               headers=admin)
         models = await api.get("/api/admin/ai/models", headers=admin)
         return too_early, unknown, chosen, stale, models, await audited(db)
@@ -338,8 +343,8 @@ def test_llm_compat_routes_to_the_chosen_provider_and_reports_a_refused_model(mo
         monkeypatch.setenv("OPENAI_API_KEY", "sk-test-placeholder")
         api_chat = chat()
         api_reply = await api_chat.send_message(UserMessage(text="hi"))
-        await connect(api, tokens, fake)
-        await choose(api, tokens, provider="chatgpt")
+        await connect(api, tokens, fake, db)
+        await choose(api, tokens, db, provider="chatgpt")
         sub_chat = chat("You value cars.")
         reply = await sub_chat.send_message(UserMessage(text="hi"))
         fake.refuse_models = {"gpt-6-sol"}  # not on this plan: reported, never swapped for another model
@@ -366,9 +371,9 @@ def test_disconnect_revokes_and_returns_to_the_api_key(monkeypatch, fake):
     async def scenario(api, tokens, db):
         await setup_audit(monkeypatch, db)
         admin = auth(tokens["admin"])
-        await connect(api, tokens, fake)
-        await choose(api, tokens, provider="chatgpt")
-        out = await api.post("/api/admin/ai/chatgpt/disconnect", json=PASSWORD, headers=admin)
+        await connect(api, tokens, fake, db)
+        await choose(api, tokens, db, provider="chatgpt")
+        out = await api.post("/api/admin/ai/chatgpt/disconnect", headers=admin)
         return out, await db.ai_settings.find_one({"id": "ai"}), await audited(db)
 
     out, doc, events = run(monkeypatch, scenario)

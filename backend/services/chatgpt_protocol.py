@@ -108,6 +108,7 @@ class StreamReader:
         self.events = 0
         self.terminal = self.incomplete = self.refused = self.too_long = False
         self.failed: Optional[str] = None  # a short code, never the backend's message
+        self.model: Optional[str] = None  # the model that actually answered, as the backend reports it
 
     def feed(self, line: str) -> None:
         if not line.startswith("data:"):
@@ -134,6 +135,8 @@ class StreamReader:
             self.incomplete = self.incomplete or kind == "response.incomplete"
             parts = _parts(event.get("response"))
             self.completed = _text(parts)
+            model = (event.get("response") or {}).get("model") if isinstance(event.get("response"), dict) else None
+            self.model = model if isinstance(model, str) and len(model) <= 64 else self.model
             self.refused = self.refused or _refused(parts)
         elif kind == "response.failed":
             self.terminal, self.failed = True, _error_code(event.get("response")) or "failed"
@@ -144,7 +147,7 @@ class StreamReader:
     def result(self) -> dict:
         return {"text": (self.completed or self.items or self.deltas).strip(), "failed": self.failed,
                 "incomplete": self.incomplete or not self.terminal, "refused": self.refused,
-                "too_long": self.too_long}
+                "too_long": self.too_long, "model": self.model}
 
 
 def _error_code(source) -> Optional[str]:

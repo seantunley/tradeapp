@@ -8,9 +8,11 @@ renewal at a time, across every worker, through a LEASE in the settings document
      (generation); otherwise the new login is stale (disconnected or replaced meanwhile) and is revoked.
 A request that finds another worker's lease uses the current token while it still works, else waits briefly.
 
-Not atomic across OpenAI and the database, and it doesn't pretend to be. If the process dies after OpenAI
-rotated the pair but before step 3 commits, the stored refresh token is spent; the next renewal is refused as
-reused, the connection is marked expired, and the cockpit asks an admin to sign in again. That is the recovery.
+Not atomic across OpenAI and the database, and it doesn't pretend to be. The call is cut off at RENEW_SEC, inside
+the lease. If its outcome is unknown (a timeout or a lost answer after it was sent), OpenAI may have spent the
+single-use refresh token, so it is never presented again: the connection is marked expired and an admin signs in
+again. The same happens if the process dies after OpenAI rotated the pair but before step 3 commits (the next
+renewal is refused as reused). That is the recovery.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from services.ai_settings import AiConfigError, AiUnavailable
 from services.chatgpt_auth import ChatGptError
 
 LEASE_SEC = 30
+RENEW_SEC = 20  # the renewal call, all of it: well inside LEASE_SEC, leaving time to commit
 WAIT_STEPS = 5  # one-second waits for another worker's renewal before giving up on this request
 SIGN_IN_AGAIN = "ChatGPT sign-in expired. An admin must sign in again (cockpit > AI)."
 
@@ -74,11 +77,19 @@ async def _take_lease(seen_access: str) -> tuple[Optional[dict], dict, dict]:
 
 
 async def _renew(lease: dict, conn: dict, latest: dict, force_refresh: bool) -> tuple[str, Optional[str]]:
-    try:
-        renewed = await chatgpt_auth._token_request({"grant_type": "refresh_token", "refresh_token": latest["refresh"],
-                                                     "client_id": chatgpt_auth._client_id()}, previous=latest)
+    try:  # cut off well inside the lease, so another worker can't take over while this one may still succeed
+        renewed = await asyncio.wait_for(chatgpt_auth._token_request(
+            {"grant_type": "refresh_token", "refresh_token": latest["refresh"],
+             "client_id": chatgpt_auth._client_id()}, previous=latest), RENEW_SEC)
+    except asyncio.TimeoutError:
+        renewed, error = None, ChatGptError("OpenAI did not answer in time", unknown=True)
     except (ChatGptError, AiConfigError) as e:
-        dead = getattr(e, "revoked", False)
+        renewed, error = None, e
+    if renewed is None:
+        e = error
+        # Refused for good, or the outcome is unknown (OpenAI may have spent the single-use refresh token): never
+        # replayed. Either way the stored pair can't be trusted again: an admin signs in again.
+        dead = getattr(e, "revoked", False) or getattr(e, "unknown", False)
         async with chatgpt_auth.locked():
             now_conn = (await ai_settings.load()).get("chatgpt") or {}
             if (now_conn.get("refresh_lease") or {}).get("id") == lease["id"]:
@@ -99,7 +110,8 @@ async def _renew(lease: dict, conn: dict, latest: dict, force_refresh: bool) -> 
 
     info = proto.account_info(renewed.pop("id_token", None), renewed["access"])
     async with chatgpt_auth.locked():
-        now_conn = (await ai_settings.load()).get("chatgpt") or {}
+        doc = await ai_settings.load()
+        now_conn = doc.get("chatgpt") or {}
         ours = ((now_conn.get("refresh_lease") or {}).get("id") == lease["id"]
                 and now_conn.get("generation") == conn.get("generation"))
         if ours:
@@ -109,7 +121,9 @@ async def _renew(lease: dict, conn: dict, latest: dict, force_refresh: bool) -> 
                 "refreshed_at": chatgpt_auth._iso(time.time()),
                 "token_enc": ai_settings.encrypt({"access": renewed["access"], "refresh": renewed["refresh"]}),
             }})
-    if not ours:  # disconnected or replaced while renewing: this login is not wanted
-        await chatgpt_auth._revoke(renewed)
+        else:  # disconnected or replaced while renewing: not wanted; queued for revoking in the same write
+            await ai_settings.save(chatgpt_auth._backlog_with(doc, [renewed]))
+    if not ours:
+        await chatgpt_auth.drain_backlog()
         raise AiUnavailable("ChatGPT was disconnected while its sign-in was being renewed.")
     return renewed["access"], info["account_id"] or conn.get("account_id")

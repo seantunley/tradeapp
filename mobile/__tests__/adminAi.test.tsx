@@ -1,7 +1,8 @@
 /**
  * Cockpit > AI: the ChatGPT sign-in states (not connected, waiting for approval, another admin's sign-in,
- * connected, expired, unreadable, switched off), every change behind the password dialog, the model picker with
- * the settings revision, cancel and retry-revoke, and the error states. The backend is mocked.
+ * connected, expired, switched off), every change behind the confirmation dialog (with the passkey/code step-up
+ * on a 428), the model picker with the settings revision, cancel and retry-revoke, and the error states. The
+ * backend is mocked.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -31,6 +32,7 @@ const MY_LOGIN = { mine: true, user_code: "ABCD-1234", verification_url: "https:
 
 let mockStatus: Status = base();
 let mockFail: { message: string; status?: number } | null = null;
+let mockStepUpNeeded = false;  // the next change answers 428 once
 const mockCalls: { path: string; method: string; body?: any }[] = [];
 
 function mockError(message: string, status?: number) {
@@ -45,7 +47,12 @@ jest.mock("@/src/api", () => ({
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body });
     if (mockFail) throw mockError(mockFail.message, mockFail.status);
-    if (body?.password && body.password !== "right") throw mockError("That password is not correct.", 403);
+    if (path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
+    if (method !== "GET" && !path.endsWith("/complete") && mockStepUpNeeded) {
+      mockStepUpNeeded = false;
+      throw mockError("Confirm with your passkey or authenticator code first, then try again.", 428);
+    }
+    if (body?.deny) throw mockError("Security operator permission is needed to change the AI.", 403);
     if (path === "/api/admin/ai") return mockStatus;
     if (path.startsWith("/api/admin/ai/models")) return { models: MODELS[path.split("=")[1]] };
     if (path.endsWith("/chatgpt/start")) {
@@ -72,6 +79,14 @@ jest.mock("@/src/api", () => ({
   }),
 }));
 
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+jest.mock("@/src/features/profile/StepUpPrompt", () => {
+  const { Pressable, Text } = require("react-native");
+  return ({ onDone }: { onDone: () => void }) => (
+    <Pressable testID="mock-step-up-done" onPress={onDone}><Text>Enter your code</Text></Pressable>
+  );
+});
+
 const connected = (): Status => ({
   ...base(),
   chatgpt: { state: "connected", email: "owner@example.com", plan: "pro", account: "…456789", revoke_pending: 0,
@@ -84,16 +99,16 @@ async function open() {
   await screen.findByTestId("ai-chatgpt-state");
 }
 
-async function enterPassword(password = "right") {
-  await screen.findByTestId("ai-password-dialog");
-  await fireEvent.changeText(screen.getByTestId("ai-password"), password);
-  await fireEvent.press(screen.getByTestId("ai-password-confirm"));
+async function confirmIt() {
+  await screen.findByTestId("ai-confirm-dialog");
+  await fireEvent.press(screen.getByTestId("ai-confirm"));
 }
 
 describe("cockpit AI page", () => {
   beforeEach(() => {
     mockStatus = base();
     mockFail = null;
+    mockStepUpNeeded = false;
     mockCalls.length = 0;
     jest.spyOn(require("react-native").Linking, "openURL").mockResolvedValue(true as never);
   });
@@ -107,27 +122,34 @@ describe("cockpit AI page", () => {
     expect(screen.getByText("OpenAI API key · gpt-5.2")).toBeTruthy();
   });
 
-  test("sign in asks for the password, then shows the code and opens the page", async () => {
+  test("sign in is confirmed, then shows the code and opens the page", async () => {
     await open();
     await fireEvent.press(screen.getByTestId("ai-chatgpt-signin"));
-    await enterPassword("wrong"); // refused: shown in the dialog, which stays open, and nothing starts
-    expect(await screen.findByTestId("ai-password-error")).toBeTruthy();
-    expect(screen.queryByTestId("ai-chatgpt-code")).toBeNull();
-    await fireEvent.changeText(screen.getByTestId("ai-password"), "right");
-    await fireEvent.press(screen.getByTestId("ai-password-confirm"));
+    expect(screen.getByText(/Everyone else stays on the OpenAI API key/)).toBeTruthy();
+    await confirmIt();
     expect(await screen.findByTestId("ai-chatgpt-code")).toBeTruthy();
     expect(screen.getByText("ABCD-1234")).toBeTruthy();
     expect(screen.getByText("Waiting for approval")).toBeTruthy();
     expect(require("react-native").Linking.openURL).toHaveBeenCalledWith("https://auth.openai.com/codex/device");
-    expect(mockCalls.filter((c) => c.path.endsWith("/chatgpt/start")).map((c) => c.body)).toEqual(
-      [{ password: "wrong" }, { password: "right" }]);
+  });
+
+  test("an old second factor asks for a passkey or code, then the change goes through", async () => {
+    mockStepUpNeeded = true;
+    await open();
+    await fireEvent.press(screen.getByTestId("ai-chatgpt-signin"));
+    await confirmIt();
+    expect(await screen.findByTestId("ai-step-up")).toBeTruthy();       // 428: the step-up, not an error
+    expect(screen.queryByTestId("ai-error")).toBeNull();
+    await fireEvent.press(screen.getByTestId("mock-step-up-done"));      // code entered, session renewed
+    expect(await screen.findByTestId("ai-chatgpt-code")).toBeTruthy();  // and the change was retried
+    expect(mockCalls.filter((c) => c.path.endsWith("/chatgpt/start")).length).toBe(2);
   });
 
   test("a sign-in this session started can be cancelled", async () => {
     mockStatus = { ...base(), chatgpt: { ...base().chatgpt, login: MY_LOGIN } };
     await open();
     await fireEvent.press(screen.getByTestId("ai-chatgpt-cancel"));
-    await enterPassword();
+    await confirmIt();
     await waitFor(() => expect(screen.getByText("Sign-in cancelled.")).toBeTruthy());
     expect(screen.queryByTestId("ai-chatgpt-code")).toBeNull();
   });
@@ -149,7 +171,7 @@ describe("cockpit AI page", () => {
     expect(screen.getAllByText(/owner@example.com/).length).toBeGreaterThan(0);
     expect(screen.getByText("pro")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("ai-chatgpt-disconnect"));
-    await enterPassword();
+    await confirmIt();
     await waitFor(() => expect(screen.getByText("ChatGPT disconnected and its sign-in revoked.")).toBeTruthy());
     expect(screen.getByText("Not connected")).toBeTruthy();
   });
@@ -159,6 +181,7 @@ describe("cockpit AI page", () => {
     await open();
     expect(screen.getByTestId("ai-revoke-pending")).toBeTruthy();
     await fireEvent.press(screen.getByText("Retry revoke"));
+    await confirmIt();
     await waitFor(() => expect(screen.getByText("Old sign-ins revoked at OpenAI.")).toBeTruthy());
     expect(screen.queryByTestId("ai-revoke-pending")).toBeNull();
   });
@@ -178,16 +201,16 @@ describe("cockpit AI page", () => {
     await fireEvent.press(screen.getByTestId("ai-provider-chatgpt"));
     await fireEvent.press(await screen.findByTestId("ai-model-gpt-5.6-terra"));
     await fireEvent.press(screen.getByTestId("ai-save"));
-    await enterPassword();
-    await waitFor(() => expect(screen.getByText("ChatGPT subscription (testing) · gpt-5.6-terra")).toBeTruthy());
+    await confirmIt();
+    await waitFor(() => expect(screen.getByText("ChatGPT subscription (your own requests, testing) · gpt-5.6-terra")).toBeTruthy());
     expect(mockCalls.find((c) => c.method === "PUT")!.body).toEqual(
-      { provider: "chatgpt", model: "gpt-5.6-terra", revision: 3, password: "right" });
+      { provider: "chatgpt", model: "gpt-5.6-terra", revision: 3 });
 
     mockStatus = { ...mockStatus, revision: 9 }; // another admin saved meanwhile
     await fireEvent.press(screen.getByTestId("ai-model-gpt-6-sol"));
     await fireEvent.press(screen.getByTestId("ai-save"));
-    await enterPassword();
-    expect(await screen.findByTestId("ai-password-error")).toBeTruthy();
+    await confirmIt();
+    expect(await screen.findByTestId("ai-confirm-error")).toBeTruthy();
     await waitFor(() => expect(mockCalls.filter((c) => c.path === "/api/admin/ai").length).toBeGreaterThan(1)); // reloaded
   });
 

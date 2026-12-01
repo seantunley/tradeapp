@@ -15,10 +15,12 @@ One document, `ai_settings` / id "ai":
     chatgpt_login   a sign-in in progress, bound to the admin and session that started it
     revoke_backlog  sign-ins replaced or disconnected but not yet confirmed revoked at OpenAI (encrypted)
 
-THE SUBSCRIPTION MODE IS FOR TESTING. OpenAI's Sign in with ChatGPT terms bar one person's subscription from
-serving other users' requests, and here one admin's subscription would serve every dealer. Production therefore
-runs on the API key: the mode is off in production unless AI_CHATGPT_SUBSCRIPTION=on (an owner's decision for a
-test window), and on elsewhere unless set off.
+THE SUBSCRIPTION SERVES ONLY ITS OWNER, AND IS FOR TESTING. OpenAI's Sign in with ChatGPT terms bar one person's
+subscription from serving other users' requests. So with provider "chatgpt", only the admin who connected it has
+their own AI requests answered on it; everyone else's stay on the API key (llm_compat), and the cockpit says whose
+account it serves. Production runs on the API key: the mode is off in production unless AI_CHATGPT_SUBSCRIPTION=on,
+and on elsewhere unless set off. Switched off, the owner's own requests are refused plainly, never moved to
+another provider.
 
 Tokens are encrypted with AI_TOKEN_ENCRYPTION_KEY: one Fernet key, or several separated by commas to rotate (the
 first encrypts, any decrypts). Production refuses to store a sign-in without it; development and tests fall back

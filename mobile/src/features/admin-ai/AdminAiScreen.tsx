@@ -6,13 +6,14 @@ import React, { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { Bot, LogIn, RefreshCw, Unplug, X } from "lucide-react-native";
 import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
-import { PasswordConfirm } from "./PasswordConfirm";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { fetchModels, PROVIDER_LABEL, useAiSettings, type AiModel, type AiProvider, type AiStatus } from "./useAiSettings";
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
 
 const CHATGPT_BADGE: Record<AiStatus["chatgpt"]["state"], { label: string; tone: Tone }> = {
   connected: { label: "Connected", tone: "ok" },
+  renewal_due: { label: "Renews on next use", tone: "info" },
   expired: { label: "Sign-in expired", tone: "danger" },
   unreadable: { label: "Sign-in can't be read", tone: "danger" },
   disconnected: { label: "Not connected", tone: "neutral" },
@@ -80,11 +81,12 @@ function SignInCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
       ? "The server has no AI_TOKEN_ENCRYPTION_KEY, so it refuses to store a ChatGPT sign-in."
       : null;
   return (
-    <Card title="ChatGPT subscription (testing)" description="For testing the AI on a ChatGPT plan. Production runs on the OpenAI API key."
+    <Card title="ChatGPT subscription (testing)" description="Runs only the connecting admin's own AI requests on their ChatGPT plan, as OpenAI's terms require. Everyone else, and production, uses the OpenAI API key."
       actions={<Badge testID="ai-chatgpt-state" label={login ? "Waiting for approval" : badge.label} tone={login ? "info" : badge.tone} />}
       style={{ flex: 1, minWidth: 320 }}>
-      {chat.state === "connected" ? (
+      {chat.state === "connected" || chat.state === "renewal_due" ? (
         <View testID="ai-chatgpt-account">
+          <Line label="Serves" value={chat.serves ? `${chat.serves}'s own AI requests only` : null} />
           <Line label="Account" value={[chat.email, chat.account].filter(Boolean).join("  ")} />
           <Line label="Plan" value={chat.plan} />
           <Line label="Connected since" value={when(chat.connected_at)} />
@@ -161,7 +163,7 @@ function ChoiceCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
     setModel(st.models[p]);
   };
   const changed = provider !== st.provider || model !== st.models[provider];
-  const chatgptReady = st.chatgpt.state === "connected" && st.config.subscription_enabled;
+  const chatgptReady = (st.chatgpt.state === "connected" || st.chatgpt.state === "renewal_due") && st.config.subscription_enabled;
 
   return (
     <Card title="Provider and model" description="What the app's AI runs on. Applies to every new AI request." style={{ flex: 1, minWidth: 320 }}
@@ -210,7 +212,7 @@ export default function AdminAiScreen() {
           <ChoiceCard key={`${ai.status.revision}:${ai.status.chatgpt.state}`} ai={ai} />
         </View>
       )}
-      <PasswordConfirm ask={ai.ask} onClose={ai.closeAsk} />
+      <ConfirmDialog ask={ai.ask} onClose={ai.closeAsk} />
     </AdminPage>
   );
 }

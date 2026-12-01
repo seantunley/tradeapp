@@ -17,6 +17,7 @@ import os
 import time
 from typing import Optional
 
+import docstore
 from core.db import db
 from services.ai_settings import AiUnavailable
 
@@ -39,16 +40,28 @@ def _limit(value: Optional[str], default: int) -> int:
         return default
 
 
-async def _count(scope: str, key: str, hour: int) -> int:
-    row = await db[COLLECTION].find_one_and_update({"id": f"{scope}:{key}:{hour}"},
-                                                   {"$inc": {"n": 1}, "$set": {"hour": hour, "scope": scope}},
-                                                   upsert=True, return_document=True)
-    return int((row or {}).get("n") or 1)
+async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: int) -> None:
+    """Charge one call to every scope, ATOMICALLY: in one transaction, so a call over any limit is rolled back and
+    charges none of them (refused work uses up nobody's quota), and concurrent calls can't all slip under it."""
+    scopes = [(s, k, limit) for s, k, limit in (
+        ("user", user_id, _limit(os.environ.get("AI_LIMIT_USER_HOUR"), 30)),
+        ("dealership", dealership_id, _limit(os.environ.get("AI_LIMIT_DEALERSHIP_HOUR"), 120)),
+        ("total", "all", _limit(os.environ.get("AI_LIMIT_TOTAL_HOUR"), 600))) if k]
+    await docstore.prepare(db, [COLLECTION])
+    async with docstore.transaction(db):
+        for scope, key, limit in scopes:
+            row = await db[COLLECTION].find_one_and_update({"id": f"{scope}:{key}:{hour}"},
+                                                           {"$inc": {"n": 1}, "$set": {"hour": hour, "scope": scope}},
+                                                           upsert=True, return_document=True)
+            if int((row or {}).get("n") or 1) > limit:
+                raise AiUnavailable(f"the hourly AI limit for this {'account' if scope == 'user' else scope} is "
+                                    f"reached ({limit} an hour). It resets on the hour.")
 
 
 @contextlib.asynccontextmanager
 async def admitted(provider: str, user_id: Optional[str], dealership_id: Optional[str]):
-    """Refuse (AiUnavailable) when paused, too busy or over a quota; otherwise run the call, counting it."""
+    """Refuse (AiUnavailable) when paused, too busy or over a quota; otherwise run the call, counting it. The
+    in-flight slot is taken BEFORE anything awaits, so concurrent calls can't all pass the check together."""
     global _in_flight, _pruned_hour
     state = _breaker.get(provider) or {}
     if float(state.get("open_until") or 0) > time.time():
@@ -56,25 +69,23 @@ async def admitted(provider: str, user_id: Optional[str], dealership_id: Optiona
                             f"automatically after {time.strftime('%H:%M', time.localtime(state['open_until']))}.")
     if _in_flight >= MAX_IN_FLIGHT:
         raise AiUnavailable("too many AI requests are running right now. Try again in a moment.")
-    hour = int(time.time() // 3600)
-    if hour != _pruned_hour:
-        _pruned_hour = hour
-        await db[COLLECTION].delete_many({"hour": {"$lt": hour - KEEP_HOURS}})
-    for scope, key, limit in (("user", user_id, _limit(os.environ.get("AI_LIMIT_USER_HOUR"), 30)),
-                              ("dealership", dealership_id, _limit(os.environ.get("AI_LIMIT_DEALERSHIP_HOUR"), 120)),
-                              ("total", "all", _limit(os.environ.get("AI_LIMIT_TOTAL_HOUR"), 600))):
-        if key and await _count(scope, key, hour) > limit:
-            raise AiUnavailable(f"the hourly AI limit for this {'account' if scope == 'user' else scope} is reached "
-                                f"({limit} an hour). It resets on the hour.")
-    _in_flight += 1
+    _in_flight += 1  # reserved now, released in finally whatever happens below
     try:
+        hour = int(time.time() // 3600)
+        if hour != _pruned_hour:
+            _pruned_hour = hour
+            await db[COLLECTION].delete_many({"hour": {"$lt": hour - KEEP_HOURS}})
+        await _reserve(user_id, dealership_id, hour)
         yield
     finally:
         _in_flight -= 1
 
 
 def succeeded(provider: str) -> None:
-    _breaker.pop(provider, None)
+    """A success resets the failure count, but never lifts a pause another call's failure (or a 429) started."""
+    state = _breaker.get(provider)
+    if state and float(state.get("open_until") or 0) <= time.time():
+        _breaker.pop(provider, None)
 
 
 def failed(provider: str, retry_after: Optional[float] = None) -> None:
