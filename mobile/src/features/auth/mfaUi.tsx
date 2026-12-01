@@ -3,11 +3,12 @@
 import { useMemo } from "react";
 import { View, Text, TextInput, StyleSheet, Platform, Linking } from "react-native";
 import * as Clipboard from "expo-clipboard";
+import { SvgXml } from "react-native-svg";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
 
-export type TotpSetup = { secret: string; otpauth_uri: string };
+export type TotpSetup = { secret: string; otpauth_uri: string; qr_svg?: string };
 
 export const makeMfaStyles = (c: Palette) =>
   StyleSheet.create({
@@ -31,8 +32,17 @@ export function TotpSetupBlock({ setup, colors }: { setup: TotpSetup; colors: Pa
   const grouped = setup.secret.match(/.{1,4}/g)?.join(" ") ?? setup.secret;
   return (
     <View style={s.box}>
+      {setup.qr_svg ? (
+        <View style={{ alignItems: "center", gap: 6 }}>
+          <Text style={s.sub}>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…):</Text>
+          <View testID="totp-qr" accessibilityLabel="QR code for your authenticator app"
+            style={{ backgroundColor: "#fff", padding: 8, borderRadius: 8 }}>
+            <SvgXml xml={setup.qr_svg} width={180} height={180} />
+          </View>
+        </View>
+      ) : null}
       <Text style={s.sub}>
-        In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) add an account with this key:
+        {setup.qr_svg ? "Or add an account with this key:" : "In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) add an account with this key:"}
       </Text>
       <Text style={s.mono} selectable testID="totp-secret">{grouped}</Text>
       <View style={s.row}>

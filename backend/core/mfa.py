@@ -262,8 +262,20 @@ async def start_totp(user: dict, owner: str) -> dict:
     await db.user_mfa.update_one({"user_id": user["id"]}, {"$set": {
         "user_id": user["id"], "pending_totp_secret": _seal(raw),
         "pending_totp": {"owner": owner, "at": _now().timestamp(), "epoch": epoch(user)}}}, upsert=True)
-    return {"secret": base64.b32encode(raw).decode().rstrip("="),
-            "otpauth_uri": _totp(raw).get_provisioning_uri(user["email"], ISSUER)}
+    uri = _totp(raw).get_provisioning_uri(user["email"], ISSUER)
+    return {"secret": base64.b32encode(raw).decode().rstrip("="), "otpauth_uri": uri, "qr_svg": _qr_svg(uri)}
+
+
+def _qr_svg(uri: str) -> str:
+    """The set-up link as a QR code (a scalable SVG) for the authenticator app to scan. Built here, so no QR code
+    leaves the server through anyone else's service; it carries the same secret the screen already shows."""
+    import io
+
+    import segno
+    out = io.BytesIO()
+    segno.make(uri, error="m").save(out, kind="svg", border=2, xmldecl=False, svgns=True, omitsize=True,
+                                    dark="#000", light="#fff")
+    return out.getvalue().decode()
 
 
 def _own_setup(rec: dict, owner: str, current_epoch: int) -> str:
