@@ -40,7 +40,7 @@ from typing import Any, Literal, Optional
 
 import docstore
 from core import invoice_ledger
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, EmailStr, Field
 
 from docstore import AsyncIOMotorDatabase
@@ -1655,23 +1655,30 @@ OVERVIEW_MAX_DEALERSHIPS = 2000
 async def _owed_by_dealership() -> dict:
     """What each dealership still owes on unpaid invoices: the debtors report's sum (unpaid part of every invoice
     not marked paid), computed by PostgreSQL in one grouped query, so the database returns one row per dealership
-    instead of every invoice. {dealership_id: (cents, invoice_count)}"""
+    instead of every invoice. {dealership_id: (cents, invoice_count, malformed_count)}. An unpaid invoice whose
+    total or paid amount is not a number can't be summed: it is counted as malformed and reported, never taken as
+    zero without saying so."""
     coll = _db.dealer_invoices
     pool = await coll._conn_pool()
     num = lambda k: (f"CASE WHEN jsonb_typeof(doc -> '{k}') = 'number' "  # noqa: E731
                      f"THEN (doc ->> '{k}')::numeric ELSE 0 END")
     due = f"GREATEST(0, {num('total_cents')} - {num('total_paid_cents')})"
+    bad = ("(jsonb_typeof(doc -> 'total_cents') IS DISTINCT FROM 'number' OR (doc ? 'total_paid_cents' "
+           "AND jsonb_typeof(doc -> 'total_paid_cents') NOT IN ('number', 'null')))")
     async with docstore._acquire(pool) as c:
         rows = await c.fetch(f"SELECT doc ->> 'dealership_id' AS d, SUM({due})::bigint AS cents, "
-                             f"COUNT(*) FILTER (WHERE {due} > 0) AS n FROM {coll._tbl} "
+                             f"COUNT(*) FILTER (WHERE {due} > 0) AS n, COUNT(*) FILTER (WHERE {bad}) AS bad "
+                             f"FROM {coll._tbl} "
                              f"WHERE doc ->> 'status' IS DISTINCT FROM 'paid' GROUP BY 1")
-    return {r["d"]: (int(r["cents"] or 0), int(r["n"] or 0)) for r in rows if r["n"]}
+    return {r["d"]: (int(r["cents"] or 0), int(r["n"] or 0), int(r["bad"] or 0)) for r in rows if r["n"] or r["bad"]}
 
 
 @router.get("/admin/billing/overview")
-async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
+async def admin_billing_overview(offset: int = Query(0, ge=0), current: dict = Depends(_dep_require_admin)):
+    """One page of up to OVERVIEW_MAX_DEALERSHIPS, by name; `next_offset` is set while more remain."""
     total = await _db.dealerships.count_documents({})
-    dealerships = await _db.dealerships.find({}, {"_id": 0}).sort("name", 1).to_list(OVERVIEW_MAX_DEALERSHIPS)
+    dealerships = await _db.dealerships.find({}, {"_id": 0}).sort([("name", 1), ("id", 1)]).skip(offset) \
+        .to_list(OVERVIEW_MAX_DEALERSHIPS)
     owed = await _owed_by_dealership()
     rows = []
     for d in dealerships:
@@ -1690,11 +1697,14 @@ async def admin_billing_overview(current: dict = Depends(_dep_require_admin)):
             "wallet_credits_zar": cents_to_zar(d.get("wallet_credits_cents") or 0),
             "pay_in_arrears": pay_in_arrears,
             "suspended": (not pay_in_arrears) and balance <= 0,
-            "outstanding_zar": cents_to_zar(owed.get(d["id"], (0, 0))[0]),
-            "unpaid_invoice_count": owed.get(d["id"], (0, 0))[1],
+            "outstanding_zar": cents_to_zar(owed.get(d["id"], (0, 0, 0))[0]),
+            "unpaid_invoice_count": owed.get(d["id"], (0, 0, 0))[1],
+            "malformed_invoice_count": owed.get(d["id"], (0, 0, 0))[2],
         })
     # Say so when the list is cut short, rather than silently showing part of it.
-    return {"dealerships": rows, "total": total, "truncated": total > len(rows)}
+    more = total > offset + len(rows)
+    return {"dealerships": rows, "total": total, "truncated": more, "next_offset": offset + len(rows) if more else None,
+            "malformed_invoices": sum(v[2] for v in owed.values())}
 
 
 @router.get("/billing/my-summary")

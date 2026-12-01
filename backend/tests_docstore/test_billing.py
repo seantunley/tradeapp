@@ -747,17 +747,23 @@ def test_overview_lists_what_each_dealer_still_owes(monkeypatch):
             {"id": "i4", "dealership_id": "D1", "status": "issued", "total_cents": "abc"},
             {"id": "i5", "dealership_id": "D1", "status": "issued"},
         ])
-        out = await billing.admin_billing_overview({"role": "admin"})
+        out = await billing.admin_billing_overview(offset=0, current={"role": "admin"})
         # The debtors report's own sum (Python, per invoice), to reconcile against the SQL one.
         unpaid = [i async for i in db.dealer_invoices.find({"status": {"$ne": "paid"}}, {"_id": 0})]
         report = sum(max(0, int(i.get("total_cents") or 0) - int(i.get("total_paid_cents") or 0))
                      for i in unpaid if isinstance(i.get("total_cents"), int))
         monkeypatch.setattr(billing, "OVERVIEW_MAX_DEALERSHIPS", 1)
-        cut = await billing.admin_billing_overview({"role": "admin"})
-        rows = {r["id"]: (r["outstanding_zar"], r["unpaid_invoice_count"]) for r in out["dealerships"]}
-        return rows, out["truncated"], report, (cut["truncated"], cut["total"], len(cut["dealerships"]))
+        cut = await billing.admin_billing_overview(offset=0, current={"role": "admin"})
+        page2 = await billing.admin_billing_overview(offset=cut["next_offset"], current={"role": "admin"})
+        rows = {r["id"]: (r["outstanding_zar"], r["unpaid_invoice_count"], r["malformed_invoice_count"])
+                for r in out["dealerships"]}
+        return rows, (out["truncated"], out["malformed_invoices"]), report, \
+            (cut["truncated"], cut["total"], len(cut["dealerships"]), cut["dealerships"][0]["id"]), \
+            (page2["truncated"], page2["next_offset"], [d["id"] for d in page2["dealerships"]])
 
-    rows, truncated, report, cut = run_with_db(monkeypatch, scenario)
-    assert rows == {"D1": (150.0, 2), "D2": (0.0, 0)} and not truncated
+    rows, (truncated, malformed), report, cut, page2 = run_with_db(monkeypatch, scenario)
+    assert rows == {"D1": (150.0, 2, 2), "D2": (0.0, 0, 0)} and not truncated
+    assert malformed == 2                                          # "abc" and a missing total: reported, not zero
     assert sum(v[0] for v in rows.values()) * 100 == report       # reconciles with the debtors report
-    assert cut == (True, 2, 1)                                     # a cut-short list says so
+    assert cut == (True, 2, 1, "D1")                               # a cut-short list says so
+    assert page2 == (False, None, ["D2"])                          # and the next page has the rest

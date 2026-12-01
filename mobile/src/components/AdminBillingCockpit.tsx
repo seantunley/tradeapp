@@ -118,6 +118,7 @@ export default function AdminBillingCockpit() {
   const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [rows, setRows] = useState<DealerRow[]>([]);
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -137,6 +138,13 @@ export default function AdminBillingCockpit() {
       const res = await apiFetch("/api/admin/billing/overview");
       const list = res?.dealerships || [];
       setRows(list);
+      // Say so when the list is cut short or some invoices can't be summed, never show them as fine.
+      setNotice([
+        res?.truncated ? `Showing ${list.length} of ${res.total} dealerships.` : "",
+        res?.malformed_invoices
+          ? `${res.malformed_invoices} unpaid invoice(s) have a missing or invalid amount and are not in the totals.`
+          : "",
+      ].filter(Boolean).join(" "));
       if (!selectedId && list.length) setSelectedId(list[0].id);
     } catch (e: any) {
       Alert.alert("Couldn't load billing overview", e?.message || "");
@@ -244,6 +252,11 @@ export default function AdminBillingCockpit() {
         }
       />
 
+      {notice ? (
+        <Text testID="billing-overview-notice" accessibilityLiveRegion="polite" style={[styles.muted, { marginBottom: 8 }]}>
+          {notice}
+        </Text>
+      ) : null}
       <Card flush style={{ marginBottom: 20 }} testID="billing-dealer-table">
         {loading && !rows.length ? (
           <ActivityIndicator style={{ margin: 24 }} color={colors.textSecondary} />
