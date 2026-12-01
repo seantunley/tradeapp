@@ -143,18 +143,19 @@ def run_as_dealer_a(monkeypatch, scenario):
     return run(monkeypatch, wrapped)
 
 
-# A cover agent may read another dealership's submission only through these, which hide the owner and TradeAPP's
-# price (blind cover), and may place or decline a cover on it.
+# A cover agent may read another dealership's submission only through these, which hide TradeAPP's price and the
+# owner's private data, and may place or decline a cover on it. The submitter's name and dealership, and the paid
+# vehicle data, stay visible to cover agents (client decisions, 1 December 2026).
 AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{sub_id}/covers"),
              ("GET", "/api/cover/submissions/{sub_id}"), ("POST", "/api/cover/submissions/{sub_id}/decline"),
-             ("DELETE", "/api/cover/submissions/{sub_id}/decline"), ("POST", "/api/submissions/{sub_id}/covers")}
+             ("DELETE", "/api/cover/submissions/{sub_id}/decline"), ("POST", "/api/submissions/{sub_id}/covers"),
+             # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
+             ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf")}
 
 # Endpoints whose first checks (charge accepted, report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.
 OWNER_ONLY = [
     ("POST", f"/api/submissions/{SUB_B}/reports", {"type": "bmw_options", "accepted_charge": True}),
-    ("GET", f"/api/submissions/{SUB_B}/reports", None),
-    ("GET", f"/api/submissions/{SUB_B}/reports/bmw_options.pdf", None),
     ("POST", "/api/kredo/tu-values", {"submission_id": SUB_B}),
     ("POST", "/api/kredo/vin-history", {"submission_id": SUB_B, "vin": "WVWZZZ1KZAW000002"}),
     ("GET", f"/api/submissions/{SUB_B}/reconditioning.pdf", None),

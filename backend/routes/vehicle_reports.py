@@ -13,7 +13,9 @@ from pymongo.errors import DuplicateKeyError
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.db import db
-from core.dealerships import _get_user_dealership_id
+# Viewing reports follows the cover-read rule (owner, admin, or a cover agent pricing the car); ordering is
+# owner-only (core.tenancy.owns).
+from core.dealerships import _can_access_submission, _get_user_dealership_id
 from core.report_catalog import REPORT_CATALOG, vendor_result_has_data
 from core.util import now_utc
 from core.tenancy import owns
@@ -82,7 +84,7 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealer_id": 1, "dealership_id": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if not await owns(current, sub):
+    if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
@@ -416,7 +418,7 @@ async def download_report_pdf(
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if not await owns(current, sub):
+    if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
 
     order = await db.report_orders.find_one(
