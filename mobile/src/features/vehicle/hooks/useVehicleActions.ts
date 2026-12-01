@@ -44,7 +44,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     setExpired,
   } = prev;
   const openCartrust = async () => {
-    if (!cartrust) return;
+    if (!cartrust || !sub) return;
     try {
       // On native we hand the URL DIRECTLY to expo-web-browser so iOS
       // opens the PDF inline in Safari View Controller (full scroll +
@@ -122,8 +122,8 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         // PATCH the sub non-billably, then refresh and show a toast.
         if (attach === "1" && !cancelled) {
           try {
-            const raw = await storage.getItem(SCAN_BUFFER_KEY);
-            const photo = await storage.getItem(SCAN_PHOTO_KEY);
+            const raw = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
+            const photo = await storage.getItem<string>(SCAN_PHOTO_KEY, "");
             // Wipe the storage IMMEDIATELY so a re-focus can't
             // re-trigger the PATCH (route param can linger).
             await storage.removeItem(SCAN_BUFFER_KEY);
