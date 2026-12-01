@@ -30,24 +30,26 @@ MAX_EVENTS = 20_000
 PROVIDER = "chatgpt"
 
 
-async def respond(instructions: str, items: list, model: str, max_chars: int = 20_000) -> tuple[str, str]:
+async def respond(instructions: str, items: list, model: str, max_chars: int = 20_000,
+                  expect: Optional[tuple] = None) -> tuple[str, str]:
     """(reply text, the model that actually answered) for these Responses `input` items on `model`. Raises
     AiUnavailable."""
     if proto.is_retired(model):
         raise AiUnavailable(f"the ChatGPT model {model} has been retired. Choose another (cockpit > AI).")
     try:
-        return await asyncio.wait_for(_respond(instructions, items, model, max_chars), DEADLINE_SEC)
+        return await asyncio.wait_for(_respond(instructions, items, model, max_chars, expect), DEADLINE_SEC)
     except asyncio.TimeoutError:
         ai_guard.failed(PROVIDER)
         raise AiUnavailable(f"ChatGPT did not answer within {DEADLINE_SEC} seconds.")
 
 
-async def _respond(instructions: str, items: list, model: str, max_chars: int) -> tuple[str, str]:
-    access, account_id = await chatgpt_tokens.access_token()
+async def _respond(instructions: str, items: list, model: str, max_chars: int,
+                   expect: Optional[tuple]) -> tuple[str, str]:
+    access, account_id = await chatgpt_tokens.access_token(expect=expect)
     session_id = str(uuid.uuid4())
     result = await _send(access, account_id, model, instructions, items, session_id, max_chars)
     if result.get("status") == 401:  # revoked before its stated expiry: renew once; a second 401 is an answer
-        access, account_id = await chatgpt_tokens.access_token(force_refresh=True)
+        access, account_id = await chatgpt_tokens.access_token(force_refresh=True, expect=expect)
         result = await _send(access, account_id, model, instructions, items, session_id, max_chars)
     status = result.get("status")
     if status:

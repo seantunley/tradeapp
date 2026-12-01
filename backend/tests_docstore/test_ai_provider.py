@@ -217,26 +217,21 @@ def test_sign_in_stores_tokens_encrypted_and_never_returns_them(monkeypatch, fak
     assert "ai.chatgpt_signin_started" in names and "ai.chatgpt_connected" in names
 
 
-def test_production_refuses_the_subscription_and_tokens_without_the_key(monkeypatch, fake):
+def test_production_refuses_the_subscription_whatever_the_setting(monkeypatch, fake):
     from core import config
 
     async def scenario(api, tokens, db):
         admin = auth(tokens["admin"])
         await make_operator(db)
         monkeypatch.setattr(config, "IS_PRODUCTION", True)
-        off = await api.post("/api/admin/ai/chatgpt/start", headers=admin)
-        off_status = (await api.get("/api/admin/ai", headers=admin)).json()["config"]
-        monkeypatch.setenv("AI_CHATGPT_SUBSCRIPTION", "on")  # an owner's test window
-        monkeypatch.delenv("AI_TOKEN_ENCRYPTION_KEY")
-        no_key = await api.post("/api/admin/ai/chatgpt/start", headers=admin)
+        monkeypatch.setenv("AI_CHATGPT_SUBSCRIPTION", "on")  # asked for, and still refused: production uses the API
+        start = await api.post("/api/admin/ai/chatgpt/start", headers=admin)
         status = (await api.get("/api/admin/ai", headers=admin)).json()["config"]
-        return off, off_status, no_key, status, await db.ai_settings.find_one({"id": "ai"})
+        return start, status, await db.ai_settings.find_one({"id": "ai"})
 
-    off, off_status, no_key, status, doc = run(monkeypatch, scenario)
-    assert off.status_code == 503 and "switched off" in off.json()["detail"]
-    assert off_status["subscription_enabled"] is False
-    assert no_key.status_code == 503 and "AI_TOKEN_ENCRYPTION_KEY" in no_key.json()["detail"]
-    assert status == {"can_store_tokens": False, "subscription_enabled": True}
+    start, status, doc = run(monkeypatch, scenario)
+    assert start.status_code == 503 and "switched off" in start.json()["detail"]
+    assert status["subscription_enabled"] is False
     assert doc is None and not fake.calls  # refused before OpenAI was asked
 
 

@@ -19,7 +19,6 @@ change names the revision it was made from: 409 if it moved. Every change is on 
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import time
 from typing import Literal, Optional
@@ -55,7 +54,17 @@ async def admin_session(current: dict = Depends(require_admin),
         claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except pyjwt.PyJWTError:
         claims = {}
-    return {"user": current, "claims": claims, "token": token, "session": hashlib.sha256(token.encode()).hexdigest()[:32]}
+    # The session a sign-in is bound to: this admin's session generation, which stays the same across a step-up
+    # (a renewed token) and ends with a sign-out everywhere. (Not the token's hash: that changes on every renewal.)
+    return {"user": current, "claims": claims, "token": token, "session": f"{current['id']}:{claims.get('sv')}"}
+
+
+async def operator_any_age(who: dict = Depends(admin_session)) -> dict:
+    """For polling a sign-in: a security operator; the second factor's age is checked inside, against when that
+    sign-in was started (it can outlast the 10 minutes), so the poll doesn't stop on a 428."""
+    if not who["user"].get("security_operator"):
+        raise HTTPException(403, "Security operator permission is needed to change the AI. Ask another admin to grant it.")
+    return who
 
 
 async def operator(who: dict = Depends(admin_session)) -> dict:
@@ -147,7 +156,7 @@ async def chatgpt_start(who=Depends(operator)):
 
 
 @router.post("/chatgpt/complete")
-async def chatgpt_complete(body: CompleteBody, who=Depends(operator)):
+async def chatgpt_complete(body: CompleteBody, who=Depends(operator_any_age)):
     try:
         state = await chatgpt_auth.complete_login(who, body.user_code.strip())
     except (NotYours, AiConfigError, ChatGptError) as e:
@@ -175,7 +184,10 @@ async def chatgpt_disconnect(who=Depends(operator)):
 
 @router.post("/chatgpt/retry-revoke")
 async def chatgpt_retry_revoke(who=Depends(operator)):
-    left = await chatgpt_auth.drain_backlog()
+    try:
+        left = await chatgpt_auth.drain_backlog(who)
+    except NotYours as e:
+        raise _refused(e)
     await governance.record("ai.chatgpt_revoke_retried", "Retried revoking replaced ChatGPT sign-ins",
                             entity_type=ai_settings.COLLECTION, entity_id=ai_settings.DOC_ID, details={"left": left})
     return {**await chatgpt_auth.backlog_state(left), "status": await _current(who)}

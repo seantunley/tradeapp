@@ -36,7 +36,17 @@ API_TIMEOUT_SEC = 90
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _PHONE = re.compile(r"(?<!\w)(?:\+27|0)[\s-]?\d{2}[\s-]?\d{3}[\s-]?\d{4}(?!\d)")
 _ID_NUMBER = re.compile(r"(?<!\d)\d{13}(?!\d)")
-_VIN = re.compile(r"\b([A-HJ-NPR-Z0-9]{11})[A-HJ-NPR-Z0-9]{6}\b")
+_VIN = re.compile(r"\b([A-HJ-NPR-Z0-9]{11})[A-HJ-NPR-Z0-9]{6}\b", re.IGNORECASE)
+
+
+async def _close(client) -> None:
+    """Close an SDK client (its connection pool) whatever the call's outcome; a failure to close is not the call's."""
+    close = getattr(client, "close", None)
+    if close:
+        try:
+            await close()
+        except Exception:
+            pass
 
 
 def minimise(text: str) -> str:
@@ -100,7 +110,8 @@ class LlmChat:
             reply = await self._gemini(message)
         else:
             raise RuntimeError(f"llm_compat: provider '{self.provider}' is not configured")
-        self._history = (self._history + [(message, reply)])[-MAX_HISTORY:]
+        # Kept masked: a reply can echo the input, and history is sent again with the next turn.
+        self._history = (self._history + [(message, minimise(reply) if self.provider == "openai" else reply)])[-MAX_HISTORY:]
         return reply
 
     async def _text_ai(self, message: UserMessage) -> str:
@@ -116,7 +127,10 @@ class LlmChat:
             raise AiUnavailable("the request is too large for the AI.")
         chosen = await ai_settings.load()
         provider = "openai_api"
-        if chosen["provider"] == "chatgpt" and self.user_id == (chosen.get("chatgpt") or {}).get("connected_by"):
+        conn = chosen.get("chatgpt") or {}
+        owner = conn.get("connected_by")
+        expect = None
+        if chosen["provider"] == "chatgpt" and self.user_id and owner and self.user_id == owner:
             # A subscription serves only the person who holds it (OpenAI's Sign in with ChatGPT terms): the admin
             # who connected it, for their own requests. Everyone else stays on the API key, by design and as the
             # cockpit says. Switched off on this server: refused plainly, never sent to another provider.
@@ -124,18 +138,21 @@ class LlmChat:
                 raise AiUnavailable("ChatGPT subscription mode is switched off on this server. Choose the OpenAI API "
                                     "key (cockpit > AI).")
             provider = "chatgpt"
+            # The connection this request was routed on: if another operator reconnects before its token is
+            # fetched, the request is refused, never sent on someone else's subscription.
+            expect = (owner, conn.get("generation"))
         model = chosen["models"][provider]
         if provider == "chatgpt" and image_bytes:
             raise AiUnavailable("images are not sent to the ChatGPT subscription.")
         async with ai_guard.admitted(provider, self.user_id, self.dealership_id):
             if provider == "chatgpt":
-                reply, answered = await self._chatgpt(message, model)
+                reply, answered = await self._chatgpt(message, model, expect)
             else:
                 reply, answered = await self._openai(message, model)
         self.provider_used, self.model_used = provider, answered
         return reply
 
-    async def _chatgpt(self, message: UserMessage, model: str) -> tuple[str, str]:
+    async def _chatgpt(self, message: UserMessage, model: str, expect: tuple) -> tuple[str, str]:
         from services import chatgpt_client
 
         def user(m: UserMessage) -> dict:
@@ -146,7 +163,7 @@ class LlmChat:
             items += [user(m), {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": r}]}]
         items.append(user(message))
         # The backend's own output cap is unverified, so the answer is capped as it streams: ~4 characters a token.
-        return await chatgpt_client.respond(self.system_message, items, model,
+        return await chatgpt_client.respond(minimise(self.system_message), items, model, expect=expect,
                                             max_chars=4 * (self.max_tokens or DEFAULT_MAX_TOKENS))
 
     async def _openai(self, message: UserMessage, model: str) -> tuple[str, str]:
@@ -167,7 +184,7 @@ class LlmChat:
                 parts.append({"type": "image_url", "image_url": {"url": f"data:{f.mime_type};base64,{f.image_base64}"}})
             return parts
 
-        messages = [{"role": "system", "content": self.system_message}] if self.system_message else []
+        messages = [{"role": "system", "content": minimise(self.system_message)}] if self.system_message else []
         for m, r in self._history:
             messages += [{"role": "user", "content": content(m)}, {"role": "assistant", "content": r}]
         messages.append({"role": "user", "content": content(message)})
@@ -177,14 +194,17 @@ class LlmChat:
                 model=model, messages=messages, max_completion_tokens=self.max_tokens or DEFAULT_MAX_TOKENS),
                 API_TIMEOUT_SEC)
         except asyncio.TimeoutError:
+            await _close(client)
             ai_guard.failed("openai_api")
             raise AiUnavailable(f"the OpenAI API did not answer within {API_TIMEOUT_SEC} seconds.") from None
         except Exception as e:  # the SDK's errors carry the provider's text: only the status is kept
+            await _close(client)
             status = getattr(e, "status_code", None)
             retry = getattr(getattr(e, "response", None), "headers", {}).get("retry-after") if status == 429 else None
             if status == 429 or status is None or status >= 500:
                 ai_guard.failed("openai_api", retry_after=float(retry) if retry and retry.isdigit() else None)
             raise AiUnavailable(f"the OpenAI API refused the request ({status or 'unreachable'}).") from None
+        await _close(client)
         choice = resp.choices[0]
         if getattr(choice, "finish_reason", None) == "length":
             raise AiUnavailable("the AI's answer was cut off before it finished.")

@@ -62,6 +62,8 @@ MIN_POLL_SEC = 3
 CALL_TIMEOUT = 15
 BACKLOG_MAX = 10
 REVOKE_TRIES = 20
+DRAIN_SEC = 30  # one drain of the revoke backlog, all of it
+STRONG_SEC = 600  # a passkey or authenticator code within this long (the shared operator rule)
 LOCK_KEY = "ai:chatgpt-signin"
 # OpenAI's public Codex sign-in client, as the CRM uses: not a secret, and not a registered TradeAPP integration
 # (one more reason this mode is for testing only). CHATGPT_OAUTH_CLIENT_ID overrides it.
@@ -103,13 +105,17 @@ async def locked():
         yield
 
 
-async def _actor_ok(who: dict) -> None:
+async def _actor_ok(who: dict, started: Optional[float] = None) -> None:
     """Inside locked(): the actor's row FOR UPDATE, checked with the shared operator predicate (#85): an admin and
     security operator, usable (not locked, held, deleted, archived or suspended), this session still current, and
-    the strong sign-in still within 10 minutes."""
+    the strong sign-in within 10 minutes: of now, or (`started`, for finishing a sign-in that takes longer) of when
+    that sign-in was started."""
     from routes.security_operators import _session_current, _usable
     me = (await db.users.find_locked({"id": who["user"]["id"]}) or [None])[0] or {}
-    if not _usable(me) or not _session_current(me, who["claims"]) or not recent_strong_auth(who["token"]):
+    claims = who["claims"]
+    strong = (recent_strong_auth(who["token"]) if started is None else
+              bool({"otp", "hwk"} & set(claims.get("amr") or [])) and float(claims.get("auth_time") or 0) >= started - STRONG_SEC)
+    if not _usable(me) or not _session_current(me, claims) or not strong:
         raise NotYours("Your account or session can no longer change the AI settings. Confirm with your passkey or "
                        "authenticator code and try again.")
 
@@ -133,6 +139,9 @@ async def start_login(who: dict) -> dict:
         raise AiConfigError("ChatGPT subscription mode is switched off on this server (production uses the OpenAI "
                             "API key).")
     ai_settings.encrypt({})  # refuses before talking to OpenAI if tokens could not be stored
+    if len(backlog(await ai_settings.load())) >= BACKLOG_MAX:
+        raise ChatGptError("Too many old ChatGPT sign-ins are still waiting to be revoked at OpenAI. Retry revoking "
+                           "them (or remove them in the ChatGPT account's security settings) before signing in again.")
     try:
         async with http() as h:
             res = await asyncio.wait_for(h.post(f"{AUTH_BASE}/api/accounts/deviceauth/usercode",
@@ -176,9 +185,17 @@ async def _claim(who: dict, shown_code: str) -> tuple[str, Optional[dict]]:
             raise NotYours("This sign-in was started by another admin or session.")
         if pending["user_code"] != shown_code:
             return "superseded", None
+        await _actor_ok(who, started=float(pending["started_ts"]))
         now = time.time()
         claim = pending.get("claim") or {}
-        if now - float(pending.get("last_poll_ts") or 0) < MIN_POLL_SEC or float(claim.get("until") or 0) > now:
+        if claim and float(claim.get("until") or 0) <= now:
+            # A poll claimed it and never finished (a crash or a cancel): it may have spent the single-use code.
+            # Never replayed: this sign-in is over; start again.
+            await ai_settings.save({"chatgpt_login": None}, bump="generation")
+            await _record("ai.chatgpt_signin_interrupted", "A ChatGPT sign-in was interrupted mid-exchange; it must "
+                          "be started again")
+            return "expired", None
+        if now - float(pending.get("last_poll_ts") or 0) < MIN_POLL_SEC or claim:
             return "pending", None
         claim = {"id": uuid.uuid4().hex, "until": now + CLAIM_SEC}
         await ai_settings.save({"chatgpt_login.claim": claim, "chatgpt_login.last_poll_ts": now})
@@ -236,7 +253,7 @@ async def complete_login(who: dict, shown_code: str) -> str:
                      and doc["generation"] == login["generation"])
         if fresh:
             try:
-                await _actor_ok(who)
+                await _actor_ok(who, started=float(login["started_ts"]))
             except NotYours:
                 fresh = False
         if fresh:
@@ -254,7 +271,10 @@ async def complete_login(who: dict, shown_code: str) -> str:
                           "the connecting admin's own AI requests" + (" (the previous sign-in is being revoked)" if old else ""),
                           plan=info.get("plan"), replaced=bool(old))
         else:  # cancelled, disconnected, restarted or no longer allowed meanwhile: not wanted, revoked durably
-            await ai_settings.save({"chatgpt_login": None, **_backlog_with(doc, [tokens])}, bump="generation")
+            ours = bool(still and (still.get("claim") or {}).get("id") == login["claim"]["id"])
+            # Only this sign-in is ended: a newer one started meanwhile is left alone.
+            await ai_settings.save({**({"chatgpt_login": None} if ours else {}), **_backlog_with(doc, [tokens])},
+                                   bump="generation" if ours else None)
             await _record("ai.chatgpt_signin_discarded", "A ChatGPT sign-in finished after it was no longer wanted; "
                           "it is being revoked")
     await drain_backlog()
@@ -289,8 +309,9 @@ async def disconnect(who: dict) -> dict:
 
 
 def _backlog_with(doc: dict, more: list[dict]) -> dict:
+    # Nothing is ever dropped: a new sign-in is refused instead while the backlog is full (start_login).
     items = (ai_settings.decrypt(doc.get("revoke_backlog_enc")) or []) + [{**t, "tries": 0} for t in more if t]
-    return {"revoke_backlog_enc": ai_settings.encrypt(items[-BACKLOG_MAX:]) if items else None}
+    return {"revoke_backlog_enc": ai_settings.encrypt(items) if items else None}
 
 
 def backlog(doc: dict) -> list[dict]:
@@ -302,16 +323,25 @@ async def backlog_state(left: int) -> dict:
     return {"revoked": left == 0, "revoke_pending": left, "revoke_given_up": stuck}
 
 
-async def drain_backlog() -> int:
-    """Revoke the sign-ins waiting in the backlog (outside the lock), at most REVOKE_TRIES tries each, then record
-    the outcome under the lock. How many are left."""
+async def drain_backlog(who: Optional[dict] = None) -> int:
+    """Revoke the sign-ins waiting in the backlog (outside the lock), at most REVOKE_TRIES tries each and DRAIN_SEC
+    in all, then record the outcome under the lock (checking `who`, when an operator asked for it). How many are
+    left."""
+    if who is not None:
+        async with locked():
+            await _actor_ok(who)
     pending = backlog(await ai_settings.load())
-    results = [(t, await _revoke(t)) for t in pending if t.get("tries", 0) < REVOKE_TRIES]
+    deadline, results = time.monotonic() + DRAIN_SEC, []
+    for t in pending:
+        if t.get("tries", 0) < REVOKE_TRIES and time.monotonic() < deadline:
+            results.append((t, await _revoke(t)))
     if not results:
         return len(pending)
     done = [t for t, ok in results if ok]
     tried = {id(t) for t, _ in results}
     async with locked():
+        if who is not None:
+            await _actor_ok(who)
         current = backlog(await ai_settings.load())
         left = []
         for t in current:

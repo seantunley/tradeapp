@@ -411,7 +411,7 @@ def test_personal_details_are_masked_and_the_answering_model_is_recorded(monkeyp
     res, stored = run(monkeypatch, scenario)
     assert res.status_code == 200, res.text
     assert stored["provider"] == "chatgpt" and stored["model"] == "gpt-6-sol-2026-11-20"  # what answered, not asked
-    assert stored["prompt_version"] == "vehicle-only-3"
+    assert stored["prompt_version"] == "vehicle-only-4"
     sent = fake.requests_to("/codex/responses")[-1].content.decode()
     for personal in ("Thandi", "8001015009087", "082 123 4567", "thandi@example.com", "AW000001"):
         assert personal not in sent, personal

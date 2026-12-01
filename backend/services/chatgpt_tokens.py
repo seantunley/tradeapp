@@ -33,12 +33,21 @@ WAIT_STEPS = 5  # one-second waits for another worker's renewal before giving up
 SIGN_IN_AGAIN = "ChatGPT sign-in expired. An admin must sign in again (cockpit > AI)."
 
 
-async def access_token(force_refresh: bool = False) -> tuple[str, Optional[str]]:
-    """(access token, account id), renewing first when it is near expiry or `force_refresh`. Raises AiUnavailable
-    with the reason when ChatGPT can't be used."""
+def _check_owner(conn: dict, expect: Optional[tuple]) -> None:
+    """The connection must still be the one the request was routed on (owner and generation): otherwise another
+    operator reconnected in between, and this request must not run on their subscription."""
+    if expect is not None and (not expect[0] or (conn.get("connected_by"), conn.get("generation")) != expect):
+        raise AiUnavailable("the ChatGPT connection changed while this request was starting. Try again.")
+
+
+async def access_token(force_refresh: bool = False, expect: Optional[tuple] = None) -> tuple[str, Optional[str]]:
+    """(access token, account id), renewing first when it is near expiry or `force_refresh`. `expect`: the (owner,
+    generation) the request was routed on; a different connection is refused. Raises AiUnavailable with the
+    reason when ChatGPT can't be used."""
     if not ai_settings.subscription_enabled():
         raise AiUnavailable("ChatGPT subscription mode is switched off on this server.")
     conn = (await ai_settings.load()).get("chatgpt") or {}
+    _check_owner(conn, expect)
     if conn.get("state") == "expired":
         raise AiUnavailable(SIGN_IN_AGAIN)
     tokens = ai_settings.decrypt(conn.get("token_enc"))
@@ -50,6 +59,9 @@ async def access_token(force_refresh: bool = False) -> tuple[str, Optional[str]]
 
     for _ in range(WAIT_STEPS):
         lease, conn, latest = await _take_lease(tokens["access"])
+        if lease == "interrupted":
+            raise AiUnavailable(SIGN_IN_AGAIN)
+        _check_owner(conn, expect)
         if latest["access"] != tokens["access"] and not proto.needs_refresh(conn.get("expires_ts")):
             return latest["access"], conn.get("account_id")  # another worker renewed it meanwhile
         if lease:
@@ -69,8 +81,16 @@ async def _take_lease(seen_access: str) -> tuple[Optional[dict], dict, dict]:
         if latest["access"] != seen_access and not proto.needs_refresh(conn.get("expires_ts")):
             return None, conn, latest
         now = time.time()
-        if float((conn.get("refresh_lease") or {}).get("until") or 0) > now:
+        held = conn.get("refresh_lease") or {}
+        if held and float(held.get("until") or 0) > now:
             return None, conn, latest
+        if held:  # a renewal took the lease and never finished: it may have spent the refresh token. Not replayed.
+            await ai_settings.save({"chatgpt": {**{k: v for k, v in conn.items() if k not in ("token_enc", "refresh_lease")},
+                                                "state": "expired", "expired_at": chatgpt_auth._iso(now)}})
+            await governance.record("ai.chatgpt_signin_expired", "A ChatGPT renewal was interrupted; its outcome is "
+                                    "unknown, so an admin must sign in again", entity_type=ai_settings.COLLECTION,
+                                    entity_id=ai_settings.DOC_ID)
+            return "interrupted", conn, latest
         lease = {"id": uuid.uuid4().hex, "until": now + LEASE_SEC}
         await ai_settings.save({"chatgpt.refresh_lease": lease})
         return lease, conn, latest

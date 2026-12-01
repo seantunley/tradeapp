@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -11,7 +10,9 @@ import docstore
 from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage, public_error
 
-from core.auth import get_current_user
+from services import ai_schemas
+
+from core.auth import _epoch, account_refusal, get_current_user, home_dealership
 from core.cover_view import AI_PROMPT_VERSION
 from core.config import logger
 from core.db import db
@@ -56,47 +57,10 @@ def _recent_ai_result(cached: Optional[dict], current: dict) -> Optional[dict]:
     return {**cached, "cached": True} if age < AI_REFRESH_COOLDOWN_SEC else None
 
 
-_MONEY = re.compile(r"^R?\s*(\d{1,3}(?:[ ,]\d{3})+|\d+)(\.\d{1,2})?$")  # 199 999 / 199,999 / 199999.00 only
-MAX_TEXT, MAX_ITEMS, MAX_KEYS = 3000, 20, 40
-
-
-def _number(v) -> Optional[float]:
-    """A figure in a format that can't be misread, else None: "199999,00" (a decimal comma) is refused, not read as
-    19 999 900."""
-    if isinstance(v, bool) or v is None:
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    m = _MONEY.match(str(v).strip())
-    return float(m.group(1).replace(" ", "").replace(",", "") + (m.group(2) or "")) if m else None
-
-
-def _plain(value, depth: int = 0):
-    """Only plain, bounded data from the model: strings cut at MAX_TEXT, lists at MAX_ITEMS, objects at MAX_KEYS,
-    three levels deep; anything else (and non-finite numbers) dropped."""
-    if isinstance(value, str):
-        return value[:MAX_TEXT]
-    if value is None or isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value if math.isfinite(value) else None
-    if isinstance(value, list) and depth < 3:
-        return [c for c in (_plain(x, depth + 1) for x in value[:MAX_ITEMS]) if c is not None]
-    if isinstance(value, dict) and depth < 3:
-        out = {}
-        for k, x in list(value.items())[:MAX_KEYS]:
-            c = _plain(x, depth + 1)
-            if c is not None:
-                out[str(k)[:60]] = c
-        return out
-    return None
-
-
-def _parse_ai_json(text: str, label: str, numeric: tuple = (), required: tuple = ()) -> dict:
-    """The model's reply as a JSON object of plain, bounded data (DEAL-8, #108 review). Anything else is refused
-    (502) and nothing is stored: a reply in the wrong shape is not shown as if it were an answer. Figures must be
-    in an unambiguous format and in range (money R0 to R50m, percentages 0 to 100), else dropped; `required`
-    figures must be present."""
+def _parse_ai_json(text: str, label: str, purpose: str, required: tuple = ()) -> dict:
+    """The model's reply cut to the feature's exact schema (services/ai_schemas): only its fields, each of its type,
+    length and range. A reply that isn't a JSON object, or lacks a `required` field, is refused (502) and nothing
+    is stored."""
     try:
         data = json.loads(text)
     except ValueError:
@@ -104,16 +68,7 @@ def _parse_ai_json(text: str, label: str, numeric: tuple = (), required: tuple =
     if not isinstance(data, dict):
         logger.warning("AI %s reply was not a JSON object; not stored", label.lower())
         raise HTTPException(502, f"{label} unavailable: the AI's answer was not in the expected format. Try again.")
-    data = _plain(data)
-    for key in numeric:
-        if key not in data:
-            continue
-        v = _number(data[key])
-        low, high = (0, 100) if key.endswith("_pct") else (0, MAX_RAND)
-        if v is None or not (low <= v <= high):  # nonsense isn't shown as a figure
-            data.pop(key, None)
-        else:
-            data[key] = v
+    data = ai_schemas.shape(data, ai_schemas.SCHEMAS[purpose]) or {}
     missing = [k for k in required if k not in data]
     if missing:
         logger.warning("AI %s reply lacked %s; not stored", label.lower(), ", ".join(missing))
@@ -121,20 +76,36 @@ def _parse_ai_json(text: str, label: str, numeric: tuple = (), required: tuple =
     return data
 
 
-async def _store(sub_id: str, current: dict, fields: dict) -> None:
-    """Save an AI result only if the caller may still act on the submission: re-read under a row lock, so a
-    transfer or a change of access during the (long) AI call is honoured, not overwritten."""
-    await docstore.prepare(db, ["submissions"])
+_VEHICLE = ("make_name", "model_name", "derivative_name", "year", "year_of_production", "mileage", "vin", "colour",
+            "dealership_id", "dealer_id")
+
+
+def _vehicle(sub: dict) -> tuple:
+    """What the prompt was built from, and who owns it: an AI result is for exactly this."""
+    return tuple(str(sub.get(k)) for k in _VEHICLE)
+
+
+async def _store(sub: dict, current: dict, fields: dict) -> None:
+    """Save an AI result only if, after the (long) AI call, the caller may still act and the car is the one the
+    prompt described. Under row locks, user first then submission (the order the rest of the app takes):
+    the caller's account as it is now must still be usable (not deleted, archived, suspended, locked or held) and
+    in the same session generation as when the request began (no sign-out or password change since); and the submission must
+    still exist, still be theirs to act on, with the same vehicle details and owner."""
+    await docstore.prepare(db, ["users", "dealerships", "submissions"])
     async with docstore.transaction(db):
-        fresh = (await db.submissions.find_locked({"id": sub_id}) or [None])[0]
+        me = (await db.users.find_locked({"id": current["id"]}) or [None])[0]
+        refused = account_refusal(me, await home_dealership(me, locked=True)) if me else HTTPException(401, "Signed out")
+        # The session generation moves on with every sign-out and password change (#83): the same generation is the
+        # same session, still allowed.
+        if refused or _epoch(me) != _epoch(current):
+            raise HTTPException(401, "Your session ended while the AI was working. Please sign in again.")
+        fresh = (await db.submissions.find_locked({"id": sub["id"]}) or [None])[0]
         if not fresh:
             raise HTTPException(404, "Submission not found")
-        await _require_ai_access(fresh, current)
-        await db.submissions.update_one({"id": sub_id}, {"$set": fields})
-
-
-def _text(value, limit: int) -> str:
-    return value[:limit] if isinstance(value, str) else ""
+        await _require_ai_access(fresh, me)
+        if _vehicle(fresh) != _vehicle(sub):
+            raise HTTPException(409, "The vehicle changed while the AI was working. Try again.")
+        await db.submissions.update_one({"id": sub["id"]}, {"$set": fields})
 
 
 def _provenance(chat: LlmChat) -> dict:
@@ -237,8 +208,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    analysis = _parse_ai_json(text, "Market analysis", numeric=("retail_price_estimate_zar", "trade_price_estimate_zar",
-                                                                "recon_impact_zar", "margin_pct"))
+    analysis = _parse_ai_json(text, "Market analysis", "market_analysis")
     retail = analysis.get("retail_price_estimate_zar")
     if not isinstance(retail, (int, float)) or not MIN_VALUATION <= retail <= MAX_RAND:
         # A valuation without a believable retail figure is not stored or shown: it would print on the PDF.
@@ -268,7 +238,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await _store(sub_id, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]})
+    await _store(sub, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]})
     return payload
 
 
@@ -338,8 +308,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    estimate = _parse_ai_json(text, "Tyre estimate", numeric=("fitment_and_balance_zar", "total_replacement_estimate_zar"),
-                              required=("total_replacement_estimate_zar",))
+    estimate = _parse_ai_json(text, "Tyre estimate", "tyre_estimate", required=("total_replacement_estimate_zar",))
 
     payload = {
         "estimate": estimate,
@@ -348,7 +317,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await _store(sub_id, current, {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]})
+    await _store(sub, current, {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]})
     return payload
 
 
@@ -415,7 +384,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     import re
     text = reply.strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
-    insights = _parse_ai_json(text, "Vehicle insights")
+    insights = _parse_ai_json(text, "Vehicle insights", "vehicle_insights")
 
     payload = {
         "insights": insights,
@@ -423,7 +392,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await _store(sub_id, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]})
+    await _store(sub, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]})
     return payload
 
 
@@ -706,18 +675,17 @@ async def submission_ad_blurb(
         raise HTTPException(502, f"Advert copy unavailable: {public_error(e)}")
 
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.strip(), flags=re.MULTILINE).strip()
-    parsed = _parse_ai_json(text, "Advert copy")
-    highlights = [h[:200] for h in (parsed.get("highlights") or []) if isinstance(h, str)][:10]
+    parsed = _parse_ai_json(text, "Advert copy", "ad_blurb", required=("headline",))
 
     payload = {
-        "headline": _text(parsed.get("headline"), 200),
-        "highlights": highlights,
-        "facebook": _text(parsed.get("facebook"), MAX_TEXT),
-        "autotrader": _text(parsed.get("autotrader"), MAX_TEXT),
-        "whatsapp": _text(parsed.get("whatsapp"), MAX_TEXT),
+        "headline": parsed["headline"],
+        "highlights": parsed.get("highlights") or [],
+        "facebook": parsed.get("facebook") or "",
+        "autotrader": parsed.get("autotrader") or "",
+        "whatsapp": parsed.get("whatsapp") or "",
         "generated_at": now_utc(),
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
     }
-    await _store(sub_id, current, {"ad_blurb": payload})
+    await _store(sub, current, {"ad_blurb": payload})
     return payload

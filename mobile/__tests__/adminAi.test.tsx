@@ -82,9 +82,10 @@ jest.mock("@/src/api", () => ({
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
 jest.mock("@/src/features/profile/StepUpPrompt", () => {
   const { Pressable, Text } = require("react-native");
-  return ({ onDone }: { onDone: () => void }) => (
-    <Pressable testID="mock-step-up-done" onPress={onDone}><Text>Enter your code</Text></Pressable>
-  );
+  function MockStepUpPrompt({ onDone }: { onDone: () => void }) {
+    return <Pressable testID="mock-step-up-done" onPress={onDone}><Text>Enter your code</Text></Pressable>;
+  }
+  return MockStepUpPrompt;
 });
 
 const connected = (): Status => ({

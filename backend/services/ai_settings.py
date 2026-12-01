@@ -18,8 +18,8 @@ One document, `ai_settings` / id "ai":
 THE SUBSCRIPTION SERVES ONLY ITS OWNER, AND IS FOR TESTING. OpenAI's Sign in with ChatGPT terms bar one person's
 subscription from serving other users' requests. So with provider "chatgpt", only the admin who connected it has
 their own AI requests answered on it; everyone else's stay on the API key (llm_compat), and the cockpit says whose
-account it serves. Production runs on the API key: the mode is off in production unless AI_CHATGPT_SUBSCRIPTION=on,
-and on elsewhere unless set off. Switched off, the owner's own requests are refused plainly, never moved to
+account it serves. Production runs on the API key: the mode is refused in production whatever the setting says,
+and on elsewhere unless AI_CHATGPT_SUBSCRIPTION is set off. Switched off, the owner's own requests are refused plainly, never moved to
 another provider.
 
 Tokens are encrypted with AI_TOKEN_ENCRYPTION_KEY: one Fernet key, or several separated by commas to rotate (the
@@ -72,12 +72,11 @@ class AiUnavailable(RuntimeError):
 
 
 def subscription_enabled() -> bool:
-    value = os.environ.get("AI_CHATGPT_SUBSCRIPTION", "").strip().lower()
-    if value in ("on", "1", "true", "yes"):
-        return True
-    if value in ("off", "0", "false", "no"):
+    """Never in production, whatever the setting says (it is personal testing on the owner's own machine;
+    production uses the API key). Elsewhere on unless AI_CHATGPT_SUBSCRIPTION is set off."""
+    if config.IS_PRODUCTION:
         return False
-    return not config.IS_PRODUCTION
+    return os.environ.get("AI_CHATGPT_SUBSCRIPTION", "").strip().lower() not in ("off", "0", "false", "no")
 
 
 def _fernet() -> MultiFernet:
