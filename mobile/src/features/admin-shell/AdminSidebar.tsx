@@ -196,7 +196,12 @@ export function AdminSidebar({
     >
       <View style={[s.head, collapsed && { justifyContent: "center", paddingHorizontal: 0 }]}>
         {!collapsed ? (
-          <Image source={BRAND.logo} style={s.logo} resizeMode="contain" accessibilityLabel="TradeAPP admin" />
+          <Image
+            source={mode === "light" ? LOGO_ON_LIGHT : BRAND.logo}
+            style={s.logo}
+            resizeMode="contain"
+            accessibilityLabel="TradeAPP admin"
+          />
         ) : null}
         <Pressable
           testID="admin-sidebar-toggle"
