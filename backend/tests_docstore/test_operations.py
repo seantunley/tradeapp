@@ -113,18 +113,18 @@ def test_topology_statuses_come_from_what_is_measured():
     from routes.operations_insights import measured_statuses
     from routes.operations_thresholds import merged
     th = merged(None)
-    row = lambda key, n, e4=0, e5=0, p95=200: {"key": key, "requests": n, "client_errors": e4,  # noqa: E731
-                                               "server_errors": e5, "p95_ms": p95}
+    row = lambda key, n, e4=0, e5=0, p95=200, refused=0: {"key": key, "requests": n, "client_errors": e4,  # noqa: E731
+                                                          "server_errors": e5, "p95_ms": p95, "failures": e5 + refused}
     snap = {"api": {"requests": None, "errors": None, "p95_ms": None},
             "database": {"status": "healthy", "latency_ms": 3.2},
             "services": [{"id": "api", "status": "unknown"}, {"id": "database", "status": "healthy"},
                          {"id": "email", "status": "failed", "source": "configured HTTPS probe"},
                          {"id": "ai", "status": "unknown", "source": "not monitored"}]}
-    out = measured_statuses(snap, [row("Kredo", 90), row("TransUnion", 10, e5=1), row("OpenAI", 10, e4=3),
+    out = measured_statuses(snap, [row("Kredo", 90), row("TransUnion", 10, e5=1), row("OpenAI", 10, e4=3, refused=3),
                                    row("E-mail", 5)], th)
     assert out["vehicle_reports"]["status"] == "healthy"         # 1 of 100 failed: 1%, under the 2% warning level
     assert "Kredo 90" in out["vehicle_reports"]["source"] and "1 failed" in out["vehicle_reports"]["source"]
-    assert out["ai"]["status"] == "failed"                       # 3 of 10 rejected (4xx counts for a provider)
+    assert out["ai"]["status"] == "failed"                       # 3 of 10 refused (401/403/429 count; 404 would not)
     assert out["email"]["status"] == "failed" and "health probe failed" in out["email"]["source"]
     assert out["push"] == {"status": "unknown", "source": "no calls in the last 5 minutes"}
     assert out["api"]["source"].startswith("no app requests") and out["database"]["source"].startswith("probed every 5 s")

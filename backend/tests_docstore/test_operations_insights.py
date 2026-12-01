@@ -169,7 +169,8 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
     out = run(monkeypatch, scenario)
     assert out["dealer"] == 403
     assert out["needs, not operator"] == "operator" and out["needs, password only"] == "mfa" and out["can_change"] is True
-    assert out["alerts"] == ["api_error_rate", "api_p95_ms", "db_latency_ms"]   # the rest colour the console only
+    assert out["alerts"] == ["api_error_rate", "api_p95_ms", "cert_days", "db_connections_pct", "db_latency_ms", "disk_pct",
+                             "provider_error_rate"]   # the rest colour the console only
     assert out["password only"] == 403 and out["mfa too old"] == 403           # strong, recent sign-in only
     assert out["defaults"]["warn"] == 500 and out["defaults"]["crit"] == 800
     assert out["blank reason"] == 422 and out["unknown"] == 400 and out["backwards"] == 400

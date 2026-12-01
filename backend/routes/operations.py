@@ -1,11 +1,13 @@
 """Operations telemetry, read-only diagnostics and audited incident acknowledgement."""
 import asyncio
+import importlib.util
 import os
+import shutil
 import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Response, HTTPException
-from core import ops_telemetry
+from core import ops_alerts, ops_telemetry
 from core.operations_store import IDENTITY, store
 from core.operations_registry import provider_health
 from core.operations_deployments import deployments
@@ -110,25 +112,19 @@ async def collect():
     th, th_source = await effective()
     db = await database_probe()
     api = request_metrics()
-    incidents = []
-    if db["status"] == "failed":
-        incidents.append({"severity": "P1", "service": "database", "message": "Database probe failed"})
-    if db["status"] == "healthy" and db["latency_ms"] is not None and db["latency_ms"] > th["db_latency_ms"]["crit"]:
-        incidents.append({"severity": "P2", "service": "database",
-                          "message": f"Database response exceeds {th['db_latency_ms']['crit']:g} ms"})
-        db = {**db, "status": "degraded"}
-    rate = api["errors"] / api["requests"] if api["requests"] else 0
-    api_degraded = bool(rate > th["api_error_rate"]["crit"]
-                        or (api["p95_ms"] is not None and api["p95_ms"] > th["api_p95_ms"]["crit"]))
-    if api_degraded:
-        incidents.append({"severity": "P2", "service": "api", "message": "Server errors or elevated latency in the last minute"})
     providers = await provider_health()
     jobs = job_health()
     if jobs:
-        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":"failed" if any(j["status"]=="failed" for j in jobs) else "unknown","source":"task existence only; execution outcomes not instrumented"}]
-    for service in providers:
-        if service["status"] == "failed":
-            incidents.append({"severity": "P2", "service": service["id"], "message": "Configured service probe failed"})
+        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":"failed" if any(j["status"]=="failed" for j in jobs) else "healthy" if all(j["status"]=="running" for j in jobs) else "unknown","source":"tasks running (execution outcomes not instrumented)"}]
+    pool_pct = (100 * (db["pool_size"] - db["pool_idle"]) / db["pool_max"]
+                if db.get("pool_max") and db.get("pool_size") is not None and db.get("pool_idle") is not None else None)
+    incidents = ops_alerts.evaluate(
+        db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"], jobs=jobs,
+        flows=ops_telemetry.outbound.summary(5), th=th, pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs())
+    raised = {i["service"] for i in incidents}
+    if "database" in raised and db["status"] == "healthy":
+        db = {**db, "status": "degraded"}
+    api_degraded = "api" in raised
     minute = time.time() - 60
     modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
                for r in ops_telemetry.modules.summary(1, now=minute)}
@@ -138,15 +134,44 @@ async def collect():
             "database": db, "api": api, "incidents": incidents,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
                          {"id": "database", "status": db["status"]}] + providers,
-            "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"), "region": os.getenv("VERCEL_REGION")},
+            "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"),
+                           "region": os.getenv("VERCEL_REGION") or os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION")},
+            # What this server can do: alerts need the operations store (incidents) and a webhook (sending); the
+            # Security tab needs threat detection's routes (PRs #83/#85).
+            "alerting": {"store": bool(os.getenv("OPS_DATABASE_URL")),
+                         "webhook": bool(os.getenv("OPS_ALERT_WEBHOOK_URL") and os.getenv("OPS_ALERT_WEBHOOK_TOKEN"))},
+            "features": {"security": importlib.util.find_spec("routes.security_ops") is not None},
             "controls": {"mode": "read_only"}}
 
+
+def _disk_pct():
+    try:
+        u = shutil.disk_usage("/")
+        return 100 * u.used / u.total if u.total else None
+    except OSError:
+        return None
+
+
+def _cached_certs():
+    """Certificate results already read by the Encryption view (never a TLS handshake from the collector)."""
+    from routes.operations_insights import _cert_cache
+    return [entry[1] for entry in _cert_cache.values()]
+
+
+_confirm = ops_alerts.Confirmer()
+
+
 async def collector_loop():
+    if not os.getenv("OPS_DATABASE_URL"):
+        import logging
+        logging.getLogger("operations").warning(
+            "OPS_DATABASE_URL is not set: no incidents are stored and no alerts are sent from this server")
     try:
         while True:
             try:
                 if os.getenv("OPS_DATABASE_URL"):
                     snap = await collect()
+                    snap["incidents"] = _confirm.confirm(snap["incidents"])  # seen twice in a row before it opens
                     await store.publish(snap, history_minutes(store.written_through, snap["database"]))
                     await store.notify()
             except Exception:
@@ -239,6 +264,22 @@ async def close_retired(body: RetiredClosure, current: dict = Depends(require_ad
     if not closed:
         raise HTTPException(409, "Incident is not open, or the server that raised it is still reporting")
     return {"closed": closed}
+
+
+class StoppedRetirement(BaseModel):
+    reason: str = Field(min_length=5, max_length=500)
+
+
+@router.post("/incidents/retire-stopped")
+async def retire_stopped(body: StoppedRetirement, current: dict = Depends(require_admin)):
+    """Retire every server that has stopped reporting at once, closing all they raised (with the reason)."""
+    reason = body.reason.strip()
+    if len(reason) < 5:
+        raise HTTPException(422, "Reason required")
+    try:
+        return {"retired": await store.retire_stopped(str(current["id"]), reason)}
+    except Exception:
+        raise HTTPException(503, "Operations store unavailable") from None
 
 
 @router.get("/deployments")

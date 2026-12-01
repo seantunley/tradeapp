@@ -54,6 +54,10 @@ export type Snapshot = {
   endpoints?: MeterRow[];
   /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
   shared_status: string;
+  /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */
+  alerting?: { store: boolean; webhook: boolean };
+  /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */
+  features?: { security: boolean };
   shared: { instances: Instance[]; incidents: StoredIncident[] } | null;
 };
 

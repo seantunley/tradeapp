@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib.util
 import hmac
 import math
 import os
@@ -18,7 +19,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import asyncpg
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from core import ops_telemetry
 from core.auth import require_admin
@@ -103,7 +104,7 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
         if not calls:
             measured = {"status": "unknown", "source": "no calls in the last 5 minutes"}
         else:
-            failed = sum(r["client_errors"] + r["server_errors"] for r in rows)
+            failed = sum(r.get("failures", 0) for r in rows)  # 404 "no data" is an answer, not a failure
             rate, p95 = failed / calls, max((r["p95_ms"] or 0) for r in rows)
             status = ("failed" if rate >= crit_rate else "degraded" if rate >= warn_rate or p95 > crit_ms else "healthy")
             who = ", ".join(f"{r['key']} {r['requests']}" for r in rows)
@@ -268,7 +269,7 @@ def _disk() -> dict:
 
 
 @router.get("/encryption")
-async def encryption(response: Response, _admin: dict = Depends(require_admin)):
+async def encryption(request: Request, response: Response, _admin: dict = Depends(require_admin)):
     """What is encrypted, checked from here: the database connection's TLS, keys present (never their values),
     and certificate expiry for the public hosts. At-rest encryption is the provider's and is reported as such.
     Certificates are read at most hourly, one refresh at a time, within CERT_DEADLINE seconds; each says when."""
@@ -282,16 +283,23 @@ async def encryption(response: Response, _admin: dict = Depends(require_admin)):
     except Exception:
         db_tls = {"ssl": None, "unknown": True}
     hosts, invalid = _public_hosts()
-    certs = await _certificates(hosts)
+    api_host = (request.url.hostname or "").lower()  # the API's own host, as the console reached it
+    if request.url.scheme == "https" and _HOST.match(api_host) and api_host not in hosts:
+        hosts.append(api_host)
+    from routes.operations_thresholds import effective
+    th, _ = await effective()
+    certs = [_graded(c, th["cert_days"]) for c in await _certificates(hosts)]
+    mfa = importlib.util.find_spec("core.mfa") is not None  # two-factor sign-in arrives with PR #80
     checks = [
-        {"id": "database_in_transit", "label": "Database connection encrypted (TLS)",
+        {"id": "database_in_transit", "label": "Database connection encrypted (TLS, to the database or its pooler)",
          "status": "not_measured" if db_tls.get("unknown") else "ok" if db_tls.get("ssl") else "fail",
          "detail": "The database did not answer in time" if db_tls.get("unknown")
          else f"{db_tls.get('version')} {db_tls.get('cipher')}" if db_tls.get("ssl") else "Plain connection"},
         {"id": "database_at_rest", "label": "Database encrypted at rest", "status": "provider",
          "detail": "Managed by the database provider; not verifiable from the application"},
         {"id": "mfa_key", "label": "MFA secret encryption key loaded",
-         "status": "ok" if os.getenv("MFA_ENCRYPTION_KEY") else "fail"},
+         **({"status": "ok" if os.getenv("MFA_ENCRYPTION_KEY") else "fail"} if mfa else
+            {"status": "not_measured", "detail": "Two-factor sign-in is not on this server yet (PR #80)"})},
         {"id": "jwt_secret", "label": "Session signing secret at least 32 characters",
          "status": "ok" if len(os.getenv("JWT_SECRET") or "") >= 32 else "fail"},
         *({"id": f"certificate:{c['host']}", "label": f"Certificate {c['host']}", **c} for c in certs),
@@ -329,8 +337,11 @@ async def _certificates(hosts: list[str]) -> list[dict]:
             for host, task in zip(due, tasks):
                 if task in done and task.exception() is None:
                     result = task.result()
-                elif task in done:  # invalid chain, expired, unreachable
-                    result = {"host": host, "status": "fail", "detail": type(task.exception()).__name__}
+                elif task in done and isinstance(task.exception(), (ssl.SSLError, ssl.CertificateError)):
+                    result = {"host": host, "status": "fail", "detail": type(task.exception()).__name__}  # bad chain
+                elif task in done:  # DNS or network: unknown, tried again in CERT_RETRY, never cached as failing
+                    result = {"host": host, "status": "not_measured",
+                              "detail": f"Not reached ({type(task.exception()).__name__}); trying again shortly"}
                 else:
                     task.add_done_callback(lambda t: t.exception())  # the thread finishes on its own; nothing waits
                     result = {"host": host, "status": "not_measured", "detail": f"No answer within {CERT_DEADLINE:g} s"}
@@ -344,5 +355,12 @@ def _read_certificate(host: str) -> dict:
     with socket.create_connection((host, 443), timeout=3) as sock, ctx.wrap_socket(sock, server_hostname=host) as s:
         expires = ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
     days = int((expires - time.time()) // 86400)
-    return {"host": host, "status": "ok" if days > 21 else "warn" if days > 7 else "fail",
-            "detail": f"Valid, expires in {days} days", "days_left": days}
+    return {"host": host, "detail": f"Valid, expires in {days} days", "days_left": days}
+
+
+def _graded(cert: dict, levels: dict) -> dict:
+    """A certificate's status from the cert_days thresholds in force (not fixed numbers)."""
+    if cert.get("days_left") is None:
+        return cert
+    days = cert["days_left"]
+    return {**cert, "status": "fail" if days <= levels["crit"] else "warn" if days <= levels["warn"] else "ok"}

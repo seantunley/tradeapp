@@ -33,6 +33,13 @@ const SERVICE_NAMES: Record<string, string> = {
   heartbeat: "Server instance",
   external_readiness: "Site availability",
   probe_configuration: "Health check settings",
+  database_pool: "Database connections",
+  disk: "Server disk",
+  certificates: "Certificates",
+  vehicle_reports: "Vehicle data providers",
+  email: "E-mail",
+  push: "Push notifications",
+  background_jobs: "Background jobs",
 };
 
 export function serviceName(id: string): string {
@@ -103,6 +110,8 @@ export type Issue = {
   key: string;
   service: string;
   title: string;
+  /** The server's own message, with the figures ("6 of 40 calls failed..."). */
+  message: string;
   severity: string;
   openedAt: number | null;
   /** Set when the incident is stored, which is what makes it possible to acknowledge or close it. */
@@ -130,9 +139,20 @@ export function issueTitle(service: string, message: string): string {
       return "A server instance has stopped reporting";
     case "External readiness failed":
       return "The site is not reachable from outside";
-    default:
-      return message;
+    case "Its configured health check failed":
+      return name + " health check is failing";
   }
+  // core/ops_alerts.py messages: the figures stay in the explanation's evidence; the title says what is wrong.
+  if (service === "database") return message.startsWith("The database did not answer")
+    ? "The database is not responding" : "The database is responding slowly";
+  if (service === "api" && message.startsWith("In the last minute")) return "Requests are failing or slow";
+  if (service === "background_jobs" && message.startsWith("Stopped with an error")) return "A background job has crashed";
+  if (/calls failed in 5 minutes/.test(message)) return name + ": calls are failing";
+  if (service === "database_pool") return "Database connections are nearly all in use";
+  if (service === "disk") return "The server's disk is nearly full";
+  if (service === "certificates") return "A certificate is about to expire";
+  if (message.startsWith("External readiness failed")) return "The site is not reachable from outside";
+  return message;
 }
 
 function fromStored(i: StoredIncident): Issue {
@@ -140,6 +160,7 @@ function fromStored(i: StoredIncident): Issue {
     key: i.id,
     service: i.service,
     title: issueTitle(i.service, i.message),
+    message: i.message,
     severity: i.severity,
     openedAt: parseTime(i.opened_at),
     incidentId: i.id,
@@ -168,6 +189,7 @@ export function currentIssues(data: Snapshot | null): Issue[] {
       key: "live-" + o.service + "-" + index,
       service: o.service,
       title: issueTitle(o.service, o.message),
+      message: o.message,
       severity: o.severity,
       openedAt: null,
       incidentId: null,

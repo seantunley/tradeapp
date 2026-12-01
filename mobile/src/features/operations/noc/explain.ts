@@ -151,9 +151,23 @@ function jobs(report: Partial<Snapshot> | null | undefined, label: string) {
   };
 }
 
+/** Raised from measured numbers (pool, disk, certificates, providers' calls): the incident's own message is the
+ * evidence, since it names the figures and the limit. */
+function measured(issue: Issue, label: string, meaning: string, steps: string[], view?: { id: string; label: string }) {
+  return { meaning, evidence: [label + ": " + issue.message + "."], steps, view };
+}
+
 function provider(issue: Issue, report: Partial<Snapshot> | null | undefined, label: string) {
   const svc = report?.services?.find((s) => s.id === issue.service);
   const name = serviceName(issue.service);
+  if (/calls failed/.test(issue.message))
+    return measured(issue, label, name + ": too many of the app's calls to it failed (server errors, no answer, or " +
+      "refusals). Features that depend on it fail or wait; a 'not found' answer is not counted.", [
+      "Topology & flows: which provider, and whether it is errors or timeouts.",
+      "Check that provider's status page; contact them and record their reference.",
+      "Refusals (401/403) usually mean an expired or wrong API key: check the key in the hosting settings.",
+      "Failed paid lookups are not charged. If it lasts, tell dealers through the status banner.",
+    ], { id: "topology", label: "Open Topology & flows" });
   return {
     meaning: name + "'s health check did not answer, or answered with an error. Features that depend on it fail or wait.",
     evidence: [label + ": " + (svc?.latency_ms != null ? "answered in " + formatMs(svc.latency_ms) : "no answer") + (svc?.source ? " (" + svc.source + ")" : "") + "."],
@@ -175,7 +189,23 @@ export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number 
     issue.service === "api" ? api(report, label)
       : issue.service === "database" ? database(issue, report, label)
         : issue.service === "background_jobs" ? jobs(report, label)
-          : provider(issue, report, label);
+          : issue.service === "database_pool" ? measured(issue, label, "This server is using almost all its database " +
+            "connections. New requests wait for one, so the app slows down and then fails.", [
+            "Database view: the longest-running queries and connections idle in a transaction.",
+            "Cancel a runaway query, or restart the API service if connections don't come back.",
+            "If traffic simply grew, raise the pool size (DB_POOL_SIZE) within the database's connection limit.",
+          ], { id: "database", label: "Open Database" })
+            : issue.service === "disk" ? measured(issue, label, "The server's disk is nearly full. Writing files, " +
+              "logs or uploads will start to fail.", [
+              "Infrastructure view: which server.",
+              "Clear old temporary files and logs, or give the service a larger volume in the hosting settings.",
+            ], { id: "infrastructure", label: "Open Infrastructure" })
+              : issue.service === "certificates" ? measured(issue, label, "A security certificate is close to expiry. " +
+                "When it expires, browsers and the apps refuse to connect.", [
+                "Encryption & backups view: which host and how many days are left.",
+                "Check automatic renewal at Cloudflare or Vercel; renew it, then confirm the new date here.",
+              ], { id: "protection", label: "Open Encryption & backups" })
+                : provider(issue, report, label);
   if (!gone) return { ...body, retirable: false };
   // Raised by a server that has stopped: what the server running now sees decides whether it is still real.
   const last = parseTime(raiser?.observed_at);

@@ -15,7 +15,8 @@ import time
 RATIO = 1.04  # bucket width
 ACCURACY = "percentiles within 2% (log buckets); counts exact"
 OUTBOUND_SCOPE = ("calls made with httpx.AsyncClient (every provider client in this app); timed to the response "
-                  "headers, so a streamed body's transfer is not included; 4xx, 429 and no answer count as failures")
+                  "headers, so a streamed body's transfer is not included; server errors, no answer and refusals (401, 403, "
+                  "429) count as failures, other 4xx such as 404 \"no data\" as answers")
 WINDOW = 15  # minutes kept
 MAX_KEYS = 400
 
@@ -45,7 +46,9 @@ class Meter:
     def __init__(self, client_errors_fail: bool = False) -> None:
         self.minutes: dict[int, dict[str, list]] = {}
         self.since = int(time.time() // 60)  # the minute this process started counting
-        self.client_errors_fail = client_errors_fail  # outbound: a 4xx or 429 from a provider is our failure
+        # outbound: a refusal from a provider (401, 403, 429) is our failure; any other 4xx, such as 404 "no data for
+        # this VIN", is an answer
+        self.client_errors_fail = client_errors_fail
 
     def add(self, key: str, status: int, ms: float, now: float | None = None) -> None:
         minute = int((now or time.time()) // 60)
@@ -58,11 +61,12 @@ class Meter:
         if row is None:
             if len(bucket) >= MAX_KEYS:
                 key = "(other)"
-            row = bucket.setdefault(key, [0, 0, 0, {}, None, 0])
+            row = bucket.setdefault(key, [0, 0, 0, {}, None, 0, 0])
         row[0] += 1
         if 400 <= status < 500:
             row[1] += 1
             row[5] += status == 429
+            row[6] += status in (401, 403)
         elif status >= 500:
             row[2] += 1
             row[4] = now or time.time()
@@ -76,19 +80,21 @@ class Meter:
         for minute, bucket in self.minutes.items():
             if not end - minutes < minute <= end:
                 continue
-            for key, (n, e4, e5, hist, last, e429) in bucket.items():
-                acc = rows.setdefault(key, [0, 0, 0, {}, None, 0])
+            for key, (n, e4, e5, hist, last, e429, e403) in bucket.items():
+                acc = rows.setdefault(key, [0, 0, 0, {}, None, 0, 0])
                 acc[0] += n
                 acc[1] += e4
                 acc[2] += e5
                 _merge(acc[3], hist)
                 acc[4] = max(filter(None, (acc[4], last)), default=None)
                 acc[5] += e429
+                acc[6] += e403
         out = [{"key": k, "requests": n, "per_minute": round(n / minutes, 1), "client_errors": e4, "server_errors": e5,
-                "throttled": e429, "error_rate": round(((e4 if self.client_errors_fail else 0) + e5) / n, 4) if n else 0,
+                "throttled": e429, "failures": e5 + (e429 + e403 if self.client_errors_fail else 0),
+                "error_rate": round((e5 + (e429 + e403 if self.client_errors_fail else 0)) / n, 4) if n else 0,
                 "p50_ms": _pct(h, 50), "p95_ms": _pct(h, 95), "p99_ms": _pct(h, 99),
                 "last_server_error": last and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last))}
-               for k, (n, e4, e5, h, last, e429) in rows.items()]
+               for k, (n, e4, e5, h, last, e429, e403) in rows.items()]
         return sorted(out, key=lambda r: -r["requests"])
 
     def totals(self, minute: int) -> dict | None:

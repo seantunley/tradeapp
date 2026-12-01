@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/src/api";
+import { hidden } from "./noc/useInsight";
 import type { Phase } from "./model";
 import type { Deployments, HistoryPoint, IncidentAction, Snapshot } from "./types";
 
@@ -20,6 +21,8 @@ export type OperationsData = {
   notice: Notice | null;
   refresh: () => void;
   act: (kind: IncidentAction, incidentId: string, reason?: string) => Promise<void>;
+  /** Retire every server that has stopped reporting at once, with a reason for the audit record. */
+  retireStopped: (reason: string) => Promise<void>;
 };
 
 /**
@@ -42,6 +45,10 @@ export function useOperationsData(enabled: boolean): OperationsData {
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController | undefined;
     async function poll() {
+      if (hidden()) {  // a hidden tab doesn't poll (it resumes within 2 s of coming back)
+        if (!stopped) timer = setTimeout(poll, 2000);
+        return;
+      }
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
       try {
@@ -121,6 +128,21 @@ export function useOperationsData(enabled: boolean): OperationsData {
     }
   }, []);
 
+  const retireStopped = useCallback(async (reason: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const got = await apiFetch("/api/operations/incidents/retire-stopped", { method: "POST", body: JSON.stringify({ reason }) });
+      const n = Number(got?.retired ?? 0);
+      setNotice({ tone: "ok", text: n ? `${n} stopped server${n === 1 ? "" : "s"} retired; everything they raised is closed.` : "No stopped servers to retire." });
+      setRefreshKey((k) => k + 1);
+    } catch {
+      setNotice({ tone: "error", text: "Could not retire the stopped servers. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const phase: Phase = data ? (failing ? "stale" : "live") : failing ? "unreachable" : "loading";
-  return { phase, data, receivedAt, history, deployments, busy, notice, refresh, act };
+  return { phase, data, receivedAt, history, deployments, busy, notice, refresh, act, retireStopped };
 }

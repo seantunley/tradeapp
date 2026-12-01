@@ -106,6 +106,9 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
     </>
   );
 
+  // A view whose backend isn't on this server is left out rather than shown failing (Security needs #83/#85).
+  const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([id]) => id !== "security" || ops.data?.features?.security !== false) }))
+    .filter((g) => g.items.length);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={{ backgroundColor: c.paper, borderBottomWidth: 1, borderColor: c.border, paddingHorizontal: wide ? 20 : 12, paddingVertical: 10,
@@ -130,7 +133,7 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
         <View style={{ flex: 1, flexDirection: "row" }}>
           <ScrollView style={{ width: 236, flexGrow: 0, borderRightWidth: 1, borderColor: c.border, backgroundColor: c.paper }}
             contentContainerStyle={{ padding: 12, gap: 4 }}>
-            {NAV.map((g) => (
+            {nav.map((g) => (
               <View key={g.group} style={{ gap: 2, marginBottom: 10 }}>
                 <Text style={[s.meta, { fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8, paddingHorizontal: 12, marginBottom: 4 }]}>{g.group}</Text>
                 {g.items.map((i) => item(i, false))}
@@ -144,7 +147,7 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
           {compact ? <View style={{ paddingHorizontal: 12, paddingTop: 8 }}><Freshness ops={ops} /></View> : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}
             contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
-            {NAV.flatMap((g) => g.items).map((i) => item(i, true))}
+            {nav.flatMap((g) => g.items).map((i) => item(i, true))}
           </ScrollView>
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>{content}</ScrollView>
         </>

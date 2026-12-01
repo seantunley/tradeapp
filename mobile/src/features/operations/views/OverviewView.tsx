@@ -90,6 +90,19 @@ export function OverviewView({
         </View>
       </View>
 
+      {data?.alerting && (!data.alerting.store || !data.alerting.webhook) ? (
+        <View style={[s.card, { borderColor: c.warning, borderLeftWidth: 6, backgroundColor: tint(c.warning, 0.12), padding: 14, gap: 2 }]}>
+          <Text style={[s.bodyStrong, { color: c.warning }]}>
+            {!data.alerting.store ? "Alerts are off on this server" : "Problems are recorded, but nobody is alerted"}
+          </Text>
+          <Text style={s.hint}>
+            {!data.alerting.store
+              ? "The operations store (OPS_DATABASE_URL) is not set: no incident is kept and no alert is sent. What you see here is live only."
+              : "No alert webhook is set (OPS_ALERT_WEBHOOK_URL and OPS_ALERT_WEBHOOK_TOKEN): incidents are listed here, but no one is paged."}
+          </Text>
+        </View>
+      ) : null}
+
       {ops.phase === "stale" ? (
         <View style={[s.card, { borderColor: c.danger, padding: 14, gap: 2 }]}>
           <Text style={[s.bodyStrong, { color: c.danger }]}>This page has stopped updating</Text>

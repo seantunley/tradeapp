@@ -52,6 +52,7 @@ function ops(over: Partial<OperationsData> = {}): OperationsData {
     notice: null,
     refresh: jest.fn(),
     act: jest.fn(async () => {}),
+    retireStopped: jest.fn(async () => {}),
     ...over,
   };
 }

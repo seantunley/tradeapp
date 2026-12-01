@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import {
   formatDateTime,
   formatSpan,
@@ -10,7 +10,7 @@ import {
   type Issue,
 } from "../model";
 import type { OperationsData } from "../useOperationsData";
-import { Card, Empty, Row, Segmented, StatusMark, useOpsStyles } from "../ui";
+import { Button, Card, Empty, Row, Segmented, StatusMark, tint, useOpsStyles } from "../ui";
 import { IssueRow } from "./IssueRow";
 
 export function IncidentsView({
@@ -28,9 +28,11 @@ export function IncidentsView({
   const nowMs = parseTime(data?.observed_at);
   const resolved = resolvedIncidents(data);
   const storeOn = data?.shared_status === "available";
+  const stopped = (data?.shared?.instances ?? []).filter((i) => i.stale).length;
 
   return (
     <View style={{ gap: 16 }}>
+      {stopped > 1 ? <RetireStopped count={stopped} ops={ops} /> : null}
       {ops.notice ? (
         <View style={[s.card, { padding: 14 }, ops.notice.tone === "error" && { borderColor: c.danger }]}>
           <Text style={[s.body, ops.notice.tone === "error" && { color: c.danger }]}>{ops.notice.text}</Text>
@@ -123,6 +125,31 @@ export function IncidentsView({
           )}
         </Card>
       )}
+    </View>
+  );
+}
+
+/** Several servers have stopped reporting (a release replaced them, or they crashed): retire them all at once. */
+function RetireStopped({ count, ops }: { count: number; ops: OperationsData }) {
+  const { s, c } = useOpsStyles();
+  const [reason, setReason] = useState("");
+  return (
+    <View style={[s.card, { padding: 14, gap: 8, borderLeftWidth: 6, borderLeftColor: c.info, backgroundColor: tint(c.info, 0.08) }]}>
+      <Text style={[s.bodyStrong, { color: c.info }]}>{count} servers have stopped reporting</Text>
+      <Text style={s.hint}>
+        Retiring removes their leftover records and closes everything they raised. It does not stop or change any running
+        server, and a server that reports again registers itself again. Servers silent for over an hour are retired
+        automatically.
+      </Text>
+      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <TextInput testID="ops-retire-all-reason" value={reason} onChangeText={setReason} maxLength={500}
+          accessibilityLabel="Reason for retiring the stopped servers" placeholder="Reason, for example: replaced by the 14:00 release"
+          placeholderTextColor={c.textDisabled}
+          style={[s.body, { flex: 1, minWidth: 220, minHeight: 40, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1,
+            borderColor: c.borderLight, backgroundColor: c.inputBg }]} />
+        <Button testID="ops-retire-all" label={"Retire all " + count} primary disabled={ops.busy || reason.trim().length < 5}
+          onPress={() => void ops.retireStopped(reason.trim()).then(() => setReason(""))} />
+      </View>
     </View>
   );
 }

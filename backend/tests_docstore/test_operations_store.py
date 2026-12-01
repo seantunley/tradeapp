@@ -136,3 +136,98 @@ def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):
         assert abs(total["api_p95_ms"] - 2000) / 2000 < 0.03    # merged: 100 of 200 at 2 s
 
     asyncio.run(run())
+
+
+def test_incidents_reopen_escalate_close_and_alert_in_batches(monkeypatch):
+    """#97 functionality review: a flapping problem is one incident; a worse one is sent again; it closes when the
+    condition is gone (no traffic is not a problem); shutdown and long silence close what a server raised; the
+    console's read doesn't carry stopped servers' tables; alerts go out several per cycle with no lock held."""
+    import asyncpg
+    from core import operations_store as ops
+
+    def snap(*incidents):
+        return {"instance": ops.IDENTITY, "services": [],
+                "incidents": [{"severity": sev, "service": svc, "message": "m"} for sev, svc in incidents]}
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        out = {}
+        try:
+            await store.publish(snap(("P2", "api")))
+            first = await conn.fetchval("SELECT id FROM ops.incidents WHERE service='api'")
+            await store.publish(snap())                                   # gone: closed (no traffic is no problem)
+            out["closed"] = await conn.fetchval("SELECT resolved_at IS NOT NULL FROM ops.incidents WHERE id=$1", first)
+            await store.publish(snap(("P2", "api")))                      # back within 15 minutes: the same one
+            out["incidents for api"] = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE service='api'")
+            out["reopened"] = await conn.fetchval("SELECT resolved_at IS NULL FROM ops.incidents WHERE id=$1", first)
+
+            await conn.execute("UPDATE ops.incidents SET notified_at=now(), last_attempt=now() WHERE id=$1", first)
+            await store.publish(snap(("P2", "api")))                      # same severity: already sent
+            out["still sent"] = await conn.fetchval("SELECT notified_at IS NOT NULL FROM ops.incidents WHERE id=$1", first)
+            await store.publish(snap(("P1", "api")))                      # worse: a new alert
+            out["to send again"] = await conn.fetchval("SELECT notified_at IS NULL AND last_attempt IS NULL "
+                                                       "FROM ops.incidents WHERE id=$1", first)
+
+            # A server silent for over an hour is retired automatically, with what it raised.
+            long_ago = ops.STARTED - timedelta(hours=2)
+            await conn.execute("INSERT INTO ops.snapshots VALUES('ghost',$1,'{\"instance\":{\"host\":\"elsewhere\"}}')", long_ago)
+            await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
+                VALUES('g','ghost','disk','P2','m',$1,$1)""", long_ago)
+            await store.publish(snap(("P1", "api")))
+            out["ghost"] = await conn.fetchval("SELECT action FROM ops.actions WHERE incident_id='g'")
+
+            # Several open incidents go out in one cycle, each keyed with its severity.
+            for svc in ("disk", "certificates", "database_pool"):
+                await conn.execute("""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)
+                    VALUES($1,'other',$2,'P2','m',now(),now())""", "n-" + svc, svc)
+            sent = []
+
+            class Fake:
+                def __init__(self, *a, **k):
+                    pass
+
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *a):
+                    return False
+
+                async def post(self, url, headers, json):
+                    sent.append(headers["Idempotency-Key"])
+                    return type("R", (), {"status_code": 200})()
+            monkeypatch.setenv("OPS_ALERT_WEBHOOK_URL", "https://alerts.example/hook")
+            monkeypatch.setenv("OPS_ALERT_WEBHOOK_TOKEN", "t")
+            monkeypatch.setattr(ops.httpx, "AsyncClient", Fake)
+            await store.notify()
+            out["sent"] = len(sent)
+            out["first sent is the P1"] = sent[0].startswith(first) and sent[0].endswith(":P1")
+            out["left to send"] = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE notified_at IS NULL "
+                                                      "AND resolved_at IS NULL")
+
+            # The console's read: a stopped server's last report without its tables.
+            await conn.execute("""INSERT INTO ops.snapshots VALUES('stopped', now()-interval '1 minute',
+                '{"instance":{"id":"stopped"},"endpoints":[1,2,3],"flows":[1],"jobs":[]}')""")
+            read = {i["id"]: i for i in (await store.read())["instances"]}
+            out["stopped summary"] = sorted(read["stopped"]["snapshot"])
+            out["retired stopped"] = await store.retire_stopped("admin-1", "Cleared after the release")
+
+            # Shutting down closes what this server raised, with the reason.
+            await store.retire()
+            out["after shutdown"] = await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE instance=$1 "
+                                                        "AND resolved_at IS NULL", ops.INSTANCE)
+            out["shutdown recorded"] = await conn.fetchval("SELECT count(*) FROM ops.actions WHERE action='shutdown'")
+        finally:
+            await store.close()
+            await conn.close()
+        return out
+
+    out = asyncio.run(run())
+    assert out["closed"] and out["incidents for api"] == 1 and out["reopened"]
+    assert out["still sent"] and out["to send again"]
+    assert out["ghost"] == "expired"
+    assert out["sent"] == 4 and out["first sent is the P1"] and out["left to send"] == 0
+    assert out["stopped summary"] == ["instance", "jobs"] and out["retired stopped"] == 1
+    assert out["after shutdown"] == 0 and out["shutdown recorded"] >= 1

@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import { AppState } from "react-native";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 
 const TIMEOUT_MS = 8000;
+const HIDDEN_RECHECK_MS = 2000;
+
+/** The browser tab or the app is in the background: polls wait (they resume within 2 s of coming back). */
+export const hidden = () => AppState.currentState === "background";
 
 export type Insight<T> = { data: T | null; failing: boolean; receivedAt: number | null; reload: () => void };
 
@@ -25,6 +30,10 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController | undefined;
     async function poll() {
+      if (hidden()) {
+        if (!stopped) timer = setTimeout(poll, HIDDEN_RECHECK_MS);
+        return;
+      }
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort(), TIMEOUT_MS);
       try {

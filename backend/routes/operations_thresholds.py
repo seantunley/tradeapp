@@ -36,7 +36,8 @@ STRONG_AUTH_SECONDS = 600
 STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authenticator code (within 10 minutes) "
                                         "to change thresholds."}
 # The measures the server raises incidents at (critical level); the rest colour the console only.
-ALERTING = ("api_p95_ms", "api_error_rate", "db_latency_ms")
+ALERTING = ("api_p95_ms", "api_error_rate", "db_latency_ms", "provider_error_rate", "db_connections_pct", "disk_pct",
+            "cert_days")  # core/ops_alerts.evaluate
 
 
 def _claims(authorization: Optional[str]) -> dict:

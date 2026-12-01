@@ -49,7 +49,7 @@ function respond(path: string, options?: any) {
 }
 
 const ops = () => ({
-  phase: "live", receivedAt: Date.now(), history: [], deployments: null, busy: false, notice: null, refresh: jest.fn(), act: jest.fn(),
+  phase: "live", receivedAt: Date.now(), history: [], deployments: null, busy: false, notice: null, refresh: jest.fn(), act: jest.fn(), retireStopped: jest.fn(),
   data: { observed_at: "2026-12-01T10:00:00Z", scope: "local", database: { status: "healthy", latency_ms: 3, size_bytes: 1, pool_size: 5, pool_idle: 2, pool_max: 10 },
     api: { requests: 10, errors: 0, p95_ms: 40, scope: "x" }, services: [{ id: "api", status: "healthy" }, { id: "database", status: "healthy" }],
     incidents: [], deployment: { version: null, region: null }, jobs: [], modules: {}, shared_status: "not_configured", shared: null },

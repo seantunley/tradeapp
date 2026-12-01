@@ -11,6 +11,19 @@ from urllib.parse import urlsplit
 import httpx
 
 
+FAILURES_TO_ALERT = 2  # checks in a row (5 s apart) that must fail before anyone is paged
+
+
+def transition(healthy: bool, failures_before: int, alerted: bool) -> dict | None:
+    """The alert this check result calls for, if any: a P0 once FAILURES_TO_ALERT checks in a row have failed, and
+    "restored" only after a failure was reported (never just because the watchdog started)."""
+    if not healthy and not alerted and failures_before + 1 >= FAILURES_TO_ALERT:
+        return {"severity": "P0", "message": f"External readiness failed {FAILURES_TO_ALERT} checks in a row"}
+    if healthy and alerted:
+        return {"severity": "P4", "message": "Readiness restored"}
+    return None
+
+
 async def watch():
     target = os.environ["OPS_WATCHDOG_TARGET"]
     webhook = os.environ["OPS_ALERT_WEBHOOK_URL"]
@@ -19,7 +32,8 @@ async def watch():
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
             raise ValueError("HTTPS endpoint required")
-    previous = None
+    alerted = False  # a failure has been reported, so a recovery is worth reporting
+    failures = 0
     pending = deque(maxlen=100)
     async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False) as http:
         while True:
@@ -29,11 +43,11 @@ async def watch():
                         healthy = response.status_code == 200
             except (httpx.HTTPError, TimeoutError):
                 healthy = False
-            if healthy != previous:
-                previous = healthy
-                pending.append({"id": uuid.uuid4().hex, "service": "external_readiness",
-                           "severity": "P4" if healthy else "P0",
-                           "message": "Readiness restored" if healthy else "External readiness failed"})
+            event = transition(healthy, failures, alerted)
+            failures = 0 if healthy else failures + 1
+            if event:
+                alerted = event["severity"] == "P0"
+                pending.append({"id": uuid.uuid4().hex, "service": "external_readiness", **event})
             if pending:
                 event = pending[0]
                 try:
