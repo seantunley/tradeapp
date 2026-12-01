@@ -99,8 +99,9 @@ logger = logging.getLogger("server")  # the name every log line has always carri
 # outcome regardless of how quickly TradeAPP priced the car.
 ARCHIVE_AFTER_DAYS = 30
 BILLING_FEE_ZAR = 50.0
-# The owners who may designate finance approvers (#37 RR-38): deployment configuration, not changeable in the app.
-BILLING_OWNER_EMAILS = {e.strip().lower() for e in os.environ.get("BILLING_OWNER_EMAILS", "").split(",") if e.strip()}
+# The owners who may designate finance approvers (#37 RR-38, RR-40): user ids, which never change (an e-mail can be
+# edited by an admin), from deployment configuration that can't be changed in the app.
+BILLING_OWNER_USER_IDS = {i.strip() for i in os.environ.get("BILLING_OWNER_USER_IDS", "").split(",") if i.strip()}
 # The fee terms changed on this date (R50 incl. VAT on every submission, no 24-hour waiver). An acceptance
 # recorded before it was of the old terms, so the dealer is asked to accept the current ones again.
 AGREEMENT_TERMS_FROM = "2026-11-30T00:00:00+00:00"

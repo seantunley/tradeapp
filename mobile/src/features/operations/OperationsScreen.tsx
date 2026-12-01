@@ -121,7 +121,7 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
         {!wide ? tabs : null}
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: wide ? 24 : 16, paddingBottom: 48 }}>
-        <View style={{ width: "100%", maxWidth: 1240, alignSelf: "center" }}>
+        <View style={{ width: "100%" }}>
           {tab === "overview" ? (
             <OverviewView
               ops={ops}

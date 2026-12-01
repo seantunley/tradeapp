@@ -38,8 +38,8 @@ jobs:
       # Production (the default APP_ENV) requires a real PDF-link secret (#37 RR-11); a CI-only value stands in.
       PUBLIC_PDF_SECRET: ci-only-not-a-real-pdf-link-secret-0000000000
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - name: Install Python 3.11 and dependencies
         working-directory: backend
         run: |
@@ -67,13 +67,19 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: yarn
           cache-dependency-path: mobile/yarn.lock
       - run: yarn install --frozen-lockfile
+      # Every Expo-managed package must be the version the installed SDK expects (Dependabot policy, issue #51).
+      # Read-only; offline so it checks against the installed SDK's own list, not Expo's latest patch list.
+      - name: Expo SDK compatibility
+        run: npx expo install --check
+        env:
+          EXPO_OFFLINE: "1"
       # Ratchets: the inherited code has type and lint errors (.github/quality-baseline.json).
       # A change may reduce them but never add new ones. Lower the baseline as they are fixed.
       - name: Type check (ratchet)
@@ -94,10 +100,10 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # full history: a secret "removed" later is still in the objects
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
@@ -105,8 +111,8 @@ jobs:
   audit-python:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - name: Python dependencies (pip-audit, blocking except accepted, unexpired exceptions)
         run: |
           ignores=$(jq -r --arg today "$(date -u +%F)" '.python[] | select(.expires >= $today) | "--ignore-vuln " + .id' .github/audit-exceptions.json)
@@ -115,8 +121,8 @@ jobs:
   audit-mobile:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Mobile dependencies (yarn audit, blocking on high/critical without an accepted exception)
