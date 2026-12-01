@@ -75,7 +75,7 @@ class OperationsStore:
                     INSERT INTO ops.actions(incident_id,actor_id,action,reason)
                     SELECT id,'system','replaced',$4 FROM closed""",
                     INSTANCE, IDENTITY["host"], STARTED,
-                    f"Replaced by server {INSTANCE[:6]} on the same machine, started {STARTED:%Y-%m-%d %H:%M:%S} UTC")
+                    f"Replaced by server {INSTANCE[:6]} on the same machine (it started after this one went quiet)")
                 # Other stale heartbeats become incidents; never mark missing instances healthy. P3: whoever writes
                 # this is running, so the API is up; capacity is down by one instance.
                 await conn.execute(f"""INSERT INTO ops.incidents(id,instance,service,severity,message,opened_at,last_seen)

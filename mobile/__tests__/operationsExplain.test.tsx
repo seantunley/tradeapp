@@ -54,12 +54,14 @@ describe("incident explanations", () => {
   test("a stopped server: which one, when, who serves now, and it can be retired", () => {
     const data = snapshot();
     const why = explainIssue(find(data, "hb"), data, NOW);
-    expect(why.meaning).toMatch(/not down/);
-    expect(why.evidence.join("\n")).toContain("server bbbbbb on web-1 (process 12)");
+    expect(why.meaning).toMatch(/^server bbbbbb is no longer running/);
+    expect(why.meaning).toContain("served by server aaaaaa, which is working");
+    expect(why.evidence.join("\n")).toContain("Stopped (not running): server bbbbbb on web-1 (process 12)");
     expect(why.evidence.join("\n")).toContain("2 h ago");
-    expect(why.evidence.join("\n")).toContain("Serving now: server aaaaaa on web-1");
+    expect(why.evidence.join("\n")).toContain("Running and serving the app: server aaaaaa on web-1");
     expect(why.evidence.join("\n")).toMatch(/most likely replaced it/);
-    expect(why.steps[0]).toMatch(/Retire it below/);
+    expect(why.steps[0]).toContain("Retire server bbbbbb");
+    expect(why.steps[0]).toContain("does not stop, restart or change server aaaaaa");
     expect(why.retirable).toBe(true);
   });
 
@@ -79,9 +81,9 @@ describe("incident explanations", () => {
     const why = explainIssue(find(data, "job"), data, NOW);
     const evidence = why.evidence.join("\n");
     expect(evidence).toContain("which stopped reporting");
-    expect(evidence).toContain("does not see this problem");
+    expect(why.meaning).toContain("does not see this problem: it is a leftover record");
     expect(evidence).toContain("Trash clean-up stopped with KeyError");
-    expect(why.steps.join("\n")).toMatch(/Restart the API service/);
+    expect(why.steps).toEqual([expect.stringMatching(/^Nothing to fix\. Press "Retire server bbbbbb"/)]);
     expect(why.retirable).toBe(true);
   });
 });

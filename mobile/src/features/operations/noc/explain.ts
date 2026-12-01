@@ -3,7 +3,7 @@
  * Pure, so the wording is tested without rendering. Keep the steps in line with runbooks.ts and the Operations
  * Centre document, section 7.
  */
-import { LIMITS, formatDateTime, formatMs, formatNumber, formatSpan, parseTime, serviceName, type Issue } from "../model";
+import { LIMITS, formatClock, formatDateTime, formatMs, formatNumber, formatSpan, parseTime, serviceName, type Issue } from "../model";
 import type { Identity, Instance, Snapshot } from "../types";
 
 export type Explanation = {
@@ -43,23 +43,27 @@ function heartbeat(issue: Issue, data: Snapshot | null, nowMs: number | null): E
   const last = parseTime(raiser?.observed_at);
   const started = parseTime(who?.started_at);
   const currentStarted = parseTime(current?.started_at);
+  const stopped = "server " + (issue.instance ?? "").slice(0, 6);
+  const serving = "server " + (current?.id ?? "").slice(0, 6);
   const evidence = [
-    "Stopped: " + serverLabel(issue.instance, who) + (started != null ? ", started " + formatDateTime(started) : "") + ".",
+    "Stopped (not running): " + serverLabel(issue.instance, who) + (started != null ? ", started " + formatDateTime(started) : "") + ".",
     last != null
-      ? "Last report " + formatDateTime(last) + (nowMs != null ? ", " + formatSpan(last, nowMs) + " ago" : "") + "."
+      ? "Its last report: " + formatDateTime(last) + (nowMs != null ? ", " + formatSpan(last, nowMs) + " ago" : "") + "."
       : "Its last report has already been removed.",
-    "Serving now: " + serverLabel(current?.id, current) + (currentStarted != null ? ", started " + formatDateTime(currentStarted) : "") + ".",
+    "Running and serving the app: " + serverLabel(current?.id, current) + (currentStarted != null ? ", started " + formatDateTime(currentStarted) : "") + ". Not affected.",
   ];
-  if (!who) evidence.push("The stopped server ran a version that did not report its machine, so it was not retired automatically.");
+  if (!who) evidence.push("The stopped server ran an older version that did not report its machine, so it was not cleared automatically.");
   if (last != null && currentStarted != null && currentStarted > last)
-    evidence.push("The server serving now started after this one went quiet: it most likely replaced it.");
+    evidence.push(serving + " started after " + stopped + " went quiet: it most likely replaced it (a restart).");
   return {
     meaning:
-      "Every running copy of the API server reports every 5 seconds; this one has stopped. The site is not down " +
-      "because of it (another server answered this page), but there is one server fewer to share the load.",
+      stopped + " is no longer running: it stopped reporting" + (last != null ? " at " + formatClock(last) : "") + ". " +
+      "The app is being served by " + serving + ", which is working. This entry is only the leftover record of the " +
+      "stopped server.",
     evidence,
     steps: [
-      "Restarted or replaced by a release (see Infrastructure, releases)? Retire it below: this closes it and anything else it raised.",
+      "Restarted, or replaced by a release (Infrastructure, releases)? Press \"Retire " + stopped + "\". It only removes the " +
+        "leftover record and closes what it raised; it does not stop, restart or change " + serving + " or any running server.",
       "Not restarted by anyone? It crashed or hung. Open " + LOGS + " at the time of its last report and look for the error or an out-of-memory stop.",
       "Several servers stopping the same way: restart the API service, raise it as P1 and keep the logs.",
       "A restarted server on the same machine retires the one it replaced by itself; this only stays open when it could not tell.",
@@ -176,19 +180,20 @@ export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number 
   // Raised by a server that has stopped: what the server running now sees decides whether it is still real.
   const last = parseTime(raiser?.observed_at);
   const stillSeen = (data?.incidents ?? []).some((o) => o.service === issue.service);
+  const stopped = "server " + (issue.instance ?? "").slice(0, 6);
+  const serving = "server " + (data?.instance?.id ?? "").slice(0, 6);
   return {
     ...body,
+    meaning: "Raised by " + stopped + ", which is no longer running. " +
+      (stillSeen ? serving + ", which serves the app now, sees the same problem: it is real." :
+        serving + ", which serves the app now, does not see this problem: it is a leftover record.") + " " + body.meaning,
     evidence: [
-      "Raised by " + serverLabel(issue.instance, who) + ", which stopped reporting" + (last != null ? " at " + formatDateTime(last) : "") + ". These are its last figures.",
-      stillSeen ? "The server running now sees the same problem, and has raised its own." : "The server running now does not see this problem.",
+      "Raised by " + serverLabel(issue.instance, who) + ", which stopped reporting" + (last != null ? " at " + formatDateTime(last) : "") + ". The figures below are its last ones.",
       ...body.evidence,
     ],
-    steps: [
-      stillSeen
-        ? "Work on the copy raised by the server running now; retire the stopped server below to close this one."
-        : "Retire the stopped server below: this closes this and anything else it raised. Nothing is lost: the server running now raises its own if it comes back.",
-      ...body.steps,
-    ],
+    steps: stillSeen
+      ? ["Work on the copy raised by " + serving + " (listed separately). Press \"Retire " + stopped + "\" to clear this leftover.", ...body.steps]
+      : ["Nothing to fix. Press \"Retire " + stopped + "\" to clear this leftover. It does not touch " + serving + " or any running server."],
     retirable: true,
   };
 }

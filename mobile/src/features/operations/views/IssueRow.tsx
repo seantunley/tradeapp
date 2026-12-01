@@ -43,6 +43,7 @@ export function IssueRow({
   const [retiring, setRetiring] = useState(false);
   const [reason, setReason] = useState("");
   const id = issue.incidentId;
+  const stopped = "server " + (issue.instance ?? "").slice(0, 6);
   const why = open ? explainIssue(issue, data, nowMs) : null;
   const cancel = () => {
     setRetiring(false);
@@ -99,14 +100,15 @@ export function IssueRow({
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {why.view && onOpenView ? <Button label={why.view.label} onPress={() => onOpenView(why.view!.id)} /> : null}
               {why.retirable && id ? (
-                <Button testID={"ops-retire-" + id} label="Retire this server" disabled={busy} onPress={() => setRetiring(true)} />
+                <Button testID={"ops-retire-" + id} label={"Retire " + stopped} disabled={busy} onPress={() => setRetiring(true)} />
               ) : null}
             </View>
           ) : (
             <View style={{ gap: 8 }}>
               <Text style={s.meta}>
-                Retiring removes the stopped server from the console and closes everything it raised. Say why, for the
-                audit record. If it was only paused, its next report brings it back.
+                This removes the leftover record of {stopped}, which is no longer running, and closes everything it
+                raised. It does not stop, restart or change any running server; the server could not be retired if it
+                were still reporting. Say why, for the audit record.
               </Text>
               <TextInput
                 accessibilityLabel="Reason for retiring the server"
@@ -120,7 +122,7 @@ export function IssueRow({
               />
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <Button
-                  label="Retire server"
+                  label={"Retire " + stopped}
                   primary
                   disabled={busy || reason.trim().length < 5}
                   onPress={() => {
