@@ -85,5 +85,5 @@ def test_the_limit_holds_across_server_processes(monkeypatch):
         return outs, await db.login_failures.count_documents({"email": "a@example.com"})
 
     outs, rows = run(monkeypatch, scenario)
-    admitted = [int(out.decode().strip().splitlines()[-1]) for out, err in outs]
+    admitted = [int((out.decode().strip().splitlines() or ["-100"])[-1]) for out, err in outs]  # -100: worker crashed
     assert sum(admitted) == 5 and rows == 5, [err.decode()[-500:] for _, err in outs]
