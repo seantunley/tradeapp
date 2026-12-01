@@ -97,8 +97,9 @@ STRONG_AUTH_SECONDS = 600
 
 def recent_strong_auth(token: str) -> bool:
     """Did this session sign in within 10 minutes with a second factor? Read from the token's `auth_time` and `amr`
-    claims ("otp": authenticator code, "hwk": passkey), which sign-in adds with passkeys and MFA (#80). A token
-    without them answers False, and the caller asks for the password again instead."""
+    claims ("otp": authenticator code, "hwk": passkey), which sign-in adds with passkeys and MFA (#80). There is no
+    password fallback: until #80 is merged no session carries these claims, so whatever requires this is unavailable
+    rather than weakly protected."""
     try:
         claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
     except Exception:

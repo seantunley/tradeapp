@@ -13,11 +13,19 @@ per signed-in user (or per address when signed out):
   fake and proves nothing alone, so it never restricts anyone by itself. With probing or breadth from the same
   account in the same window it corroborates them: the account is also held for 15 minutes on every server.
 
-A throttle refuses the key (429) for THROTTLE_S before any handler runs. Only the honeypot locks an account, and an
-admin is never restricted automatically. An address is only ever restricted for requests nobody is signed in on:
+Mode (THREAT_DETECTION_MODE): "observe", the default, records every finding and restricts nobody; it is the kill
+switch, and where a deployment stays until the findings have been checked against real traffic. "enforce" also acts:
+a throttle refuses the key (429) for THROTTLE_S before any handler runs, and only the honeypot locks an account. An
+admin is never restricted automatically, in either mode.
+
+Evidence before action: the finding is written first and any lock or hold in the same transaction, so a restriction
+never exists without its record; if the finding can't be written, nobody is restricted. Critical and high findings
+are always written. Low and medium ones are capped at MAX_EVENTS_PER_MINUTE per process; the rest are counted, logged
+as errors, and one "dropped" finding with the count is written when the minute rolls over. An address is only ever restricted for requests nobody is signed in on:
 many people can share one address (an office or mobile network), and signed-in requests are keyed by the user.
 
-Scope: the windows, throttles and address blocks are per process, in memory, and bounded (MAX_KEYS each, least
+Scope: ONE backend replica. The windows, throttles, address blocks and the write cap are per process, in memory,
+and bounded (MAX_KEYS each, least
 recently used dropped first, expired entries swept every minute). Events, holds and locks are in the database, so
 every server sees and enforces those. Every finding is a row in `security_events` (kept RETENTION_DAYS), shown in the
 Operations console with the actions to lock, release or sign the user out everywhere."""
@@ -31,10 +39,12 @@ from datetime import datetime, timedelta, timezone
 
 import jwt as pyjwt
 
-from core.config import APP_ENV, JWT_SECRET, logger
+import docstore
+from core.config import APP_ENV, JWT_SECRET, THREAT_DETECTION_MODE, logger
 
 EVENTS = "security_events"
 ENABLED = APP_ENV != "test"  # the test client is a script by definition; tests/test_threat.py switches it on
+MODE = THREAT_DETECTION_MODE  # "observe" (record only) or "enforce"
 WINDOW_S = 300
 LIMITS = {"probing": 20, "breadth": 150, "rate": 600}  # within WINDOW_S
 THROTTLE_S = 300  # probing, breadth or rate: the key is refused for this long
@@ -43,7 +53,7 @@ HOLD = timedelta(minutes=15)  # automation corroborated by probing or breadth
 SEVERITY = {"honeypot": "critical", "probing": "high", "breadth": "medium", "rate": "medium", "automation": "low"}
 RETENTION_DAYS = 90
 MAX_KEYS = 20000  # windows, and throttles/blocks, each
-MAX_EVENTS_PER_MINUTE = 60  # findings written per process per minute; the rest are counted and logged
+MAX_EVENTS_PER_MINUTE = 60  # low and medium findings written per process a minute; critical and high always are
 
 # Paths nothing in TradeAPP calls. Only something exploring the API finds them (robots.txt lists /api/internal/).
 HONEYPOTS = re.compile(r"^/api/(internal|debug|v2|backup|export-all|admin/export|\.env|graphql|wp-)", re.I)
@@ -56,9 +66,9 @@ RECORD_ID = re.compile(r"/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 # Sign-in has its own limits (login_guard); the partner API is machine-to-machine by design, with per-client limits.
 IGNORED = re.compile(r"^/api/(auth/login|auth/passkey|auth/mfa|operations/(ready|live|health)|partner/)")
 
-# ponytail: counters are per process. With several backend instances each sees its share, so thresholds trip
-# later and a throttle holds on one instance only; move the windows to Redis or the database if replicas are added
-# (events, holds and locks are already shared).
+# ponytail: counters are per process, so multiple replicas are NOT supported: each would see its share, trip later,
+# throttle on its own only and cap writes separately. Move the windows and blocks to the database (or Redis) before
+# adding replicas (events, holds and locks are already shared).
 _seen: dict[str, dict] = {}  # key -> window; least recently used first
 _blocked: dict[str, float] = {}  # key ("ip:<address>" or a user id) -> refused until (epoch seconds)
 _state = {"swept": 0.0, "minute": 0, "written": 0, "dropped": 0}
@@ -156,46 +166,56 @@ def signals(ctx: dict, key: str, status: int, now: float) -> tuple[list[str], bo
 
 
 async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) -> dict:
-    """Respond to a finding, then record it: lock (honeypot only), throttle, hold when corroborated, or observe."""
+    """Record a finding and, in enforce mode, respond: lock (honeypot only), throttle, or hold when corroborated. The
+    finding is written first and a lock or hold commits with it: nothing is restricted without its record."""
     from core.auth import end_sessions
     actor, now = ctx.get("actor") or {}, time.time()
     sev, uid, at = SEVERITY[signal], actor.get("id"), datetime.now(timezone.utc)
+    restrict, block_s = None, 0
     if actor.get("role") == "admin":
         action = "recorded (admins are never restricted automatically)"
     elif signal == "automation":
         action = "recorded (a user agent alone is not acted on)"
     elif signal == "honeypot" and uid:
-        await db.users.update_one({"id": uid}, {"$set": {"security_locked_at": at.isoformat(), **end_sessions()}})
-        action = "locked"
+        restrict, action = {"security_locked_at": at.isoformat(), **end_sessions()}, "locked"
     elif signal == "honeypot":
-        block(key, ADDRESS_BLOCK_S, now)
-        action = f"address blocked {ADDRESS_BLOCK_S // 60} minutes (signed-in users unaffected)"
+        block_s, action = ADDRESS_BLOCK_S, f"address blocked {ADDRESS_BLOCK_S // 60} minutes (signed-in users unaffected)"
     else:
-        block(key, THROTTLE_S, now)
-        action = f"throttled {THROTTLE_S // 60} minutes"
+        block_s, action = THROTTLE_S, f"throttled {THROTTLE_S // 60} minutes"
         if corroborated and uid and signal in ("probing", "breadth"):
-            await db.users.update_one({"id": uid}, {"$set": {"security_hold_until": (at + HOLD).isoformat()}})
+            restrict = {"security_hold_until": (at + HOLD).isoformat()}
             sev, action = "high", f"{action}; account held 15 minutes (script or AI agent)"
+    if MODE != "enforce" and (restrict or block_s):
+        restrict, block_s, action = None, 0, f"observed only (enforce mode would have: {action})"
     event = {"id": uuid.uuid4().hex, "at": at, "signal": signal, "severity": sev, "action": action,
              "path": ctx["path"][:300], "method": ctx.get("method"), "ip": ctx["ip"],
              "user_agent": (ctx.get("user_agent") or "")[:200], "user_id": uid, "role": actor.get("role"),
              "dealership_id": actor.get("dealership_id"), "request_id": ctx.get("request_id"), "status": "open"}
-    if _may_write(now):
-        await _ready(db)
+    if not await _may_write(db, sev, now):
+        return event  # not recorded, so not acted on either; counted in the next "dropped" finding
+    await _ready(db)
+    async with docstore.transaction(db):
         await db[EVENTS].insert_one(dict(event))
+        if restrict:
+            await db.users.update_one({"id": uid}, {"$set": restrict})
+    if block_s:
+        block(key, block_s, now)  # this server's throttle, only once the finding is stored
     logger.warning("security: %s (%s) by %s from %s on %s -> %s", signal, sev, uid or "anonymous", mask_ip(ctx["ip"]),
                    ctx["path"][:120], action)
     return event
 
 
-def _may_write(now: float) -> bool:
-    """At most MAX_EVENTS_PER_MINUTE findings written a minute (a flood from many addresses can't flood the table)."""
+async def _may_write(db, severity: str, now: float) -> bool:
+    """Critical and high: always. Low and medium: at most MAX_EVENTS_PER_MINUTE a minute (a flood from many addresses
+    can't flood the table); the rest are counted, and when the minute rolls over one finding says how many."""
     minute = int(now // 60)
     if minute != _state["minute"]:
-        if _state["dropped"]:
-            logger.warning("security: %d findings not recorded (over %d a minute)", _state["dropped"],
-                           MAX_EVENTS_PER_MINUTE)
+        dropped = _state["dropped"]
         _state.update(minute=minute, written=0, dropped=0)
+        if dropped:
+            await _record_dropped(db, dropped)
+    if severity in ("critical", "high"):
+        return True
     if _state["written"] >= MAX_EVENTS_PER_MINUTE:
         _state["dropped"] += 1
         return False
@@ -203,12 +223,25 @@ def _may_write(now: float) -> bool:
     return True
 
 
+async def _record_dropped(db, dropped: int) -> None:
+    logger.error("security: %d low or medium findings not recorded (over %d a minute)", dropped, MAX_EVENTS_PER_MINUTE)
+    try:
+        await _ready(db)
+        await db[EVENTS].insert_one({
+            "id": uuid.uuid4().hex, "at": datetime.now(timezone.utc), "signal": "dropped", "severity": "medium",
+            "action": f"{dropped} low or medium findings not recorded (over {MAX_EVENTS_PER_MINUTE} a minute)",
+            "path": "", "ip": "", "status": "open", "dropped": dropped})
+    except Exception:
+        logger.exception("security: could not record that %d findings were dropped", dropped)
+
+
 async def _ready(db) -> None:
-    """The events' time-to-live, registered once per database. (docstore keeps it in memory, with no DDL, so two
-    requests racing here only register it twice, which it ignores.)"""
+    """The events' time-to-live, registered once per database, and both tables created before a transaction needs
+    them. (docstore keeps the TTL in memory, with no DDL, so two requests racing here only register it twice.)"""
     global _indexed_for
     if _indexed_for is not db:
         await db[EVENTS].create_index("at", expireAfterSeconds=RETENTION_DAYS * 24 * 3600)
+        await docstore.prepare(db, [EVENTS, "users"])
         _indexed_for = db
 
 
@@ -243,8 +276,12 @@ class ThreatMiddleware:
         if blocked(key, now):
             return await _respond(send, 429, b'{"detail":"Too many requests. Please try again in a few minutes."}')
         if HONEYPOTS.search(path):
-            await _identify(scope)  # no route runs, so attribute the hit to the signed-in account, if any
-            await _safe_act(self.db(), ctx, key, "honeypot")
+            w = _window(key)
+            w["req"].append(now)  # keeps the window, and so its once-per-window record, alive
+            if w["fired"].get("honeypot", 0) < now - WINDOW_S:  # one finding per key per window, as for the others
+                w["fired"]["honeypot"] = now
+                await _identify(scope)  # no route runs, so attribute the hit to the signed-in account, if any
+                await _safe_act(self.db(), ctx, key, "honeypot")
             return await _respond(send, 404, b'{"detail":"Not Found"}')
         status = {"code": 0}
 

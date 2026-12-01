@@ -1,38 +1,44 @@
-"""Operations console, Security: what threat detection found (core/threat.py) and the admin's responses. Admin only.
+"""Operations console, Security: what threat detection found (core/threat.py) and the responses to it.
 
-Every action on a user or an address needs a reason and a recent strong sign-in (passkey or authenticator code in
-the last 10 minutes), or the admin's password again. Locking or signing out another admin needs `force`, the last
-admin who can still sign in is never locked, and nobody locks themselves. The change and its audit record commit
-together or not at all."""
+Reading is for admins. Every action (on a user, an address or a finding) needs a reason, a security operator, and a
+passkey or authenticator-code sign-in in the last 10 minutes (routes/security_operators.py; no password fallback, so
+until passkeys and MFA (#80) are live the actions are unavailable). Acting on another admin also needs a second
+operator's approval, and nobody locks themselves. The last admin who can sign in is never locked: the actor is
+re-checked as an unlocked admin under a row lock, and every security action takes one advisory lock, so two admins
+can't lock each other at once. The target is re-read under its row lock too, and the change and its audit record
+commit together or not at all.
+
+Address blocks are per process (core/threat.py): run one backend replica."""
 from __future__ import annotations
 
-import asyncio
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
 
-import docstore
 import governance
-from core import login_guard, threat
-from core.auth import end_sessions, recent_strong_auth, require_admin, verify_password
+from core import threat
+from core.auth import end_sessions, require_admin
 from core.db import db
+from routes.security_operators import Reason, UserAction, operator_transaction, step_up, use_approval
 
 router = APIRouter()
 
 # Well-behaved crawlers stay out; anything that reads this and goes looking trips the honeypot.
 ROBOTS = "User-agent: *\nDisallow: /api/\nDisallow: /api/internal/\n"
-STEP_UP = "Enter your password to confirm this action."
 LOCKED = {"security_locked_at": {"$nin": [None, ""]}}
+LIST_CAP = 200
 
 
-class ActionBody(BaseModel):
-    reason: str = Field(min_length=1, max_length=500)
-    password: Optional[str] = Field(None, max_length=200)  # when the session has no recent strong sign-in
-    force: bool = False  # lock or sign out another admin
+class ReasonBody(BaseModel):
+    reason: Reason
+
+
+class ActionBody(ReasonBody):
+    second_approver_id: Optional[str] = None  # another operator's approval, when the target is another admin
 
 
 @router.get("/robots.txt", include_in_schema=False)
@@ -40,20 +46,30 @@ async def robots():
     return PlainTextResponse(ROBOTS)
 
 
-def _iso(v) -> str:
-    return v.isoformat() if isinstance(v, datetime) else v
+def _cursor(e: dict) -> str:
+    at = e["at"].isoformat() if isinstance(e["at"], datetime) else e["at"]
+    return f"{at}|{e['id']}"
 
 
 @router.get("/api/operations/security")
 async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTION_DAYS),
-                            before: Optional[datetime] = None, limit: int = Query(100, ge=1, le=200),
+                            cursor: Optional[str] = None, limit: int = Query(100, ge=1, le=LIST_CAP),
                             current: dict = Depends(require_admin)):
-    """Counts are exact; `events` is one page, newest first. Pass `next_before` back as `before` for the next."""
+    """Counts are exact. `events` is one page, newest first, ordered by (at, id) so findings with the same time are
+    neither skipped nor repeated: pass `next_cursor` back as `cursor` for the next page. The restricted users and
+    blocked addresses lists show up to 200; `truncated` says when there are more (the summary has the totals)."""
     now = datetime.now(timezone.utc)
     since = now - timedelta(hours=hours)
     window = {"at": {"$gte": since}}
-    events = await db[threat.EVENTS].find({"at": {"$gte": since, **({"$lt": before} if before else {})}},
-                                          {"_id": 0}).sort("at", -1).to_list(limit)
+    q = dict(window)
+    if cursor:
+        try:
+            at_s, eid = cursor.rsplit("|", 1)
+            at = datetime.fromisoformat(at_s)
+        except ValueError:
+            raise HTTPException(422, "Invalid cursor")
+        q["$or"] = [{"at": {"$lt": at}}, {"at": at, "id": {"$lt": eid}}]
+    events = await db[threat.EVENTS].find(q, {"_id": 0}).sort([("at", -1), ("id", -1)]).to_list(limit)
     ids = list({e["user_id"] for e in events if e.get("user_id")})  # e-mails are looked up, not kept on events
     emails = {u["id"]: u.get("email") for u in await db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "email": 1})
               .to_list(len(ids) or 1)} if ids else {}
@@ -62,7 +78,7 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
     restricted_q = {"$or": [LOCKED, {"security_hold_until": {"$gt": now.isoformat()}}]}
     restricted = await db.users.find(
         restricted_q, {"_id": 0, "id": 1, "email": 1, "role": 1, "dealership_id": 1, "security_locked_at": 1,
-                       "security_hold_until": 1}).to_list(200)
+                       "security_hold_until": 1}).sort("id", 1).to_list(LIST_CAP)
     locked, restricted_total = await db.users.count_documents(LOCKED), await db.users.count_documents(restricted_q)
     addresses = sorted(threat.blocked_addresses(time.time()), key=lambda a: -a[1])
     return {
@@ -71,47 +87,25 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
                     "open": await db[threat.EVENTS].count_documents({**window, "status": "open"}),
                     "locked_users": locked, "held_users": restricted_total - locked,
                     "blocked_addresses": len(addresses)},
+        "mode": threat.MODE,
         "events": events,
-        "next_before": _iso(events[-1]["at"]) if len(events) == limit else None,
+        "next_cursor": _cursor(events[-1]) if len(events) == limit else None,
         "restricted_users": restricted,
         "blocked_addresses": [{"ip": ip, "until": datetime.fromtimestamp(t, timezone.utc).isoformat()}
-                              for ip, t in addresses[:200]],
+                              for ip, t in addresses[:LIST_CAP]],
+        "truncated": {"restricted_users": restricted_total > len(restricted),
+                      "blocked_addresses": len(addresses) > LIST_CAP},
     }
 
 
-async def _confirm(request: Request, current: dict, body: ActionBody) -> Optional[JSONResponse]:
-    """None when the action may go ahead; otherwise the 403 that asks the app for the admin's password."""
-    if not body.reason.strip():
-        raise HTTPException(422, "Give a reason for this action.")
-    if recent_strong_auth((request.headers.get("authorization") or "")[7:]):
-        return None
-    if not body.password:
-        return JSONResponse({"detail": STEP_UP, "step_up": "password"}, 403)
-    key = f"step-up:{current['id']}"
-    await login_guard.reserve(key, governance.request_ip(request) or "unknown")  # 5 tries per 15 minutes
-    stored = await db.users.find_one({"id": current["id"]}, {"_id": 0, "password_hash": 1}) or {}
-    async with login_guard.hashing():
-        ok = await asyncio.to_thread(verify_password, body.password, stored.get("password_hash"))
-    if not ok:
-        return JSONResponse({"detail": "That password is not right.", "step_up": "password"}, 403)
-    await login_guard.clear(key)
-    return None
-
-
 @router.post("/api/operations/security/users/{user_id}/{action}")
-async def security_user_action(user_id: str, action: Literal["lock", "unlock", "release", "sign-out"],
-                               body: ActionBody, request: Request, current: dict = Depends(require_admin)):
+async def security_user_action(user_id: str, action: UserAction, body: ActionBody, request: Request,
+                               current: dict = Depends(require_admin)):
     """lock: block the account until unlocked. unlock: clear a lock and any hold. release: clear a hold.
     sign-out: end every session now (the user signs in again, with their second factor where required)."""
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "role": 1})
-    if not user:
-        raise HTTPException(404, "User not found")
     if user_id == current["id"] and action == "lock":
         raise HTTPException(400, "You can't lock your own account.")
-    other_admin = user.get("role") == "admin" and user_id != current["id"]
-    if other_admin and action in ("lock", "sign-out") and not body.force:
-        raise HTTPException(409, "That is an admin account. Confirm it is an admin you mean to act on.")
-    if (ask := await _confirm(request, current, body)) is not None:
+    if (ask := step_up(request)) is not None:
         return ask
     now = datetime.now(timezone.utc).isoformat()
     changes = {
@@ -121,38 +115,43 @@ async def security_user_action(user_id: str, action: Literal["lock", "unlock", "
         "sign-out": (end_sessions(), {}),
     }[action]
     update = {k: v for k, v in (("$set", changes[0]), ("$unset", changes[1])) if v}
-    await docstore.prepare(db, ["users", governance.AUDIT_COLLECTION])  # before the transaction takes its connection
-    async with docstore.transaction(db):
-        if action == "lock" and other_admin:
-            await docstore.lock("security:admin-lock")  # two admins locking each other at once take turns here
-            others = await db.users.find({"role": "admin", "id": {"$ne": user_id}},
-                                         {"_id": 0, "security_locked_at": 1, "deleted_at": 1, "archived_at": 1}).to_list(None)
-            if not any(not (a.get("security_locked_at") or a.get("deleted_at") or a.get("archived_at")) for a in others):
-                raise HTTPException(409, "That is the last admin who can sign in, so it can't be locked.")
+    async with operator_transaction(request, current):
+        user = (await db.users.find_locked({"id": user_id}) or [None])[0]
+        if not user:
+            raise HTTPException(404, "User not found")
+        approval = None
+        if user.get("role") == "admin" and user_id != current["id"]:
+            approval = await use_approval(current["id"], body.second_approver_id, user_id, action)
         await db.users.update_one({"id": user_id}, update)
         await governance.record(f"security.{action}", f"Security: {action} {user.get('email')}", entity_type="users",
-                                entity_id=user_id, details={"reason": body.reason.strip(), "force": body.force})
+                                entity_id=user_id, details={"reason": body.reason, "approval_id": approval,
+                                                            "second_approver_id": approval and body.second_approver_id})
     if action in ("unlock", "release"):
         threat._blocked.pop(user_id, None)  # this server's throttle too
     return {"ok": True, "user_id": user_id, "action": action}
 
 
 @router.post("/api/operations/security/events/{event_id}/close")
-async def close_security_event(event_id: str, current: dict = Depends(require_admin)):
-    r = await db[threat.EVENTS].update_one({"id": event_id, "status": "open"},
-                                           {"$set": {"status": "closed", "closed_by": current["id"],
-                                                     "closed_at": datetime.now(timezone.utc).isoformat()}})
-    if not r.matched_count:
-        raise HTTPException(404, "No open event with that id")
-    await governance.record("security.event_closed", "Security event closed", entity_type=threat.EVENTS, entity_id=event_id)
+async def close_security_event(event_id: str, body: ReasonBody, request: Request, current: dict = Depends(require_admin)):
+    if (ask := step_up(request)) is not None:
+        return ask
+    async with operator_transaction(request, current):
+        if not await db[threat.EVENTS].find_locked({"id": event_id, "status": "open"}):
+            raise HTTPException(404, "No open finding with that id")
+        await db[threat.EVENTS].update_one({"id": event_id}, {"$set": {
+            "status": "closed", "closed_by": current["id"], "closed_reason": body.reason,
+            "closed_at": datetime.now(timezone.utc).isoformat()}})
+        await governance.record("security.event_closed", "Security finding closed", entity_type=threat.EVENTS,
+                                entity_id=event_id, details={"reason": body.reason})
     return {"ok": True}
 
 
 @router.post("/api/operations/security/addresses/{ip}/release")
-async def release_address(ip: str, body: ActionBody, request: Request, current: dict = Depends(require_admin)):
-    if (ask := await _confirm(request, current, body)) is not None:
+async def release_address(ip: str, body: ReasonBody, request: Request, current: dict = Depends(require_admin)):
+    if (ask := step_up(request)) is not None:
         return ask
-    threat._blocked.pop(f"ip:{ip}", None)
-    await governance.record("security.address_released", f"Security: released {ip}", entity_type="addresses",
-                            details={"reason": body.reason.strip()})
+    async with operator_transaction(request, current):
+        await governance.record("security.address_released", f"Security: released {ip}", entity_type="addresses",
+                                details={"reason": body.reason})
+    threat._blocked.pop(f"ip:{ip}", None)  # after the audit record commits
     return {"ok": True}
