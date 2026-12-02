@@ -65,7 +65,7 @@ def test_worker_success_not_replaced_by_failed_run(monkeypatch):
     assert reading["backlog"] is None and reading["next_run"]
 
 
-def test_tls_exemption_is_not_an_incident_or_recovery(monkeypatch):
+def test_tls_exemption_clears_obsolete_incident_after_confirmation(monkeypatch):
     for mode, host in [("development", "db.example"), ("production", "127.0.0.1"),
                        ("production", "localhost"), ("production", "[::1]")]:
         monkeypatch.setenv("APP_ENV", mode)
@@ -75,7 +75,14 @@ def test_tls_exemption_is_not_an_incident_or_recovery(monkeypatch):
         incidents, clear = ops_alerts.evaluate(db={"status": "healthy", "tls": tls},
                                                api={}, probes=[], jobs=[], flows=[], th=merged(None))
         assert not any(i["service"] == "database_tls" for i in incidents)
-        assert "database_tls" not in clear
+        assert "database_tls" in clear
+        evidence = ops_alerts.Evidence()
+        failure = {"service": "database_tls", "observation": "old-1"}
+        evidence.update([failure], {})
+        opened, _ = evidence.update([{**failure, "observation": "old-2"}], {})
+        assert opened
+        assert evidence.update([], {"database_tls": "new-1"})[1] == []
+        assert evidence.update([], {"database_tls": "new-2"})[1] == ["database_tls"]
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db.example/db?sslmode=verify-full")
     assert ops_tls.client_tls(connection(encrypted=False))["status"] == "fail"
@@ -97,3 +104,16 @@ def test_worker_hung_or_overdue_is_not_healthy():
         assert "background_jobs" not in clear
     assert ops_jobs.service_health([good, disabled], now) == "healthy"
     assert ops_jobs.service_health([disabled], now) == "unknown"
+
+
+def test_billing_runtime_bound_is_separate_from_missed_schedule():
+    now = datetime.now(timezone.utc)
+    row = {"id": "billing_scheduler", "status": "running", "interval_seconds": 900,
+           "in_progress": True, "last_attempt": (now - timedelta(minutes=35)).isoformat()}
+    assert ops_jobs.assess(row, now) == ("unknown", None)  # first run still in progress
+    row["last_success"] = (now - timedelta(days=1)).isoformat()
+    assert ops_jobs.assess(row, now) == ("healthy", None)
+    row["last_attempt"] = (now - timedelta(hours=2, seconds=1)).isoformat()
+    assert ops_jobs.assess(row, now) == ("failed", "RunOverdue")
+    row.update(in_progress=False, next_run=(now - timedelta(minutes=31)).isoformat())
+    assert ops_jobs.assess(row, now) == ("failed", "NextCheckOverdue")
