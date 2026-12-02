@@ -212,7 +212,7 @@ export const webHomeStyles = StyleSheet.create({
     paddingHorizontal: 56,
   },
   ctaBtnPrimary: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#ABFB0A", // the dark palette's `cta` (brand lime, Dec 2026); this page is always dark
   },
   ctaBtnSecondary: {
     backgroundColor: "#E5E5E5",

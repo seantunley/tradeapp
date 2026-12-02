@@ -7,6 +7,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import AgreementModal from "@/src/components/AgreementModal";
+import BrandLogo from "@/src/components/BrandLogo";
 import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
 
 export default function AppLayout() {
@@ -83,12 +84,8 @@ export default function AppLayout() {
           <View style={webChromeStyles.topNavInner}>
             {/* Left: brand + portal label */}
             <View style={webChromeStyles.navLeft}>
-              <View style={webChromeStyles.brandRow}>
-                <Text style={webChromeStyles.brandTrade}>TRADE</Text>
-                <View style={webChromeStyles.brandBadge}>
-                  <Text style={webChromeStyles.brandBadgeText}>APP</Text>
-                </View>
-              </View>
+              {/* The Dec 2026 lockup, dark-surface version (the bar is always dark); the logo goes Home. */}
+              <BrandLogo size="md" variant="dark" linkToHome testID="web-top-nav-logo" />
               <Text style={webChromeStyles.portalLabel}>DEALER PORTAL</Text>
             </View>
             {/* Right: 5 native-styled tab items */}
@@ -301,29 +298,6 @@ const webChromeStyles = StyleSheet.create({
     alignItems: "center",
     gap: 16,
     minWidth: 0,
-  },
-  brandRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  brandTrade: {
-    color: "#FFFFFF",
-    fontSize: 18,
-    fontWeight: "800",
-    letterSpacing: 1,
-  },
-  brandBadge: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  brandBadgeText: {
-    color: "#151515",
-    fontSize: 14,
-    fontWeight: "800",
-    letterSpacing: 0.5,
   },
   portalLabel: {
     color: "#B9B9B9",
