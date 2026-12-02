@@ -19,7 +19,7 @@ const current = () => {
 };
 
 describe("toasts", () => {
-  afterEach(() => act(() => { current().forEach((t: any) => toast.dismiss(t.id)); }));
+  afterEach(async () => act(async () => { current().forEach((t: any) => toast.dismiss(t.id)); }));
 
   test("errors say why and what to do", () => {
     expect(describeError(http(409, "This invoice was paid meanwhile."))).toEqual({
@@ -38,14 +38,14 @@ describe("toasts", () => {
 
   test("shown with their detail, at most four, and dismissable", async () => {
     await render(<ToastHost />);
-    act(() => {
+    await act(async () => {
       toast.success("Saved", "Dealership details updated.");
       toast.error("Couldn't save the supplier", http(403, "Managers only."));
     });
     expect(screen.getByText("Dealership details updated.")).toBeTruthy();
     expect(screen.getByText("Managers only.")).toBeTruthy();
     expect(screen.getByText(/doesn't have permission/)).toBeTruthy();
-    act(() => { for (let i = 0; i < 5; i++) toast.info(`Note ${i}`); });
+    await act(async () => { for (let i = 0; i < 5; i++) toast.info(`Note ${i}`); });
     expect(current()).toHaveLength(4); // the oldest go first
     fireEvent.press(screen.getAllByLabelText("Dismiss message")[0]);
     expect(current()).toHaveLength(3);
@@ -53,7 +53,7 @@ describe("toasts", () => {
 
   test("only the topmost host shows them (a pop-up's own host while it is open)", async () => {
     const view = await render(<><ToastHost /><ToastHost /></>);
-    act(() => { toast.warning("Name required", "Enter the supplier's name."); });
+    await act(async () => { toast.warning("Name required", "Enter the supplier's name."); });
     expect(screen.getAllByText("Name required")).toHaveLength(1);
     view.unmount();
   });
