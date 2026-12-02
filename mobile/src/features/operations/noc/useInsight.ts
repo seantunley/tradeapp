@@ -1,4 +1,4 @@
-import { manualMonitoring, OperationsRefresh } from "../economy";
+import { manualMonitoring, monitoringTimeout, OperationsRefresh } from "../economy";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { apiFetch } from "@/src/api";
@@ -37,7 +37,7 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
         return;
       }
       controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), TIMEOUT_MS);
+      const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(TIMEOUT_MS));
       try {
         const data = (await apiFetch(path!, { signal: controller.signal })) as T;
         if (!stopped) setState({ key, data, failing: false, receivedAt: Date.now() });
