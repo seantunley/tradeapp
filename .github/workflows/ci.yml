@@ -116,7 +116,11 @@ jobs:
       - name: Lint (ratchet)
         run: |
           max=$(jq .eslint_errors ../.github/quality-baseline.json)
-          n=$(npx eslint . -f json | jq '[.[].errorCount] | add')
+          npx eslint . -f json > "$RUNNER_TEMP/eslint.json" || true
+          n=$(jq '[.[].errorCount] | add' "$RUNNER_TEMP/eslint.json")
+          # Each remaining error, so the list to fix is in the log (issue #36, R3-4)
+          jq -r --arg root "$PWD/" '.[] | .filePath as $f | .messages[] | select(.severity == 2)
+            | "\($f | ltrimstr($root)):\(.line) \(.ruleId // "-") \(.message)"' "$RUNNER_TEMP/eslint.json"
           echo "ESLint errors: $n (allowed: $max)"
           test "$n" -le "$max"
 

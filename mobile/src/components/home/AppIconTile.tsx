@@ -77,10 +77,10 @@ export default function AppIconTile({
   // and never blocks router.push. Haptic tick is provided by the
   // `TouchableOpacity` wrapper from HapticButtons.
   const handleTap = useCallback(() => {
-    scale.value = withSequence(
+    scale.set(withSequence(
       withTiming(0.92, { duration: 60 }),
       withSpring(1, { damping: 14, stiffness: 220 }),
-    );
+    ));
     onPress();
   }, [onPress, scale]);
 

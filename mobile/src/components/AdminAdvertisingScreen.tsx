@@ -6,6 +6,7 @@
 // -----------------------------------------------------------------------------
 import { formatZAR } from "@/src/utils/format";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View,
   Text,
@@ -106,7 +107,7 @@ export default function AdminAdvertisingScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const isWide = width >= 900;
 
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [slots, setSlots] = useState<AdSlot[]>([]);
   const [spec, setSpec] = useState<AdsSpec | null>(null);
@@ -114,29 +115,32 @@ export default function AdminAdvertisingScreen() {
   const [dealerships, setDealerships] = useState<Dealership[]>([]);
   const [editing, setEditing] = useState<AdSlot | null>(null);
 
+  const request = useCallback(
+    () => Promise.all([apiFetch("/api/admin/ads"), apiFetch("/api/admin/dealerships")]), []);
+  const apply = useCallback(([adsRes, dsRes]: any[]) => {
+    setSlots(adsRes.slots || []);
+    setSpec(adsRes.spec || null);
+    setMonthlyFee(Number(adsRes.monthly_fee_zar) || 1000);
+    const list: Dealership[] = (dsRes.dealerships || []).map((d: any) => ({
+      id: d.id, name: d.name, active: d.active !== false,
+    }));
+    list.sort((a, b) => a.name.localeCompare(b.name));
+    setDealerships(list);
+  }, []);
+  const fail = useCallback((e: any) => setError(e?.message || "Failed to load advertising slots"), []);
+  const opening = useLoadOnOpen(request, { apply, fail });
+
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const [adsRes, dsRes] = await Promise.all([
-        apiFetch("/api/admin/ads"),
-        apiFetch("/api/admin/dealerships"),
-      ]);
-      setSlots(adsRes.slots || []);
-      setSpec(adsRes.spec || null);
-      setMonthlyFee(Number(adsRes.monthly_fee_zar) || 1000);
-      const list: Dealership[] = (dsRes.dealerships || []).map((d: any) => ({
-        id: d.id, name: d.name, active: d.active !== false,
-      }));
-      list.sort((a, b) => a.name.localeCompare(b.name));
-      setDealerships(list);
+      apply(await request());
     } catch (e: any) {
-      setError(e?.message || "Failed to load advertising slots");
+      fail(e);
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
+  }, [request, apply, fail]);
+  const loading = refreshing || opening;
 
   const [sort, setSort] = useState<Sort | null>({ key: "slot", dir: "asc" });
   const slotState = (s: AdSlot): { label: string; tone: Tone; rank: number } =>

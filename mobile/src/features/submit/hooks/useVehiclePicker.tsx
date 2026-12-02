@@ -180,11 +180,8 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   // match is found and the user hasn't already overridden Make with
   // something else in the meantime, swap to canonical. If no match at
   // all (catalogue coverage gap), fall back to the raw scanned string.
-  useEffect(() => {
-    if (!pendingScannedMake) return;
-    const makes = options.makes || [];
-    if (makes.length === 0) return;
-    const match = makes.find(
+  if (pendingScannedMake && (options.makes || []).length > 0) {
+    const match = (options.makes || []).find(
       (m: any) => String(m).toLowerCase() === pendingScannedMake.toLowerCase(),
     );
     if (match) {
@@ -193,7 +190,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
       setMake((prev) => prev || pendingScannedMake);
     }
     setPendingScannedMake(null);
-  }, [options.makes, pendingScannedMake]);
+  }
   // Web desktop (>=1024px): in-page file-picker + decode fallback. On
   // native and narrow web, the Scan button still navigates to `scan.tsx`;
   // this handler is only wired into the web-desktop branch. See

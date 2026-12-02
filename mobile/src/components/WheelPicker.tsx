@@ -51,11 +51,15 @@ export default function WheelPicker<T extends string | number>({
 
   // Sync the wheel to the incoming value on open (BOTH platforms use
   // the same scroll-snap layout).
+  const [seen, setSeen] = useState<{ visible: boolean; value: T | null | undefined; count: number } | null>(null);
+  if (!seen || seen.visible !== visible || seen.value !== value || seen.count !== options.length) {
+    setSeen({ visible, value, count: options.length });
+    if (visible) setCurrent(options[Math.max(0, options.findIndex((o) => o === value))] ?? options[0] ?? null);
+  }
   useEffect(() => {
     if (!visible) return;
     const idx = Math.max(0, options.findIndex((o) => o === value));
     const snapIndex = idx === -1 ? 0 : idx;
-    setCurrent(options[snapIndex] ?? options[0] ?? null);
     lastScrollY.current = snapIndex * ITEM_HEIGHT;
     const t = setTimeout(() => {
       if (Platform.OS === "web") {
