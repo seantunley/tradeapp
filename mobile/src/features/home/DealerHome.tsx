@@ -41,7 +41,7 @@ export default function DealerHome() {
   const agent = isCoverAgent(user);
 
   const header = wide ? null : (
-    <View style={{ paddingHorizontal: 16, paddingTop: insets.top + 10, paddingBottom: 6 }}>
+    <View style={{ paddingHorizontal: 16, paddingTop: insets.top + 10, paddingBottom: 6, alignItems: "flex-start" }}>
       <BrandLogo size="md" variant="dark" testID="home-logo" />
     </View>
   );

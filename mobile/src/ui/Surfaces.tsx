@@ -9,7 +9,7 @@ export function Screen({ children, scroll = true, header, testID }: {
   children: React.ReactNode; scroll?: boolean; header?: React.ReactNode; testID?: string;
 }) {
   const body = (
-    <View style={{ width: "100%", maxWidth: LOOK.maxWidth, alignSelf: "center", paddingHorizontal: 16, paddingTop: 28,
+    <View style={{ flexGrow: 1, width: "100%", maxWidth: LOOK.maxWidth, alignSelf: "center", paddingHorizontal: 16, paddingTop: 28,
                    paddingBottom: 40, gap: 20 }}>
       {children}
     </View>
