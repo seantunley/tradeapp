@@ -72,6 +72,8 @@ export default function MonthYearPicker({
     const yi = years.indexOf(y);
     setMonthIndex(m);
     setYearIndex(yi >= 0 ? yi : 0);
+    monthDrum.sync(m * ITEM_HEIGHT);
+    yearDrum.sync((yi >= 0 ? yi : 0) * ITEM_HEIGHT);
     // Defer scroll until the ScrollView has laid out.
     setTimeout(() => {
       monthScrollRef.current?.scrollTo({ y: m * ITEM_HEIGHT, animated: false });
@@ -224,12 +226,9 @@ export function formatIsoMonthYear(v: string | null | undefined): string {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.65)" },
+  backdrop: { ...popupBackdrop },
   sheet: {
-    ...popupCard,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...popupCard(colors),
     paddingBottom: spacing.md,
   },
   header: {

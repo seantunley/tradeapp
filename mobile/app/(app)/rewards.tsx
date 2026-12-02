@@ -539,8 +539,8 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   emptyText: { color: colors.textSecondary, fontSize: 12, textAlign: "center", padding: spacing.lg },
 
   // Modal
-  modalBackdrop: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.5)" },
-  modalCard: { ...popupCard, backgroundColor: colors.bg, paddingBottom: spacing.lg },
+  modalBackdrop: { ...popupBackdrop },
+  modalCard: { ...popupCard(colors), paddingBottom: spacing.lg },
   modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
   modalTitle: { color: colors.text, fontSize: 16, fontWeight: "800", letterSpacing: 0.4, flex: 1 },
   modalHint: { color: colors.textSecondary, fontSize: 12, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

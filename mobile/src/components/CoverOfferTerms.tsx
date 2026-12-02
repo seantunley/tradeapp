@@ -187,12 +187,10 @@ const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     backdrop: {
       ...popupBackdrop,
-      backgroundColor: "rgba(0,0,0,0.55)",
     },
     sheet: {
-      ...popupCard,
+      ...popupCard(colors),
       maxWidth: 780, // the terms are long: a wider card where there is room
-      backgroundColor: colors.bg,
     },
     header: {
       flexDirection: "row",

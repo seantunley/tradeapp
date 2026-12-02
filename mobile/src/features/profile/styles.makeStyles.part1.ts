@@ -261,7 +261,6 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean) => StyleSheet.
   // Invoice-editor modal
   modalBackdrop: {
     ...popupBackdrop,
-    backgroundColor: "rgba(0,0,0,0.55)",
   },
   modalSheet: {
     // The palette exposes `card` / `paper` / `cardElev` — NOT `surface`
@@ -269,10 +268,7 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean) => StyleSheet.
     // transparent, which is what made the sheet see-through. `paper`
     // is our darkest "solid canvas" hue and the correct choice for a
     // full-height modal card.
-    ...popupCard,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...popupCard(colors),
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     paddingBottom: Platform.OS === "ios" ? 24 : 12,

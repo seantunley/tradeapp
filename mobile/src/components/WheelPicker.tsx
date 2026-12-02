@@ -60,6 +60,7 @@ export default function WheelPicker<T extends string | number>({
     const snapIndex = idx === -1 ? 0 : idx;
     setCurrent(options[snapIndex] ?? options[0] ?? null);
     lastScrollY.current = snapIndex * ITEM_HEIGHT;
+    drum.sync(snapIndex * ITEM_HEIGHT);
     const t = setTimeout(() => {
       if (Platform.OS === "web") {
         try {
@@ -103,6 +104,7 @@ export default function WheelPicker<T extends string | number>({
 
   const scrollToIndex = (i: number) => {
     lastScrollY.current = i * ITEM_HEIGHT;
+    drum.sync(i * ITEM_HEIGHT);
     if (Platform.OS === "web") {
       try {
         webScrollRef.current?.scrollTo?.({ y: i * ITEM_HEIGHT, animated: true });
@@ -147,9 +149,6 @@ export default function WheelPicker<T extends string | number>({
               {/* Fixed selection rail (top + bottom border) */}
               <View pointerEvents="none" style={styles.rail} />
 
-              {/* Fade edges */}
-              <View pointerEvents="none" style={styles.fadeTop} />
-              <View pointerEvents="none" style={styles.fadeBottom} />
 
               <Animated.ScrollView
                 ref={webScrollRef as any}
@@ -266,12 +265,9 @@ export default function WheelPicker<T extends string | number>({
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.85)" },
+  backdrop: { ...popupBackdrop },
   card: {
-    ...popupCard,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    ...popupCard(colors),
     maxWidth: 720,
     width: "100%",
     alignSelf: "center",
@@ -284,7 +280,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.paper,
   },
   title: {
     color: colors.text,
@@ -307,6 +302,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: colors.borderLight,
+    backgroundColor: "rgba(127,127,127,0.12)",
     backgroundColor: colors.paper,
   },
   fadeTop: {
