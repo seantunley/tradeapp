@@ -1,0 +1,179 @@
+name: Container validation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tradeapp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build backend container
+        run: docker build --pull -f backend/Dockerfile -t tradeapp-api:ci .
+      - name: Verify non-root Chromium and dependencies
+        run: |
+          docker run --rm tradeapp-api:ci python -c "import os, importlib.util; assert importlib.util.find_spec('pip') is None; assert os.getuid() != 0; assert not os.access('/app/backend', os.W_OK); assert not os.access('/app/mobile/assets', os.W_OK); assert not os.path.exists('/app/backend/.cors-origins'); assert not os.access('/app/backend/server.py', os.W_OK); from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(args=['--disable-dev-shm-usage']); page=b.new_page(); page.set_content('<h1>OK</h1>'); assert page.locator('h1').inner_text()=='OK'; b.close(); p.stop()"
+      - name: Enable verified TLS on disposable PostgreSQL
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          tls="$(mktemp -d)"
+          echo "CI_TLS_DIR=$tls" >> "$GITHUB_ENV"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=TradeApp-CI-CA \
+            -addext basicConstraints=critical,CA:TRUE -keyout "$tls/ca.key" -out "$tls/ca.crt"
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=tradeapp-ci-db \
+            -keyout "$tls/server.key" -out "$tls/server.csr"
+          printf 'subjectAltName=DNS:tradeapp-ci-db\nextendedKeyUsage=serverAuth\n' > "$tls/ext"
+          openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" \
+            -CAcreateserial -days 1 -extfile "$tls/ext" -out "$tls/server.crt"
+          docker cp "$tls/server.crt" "$PG_CONTAINER:/tmp/tradeapp-ci-server.crt"
+          docker cp "$tls/server.key" "$PG_CONTAINER:/tmp/tradeapp-ci-server.key"
+          docker exec -u root "$PG_CONTAINER" chown postgres:postgres /tmp/tradeapp-ci-server.crt /tmp/tradeapp-ci-server.key
+          docker exec -u root "$PG_CONTAINER" chmod 600 /tmp/tradeapp-ci-server.key
+          docker exec -u postgres "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c "ALTER SYSTEM SET ssl_cert_file = '/tmp/tradeapp-ci-server.crt'"
+          docker exec -u postgres "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c "ALTER SYSTEM SET ssl_key_file = '/tmp/tradeapp-ci-server.key'"
+          docker exec -u postgres "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c "ALTER SYSTEM SET ssl = 'on'"
+          docker exec -u postgres "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c "SELECT pg_reload_conf()"
+          chmod 644 "$tls/ca.crt"
+          for i in $(seq 1 20); do
+            if docker exec -u postgres "$PG_CONTAINER" psql -At -U postgres -c "SHOW ssl" | grep -qx on; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Boot container in development and production mode on PostgreSQL 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker logs tradeapp-ci 2>/dev/null || true; docker rm -f tradeapp-ci 2>/dev/null || true' EXIT
+          for mode in development production; do
+            db_url=postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test
+            if [ "$mode" = production ]; then
+              db_url='postgresql://postgres:postgres@tradeapp-ci-db:5432/tradeapp_test?sslmode=verify-full'
+            fi
+            docker run -d --name tradeapp-ci --network host --add-host tradeapp-ci-db:127.0.0.1 \
+              -v "$CI_TLS_DIR/ca.crt:/ci-ca.crt:ro" -e SSL_CERT_FILE=/ci-ca.crt \
+              -e APP_ENV="$mode" -e DATABASE_URL="$db_url" \
+              -e DB_NAME="tradeapp_container_${mode}" -e DB_POOL_SIZE=10 -e PORT=8000 \
+              -e JWT_SECRET="$(openssl rand -hex 48)" \
+              -e PUBLIC_PDF_SECRET="$(openssl rand -hex 48)" \
+              -e MFA_ENCRYPTION_KEY="$(openssl rand -base64 32 | tr '+/' '-_')" \
+              -e ADMIN_PASSWORD="$(openssl rand -hex 24)" \
+              -e ADMIN_EMAIL=container-ci@example.invalid \
+              -e WEBAUTHN_RP_ID=app.tradeapp.example \
+              -e WEBAUTHN_ORIGINS=https://app.tradeapp.example \
+              -e APP_BASE_URL=https://app.tradeapp.example -e APP_PUBLIC_URL=https://app.tradeapp.example \
+              -e EXPO_PUBLIC_APP_URL=https://app.tradeapp.example -e PUBLIC_BASE_URL=https://api.tradeapp.example \
+              -e CORS_ALLOWED_ORIGINS=https://app.tradeapp.example \
+              -e LIVE_LISTINGS_ENABLED=false -e AI_CHATGPT_SUBSCRIPTION=off \
+              -e THREAT_DETECTION_MODE=observe -e KREDO_CARTRUST_SKIP_HMAC=false \
+              tradeapp-api:ci
+            ready=0
+            for i in $(seq 1 150); do
+              if curl -fsS --max-time 5 http://127.0.0.1:8000/api/operations/ready > /tmp/tradeapp-ready.json; then
+                jq -e '.status == "ready" and .checks.database == "writable" and .checks.schema == "present"' /tmp/tradeapp-ready.json
+                curl -fsS --max-time 5 http://127.0.0.1:8000/api/operations/live
+                ready=1
+                break
+              fi
+              test "$(docker inspect -f '{{.State.Running}}' tradeapp-ci)" = true
+              sleep 2
+            done
+            test "$ready" = 1
+            if [ "$mode" = production ]; then
+              docker exec -i tradeapp-ci python - <<'PY'
+          import asyncio
+          import io
+          from pathlib import Path
+          import pdfplumber
+          from PIL import Image
+          from core.db import client
+          from core.config import KREDO_SPECS_PATH
+          from core.util import _read_kredo_specs
+          from routes.vehicles import _write_kredo_specs
+          from core.pdf_support import MAKE_ICON_WHITELIST, _resolve_make_icon_path
+          from pdf_valuation import build_valuation_pdf
+
+          async def smoke():
+              pool = await client._pool.get()
+              async with pool.acquire() as conn:
+                  assert await conn.fetchval("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+              assert KREDO_SPECS_PATH.parent == Path('/var/lib/tradeapp')
+              rows = _read_kredo_specs()
+              assert rows
+              _write_kredo_specs(rows)
+              assert _read_kredo_specs() == rows
+              assert list(KREDO_SPECS_PATH.parent.glob(KREDO_SPECS_PATH.name + '.bak-*'))
+              logo = Path("/app/mobile/assets/images/logo-tradeapp.png")
+              for make in MAKE_ICON_WHITELIST:
+                  assert _resolve_make_icon_path(make), make
+              icon = _resolve_make_icon_path("Toyota")
+              with Image.open(logo) as img:
+                  logo_size = img.size
+              with Image.open(icon) as img:
+                  icon_size = img.size
+              pdf = await build_valuation_pdf({
+                  "id": "ci-valuation", "reference": "TA-CI", "year": 2019,
+                  "make_name": "Toyota", "model_name": "Corolla", "mileage": 84500,
+                  "status": "priced", "price": 185000, "photos": {},
+              }, [])
+              with pdfplumber.open(io.BytesIO(pdf)) as doc:
+                  images = doc.pages[0].images
+                  assert len(images) >= 2, "Missing branding in valuation PDF"
+                  sizes = {tuple(image["srcsize"]) for image in images}
+                  assert logo_size in sizes and icon_size in sizes, sizes
+              await client._pool.close()
+
+          asyncio.run(smoke())
+          PY
+              # The designated web origin is allowed; real production origins are not.
+              curl -fsS -D /tmp/cors-ok -o /dev/null -X OPTIONS http://127.0.0.1:8000/api/operations/ready \
+                -H 'Origin: https://app.tradeapp.example' -H 'Access-Control-Request-Method: GET'
+              grep -iq '^access-control-allow-origin: https://app.tradeapp.example' /tmp/cors-ok
+              code=$(curl -sS -D /tmp/cors-denied -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1:8000/api/operations/ready \
+                -H 'Origin: https://www.tradeapp.co.za' -H 'Access-Control-Request-Method: GET')
+              test "$code" = 400
+              ! grep -iq '^access-control-allow-origin:' /tmp/cors-denied
+            fi
+            docker logs tradeapp-ci
+            docker rm -f tradeapp-ci
+          done
+      - name: Scan image for fixable high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: tradeapp-api:ci
+          format: json
+          output: trivy.json
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          scan-type: image
+          scanners: vuln
+      - name: Print vulnerability locations
+        if: always()
+        shell: bash
+        run: |
+          if [ -f trivy.json ]; then
+            jq -c '.Results[] | .Target as $target | (.Vulnerabilities // [])[] | {Target: $target, VulnerabilityID, PkgName, InstalledVersion, FixedVersion, PkgPath, Severity}' trivy.json
+          fi
