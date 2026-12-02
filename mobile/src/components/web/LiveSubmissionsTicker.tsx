@@ -141,7 +141,7 @@ export default function LiveSubmissionsTicker() {
   }, [fetchEntries]);
 
   useEffect(() => {
-    if (Platform.OS !== "web") return;
+    if (Platform.OS !== "web" || process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true") return;
     const id = setInterval(() => {
       if (typeof document === "undefined") return;
       if (document.visibilityState !== "visible") return;

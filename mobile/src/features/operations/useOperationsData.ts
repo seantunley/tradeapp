@@ -1,3 +1,4 @@
+import { manualMonitoring } from "./economy";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { hidden } from "./noc/useInsight";
@@ -70,7 +71,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
         if (!stopped) setFailing(true);
       } finally {
         clearTimeout(timeout);
-        if (!stopped) timer = setTimeout(poll, POLL_MS);
+        if (!stopped && !manualMonitoring()) timer = setTimeout(poll, POLL_MS);
       }
     }
     poll();
@@ -98,7 +99,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
       // Keep what is already on screen when a refresh fails.
       if (h.status === "fulfilled" && Array.isArray(h.value?.points)) setHistory(h.value.points);
       if (d.status === "fulfilled" && d.value) setDeployments(d.value);
-      timer = setTimeout(poll, SLOW_POLL_MS);
+      if (!manualMonitoring()) timer = setTimeout(poll, SLOW_POLL_MS);
     }
     poll();
     return () => {

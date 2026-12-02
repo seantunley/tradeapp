@@ -46,6 +46,9 @@ export type Snapshot = {
   database: {
     status: string;
     latency_ms: number | null;
+    observed_at?: number;
+    last_checked_at?: number | null;
+    measurement?: "on_demand_only";
     size_bytes: number | null;
     pool_size?: number;
     pool_idle?: number;
@@ -61,6 +64,7 @@ export type Snapshot = {
   incidents: Observation[];
   deployment: { version: string | null; region: string | null };
   /** error: the exception class a failed job ended with. */
+  economy?: { enabled: boolean; billing_interval_seconds: number; background_database_probes?: boolean };
   jobs: { id: string; status: string; error?: string; enabled?: boolean; health?: "healthy" | "failed" | "unknown" | "disabled"; health_error?: string | null; last_attempt?: string; last_success?: string; last_finished?: string; next_run?: string | null; in_progress?: boolean; last_error?: string | null; backlog?: number | null }[];
   modules: Record<string, { requests: number; errors: number }>;
   /** Per route over the last minute (core/ops_telemetry.py). */

@@ -33,6 +33,10 @@ APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
 if APP_ENV not in APP_ENVS:  # a typo ("prod", "production ") must not quietly switch production checks off
     raise RuntimeError(f"APP_ENV must be one of {', '.join(APP_ENVS)}, not {APP_ENV!r}.")
 IS_PRODUCTION = APP_ENV == "production"
+# Cost controls are independent of security mode, and opt-in only.
+from core import economy  # noqa: E402
+APP_ECONOMY_MODE = economy.enabled()
+BILLING_SCHEDULER_INTERVAL_SECONDS = economy.billing_interval()
 # Threat detection (core/threat.py): "observe" (the default) records findings and restricts nobody; "enforce" also
 # throttles, holds and locks. Anything else stops start-up.
 THREAT_DETECTION_MODE = os.environ.get("THREAT_DETECTION_MODE", "observe").strip().lower()

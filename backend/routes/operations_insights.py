@@ -80,19 +80,19 @@ _RANK = {"failed": 3, "degraded": 2, "healthy": 1, "unknown": 0}
 
 def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict]:
     """Each service's status and what it rests on. The API from its last complete minute of requests; the database
-    from its 5-second probe; a service with providers (operations_catalogue `measured_by`) from their measured calls
+    from its most recent actual probe; a service with providers (operations_catalogue `measured_by`) from their measured calls
     over the last 5 minutes against the provider thresholds. A configured health probe counts too: the worse of the
     two wins. No calls is said as such, never shown as healthy or as "not monitored"."""
     from core.operations_catalogue import CATALOGUE
+    from routes.operations import database_probe_source
     out = {s["id"]: dict(s) for s in snap["services"]}
     api, db = snap["api"], snap["database"]
     out["api"] = {**out.get("api", {}), "source": (
         f"measured: {api['requests']} requests in the last minute, {api['errors'] or 0} server errors"
         + (f", slowest 5% {api['p95_ms']:g} ms" if api.get("p95_ms") is not None else "")
         if api.get("requests") else "no app requests in the last complete minute (the console's own are not counted)")}
-    out["database"] = {**out.get("database", {}), "source": (
-        f"probed every 5 s: answered in {db['latency_ms']:g} ms" if db.get("latency_ms") is not None
-        else "probed every 5 s: no answer")}
+    out["database"] = {**out.get("database", {}), "source":
+                       database_probe_source(db, bool((snap.get("economy") or {}).get("enabled")))}
     warn_rate, crit_rate = th["provider_error_rate"]["warn"], th["provider_error_rate"]["crit"]
     warn_ms, crit_ms = th["provider_p95_ms"]["warn"], th["provider_p95_ms"]["crit"]
 

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { manualMonitoring, OperationsRefresh } from "../economy";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
@@ -19,6 +20,7 @@ export type Insight<T> = { data: T | null; failing: boolean; receivedAt: number 
  */
 export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> {
   const { user } = useAuth();
+  const { revision } = useContext(OperationsRefresh);
   const key = path && user?.id ? user.id + " " + path : null;
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
@@ -43,7 +45,7 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
         if (!stopped) setState((s) => (s.key === key ? { ...s, failing: true } : { key, data: null, failing: true, receivedAt: null }));
       } finally {
         clearTimeout(timeout);
-        if (!stopped) timer = setTimeout(poll, everyMs);
+        if (!stopped && !manualMonitoring()) timer = setTimeout(poll, everyMs);
       }
     }
     poll();
@@ -52,6 +54,6 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [key, path, everyMs, nonce]);
+  }, [key, path, everyMs, nonce, revision]);
   return state.key === key ? { ...state, reload } : { data: null, failing: false, receivedAt: null, reload };
 }

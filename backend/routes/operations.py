@@ -123,12 +123,36 @@ async def database_probe():
         _probe_cache = (time.monotonic(), result)
         return result
 
-async def collect():
+def database_probe_source(db, on_demand=False):
+    """Describe a reading, not a promised polling cadence."""
+    checked = db.get("observed_at") or db.get("last_checked_at")
+    when = datetime.fromtimestamp(checked, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC") if checked is not None else None
+    if db.get("status") == "unknown":
+        prefix = "On-demand probe" if on_demand else "Database probe"
+        return prefix + (" — not currently measured; last checked at " + when
+                         if when else " — not currently measured; no reading yet")
+    result = f"answered in {db['latency_ms']:g} ms" if db.get("latency_ms") is not None else "no answer"
+    prefix = "On-demand probe" if on_demand else "Database probe"
+    return prefix + (" — last checked at " + when if when else "") + ": " + result
+
+
+async def collect(*, background: bool = False):
     from routes.operations_thresholds import ALERTING, effective
-    th, th_source = await effective()
-    db = await database_probe()
+    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    passive = background and APP_ECONOMY_MODE
+    if passive:
+        # Heartbeats and incident persistence continue on the independent store.
+        # Never acquire a primary connection here, even to read thresholds.
+        th, th_source = await effective(allow_db=False)
+        db = {"status": "unknown", "latency_ms": None, "size_bytes": None,
+              "last_checked_at": _probe_cache[1].get("observed_at") if _probe_cache else None,
+              "measurement": "on_demand_only"}
+        providers = await provider_health(allow_probes=False)
+    else:
+        th, th_source = await effective()
+        db = await database_probe()
+        providers = await provider_health()
     api = request_metrics()
-    providers = await provider_health()
     jobs = job_health()
     if jobs:
         from core.ops_jobs import service_health
@@ -150,11 +174,13 @@ async def collect():
     modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
                for r in ops_telemetry.modules.summary(1, now=minute)}
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
+            "economy": {"enabled": APP_ECONOMY_MODE, "billing_interval_seconds": BILLING_SCHEDULER_INTERVAL_SECONDS,
+                        "background_database_probes": not APP_ECONOMY_MODE},
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
             "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents, "clear": clear,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
-                         {"id": "database", "status": db["status"]}] + providers,
+                         {"id": "database", "status": db["status"], "source": database_probe_source(db, APP_ECONOMY_MODE)}] + providers,
             "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"),
                            "region": os.getenv("VERCEL_REGION") or os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION")},
             # What this server can do: alerts need the operations store (incidents) and a webhook (sending); the
@@ -210,6 +236,19 @@ def _check_certificates() -> None:
 
 
 async def collector_loop():
+    from core.config import APP_ECONOMY_MODE
+    last_warning = None
+
+    def warn(message):
+        # Governance persists warning logs to the primary. Avoid a failed
+        # operations store causing a write every five seconds in economy mode.
+        nonlocal last_warning
+        now = time.monotonic()
+        if not APP_ECONOMY_MODE or last_warning is None or now - last_warning >= 3600:
+            import logging
+            logging.getLogger("operations").warning(message)
+            last_warning = now
+
     if not os.getenv("OPS_DATABASE_URL"):
         import logging
         logging.getLogger("operations").warning(
@@ -219,18 +258,17 @@ async def collector_loop():
             try:
                 if os.getenv("OPS_DATABASE_URL"):
                     _check_certificates()
-                    snap = await collect()
+                    snap = await collect(background=True)
                     # Opened or cleared only on CONFIRM distinct readings in a row (core/ops_alerts.Evidence).
                     snap["incidents"], snap["cleared"] = _evidence.update(snap["incidents"], snap.pop("clear"))
                     await store.publish(snap, history_minutes(store.written_through, snap["database"]))
                     await store.notify()
+                    last_warning = None
             except SchemaOutdated as e:
-                import logging
-                logging.getLogger("operations").warning(str(e))
+                warn(str(e))
             except Exception:
                 # Operations must never stop the business runtime. Do not log DSNs or provider responses.
-                import logging
-                logging.getLogger("operations").warning("Operations collector failed")
+                warn("Operations collector failed")
             await asyncio.sleep(5)
     finally:
         try:

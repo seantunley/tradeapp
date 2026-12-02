@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { manualMonitoring, OperationsRefresh } from "./economy";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/src/api";
 
 const POLL_MS = 15000;
@@ -84,6 +85,8 @@ function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>) {
  * cursor); an action or refresh starts again from the newest page.
  */
 export function useSecurityData(enabled: boolean) {
+  const { revision } = useContext(OperationsRefresh);
+  const lastRevision = useRef(revision);
   const [data, setData] = useState<SecurityData | null>(null);
   const [receivedAt, setReceivedAt] = useState<number | null>(null);
   const [failing, setFailing] = useState(false);
@@ -100,6 +103,13 @@ export function useSecurityData(enabled: boolean) {
     setOlderCursor(undefined);
     setRefreshKey((k) => k + 1);
   }, []);
+
+  useEffect(() => {
+    if (revision !== lastRevision.current) {
+      lastRevision.current = revision;
+      refresh();
+    }
+  }, [revision, refresh]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -121,7 +131,7 @@ export function useSecurityData(enabled: boolean) {
         if (current) setFailing(true);
       } finally {
         clearTimeout(timeout);
-        if (current) timer = setTimeout(poll, POLL_MS);
+        if (current && !manualMonitoring()) timer = setTimeout(poll, POLL_MS);
       }
     }
     poll();
