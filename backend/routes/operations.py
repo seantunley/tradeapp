@@ -16,6 +16,7 @@ from core.operations_deployments import deployments
 from pydantic import BaseModel, Field, StringConstraints
 from core.auth import require_admin
 from core.db import client
+from core.economy import connection_budget, diagnostic_budget
 
 router = APIRouter(prefix="/operations", tags=["operations"])
 _probe_lock = asyncio.Lock()
@@ -91,10 +92,11 @@ async def database_probe():
         if _probe_cache and time.monotonic() - _probe_cache[0] < 5:
             return _probe_cache[1]
         start = time.monotonic()
+        deadline = diagnostic_budget(3)
         try:
-            async with asyncio.timeout(3):
+            async with asyncio.timeout(deadline):
                 pool = await client._pool.get()
-                async with pool.acquire(timeout=2) as conn:
+                async with pool.acquire(timeout=connection_budget(2)) as conn:
                     await conn.fetchval("SELECT 1", timeout=1)
                     from core.ops_tls import client_tls
                     tls = client_tls(conn)
@@ -119,7 +121,7 @@ async def database_probe():
                           "pool_size": pool.get_size(), "pool_idle": pool.get_idle_size(),
                           "pool_max": pool.get_max_size()}
         except Exception:
-            result = {"status": "failed", "latency_ms": None, "size_bytes": None, "observed_at": time.time()}
+            result = {"status": "failed", "latency_ms": None, "size_bytes": None, "observed_at": time.time(), "probe_timeout_seconds": deadline}
         _probe_cache = (time.monotonic(), result)
         return result
 
