@@ -130,7 +130,10 @@ async def retention_loop(db) -> None:
             with governance.system_actor("trash-retention"):
                 async for e in db[TRASH].find({"deleted_at": {"$lt": cutoff}}, {"id": 1}):
                     await purge(db, e["id"], f"older than the {TRASH_RETENTION_DAYS}-day retention period")
-            backlog = await asyncio.wait_for(db[TRASH].count_documents({"deleted_at": {"$lt": cutoff}}), timeout=2)
+            try:
+                backlog = await asyncio.wait_for(db[TRASH].count_documents({"deleted_at": {"$lt": cutoff}}), timeout=2)
+            except Exception:
+                pass  # a missing measurement does not make a successful sweep fail
         except Exception as exc:
             error = type(exc).__name__
             logger.exception("Trash retention sweep failed; entries were left in place and are retried tomorrow")
