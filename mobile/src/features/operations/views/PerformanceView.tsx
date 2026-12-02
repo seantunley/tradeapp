@@ -1,7 +1,7 @@
 import React from "react";
 import { Text, View } from "react-native";
 import { LatencyChart } from "../LatencyChart";
-import { LIMITS, formatBytes, formatDateTime, formatNumber, formatPercent, levelOf, parseTime, serviceName } from "../model";
+import { LIMITS, formatBytes, formatDateTime, formatNumber, formatPercent, parseTime, serviceName } from "../model";
 import type { OperationsData } from "../useOperationsData";
 import { Card, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
 
