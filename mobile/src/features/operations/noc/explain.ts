@@ -138,7 +138,9 @@ function jobs(report: Partial<Snapshot> | null | undefined, label: string) {
     meaning:
       "Background jobs (trash clean-up, the billing schedule) run inside the API server. A task crashed, a check failed, or its schedule is overdue.",
     evidence: failed.length
-      ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) + ": " + (j.health_error ?? j.last_error ?? j.error ?? "an error") + ".")
+      ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) +
+          (j.status === "failed" ? " stopped with " : ": ") +
+          (j.health_error ?? j.last_error ?? j.error ?? "an error") + ".")
       : [label + ": no job is failing in its latest report."],
     steps: [
       "Find the error in " + LOGS + ": search for the job's name.",
