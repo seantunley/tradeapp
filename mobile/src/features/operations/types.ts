@@ -48,6 +48,7 @@ export type Snapshot = {
     latency_ms: number | null;
     observed_at?: number;
     last_checked_at?: number | null;
+    probe_timeout_seconds?: number;
     measurement?: "on_demand_only";
     size_bytes: number | null;
     pool_size?: number;
