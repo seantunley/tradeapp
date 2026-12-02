@@ -135,7 +135,7 @@ jobs:
                   assert len(images) >= 2, "Missing branding in valuation PDF"
                   sizes = {tuple(image["srcsize"]) for image in images}
                   assert logo_size in sizes and icon_size in sizes, sizes
-              await client.close()
+              await client._pool.close()
 
           asyncio.run(smoke())
           PY
