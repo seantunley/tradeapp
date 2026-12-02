@@ -96,7 +96,7 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
           <StatTile big label="Server error rate" value={fmt.rate(errRate)} level={levelFor(th, "api_error_rate", errRate)} note={`${errors} errors, 5 min`} />
           <StatTile big label="Slowest 5% of requests" value={p95 == null ? "n/a" : fmt.ms(p95)} level={levelFor(th, "api_p95_ms", p95)} />
           <StatTile big label="Database" value={dbMs == null ? "down" : fmt.ms(dbMs)} level={dbMs == null ? "down" : levelFor(th, "db_latency_ms", dbMs)} />
-          <StatTile big label="Database TLS" value={ops.data?.database.tls?.status === "ok" ? "Verified" : ops.data?.database.tls?.status === "fail" ? "Failed" : "Unknown"}
+          <StatTile big label="Database TLS" value={ops.data?.database.tls?.status === "ok" ? "Verified" : ops.data?.database.tls?.status === "fail" ? "Failed" : ops.data?.database.tls?.status === "not_required" ? "Not required" : "Unknown"}
             level={ops.data?.database.tls?.status === "ok" ? "ok" : ops.data?.database.tls?.status === "fail" ? "down" : "none"} note={ops.data?.database.tls?.detail} />
           <StatTile big label="Open incidents" value={String(issues.length)} level={issues.length ? "down" : "ok"} />
         </Grid>
