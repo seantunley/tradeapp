@@ -95,6 +95,7 @@ jobs:
       - name: Type check (ratchet)
         run: |
           max=$(jq .typescript_errors ../.github/quality-baseline.json)
+          npx tsc --noEmit -p tsconfig.json | grep "error TS" | head -20 || true  # TEMPORARY: list them (#137)
           n=$(npx tsc --noEmit -p tsconfig.json | grep -c "error TS" || true)
           echo "TypeScript errors: $n (allowed: $max)"
           test "$n" -le "$max"
