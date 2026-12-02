@@ -14,7 +14,6 @@ from core.config import ARCHIVE_AFTER_DAYS, BILLING_FEE_ZAR, logger
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push, send_push_gated
-from core.storage import _valid_front_photo
 from core.util import is_billable, now_utc
 from core.vin import clean_vin
 
@@ -199,15 +198,14 @@ async def admin_list_submissions(
     Query param `bucket` (default 'all'): filter the returned list to a single
     silo. Counts always cover the full dataset so the UI can render badges.
     """
-    subs = await db.submissions.find({}, {"_id": 0}).sort("created_at", -1).to_list(4000)
+    # Photos stay in the database (#160): the row shows the small thumbnail made at submission time.
+    subs = await db.submissions.find({}, {"_id": 0, "photos": 0}).sort("created_at", -1).to_list(4000)
     counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
     for s in subs:
         b = compute_bucket(s)
         s["bucket"] = b
         s["billable"] = is_billable(s)
-        photos = s.pop("photos", {}) or {}
-        front = photos.get("front") or None
-        s["front_photo"] = _valid_front_photo(front)
+        s["front_photo"] = s.pop("thumbnail", None)
         counts[b] = counts.get(b, 0) + 1
     if bucket and bucket != "all":
         subs = [s for s in subs if s["bucket"] == bucket]

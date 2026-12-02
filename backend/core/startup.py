@@ -151,6 +151,37 @@ async def _first_security_operator() -> None:
     logger.warning("Security operator granted to the seeded admin: this server had none (first operator).")
 
 
+_BACKGROUND: set = set()  # strong references, so a running start-up task isn't garbage-collected
+
+
+async def _backfill_thumbnails(batch: int = 25) -> int:
+    """List rows show a small `thumbnail` made at submission time (#160); give one to submissions made before it
+    existed. Runs after start-up, `batch` at a time, so at most `batch` sets of full photos are ever in memory.
+    Idempotent: a row is only written while it still has no thumbnail. Returns how many rows it filled."""
+    from core.storage import thumbnail
+    done = 0
+    missing = {"thumbnail": {"$exists": False}}
+    while rows := await db.submissions.find(missing, {"_id": 1, "photos": 1}).limit(batch).to_list(batch):
+        for s in rows:
+            thumb = await asyncio.to_thread(thumbnail, s.get("photos"))
+            await db.submissions.update_one({"_id": s["_id"], **missing}, {"$set": {"thumbnail": thumb}})
+        done += len(rows)
+    if done:
+        logger.info("Thumbnails made for %d older submissions (#160)", done)
+    return done
+
+
+def _start_thumbnail_backfill() -> None:
+    async def run():
+        try:
+            await _backfill_thumbnails()
+        except Exception:
+            logger.exception("Thumbnail backfill stopped; it resumes on the next start (#160)")
+    task = asyncio.create_task(run(), name="thumbnail-backfill")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
@@ -188,6 +219,7 @@ async def _seed_and_migrate():
     await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
+    _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

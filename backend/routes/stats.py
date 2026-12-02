@@ -12,7 +12,6 @@ from core.dealerships import _get_user_dealership_id
 from core.tenancy import visible_dealerships
 from core.deals import _compute_deal_profit, auto_expire_pending_deal_outcomes
 from core.report_catalog import REPORT_CATALOG
-from core.storage import _valid_front_photo
 from core.util import is_billable, parse_iso
 
 router = APIRouter()
@@ -225,7 +224,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
         "make_name": 1, "model_name": 1, "derivative_name": 1,
         "year": 1, "mileage": 1, "colour": 1,
         "price": 1, "priced_at": 1, "status": 1,
-        "photos": 1,
+        "thumbnail": 1,
         "deal": 1,
         "dealer_offer_zar": 1,
         "submitted_by_name": 1,
@@ -234,7 +233,6 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
     async for s in db.submissions.find(query, projection):
         deal = s.get("deal") or {}
         done_val = deal.get("done")
-        photos = s.get("photos") or {}
         row = {
             "id": s.get("id"),
             "reference": s.get("reference"),
@@ -247,7 +245,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
             "price": s.get("price"),
             "priced_at": s.get("priced_at"),
             "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
-            "front_photo": _valid_front_photo(photos.get("front") or photos.get("side")),
+            "front_photo": s.get("thumbnail"),  # small JPEG made at submission time (#160)
             "sold": deal.get("sold") is True,
             "recon_cost_zar": deal.get("recon_cost_zar"),
             "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)

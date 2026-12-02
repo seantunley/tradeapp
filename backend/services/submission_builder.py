@@ -9,7 +9,7 @@ from models.submission import VehicleSubmission
 from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
-from core.storage import _looks_like_base64_image, store_image, store_photos
+from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
 
 
@@ -108,6 +108,7 @@ async def _build_submission_doc(
         total_recon = sum((r.get("amount_zar", 0) or 0) for r in payload.reconditioning_items)
     # Store photos (core.storage: in the database for now, R2 later).
     photos_uploaded = await asyncio.to_thread(store_photos, payload.photos, sub_id)
+    list_thumbnail = await asyncio.to_thread(thumbnail, payload.photos)  # what list rows show (#160)
     license_disk_uploaded = await asyncio.to_thread(store_image, 
         payload.license_disk_data,
         folder=f"fourbuy/submissions/{sub_id}",
@@ -282,6 +283,7 @@ async def _build_submission_doc(
         # Photos & mileage
         "mileage": payload.mileage,
         "photos": photos_uploaded,
+        "thumbnail": list_thumbnail,
         "status": "pending",
         "price": None,
         "price_notes": None,
