@@ -43,7 +43,7 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
     crit = {k: v["crit"] for k, v in th.items()}
     probe_obs = str(db.get("observed_at") or reading)
     if db.get("status") == "failed":
-        add("P1", "database", "The database did not answer its test query within 3 seconds", probe_obs)
+        add("P1", "database", f"The database did not answer its test query (deadline {db.get('probe_timeout_seconds', 3):g} seconds)", probe_obs)
     elif db.get("latency_ms") is not None and db["latency_ms"] > crit["db_latency_ms"]:
         add("P2", "database", f"The database answered in {db['latency_ms']:g} ms (critical {crit['db_latency_ms']:g} ms)",
             probe_obs)
