@@ -89,7 +89,7 @@ function api(report: Partial<Snapshot> | null | undefined, label: string): Pick<
     const at = parseTime(r.last_server_error);
     evidence.push(r.key + ": " + r.server_errors + " of " + r.requests + " failed" + (at != null ? ", last at " + formatDateTime(at) : "") + ".");
   }
-  for (const r of slow) if (!failing.includes(r)) evidence.push(r.key + ": slowest 5% took " + formatMs(r.p95_ms) + ".");
+  for (const r of slow) if (!failing.includes(r)) evidence.push(r.key + ": slowest 5% of " + r.requests + " requests took " + formatMs(r.p95_ms) + ".");
   if (a && !a.errors && (a.p95_ms == null || a.p95_ms <= limitsOf(report).apiMs))
     evidence.push("Nothing failed or was slow in the last minute. It closes on the next healthy minute with traffic.");
   return {
@@ -188,6 +188,11 @@ export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number 
   const body =
     issue.service === "api" ? api(report, label)
       : issue.service === "database" ? database(issue, report, label)
+        : issue.service === "database_tls" ? measured(issue, label, "The actual client transport failed encryption or certificate/hostname verification. PostgreSQL-side TLS alone does not establish client security.", [
+            "Inspect Encryption & backups for the client transport reading.",
+            "Check APP_ENV and the verify-full database connection settings without disclosing the DSN.",
+            "Do not weaken TLS verification to clear the alert.",
+          ], { id: "protection", label: "Open Encryption & backups" })
         : issue.service === "background_jobs" ? jobs(report, label)
           : issue.service === "database_pool" ? measured(issue, label, "This server is using almost all its database " +
             "connections. New requests wait for one, so the app slows down and then fails.", [
