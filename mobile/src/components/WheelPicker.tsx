@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, Modal, NativeSyntheticEvent, NativeScrollEvent, Platform } from "react-native";
+import { Animated, View, Text, StyleSheet, ScrollView, NativeSyntheticEvent, NativeScrollEvent, Platform } from "react-native";
+import { useDrum } from "@/src/components/wheel/useDrum";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -98,6 +99,8 @@ export default function WheelPicker<T extends string | number>({
     [options],
   );
 
+  const drum = useDrum(ITEM_HEIGHT, options.length, Platform.OS === "web" ? onWebScroll : undefined);
+
   const scrollToIndex = (i: number) => {
     lastScrollY.current = i * ITEM_HEIGHT;
     if (Platform.OS === "web") {
@@ -148,10 +151,10 @@ export default function WheelPicker<T extends string | number>({
               <View pointerEvents="none" style={styles.fadeTop} />
               <View pointerEvents="none" style={styles.fadeBottom} />
 
-              <ScrollView
+              <Animated.ScrollView
                 ref={webScrollRef as any}
                 showsVerticalScrollIndicator={false}
-                onScroll={onWebScroll}
+                onScroll={drum.onScroll}
                 scrollEventThrottle={16}
                 style={[
                   { height: ITEM_HEIGHT * VISIBLE },
@@ -186,32 +189,36 @@ export default function WheelPicker<T extends string | number>({
                         onPress={() => scrollToIndex(i)}
                         activeOpacity={0.7}
                       >
-                        <Text
-                          style={[
-                            styles.itemText,
-                            isCurrent && styles.itemTextActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {formatter ? formatter(opt) : String(opt)}
-                        </Text>
+                        <Animated.View style={drum.rowStyle(i)}>
+                          <Text
+                            style={[
+                              styles.itemText,
+                              isCurrent && styles.itemTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {formatter ? formatter(opt) : String(opt)}
+                          </Text>
+                        </Animated.View>
                       </TouchableOpacity>
                     );
                   })
                 )}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
           ) : (
             /* -------- NATIVE WHEEL -------- */
             <View style={styles.wheelWrap}>
               <View pointerEvents="none" style={styles.rail} />
 
-              <ScrollView
-                ref={scrollRef}
+              <Animated.ScrollView
+                ref={scrollRef as any}
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
                 onMomentumScrollEnd={onMomentumEnd}
+                onScroll={drum.onScroll}
+                scrollEventThrottle={16}
                 contentContainerStyle={{
                   paddingVertical: ITEM_HEIGHT * PAD_ROWS,
                 }}
@@ -234,20 +241,22 @@ export default function WheelPicker<T extends string | number>({
                         }}
                         activeOpacity={0.7}
                       >
-                        <Text
-                          style={[
-                            styles.itemText,
-                            isCurrent && styles.itemTextActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {formatter ? formatter(opt) : String(opt)}
-                        </Text>
+                        <Animated.View style={drum.rowStyle(i)}>
+                          <Text
+                            style={[
+                              styles.itemText,
+                              isCurrent && styles.itemTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {formatter ? formatter(opt) : String(opt)}
+                          </Text>
+                        </Animated.View>
                       </TouchableOpacity>
                     );
                   })
                 )}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
           )}
         </View>

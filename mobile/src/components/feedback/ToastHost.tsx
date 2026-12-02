@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useReducer, useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 
@@ -67,9 +67,30 @@ function Overlay({ children }: { children: ReactNode }) {
   return <FullWindowOverlay>{children}</FullWindowOverlay>;
 }
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const NATIVE_DRIVER = Platform.OS !== "web";
+
 function ToastCard({ item }: { item: Toast }) {
   const colors = useThemeColors();
   const [held, setHeld] = useState(false);
+  // Swings in from the right with a slight turn (or simply appears when the device asks for reduced motion).
+  const [enter] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(
+      (reduce) => reduce
+        ? enter.setValue(1)
+        : Animated.timing(enter, { toValue: 1, duration: 320, easing: Easing.out(Easing.back(1.2)), useNativeDriver: NATIVE_DRIVER }).start(),
+      () => enter.setValue(1),
+    );
+  }, [enter]);
+  const swing = {
+    opacity: enter.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] }),
+    transform: [
+      { perspective: 800 },
+      { translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
+      { rotateY: enter.interpolate({ inputRange: [0, 1], outputRange: ["-18deg", "0deg"] }) },
+    ],
+  };
   useEffect(() => {
     if (held) return;
     const timer = setTimeout(() => toast.dismiss(item.id), DURATION_MS[item.kind]);
@@ -77,13 +98,13 @@ function ToastCard({ item }: { item: Toast }) {
   }, [held, item.id, item.kind]);
   const accent = ACCENT[item.kind];
   return (
-    <Pressable
+    <AnimatedPressable
       testID={`toast-${item.kind}`}
       onHoverIn={() => setHeld(true)}
       onHoverOut={() => setHeld(false)}
       accessibilityRole={item.kind === "error" ? "alert" : "text"}
       accessibilityLiveRegion={item.kind === "error" ? "assertive" : "polite"}
-      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, borderLeftColor: accent }]}
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, borderLeftColor: accent }, swing]}
     >
       <Ionicons name={ICON[item.kind]} size={20} color={accent} style={styles.icon} />
       <View style={styles.body}>
@@ -95,7 +116,7 @@ function ToastCard({ item }: { item: Toast }) {
                  hitSlop={8} style={styles.close}>
         <Ionicons name="close" size={16} color={colors.textSecondary} />
       </Pressable>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 

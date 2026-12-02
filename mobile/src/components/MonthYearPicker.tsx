@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, Modal, ScrollView, StyleSheet, Platform } from "react-native";
+import { Animated, View, Text, ScrollView, StyleSheet, Platform } from "react-native";
+import { useDrum } from "@/src/components/wheel/useDrum";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
@@ -57,6 +58,8 @@ export default function MonthYearPicker({
     return idx >= 0 ? idx : 0;
   });
 
+  const monthDrum = useDrum(ITEM_HEIGHT, 12);
+  const yearDrum = useDrum(ITEM_HEIGHT, years.length);
   const monthScrollRef = useRef<ScrollView | null>(null);
   const yearScrollRef = useRef<ScrollView | null>(null);
 
@@ -103,8 +106,10 @@ export default function MonthYearPicker({
 
             {/* Month wheel */}
             <View style={styles.wheel}>
-              <ScrollView
-                ref={monthScrollRef}
+              <Animated.ScrollView
+                ref={monthScrollRef as any}
+                onScroll={monthDrum.onScroll}
+                scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
@@ -125,23 +130,27 @@ export default function MonthYearPicker({
                     }}
                     style={styles.item}
                   >
-                    <Text
-                      style={[
-                        styles.itemText,
-                        i === monthIndex ? styles.itemTextActive : styles.itemTextDim,
-                      ]}
-                    >
-                      {m}
-                    </Text>
+                    <Animated.View style={monthDrum.rowStyle(i)}>
+                      <Text
+                        style={[
+                          styles.itemText,
+                          i === monthIndex ? styles.itemTextActive : styles.itemTextDim,
+                        ]}
+                      >
+                        {m}
+                      </Text>
+                    </Animated.View>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
 
             {/* Year wheel */}
             <View style={styles.wheel}>
-              <ScrollView
-                ref={yearScrollRef}
+              <Animated.ScrollView
+                ref={yearScrollRef as any}
+                onScroll={yearDrum.onScroll}
+                scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
@@ -162,18 +171,20 @@ export default function MonthYearPicker({
                     }}
                     style={styles.item}
                   >
-                    <Text
-                      style={[
-                        styles.itemText,
-                        styles.itemTextMono,
-                        i === yearIndex ? styles.itemTextActive : styles.itemTextDim,
-                      ]}
-                    >
-                      {y}
-                    </Text>
+                    <Animated.View style={yearDrum.rowStyle(i)}>
+                      <Text
+                        style={[
+                          styles.itemText,
+                          styles.itemTextMono,
+                          i === yearIndex ? styles.itemTextActive : styles.itemTextDim,
+                        ]}
+                      >
+                        {y}
+                      </Text>
+                    </Animated.View>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
           </View>
 
