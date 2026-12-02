@@ -154,8 +154,8 @@ const makeStyles = (colors: any, wide: boolean) =>
       backgroundColor: colors.paper,
     },
     brandTabActive: {
-      backgroundColor: colors.primary + "14",
-      borderColor: colors.primary,
+      backgroundColor: colors.cta + "14",
+      borderColor: colors.cta,
     },
     tabLogo: {
       width: wide ? 26 : 20,

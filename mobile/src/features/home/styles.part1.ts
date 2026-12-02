@@ -263,7 +263,7 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean, windowWidth: n
     },
     coversBannerIconChip: {
       width: 56, height: 56, borderRadius: 28,
-      backgroundColor: colors.primary + "22",
+      backgroundColor: colors.cta + "22",
       borderWidth: 1.5,
       borderColor: colors.primary + "77",
       alignItems: "center", justifyContent: "center",

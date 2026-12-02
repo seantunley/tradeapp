@@ -498,7 +498,7 @@ const makeStyles = (colors: Palette, layout: "desktop" | "tablet" | "phone") => 
       textDecorationLine: "underline",
     },
     primaryBtn: {
-      backgroundColor: colors.primary,
+      backgroundColor: colors.cta,
       borderRadius: radius.md,
       paddingVertical: 16,
       alignItems: "center",

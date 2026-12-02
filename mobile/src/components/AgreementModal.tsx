@@ -198,7 +198,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     borderRadius: radius.md,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     ...(Platform.OS !== "android"
       ? { shadowColor: colors.neon, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.6, shadowRadius: 8 }
       : {}),

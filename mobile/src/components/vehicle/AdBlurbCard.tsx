@@ -269,7 +269,7 @@ export default function AdBlurbCard({
                 paddingHorizontal: 14,
                 paddingVertical: 10,
                 borderRadius: 8,
-                backgroundColor: justCopied ? "#16A34A" : colors.primary,
+                backgroundColor: justCopied ? "#16A34A" : colors.cta,
               }}
             >
               <Ionicons

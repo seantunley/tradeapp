@@ -1,5 +1,6 @@
 // Design tokens for TradeAPP
-// Monochrome luxury: pure black, white and grey — no colour accents.
+// Monochrome base (black, white and grey) with one accent: the brand lime from the logo, used for filled
+// call-to-action surfaces in the dark theme (`colors.cta`).
 // Headings use the same system font as the body, uppercase with wide letter
 // spacing for a clean editorial feel.
 //
@@ -97,14 +98,13 @@ export const BRAND = {
   name: "TradeAPP",
   short: "TradeAPP",
   tagline: "Quality Used Cars at Wholesale Prices",
-  // Feb 2027 rebrand — single AI-generated wordmark used for both
-  // dark and light themes. The badge design is a self-contained
-  // black card so it reads cleanly against any background — same
-  // convention Netflix / HBO Max use for their logo tiles.
+  // Dec 2026 rebrand: the TA mark with the TRADEAPP wordmark (white and lime), on a transparent background for dark
+  // surfaces. `logoLight` is the same lockup for light surfaces.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  logo: require("../assets/images/logo-tradeapp.png"),
+  logo: require("../assets/images/logo-tradeapp-2026.png"),
+  // Same lockup with the white lettering in near-black, for light backgrounds.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  logoLight: require("../assets/images/logo-tradeapp.png"),
+  logoLight: require("../assets/images/logo-tradeapp-2026-on-light.png"),
   // Legacy remote URL kept for the login background fallback only.
   logoUrl: "https://tradeapp.co.za/logo.webp",
 };

@@ -7,7 +7,7 @@ import { useTheme, type Palette } from "@/src/theme/ThemeContext";
 
 type Props = {
   /**
-   * Preset visual sizes: xs (24), sm (32), md (48), lg (72), xl (120).
+   * Preset logo heights: xs (14), sm (18), md (24), lg (34), xl (48); the width follows the lockup's aspect.
    * Falls back to `md` when not provided. You can override with `style`.
    */
   size?: "xs" | "sm" | "md" | "lg" | "xl";
@@ -33,17 +33,18 @@ type Props = {
 const HEIGHTS: Record<NonNullable<Props["size"]>, number> = {
   // Height-driven sizing for the landscape wordmark. Values chosen so the
   // logo reads comfortably at each callsite without dominating the layout.
-  xs: 22,
-  sm: 30,
-  md: 44,
-  lg: 64,
-  xl: 96,
+  // The Dec 2026 lockup is much wider than it is tall (about 7:1), so the heights are lower than before to keep
+  // each callsite's width close to what it was.
+  xs: 14,
+  sm: 18,
+  md: 24,
+  lg: 34,
+  xl: 48,
 };
 
-// Feb 2027 rebrand — new TradeAPP wordmark is a wide landscape lockup
-// (965×392) after auto-crop, so update the aspect. Kept as a constant
-// so a future rebrand is still a one-file change.
-const ASPECT = 965 / 392;
+// Dec 2026 rebrand: the TA mark plus TRADEAPP wordmark, cropped to its artwork (1400×202). Kept as a constant so a
+// future rebrand is still a one-file change.
+const ASPECT = 1400 / 202;
 
 // Single source of truth for rendering the TradeAPP wordmark. Keep every logo
 // insertion in the app routed through this component so a future rebrand is

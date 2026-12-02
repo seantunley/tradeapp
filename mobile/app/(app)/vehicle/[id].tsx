@@ -144,7 +144,7 @@ export default function VehicleDetail() {
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => router.push("/(app)/submit" as any)}
-                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.sm, backgroundColor: colors.primary }}
+                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.sm, backgroundColor: colors.cta }}
                 accessibilityRole="button"
               >
                 <Text style={{ color: colors.onPrimary, fontWeight: "800" }}>Re-submit vehicle</Text>
@@ -186,7 +186,7 @@ export default function VehicleDetail() {
             <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm }}>
               <TouchableOpacity
                 onPress={() => { setLoading(true); loadSub(); }}
-                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.sm, backgroundColor: colors.primary }}
+                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.sm, backgroundColor: colors.cta }}
               >
                 <Text style={{ color: colors.onPrimary, fontWeight: "800" }}>Retry</Text>
               </TouchableOpacity>

@@ -92,7 +92,7 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.primary + "22",
+    backgroundColor: colors.cta + "22",
     borderWidth: 1,
     borderColor: colors.primary + "55",
   },
@@ -237,7 +237,7 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
   },
   dealStagePill: {
     width: 22, height: 22, borderRadius: 11,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     alignItems: "center",
     justifyContent: "center",
   },

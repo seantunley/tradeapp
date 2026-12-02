@@ -39,7 +39,7 @@ export function SubmissionsListView({ view }: { view: DashboardScreenVM }) {
                   activeOpacity={0.85}
                   style={[
                     styles.viewToggleBtn,
-                    viewMode === "list" && { backgroundColor: colors.primary + "22" },
+                    viewMode === "list" && { backgroundColor: colors.cta + "22" },
                   ]}
                 >
                   <Ionicons
@@ -62,7 +62,7 @@ export function SubmissionsListView({ view }: { view: DashboardScreenVM }) {
                   activeOpacity={0.85}
                   style={[
                     styles.viewToggleBtn,
-                    viewMode === "grid" && { backgroundColor: colors.primary + "22" },
+                    viewMode === "grid" && { backgroundColor: colors.cta + "22" },
                   ]}
                 >
                   <Ionicons
@@ -98,7 +98,7 @@ export function SubmissionsListView({ view }: { view: DashboardScreenVM }) {
                         activeOpacity={disabled ? 1 : 0.85}
                         style={[
                           styles.viewToggleBtn,
-                          active && { backgroundColor: colors.primary + "22" },
+                          active && { backgroundColor: colors.cta + "22" },
                           disabled && { opacity: 0.4 },
                         ]}
                       >

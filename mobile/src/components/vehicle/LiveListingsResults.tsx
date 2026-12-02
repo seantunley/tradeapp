@@ -270,7 +270,7 @@ const makeStyles = (colors: any, wide: boolean) => {
     note: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
     scopeRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
     chip: { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
-    chipActive: { borderColor: colors.primary, backgroundColor: colors.primary + "1A" },
+    chipActive: { borderColor: colors.cta, backgroundColor: colors.cta + "1A" },
     chipTxt: { color: colors.textSecondary, fontSize: 12, fontWeight: "700" },
     chipTxtActive: { color: colors.primary },
     priceBand: {

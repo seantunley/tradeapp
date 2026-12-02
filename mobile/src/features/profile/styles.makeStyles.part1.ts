@@ -251,7 +251,7 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean) => StyleSheet.
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: radius.md,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
   },
   downloadInvoiceBtnText: {
     color: colors.onPrimary,
@@ -328,7 +328,7 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean) => StyleSheet.
     marginTop: spacing.lg,
     paddingVertical: 14,
     borderRadius: radius.md,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     alignItems: "center",
     justifyContent: "center",
   },

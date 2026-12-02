@@ -59,7 +59,7 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: colors.primary + "55",
-    backgroundColor: colors.primary + "18",
+    backgroundColor: colors.cta + "18",
   },
   assignSuppliersPillText: {
     color: colors.primary,
@@ -169,7 +169,7 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
     ...(Platform.OS === "web" ? ({ outlineStyle: "none" as any } as any) : {}),
   },
   dealerOfferSaveBtn: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     paddingHorizontal: 20,
     paddingVertical: 14,
     borderRadius: radius.md,
@@ -284,7 +284,7 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: radius.sm,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     alignItems: "center",
     justifyContent: "center",
     minWidth: 120,

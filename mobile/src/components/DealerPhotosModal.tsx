@@ -369,7 +369,7 @@ const makeStyles = (colors: Palette, isWide: boolean) => StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     borderRadius: radius.md,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
   },
   saveText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 1 },
 });

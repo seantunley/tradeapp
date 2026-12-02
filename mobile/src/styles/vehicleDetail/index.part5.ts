@@ -285,7 +285,7 @@ export const makeStylesPart5 = (colors: Palette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     borderRadius: radius.sm,
     paddingVertical: 14,
   },
@@ -313,7 +313,7 @@ export const makeStylesPart5 = (colors: Palette) => StyleSheet.create({
   },
   confirmBtn: {
     marginTop: spacing.md,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     paddingVertical: 14,
     borderRadius: radius.sm,
     alignItems: "center",
@@ -371,7 +371,7 @@ export const makeStylesPart5 = (colors: Palette) => StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
     borderRadius: radius.sm,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
   },
   vinRequiredBtnText: {
     color: colors.onPrimary,

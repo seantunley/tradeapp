@@ -1,107 +1,61 @@
 /**
- * TradeAppWordmark — Feb 2027.
+ * TradeAppWordmark — the brand lockup for hero panels (sign-in, home).
  *
- * Pure React Native wordmark rendered as text + a rounded-square badge.
- * Replaces the AI-generated PNG logo everywhere it was causing visual
- * artefacts (baked-in dark background creating a black rectangle on
- * light surfaces, faded glyphs after auto-crop, etc.).
+ * Dec 2026 rebrand: renders the TA mark with the TRADEAPP wordmark from the shared brand image (`BRAND.logo`), so
+ * the hero lockup and `BrandLogo` always show the same logo. The image has a transparent background, so there is no
+ * dark rectangle behind it on light surfaces.
  *
- * Renders as:
- *   [TRADE]  [APP]
- *   ^       ^
- *   text    rounded-square badge
- *
- * Colour follows the enclosing theme — pass `tint` to force white
- * (dark backgrounds) or `colors.text` (light backgrounds). Defaults
- * to white which matches the app's cinematic hero panels.
+ * `size` keeps its old meaning (the height the previous text lockup occupied), so callsites lay out as before: the
+ * new lockup is wider than it is tall, and is drawn at about the same width as the old one.
  */
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
+import { BRAND } from "@/src/theme";
 
 export type TradeAppWordmarkProps = {
-  /** Height of the whole lockup in px. Width auto-scales. Default 64. */
+  /** Height the lockup's block occupies, in px. The logo's width scales from it. Default 64. */
   size?: number;
-  /** Colour of the "TRADE" text + the "APP" badge fill. Default white. */
+  /**
+   * Colour of the surface's foreground. White (the default) selects the logo for dark backgrounds; a dark tint
+   * selects the logo for light backgrounds.
+   */
   tint?: string;
-  /** Colour used INSIDE the "APP" badge (opposite of tint). Default black. */
+  /** Kept for compatibility with the previous text lockup; the image has its own colours. */
   onTint?: string;
-  /** Show the thin horizontal rules above/below the wordmark. Default true. */
+  /** Kept for compatibility with the previous text lockup; the new logo has no rules. */
   showRules?: boolean;
   /** Optional accessibility label override. */
   accessibilityLabel?: string;
 };
 
+// Artwork size of the logo files (logo-tradeapp-2026*.png).
+const ASPECT = 1400 / 202;
+// The previous lockup was about 3.6 times as wide as `size`; keep that width.
+const WIDTH_PER_SIZE = 3.6;
+
+/** True for a dark foreground colour, which means the surface behind the logo is light. */
+function isDarkTint(tint: string): boolean {
+  const m = /^#?([0-9a-f]{6})$/i.exec(tint.trim());
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const luminance = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return luminance < 0.5;
+}
+
 export default function TradeAppWordmark({
   size = 64,
   tint = "#FFFFFF",
-  onTint = "#000000",
-  showRules = true,
   accessibilityLabel = "TradeAPP",
 }: TradeAppWordmarkProps) {
-  // Every internal dimension scales off `size` so the wordmark
-  // stays balanced at any callsite. Numbers were tuned to match the
-  // AI-generated PNG's proportions the client approved.
-  const tradeFontSize = Math.round(size * 0.62);
-  const appFontSize = Math.round(size * 0.36);
-  const badgePadV = Math.round(size * 0.14);
-  const badgePadH = Math.round(size * 0.18);
-  const badgeRadius = Math.round(size * 0.20);
-  const gap = Math.round(size * 0.16);
-  const ruleThickness = Math.max(1, Math.round(size * 0.02));
-  const ruleGap = Math.round(size * 0.08);
+  const width = Math.round(size * WIDTH_PER_SIZE);
+  const height = Math.round(width / ASPECT);
   return (
-    <View
-      style={styles.wrap}
-      accessibilityRole="image"
-      accessibilityLabel={accessibilityLabel}
-    >
-      {showRules ? (
-        <View
-          style={[styles.rule, { backgroundColor: tint, height: ruleThickness, marginBottom: ruleGap }]}
-        />
-      ) : null}
-      <View style={[styles.row, { gap }]}>
-        <Text
-          style={{
-            color: tint,
-            fontSize: tradeFontSize,
-            fontWeight: "900",
-            letterSpacing: tradeFontSize * 0.02,
-            lineHeight: tradeFontSize * 1.05,
-          }}
-          allowFontScaling={false}
-        >
-          TRADE
-        </Text>
-        <View
-          style={{
-            backgroundColor: tint,
-            paddingVertical: badgePadV,
-            paddingHorizontal: badgePadH,
-            borderRadius: badgeRadius,
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-        >
-          <Text
-            style={{
-              color: onTint,
-              fontSize: appFontSize,
-              fontWeight: "900",
-              letterSpacing: appFontSize * 0.04,
-              lineHeight: appFontSize * 1.05,
-            }}
-            allowFontScaling={false}
-          >
-            APP
-          </Text>
-        </View>
-      </View>
-      {showRules ? (
-        <View
-          style={[styles.rule, { backgroundColor: tint, height: ruleThickness, marginTop: ruleGap }]}
-        />
-      ) : null}
+    <View style={[styles.wrap, { minHeight: size }]} accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
+      <Image
+        source={isDarkTint(tint) ? BRAND.logoLight : BRAND.logo}
+        style={{ width, height, maxWidth: "100%" }}
+        resizeMode="contain"
+      />
     </View>
   );
 }
@@ -110,13 +64,5 @@ const styles = StyleSheet.create({
   wrap: {
     alignItems: "center",
     justifyContent: "center",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  rule: {
-    width: "100%",
-    maxWidth: 480,
   },
 });

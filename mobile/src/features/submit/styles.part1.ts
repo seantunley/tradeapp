@@ -187,7 +187,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     padding: 2,
   },
   unseenSwitchOn: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
   },
   unseenKnob: {
     width: 22,
@@ -220,7 +220,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   ratingBadgeText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.3 },
   dotsRow: { flexDirection: "row", gap: 4, marginTop: 4, marginBottom: 4 },
   dot: { flex: 1, height: 30, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", backgroundColor: colors.card },
-  dotActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  dotActive: { backgroundColor: colors.cta, borderColor: colors.cta },
   dotText: { color: colors.textSecondary, fontSize: 11, fontWeight: "700" },
   dotTextActive: { color: colors.onPrimary, fontWeight: "800" },
   // Sub-panels revealed when Paint/Accident checkboxes are ticked
@@ -259,7 +259,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     backgroundColor: colors.paper,
     alignItems: "center",
   },
-  pillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  pillActive: { backgroundColor: colors.cta, borderColor: colors.cta },
   pillText: { color: colors.textSecondary, fontSize: 13, fontWeight: "700", letterSpacing: 0.2 },
   pillTextActive: { color: colors.onPrimary, fontWeight: "800" },
   // Date picker trigger button (styled like a text input for consistency)
@@ -286,7 +286,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   photoLabel: { position: "absolute", bottom: 0, width: "100%", textAlign: "center", color: "#fff", fontSize: 10, backgroundColor: "rgba(0,0,0,0.6)", paddingVertical: 3, fontWeight: "700", letterSpacing: 0.5 },
   checkRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, backgroundColor: colors.card, marginTop: 6 },
   checkbox: { width: 22, height: 22, borderRadius: 4, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
-  checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkboxOn: { backgroundColor: colors.cta, borderColor: colors.cta },
   checkText: { color: colors.text, fontSize: 13, flex: 1 },
   // Warranty & Maintenance Plan pickers
   helpText: { color: colors.textSecondary, fontSize: 13, marginBottom: 8 },

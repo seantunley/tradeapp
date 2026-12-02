@@ -68,6 +68,7 @@ export const COCKPIT_PALETTE: Palette = {
   textDisabled: "#8A8A8A",
   inputBg: "#151515",
   onPrimary: "#111111",     // text on ivory
+  cta: "#F6F6F4",           // cockpit CTAs stay ivory (same as primary)
   onDanger: "#FFFFFF",
   overlay: "rgba(0,0,0,0.55)",
 };

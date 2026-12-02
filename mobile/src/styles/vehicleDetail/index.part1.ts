@@ -337,7 +337,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     width: "100%",
     overflow: "hidden",
   },
-  heroBarFill: { height: "100%", backgroundColor: colors.primary },
+  heroBarFill: { height: "100%", backgroundColor: colors.cta },
   unseenHeroCaption: {
     color: colors.textSecondary,
     fontSize: 11,

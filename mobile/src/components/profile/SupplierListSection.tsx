@@ -456,7 +456,7 @@ function makeStyles(colors: Palette) {
       flexDirection: "row" as const,
       alignItems: "center" as const,
       gap: 3,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.cta,
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 999,
@@ -591,8 +591,8 @@ function makeStyles(colors: Palette) {
       justifyContent: "center" as const,
     },
     checkboxActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
+      backgroundColor: colors.cta,
+      borderColor: colors.cta,
     },
     catLabel: {
       color: colors.text,
@@ -611,7 +611,7 @@ function makeStyles(colors: Palette) {
       alignItems: "center" as const,
     },
     footerPrimary: {
-      backgroundColor: colors.primary,
+      backgroundColor: colors.cta,
     },
     footerBtnText: {
       color: colors.text,

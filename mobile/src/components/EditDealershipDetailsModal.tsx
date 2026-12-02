@@ -215,6 +215,6 @@ const makeStyles = (colors: any) =>
     formLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 0.4, marginBottom: 3 },
     formInput: { color: colors.text, fontSize: 13, paddingVertical: 8, paddingHorizontal: 10, borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderLight, backgroundColor: colors.background },
     errorText: { color: "#B91C1C", fontSize: 11, marginBottom: spacing.sm },
-    primaryBtn: { marginTop: spacing.md, alignItems: "center", justifyContent: "center", paddingVertical: 12, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.primary },
+    primaryBtn: { marginTop: spacing.md, alignItems: "center", justifyContent: "center", paddingVertical: 12, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.cta },
     primaryBtnText: { color: colors.onPrimary || "#fff", fontSize: 14, fontWeight: "800", letterSpacing: 0.3 },
   });

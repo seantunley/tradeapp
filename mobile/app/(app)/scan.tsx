@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     paddingHorizontal: spacing.xl,
     paddingVertical: 12,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     borderRadius: radius.pill,
   },
   permBtnText: { color: "#000", fontWeight: "800", letterSpacing: 1 },

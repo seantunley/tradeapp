@@ -193,7 +193,7 @@ const makeStyles = (colors: any) =>
       width: 36,
       height: 36,
       borderRadius: 18,
-      backgroundColor: colors.primary + "18",
+      backgroundColor: colors.cta + "18",
       alignItems: "center",
       justifyContent: "center",
     },
@@ -230,7 +230,7 @@ const makeStyles = (colors: any) =>
       gap: 8,
       paddingVertical: 12,
       paddingHorizontal: spacing.md,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.cta,
       borderRadius: radius.md,
     },
     buttonDisabled: {

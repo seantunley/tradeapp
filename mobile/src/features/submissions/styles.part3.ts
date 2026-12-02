@@ -123,7 +123,7 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
   emptyText: { color: colors.textSecondary, fontSize: 14, textAlign: "center" },
   emptyBtn: {
     marginTop: spacing.md,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     paddingHorizontal: spacing.xl,
     paddingVertical: 12,
     borderRadius: radius.sm,

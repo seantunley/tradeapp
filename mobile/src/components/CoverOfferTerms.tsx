@@ -266,7 +266,7 @@ const makeStyles = (colors: Palette) =>
       marginTop: spacing.md,
       padding: spacing.md,
       borderRadius: radius.md,
-      backgroundColor: colors.primary + "14",
+      backgroundColor: colors.cta + "14",
       borderWidth: 1,
       borderColor: colors.primary + "55",
     },
@@ -296,7 +296,7 @@ const makeStyles = (colors: Palette) =>
       backgroundColor: colors.bg,
     },
     doneBtn: {
-      backgroundColor: colors.primary,
+      backgroundColor: colors.cta,
       borderRadius: radius.md,
       paddingVertical: 12,
       alignItems: "center",
@@ -319,7 +319,7 @@ const makeStyles = (colors: Palette) =>
       borderRadius: 999,
       borderWidth: 1,
       borderColor: colors.primary + "77",
-      backgroundColor: colors.primary + "14",
+      backgroundColor: colors.cta + "14",
     },
     btnTxt: {
       fontSize: 12,

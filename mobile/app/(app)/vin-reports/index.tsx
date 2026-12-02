@@ -212,7 +212,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     borderRadius: radius.md,
     paddingVertical: 14,
     marginBottom: spacing.md,

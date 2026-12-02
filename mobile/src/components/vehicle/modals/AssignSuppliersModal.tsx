@@ -376,7 +376,7 @@ function makeStyles(colors: Palette) {
       borderBottomColor: colors.border,
     },
     pickerRowActive: {
-      backgroundColor: colors.primary + "18",
+      backgroundColor: colors.cta + "18",
     },
     pickerName: {
       color: colors.text,
@@ -398,7 +398,7 @@ function makeStyles(colors: Palette) {
       marginTop: spacing.md,
       paddingVertical: 12,
       borderRadius: radius.md,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.cta,
       alignItems: "center" as const,
     },
     doneBtnText: {

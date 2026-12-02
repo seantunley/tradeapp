@@ -47,6 +47,10 @@ export interface Palette {
   onPrimary: string;
   onDanger: string;
 
+  // Filled call-to-action surfaces (primary buttons, selected chips). Brand lime in the dark theme; the light theme
+  // keeps it equal to `primary`. Content on top of it uses `onPrimary`, which contrasts with both.
+  cta: string;
+
   // Modal / scrim overlay
   overlay: string;
   /** Pop-up cards: a raised surface that stands out from every page (src/theme/popup.ts). */
@@ -83,6 +87,7 @@ export const darkPalette: Palette = {
 
   onPrimary: "#000000",
   onDanger: "#FFFFFF",
+  cta: "#ABFB0A",
 
   overlay: "rgba(0,0,0,0.7)",
   popup: "#1C1C1E",
@@ -116,6 +121,7 @@ export const lightPalette: Palette = {
 
   onPrimary: "#FFFFFF",
   onDanger: "#FFFFFF",
+  cta: "#000000",
 
   overlay: "rgba(0,0,0,0.45)",
   popup: "#FFFFFF",

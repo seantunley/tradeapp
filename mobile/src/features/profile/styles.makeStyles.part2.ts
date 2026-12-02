@@ -24,7 +24,7 @@ export const makeStylesPart2 = (colors: Palette, isWide: boolean) => StyleSheet.
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
   },
   shareBtnText: {
     color: colors.onPrimary,
@@ -59,7 +59,7 @@ export const makeStylesPart2 = (colors: Palette, isWide: boolean) => StyleSheet.
     borderRadius: radius.pill,
   },
   themeToggleBtnActive: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
   },
   themeToggleText: {
     color: colors.textSecondary,

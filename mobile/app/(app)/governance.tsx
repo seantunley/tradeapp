@@ -152,7 +152,7 @@ export default function GovernanceScreen() {
               <>
                 <Text style={styles.mono}>{JSON.stringify(item.counts)}</Text>
                 <View style={styles.actions}>
-                  <TouchableOpacity style={[styles.btn, { backgroundColor: colors.primary }]} disabled={busy} onPress={() => restore(item.id)}>
+                  <TouchableOpacity style={[styles.btn, { backgroundColor: colors.cta }]} disabled={busy} onPress={() => restore(item.id)}>
                     <Text style={[styles.btnText, { color: colors.onPrimary }]}>Restore</Text>
                   </TouchableOpacity>
                 </View>
@@ -244,7 +244,7 @@ function makeStyles(colors: Palette) {
     h1: { color: colors.text, fontSize: 20, fontWeight: "800" },
     tabs: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
     tab: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
-    tabOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+    tabOn: { backgroundColor: colors.cta, borderColor: colors.cta },
     tabText: { color: colors.text, fontSize: 13, fontWeight: "700" },
     searchRow: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: spacing.sm, alignItems: "center" },
     iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: colors.border },

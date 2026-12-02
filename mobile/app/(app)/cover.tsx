@@ -366,7 +366,7 @@ export default function GiveCoverScreen() {
           reached first and the explainer is available on demand. */}
       <View style={[styles.explainerCard, { backgroundColor: colors.card, borderColor: colors.primary + "55" }]}>
         <View style={styles.explainerHeader}>
-          <View style={[styles.explainerIcon, { backgroundColor: colors.primary + "22", borderColor: colors.primary + "88" }]}>
+          <View style={[styles.explainerIcon, { backgroundColor: colors.cta + "22", borderColor: colors.cta + "88" }]}>
             <Ionicons name="shield-checkmark" size={18} color={colors.primary} />
           </View>
           <Text style={[styles.explainerTitle, { color: colors.text }]}>How Give Cover works</Text>
@@ -404,7 +404,7 @@ export default function GiveCoverScreen() {
               activeOpacity={0.85}
               style={[
                 styles.viewToggleBtn,
-                viewMode === "list" && { backgroundColor: colors.primary + "22" },
+                viewMode === "list" && { backgroundColor: colors.cta + "22" },
               ]}
             >
               <Ionicons
@@ -427,7 +427,7 @@ export default function GiveCoverScreen() {
               activeOpacity={0.85}
               style={[
                 styles.viewToggleBtn,
-                viewMode === "grid" && { backgroundColor: colors.primary + "22" },
+                viewMode === "grid" && { backgroundColor: colors.cta + "22" },
               ]}
             >
               <Ionicons
@@ -458,7 +458,7 @@ export default function GiveCoverScreen() {
                     activeOpacity={disabled ? 1 : 0.85}
                     style={[
                       styles.viewToggleBtn,
-                      active && { backgroundColor: colors.primary + "22" },
+                      active && { backgroundColor: colors.cta + "22" },
                       disabled && { opacity: 0.4 },
                     ]}
                   >
@@ -725,7 +725,7 @@ export default function GiveCoverScreen() {
                         <TouchableOpacity
                           testID={`cover-grid-offer-${s.id}`}
                           onPress={openVehicle}
-                          style={[styles.gridBtn, styles.gridBtnPrimary, { backgroundColor: colors.primary }]}
+                          style={[styles.gridBtn, styles.gridBtnPrimary, { backgroundColor: colors.cta }]}
                           activeOpacity={0.85}
                         >
                           <Ionicons name="flash" size={14} color={colors.onPrimary} />
@@ -829,7 +829,7 @@ export default function GiveCoverScreen() {
                       </Text>
                     </View>
                   ) : (
-                    <View style={[styles.pill, { backgroundColor: colors.primary + "22" }]}>
+                    <View style={[styles.pill, { backgroundColor: colors.cta + "22" }]}>
                       <Text style={[styles.pillText, { color: colors.primary }]}>Cover this</Text>
                     </View>
                   )}

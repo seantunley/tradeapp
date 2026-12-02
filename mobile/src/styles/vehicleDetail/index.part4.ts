@@ -238,7 +238,7 @@ export const makeStylesPart4 = (colors: Palette) => StyleSheet.create({
   titleAccent: {
     width: 5,
     borderRadius: 3,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
   },
   // Make (BMW / Audi / Toyota) is the primary identity of the
   // submission — displayed as a bold, hero-scale heading at the top

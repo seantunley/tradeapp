@@ -392,7 +392,7 @@ export default function VinReportsNewScreen() {
                   <View style={styles.pdfActionRow}>
                     <TouchableOpacity
                       testID="vin-report-view-pdf"
-                      style={[styles.pdfBtn, { backgroundColor: colors.primary }]}
+                      style={[styles.pdfBtn, { backgroundColor: colors.cta }]}
                       onPress={() => openPdf("view")}
                       disabled={pdfBusy !== null}
                       activeOpacity={0.85}
@@ -534,7 +534,7 @@ export default function VinReportsNewScreen() {
                   <Text style={styles.reportSub}>{r.blurb}</Text>
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 6, marginLeft: 8 }}>
-                  <View style={[styles.costChip, { borderColor: colors.primary + "77", backgroundColor: colors.primary + "18" }]}>
+                  <View style={[styles.costChip, { borderColor: colors.cta + "77", backgroundColor: colors.cta + "18" }]}>
                     <Text style={[styles.costChipTxt, { color: colors.primary }]}>
                       {r.cost_zar > 0 ? `R${r.cost_zar} excl. VAT` : "FREE"}
                     </Text>

@@ -274,7 +274,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.cta,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: radius.md,

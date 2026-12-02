@@ -26,7 +26,7 @@ export const makeStylesPart3 = (colors: Palette, isWide: boolean, windowWidth: n
     pointNumRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     pointNumChip: {
       width: 28, height: 28, borderRadius: 14,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.cta,
       alignItems: "center", justifyContent: "center",
     },
     pointNumText: { color: colors.onPrimary || "#000", fontSize: 13, fontWeight: "800" },

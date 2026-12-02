@@ -259,7 +259,7 @@ const makeStyles = (colors: any) =>
       borderRadius: 999,
       borderWidth: 1,
       borderColor: colors.primary + "66",
-      backgroundColor: colors.primary + "18",
+      backgroundColor: colors.cta + "18",
     },
     pillTxt: {
       color: colors.primary,

@@ -697,7 +697,7 @@ function makeStyles(colors: Palette) {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
     },
-    pickerRowActive: { backgroundColor: colors.primary + "18" },
+    pickerRowActive: { backgroundColor: colors.cta + "18" },
     pickerRowText: { color: colors.text, fontSize: 12 },
     pickerRowTextActive: { color: colors.primary, fontWeight: "700" },
     pickerEmpty: {
