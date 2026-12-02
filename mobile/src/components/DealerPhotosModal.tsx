@@ -265,14 +265,10 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
 
 const makeStyles = (colors: Palette, isWide: boolean) => StyleSheet.create({
   backdrop: {
-    backgroundColor: "rgba(0,0,0,0.85)",
     ...popupBackdrop,
   },
   card: {
-    backgroundColor: colors.card,
-    ...popupCard,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    ...popupCard(colors),
     maxHeight: isWide ? 640 : "90%",
     overflow: "hidden",
   },

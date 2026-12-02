@@ -78,13 +78,10 @@ export default function OptionPicker({ visible, title, options, onClose, onSelec
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  overlay: { ...popupBackdrop },
+  overlay: { ...popupBackdrop, backgroundColor: "transparent" }, // its own tap-to-close layer dims
   backdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)" },
   sheet: {
-    ...popupCard,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...popupCard(colors),
     maxHeight: "80%",
     minHeight: "50%",
     paddingBottom: spacing.md,

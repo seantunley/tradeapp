@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, Modal, NativeSyntheticEvent, NativeScrollEvent, Platform } from "react-native";
+import { Animated, View, Text, StyleSheet, ScrollView, NativeSyntheticEvent, NativeScrollEvent, Platform } from "react-native";
+import { useDrum } from "@/src/components/wheel/useDrum";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -58,23 +59,6 @@ export default function WheelPicker<T extends string | number>({
     setSeen({ visible, value, count: options.length });
     if (visible) setCurrent(options[Math.max(0, options.findIndex((o) => o === value))] ?? options[0] ?? null);
   }
-  useEffect(() => {
-    if (!visible) return;
-    const idx = Math.max(0, options.findIndex((o) => o === value));
-    const snapIndex = idx === -1 ? 0 : idx;
-    lastScrollY.current = snapIndex * ITEM_HEIGHT;
-    const t = setTimeout(() => {
-      if (Platform.OS === "web") {
-        try {
-          webScrollRef.current?.scrollTo?.({ y: snapIndex * ITEM_HEIGHT, animated: false });
-        } catch (e) { console.warn("Ignored error:", e); }
-      } else {
-        scrollRef.current?.scrollTo({ y: snapIndex * ITEM_HEIGHT, animated: false });
-      }
-    }, 30);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, value, options.length]);
 
   // Native — read scroll offset when momentum stops and snap to it.
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -102,8 +86,31 @@ export default function WheelPicker<T extends string | number>({
     [options],
   );
 
+  const drum = useDrum(ITEM_HEIGHT, options.length, Platform.OS === "web" ? onWebScroll : undefined);
+
+  // Scroll the wheel to the incoming value on open.
+  useEffect(() => {
+    if (!visible) return;
+    const idx = Math.max(0, options.findIndex((o) => o === value));
+    const snapIndex = idx === -1 ? 0 : idx;
+    lastScrollY.current = snapIndex * ITEM_HEIGHT;
+    drum.sync(snapIndex * ITEM_HEIGHT);
+    const t = setTimeout(() => {
+      if (Platform.OS === "web") {
+        try {
+          webScrollRef.current?.scrollTo?.({ y: snapIndex * ITEM_HEIGHT, animated: false });
+        } catch (e) { console.warn("Ignored error:", e); }
+      } else {
+        scrollRef.current?.scrollTo({ y: snapIndex * ITEM_HEIGHT, animated: false });
+      }
+    }, 30);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, value, options.length]);
+
   const scrollToIndex = (i: number) => {
     lastScrollY.current = i * ITEM_HEIGHT;
+    drum.sync(i * ITEM_HEIGHT);
     if (Platform.OS === "web") {
       try {
         webScrollRef.current?.scrollTo?.({ y: i * ITEM_HEIGHT, animated: true });
@@ -148,14 +155,11 @@ export default function WheelPicker<T extends string | number>({
               {/* Fixed selection rail (top + bottom border) */}
               <View pointerEvents="none" style={styles.rail} />
 
-              {/* Fade edges */}
-              <View pointerEvents="none" style={styles.fadeTop} />
-              <View pointerEvents="none" style={styles.fadeBottom} />
 
-              <ScrollView
+              <Animated.ScrollView
                 ref={webScrollRef as any}
                 showsVerticalScrollIndicator={false}
-                onScroll={onWebScroll}
+                onScroll={drum.onScroll}
                 scrollEventThrottle={16}
                 style={[
                   { height: ITEM_HEIGHT * VISIBLE },
@@ -190,32 +194,36 @@ export default function WheelPicker<T extends string | number>({
                         onPress={() => scrollToIndex(i)}
                         activeOpacity={0.7}
                       >
-                        <Text
-                          style={[
-                            styles.itemText,
-                            isCurrent && styles.itemTextActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {formatter ? formatter(opt) : String(opt)}
-                        </Text>
+                        <Animated.View style={drum.rowStyle(i)}>
+                          <Text
+                            style={[
+                              styles.itemText,
+                              isCurrent && styles.itemTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {formatter ? formatter(opt) : String(opt)}
+                          </Text>
+                        </Animated.View>
                       </TouchableOpacity>
                     );
                   })
                 )}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
           ) : (
             /* -------- NATIVE WHEEL -------- */
             <View style={styles.wheelWrap}>
               <View pointerEvents="none" style={styles.rail} />
 
-              <ScrollView
-                ref={scrollRef}
+              <Animated.ScrollView
+                ref={scrollRef as any}
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
                 onMomentumScrollEnd={onMomentumEnd}
+                onScroll={drum.onScroll}
+                scrollEventThrottle={16}
                 contentContainerStyle={{
                   paddingVertical: ITEM_HEIGHT * PAD_ROWS,
                 }}
@@ -238,20 +246,22 @@ export default function WheelPicker<T extends string | number>({
                         }}
                         activeOpacity={0.7}
                       >
-                        <Text
-                          style={[
-                            styles.itemText,
-                            isCurrent && styles.itemTextActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {formatter ? formatter(opt) : String(opt)}
-                        </Text>
+                        <Animated.View style={drum.rowStyle(i)}>
+                          <Text
+                            style={[
+                              styles.itemText,
+                              isCurrent && styles.itemTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {formatter ? formatter(opt) : String(opt)}
+                          </Text>
+                        </Animated.View>
                       </TouchableOpacity>
                     );
                   })
                 )}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
           )}
         </View>
@@ -261,12 +271,9 @@ export default function WheelPicker<T extends string | number>({
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.85)" },
+  backdrop: { ...popupBackdrop },
   card: {
-    ...popupCard,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    ...popupCard(colors),
     maxWidth: 720,
     width: "100%",
     alignSelf: "center",
@@ -279,7 +286,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.paper,
   },
   title: {
     color: colors.text,
@@ -302,7 +308,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: colors.borderLight,
-    backgroundColor: colors.paper,
+    backgroundColor: "rgba(127,127,127,0.12)",
   },
   fadeTop: {
     position: "absolute",

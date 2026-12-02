@@ -117,13 +117,9 @@ export const makeStyles = (colors: Palette) => StyleSheet.create({
   // Edit modal
   modalBackdrop: {
     ...popupBackdrop,
-    backgroundColor: "rgba(0,0,0,0.85)",
   },
   modalCard: {
-    ...popupCard,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.neon + "55",
+    ...popupCard(colors),
   },
   modalHeader: {
     flexDirection: "row",

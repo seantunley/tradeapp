@@ -182,12 +182,9 @@ export default function ConditionRatingInfoModal({ visible, onClose }: Props) {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.8)" },
+  backdrop: { ...popupBackdrop },
   sheet: {
-    ...popupCard,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    ...popupCard(colors),
   },
   header: {
     flexDirection: "row",
