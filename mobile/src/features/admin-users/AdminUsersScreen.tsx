@@ -1,0 +1,81 @@
+/**
+ * Users & permissions (#152): every admin, their two-factor set-up and security operator permission. A security
+ * operator can add an admin; any admin can grant or remove the permission for another admin (never themselves).
+ * Both need a reason and a passkey or authenticator code in the last 10 minutes (the server enforces it; the dialog
+ * asks for it). Locking or signing out another admin stays in Operations > Security (two-person rule).
+ */
+import React, { useState } from "react";
+import { Text, View } from "react-native";
+import { UserPlus, Users } from "lucide-react-native";
+import {
+  AdminPage, Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, useAdminUi, type Column, type Sort, type Tone,
+} from "@/src/features/admin-shell/ui";
+import { AddAdminDialog, OperatorDialog } from "./StaffDialogs";
+import { useAdminStaff, type StaffRow } from "./useAdminStaff";
+
+const STATUS: Record<StaffRow["status"], [string, Tone]> = {
+  active: ["Active", "ok"], locked: ["Locked", "danger"], held: ["On hold", "warn"], inactive: ["Inactive", "neutral"],
+};
+
+const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
+
+function twoFactor(r: StaffRow): [string, Tone] {
+  const parts = [r.two_factor.totp && "Authenticator", r.two_factor.passkeys > 0 && `${r.two_factor.passkeys} passkey${r.two_factor.passkeys > 1 ? "s" : ""}`];
+  const set = parts.filter(Boolean).join(" · ");
+  return set ? [set, "ok"] : ["Not set up yet", "warn"];
+}
+
+export default function AdminUsersScreen() {
+  const { c } = useAdminUi();
+  const { staff, loading, error, addAdmin, setOperator } = useAdminStaff();
+  const [sort, setSort] = useState<Sort | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [target, setTarget] = useState<StaffRow | null>(null);
+
+  const columns: Column<StaffRow>[] = [
+    { key: "name", label: "Admin", flex: 2, sortValue: (r) => r.name.toLowerCase(), render: (r) => (
+      <View>
+        <Text style={{ color: c.text, fontWeight: "600" }}>{r.name}{r.me ? "  (you)" : ""}</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 12 }}>{r.email}</Text>
+      </View>) },
+    { key: "two_factor", label: "Two-factor", flex: 1.4, render: (r) => { const [t, tone] = twoFactor(r); return <Badge label={t} tone={tone} />; } },
+    { key: "operator", label: "Security operator", flex: 2, sortValue: (r) => (r.security_operator ? 0 : 1), render: (r) => (
+      <View style={{ gap: 2 }}>
+        <Badge label={r.security_operator ? "Yes" : "No"} tone={r.security_operator ? "info" : "neutral"} testID={`staff-operator-${r.id}`} />
+        {r.security_operator && r.operator_granted_by ? (
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>By {r.operator_granted_by}{r.operator_since ? `, ${day(r.operator_since)}` : ""}</Text>
+        ) : null}
+      </View>) },
+    { key: "status", label: "Status", flex: 1, sortValue: (r) => r.status, render: (r) => <Badge label={STATUS[r.status][0]} tone={STATUS[r.status][1]} /> },
+    { key: "action", label: "", flex: 1.2, align: "right", render: (r) => r.me ? (
+      <Text style={{ color: c.textSecondary, fontSize: 12 }}>Another admin changes yours</Text>
+    ) : (
+      <Button size="small" testID={`staff-toggle-${r.id}`} label={r.security_operator ? "Remove operator" : "Make operator"}
+        variant={r.security_operator ? "ghost" : "secondary"} onPress={() => setTarget(r)} />) },
+  ];
+
+  const few = staff && staff.usable_operators < 2;
+  return (
+    <AdminPage scroll testID="admin-users">
+      <PageHeader title="Users & permissions"
+        description="The admins, how they sign in, and who is a security operator (AI settings, operations thresholds, security actions)."
+        actions={<Button testID="staff-add" icon={UserPlus} label="Add admin" variant="primary" onPress={() => setAdding(true)} />} />
+      {few ? (
+        <Card testID="staff-few-operators" title={staff.usable_operators === 0 ? "No security operator can act" : "Only one security operator"}
+          description="Actions on another admin need a second operator's approval. Add an admin, then make them a security operator." />
+      ) : null}
+      <Card flush>
+        {error && !staff ? (
+          <EmptyState icon={Users} title="Couldn't load the admins" detail={error} />
+        ) : !staff ? (
+          <EmptyState icon={Users} title={loading ? "Loading admins…" : "No admins"} />
+        ) : (
+          <Table columns={columns} rows={sortRows(staff.admins, columns, sort)} rowKey={(r) => r.id} sort={sort} onSort={setSort}
+            rowTestID={(r) => `staff-row-${r.id}`} />
+        )}
+      </Card>
+      <AddAdminDialog visible={adding} onClose={() => setAdding(false)} onAdd={addAdmin} />
+      <OperatorDialog target={target} onClose={() => setTarget(null)} onChange={setOperator} />
+    </AdminPage>
+  );
+}
