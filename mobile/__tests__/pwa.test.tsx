@@ -61,6 +61,14 @@ describe("installable", () => {
     expect(html).not.toMatch(/<script/);  // the CSP allows no inline script: the worker registers from the bundle
   });
 
+  test("the web polish ships in the page the build uses (app/+html.tsx was ignored by the single-page build)", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    expect(html).toContain('<style id="web-polish">');
+    expect(html).toMatch(/\*:focus-visible \{ outline: 2px solid/);  // keyboard focus is visible
+    expect(html).toMatch(/\[role="button"\][^{]*\{\s*cursor: pointer/);
+    expect(fs.existsSync(path.join(__dirname, "..", "app", "+html.tsx"))).toBe(false);
+  });
+
   test("Vercel serves sw.js uncached, the manifest with its type, and the CSP allows the worker", () => {
     const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
     const headers = (src: string) => routes.find((r: { src?: string }) => r.src === src)?.headers ?? {};
