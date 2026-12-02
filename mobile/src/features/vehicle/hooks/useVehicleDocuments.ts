@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
-import { Platform, Alert } from "react-native";
+import { Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -77,25 +78,18 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         report_orders: [res.order, ...(sub.report_orders || [])],
       });
       setConfirmReport(null);
-      Alert.alert(
-        "Report Ordered",
-        `${confirmReport.name} has been ordered. The charge of R${confirmReport.cost_zar.toFixed(0)} plus VAT will be added to your next invoice. Results will populate once the provider responds.`
-      );
+      toast.success("Report Ordered", `${confirmReport.name} has been ordered. The charge of R${confirmReport.cost_zar.toFixed(0)} plus VAT will be added to your next invoice. Results will populate once the provider responds.`);
     } catch (e: any) {
       // 404 means the vendor reported "no data for this VIN" (not our
       // fault, not a system error, not billed). Show a soft "no data
       // available" info alert instead of a red "Order failed" — this is
       // very common for grey-imports and brand-new models.
       if (e?.status === 404) {
-        Alert.alert(
-          "No factory data available",
-          e?.message ||
-            "The vehicle spec provider has no data on file for this VIN yet. " +
+        toast.error("No factory data available", e, "The vehicle spec provider has no data on file for this VIN yet. " +
             "Not all models are in their dataset — please try again in a few weeks. " +
-            "You have NOT been charged for this attempt.",
-        );
+            "You have NOT been charged for this attempt.");
       } else {
-        Alert.alert("Order failed", e.message || "Could not place the report order");
+        toast.error("Couldn't order the report", e);
       }
     } finally {
       setOrderingReportType(null);
@@ -175,10 +169,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         // eslint-disable-next-line no-console
         console.error("[valuation-pdf] fallback share failed:", fallbackErr);
       }
-      Alert.alert(
-        "Preview failed",
-        e?.message ? String(e.message) : "Could not open the valuation PDF. Please try again."
-      );
+      toast.error("Couldn't open the valuation PDF", e);
     } finally {
       setDownloadingPdf(false);
     }
@@ -248,10 +239,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         // eslint-disable-next-line no-console
         console.error("[recon-pdf] fallback share failed:", fallbackErr);
       }
-      Alert.alert(
-        "Preview failed",
-        e?.message ? String(e.message) : "Could not open the reconditioning sheet. Please try again."
-      );
+      toast.error("Couldn't open the reconditioning sheet", e);
     } finally {
       setDownloadingRecon(false);
     }
@@ -283,7 +271,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     if (!sub) return;
     const state = evaluateResubmitState(sub);
     if (!state.canResubmit) {
-      Alert.alert("Not available", state.disabledReason || "This valuation cannot be re-submitted right now.");
+      toast.warning("Not available", state.disabledReason || "This valuation cannot be re-submitted right now.");
       return;
     }
     const message = buildResubmitConfirmMessage(sub, state);
@@ -319,10 +307,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     } catch (e: any) {
       // eslint-disable-next-line no-console
       console.error("[report-pdf] open failed:", e);
-      Alert.alert(
-        "Preview failed",
-        e?.message ? String(e.message) : "Could not open the report PDF."
-      );
+      toast.error("Couldn't open the report PDF", e);
     }
   };
   const handleDelete = async () => {
@@ -338,7 +323,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       await apiFetch(`/api/admin/submissions/${id}`, { method: "DELETE" });
       router.back();
     } catch (e: any) {
-      Alert.alert("Error", e.message);
+      toast.error("Couldn't delete the submission", e);
     } finally {
       setDeleting(false);
     }

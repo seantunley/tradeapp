@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Alert, Linking, Platform } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Linking, Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -135,7 +136,7 @@ export default function AdminRewardsScreen() {
     setRedemptions(r.redemptions);
     if (r.pending != null) setPendingCount(r.pending);
   }, []);
-  const fail = useCallback((e: any) => Alert.alert("Error", e?.message || "Could not load redemptions"), []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load redemption requests", e), []);
   const opening = useLoadOnOpen(request, { apply, fail });
   const load = useCallback(async () => {
     setLoading(true);
@@ -160,7 +161,7 @@ export default function AdminRewardsScreen() {
       const res = await apiFetch("/api/admin/rewards/users");
       setGrantUsers(res.users || []);
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load dealer list");
+      toast.error("Couldn't load the dealer list", e);
     } finally {
       setGrantLoading(false);
     }
@@ -169,11 +170,11 @@ export default function AdminRewardsScreen() {
     if (!grantSelected) return;
     const pts = parseInt(grantPoints, 10);
     if (!pts || Number.isNaN(pts)) {
-      Alert.alert("Invalid points", "Enter a non-zero whole number (use a negative to debit).");
+      toast.warning("Invalid points", "Enter a non-zero whole number (use a negative to debit).");
       return;
     }
     if (!grantReason.trim()) {
-      Alert.alert("Reason required", "Please add a short reason for the adjustment — it's recorded in the audit log.");
+      toast.warning("Reason required", "Please add a short reason for the adjustment — it's recorded in the audit log.");
       return;
     }
     setGrantSubmitting(true);
@@ -186,14 +187,11 @@ export default function AdminRewardsScreen() {
           reason: grantReason.trim(),
         }),
       });
-      Alert.alert(
-        "Adjustment applied",
-        `${grantSelected.name} · new balance ${res.balance} pt${res.balance === 1 ? "" : "s"}.`,
-      );
+      toast.success("Adjustment applied", `${grantSelected.name} · new balance ${res.balance} pt${res.balance === 1 ? "" : "s"}.`);
       setGrantOpen(false);
       loadLeaderboard();
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Grant failed");
+      toast.error("Couldn't apply the points adjustment", e);
     } finally {
       setGrantSubmitting(false);
     }
@@ -212,7 +210,7 @@ export default function AdminRewardsScreen() {
   const submit = async () => {
     if (!actionModal) return;
     if (actionModal.type === "fulfill" && !voucherCode.trim()) {
-      Alert.alert("Voucher code required", "Paste the Takealot voucher code before sending.");
+      toast.warning("Voucher code required", "Paste the Takealot voucher code before sending.");
       return;
     }
     setSubmitting(true);
@@ -266,7 +264,7 @@ export default function AdminRewardsScreen() {
           } else {
             const supported = await Linking.canOpenURL(waUrl);
             if (supported) await Linking.openURL(waUrl);
-            else Alert.alert("WhatsApp not installed", "Copy the code and message the dealer manually.");
+            else toast.warning("WhatsApp not installed", "Copy the code and message the dealer manually.");
           }
         } catch (waErr) {
           console.log("WhatsApp launch failed:", waErr);
@@ -276,7 +274,7 @@ export default function AdminRewardsScreen() {
       await load();
       loadLeaderboard();
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Action failed");
+      toast.error("Couldn't update the redemption", e);
     } finally {
       setSubmitting(false);
     }

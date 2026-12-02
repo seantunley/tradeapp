@@ -17,9 +17,9 @@ import {
   Text,
   ActivityIndicator,
   Platform,
-  Alert,
   Share,
 } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -118,7 +118,7 @@ export default function AdBlurbCard({
       setJustCopied(true);
       setTimeout(() => setJustCopied(false), 1800);
     } catch (e: any) {
-      Alert.alert("Copy failed", e?.message || "Please try again.");
+      toast.error("Couldn't copy the advert text", e);
     }
   };
 

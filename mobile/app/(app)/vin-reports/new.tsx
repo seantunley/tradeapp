@@ -15,7 +15,8 @@
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Alert, Modal } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Modal } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -115,7 +116,7 @@ export default function VinReportsNewScreen() {
                 UTI: "com.adobe.pdf",
               });
             } else {
-              Alert.alert("Saved", `PDF saved to ${dl.uri}`);
+              toast.success("Saved", `PDF saved to ${dl.uri}`);
             }
           } else {
             throw new Error(`Download failed (HTTP ${dl.status})`);
@@ -123,7 +124,7 @@ export default function VinReportsNewScreen() {
         }
       }
     } catch (e: any) {
-      Alert.alert("Could not open PDF", String(e?.message || e));
+      toast.error("Couldn't open the report PDF", e);
     } finally {
       setPdfBusy(null);
     }
@@ -238,7 +239,7 @@ export default function VinReportsNewScreen() {
   const orderReport = async (entry: ReportEntry) => {
     if (orderingRef.current) return;
     if (!vin || vin.trim().length < 6) {
-      Alert.alert("VIN required", "Please enter or scan a valid VIN before ordering a report.");
+      toast.warning("VIN required", "Please enter or scan a valid VIN before ordering a report.");
       return;
     }
     // CarTrust needs a plate + mileage — validate before firing.
@@ -247,11 +248,11 @@ export default function VinReportsNewScreen() {
     const mileageNum = Math.round(Number((ctMileage || "").replace(/[,\s]/g, "")) || 0);
     if (isCartrust) {
       if (cleanedPlate.length < 4) {
-        Alert.alert("Registration required", "Enter the license plate (registration number) — CarTrust needs it to pull the NaTIS record.");
+        toast.warning("Registration required", "Enter the license plate (registration number) — CarTrust needs it to pull the NaTIS record.");
         return;
       }
       if (mileageNum <= 0) {
-        Alert.alert("Mileage required", "Enter the current odometer reading (km) — CarTrust prints this on the report.");
+        toast.warning("Mileage required", "Enter the current odometer reading (km) — CarTrust prints this on the report.");
         return;
       }
     }
@@ -296,11 +297,7 @@ export default function VinReportsNewScreen() {
       setScanNotice(null);
       setCtPlate("");
       setCtMileage("");
-      if (Platform.OS === "web") {
-        globalThis.alert?.(notice);
-      } else {
-        Alert.alert(isPending ? "Order placed" : "Report ready", notice);
-      }
+      toast.success(isPending ? "Order placed" : "Report ready", notice);
       if (orderId) {
         router.replace({ pathname: "/(app)/vin-reports/new", params: { orderId } } as any);
       } else {
@@ -325,11 +322,7 @@ export default function VinReportsNewScreen() {
         : knownNotBilled
         ? `${raw}\n\nYou have NOT been billed — we only charge on a successful report.`
         : `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`;
-      if (Platform.OS === "web") {
-        globalThis.alert?.(`${title}\n\n${detail}`);
-      } else {
-        Alert.alert(title, detail);
-      }
+      toast.error(title, detail);
     } finally {
       orderingRef.current = false;
       setOrdering(null);

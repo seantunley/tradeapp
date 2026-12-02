@@ -12,8 +12,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
-  View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator, Alert,
-} from "react-native";
+  View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -70,7 +70,7 @@ export default function AssignSuppliersModal({
 
   const request = useCallback(async () => (visible ? ((await apiFetch("/api/suppliers")).suppliers || []) as Supplier[] : null), [visible]);
   const apply = useCallback((list: Supplier[] | null) => { if (list) setSuppliers(list); }, []);
-  const fail = useCallback((e: any) => Alert.alert("Suppliers", e?.message || "Could not load suppliers"), []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load suppliers", e), []);
   const opening = useLoadOnOpen(request, { apply, fail });
   const loading = opening && visible;
   const [wasVisible, setWasVisible] = useState(false);
@@ -92,7 +92,7 @@ export default function AssignSuppliersModal({
       onAssignmentsChanged();
       setPickerOpenFor(null);
     } catch (e: any) {
-      Alert.alert("Assign supplier", e?.message || "Could not assign supplier");
+      toast.error("Couldn't assign the supplier", e);
     } finally {
       setSaving(null);
     }

@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, Modal, Image, ActivityIndicator, ScrollView, Platform, Alert, useWindowDimensions } from "react-native";
+import { View, Text, StyleSheet, Modal, Image, ActivityIndicator, ScrollView, Platform, useWindowDimensions } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -86,7 +87,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
           const nice = kind === "cover" ? "16:9 (e.g. 1600 × 900)" : "1:1 (e.g. 512 × 512)";
           const msg = `Aspect ratio ${ratio.toFixed(2)}:1 doesn't match the required ${nice}. Please crop the ${kind} photo before uploading.`;
           setError(msg);
-          if (Platform.OS !== "web") Alert.alert("Aspect ratio", msg);
+          if (Platform.OS !== "web") toast.warning("Aspect ratio", msg);
           return;
         }
       }
@@ -100,7 +101,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
       if (rawKb > maxKb) {
         const msg = `That ${kind} photo is ${rawKb} KB — max allowed is ${maxKb} KB. Please re-export at a smaller size or lower JPEG quality.`;
         setError(msg);
-        if (Platform.OS !== "web") Alert.alert("Photo too large", msg);
+        if (Platform.OS !== "web") toast.warning("Photo too large", msg);
         return;
       }
 
@@ -149,7 +150,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
     } catch (e: any) {
       const msg = e.message || "Could not save photos";
       setError(msg);
-      if (Platform.OS !== "web") Alert.alert("Error", msg);
+      if (Platform.OS !== "web") toast.error("Couldn't save the photos", msg);
     } finally {
       setSaving(false);
     }

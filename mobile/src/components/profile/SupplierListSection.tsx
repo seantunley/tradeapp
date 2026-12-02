@@ -22,8 +22,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
-  View, Text, StyleSheet, TextInput, Modal, ScrollView, ActivityIndicator, Alert,
+  View, Text, StyleSheet, TextInput, Modal, ScrollView, ActivityIndicator,
 } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -66,7 +67,7 @@ export default function SupplierListSection({ colors, canEdit = true, mode = "pr
     setItems(r.suppliers || []);
     setCategoryEnum(r.categories || []);
   }, []);
-  const fail = useCallback((e: any) => Alert.alert("Suppliers", e?.message || "Could not load suppliers"), []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load suppliers", e), []);
   const loading = useLoadOnOpen(request, { apply, fail });
 
   const closeModal = () => { setEditing(null); setAdding(false); };
@@ -85,7 +86,7 @@ export default function SupplierListSection({ colors, canEdit = true, mode = "pr
       await apiFetch(`/api/suppliers/${s.id}`, { method: "DELETE" });
       setItems((prev) => prev.filter((x) => x.id !== s.id));
     } catch (e: any) {
-      Alert.alert("Delete", e?.message || "Could not delete supplier");
+      toast.error("Couldn't delete the supplier", e);
     }
   };
 
@@ -294,7 +295,7 @@ function SupplierFormModal({
 
   const submit = async () => {
     if (!name.trim()) {
-      Alert.alert("Supplier", "Supplier name is required.");
+      toast.warning("Supplier name required", "Enter the supplier's name before saving.");
       return;
     }
     setSaving(true);
@@ -310,7 +311,7 @@ function SupplierFormModal({
         : await apiFetch(`/api/suppliers`, { method: "POST", body: JSON.stringify(body) });
       onSaved(r.supplier);
     } catch (e: any) {
-      Alert.alert("Supplier", e?.message || "Could not save supplier");
+      toast.error("Couldn't save the supplier", e);
     } finally {
       setSaving(false);
     }

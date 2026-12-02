@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, Platform, Alert, Keyboard } from "react-native";
+import { ScrollView, Platform, Keyboard } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -111,11 +112,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
           prev ? { ...prev, deal: data.deal, deal_profit: data.profit } : prev,
         );
       } catch (e: any) {
-        if (Platform.OS === "web") {
-          globalThis.alert?.(e?.message || "Failed to update deal.");
-        } else {
-          Alert.alert("Update failed", e?.message || "Please try again.");
-        }
+        toast.error("Couldn't update the deal", e);
       } finally {
         setDealSaving(false);
       }
@@ -144,11 +141,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         setDealDoneOptimistic(undefined);
       } catch (e: any) {
         setDealDoneOptimistic(undefined);
-        if (Platform.OS === "web") {
-          globalThis.alert?.(e?.message || "Couldn't update deal outcome.");
-        } else {
-          Alert.alert("Update failed", e?.message || "Please try again.");
-        }
+        toast.error("Couldn't update the deal outcome", e);
       } finally {
         setDealSaving(false);
       }
@@ -203,16 +196,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
     // done=yes first (recording a sale before a purchase makes no
     // sense).
     if (dealSoldChoice === "yes" && dealDoneChoice !== "yes") {
-      if (Platform.OS === "web") {
-        globalThis.alert?.(
-          "Mark the purchase as done before recording a sale.",
-        );
-      } else {
-        Alert.alert(
-          "Purchase not confirmed",
-          "Mark the purchase as done before recording a sale.",
-        );
-      }
+      toast.warning("Purchase not confirmed", "Mark the purchase as done before recording a sale.");
       return;
     }
     // Build the patch. Only include the sale block when the purchase
@@ -315,11 +299,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         }
       }
     } catch (e: any) {
-      if (Platform.OS === "web") {
-        globalThis.alert?.(e?.message || "Failed to download PDF.");
-      } else {
-        Alert.alert("Download failed", e?.message || "Please try again.");
-      }
+      toast.error("Couldn't download the deal PDF", e);
     } finally {
       setDealPdfDownloading(false);
     }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform, Alert } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
@@ -81,10 +82,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       });
       setKredoHistory(r as KredoHistory);
     } catch (e: any) {
-      Alert.alert(
-        "Accident / Claim History",
-        e?.message || "Could not fetch accident history from Kredo.",
-      );
+      toast.error("Couldn't fetch the accident history", e, "Could not fetch accident history from Kredo.");
     } finally {
       setKredoLoading(false);
     }
@@ -106,10 +104,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (is404) {
       setSub(null);
       setExpired(true);
-      Alert.alert(
+      toast.warning(
         "Submission expired",
         "This submission is no longer available — its retention window has elapsed or it was archived. Please re-submit the vehicle to generate a fresh valuation.",
-        [{ text: "OK" }],
       );
     } else {
       setLoadError(e?.message || "Could not load this vehicle.");
@@ -183,10 +180,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const nowPopulated =
         next?.status === "completed" && next?.ownership_status === "populated";
       if (wasPending && nowPopulated) {
-        Alert.alert(
-          "NaTIS ownership query complete",
-          "Kredo has finished the NaTIS owners query for this VIN — open the CarTrust report to see the current registered owner and history.",
-        );
+        toast.success("NaTIS ownership query complete", "Kredo has finished the NaTIS owners query for this VIN — open the CarTrust report to see the current registered owner and history.");
       }
       cartrustPrevRef.current = {
         status: next?.status,
@@ -264,21 +258,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const msg =
         "CarTrust ordered — Kredo is preparing your report. This can take " +
         "a few minutes. The report card will update automatically when it's ready.";
-      if (Platform.OS === "web") {
-        // react-native Alert.alert is a no-op on react-native-web (empty
-        // function in react-native-web/dist/exports/Alert) — fall back to
-        // the browser's native alert so dealers actually see feedback.
-        globalThis.alert?.(msg);
-      } else {
-        Alert.alert("CarTrust ordered", msg);
-      }
+      toast.success("CarTrust ordered", msg);
     } catch (e: any) {
-      const errMsg = e?.message || "Could not place the order.";
-      if (Platform.OS === "web") {
-        globalThis.alert?.(`CarTrust order failed\n\n${errMsg}`);
-      } else {
-        Alert.alert("CarTrust order failed", errMsg);
-      }
+      toast.error("Couldn't order the CarTrust report", e, "Could not place the order.");
     } finally {
       setCartrustLoading(false);
     }

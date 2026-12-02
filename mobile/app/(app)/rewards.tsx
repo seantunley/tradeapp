@@ -1,6 +1,7 @@
 import { useCallback, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, Modal, TextInput, Alert, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Modal, TextInput, ActivityIndicator, RefreshControl } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -78,7 +79,7 @@ export default function RewardsScreen() {
       const res = await apiFetch("/api/rewards/me");
       setData(res);
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load rewards");
+      toast.error("Couldn't load your rewards", e);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -104,10 +105,7 @@ export default function RewardsScreen() {
       });
       setRedeemOpen(false);
       await load();
-      Alert.alert(
-        "Redemption submitted",
-        "Your points have been deducted and TradeAPP will action your voucher shortly.",
-      );
+      toast.success("Redemption submitted", "Your points have been deducted and TradeAPP will action your voucher shortly.");
     } catch (e: any) {
       setRedeemError(e?.message || "Could not redeem");
     } finally {

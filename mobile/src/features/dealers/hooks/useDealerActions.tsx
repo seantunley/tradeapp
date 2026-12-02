@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Alert, Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { type Dealer } from "@/src/features/dealers/model";
 import type { useDealersData } from "@/src/features/dealers/hooks/useDealersData";

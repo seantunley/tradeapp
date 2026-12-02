@@ -7,9 +7,9 @@ import {
   ScrollView,
   ActivityIndicator,
   TextInput,
-  Alert,
   Platform,
 } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius } from "@/src/theme";
@@ -122,7 +122,7 @@ export default function AdminCatalogueScreen() {
       });
     } catch (e: any) {
       // Roll back the optimistic view on failure
-      Alert.alert("Could not save catalogue", e?.message || "Please retry");
+      toast.error("Couldn't save the catalogue", e);
       load();
     } finally {
       setSaving(false);

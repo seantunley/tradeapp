@@ -13,7 +13,8 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, Modal, Pressable, ScrollView, TextInput, StyleSheet, Alert, Platform } from "react-native";
+import { View, Text, Modal, Pressable, ScrollView, TextInput, StyleSheet, Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -99,7 +100,7 @@ export default function EditDealershipDetailsModal({
 
   const save = async () => {
     if (!dealership) return;
-    if (!values.name?.trim()) { Alert.alert("Name is required"); return; }
+    if (!values.name?.trim()) { toast.warning("Name required", "Enter the dealership's name."); return; }
     setBusy(true);
     try {
       await apiFetch(`/api/admin/dealerships/${dealership.id}`, {
@@ -116,9 +117,9 @@ export default function EditDealershipDetailsModal({
       });
       onSaved?.();
       onClose();
-      Alert.alert("Saved", "Dealership details updated.");
+      toast.success("Saved", "Dealership details updated.");
     } catch (e: any) {
-      Alert.alert("Failed", e?.message || "");
+      toast.error("Couldn't save the dealership details", e);
     } finally {
       setBusy(false);
     }

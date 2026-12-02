@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import * as React from "react";
 import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
@@ -107,8 +108,8 @@ export function useHomeScreen() {
               try {
                 await Linking.openURL(waUrl);
               } catch {
-                Alert.alert(
-                  "Could not open WhatsApp",
+                toast.error(
+                  "Couldn't open WhatsApp",
                   "Please install WhatsApp or contact +27 84 881 9073 directly."
                 );
               }

@@ -8,7 +8,8 @@
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, Switch, ActivityIndicator, Alert, Platform, Linking } from "react-native";
+import { View, Text, StyleSheet, Switch, ActivityIndicator, Platform, Linking } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
@@ -47,7 +48,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
     setCatalog(r.catalog || {});
     setPrefs(r.preferences || {});
   }, []);
-  const fail = useCallback((e: any) => Alert.alert("Preferences", e?.message || "Could not load notification preferences"), []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load notification settings", e), []);
   const loading = useLoadOnOpen(request, { apply, fail });
 
   const setPref = async (key: string, next: boolean) => {
@@ -64,7 +65,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
     } catch (e: any) {
       // Rollback on failure
       setPrefs(prev);
-      Alert.alert("Preferences", e?.message || "Could not update preference. Please try again.");
+      toast.error("Couldn't change the notification setting", e);
     } finally {
       setSaving(null);
     }

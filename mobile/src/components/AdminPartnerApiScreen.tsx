@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Alert, Modal, Platform, Linking } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -130,7 +131,7 @@ export default function AdminPartnerApiScreen() {
       const r = await apiFetch(`/api/admin/partner-clients/${client.id}/usage?month=${monthKey}`);
       setUsage(r);
     } catch (e) {
-      Alert.alert("Usage load failed", String((e as any)?.message || e));
+      toast.error("Couldn't load API usage", e);
     } finally {
       setUsageLoading(false);
     }
@@ -153,7 +154,7 @@ export default function AdminPartnerApiScreen() {
       if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
       await load();
     } catch (e) {
-      Alert.alert("Rotate failed", String((e as any)?.message || e));
+      toast.error("Couldn't rotate the API key", e);
     }
   }, [load]);
 
@@ -173,7 +174,7 @@ export default function AdminPartnerApiScreen() {
       await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST" });
       await load();
     } catch (e) {
-      Alert.alert("Revoke failed", String((e as any)?.message || e));
+      toast.error("Couldn't revoke the API key", e);
     }
   }, [load]);
 
@@ -223,10 +224,10 @@ export default function AdminPartnerApiScreen() {
               } else {
                 const ok = await Linking.canOpenURL(url);
                 if (ok) await Linking.openURL(url);
-                else Alert.alert("Could not open PDF", "Please try again in a moment.");
+                else toast.error("Couldn't open the usage PDF", "Try again in a moment.");
               }
             } catch (e: any) {
-              Alert.alert("PDF unavailable", e?.message || "Please try again.");
+              toast.error("Couldn't open the usage PDF", e);
             }
           }}
           style={[styles.docsBtn, { backgroundColor: colors.primary + "18" }]}
@@ -360,7 +361,7 @@ export default function AdminPartnerApiScreen() {
                   style={[styles.actionBtnGhost, { borderColor: colors.primary, flex: 1 }]}
                   onPress={() => {
                     if (Platform.OS === "web") (navigator as any).clipboard?.writeText?.(newKeyOverlay.key);
-                    Alert.alert("Copied", "API key copied to clipboard.");
+                    toast.success("Copied", "API key copied to clipboard.");
                   }}
                 >
                   <Ionicons name="copy-outline" size={14} color={colors.primary} />
@@ -497,7 +498,7 @@ function CreatePartnerModal({
   const reset = () => { setName(""); setRate("10"); setRateLimit("30"); setContact(""); setIps(""); setNotes(""); };
 
   const submit = async () => {
-    if (!name.trim()) { Alert.alert("Name required"); return; }
+    if (!name.trim()) { toast.warning("Name required", "Give the API client a name."); return; }
     setBusy(true);
     try {
       const r = await apiFetch("/api/admin/partner-clients", {
@@ -517,7 +518,7 @@ function CreatePartnerModal({
         reset();
       }
     } catch (e) {
-      Alert.alert("Create failed", String((e as any)?.message || e));
+      toast.error("Couldn't create the API client", e);
     } finally {
       setBusy(false);
     }
