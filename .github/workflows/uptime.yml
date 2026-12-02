@@ -1,0 +1,69 @@
+name: Uptime
+
+# External uptime check (#164): runs on GitHub, outside Railway and Vercel, so it sees an outage the app itself can't.
+# Every 10 minutes: the API's liveness endpoint (never wakes the database) and the web app, three tries each.
+# Down: open one `outage` issue assigned to the owner (GitHub e-mails it). Up again: comment the downtime and close it.
+# Scheduled runs can start a few minutes late on GitHub; this is a backstop, not a sub-minute monitor.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      API_URL: ${{ vars.UPTIME_API_URL || 'https://tradeapp-api-development.up.railway.app' }}
+      WEB_URL: ${{ vars.UPTIME_WEB_URL || 'https://tradeapp-dev.vercel.app' }}
+      OWNER: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the API and the web app
+        id: probe
+        run: |
+          down=""
+          for url in "$API_URL/api/operations/live" "$WEB_URL/"; do
+            code=000
+            for attempt in 1 2 3; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$url" || true)
+              [ "$code" = 200 ] && break
+              sleep 15
+            done
+            [ "$code" = 200 ] || down="$down- $url answered ${code:-nothing}"$'\n'
+          done
+          {
+            echo "down<<EOF"
+            printf '%s' "$down"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          [ -z "$down" ] && echo "All up." || printf 'Down:\n%s' "$down"
+
+      - name: Open, or close, the outage issue
+        env:
+          DOWN: ${{ steps.probe.outputs.down }}
+        run: |
+          open=$(gh issue list --label outage --state open --json number -q '.[0].number')
+          now=$(date -u +'%Y-%m-%d %H:%M UTC')
+          run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "$DOWN" ] && [ -z "$open" ]; then
+            printf '**Down since %s** (first failed check: %s)\n\n%s\nEach check was tried three times. This issue closes itself when everything answers again.\n' \
+              "$now" "$run" "$DOWN" > body.md
+            gh issue create --title "Outage: TradeAPP is not answering ($now)" --label outage --label reliability \
+              --assignee "$OWNER" --body-file body.md
+          elif [ -z "$DOWN" ] && [ -n "$open" ]; then
+            since=$(gh issue view "$open" --json createdAt -q .createdAt)
+            minutes=$(( ($(date -u +%s) - $(date -u -d "$since" +%s)) / 60 ))
+            gh issue comment "$open" --body "**Recovered at $now**, after about $minutes minutes. Everything answered on $run."
+            gh issue close "$open"
+          fi
