@@ -280,7 +280,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
           console.error("[profit-pdf] preview failed:", previewErr);
           const dest = `${FileSystem.cacheDirectory}profit_${sub.id}.pdf`;
           const dl = await FileSystem.downloadAsync(`${base}${url}`, dest, {
-            ...session,
+            headers: session.headers as Record<string, string>,
           });
           if (dl.status >= 200 && dl.status < 300) {
             const canShare = await Sharing.isAvailableAsync();
