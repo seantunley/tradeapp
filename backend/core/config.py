@@ -31,6 +31,13 @@ APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
 if APP_ENV not in APP_ENVS:  # a typo ("prod", "production ") must not quietly switch production checks off
     raise RuntimeError(f"APP_ENV must be one of {', '.join(APP_ENVS)}, not {APP_ENV!r}.")
 IS_PRODUCTION = APP_ENV == "production"
+# Which service this is, apart from how strictly it is configured: the hosted development server runs
+# APP_ENV=production (every safety check on) with APP_STAGE=development, because it is not the commercial service.
+# Only testing features read the stage (the ChatGPT subscription); no production check does. Production unless set.
+APP_STAGES = ("production", "development")
+APP_STAGE = os.environ.get("APP_STAGE", "").strip().lower() or "production"
+if APP_STAGE not in APP_STAGES:
+    raise RuntimeError(f"APP_STAGE must be one of {', '.join(APP_STAGES)}, not {APP_STAGE!r}.")
 # Cost controls are independent of security mode, and opt-in only.
 from core import economy  # noqa: E402
 APP_ECONOMY_MODE = economy.enabled()
