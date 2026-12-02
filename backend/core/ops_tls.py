@@ -1,0 +1,45 @@
+"""Read-only observations of the database client's negotiated transport.
+
+asyncpg has no public TLS inspection API (currently pinned in requirements).
+Keep its private transport access here, and fail to unknown if that interface
+changes. pg_stat_ssl describes the server-side session, not a proxy's client.
+Never return a DSN, certificate identity or exception text.
+"""
+import ssl
+
+
+def client_tls(conn) -> dict:
+    unknown = {"status": "not_measured", "detail": "Client transport could not be inspected"}
+    try:
+        transport = conn._transport
+        if transport is None or transport.is_closing():
+            return unknown
+        tls = transport.get_extra_info("ssl_object")
+        if tls is None:
+            return {"status": "fail", "detail": "Client connection is not encrypted"}
+        version = tls.version()
+        cipher = tls.cipher()
+        if not version or not cipher:
+            return unknown
+        hostname = tls.context.check_hostname
+        certificate = tls.context.verify_mode == ssl.CERT_REQUIRED
+        return {
+            "status": "ok" if hostname and certificate else "fail",
+            "detail": f"{version} {cipher[0]} · " + (
+                "certificate and hostname verified" if hostname and certificate
+                else "certificate or hostname verification not enabled"),
+            "version": version, "cipher": cipher[0],
+            "hostname_verified": hostname, "certificate_verified": certificate,
+        }
+    except Exception:
+        return unknown
+
+
+def server_tls(row) -> dict:
+    if not row or row.get("ssl") is None:
+        return {"status": "not_measured", "detail": "PostgreSQL session transport unavailable"}
+    if row["ssl"]:
+        return {"status": "ok", "detail": f"{row.get('version')} {row.get('cipher')}"}
+    return {"status": "provider", "detail": (
+        "PostgreSQL reports no TLS on its session. A provider proxy may terminate client TLS; "
+        "this does not establish the security of provider-internal hops.")}
