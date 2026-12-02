@@ -9,6 +9,8 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app/backend
 COPY backend/requirements.txt ./
+# Remove unused ensurepip bootstrap wheels as well as installed build tooling;
+# Python 3.11 can bundle an older setuptools archive even after pip uninstall.
 RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
     && python -m pip install --no-cache-dir -r requirements.txt \
     && python -m playwright install --with-deps chromium \
@@ -16,6 +18,7 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
     && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall -y setuptools wheel \
+    && python -c "import pathlib,sysconfig; p=pathlib.Path(sysconfig.get_path('stdlib'))/'ensurepip'/'_bundled'; [w.unlink() for w in p.glob('*.whl')]" \
     && python -m pip check \
     && groupadd --gid 10001 tradeapp \
     && useradd --uid 10001 --gid 10001 --create-home tradeapp \
