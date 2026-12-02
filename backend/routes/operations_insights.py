@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from core import ops_telemetry
 from core.auth import require_admin
 from core.db import client
+from core.economy import connection_budget, diagnostic_budget
 
 router = APIRouter(prefix="/operations", tags=["operations"])
 _cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, seconds it stays fresh)
@@ -175,7 +176,7 @@ async def _database_now() -> dict:
                  "replication": {"status": "unknown", "replicas": []}, "instance_disk": _disk(),
                  "size": {"bytes": None, **_size_limit()}}
     try:
-        await asyncio.wait_for(_fill(out), DB_DEADLINE + 0.25)
+        await asyncio.wait_for(_fill(out), diagnostic_budget(DB_DEADLINE, 20.0) + 0.25)
     except (asyncio.TimeoutError, TimeoutError):
         pass
     out.pop("_stats", None)
@@ -184,12 +185,12 @@ async def _database_now() -> dict:
 
 
 async def _fill(out: dict) -> None:
-    deadline = time.monotonic() + DB_DEADLINE
+    deadline = time.monotonic() + diagnostic_budget(DB_DEADLINE, 20.0)
     left = lambda: deadline - time.monotonic()  # noqa: E731
     try:
         pool = await client._pool.get()
         out["pool"] = {"size": pool.get_size(), "idle": pool.get_idle_size(), "max": pool.get_max_size()}
-        async with pool.acquire(timeout=min(1.5, left())) as conn:
+        async with pool.acquire(timeout=min(connection_budget(1.5), left())) as conn:
             async def fetch(sql, one=False):
                 if left() < 0.2:
                     raise TimeoutError
@@ -284,9 +285,9 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
     db_tls = client_tls(None)
     pg_tls = server_tls(None)
     try:
-        async with asyncio.timeout(3):
+        async with asyncio.timeout(diagnostic_budget(3)):
             pool = await client._pool.get()
-            async with pool.acquire(timeout=1.5) as conn:
+            async with pool.acquire(timeout=connection_budget(1.5)) as conn:
                 db_tls = client_tls(conn)
                 try:
                     row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
