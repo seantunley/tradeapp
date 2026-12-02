@@ -264,6 +264,7 @@ def _app_base_url_from_request(request: Optional[Request]) -> str:
     Priority:
       1. `APP_BASE_URL` env var (explicit override, wins in production)
       2. `Origin` / `Referer` request header (works both in dev and preview)
+           in development and test only: in production the request never decides where a reset link points
       3. Empty string — the caller MUST handle this case (we deliberately
          don't fall back to a `localhost` URL because a mobile user
          receiving a reset email can't hit localhost).
@@ -271,6 +272,11 @@ def _app_base_url_from_request(request: Optional[Request]) -> str:
     env_url = (os.environ.get("APP_BASE_URL") or "").strip().rstrip("/")
     if env_url:
         return env_url
+    from core.config import IS_PRODUCTION
+    if IS_PRODUCTION:
+        # Never from the request in production (#158): whoever sends the request chooses its Origin, and the link
+        # carries the reset token. Without APP_BASE_URL no e-mail is sent (logged as an error by the caller).
+        return ""
     if request is not None:
         origin = request.headers.get("origin") or request.headers.get("referer")
         if origin:
@@ -294,7 +300,9 @@ async def _send_password_reset_email(
         logger.error("RESEND_API_KEY / EMAIL_FROM_ADDRESS not configured — cannot send reset email")
         return
 
-    greeting = f"Hi {display_name}," if display_name else "Hi,"
+    import html as _html
+    greeting = f"Hi {_html.escape(display_name)}," if display_name else "Hi,"
+    reset_link = _html.escape(reset_link, quote=True)
     html = f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0B0F14;padding:32px 0;font-family:Arial,Helvetica,sans-serif;color:#E5E7EB;">
       <tr>
@@ -340,10 +348,14 @@ async def _send_password_reset_email(
         logger.error("Password-reset email send failed via Resend")
 
 
+_RESET_MAILS: set = set()  # sends under way: held so the tasks aren't garbage-collected mid-send
+
+
 @router.post("/auth/forgot-password")
 async def forgot_password(payload: ForgotPasswordRequest, request: Request):
     """Kick off a password-reset flow. Always returns the same generic
     payload so callers can't enumerate which emails are registered."""
+    import governance
     generic = {
         "status": "ok",
         "message": "If that email is registered, a reset link has been sent.",
@@ -391,7 +403,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
             "created_at": now.isoformat(),
             "expires_at": expires_at.isoformat(),
             "consumed_at": None,
-            "request_ip": request.client.host if request and request.client else None,
+            "request_ip": governance.request_ip(request) if request else None,
         })
         base = _app_base_url_from_request(request)
         if not base:
@@ -399,25 +411,30 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
             # entirely rather than deliver an unusable link. The generic
             # 200 response is still returned so we don't leak the fact
             # to the caller.
-            logger.warning(
-                "Password reset for %s skipped: no APP_BASE_URL / Origin header available.",
-                email,
-            )
+            logger.error("Password reset e-mail not sent: APP_BASE_URL is not set (required in production).")
             return generic
         # `/reset-password?token=...` — file lives at
         # /app/frontend/app/(auth)/reset-password.tsx (the auth group
         # is a routing convenience, the URL doesn't include it).
-        reset_link = f"{base}/reset-password?token={token}"
-        logger.info("reset_link built: %s", reset_link)
+        reset_link = f"{base}/reset-password?token={token}"  # never logged: the token is the key to the account
 
         # Best-effort personalisation.
         info = user.get("dealer_info") or {}
         display_name = (info.get("first_name") or "").strip() or None
-        await _send_password_reset_email(user["email"], reset_link, display_name=display_name)
-        logger.info("Password reset email dispatched to %s (jti=%s)", email, jti)
+        # Sent after the response (#158): the reply takes the same time whether or not the address has an account.
+        async def _send() -> None:
+            try:
+                await _send_password_reset_email(user["email"], reset_link, display_name=display_name)
+            except Exception:
+                logger.error("Password-reset email send failed")  # no exc_info: a traceback could carry the link
+
+        task = asyncio.create_task(_send())
+        _RESET_MAILS.add(task)
+        task.add_done_callback(_RESET_MAILS.discard)
+        logger.info("Password reset email queued (jti=%s)", jti)
     else:
         # Log-only — do NOT reveal to the caller that the user is missing.
-        logger.info("Password reset requested for unknown email: %s", email)
+        logger.info("Password reset requested for an address with no account")
 
     return generic
 

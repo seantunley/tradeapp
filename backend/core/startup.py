@@ -23,6 +23,10 @@ def _report_configuration() -> None:
         logger.warning("DEVELOPMENT ECONOMY MODE ENABLED: billing checks every %s seconds; primary background "
                        "probes disabled. Disable APP_ECONOMY_MODE before commercial launch.",
                        BILLING_SCHEDULER_INTERVAL_SECONDS)
+    from core.config import IS_PRODUCTION
+    if IS_PRODUCTION and not (os.environ.get("APP_BASE_URL") or "").strip():
+        logger.error("APP_BASE_URL is not set: password-reset e-mails will not be sent (the link is never built "
+                     "from the request in production).")
     groups = {
         "Email (Resend)": ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS"),
         "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),

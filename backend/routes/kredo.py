@@ -362,7 +362,7 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
         # the only place it comes from.
         flat = await db.vehicle_specs.find_one(
             {
-                "make": {"$regex": f"^{sub.get('make_name', '')}$", "$options": "i"},
+                "make": {"$regex": f"^{re.escape(str(sub.get('make_name') or ''))}$", "$options": "i"},
                 "model": k_model,
                 "derivative": k_derivative,
                 "year_of_production": int(k_year),

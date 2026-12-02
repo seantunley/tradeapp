@@ -38,9 +38,9 @@ async def download_profit_analysis_pdf(
         raise HTTPException(400, "Enter the purchase, recon and sale figures first.")
     try:
         pdf_bytes = await _build_profit_pdf(sub, deal)
-    except Exception as e:
+    except Exception:
         logger.exception("Profit PDF generation failed")
-        raise HTTPException(500, f"Failed to generate PDF: {e}")
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     filename = f"profit_analysis_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     return Response(
         content=pdf_bytes,
@@ -92,9 +92,9 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
         pdf_bytes = await _build_valuation_pdf(
             sub, reports, expired=expired, cover_offers=cover_offers,
         )
-    except Exception as e:
+    except Exception:
         logger.exception("PDF generation failed")
-        raise HTTPException(500, f"Failed to generate PDF: {e}")
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
 
     filename = f"valuation_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     # `inline` so mobile in-app browsers preview the PDF instead of prompting to
@@ -136,9 +136,9 @@ async def download_reconditioning_pdf(sub_id: str, current: dict = Depends(get_u
 
     try:
         pdf_bytes = await _build_reconditioning_pdf(sub)
-    except Exception as e:
+    except Exception:
         logger.exception("Reconditioning PDF generation failed")
-        raise HTTPException(500, f"Failed to generate PDF: {e}")
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
 
     filename = f"reconditioning_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     return Response(

@@ -10,7 +10,7 @@ from models.registration import DealershipUpdate
 from pydantic import BaseModel, Field
 
 from core import field_crypto
-from core.auth import get_current_user, get_user_flexible
+from core.auth import get_current_user, get_user_flexible, is_manager
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.util import agreement_is_current, now_utc
@@ -208,6 +208,17 @@ async def patch_my_dealership(
     updates = {k: v for k, v in incoming.items() if k in editable_fields}
     if not updates:
         raise HTTPException(400, "No editable fields supplied.")
+    # Where money is paid is a manager's decision (#159): managers sign in with a second factor, other users
+    # don't, so a borrowed or stolen staff session can't redirect a refund or a payment. The form sends every
+    # field, so a bank field only counts when its value differs from what is stored.
+    bank = {k for k in updates if k.startswith("bank_")}
+    if bank and not is_manager(current):
+        stored = field_crypto.present(await db.dealerships.find_one({"id": dealership_id}, {"_id": 0}) or {}, "bank_account_no")
+        if any((updates[k] or "") != (stored.get(k) or "") for k in bank):
+            raise HTTPException(403, "Only a manager at your dealership can change the bank details.")
+        updates = {k: v for k, v in updates.items() if k not in bank}
+        if not updates:
+            return {"dealership": stored}
     unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03: sealed, never stored plain
     updates["updated_at"] = now_utc()
 
