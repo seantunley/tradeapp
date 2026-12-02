@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { colors, radius, spacing } from "@/src/theme";
 import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
@@ -52,6 +53,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
     try {
       await fn();
       await load();
+      toast.success("Dealer groups updated", "The change is saved.");
     } catch (e: any) {
       setError(e?.message || "That didn't work");
     }

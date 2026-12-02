@@ -152,6 +152,7 @@ export default function AdminPartnerApiScreen() {
     try {
       const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST" });
       if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
+      toast.success("API key rotated", `${client.name}'s old key stopped working. Give them the new one.`);
       await load();
     } catch (e) {
       toast.error("Couldn't rotate the API key", e);
@@ -172,6 +173,7 @@ export default function AdminPartnerApiScreen() {
     if (!confirmed) return;
     try {
       await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST" });
+      toast.success("API access revoked", `${client.name} can no longer call the API.`);
       await load();
     } catch (e) {
       toast.error("Couldn't revoke the API key", e);

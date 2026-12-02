@@ -91,6 +91,8 @@ export default function AssignSuppliersModal({
       );
       onAssignmentsChanged();
       setPickerOpenFor(null);
+      toast.success(supplierId ? "Supplier assigned" : "Supplier removed",
+        supplierId ? "The reconditioning line now has its supplier." : "The reconditioning line has no supplier now.");
     } catch (e: any) {
       toast.error("Couldn't assign the supplier", e);
     } finally {

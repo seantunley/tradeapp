@@ -85,6 +85,7 @@ export default function SupplierListSection({ colors, canEdit = true, mode = "pr
     try {
       await apiFetch(`/api/suppliers/${s.id}`, { method: "DELETE" });
       setItems((prev) => prev.filter((x) => x.id !== s.id));
+      toast.success("Supplier deleted", `${s.name} is no longer in your suppliers.`);
     } catch (e: any) {
       toast.error("Couldn't delete the supplier", e);
     }
@@ -310,6 +311,7 @@ function SupplierFormModal({
         ? await apiFetch(`/api/suppliers/${initial.id}`, { method: "PUT", body: JSON.stringify(body) })
         : await apiFetch(`/api/suppliers`, { method: "POST", body: JSON.stringify(body) });
       onSaved(r.supplier);
+      toast.success(initial ? "Supplier updated" : "Supplier added", `${r.supplier?.name || name.trim()} is saved.`);
     } catch (e: any) {
       toast.error("Couldn't save the supplier", e);
     } finally {

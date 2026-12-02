@@ -23,6 +23,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
         body: JSON.stringify({ active: next }),
       });
       setDealers((prev) => prev.map((d) => (d.id === dealer.id ? { ...d, active: next } : d)));
+      toast.success(next ? "Dealer activated" : "Dealer suspended",
+        next ? `${dealer.email} can sign in again.` : `${dealer.email} can't sign in until reactivated.`);
     } catch (e: any) {
       showError(e.message || "Could not update status");
     } finally {
@@ -120,6 +122,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
         method: "PATCH",
         body: JSON.stringify({ active: next }),
       });
+      toast.success(next ? "Dealership activated" : "Dealership suspended",
+        next ? "Its users can sign in again." : "None of its users can sign in until it is reactivated.");
       // Reflect the change locally — the backend cascades `active` to every
       // (non-archived) user in the dealership, so mirror that here to avoid a
       // full reload.
