@@ -9,7 +9,43 @@ Scope: one shared development instance, synthetic data only, no HA claim. Do not
 
 ## Railway setup
 
-After PR approval and green CI, connect the repo to the existing empty service; choose main and root directory `/` (repository root, required for PDF assets). In Settings configure Dockerfile path `backend/Dockerfile` (or service variable `RAILWAY_DOCKERFILE_PATH=backend/Dockerfile`) and watch paths `backend/**`, `mobile/assets/images/logo-tradeapp.png`, `mobile/assets/make-icons/**`, `.dockerignore`. Railway's legacy Config as Code is deprecated and existing files are supported only for legacy services until 2027-01-01. The checked-in `/backend/railway.json` mirrors these settings for compatible legacy services; do not rely on it being applied to a new service. Verify dashboard settings and the deployment's effective configuration. Use the existing public domain with port 8000. Check the resolved deployment settings before applying. Keep one Uvicorn worker and replica. Do not add a Railway database.
+### Required manual service settings (before first deployment)
+
+This new service uses dashboard settings, not deprecated Config as Code. The old cutoff of 2026-12-01 was extended to 2027-01-01 for existing legacy services (see [Railway clarification](https://station.railway.com/questions/config-as-code-cutoff-for-existing-servi-9e58bb3a) and [reference](https://docs.railway.com/config-as-code/reference)); new services must not rely on it. There is deliberately no railway.json or railway.toml in this PR. Do not enter a legacy config-file path; clear any previously entered path if the setting is available. No Infrastructure as Code migration is required for this initial single-service deployment.
+
+Use the existing Railway service and environment, not a new service or database. Keep the source disconnected until PR approval and green CI. Before the first deployment, stage and verify the following:
+
+| Dashboard section | Setting | Required value |
+| --- | --- | --- |
+| Source | GitHub repository | seantunley/tradeapp |
+| Source | Branch | main |
+| Source | Root directory | / (repository root, needed for PDF assets) |
+| Build | Dockerfile path | backend/Dockerfile, selected via service variable RAILWAY_DOCKERFILE_PATH=/backend/Dockerfile |
+| Build | Builder | Dockerfile detected; verify in deployment details |
+| Build | Custom build command | Blank |
+| Deploy | Custom start command | Blank (image CMD starts one Uvicorn worker) |
+| Deploy | Pre-deploy command / cron | None |
+| Deploy | Healthcheck path | /api/operations/ready |
+| Deploy | Healthcheck timeout | 300 seconds |
+| Deploy | Restart policy | On Failure |
+| Deploy | Maximum restart retries | 10 |
+| Deploy | Replicas | 1 |
+| Deploy | Region | EU West (Amsterdam) |
+| Resources | CPU / memory ceilings | 2 vCPU / 4 GB |
+| Deploy | Serverless | Off |
+| Networking | Public domain | tradeapp-api-development.up.railway.app |
+| Networking | Target port | 8000 (PORT=8000) |
+
+Under Build > Watch Paths, enter these repository-root-relative patterns, one per line ([Railway build documentation](https://docs.railway.com/builds/build-configuration)):
+
+```gitignore
+/backend/**
+/mobile/assets/images/logo-tradeapp.png
+/mobile/assets/make-icons/**
+/.dockerignore
+```
+
+Use [Railway Dockerfile settings](https://docs.railway.com/builds/dockerfiles), [healthchecks](https://docs.railway.com/deployments/healthchecks) and [restart policy](https://docs.railway.com/deployments/restart-policy) as references. The Dockerfile path variable is required even with the root directory set to /, because the Dockerfile is nested in backend/. Check the staged settings before connecting the source; do not promote an incorrectly configured first deployment. Verify the effective deployment details show the Dockerfile builder, readiness gate, 300-second timeout, one replica, and intended restart limit. If source connection stages a deploy automatically, apply only after checking these settings. A single replica does not prevent overlapping deployments; coordinate restarts/redeployments to avoid concurrent schedulers until multi-instance safety is established. Do not change the existing Neon database or provision a Railway database.
 
 Retain the already configured secrets. Use APP_ENV=production for cloud dev, DB_NAME=tradeapp, DB_POOL_SIZE=10, PORT=8000, THREAT_DETECTION_MODE=observe, TRUSTED_PROXY_HOPS=1, OPS_HA_ENABLED=false, OPS_EXPECTED_INSTANCES=1. DATABASE_URL uses the direct Neon host and exactly one sslmode=verify-full, without channel_binding (asyncpg). Set JWT_SECRET, PUBLIC_PDF_SECRET, MFA_ENCRYPTION_KEY and ADMIN_PASSWORD to independently generated secrets; ADMIN_EMAIL to the dev admin. No secrets in GitHub, Docker build arguments, frontend or logs. Verify the real TLS connection at deployment.
 
