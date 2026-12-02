@@ -38,8 +38,20 @@ def configured_probes():
         return {}, True
 
 
-async def provider_health():
+async def provider_health(*, allow_probes: bool = True):
     global _cache
+    if not allow_probes:
+        # A configured HTTPS probe may itself query the business DB. Passive
+        # traffic metrics and certificates are still collected elsewhere.
+        endpoints, invalid = configured_probes()
+        services = [{"id": key, "status": "planned", "source": "not built yet", "needs": _PLANNED[key]["needs"]}
+                    if planned(_PLANNED[key]) else {"id": key, "status": "unknown", "source": "not monitored"}
+                    for key in DEFAULT_SERVICES if key not in endpoints]
+        services.extend({"id": key, "status": "unknown", "source": "HTTPS probe on demand in economy mode"}
+                        for key in endpoints)
+        if invalid:
+            services.append({"id": "probe_configuration", "status": "failed", "source": "invalid configuration"})
+        return services
     async with _lock:
         if _cache and time.monotonic() - _cache[0] < 15:
             return _cache[1]

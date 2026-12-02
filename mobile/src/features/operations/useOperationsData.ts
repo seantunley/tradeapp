@@ -1,3 +1,4 @@
+import { manualMonitoring, monitoringTimeout } from "./economy";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { hidden } from "./noc/useInsight";
@@ -58,7 +59,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
         return;
       }
       controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
         const next = await apiFetch("/api/operations/snapshot", { signal: controller.signal });
         if (!stopped) {
@@ -70,7 +71,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
         if (!stopped) setFailing(true);
       } finally {
         clearTimeout(timeout);
-        if (!stopped) timer = setTimeout(poll, POLL_MS);
+        if (!stopped && !manualMonitoring()) timer = setTimeout(poll, POLL_MS);
       }
     }
     poll();
@@ -88,7 +89,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
     let controller: AbortController | undefined;
     async function poll() {
       controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       const [h, d] = await Promise.allSettled([
         apiFetch("/api/operations/history", { signal: controller.signal }),
         apiFetch("/api/operations/deployments", { signal: controller.signal }),
@@ -98,7 +99,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
       // Keep what is already on screen when a refresh fails.
       if (h.status === "fulfilled" && Array.isArray(h.value?.points)) setHistory(h.value.points);
       if (d.status === "fulfilled" && d.value) setDeployments(d.value);
-      timer = setTimeout(poll, SLOW_POLL_MS);
+      if (!manualMonitoring()) timer = setTimeout(poll, SLOW_POLL_MS);
     }
     poll();
     return () => {

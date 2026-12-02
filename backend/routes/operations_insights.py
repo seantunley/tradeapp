@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from core import ops_telemetry
 from core.auth import require_admin
 from core.db import client
+from core.economy import connection_budget, diagnostic_budget
 
 router = APIRouter(prefix="/operations", tags=["operations"])
 _cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, seconds it stays fresh)
@@ -80,19 +81,19 @@ _RANK = {"failed": 3, "degraded": 2, "healthy": 1, "unknown": 0}
 
 def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict]:
     """Each service's status and what it rests on. The API from its last complete minute of requests; the database
-    from its 5-second probe; a service with providers (operations_catalogue `measured_by`) from their measured calls
+    from its most recent actual probe; a service with providers (operations_catalogue `measured_by`) from their measured calls
     over the last 5 minutes against the provider thresholds. A configured health probe counts too: the worse of the
     two wins. No calls is said as such, never shown as healthy or as "not monitored"."""
     from core.operations_catalogue import CATALOGUE
+    from routes.operations import database_probe_source
     out = {s["id"]: dict(s) for s in snap["services"]}
     api, db = snap["api"], snap["database"]
     out["api"] = {**out.get("api", {}), "source": (
         f"measured: {api['requests']} requests in the last minute, {api['errors'] or 0} server errors"
         + (f", slowest 5% {api['p95_ms']:g} ms" if api.get("p95_ms") is not None else "")
         if api.get("requests") else "no app requests in the last complete minute (the console's own are not counted)")}
-    out["database"] = {**out.get("database", {}), "source": (
-        f"probed every 5 s: answered in {db['latency_ms']:g} ms" if db.get("latency_ms") is not None
-        else "probed every 5 s: no answer")}
+    out["database"] = {**out.get("database", {}), "source":
+                       database_probe_source(db, bool((snap.get("economy") or {}).get("enabled")))}
     warn_rate, crit_rate = th["provider_error_rate"]["warn"], th["provider_error_rate"]["crit"]
     warn_ms, crit_ms = th["provider_p95_ms"]["warn"], th["provider_p95_ms"]["crit"]
 
@@ -175,7 +176,7 @@ async def _database_now() -> dict:
                  "replication": {"status": "unknown", "replicas": []}, "instance_disk": _disk(),
                  "size": {"bytes": None, **_size_limit()}}
     try:
-        await asyncio.wait_for(_fill(out), DB_DEADLINE + 0.25)
+        await asyncio.wait_for(_fill(out), diagnostic_budget(DB_DEADLINE, 20.0) + 0.25)
     except (asyncio.TimeoutError, TimeoutError):
         pass
     out.pop("_stats", None)
@@ -184,12 +185,12 @@ async def _database_now() -> dict:
 
 
 async def _fill(out: dict) -> None:
-    deadline = time.monotonic() + DB_DEADLINE
+    deadline = time.monotonic() + diagnostic_budget(DB_DEADLINE, 20.0)
     left = lambda: deadline - time.monotonic()  # noqa: E731
     try:
         pool = await client._pool.get()
         out["pool"] = {"size": pool.get_size(), "idle": pool.get_idle_size(), "max": pool.get_max_size()}
-        async with pool.acquire(timeout=min(1.5, left())) as conn:
+        async with pool.acquire(timeout=min(connection_budget(1.5), left())) as conn:
             async def fetch(sql, one=False):
                 if left() < 0.2:
                     raise TimeoutError
@@ -280,14 +281,21 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
     and certificate expiry for the public hosts. At-rest encryption is the provider's and is reported as such.
     Certificates are read at most hourly, one refresh at a time, within CERT_DEADLINE seconds; each says when."""
     _no_store(response)
-    db_tls: dict = {"ssl": None}
+    from core.ops_tls import client_tls, server_tls
+    db_tls = client_tls(None)
+    pg_tls = server_tls(None)
     try:
-        pool = await client._pool.get()
-        async with pool.acquire(timeout=1.5) as conn:
-            row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
-        db_tls = dict(row) if row else db_tls
+        async with asyncio.timeout(diagnostic_budget(3)):
+            pool = await client._pool.get()
+            async with pool.acquire(timeout=connection_budget(1.5)) as conn:
+                db_tls = client_tls(conn)
+                try:
+                    row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
+                    pg_tls = server_tls(row)
+                except Exception:
+                    pass
     except Exception:
-        db_tls = {"ssl": None, "unknown": True}
+        pass
     hosts, invalid = _public_hosts()
     api_host = (request.url.hostname or "").lower()  # the API's own host, as the console reached it
     if request.url.scheme == "https" and _HOST.match(api_host) and api_host not in hosts:
@@ -297,10 +305,8 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
     certs = [_graded(c, th["cert_days"]) for c in await _certificates(hosts)]
     mfa = importlib.util.find_spec("core.mfa") is not None  # two-factor sign-in arrives with PR #80
     checks = [
-        {"id": "database_in_transit", "label": "Database connection encrypted (TLS, to the database or its pooler)",
-         "status": "not_measured" if db_tls.get("unknown") else "ok" if db_tls.get("ssl") else "fail",
-         "detail": "The database did not answer in time" if db_tls.get("unknown")
-         else f"{db_tls.get('version')} {db_tls.get('cipher')}" if db_tls.get("ssl") else "Plain connection"},
+        {"id": "database_in_transit", "label": "Application to database endpoint (client TLS)", **db_tls},
+        {"id": "database_server_transport", "label": "PostgreSQL-side session transport", **pg_tls},
         {"id": "database_at_rest", "label": "Database encrypted at rest", "status": "provider",
          "detail": "Managed by the database provider; not verifiable from the application"},
         {"id": "mfa_key", "label": "MFA secret encryption key loaded",

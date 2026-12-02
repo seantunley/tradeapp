@@ -204,13 +204,15 @@ def test_pdf_builders_return_pdfs(monkeypatch):
         invoice_pdf = await asyncio.to_thread(billing._build_invoice_pdf, inv, {"name": "A Motors"}, await billing._get_company_settings())
         await db.dealer_invoices.insert_one({**inv, "id": "inv1", "dealership_id": "DB"})
         streamed = await api.get("/api/billing/my-invoice/inv1.pdf", headers=auth(tokens["b"]))
+        # a legacy pointer to an externally hosted copy is never followed: the PDF is always built fresh
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"pdf_cache_etag": "x", "pdf_cache_url": "https://res.cloudinary.com/x.pdf"}})
         valuation = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
         return invoice_pdf, streamed, valuation
 
     invoice_pdf, streamed, valuation = run(monkeypatch, scenario)
     assert invoice_pdf[:5] == b"%PDF-"
     assert streamed.status_code == 200 and streamed.content[:5] == b"%PDF-"  # through the endpoint, not just the builder
-    assert valuation.status_code in (200, 302) and (valuation.status_code == 302 or valuation.content[:5] == b"%PDF-")
+    assert valuation.status_code == 200 and valuation.content[:5] == b"%PDF-"
 
 
 def test_document_links_use_short_lived_grants_and_refuse_deleted_accounts(monkeypatch):

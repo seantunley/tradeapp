@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 
 from core.db import client, db
+from core.economy import connection_budget, diagnostic_budget
 
 TIMEOUT = 2.0
 STATE = {"started": False, "draining": False}
@@ -28,7 +29,7 @@ REQUIRED = ("users", "dealerships", "submissions")  # without these the app can'
 async def _database_state() -> tuple[str, str]:
     tables = [db[name]._tbl for name in REQUIRED]  # the docstore's table for each collection
     pool = await client._pool.get()
-    async with pool.acquire(timeout=1) as conn:
+    async with pool.acquire(timeout=connection_budget(1)) as conn:
         row = await conn.fetchrow("""SELECT pg_is_in_recovery() AS replica,
             current_setting('transaction_read_only') = 'on' AS read_only,
             bool_and(to_regclass(t) IS NOT NULL) AS schema FROM unnest($1::text[]) t""", tables)
@@ -54,7 +55,7 @@ class _RolledBack(Exception):
 async def check() -> dict:
     checks = {"started": STATE["started"], "draining": STATE["draining"], "database": "unknown", "schema": "unknown"}
     try:
-        checks["database"], checks["schema"] = await asyncio.wait_for(_database_state(), TIMEOUT)
+        checks["database"], checks["schema"] = await asyncio.wait_for(_database_state(), diagnostic_budget(TIMEOUT))
     except asyncio.TimeoutError:
         checks["database"] = "timeout"
     except Exception:

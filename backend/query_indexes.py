@@ -72,6 +72,8 @@ async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     built: list[str] = []
     lock = f"query_indexes:{db._schema}"
     async with pool.acquire() as conn:
+        # Concurrent builds on large tables outlast a request's limits (#105); reset when the connection is released.
+        await conn.execute("SET statement_timeout = 0; SET lock_timeout = 0")
         if not await conn.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", lock):
             logger.info("Query indexes: another instance is building them")
             return built

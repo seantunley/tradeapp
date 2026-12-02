@@ -66,25 +66,27 @@ export function Gauge({
   percent,
   level,
   detail,
+  unknownLabel = "not measured",
   testID,
 }: {
   label: string;
   percent: number | null;
   level: Level;
   detail: string;
+  unknownLabel?: string;
   testID?: string;
 }) {
   const { s, c } = useOpsStyles();
   const { color, bg } = useTone()(level);
   const p = percent == null ? null : Math.max(0, Math.min(100, percent));
   return (
-    <View testID={testID} accessibilityLabel={`${label}: ${p == null ? "not measured" : `${p.toFixed(0)} percent`}, ${detail}`}
+    <View testID={testID} accessibilityLabel={`${label}: ${p == null ? unknownLabel : `${p.toFixed(0)} percent`}, ${detail}`}
       style={[s.card, { padding: 14, gap: 8, flexGrow: 1, flexBasis: 220, minWidth: 180, borderTopWidth: 4, borderTopColor: color,
         backgroundColor: bg === "transparent" ? c.card : bg }]}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
         <Text style={[s.meta, { flex: 1, fontWeight: "600" }]}>{label}</Text>
         <Text style={[s.number, { fontSize: 22, fontWeight: "800", color: p == null ? c.textSecondary : color }]}>
-          {p == null ? "n/a" : `${p.toFixed(p < 10 ? 1 : 0)}%`}
+          {p == null ? unknownLabel : `${p.toFixed(p < 10 ? 1 : 0)}%`}
         </Text>
       </View>
       <View style={{ height: 10, borderRadius: 5, backgroundColor: tint(color, 0.2), overflow: "hidden" }}>

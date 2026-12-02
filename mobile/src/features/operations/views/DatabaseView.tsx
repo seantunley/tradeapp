@@ -41,7 +41,7 @@ export function DatabaseView() {
       <Grid>
         <Gauge testID="db-gauge-connections" label="Connections" percent={conn} level={levelFor(th, "db_connections_pct", conn)}
           detail={d.connections ? `${d.connections.total} of ${d.connections.max} server connections${pool ? ` · this app's pool ${pool.size - pool.idle} of ${pool.max} in use` : ""}` : "Unknown: no answer in time"} />
-        <Gauge testID="db-gauge-size" label="Database size" percent={size} level={levelFor(th, "db_size_pct", size)}
+        <Gauge testID="db-gauge-size" label="Database size" unknownLabel={d.size.bytes != null && !d.size.limit_bytes ? "Limit unknown" : "Not measured"} percent={size} level={levelFor(th, "db_size_pct", size)}
           detail={d.size.limit_bytes ? `${formatBytes(d.size.bytes)} of ${formatBytes(d.size.limit_bytes)}`
             : `${formatBytes(d.size.bytes)} · plan limit not configured (OPS_DB_SIZE_LIMIT_GB)`} />
         <Gauge testID="db-gauge-cache" label="Cache hit ratio" percent={d.cache_hit_ratio == null ? null : d.cache_hit_ratio * 100}
@@ -97,7 +97,7 @@ export function DatabaseView() {
               <Text style={[s.body, { flex: 1 }]}>{`${r.application_name} · ${r.state} · ${r.sync_state}`}</Text>
               <Text style={[s.body, s.number]}>{r.replay_lag_seconds == null ? "-" : `${r.replay_lag_seconds.toFixed(1)} s lag`}</Text>
             </View>
-          )) : <Empty icon="copy-outline" title="No replica" detail="Planned: HA adds a streaming replica and failover. Until then there is one copy." />}
+          )) : <Empty icon="copy-outline" title={d.replication.status === "none_visible" ? "No replica visible" : "Replica status unknown"} detail={REPLICATION_HINT[d.replication.status]} />}
         </Card>
       </View>
     </View>
