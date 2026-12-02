@@ -47,8 +47,10 @@ def job_health():
         enabled = name != "trash_retention" or TRASH_RETENTION_DAYS > 0
         if not enabled:
             status = "disabled"
-        jobs.append({"id": name, "status": status, "enabled": enabled,
-                     **ops_jobs.reading(name), **({"error": error} if error else {})})
+        row = {"id": name, "status": status, "enabled": enabled,
+               **ops_jobs.reading(name), **({"error": error} if error else {})}
+        row["health"], row["health_error"] = ops_jobs.assess(row)
+        jobs.append(row)
     return jobs
 
 
@@ -129,7 +131,8 @@ async def collect():
     providers = await provider_health()
     jobs = job_health()
     if jobs:
-        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":"failed" if any(j["status"]=="failed" or j.get("last_error") for j in jobs) else "unknown","source":"scheduler outcomes are local to this process"}]
+        from core.ops_jobs import service_health
+        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":service_health(jobs),"source":"scheduler outcomes are local to this process"}]
     pool_pct = (100 * (db["pool_size"] - db["pool_idle"]) / db["pool_max"]
                 if db.get("pool_max") and db.get("pool_size") is not None and db.get("pool_idle") is not None else None)
     # Providers are judged on whole 5-minute blocks that don't overlap (the last complete one), so two readings
