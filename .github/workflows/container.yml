@@ -109,6 +109,7 @@ jobs:
           import pdfplumber
           from PIL import Image
           from core.db import client
+          from core.ops_tls import client_tls
           from core.config import KREDO_SPECS_PATH
           from core.util import _read_kredo_specs
           from routes.vehicles import _write_kredo_specs
@@ -119,6 +120,9 @@ jobs:
               pool = await client._pool.get()
               async with pool.acquire() as conn:
                   assert await conn.fetchval("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+                  tls = client_tls(conn)
+                  assert tls["status"] == "ok", tls
+                  assert tls["hostname_verified"] and tls["certificate_verified"]
               assert KREDO_SPECS_PATH.parent == Path('/var/lib/tradeapp')
               rows = _read_kredo_specs()
               assert rows
