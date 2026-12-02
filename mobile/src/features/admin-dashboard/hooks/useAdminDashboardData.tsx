@@ -1,5 +1,5 @@
 import type { CoverOffer } from "@/src/features/admin-dashboard/cockpitTypes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWindowDimensions, Animated, Platform } from "react-native";
 import { useThemeColors, useThemeMode } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
@@ -48,8 +48,8 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // scale + opacity loop draws the admin's eye without being noisy.
   // Uses useNativeDriver: false because opacity on Web with the
   // native driver has occasional glitches under React Native Web.
-  const vinPulseScale = useRef(new Animated.Value(1)).current;
-  const vinPulseOpacity = useRef(new Animated.Value(1)).current;
+  const vinPulseScale = useState(() => new Animated.Value(1))[0];
+  const vinPulseOpacity = useState(() => new Animated.Value(1))[0];
   useEffect(() => {
     if (vinMatches.length === 0) return;
     const scaleLoop = Animated.loop(
@@ -91,11 +91,11 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // Fires only while there is at least one submission in the incoming
   // bucket, so the admin's eye is drawn to pending work as soon as
   // they land on the cockpit. Border-color + shadow modulate together.
-  const incomingPulse = useRef(new Animated.Value(0)).current;
-  const incomingSweep = useRef(new Animated.Value(0)).current;
+  const incomingPulse = useState(() => new Animated.Value(0))[0];
+  const incomingSweep = useState(() => new Animated.Value(0))[0];
   // Intermittent horizontal wobble — see the attention-effect
   // useEffect below for the full choreography.
-  const incomingWobble = useRef(new Animated.Value(0)).current;
+  const incomingWobble = useState(() => new Animated.Value(0))[0];
   const [loading, setLoading] = useState(true);
   const [bucket, setBucket] = useState<Bucket>("incoming");
   const [search, setSearch] = useState("");

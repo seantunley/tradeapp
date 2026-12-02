@@ -53,16 +53,16 @@ export function TakealotRewardsTile({
     ],
   }));
   const onTap = useCallback(() => {
-    rot.value = withSequence(
+    rot.set(withSequence(
       withTiming(0.5, { duration: 140, easing: Easing.in(Easing.cubic) }, () => {
         runOnJS(onNavigate)();
       }),
       withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) }),
-    );
-    scale.value = withSequence(
+    ));
+    scale.set(withSequence(
       withTiming(0.96, { duration: 140 }),
       withTiming(1, { duration: 300 }),
-    );
+    ));
   }, [rot, scale, onNavigate]);
 
   // Same orange tint as the original Rewards nav tile — keeps the tile

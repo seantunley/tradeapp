@@ -42,7 +42,7 @@ export default function ScanScreen() {
   const [scanned, setScanned] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const cameraRef = useRef<any>(null);
-  const mountedAtRef = useRef<number>(Date.now());
+  const mountedAtRef = useRef<number>(0); // set by the mount effect below (no clock read during render)
 
   useEffect(() => {
     // On every fresh mount, wipe any stale scan artefacts from a previous
