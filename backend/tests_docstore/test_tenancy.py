@@ -315,7 +315,6 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     unknown keys, ids and account numbers (under known keys too), free text, foreign or tokenised image addresses,
     and camera metadata."""
     from core import cover_view
-    monkeypatch.setattr(cover_view, "CLOUDINARY_CLOUD_NAME", "tradeapp")
 
     async def scenario(api, tokens, db):
         h = auth(tokens["agent"])
@@ -346,7 +345,8 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
     assert detail["market_values"] == {"status": "error"}         # no raw upstream error text
 
-    # images: our Cloudinary only, query and fragment removed, the six slots; inline photos lose their metadata
+    # images: inline photos, or existing Cloudinary links (imported data; query and fragment removed; look-alike hosts
+    # and plain http refused), the six slots; inline photos lose their metadata
     assert set(detail["photos"]) == {"front", "interior"} and detail["photos"]["front"] == f"{CLOUD}/front.jpg"
     assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
     import base64

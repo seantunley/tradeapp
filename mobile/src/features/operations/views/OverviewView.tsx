@@ -90,6 +90,14 @@ export function OverviewView({
         </View>
       </View>
 
+      {data ? (
+        <Card title="Database transport">
+          <StatusLabel level={data.database.tls?.status === "ok" ? "ok" : data.database.tls?.status === "fail" ? "down" : "none"}
+            label={data.database.tls?.status === "ok" ? "Verified client TLS" : data.database.tls?.status === "fail" ? "TLS verification failed" : data.database.tls?.status === "not_required" ? "TLS not required by policy" : "TLS not measured"} />
+          <Text style={s.meta}>{data.database.tls?.detail ?? "No current client transport reading"}</Text>
+          <Button label="Encryption details" onPress={() => onOpenView("protection")} />
+        </Card>
+      ) : null}
       {data?.alerting && (!data.alerting.store || !data.alerting.webhook) ? (
         <View style={[s.card, { borderColor: c.warning, borderLeftWidth: 6, backgroundColor: tint(c.warning, 0.12), padding: 14, gap: 2 }]}>
           <Text style={[s.bodyStrong, { color: c.warning }]}>
@@ -110,7 +118,8 @@ export function OverviewView({
           <View style={[s.card, { borderColor: c.danger, borderLeftWidth: 6, backgroundColor: tint(c.danger, 0.12), padding: 14, gap: 2 }]}>
             <Text style={[s.bodyStrong, { color: c.danger }]}>Alerts are not getting through</Text>
             <Text style={s.hint}>
-              {box!.dead ? box!.dead + " alert" + (box!.dead === 1 ? " was" : "s were") + " given up on after repeated failures this week. " : ""}
+              {box!.dead ? box!.dead + " alert" + (box!.dead === 1 ? " was" : "s were") + " given up on after repeated failures (kept 90 days; the oldest is " +
+                Math.round((box!.oldest_dead_seconds ?? 0) / 86400) + " days old). " : ""}
               {box!.pending ? box!.pending + " waiting, the oldest for " + Math.round((box!.oldest_seconds ?? 0) / 60) + " min. " : ""}
               Check the alert webhook (OPS_ALERT_WEBHOOK_URL) and the receiving service.
             </Text>

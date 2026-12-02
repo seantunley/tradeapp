@@ -1,8 +1,24 @@
+import { manualMonitoring, monitoringTimeout } from "./economy";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { hidden } from "./noc/useInsight";
 
 /** The server's reason for refusing (operator rights, a passkey sign-in needed, the server came back), in words. */
+/** An id for one operator action (#111): a retry sends the same one, and after a timeout it is looked up. */
+function newActionId(): string {
+  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+}
+
+/** After a timeout (504) the outcome is unknown: ask the server whether the action committed. */
+async function settled(actionId: string): Promise<any | null> {
+  await new Promise((r) => setTimeout(r, 2000));
+  try {
+    return await apiFetch("/api/operations/operator-actions/" + actionId);
+  } catch {
+    return null; // 404 (it didn't happen) or still unreachable: the caller says so plainly
+  }
+}
+
 function problem(e: any): string {
   const d = e?.data?.detail;
   if (d && typeof d === "object" && d.step_up === "mfa") return "Sign in with your passkey or authenticator code first (within 10 minutes).";
@@ -58,7 +74,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
         return;
       }
       controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
         const next = await apiFetch("/api/operations/snapshot", { signal: controller.signal });
         if (!stopped) {
@@ -70,7 +86,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
         if (!stopped) setFailing(true);
       } finally {
         clearTimeout(timeout);
-        if (!stopped) timer = setTimeout(poll, POLL_MS);
+        if (!stopped && !manualMonitoring()) timer = setTimeout(poll, POLL_MS);
       }
     }
     poll();
@@ -88,7 +104,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
     let controller: AbortController | undefined;
     async function poll() {
       controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       const [h, d] = await Promise.allSettled([
         apiFetch("/api/operations/history", { signal: controller.signal }),
         apiFetch("/api/operations/deployments", { signal: controller.signal }),
@@ -98,7 +114,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
       // Keep what is already on screen when a refresh fails.
       if (h.status === "fulfilled" && Array.isArray(h.value?.points)) setHistory(h.value.points);
       if (d.status === "fulfilled" && d.value) setDeployments(d.value);
-      timer = setTimeout(poll, SLOW_POLL_MS);
+      if (!manualMonitoring()) timer = setTimeout(poll, SLOW_POLL_MS);
     }
     poll();
     return () => {
@@ -113,10 +129,12 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const act = useCallback(async (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => {
     setBusy(true);
     setNotice(null);
+    const actionId = kind === "close-retired" ? newActionId() : undefined;
     try {
       await apiFetch("/api/operations/incidents/" + kind, {
         method: "POST",
-        body: JSON.stringify({ incident_id: incidentId, ...(reason ? { reason } : {}), ...(instance ? { instance } : {}) }),
+        body: JSON.stringify({ incident_id: incidentId, ...(reason ? { reason } : {}), ...(instance ? { instance } : {}),
+          ...(actionId ? { action_id: actionId } : {}) }),
       });
       setNotice({
         tone: "ok",
@@ -124,7 +142,8 @@ export function useOperationsData(enabled: boolean): OperationsData {
       });
       setRefreshKey((k) => k + 1);
     } catch (e: any) {
-      setNotice({
+      const done = actionId && e?.status === 504 ? await settled(actionId) : null;
+      setNotice(done ? { tone: "ok", text: "Server retired; everything it raised is closed." } : {
         tone: "error",
         text: (kind === "acknowledge" ? "Could not acknowledge. " : "Could not retire it. ") + problem(e),
       });
@@ -137,13 +156,18 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const retireStopped = useCallback(async (instances: string[], reason: string) => {
     setBusy(true);
     setNotice(null);
+    const actionId = newActionId();
     try {
-      const got = await apiFetch("/api/operations/incidents/retire-stopped", { method: "POST", body: JSON.stringify({ instances, reason }) });
+      const got = await apiFetch("/api/operations/incidents/retire-stopped",
+        { method: "POST", body: JSON.stringify({ instances, reason, action_id: actionId }) });
       const n = Number(got?.retired ?? 0);
       setNotice({ tone: "ok", text: n ? `${n} stopped server${n === 1 ? "" : "s"} retired; everything they raised is closed.` : "No stopped servers to retire." });
       setRefreshKey((k) => k + 1);
     } catch (e: any) {
-      setNotice({ tone: "error", text: "Could not retire the stopped servers. " + problem(e) });
+      const done = e?.status === 504 ? await settled(actionId) : null;
+      setNotice(done ? { tone: "ok", text: "The stopped servers were retired; everything they raised is closed." }
+        : { tone: "error", text: "Could not retire the stopped servers. " + problem(e) });
+      setRefreshKey((k) => k + 1);
     } finally {
       setBusy(false);
     }

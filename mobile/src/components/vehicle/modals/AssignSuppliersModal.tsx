@@ -10,6 +10,7 @@
 //   - Save cascades a POST-per-changed-line to the backend
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
@@ -63,30 +64,21 @@ export default function AssignSuppliersModal({
   onAssignmentsChanged,
 }: AssignSuppliersModalProps) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [loading, setLoading] = useState(true);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [saving, setSaving] = useState<number | null>(null);
   // Which line index is currently expanded to show the picker
   const [pickerOpenFor, setPickerOpenFor] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const r = await apiFetch("/api/suppliers");
-      setSuppliers(r.suppliers || []);
-    } catch (e: any) {
-      toast.error("Couldn't load suppliers", e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (visible) {
-      load();
-      setPickerOpenFor(null);
-    }
-  }, [visible, load]);
+  const request = useCallback(async () => (visible ? ((await apiFetch("/api/suppliers")).suppliers || []) as Supplier[] : null), [visible]);
+  const apply = useCallback((list: Supplier[] | null) => { if (list) setSuppliers(list); }, []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load suppliers", e), []);
+  const opening = useLoadOnOpen(request, { apply, fail });
+  const loading = opening && visible;
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) setPickerOpenFor(null);
+  }
 
   const assign = async (lineIndex: number, supplierId: string | null) => {
     setSaving(lineIndex);

@@ -24,7 +24,6 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Optional
 
-import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
@@ -32,7 +31,7 @@ from pydantic import BaseModel, StringConstraints
 import docstore
 import governance
 from core.auth import _epoch, password_version, recent_strong_auth, require_admin
-from core.config import JWT_SECRET
+from core import jwt_keys
 from core.db import db
 
 router = APIRouter()
@@ -79,7 +78,7 @@ async def operator_transaction(request: Request, current: dict, *, operator: boo
     async with docstore.transaction(db):
         await docstore.lock("security:actions")  # ponytail: all security actions one at a time; they are rare
         me = (await db.users.find_locked({"id": current["id"]}) or [None])[0] or {}
-        claims = pyjwt.decode(_token(request), JWT_SECRET, algorithms=["HS256"])
+        claims = jwt_keys.decode(_token(request))
         if not _usable(me, operator=False) or not _session_current(me, claims):
             raise HTTPException(403, "Your account can no longer do this. Sign in again.")
         if operator and not me.get("security_operator"):

@@ -90,11 +90,12 @@ export default function VinHistoryCompareModal({
   const [pickedId, setPickedId] = useState<string | null>(null);
 
   // Auto-select when only one candidate.
-  useEffect(() => {
-    if (!visible) return;
-    if (matches.length === 1) setPickedId(matches[0].id);
-    else if (matches.length > 1) setPickedId(null);
-  }, [visible, matches]);
+  const [seen, setSeen] = useState<{ visible: boolean; matches: typeof matches } | null>(null);
+  if (!seen || seen.visible !== visible || seen.matches !== matches) {
+    setSeen({ visible, matches });
+    if (visible && matches.length === 1) setPickedId(matches[0].id);
+    else if (visible && matches.length > 1) setPickedId(null);
+  }
 
   const picked = matches.find((m) => m.id === pickedId) || null;
 

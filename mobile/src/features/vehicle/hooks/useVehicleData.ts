@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
@@ -88,53 +89,56 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const subRequest = useCallback(async () => (id ? (await apiFetch(`/api/submissions/${id}`)).submission : undefined), [id]);
+  const applySub = useCallback((s: any) => {
+    if (s === undefined) return;
+    setSub(s);
+    setLoading(false);
+  }, []);
+  const failSub = useCallback((e: any) => {
+    // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft
+    // "expired" state: clear the stale sub so we can't accidentally show data from a previously-viewed vehicle, mark
+    // the flag so the UI can render the "file expired" notice + Alert popup.
+    const msg: string = (e?.message || "").toLowerCase();
+    const is404 = msg.includes("not found") || msg.includes("404") || msg.includes("submission not found");
+    if (is404) {
+      setSub(null);
+      setExpired(true);
+      toast.warning(
+        "Submission expired",
+        "This submission is no longer available — its retention window has elapsed or it was archived. Please re-submit the vehicle to generate a fresh valuation.",
+      );
+    } else {
+      setLoadError(e?.message || "Could not load this vehicle.");
+    }
+    setLoading(false);
+  }, []);
+  // Reset all sub-scoped state when the route id changes, so the previously-viewed vehicle can never bleed into the
+  // current render (this used to briefly show FB-000140 when the user navigated to an expired FB-000105, until the
+  // fetch completed and the 404 was swallowed).
+  const [seenId, setSeenId] = useState(id);
+  if (id !== seenId) {
+    setSeenId(id);
+    if (id) {
+      setSub(null);
+      setCoverOffers([]);
+      setCoverOffersOpen(false);
+      setPriceHistoryOpen(false);
+      setLoadError(null);
+      setExpired(false);
+      setLoading(true);
+    }
+  }
+  useLoadOnOpen(subRequest, { apply: applySub, fail: failSub });
   const loadSub = useCallback(async () => {
     setLoadError(null);
     setExpired(false);
     try {
-      const data = await apiFetch(`/api/submissions/${id}`);
-      setSub(data.submission);
+      applySub(await subRequest());
     } catch (e: any) {
-      // 404 = the submission has been purged (retention window elapsed
-      // or an admin deleted it). Treat this as a soft "expired" state:
-      // clear the stale sub so we can't accidentally show data from a
-      // previously-viewed vehicle, mark the flag so the UI can render
-      // the "file expired" notice + Alert popup.
-      const msg: string = (e?.message || "").toLowerCase();
-      const is404 =
-        msg.includes("not found") ||
-        msg.includes("404") ||
-        msg.includes("submission not found");
-      if (is404) {
-        setSub(null);
-        setExpired(true);
-        toast.warning(
-          "Submission expired",
-          "This submission is no longer available — its retention window has elapsed or it was archived. Please re-submit the vehicle to generate a fresh valuation.",
-        );
-      } else {
-        setLoadError(e?.message || "Could not load this vehicle.");
-      }
-    } finally {
-      setLoading(false);
+      failSub(e);
     }
-  }, [id]);
-  useEffect(() => {
-    if (!id) return;
-    // Reset all sub-scoped state when the route id changes so the
-    // previously-viewed vehicle can never bleed into the current
-    // render (this used to briefly show FB-000140 when the user
-    // navigated to an expired FB-000105, until the fetch completed
-    // and the 404 was swallowed).
-    setSub(null);
-    setCoverOffers([]);
-    setCoverOffersOpen(false);
-    setPriceHistoryOpen(false);
-    setLoadError(null);
-    setExpired(false);
-    setLoading(true);
-    loadSub();
-  }, [id, loadSub]);
+  }, [subRequest, applySub, failSub]);
   // Auto-load cached Kredo VIN history for admins on mount. `cache_only`
   // means we NEVER hit Kredo on page load — only surface a previously
   // fetched result. The user has to click the button to make a fresh call.

@@ -1,3 +1,4 @@
+import { manualMonitoring } from "@/src/features/operations/economy";
 /**
  * Give Cover — pricing-agent workspace.
  *
@@ -91,15 +92,13 @@ export default function GiveCoverScreen() {
   // back-arrow on a covered vehicle detail returns via
   // /cover?tab=given so the pricing agent lands back on the same
   // list they came from.
-  useEffect(() => {
-    if (
-      params?.tab === "given" ||
-      params?.tab === "available" ||
-      params?.tab === "declined"
-    ) {
+  const [seenTab, setSeenTab] = useState(params?.tab);
+  if (params?.tab !== seenTab) {
+    setSeenTab(params?.tab);
+    if (params?.tab === "given" || params?.tab === "available" || params?.tab === "declined") {
       setTab(params.tab as Tab);
     }
-  }, [params?.tab]);
+  }
 
   const load = useCallback(async (opts?: { silent?: boolean }) => {
     // `silent` — used by the on-focus refresh and interval polling. We
@@ -133,6 +132,7 @@ export default function GiveCoverScreen() {
   useFocusEffect(
     useCallback(() => {
       load({ silent: true });
+      if (process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true") return;
       pollRef.current = setInterval(() => {
         load({ silent: true });
       }, 30_000);
@@ -269,6 +269,15 @@ export default function GiveCoverScreen() {
       {/* Header — simple, single-line title. Sits below the notch/status
           bar so it never gets clipped on device. */}
       <Text style={[styles.heading, { color: colors.text }]}>Give Cover</Text>
+
+      {manualMonitoring() ? (
+        <View testID="economy-manual-refresh" style={{ padding: 10, backgroundColor: "#FFF3CD", borderRadius: 6, marginVertical: 6 }}>
+          <Text style={{ color: "#664D03", fontSize: 12 }}>Development economy mode: automatic refresh is off.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => { setRefreshing(true); load(); }} style={{ alignSelf: "flex-start", paddingVertical: 6 }}>
+            <Text style={{ color: "#664D03", fontWeight: "700" }}>Refresh now</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Tab switch — Available / Cover given / Declined. Horizontally
           scrollable on narrow screens so all three pills fit even on

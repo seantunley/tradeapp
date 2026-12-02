@@ -4,6 +4,7 @@
  * with Fulfil / Reject actions.
  */
 import { useCallback, useEffect, useState, useMemo } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Linking, Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -68,7 +69,7 @@ export default function AdminRewardsScreen() {
   const statusStyles = buildStatusStyles(colors);
   const statusTextStyles = buildStatusTextStyles(colors);
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setLoading] = useState(false);
   const [filter, setFilter] = useState<"pending" | "fulfilled" | "rejected" | "all">("pending");
   // Track pending count independently so we can badge the PENDING tab
   // regardless of which filter the admin currently has selected.
@@ -95,49 +96,59 @@ export default function AdminRewardsScreen() {
   // Leaderboard
   const [leaderboard, setLeaderboard] = useState<Leaderboard | null>(null);
   const [leaderTab, setLeaderTab] = useState<"current" | "all_time">("current");
-  const [leaderLoading, setLeaderLoading] = useState(true);
+  const [leaderRefreshing, setLeaderLoading] = useState(false);
 
+  const leaderRequest = useCallback(() => apiFetch("/api/admin/rewards/leaderboard?limit=10"), []);
+  // Non-blocking: the leaderboard is secondary to the request inbox.
+  const leaderFail = useCallback((e: any) => console.warn("Leaderboard load failed:", e?.message), []);
+  const leaderOpening = useLoadOnOpen(leaderRequest, { apply: setLeaderboard, fail: leaderFail });
   const loadLeaderboard = useCallback(async () => {
     setLeaderLoading(true);
     try {
-      const res = await apiFetch("/api/admin/rewards/leaderboard?limit=10");
-      setLeaderboard(res);
+      setLeaderboard(await leaderRequest());
     } catch (e: any) {
-      // Non-blocking — leaderboard is secondary to the request inbox.
-      console.warn("Leaderboard load failed:", e?.message);
+      leaderFail(e);
     } finally {
       setLeaderLoading(false);
     }
-  }, []);
+  }, [leaderRequest, leaderFail]);
+  const leaderLoading = leaderRefreshing || leaderOpening;
 
+  const request = useCallback(async () => {
+    const path = filter === "all" ? "/api/admin/reward-redemptions" : `/api/admin/reward-redemptions?status=${filter}`;
+    const res = await apiFetch(path);
+    // Backend returns pending_count scoped to the SAME query, so we only trust it when we're actually asking for
+    // pending. For any other filter, an extra lightweight count-only fetch (a failure just hides the badge).
+    let pending: number | null = null;
+    if (filter === "pending") {
+      pending = (res.redemptions || []).length;
+    } else {
+      try {
+        const p = await apiFetch("/api/admin/reward-redemptions?status=pending");
+        pending = (p.redemptions || []).length;
+      } catch {
+        /* ignore: badge just won't show */
+      }
+    }
+    return { redemptions: res.redemptions || [], pending };
+  }, [filter]);
+  const apply = useCallback((r: { redemptions: any[]; pending: number | null }) => {
+    setRedemptions(r.redemptions);
+    if (r.pending != null) setPendingCount(r.pending);
+  }, []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load redemption requests", e), []);
+  const opening = useLoadOnOpen(request, { apply, fail });
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const path = filter === "all" ? "/api/admin/reward-redemptions" : `/api/admin/reward-redemptions?status=${filter}`;
-      const res = await apiFetch(path);
-      setRedemptions(res.redemptions || []);
-      // Backend returns pending_count scoped to the SAME query, so we
-      // only trust it when we're actually asking for pending. For any
-      // other filter, hit an extra lightweight count-only fetch.
-      if (filter === "pending") {
-        setPendingCount((res.redemptions || []).length);
-      } else {
-        try {
-          const p = await apiFetch("/api/admin/reward-redemptions?status=pending");
-          setPendingCount((p.redemptions || []).length);
-        } catch {
-          /* ignore — badge just won't show */
-        }
-      }
+      apply(await request());
     } catch (e: any) {
-      toast.error("Couldn't load redemption requests", e);
+      fail(e);
     } finally {
       setLoading(false);
     }
-  }, [filter]);
-
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { loadLeaderboard(); }, [loadLeaderboard]);
+  }, [request, apply, fail]);
+  const loading = refreshing || opening;
 
   const openGrant = async () => {
     setGrantOpen(true);

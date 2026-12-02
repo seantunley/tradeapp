@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { manualMonitoring, OperationsRefresh } from "./economy";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { type as typeScale, useTheme } from "@/src/theme";
@@ -40,7 +41,7 @@ function Freshness({ ops }: { ops: OperationsData }) {
     return () => clearInterval(timer);
   }, []);
   const age = ops.receivedAt != null ? formatSpan(ops.receivedAt, Math.max(now, ops.receivedAt)) : "";
-  const text = ops.phase === "live" ? "Live, updated " + age + " ago"
+  const text = ops.phase === "live" ? (manualMonitoring() ? "On demand, updated " : "Live, updated ") + age + " ago"
     : ops.phase === "stale" ? "Not updating since " + formatClock(ops.receivedAt, true)
       : ops.phase === "unreachable" ? "Server not answering" : "Connecting";
   const bad = ops.phase === "stale" || ops.phase === "unreachable";
@@ -64,6 +65,14 @@ function HeaderButton({ icon, label, onPress, testID, text }: { icon: IconName; 
 }
 
 export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack: () => void }) {
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => { ops.refresh(); setRevision((n) => n + 1); }, [ops.refresh]);
+  return <OperationsRefresh.Provider value={{ revision, refresh }}>
+    <OperationsContent ops={{ ...ops, refresh }} onBack={onBack} />
+  </OperationsRefresh.Provider>;
+}
+
+function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () => void }) {
   const { s, c } = useOpsStyles();
   const { wide, compact } = useLayout();
   const theme = useTheme();
@@ -129,6 +138,7 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
         <HeaderButton testID="ops-wall" icon="tv-outline" label="NOC wall display" text={compact ? undefined : "NOC wall"} onPress={() => setWall(true)} />
         <HeaderButton testID="ops-refresh" icon="refresh" label="Refresh now" onPress={ops.refresh} />
       </View>
+      {manualMonitoring() || ops.data?.economy?.enabled ? <Text style={[s.meta, { paddingHorizontal: 16, paddingVertical: 8, color: c.warning }]}>Development economy mode: {manualMonitoring() ? "monitoring on demand; use Refresh." : "automatic UI polling is still on."} {ops.data?.economy?.enabled ? "Backend economy enabled." : "Backend economy not confirmed."} Primary database background probes are {ops.data?.economy?.background_database_probes === false ? "off; database health is measured on demand." : "not confirmed off."} Disable before commercial launch.</Text> : null}
       {wide ? (
         <View style={{ flex: 1, flexDirection: "row" }}>
           <ScrollView style={{ width: 236, flexGrow: 0, borderRightWidth: 1, borderColor: c.border, backgroundColor: c.paper }}

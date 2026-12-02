@@ -38,7 +38,7 @@ from fastapi import HTTPException
 from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account_refusal, end_sessions, home_dealership,
                        password_version, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
-from core.config import JWT_SECRET, MFA_ENCRYPTION_KEY, logger
+from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, logger
 from core.db import db
 
 ISSUER = "TradeAPP"
@@ -193,7 +193,8 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
         if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):
             raise HTTPException(401, refused)
         token = sign_token(user_id, user["email"], user["role"], amr=amr, auth_time=auth_time,
-                           pwv=password_version(user.get("password_hash")), epoch=epoch_was)
+                           pwv=password_version(user.get("password_hash")), epoch=epoch_was,
+                           ttl=ADMIN_SESSION_SECONDS if required(user) else None)  # SEC-05: shorter for admins
     return token, user
 
 

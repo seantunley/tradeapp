@@ -15,6 +15,11 @@ System log (`system_logs`)
     and request id) and every crashed background task is stored, with emails, phone numbers and tokens
     masked. Nothing that fails is left only in a server console. System log entries are kept for
     SYSTEM_LOG_RETENTION_DAYS; audit entries are kept indefinitely.
+
+Retention of sensitive values (SEC-03)
+    SA ID numbers and bank account numbers (plain, sealed `_enc` and `_last4`) are never written to the audit
+    trail: the field names are redacted wherever they appear, at any depth. Entries written before this rule
+    are re-redacted in place at start-up (`scrub_history`): the entry is kept, only those values are replaced.
 """
 from __future__ import annotations
 
@@ -63,7 +68,7 @@ NOT_AUDITED = {
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease"}
-SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash)", re.I)
+SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no)", re.I)
 MAX_VALUE_CHARS = 2000
 BULK_THRESHOLD = 50  # writes touching more documents than this are recorded as one summary entry
 
@@ -172,7 +177,25 @@ def _entry(collection: str, op: str, **fields) -> dict:
 
 def _changes(before: dict, after: dict) -> dict:
     keys = (set(before) | set(after)) - {"_id"} - IGNORED_FIELDS
-    return {k: [sanitize(before.get(k)), sanitize(after.get(k))] for k in sorted(keys) if before.get(k) != after.get(k)}
+    # sanitized keyed by field name, so a redacted field (sa_id_number) is redacted here too, not only nested ones
+    return sanitize({k: [before.get(k), after.get(k)] for k in sorted(keys) if before.get(k) != after.get(k)})
+
+
+SCRUBBED = "sec03_scrubbed"
+
+
+async def scrub_history(db) -> int:
+    """SEC-03: users and dealerships entries written before ID and bank numbers were redacted can hold them.
+    Re-sanitizes them in place, once each (marked). Returns how many it rewrote."""
+    done = 0
+    query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
+    for e in await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None):
+        fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
+        await db[AUDIT_COLLECTION].update_one({"id": e["id"]}, {"$set": {**fixed, SCRUBBED: True}})
+        done += any(fixed[k] != e[k] for k in fixed)
+    if done:
+        logging.getLogger("governance").info("Audit trail: redacted ID/bank values in %d older entries (SEC-03)", done)
+    return done
 
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:

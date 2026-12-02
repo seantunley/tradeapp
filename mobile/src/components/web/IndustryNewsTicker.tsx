@@ -27,6 +27,7 @@
 // technology (`aria-hidden`) so screen readers only see the single
 // accessible headline list inside the "View all" dialog.
 
+import { usePrefersReducedMotion } from "@/src/hooks/usePrefersReducedMotion";
 import React, {
   useCallback,
   useEffect,
@@ -65,19 +66,6 @@ function ensureKeyframesInjected() {
   document.head.appendChild(el);
 }
 
-function usePrefersReducedMotion(): boolean {
-  const [reduce, setReduce] = useState<boolean>(false);
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined") return;
-    const mql = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!mql) return;
-    setReduce(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => setReduce(e.matches);
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, []);
-  return reduce;
-}
 
 function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState<boolean>(true);

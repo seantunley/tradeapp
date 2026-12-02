@@ -312,10 +312,12 @@ export default function ComparableListingsCard(props: Props) {
   const [search, setSearch] = useState("");
 
   // Refresh the selection if the underlying vehicle changes.
-  useEffect(() => {
+  const [seenGuess, setSeenGuess] = useState(initialGuess);
+  if (initialGuess !== seenGuess) {
+    setSeenGuess(initialGuess);
     setSelectedModel(initialGuess);
     setSearch("");
-  }, [initialGuess]);
+  }
 
   const filteredModels = useMemo(() => {
     if (!catalogueModels) return [];

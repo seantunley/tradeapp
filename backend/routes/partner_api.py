@@ -577,7 +577,7 @@ def _build_partner_api_docs_pdf() -> bytes:
 
     story.append(Paragraph(
         "Whitelabel VIN factory-options decode service. "
-        "Base URL: <font color='#2563EB'><b>https://api.tradeapp.co.za/api/partner/v1</b></font>",
+        "Production example (not the development API): <font color='#2563EB'><b>https://api.tradeapp.co.za/api/partner/v1</b></font>",
         body,
     ))
 
@@ -613,7 +613,7 @@ def _build_partner_api_docs_pdf() -> bytes:
         body,
     ))
 
-    story.append(Paragraph("Example", h3))
+    story.append(Paragraph("Production request example", h3))
     story.append(Preformatted(
         "curl -H 'Authorization: Bearer $TRADEAPP_API_KEY' \\\n"
         "  https://api.tradeapp.co.za/api/partner/v1/vin-lookup/WVGZZZ5NZJW402485",

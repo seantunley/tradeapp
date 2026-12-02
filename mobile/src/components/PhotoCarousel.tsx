@@ -37,9 +37,13 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
 
   // When the modal opens, jump instantly to the requested photo without an
   // animation — the user tapped a thumbnail so they expect the same photo.
+  const [seen, setSeen] = useState<{ visible: boolean; initialIndex: number; width: number } | null>(null);
+  if (!seen || seen.visible !== visible || seen.initialIndex !== initialIndex || seen.width !== width) {
+    setSeen({ visible, initialIndex, width });
+    if (visible) setIndex(initialIndex);
+  }
   useEffect(() => {
     if (!visible) return;
-    setIndex(initialIndex);
     // Defer to next tick so the ScrollView has laid out at the correct width.
     const t = setTimeout(() => {
       scrollRef.current?.scrollTo({ x: initialIndex * width, y: 0, animated: false });

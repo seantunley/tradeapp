@@ -18,6 +18,7 @@
  *   4. Modal for viewing a client's monthly usage with a month picker
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Alert, Modal, Platform, Linking } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -96,7 +97,7 @@ export default function AdminPartnerApiScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [clients, setClients] = useState<PartnerClient[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [newKeyOverlay, setNewKeyOverlay] = useState<{ key: string; name: string } | null>(null);
   const [usageOpen, setUsageOpen] = useState<PartnerClient | null>(null);
@@ -104,19 +105,24 @@ export default function AdminPartnerApiScreen() {
   const [usageLoading, setUsageLoading] = useState(false);
   const [month, setMonth] = useState<string>(currentMonthKey());
 
+  const request = useCallback(async () => {
+    const r = await apiFetch("/api/admin/partner-clients");
+    return Array.isArray(r?.clients) ? (r.clients as PartnerClient[]) : [];
+  }, []);
+  const fail = useCallback((e: any) => console.warn("partner clients load:", e), []);
+  const opening = useLoadOnOpen(request, { apply: setClients, fail });
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await apiFetch("/api/admin/partner-clients");
-      setClients(Array.isArray(r?.clients) ? r.clients : []);
+      setClients(await request());
     } catch (e) {
-      console.warn("partner clients load:", e);
+      fail(e);
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
+  }, [request, fail]);
+  const loading = refreshing || opening;
 
   const openUsage = useCallback(async (client: PartnerClient, monthKey: string) => {
     setUsageOpen(client);
