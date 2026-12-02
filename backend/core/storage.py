@@ -36,8 +36,3 @@ def store_image(value: Optional[str], folder: str, public_id: Optional[str] = No
 def store_photos(photos: Optional[dict], sub_id: str, folder: Optional[str] = None) -> Optional[dict]:
     """A submission's photos dict, stored: for now kept in the database as it is."""
     return photos
-
-
-def store_pdf(pdf_bytes: bytes, folder: str, public_id: Optional[str] = None) -> Optional[str]:
-    """A link to a stored PDF, or None when PDFs aren't stored (now: they are re-rendered on request)."""
-    return None

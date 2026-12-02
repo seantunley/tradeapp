@@ -141,7 +141,7 @@ from models.registration import (
 # reaches for them. See `/app/backend/routes/` for the split modules.
 from core.storage import (  # noqa: E402,F401  (re-exported for `from server import`)
     _looks_like_base64_image, _valid_front_photo, store_image,
-    store_pdf, store_photos,
+    store_photos,
 )
 from core.auth import (  # noqa: E402,F401  (re-exported for `from server import`)
     _resolve_user_from_token, get_current_user, get_user_flexible, hash_password, is_cover_agent,
