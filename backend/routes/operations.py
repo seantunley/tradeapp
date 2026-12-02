@@ -16,6 +16,7 @@ from core.operations_deployments import deployments
 from pydantic import BaseModel, Field, StringConstraints
 from core.auth import require_admin
 from core.db import client
+from core.economy import connection_budget, diagnostic_budget
 
 router = APIRouter(prefix="/operations", tags=["operations"])
 _probe_lock = asyncio.Lock()
@@ -32,6 +33,8 @@ def register_job(name, task):
 def job_health():
     """Failed only when a task ended with an exception. A task that returned (e.g. trash retention switched off,
     TRASH_RETENTION_DAYS=0, the default) or was cancelled on shutdown is "stopped", not a failure."""
+    from core import ops_jobs
+    from trash import TRASH_RETENTION_DAYS
     jobs = []
     for name, task in _jobs.items():
         error = None
@@ -42,7 +45,13 @@ def job_health():
             error = type(task.exception()).__name__  # the class only: messages can carry connection strings
         else:
             status = "stopped"
-        jobs.append({"id": name, "status": status, **({"error": error} if error else {})})
+        enabled = name != "trash_retention" or TRASH_RETENTION_DAYS > 0
+        if not enabled:
+            status = "disabled"
+        row = {"id": name, "status": status, "enabled": enabled,
+               **ops_jobs.reading(name), **({"error": error} if error else {})}
+        row["health"], row["health_error"] = ops_jobs.assess(row)
+        jobs.append(row)
     return jobs
 
 
@@ -51,10 +60,13 @@ def request_metrics(now=None):
     was not running for that whole minute (unknown, not zero)."""
     minute = int((now or time.time()) // 60) - 1
     t = ops_telemetry.endpoints.totals(minute)
+    routes = ops_telemetry.endpoints.summary(1, now=minute * 60 + 30) if t else []
+    slowest = max((r for r in routes if r["p95_ms"] is not None), key=lambda r: r["p95_ms"], default=None)
     return {"requests": t and t["requests"], "errors": t and t["errors"],
             "p95_ms": ops_telemetry._pct(t["hist"], 95) if t else None,
             "minute": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(minute * 60)),
-            "scope": "this server; the last complete minute"}
+            "scope": "this server; the last complete minute",
+            "slowest_route": {k: slowest[k] for k in ("key", "requests", "p95_ms")} if slowest else None}
 
 
 def history_minutes(after, db):
@@ -80,11 +92,14 @@ async def database_probe():
         if _probe_cache and time.monotonic() - _probe_cache[0] < 5:
             return _probe_cache[1]
         start = time.monotonic()
+        deadline = diagnostic_budget(3)
         try:
-            async with asyncio.timeout(3):
+            async with asyncio.timeout(deadline):
                 pool = await client._pool.get()
-                async with pool.acquire(timeout=2) as conn:
+                async with pool.acquire(timeout=connection_budget(2)) as conn:
                     await conn.fetchval("SELECT 1", timeout=1)
+                    from core.ops_tls import client_tls
+                    tls = client_tls(conn)
                     latency = round((time.monotonic() - start) * 1000, 2)
                     if _size_cache is None or time.monotonic() - _size_cache[0] >= 300:
                         try:
@@ -101,24 +116,49 @@ async def database_probe():
                         except Exception:
                             _stats_cache = None
                 result = {"stats": _stats_cache[1] if _stats_cache else None, "status": "healthy", "latency_ms": latency,
-                          "observed_at": time.time(),
+                          "observed_at": time.time(), "tls": tls,
                           "size_bytes": _size_cache[1] if _size_cache else None,
                           "pool_size": pool.get_size(), "pool_idle": pool.get_idle_size(),
                           "pool_max": pool.get_max_size()}
         except Exception:
-            result = {"status": "failed", "latency_ms": None, "size_bytes": None, "observed_at": time.time()}
+            result = {"status": "failed", "latency_ms": None, "size_bytes": None, "observed_at": time.time(), "probe_timeout_seconds": deadline}
         _probe_cache = (time.monotonic(), result)
         return result
 
-async def collect():
+def database_probe_source(db, on_demand=False):
+    """Describe a reading, not a promised polling cadence."""
+    checked = db.get("observed_at") or db.get("last_checked_at")
+    when = datetime.fromtimestamp(checked, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC") if checked is not None else None
+    if db.get("status") == "unknown":
+        prefix = "On-demand probe" if on_demand else "Database probe"
+        return prefix + (" — not currently measured; last checked at " + when
+                         if when else " — not currently measured; no reading yet")
+    result = f"answered in {db['latency_ms']:g} ms" if db.get("latency_ms") is not None else "no answer"
+    prefix = "On-demand probe" if on_demand else "Database probe"
+    return prefix + (" — last checked at " + when if when else "") + ": " + result
+
+
+async def collect(*, background: bool = False):
     from routes.operations_thresholds import ALERTING, effective
-    th, th_source = await effective()
-    db = await database_probe()
+    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    passive = background and APP_ECONOMY_MODE
+    if passive:
+        # Heartbeats and incident persistence continue on the independent store.
+        # Never acquire a primary connection here, even to read thresholds.
+        th, th_source = await effective(allow_db=False)
+        db = {"status": "unknown", "latency_ms": None, "size_bytes": None,
+              "last_checked_at": _probe_cache[1].get("observed_at") if _probe_cache else None,
+              "measurement": "on_demand_only"}
+        providers = await provider_health(allow_probes=False)
+    else:
+        th, th_source = await effective()
+        db = await database_probe()
+        providers = await provider_health()
     api = request_metrics()
-    providers = await provider_health()
     jobs = job_health()
     if jobs:
-        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":"failed" if any(j["status"]=="failed" for j in jobs) else "unknown","source":"tasks alive; whether each run succeeds is not measured"}]
+        from core.ops_jobs import service_health
+        providers = [p for p in providers if p["id"] != "background_jobs"] + [{"id":"background_jobs","status":service_health(jobs),"source":"scheduler outcomes are local to this process"}]
     pool_pct = (100 * (db["pool_size"] - db["pool_idle"]) / db["pool_max"]
                 if db.get("pool_max") and db.get("pool_size") is not None and db.get("pool_idle") is not None else None)
     # Providers are judged on whole 5-minute blocks that don't overlap (the last complete one), so two readings
@@ -136,11 +176,13 @@ async def collect():
     modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
                for r in ops_telemetry.modules.summary(1, now=minute)}
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
+            "economy": {"enabled": APP_ECONOMY_MODE, "billing_interval_seconds": BILLING_SCHEDULER_INTERVAL_SECONDS,
+                        "background_database_probes": not APP_ECONOMY_MODE},
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
             "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents, "clear": clear,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
-                         {"id": "database", "status": db["status"]}] + providers,
+                         {"id": "database", "status": db["status"], "source": database_probe_source(db, APP_ECONOMY_MODE)}] + providers,
             "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"),
                            "region": os.getenv("VERCEL_REGION") or os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION")},
             # What this server can do: alerts need the operations store (incidents) and a webhook (sending); the
@@ -196,6 +238,19 @@ def _check_certificates() -> None:
 
 
 async def collector_loop():
+    from core.config import APP_ECONOMY_MODE
+    last_warning = None
+
+    def warn(message):
+        # Governance persists warning logs to the primary. Avoid a failed
+        # operations store causing a write every five seconds in economy mode.
+        nonlocal last_warning
+        now = time.monotonic()
+        if not APP_ECONOMY_MODE or last_warning is None or now - last_warning >= 3600:
+            import logging
+            logging.getLogger("operations").warning(message)
+            last_warning = now
+
     if not os.getenv("OPS_DATABASE_URL"):
         import logging
         logging.getLogger("operations").warning(
@@ -205,18 +260,17 @@ async def collector_loop():
             try:
                 if os.getenv("OPS_DATABASE_URL"):
                     _check_certificates()
-                    snap = await collect()
+                    snap = await collect(background=True)
                     # Opened or cleared only on CONFIRM distinct readings in a row (core/ops_alerts.Evidence).
                     snap["incidents"], snap["cleared"] = _evidence.update(snap["incidents"], snap.pop("clear"))
                     await store.publish(snap, history_minutes(store.written_through, snap["database"]))
                     await store.notify()
+                    last_warning = None
             except SchemaOutdated as e:
-                import logging
-                logging.getLogger("operations").warning(str(e))
+                warn(str(e))
             except Exception:
                 # Operations must never stop the business runtime. Do not log DSNs or provider responses.
-                import logging
-                logging.getLogger("operations").warning("Operations collector failed")
+                warn("Operations collector failed")
             await asyncio.sleep(5)
     finally:
         try:
@@ -299,17 +353,31 @@ async def history(response: Response, hours: int = Query(1, ge=1, le=168), _admi
         raise HTTPException(503, "Operations history unavailable") from None
 
 
+# Chosen by the console for each operator action (#111): a repeat with the same id returns the recorded result, and
+# after a timeout GET /operator-actions/{id} says whether it happened.
+ActionId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+
+
 class RetiredClosure(Acknowledgement):
     instance: str = Field(min_length=1, max_length=64)  # the server the operator saw: a different one is refused
     reason: str = Field(min_length=5, max_length=500)
+    action_id: ActionId | None = None
 
 
 class StoppedRetirement(BaseModel):
     instances: list[str] = Field(min_length=1, max_length=100)  # exactly the stopped servers the operator saw
     reason: str = Field(min_length=5, max_length=500)
+    action_id: ActionId | None = None
 
 
-async def _retire(instances: list[str], reason: str, current: dict, incident_id: str | None = None) -> int:
+class AlertReplay(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=500)]
+    limit: int = Field(50, ge=1, le=200)  # at most this many, oldest first
+    action_id: ActionId
+
+
+async def _retire(instances: list[str], reason: str, current: dict, incident_id: str | None = None,
+                  action_id: str | None = None) -> int:
     """Retiring closes incidents, so it is held to the operator policy (core/ops_operator): checked at the start,
     and again on the actor's locked row while the retirement runs. The store retires only if every named server is
     still not reporting (all or nothing)."""
@@ -324,11 +392,11 @@ async def _retire(instances: list[str], reason: str, current: dict, incident_id:
         async with asyncio.timeout(10):
             async with docstore.transaction(app_db):  # the actor's row stays locked until the retirement is done
                 await ops_operator.confirm(app_db, current)
-                closed = await store.retire_servers(instances, str(current["id"]), reason, incident_id)
+                closed = await store.retire_servers(instances, str(current["id"]), reason, incident_id, action_id)
     except HTTPException:
         raise
     except TimeoutError:
-        raise HTTPException(504, "No answer in time: reload to see whether the servers were retired.") from None
+        raise HTTPException(504, "No answer in time: checking whether the servers were retired.") from None
     except Exception:
         raise HTTPException(503, "Operations store unavailable") from None
     if closed is None:
@@ -339,26 +407,55 @@ async def _retire(instances: list[str], reason: str, current: dict, incident_id:
 @router.post("/incidents/close-retired")
 async def close_retired(body: RetiredClosure, current: dict = Depends(ops_operator.operator)):
     """Retire the server that raised this incident (it has stopped reporting): closes everything it raised."""
-    return {"closed": await _retire([body.instance], body.reason, current, body.incident_id)}
+    return {"closed": await _retire([body.instance], body.reason, current, body.incident_id, body.action_id)}
 
 
 @router.post("/incidents/retire-stopped")
 async def retire_stopped(body: StoppedRetirement, current: dict = Depends(ops_operator.operator)):
     """Retire the stopped servers the operator lists, closing all they raised (with the reason)."""
-    return {"closed": await _retire(sorted(set(body.instances)), body.reason, current), "retired": len(set(body.instances))}
+    return {"closed": await _retire(sorted(set(body.instances)), body.reason, current, action_id=body.action_id),
+            "retired": len(set(body.instances))}
 
 
 @router.post("/alerts/replay-failed")
-async def replay_failed_alerts(current: dict = Depends(ops_operator.operator)):
-    """Queue the alerts that were given up on again (after the webhook is fixed). Operator only."""
+async def replay_failed_alerts(body: AlertReplay, current: dict = Depends(ops_operator.operator)):
+    """Queue up to `limit` alerts that were given up on again (after the webhook is fixed), oldest first. Operator
+    only, with a reason; recorded with who and why in the operations store (with the replay) and the audit log, and
+    held to one deadline. On a timeout, GET /operator-actions/{action_id} says whether it happened (#111)."""
     import docstore
+    import governance
     from core.db import db as app_db
-    async with docstore.transaction(app_db):
-        await ops_operator.confirm(app_db, current)
-        try:
-            return {"queued": await store.replay_failed_alerts()}
-        except Exception:
-            raise HTTPException(503, "Operations store unavailable") from None
+    try:
+        async with asyncio.timeout(10):
+            async with docstore.transaction(app_db):
+                await ops_operator.confirm(app_db, current)
+                queued = await store.replay_failed_alerts(str(current["id"]), body.reason, body.limit, body.action_id)
+                if queued is None:
+                    raise HTTPException(503, "Operations store unavailable")
+                await governance.record("ops_alert_replay", f"Replayed {queued} failed alert(s): {body.reason}",
+                                        entity_type="operations", entity_id=body.action_id,
+                                        details={"queued": queued, "limit": body.limit, "reason": body.reason}, db=app_db)
+    except HTTPException:
+        raise
+    except TimeoutError:
+        raise HTTPException(504, "No answer in time: check the action before replaying again.") from None
+    except Exception:
+        raise HTTPException(503, "Operations store unavailable") from None
+    return {"queued": queued, "action_id": body.action_id}
+
+
+@router.get("/operator-actions/{action_id}")
+async def operator_action(action_id: str, response: Response, _admin: dict = Depends(require_admin)):
+    """Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer
+    instead of a guess. 404: it never happened, so trying again is safe."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        got = await store.operator_action(action_id)
+    except Exception:
+        raise HTTPException(503, "Operations store unavailable") from None
+    if got is None:
+        raise HTTPException(404, "No such action: it didn't happen, so it is safe to try again.")
+    return got
 
 
 @router.get("/deployments")

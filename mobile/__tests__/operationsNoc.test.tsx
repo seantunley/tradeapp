@@ -108,6 +108,20 @@ describe("operations NOC views", () => {
     expect(screen.queryByTestId("noc-wall")).toBeNull();
   });
 
+  test("client TLS is visible on overview and wall and overdue jobs are visible", async () => {
+    const state = ops();
+    Object.assign(state.data.database, { tls: { status: "ok", detail: "TLSv1.3 verified" } });
+    Object.assign(state.data, { jobs: [{ id: "billing_scheduler", status: "running", health: "failed", health_error: "RunOverdue", in_progress: true }] });
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    expect(screen.getByText("Verified client TLS")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ops-nav-performance"));
+    expect(screen.getByText("RunOverdue")).toBeTruthy();
+    expect(screen.getByText("Needs attention")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    expect(screen.getByText("Database TLS")).toBeTruthy();
+    expect(screen.getByText("Verified")).toBeTruthy();
+  });
+
   test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-thresholds"));

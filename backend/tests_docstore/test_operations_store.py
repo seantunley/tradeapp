@@ -387,7 +387,7 @@ def test_an_older_schema_is_refused_not_written_to(monkeypatch):
             except ops.SchemaOutdated as e:
                 refused = str(e)
             written = await conn.fetchval("SELECT count(*) FROM ops.incidents")
-            await conn.execute("UPDATE ops.meta SET value='4' WHERE key='schema_version'")
+            await conn.execute("UPDATE ops.meta SET value='5' WHERE key='schema_version'")
             await store.publish(_snap(ops, [("P2", "disk")]))           # migrated: used again, no restart needed
             after = await conn.fetchval("SELECT count(*) FROM ops.incidents")
             return refused, written, after

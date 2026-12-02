@@ -20,7 +20,6 @@ cbor2==6.3.0
 certifi==2026.11.20
     # via
     #   -r requirements.in
-    #   cloudinary
     #   httpcore
     #   httpx
     #   requests
@@ -33,8 +32,6 @@ charset-normalizer==3.4.9
     #   requests
 click==8.4.2
     # via uvicorn
-cloudinary==1.45.0
-    # via -r requirements.in
 colorama==0.4.6
     # via
     #   click
@@ -150,8 +147,6 @@ requests==2.34.2
     #   google-genai
 segno==1.6.6
     # via -r requirements.in
-six==1.17.0
-    # via cloudinary
 sniffio==1.3.1
     # via
     #   google-genai
@@ -184,7 +179,6 @@ typing-inspection==0.4.2
 urllib3==2.8.0
     # via
     #   -r requirements.in
-    #   cloudinary
     #   requests
 uvicorn==0.55.0
     # via -r requirements.in

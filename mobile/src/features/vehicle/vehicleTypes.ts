@@ -62,7 +62,7 @@ export // Tri-state outcome CHOICES held locally until the user hits Save.
   // pill. Persisted state (`sub.deal.done`) only changes on save.
   type OutcomeChoice = "pending" | "yes" | "no";
 
-export // Kredo CarTrust PDF (async report, order + webhook + Cloudinary hosted)
+export // Kredo CarTrust PDF (async report, order + webhook; PDF kept with the report)
   type CartrustReport = {
     status: "pending" | "completed" | "failed";
     ordered_at?: string | null;

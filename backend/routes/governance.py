@@ -51,7 +51,7 @@ async def _page(collection: str, equals: dict, *, since: Optional[str], until: O
     args.append(limit)
     sql = (f"SELECT seq, raw FROM {coll._tbl}" + (" WHERE " + " AND ".join(where) if where else "")
            + f" ORDER BY seq DESC LIMIT ${len(args)}")
-    async with pool.acquire() as conn:
+    async with docstore._pooled(pool) as conn:
         rows = await conn.fetch(sql, *args)
     items = []
     for r in rows:

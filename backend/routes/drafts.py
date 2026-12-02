@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from core.auth import get_current_user
 from core.db import db
-from core.storage import _looks_like_base64_image, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
+from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
 
 router = APIRouter()
@@ -68,9 +68,9 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     draft_folder = f"fourbuy/drafts/{current['id']}/{draft_id}"
     data = dict(payload.data or {})
     if isinstance(data.get("photos"), dict):
-        data["photos"] = await asyncio.to_thread(upload_photos_dict_to_cloudinary, data["photos"], draft_id, draft_folder) or {}
+        data["photos"] = await asyncio.to_thread(store_photos, data["photos"], draft_id, draft_folder) or {}
     if _looks_like_base64_image(data.get("license_disk_data")):
-        data["license_disk_data"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+        data["license_disk_data"] = await asyncio.to_thread(store_image, 
             data["license_disk_data"],
             folder=draft_folder,
             public_id="license_disk",
@@ -87,7 +87,7 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             clean = dict(item)
             photo_val = clean.get("photo")
             if _looks_like_base64_image(photo_val):
-                clean["photo"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+                clean["photo"] = await asyncio.to_thread(store_image, 
                     photo_val, folder=recon_folder, public_id=f"item_{idx}",
                 )
             new_items.append(clean)

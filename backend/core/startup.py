@@ -18,11 +18,15 @@ from core.util import _read_kredo_specs, now_utc
 def _report_configuration() -> None:
     """Say at startup which integrations are switched off for lack of settings, so a missing key shows up in the
     System Log instead of as a silent failure later (ARCH-9). The test-only Turnstile bypass is an error if set."""
+    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    if APP_ECONOMY_MODE:
+        logger.warning("DEVELOPMENT ECONOMY MODE ENABLED: billing checks every %s seconds; primary background "
+                       "probes disabled. Disable APP_ECONOMY_MODE before commercial launch.",
+                       BILLING_SCHEDULER_INTERVAL_SECONDS)
     groups = {
         "Email (Resend)": ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS"),
         "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),
         "AI vision / OCR (Gemini)": ("GEMINI_API_KEY",),
-        "Photo storage (Cloudinary)": ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"),
         "Kredo market values and reports": ("KREDO_API_KEY",),
         "Anti-bot check on public forms (Turnstile)": ("TURNSTILE_SECRET",),
         "Android push (FCM)": ("FCM_SERVICE_ACCOUNT_FILE",),
@@ -129,7 +133,18 @@ async def _merge_legacy_password_hash() -> None:
         await db.users.update_one({"id": u["id"]}, fix)
 
 
+# Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
+# this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
+TX_COLLECTIONS = [
+    "ai_usage", "audit_events", "catalogue_versions", "cover_offers", "dealer_groups", "dealer_invoices", "dealerships",
+    "finance_approver_changes", "invoice_allocations", "invoice_ledger_approvals", "invoice_ledger_findings",
+    "login_failures", "login_lock_notices", "migrations", "operations_settings", "passkeys", "report_orders",
+    "security_approvals", "security_events", "submissions", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+]
+
+
 async def _seed_and_migrate():
+    await docstore.prepare(db, TX_COLLECTIONS)
     # Once per database (marker in `migrations`): allocations for invoices issued before the invoice ledger, so no
     # charge already billed can be billed again (#37 RR-2).
     from core import invoice_ledger
@@ -150,6 +165,10 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    from core import field_crypto
+    await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
+    import governance
+    await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

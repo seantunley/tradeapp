@@ -41,7 +41,8 @@ from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, password_version,
                        sign_download_grant, validate_new_password, verify_password)
-from core.config import logger, JWT_SECRET
+from core import jwt_keys
+from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.util import agreement_is_current
@@ -382,7 +383,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
             "iat": int(now.timestamp()),
             "exp": int(expires_at.timestamp()),
         }
-        token = pyjwt.encode(token_body, JWT_SECRET, algorithm="HS256")
+        token = jwt_keys.encode(token_body)
         await db.password_resets.insert_one({
             "jti": jti,
             "user_id": user["id"],
@@ -433,7 +434,7 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     attempt = await login_guard.reserve(attempt_key, governance.request_ip(request) or "unknown")
     new_password = (payload.new_password or "").strip()
     try:
-        decoded = pyjwt.decode(payload.token, JWT_SECRET, algorithms=["HS256"])
+        decoded = jwt_keys.decode(payload.token)
     except pyjwt.ExpiredSignatureError:
         raise HTTPException(400, "This reset link has expired. Please request a new one.")
     except pyjwt.InvalidTokenError:

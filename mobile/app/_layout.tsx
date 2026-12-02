@@ -15,6 +15,8 @@ import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
 import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
+import { ToastHost } from "@/src/components/feedback/ToastHost";
+import { WebTooltips } from "@/src/components/feedback/WebTooltips";
 
 LogBox.ignoreAllLogs(true);
 
@@ -248,6 +250,8 @@ export default function RootLayout() {
             <AuthProvider>
               <RootNavigation />
             </AuthProvider>
+            <ToastHost />
+            <WebTooltips />
           </ThemeProvider>
         </SafeAreaProvider>
       </KeyboardProvider>
