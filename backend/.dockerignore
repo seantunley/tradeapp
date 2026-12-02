@@ -1,3 +1,4 @@
+# Legacy backend-only builds are not supported; use the repository-root .dockerignore.
 # Exclude credentials, test data and local state from the build context.
 .env
 .env.*
@@ -27,3 +28,4 @@ tests
 tests_docstore
 .coverage
 htmlcov
+**/.cors-origins
