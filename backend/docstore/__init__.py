@@ -83,8 +83,9 @@ class _Pool:
         async with lock:
             pool = self._pools.get(loop)
             if pool is None or pool.is_closing():
-                pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
-                                                 **_tls_options(self.url))
+                from core.economy import pool_options
+                pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+                                                 **pool_options(), **_tls_options(self.url))
                 self._pools[loop] = pool
         return pool
 

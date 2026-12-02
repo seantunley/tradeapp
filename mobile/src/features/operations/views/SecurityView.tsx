@@ -67,7 +67,7 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
           : `Last updated ${updated}`}
       </Text>
       {d.mode === "observe" ? (
-        <Text style={s.meta}>Observe mode: findings are recorded, and nobody is throttled, held or locked automatically.</Text>
+        <Text style={s.meta}>Observe mode: threat detection records findings without automatic throttling, holds or locks. Independent sign-in and API protections still apply.</Text>
       ) : null}
       {sec.needsMfa ? (
         <Text accessibilityLiveRegion="polite" style={[s.meta, { color: c.danger }]}>
@@ -92,7 +92,7 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
 
       <Card
         title="Findings"
-        hint="Scripts and AI agents that probe or sweep records are slowed down automatically; only a tripwire locks an account. Close a finding once it has been looked at."
+        hint={d.mode === "enforce" ? "Threat detection can throttle, hold or lock accounts automatically. Close a finding once reviewed." : "Threat detection records findings without automatic enforcement. Independent sign-in and API rate limits still apply."}
         right={
           <Segmented label="Which findings" value={show} onChange={setShow}
             options={[{ value: "open", label: "Open", badge: d.summary.open || undefined }, { value: "all", label: "All" }]} />

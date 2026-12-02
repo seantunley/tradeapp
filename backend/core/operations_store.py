@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import asyncpg
 import httpx
 
-from core import ops_lifecycle as lifecycle, ops_outbox
+from core import economy, ops_lifecycle as lifecycle, ops_outbox
 from core.ops_telemetry import bucket_ms
 
 INSTANCE = uuid.uuid4().hex
@@ -78,6 +78,10 @@ def _url_problem(url: str) -> Optional[str]:
     if os.getenv("DATABASE_URL") and _same_database(url, os.environ["DATABASE_URL"]):
         return ("OPS_DATABASE_URL points at the business database. The operations store must be a separate database, "
                 "or it goes down with the business data it watches.")
+    if economy.enabled() and os.getenv("DATABASE_URL"):
+        ops_host, app_host = urlsplit(url), urlsplit(os.environ["DATABASE_URL"])
+        if (ops_host.hostname or "").lower() == (app_host.hostname or "").lower():
+            return "Economy mode requires an operations store on separate compute, not another database on the primary host."
     if os.getenv("APP_ENV", "production").strip().lower() == "production" and "sslmode=verify-full" not in url:
         return "In production OPS_DATABASE_URL must use sslmode=verify-full (TLS with the certificate checked)."
     return None
@@ -135,6 +139,7 @@ class OperationsStore:
         self.clock_offset = timedelta(0)  # the database's clock minus this server's, measured at connect
         self.schema_checked_at = float("-inf")
         self.independence = None  # separate / same_server / same_database / unknown (vs the business database)
+        self._economy_rejected = None
 
     async def connect(self):
         """The pool, once the operations database is known to be usable: a separate database (not the business one,
@@ -150,6 +155,8 @@ class OperationsStore:
             self.schema_problem = problem
             raise SchemaOutdated(problem)
         async with self._connect_lock:
+            if self._economy_rejected:
+                raise SchemaOutdated(self._economy_rejected)
             if self.pool is None:
                 self.pool = await asyncpg.create_pool(url, min_size=1, max_size=2, timeout=3, command_timeout=3)
                 self.schema_problem, self.schema_checked_at = "unchecked", float("-inf")
@@ -159,6 +166,14 @@ class OperationsStore:
                 if self.independence == "same_database":
                     self.schema_problem = ("OPS_DATABASE_URL reaches the business database (through another address). "
                                            "The operations store must be a separate database.")
+            if economy.enabled() and self.independence != "separate":
+                # Do not keep reconnecting to the primary through an alias.
+                # Retry only after a deliberate configuration change/restart.
+                self._economy_rejected = ("Economy mode requires verified separate operations compute; "
+                                          "independence is " + str(self.independence) + ". Check configuration and restart.")
+                self.schema_problem = self._economy_rejected
+                await self.close()
+                raise SchemaOutdated(self._economy_rejected)
             if self.independence != "same_database" and (
                     self.schema_problem or time.monotonic() - self.schema_checked_at > SCHEMA_RECHECK_S):
                 async with self.pool.acquire(timeout=2) as conn:

@@ -1,0 +1,11 @@
+{
+  "routes": [
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/((?!_expo/|assets/|api/|.*\\.[^/]+$).*)",
+      "dest": "/index.html"
+    }
+  ]
+}
