@@ -11,7 +11,10 @@ import { darkPalette } from "@/src/theme/ThemeContext";
 const mockApi = jest.fn<any>();
 const mockStore = { secureSet: jest.fn<any>(), secureGet: jest.fn<any>(), secureRemove: jest.fn<any>() };
 
-jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a), TOKEN_KEY: "app.auth.token" }));
+jest.mock("@/src/api", () => ({
+  apiFetch: (...a: unknown[]) => mockApi(...a), TOKEN_KEY: "app.auth.token",
+  keepSession: async (t?: string | null) => { if (t) await mockStore.secureSet("app.auth.token", t); },
+}));
 jest.mock("@/src/utils/storage", () => ({ storage: mockStore }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
 

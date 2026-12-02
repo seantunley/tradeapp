@@ -22,6 +22,7 @@ let mockVideoProps: Record<string, unknown> = {};
 
 jest.mock("@/src/api", () => ({
   TOKEN_KEY: "app.auth.token",
+  withSession: async (init: object = {}) => init,
   setUnauthorizedHandler: jest.fn(),
   buildAssetUrl: (p: string) => p,
   openAuthedPdf: jest.fn(),
