@@ -17,8 +17,8 @@ def test_start_up_creates_every_table_a_transaction_writes():
 
 def test_statement_lock_and_pool_waits_are_bounded(monkeypatch):
     import docstore
-    monkeypatch.setenv("DB_STATEMENT_TIMEOUT_MS", "200")
-    monkeypatch.setenv("DB_LOCK_TIMEOUT_MS", "200")
+    monkeypatch.setenv("DB_STATEMENT_TIMEOUT_MS", "300")
+    monkeypatch.setenv("DB_LOCK_TIMEOUT_MS", "100")  # under the statement limit, so the lock limit is what fires
     monkeypatch.setattr(docstore, "ACQUIRE_TIMEOUT", 0.2)
 
     async def scenario():
