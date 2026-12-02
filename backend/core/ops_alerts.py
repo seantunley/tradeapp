@@ -49,13 +49,21 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
     elif db.get("latency_ms") is not None:
         clear["database"] = probe_obs
 
+    tls = db.get('tls') or {}
+    if tls.get('status') == 'fail':
+        add('P1', 'database_tls', tls['detail'], probe_obs)
+    elif tls.get('status') == 'ok':
+        clear['database_tls'] = probe_obs
+
     n, errors, p95 = api.get("requests") or 0, api.get("errors") or 0, api.get("p95_ms")
     api_obs = str(api.get("minute") or minute)
     parts = []
     if (n >= MIN_CALLS or errors >= MIN_FAILURES) and n and errors / n > crit["api_error_rate"]:
         parts.append(f"{errors} of {n} requests failed (critical {crit['api_error_rate']:.0%})")
     if n >= MIN_FOR_LATENCY and p95 is not None and p95 > crit["api_p95_ms"]:
-        parts.append(f"the slowest 5% took {p95:g} ms (critical {crit['api_p95_ms']:g} ms)")
+        route = api.get('slowest_route')
+        context = (f"; highest route p95: {route['key']} ({route['p95_ms']:g} ms, {route['requests']} requests)" if route else '')
+        parts.append(f"the slowest 5% of {n} requests took {p95:g} ms (critical {crit['api_p95_ms']:g} ms){context}")
     if parts:
         add("P2", "api", "In the last minute " + " and ".join(parts), api_obs)
     elif (n >= MIN_TO_CLEAR and errors / n <= crit["api_error_rate"]
