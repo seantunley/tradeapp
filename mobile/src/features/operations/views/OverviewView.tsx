@@ -93,7 +93,7 @@ export function OverviewView({
       {data ? (
         <Card title="Database transport">
           <StatusLabel level={data.database.tls?.status === "ok" ? "ok" : data.database.tls?.status === "fail" ? "down" : "none"}
-            label={data.database.tls?.status === "ok" ? "Verified client TLS" : data.database.tls?.status === "fail" ? "TLS verification failed" : "TLS not measured"} />
+            label={data.database.tls?.status === "ok" ? "Verified client TLS" : data.database.tls?.status === "fail" ? "TLS verification failed" : data.database.tls?.status === "not_required" ? "TLS not required by policy" : "TLS not measured"} />
           <Text style={s.meta}>{data.database.tls?.detail ?? "No current client transport reading"}</Text>
           <Button label="Encryption details" onPress={() => onOpenView("protection")} />
         </Card>
