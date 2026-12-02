@@ -37,6 +37,36 @@
       }
       @media (prefers-reduced-motion: reduce) { .boot .bar::after { animation: none; width: 100%; } }
     </style>
+    <!-- Web polish. react-native-web renders every Pressable as role="button" (links, tabs and switches likewise) and
+         strips the browser's focus outline; these rules give the web what a native web app has. -->
+    <style id="web-polish">
+      html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+      * { -webkit-tap-highlight-color: transparent; }
+      /* Something pressable looks pressable: the hand cursor and a light hover. */
+      [role="button"], [role="link"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"] {
+        cursor: pointer; transition: opacity 120ms ease-out, background-color 120ms ease-out;
+      }
+      [role="button"]:hover:not([aria-disabled="true"]):not(:disabled), [role="link"]:hover:not([aria-disabled="true"]),
+      [role="menuitem"]:hover, [role="tab"]:hover { opacity: 0.86; }
+      /* Disabled controls: the cursor says so (the components already dim themselves). */
+      [role="button"][aria-disabled="true"], [role="link"][aria-disabled="true"], [role="button"]:disabled { cursor: not-allowed; }
+      input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"],
+      input[type="search"], textarea { cursor: text; }
+      /* Tab labels and headings are never clipped (descenders, badges). */
+      [role="tablist"] [role="tab"] *, [role="heading"], [role="heading"] * { overflow: visible !important; }
+      /* Keyboard focus: a white ring with a black edge, visible on the dark and the light theme alike. Mouse and
+         touch presses show no ring, so a clicked button doesn't look stuck. */
+      *:focus-visible { outline: 2px solid #FAFAFA !important; outline-offset: 2px !important;
+                        box-shadow: 0 0 0 4px #0A0A0A !important; }
+      input:focus-visible, textarea:focus-visible { outline-offset: 0 !important; }
+      *:focus:not(:focus-visible) { outline: none !important; }
+      /* Slim scrollbars on desktop, in the interface's greys. */
+      * { scrollbar-width: thin; scrollbar-color: #52525B transparent; }
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-thumb { background: #52525B; border-radius: 10px; border: 2px solid transparent; background-clip: content-box; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
   </head>
   <body>
     <noscript>TradeAPP needs JavaScript. Turn it on in your browser's settings, then reload.</noscript>
