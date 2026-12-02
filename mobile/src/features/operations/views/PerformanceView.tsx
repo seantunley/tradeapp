@@ -1,7 +1,7 @@
 import React from "react";
 import { Text, View } from "react-native";
 import { LatencyChart } from "../LatencyChart";
-import { LIMITS, formatBytes, formatNumber, formatPercent, levelOf, parseTime, serviceName } from "../model";
+import { LIMITS, formatBytes, formatDateTime, formatNumber, formatPercent, levelOf, parseTime, serviceName } from "../model";
 import type { OperationsData } from "../useOperationsData";
 import { Card, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
 
@@ -114,24 +114,24 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
             {data.jobs.length ? (
               <View style={{ marginTop: -6 }}>
                 {data.jobs.map((job, i) => {
-                  const level = job.last_error ? "down" : job.status === "disabled" ? "none" : job.last_success ? levelOf(job.status) : job.status === "failed" ? "down" : "none";
+                  const level = job.health === "failed" || job.last_error || job.status === "failed" ? "down" : job.health === "healthy" ? "ok" : "none";
                   return (
                     <Row key={job.id} first={i === 0}>
                       <View style={{ flex: 1, gap: 4 }}>
                         <Text style={s.body}>{JOB_NAMES[job.id] ?? serviceName(job.id)}</Text>
                         {job.status === "disabled" ? <Text style={s.meta}>Automatic trash retention is disabled.</Text> : (
                           <>
-                            <Text style={s.meta}>Last attempt: {job.last_attempt ?? "Not observed"}</Text>
-                            <Text style={s.meta}>Last successful check: {job.last_success ?? "Not observed"}</Text>
-                            <Text style={s.meta}>Next check: {job.in_progress ? "In progress" : job.next_run ?? "Unknown"}</Text>
+                            <Text style={s.meta}>Last attempt: {job.last_attempt ? formatDateTime(parseTime(job.last_attempt)) : "Not observed"}</Text>
+                            <Text style={s.meta}>Last successful check: {job.last_success ? formatDateTime(parseTime(job.last_success)) : "Not observed"}</Text>
+                            <Text style={s.meta}>Next check: {job.in_progress ? "In progress" : job.next_run ? formatDateTime(parseTime(job.next_run)) : "Unknown"}</Text>
                             <Text style={s.meta}>{job.id === "billing_scheduler" ? "Retryable invoice email backlog" : "Eligible trash backlog"}: {job.backlog ?? "Not measured"}</Text>
-                            {job.last_error ? <Text style={[s.meta, { color: c.danger }]}>{job.last_error}</Text> : null}
+                            {job.health_error || job.last_error ? <Text style={[s.meta, { color: c.danger }]}>{job.health_error || job.last_error}</Text> : null}
                           </>
                         )}
                       </View>
                       <StatusLabel
                         level={level}
-                        label={job.status === "disabled" ? "Disabled" : job.status === "failed" ? "Crashed" : job.last_error ? "Last check failed" : job.status === "running" ? "Running" : "Not running"}
+                        label={job.status === "disabled" ? "Disabled" : job.status === "failed" ? "Crashed" : job.health === "failed" || job.last_error ? "Needs attention" : job.status === "running" ? "Running" : "Not running"}
                       />
                     </Row>
                   );
