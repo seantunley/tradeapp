@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator, Platform } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -38,9 +39,8 @@ export default function AgreementModal() {
   };
 
   return (
-    <Modal
+    <PopupModal
       visible={shouldShow}
-      animationType="fade"
       transparent
       onRequestClose={() => {
         /* not dismissible */
@@ -117,7 +117,7 @@ export default function AgreementModal() {
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

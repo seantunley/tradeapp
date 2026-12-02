@@ -1,6 +1,8 @@
 import React, { useState, useMemo } from "react";
 import { Pressable, TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, Modal, FlatList, TextInput } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -24,7 +26,7 @@ export default function OptionPicker({ visible, title, options, onClose, onSelec
   const filtered = options.filter((o) => o.name.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
         <Pressable style={styles.backdrop} onPress={onClose} />
         <View style={styles.sheet} testID={testID}>
@@ -71,17 +73,16 @@ export default function OptionPicker({ visible, title, options, onClose, onSelec
           )}
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  overlay: { flex: 1, justifyContent: "flex-end" },
+  overlay: { ...popupBackdrop },
   backdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)" },
   sheet: {
+    ...popupCard,
     backgroundColor: colors.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
     borderWidth: 1,
     borderColor: colors.border,
     maxHeight: "80%",

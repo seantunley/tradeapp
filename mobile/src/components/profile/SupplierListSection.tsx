@@ -24,6 +24,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View, Text, StyleSheet, TextInput, Modal, ScrollView, ActivityIndicator,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -320,7 +321,7 @@ function SupplierFormModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
@@ -400,7 +401,7 @@ function SupplierFormModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

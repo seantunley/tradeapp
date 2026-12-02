@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Pressable, TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, Modal, Image, ScrollView, useWindowDimensions, Platform } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -74,10 +75,9 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
   };
 
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
       supportedOrientations={["portrait", "landscape"]}
     >
@@ -193,7 +193,7 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
         </View>
         </View>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

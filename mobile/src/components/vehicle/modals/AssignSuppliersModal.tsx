@@ -13,6 +13,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -104,7 +105,7 @@ export default function AssignSuppliersModal({
     v == null ? "" : `R ${Math.round(v).toLocaleString()}`;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.header}>
@@ -246,7 +247,7 @@ export default function AssignSuppliersModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

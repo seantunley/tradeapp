@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Modal, TextInput, Pressable } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { makeStyles } from "@/src/features/profile/styles";
@@ -44,7 +45,7 @@ export function DeleteAccountModal({
     }
   };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <Pressable style={styles.deleteModalBg} onPress={onClose}>
         <Pressable style={styles.deleteModalCard} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <Text style={styles.deleteModalTitle}>Delete Your Account</Text>
@@ -89,6 +90,6 @@ export function DeleteAccountModal({
           </View>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }

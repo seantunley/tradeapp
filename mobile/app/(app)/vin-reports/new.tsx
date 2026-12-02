@@ -16,6 +16,7 @@ import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Modal } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -593,13 +594,13 @@ export default function VinReportsNewScreen() {
 
       {/* MAKE PICKER — full-screen modal with a search input.
 
-          On iOS the native <Modal> presents outside the app-level
+          On iOS the native <PopupModal> presents outside the app-level
           SafeAreaProvider, so the `SafeAreaView` inside it does NOT get
           real insets (top comes back as 0). We instead read the insets
           from the parent context and apply them manually as top padding
           on the header row — this is the recommended pattern from
           `react-native-safe-area-context` for modal contents. */}
-      <Modal visible={makePickerOpen} animationType="slide" transparent={false}>
+      <PopupModal visible={makePickerOpen} transparent={false}>
         <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: Platform.OS === "ios" ? insets.top : 0 }}>
           <View style={styles.pickerHead}>
             <TouchableOpacity onPress={() => setMakePickerOpen(false)} style={styles.pickerCloseBtn} accessibilityRole="button" accessibilityLabel="Close">
@@ -636,7 +637,7 @@ export default function VinReportsNewScreen() {
             ))}
           </ScrollView>
         </View>
-      </Modal>
+      </PopupModal>
     </SafeAreaView>
   );
 }

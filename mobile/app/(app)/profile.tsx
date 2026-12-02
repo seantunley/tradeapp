@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ScrollView, Image, Platform, Modal, TextInput, ActivityIndicator, KeyboardAvoidingView } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { spacing, BRAND } from "@/src/theme";
 import BrandLogo from "@/src/components/BrandLogo";
@@ -67,7 +68,7 @@ export default function Profile() {
       {/* Company Invoice Details editor — modal so we don't blow up
           the profile scroll surface for the many dealers who won't
           need this every session. */}
-      <Modal
+      <PopupModal
         visible={invoiceOpen}
         transparent
         animationType={isDesktopDealer ? "fade" : "slide"}
@@ -87,7 +88,7 @@ export default function Profile() {
           <InvoiceDetailsSheet view={view} />
           )}
         </KeyboardAvoidingView>
-      </Modal>
+      </PopupModal>
     </SafeAreaView>
   );
 }

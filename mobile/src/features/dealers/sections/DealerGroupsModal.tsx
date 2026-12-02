@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { colors, radius, spacing } from "@/src/theme";
@@ -71,7 +72,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
   );
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={s.backdrop}>
         <View style={s.card} testID="dealer-groups-modal">
           <View style={s.head}>
@@ -139,7 +140,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

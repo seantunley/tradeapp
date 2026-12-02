@@ -12,6 +12,7 @@ import {
   View, Text, Modal, Pressable, StyleSheet, KeyboardAvoidingView,
   Platform, TextInput, ActivityIndicator,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -50,7 +51,7 @@ export function PriceModal({
   const isUpdate = sub.status === "priced";
   const cannotSubmit = submitting || (isUpdate && changeCommentInput.trim().length < 3);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalOverlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.modalSheet}>
@@ -135,7 +136,7 @@ export function PriceModal({
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </PopupModal>
   );
 }
 
@@ -161,10 +162,9 @@ export function DeclineModal({
   colors, styles,
 }: DeclineModalProps) {
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={() => (declining ? null : onCancel())}
     >
       <View style={styles.reportModalBackdrop}>
@@ -227,6 +227,6 @@ export function DeclineModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }

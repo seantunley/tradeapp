@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Alert, Modal, Platform, Linking } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -339,7 +340,7 @@ export default function AdminPartnerApiScreen() {
 
       {/* ----- New-key overlay (one-time display) ----- */}
       {newKeyOverlay ? (
-        <Modal transparent visible animationType="fade">
+        <PopupModal transparent visible>
           <View style={styles.backdrop}>
             <View
               style={[
@@ -378,12 +379,12 @@ export default function AdminPartnerApiScreen() {
               </View>
             </View>
           </View>
-        </Modal>
+        </PopupModal>
       ) : null}
 
       {/* ----- Usage modal ----- */}
       {usageOpen ? (
-        <Modal transparent visible animationType="slide" onRequestClose={() => setUsageOpen(null)}>
+        <PopupModal transparent visible onRequestClose={() => setUsageOpen(null)}>
           <View style={styles.backdrop}>
             <View
               style={[
@@ -470,7 +471,7 @@ export default function AdminPartnerApiScreen() {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        </PopupModal>
       ) : null}
     </AdminPage>
   );
@@ -527,7 +528,7 @@ function CreatePartnerModal({
   };
 
   return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
+    <PopupModal transparent visible={visible} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View
           style={[
@@ -561,7 +562,7 @@ function CreatePartnerModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
