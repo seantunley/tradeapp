@@ -41,20 +41,23 @@ export function ProtectionView() {
         }) : <Empty icon="lock-closed-outline" title={enc.failing ? "Encryption status unavailable. Retrying." : "Checking encryption"} />}
       </Card>
       <Card title="Backups" style={wide ? { flex: 2 } : undefined}
-        hint="Last good backup, its age against the schedule, the offline escrow copy and the last restore test.">
+        hint="Database provider recovery, independent encrypted copies and restore exercises are separate checks.">
         {backups?.status === "planned" ? (
           <View testID="backups-planned" style={{ gap: 8 }}>
             <StatusLabel level="none" label="Planned: not reporting yet" />
             <Text style={s.body}>{`Needs: ${backups.needs}.`}</Text>
             <Text style={s.meta}>
-              Until the backup job reports, this shows planned, never healthy. Decided: Railway backups plus an offline escrow copy
-              (Security Architecture SD-4); the runbook “Backup missed or old” applies.
+              The database is hosted separately from the API. For the Neon deployment, verify recovery retention in Neon, not Railway. An API container backup does not protect PostgreSQL.
             </Text>
           </View>
         ) : backups ? (
           <StatusLabel level={backups.status === "healthy" ? "ok" : backups.status === "failed" ? "down" : "none"}
             label={`${backups.status} · ${backups.source}`} />
         ) : <Empty icon="archive-outline" title={topo.failing ? "Backup status unavailable. Retrying." : "Loading"} />}
+        <Text style={s.meta}>Protected resource: primary PostgreSQL database.</Text>
+        <Text style={s.meta}>Last successful backup: not independently reported.</Text>
+        <Text style={s.meta}>Independent encrypted copy: not independently reported.</Text>
+        <Text style={s.meta}>Last restore exercise: not independently reported.</Text>
       </Card>
     </View>
   );
