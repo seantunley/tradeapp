@@ -15,8 +15,11 @@ import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
 import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
+import { registerServiceWorker } from "@/src/pwa/pwa";
+import { PwaBanners } from "@/src/pwa/PwaBanners";
 
 LogBox.ignoreAllLogs(true);
+registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
 
 SplashScreen.preventAutoHideAsync();
 
@@ -247,6 +250,7 @@ export default function RootLayout() {
             <ThemedStatusBar />
             <AuthProvider>
               <RootNavigation />
+              <PwaBanners />
             </AuthProvider>
           </ThemeProvider>
         </SafeAreaProvider>

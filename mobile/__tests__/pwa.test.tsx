@@ -1,0 +1,71 @@
+/**
+ * The web app as a PWA: the service worker never touches the API, another origin or a non-GET (nothing personal is
+ * cached); the manifest is installable (icons exist at the sizes it names, maskable included, start_url in scope);
+ * the page links the manifest; Vercel serves sw.js uncached and the manifest with its type; the CSP allows the worker.
+ */
+import { describe, expect, test } from "@jest/globals";
+import fs from "fs";
+import path from "path";
+
+const pub = (f: string) => path.join(__dirname, "..", "public", f);
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { strategyFor, storable } = require("../public/sw.js");
+const ORIGIN = "https://tradeapp-dev.vercel.app";
+const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
+
+describe("service worker routing", () => {
+  test("the API, other origins and anything but GET are never handled", () => {
+    expect(at("https://tradeapp-api-development.up.railway.app/api/auth/me")).toBe("network");
+    expect(at("https://challenges.cloudflare.com/turnstile/v0/api.js")).toBe("network");
+    expect(at("/api/anything")).toBe("network");
+    expect(at("/_expo/static/js/web/entry-abc.js", "POST")).toBe("network");
+  });
+
+  test("pages are network-first, hashed bundles cached, icons refreshed", () => {
+    expect(at("/submit", "GET", "navigate")).toBe("page");
+    expect(at("/_expo/static/js/web/entry-abc.js")).toBe("immutable");
+    expect(at("/icons/icon-192.png")).toBe("refresh");
+    expect(at("/manifest.webmanifest")).toBe("refresh");
+    expect(at("/robots.txt")).toBe("network");
+  });
+
+  test("only complete same-origin answers without no-store are kept", () => {
+    const res = (ok: boolean, type: string, cc = "") => ({ ok, type, headers: { get: () => cc } });
+    expect(storable(res(true, "basic"))).toBe(true);
+    expect(storable(res(false, "basic"))).toBe(false);
+    expect(storable(res(true, "opaque"))).toBe(false);
+    expect(storable(res(true, "basic", "private, no-store"))).toBe(false);
+  });
+});
+
+describe("installable", () => {
+  const manifest = JSON.parse(fs.readFileSync(pub("manifest.webmanifest"), "utf8"));
+
+  test("the manifest names existing icons, a maskable one, and a start_url inside its scope", () => {
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.start_url.startsWith(manifest.scope)).toBe(true);
+    for (const icon of manifest.icons) {
+      const file = pub(icon.src.slice(1));
+      expect(fs.existsSync(file)).toBe(true);
+      const buf = fs.readFileSync(file);  // PNG width and height from the IHDR chunk
+      expect(`${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`).toBe(icon.sizes);
+    }
+    expect(manifest.icons.some((i: { purpose?: string }) => i.purpose === "maskable")).toBe(true);
+  });
+
+  test("the page links the manifest and the Apple icon, and keeps the app root", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+    expect(html).toContain('rel="apple-touch-icon"');
+    expect(html).toContain('<div id="root">');
+    expect(html).not.toMatch(/<script/);  // the CSP allows no inline script: the worker registers from the bundle
+  });
+
+  test("Vercel serves sw.js uncached, the manifest with its type, and the CSP allows the worker", () => {
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const headers = (src: string) => routes.find((r: { src?: string }) => r.src === src)?.headers ?? {};
+    expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
+    expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+  });
+});
