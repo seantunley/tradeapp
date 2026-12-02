@@ -15,11 +15,10 @@ import time
 from datetime import datetime, timezone
 from typing import Optional
 
-import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException
 
 from core.auth import require_admin
-from core.config import JWT_SECRET
+from core import jwt_keys
 
 STRONG_AUTH_SECONDS = 600
 STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authenticator code (within 10 minutes) "
@@ -28,7 +27,7 @@ STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authentica
 
 def claims_of(authorization: Optional[str]) -> dict:
     try:
-        return pyjwt.decode((authorization or "").removeprefix("Bearer "), JWT_SECRET, algorithms=["HS256"])
+        return jwt_keys.decode((authorization or "").removeprefix("Bearer "))
     except Exception:
         return {}
 
