@@ -34,6 +34,7 @@ const SERVICE_NAMES: Record<string, string> = {
   external_readiness: "Site availability",
   probe_configuration: "Health check settings",
   database_pool: "Database connections",
+  database_tls: "Database TLS",
   disk: "Server disk",
   certificates: "Certificates",
   vehicle_reports: "Vehicle data providers",
@@ -155,7 +156,9 @@ export function issueTitle(service: string, message: string): string {
   if (service === "database") return message.startsWith("The database did not answer")
     ? "The database is not responding" : "The database is responding slowly";
   if (service === "api" && message.startsWith("In the last minute")) return "Requests are failing or slow";
+  if (service === "database_tls") return "Database client TLS verification failed";
   if (service === "background_jobs" && message.startsWith("Stopped with an error")) return "A background job has crashed";
+  if (service === "background_jobs" && message.startsWith("Worker failed")) return "A background job needs attention";
   if (/calls failed in 5 minutes/.test(message)) return name + ": calls are failing";
   if (service === "database_pool") return "Database connections are nearly all in use";
   if (service === "disk") return "The server's disk is nearly full";
@@ -371,6 +374,8 @@ export function headline(phase: Phase, data: Snapshot | null, issues: Issue[]): 
       detail: open === 0 ? "All acknowledged. " + coverage + "." : coverage + ".",
     };
   }
+  if (data.database.tls?.status === "fail") return { level: "down", title: "Database TLS verification failed", detail: data.database.tls.detail };
+  if (data.database.tls?.status === "not_measured") return { level: "warn", title: "Database TLS not verified", detail: coverage + ". Client transport is unknown." };
   return { level: "ok", title: "Everything checked is working", detail: coverage + "." };
 }
 
