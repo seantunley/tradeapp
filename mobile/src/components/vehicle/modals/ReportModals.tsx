@@ -18,6 +18,7 @@
 // -----------------------------------------------------------------------------
 import React from "react";
 import { View, Text, Modal, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -44,10 +45,9 @@ export function ConfirmReportModal({
   visible, report, vin, ordering, onCancel, onConfirm, colors, styles,
 }: ConfirmReportModalProps) {
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={() => (ordering ? null : onCancel())}
     >
       <View style={styles.reportModalBackdrop}>
@@ -101,7 +101,7 @@ export function ConfirmReportModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
@@ -128,10 +128,9 @@ export function ViewReportModal({
     );
 
   return (
-    <Modal
+    <PopupModal
       visible={report !== null}
       transparent
-      animationType="slide"
       onRequestClose={onClose}
     >
       <View style={styles.reportModalBackdrop}>
@@ -186,6 +185,6 @@ export function ViewReportModal({
           ) : null}
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }

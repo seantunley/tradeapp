@@ -39,10 +39,9 @@ import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
-import jwt as pyjwt
-
 import docstore
-from core.config import APP_ENV, JWT_SECRET, THREAT_DETECTION_MODE, logger
+from core import jwt_keys
+from core.config import APP_ENV, THREAT_DETECTION_MODE, logger
 
 EVENTS = "security_events"
 ENABLED = APP_ENV != "test"  # the test client is a script by definition; tests/test_threat.py switches it on
@@ -263,7 +262,7 @@ def _token_sub(scope) -> str | None:
     if not auth.startswith("Bearer "):
         return None
     try:
-        claims = pyjwt.decode(auth[7:], JWT_SECRET, algorithms=["HS256"])
+        claims = jwt_keys.decode(auth[7:])
     except Exception:
         return None
     return None if claims.get("typ") == "download" else claims.get("sub")

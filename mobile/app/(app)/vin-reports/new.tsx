@@ -14,7 +14,10 @@
  */
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Alert, Modal } from "react-native";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Modal } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -49,7 +52,6 @@ export default function VinReportsNewScreen() {
   const [selectedMake, setSelectedMake] = useState<string>("");
   const [vin, setVin] = useState<string>("");
   const [available, setAvailable] = useState<ReportEntry[]>([]);
-  const [availableLoading, setAvailableLoading] = useState(false);
   const [ordering, setOrdering] = useState<string | null>(null);   // report_type being ordered
   const [makePickerOpen, setMakePickerOpen] = useState(false);
   const [makeQuery, setMakeQuery] = useState("");
@@ -61,7 +63,6 @@ export default function VinReportsNewScreen() {
   // Result / view-order mode — if `orderId` was passed we're viewing
   // a previously completed order rather than starting a new one.
   const [viewOrder, setViewOrder] = useState<any | null>(null);
-  const [viewLoading, setViewLoading] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<"view" | "download" | null>(null);
 
   const openPdf = useCallback(async (mode: "view" | "download") => {
@@ -116,7 +117,7 @@ export default function VinReportsNewScreen() {
                 UTI: "com.adobe.pdf",
               });
             } else {
-              Alert.alert("Saved", `PDF saved to ${dl.uri}`);
+              toast.success("Saved", `PDF saved to ${dl.uri}`);
             }
           } else {
             throw new Error(`Download failed (HTTP ${dl.status})`);
@@ -124,7 +125,7 @@ export default function VinReportsNewScreen() {
         }
       }
     } catch (e: any) {
-      Alert.alert("Could not open PDF", String(e?.message || e));
+      toast.error("Couldn't open the report PDF", e);
     } finally {
       setPdfBusy(null);
     }
@@ -143,38 +144,22 @@ export default function VinReportsNewScreen() {
   }, []);
 
   // If entered with an orderId, fetch and display that order in read-only mode.
-  useEffect(() => {
-    if (!params?.orderId) return;
-    setViewLoading(true);
-    (async () => {
-      try {
-        const r = await apiFetch(`/api/vin-reports/${params.orderId}`);
-        setViewOrder(r?.order || null);
-      } catch (e) {
-        console.warn("order fetch failed:", e);
-      } finally {
-        setViewLoading(false);
-      }
-    })();
-  }, [params?.orderId]);
+  const viewOrderId = params?.orderId;
+  const viewRequest = useCallback(
+    async () => (viewOrderId ? ((await apiFetch(`/api/vin-reports/${viewOrderId}`))?.order || null) : undefined), [viewOrderId]);
+  const applyView = useCallback((o: any) => { if (o !== undefined) setViewOrder(o); }, []);
+  const viewOpening = useLoadOnOpen(viewRequest, { apply: applyView, fail: (e) => console.warn("order fetch failed:", e) });
+  const viewLoading = viewOpening && !!viewOrderId;
 
-  // Load available reports whenever make changes.
-  useEffect(() => {
-    if (!selectedMake) { setAvailable([]); return; }
-    let cancelled = false;
-    setAvailableLoading(true);
-    (async () => {
-      try {
-        const r = await apiFetch(`/api/vin-reports/available?make=${encodeURIComponent(selectedMake)}`);
-        if (!cancelled && Array.isArray(r?.reports)) setAvailable(r.reports);
-      } catch (e) {
-        console.warn("available load:", e);
-      } finally {
-        if (!cancelled) setAvailableLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
+  // Load available reports whenever make changes (none without a make; a bad answer keeps the last list).
+  const availableRequest = useCallback(async () => {
+    if (!selectedMake) return [] as any[];
+    const r = await apiFetch(`/api/vin-reports/available?make=${encodeURIComponent(selectedMake)}`);
+    return Array.isArray(r?.reports) ? (r.reports as any[]) : null;
   }, [selectedMake]);
+  const applyAvailable = useCallback((rs: any[] | null) => { if (rs) setAvailable(rs); }, []);
+  const availableOpening = useLoadOnOpen(availableRequest, { apply: applyAvailable, fail: (e) => console.warn("available load:", e) });
+  const availableLoading = availableOpening && !!selectedMake;
 
   // Consume any scan-buffer left by /scan (returnPath=vinReports).
   useFocusEffect(useCallback(() => {
@@ -255,7 +240,7 @@ export default function VinReportsNewScreen() {
   const orderReport = async (entry: ReportEntry) => {
     if (orderingRef.current) return;
     if (!vin || vin.trim().length < 6) {
-      Alert.alert("VIN required", "Please enter or scan a valid VIN before ordering a report.");
+      toast.warning("VIN required", "Please enter or scan a valid VIN before ordering a report.");
       return;
     }
     // CarTrust needs a plate + mileage — validate before firing.
@@ -264,11 +249,11 @@ export default function VinReportsNewScreen() {
     const mileageNum = Math.round(Number((ctMileage || "").replace(/[,\s]/g, "")) || 0);
     if (isCartrust) {
       if (cleanedPlate.length < 4) {
-        Alert.alert("Registration required", "Enter the license plate (registration number) — CarTrust needs it to pull the NaTIS record.");
+        toast.warning("Registration required", "Enter the license plate (registration number) — CarTrust needs it to pull the NaTIS record.");
         return;
       }
       if (mileageNum <= 0) {
-        Alert.alert("Mileage required", "Enter the current odometer reading (km) — CarTrust prints this on the report.");
+        toast.warning("Mileage required", "Enter the current odometer reading (km) — CarTrust prints this on the report.");
         return;
       }
     }
@@ -313,11 +298,7 @@ export default function VinReportsNewScreen() {
       setScanNotice(null);
       setCtPlate("");
       setCtMileage("");
-      if (Platform.OS === "web") {
-        globalThis.alert?.(notice);
-      } else {
-        Alert.alert(isPending ? "Order placed" : "Report ready", notice);
-      }
+      toast.success(isPending ? "Order placed" : "Report ready", notice);
       if (orderId) {
         router.replace({ pathname: "/(app)/vin-reports/new", params: { orderId } } as any);
       } else {
@@ -342,11 +323,7 @@ export default function VinReportsNewScreen() {
         : knownNotBilled
         ? `${raw}\n\nYou have NOT been billed — we only charge on a successful report.`
         : `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`;
-      if (Platform.OS === "web") {
-        globalThis.alert?.(`${title}\n\n${detail}`);
-      } else {
-        Alert.alert(title, detail);
-      }
+      toast.error(title, detail);
     } finally {
       orderingRef.current = false;
       setOrdering(null);
@@ -617,13 +594,13 @@ export default function VinReportsNewScreen() {
 
       {/* MAKE PICKER — full-screen modal with a search input.
 
-          On iOS the native <Modal> presents outside the app-level
+          On iOS the native <PopupModal> presents outside the app-level
           SafeAreaProvider, so the `SafeAreaView` inside it does NOT get
           real insets (top comes back as 0). We instead read the insets
           from the parent context and apply them manually as top padding
           on the header row — this is the recommended pattern from
           `react-native-safe-area-context` for modal contents. */}
-      <Modal visible={makePickerOpen} animationType="slide" transparent={false}>
+      <PopupModal visible={makePickerOpen} transparent={false}>
         <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: Platform.OS === "ios" ? insets.top : 0 }}>
           <View style={styles.pickerHead}>
             <TouchableOpacity onPress={() => setMakePickerOpen(false)} style={styles.pickerCloseBtn} accessibilityRole="button" accessibilityLabel="Close">
@@ -660,7 +637,7 @@ export default function VinReportsNewScreen() {
             ))}
           </ScrollView>
         </View>
-      </Modal>
+      </PopupModal>
     </SafeAreaView>
   );
 }

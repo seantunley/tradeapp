@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, Modal, ScrollView, StyleSheet, Platform } from "react-native";
+import { Animated, View, Text, ScrollView, StyleSheet, Platform } from "react-native";
+import { useDrum } from "@/src/components/wheel/useDrum";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -55,23 +58,37 @@ export default function MonthYearPicker({
     return idx >= 0 ? idx : 0;
   });
 
+  const monthDrum = useDrum(ITEM_HEIGHT, 12);
+  const yearDrum = useDrum(ITEM_HEIGHT, years.length);
   const monthScrollRef = useRef<ScrollView | null>(null);
   const yearScrollRef = useRef<ScrollView | null>(null);
 
-  // Sync scroll offsets whenever the modal opens.
+  // Where the wheels start when the modal opens: the current value, else this month.
+  const openAt = () => {
+    const parsedNow = parseIso(value);
+    const yi = years.indexOf(parsedNow?.year ?? nowYear);
+    return { m: parsedNow?.month ?? new Date().getMonth(), yi: yi >= 0 ? yi : 0 };
+  };
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      const { m, yi } = openAt();
+      setMonthIndex(m);
+      setYearIndex(yi);
+    }
+  }
+  // Scroll the wheels there once the ScrollViews have laid out.
   useEffect(() => {
     if (!visible) return;
-    const parsedNow = parseIso(value);
-    const m = parsedNow?.month ?? new Date().getMonth();
-    const y = parsedNow?.year ?? nowYear;
-    const yi = years.indexOf(y);
-    setMonthIndex(m);
-    setYearIndex(yi >= 0 ? yi : 0);
-    // Defer scroll until the ScrollView has laid out.
-    setTimeout(() => {
+    const { m, yi } = openAt();
+    monthDrum.sync(m * ITEM_HEIGHT);
+    yearDrum.sync(yi * ITEM_HEIGHT);
+    const t = setTimeout(() => {
       monthScrollRef.current?.scrollTo({ y: m * ITEM_HEIGHT, animated: false });
-      yearScrollRef.current?.scrollTo({ y: (yi >= 0 ? yi : 0) * ITEM_HEIGHT, animated: false });
+      yearScrollRef.current?.scrollTo({ y: yi * ITEM_HEIGHT, animated: false });
     }, 30);
+    return () => clearTimeout(t);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleConfirm = () => {
@@ -82,7 +99,7 @@ export default function MonthYearPicker({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
@@ -101,8 +118,10 @@ export default function MonthYearPicker({
 
             {/* Month wheel */}
             <View style={styles.wheel}>
-              <ScrollView
-                ref={monthScrollRef}
+              <Animated.ScrollView
+                ref={monthScrollRef as any}
+                onScroll={monthDrum.onScroll}
+                scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
@@ -123,23 +142,27 @@ export default function MonthYearPicker({
                     }}
                     style={styles.item}
                   >
-                    <Text
-                      style={[
-                        styles.itemText,
-                        i === monthIndex ? styles.itemTextActive : styles.itemTextDim,
-                      ]}
-                    >
-                      {m}
-                    </Text>
+                    <Animated.View style={monthDrum.rowStyle(i)}>
+                      <Text
+                        style={[
+                          styles.itemText,
+                          i === monthIndex ? styles.itemTextActive : styles.itemTextDim,
+                        ]}
+                      >
+                        {m}
+                      </Text>
+                    </Animated.View>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
 
             {/* Year wheel */}
             <View style={styles.wheel}>
-              <ScrollView
-                ref={yearScrollRef}
+              <Animated.ScrollView
+                ref={yearScrollRef as any}
+                onScroll={yearDrum.onScroll}
+                scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
@@ -160,18 +183,20 @@ export default function MonthYearPicker({
                     }}
                     style={styles.item}
                   >
-                    <Text
-                      style={[
-                        styles.itemText,
-                        styles.itemTextMono,
-                        i === yearIndex ? styles.itemTextActive : styles.itemTextDim,
-                      ]}
-                    >
-                      {y}
-                    </Text>
+                    <Animated.View style={yearDrum.rowStyle(i)}>
+                      <Text
+                        style={[
+                          styles.itemText,
+                          styles.itemTextMono,
+                          i === yearIndex ? styles.itemTextActive : styles.itemTextDim,
+                        ]}
+                      >
+                        {y}
+                      </Text>
+                    </Animated.View>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </Animated.ScrollView>
             </View>
           </View>
 
@@ -188,7 +213,7 @@ export default function MonthYearPicker({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
@@ -211,14 +236,10 @@ export function formatIsoMonthYear(v: string | null | undefined): string {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" },
+  backdrop: { ...popupBackdrop },
   sheet: {
-    backgroundColor: colors.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingBottom: Platform.OS === "ios" ? 24 : spacing.md,
+    ...popupCard(colors),
+    paddingBottom: spacing.md,
   },
   header: {
     flexDirection: "row",

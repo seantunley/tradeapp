@@ -1,5 +1,6 @@
 import { Pressable } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, TextInput, Alert } from "react-native";
+import { View, Text, ActivityIndicator, TextInput } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
@@ -108,10 +109,7 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                         10,
                       );
                       if (!n || n <= 0) {
-                        Alert.alert(
-                          "Enter a valid amount",
-                          "Please enter your cover price in Rand.",
-                        );
+                        toast.warning("Enter a valid amount", "Please enter your cover price in Rand.");
                         return;
                       }
                       const cost = coverMeta.cover_cost_zar;
@@ -135,10 +133,7 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                         setCoverPriceInput("");
                         if (isUpdate) {
                           await loadCoverMeta();
-                          Alert.alert(
-                            "Cover updated",
-                            `Your binding cover is now R${n.toLocaleString()}. No additional charge for updates.`,
-                          );
+                          toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}. No additional charge for updates.`);
                         } else {
                           router.replace({
                             pathname: "/(app)/cover",
@@ -146,10 +141,7 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                           });
                         }
                       } catch (e: any) {
-                        Alert.alert(
-                          "Cover",
-                          e?.message || "Could not save cover.",
-                        );
+                        toast.error("Couldn't save your cover", e);
                       } finally {
                         setPlacingCover(false);
                       }
@@ -191,10 +183,7 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                           "/(app)/cover?tab=available" as never,
                         );
                       } catch (e: any) {
-                        Alert.alert(
-                          "Decline",
-                          e?.message || "Could not decline this cover.",
-                        );
+                        toast.error("Couldn't decline the cover", e);
                       } finally {
                         setDecliningCover(false);
                       }

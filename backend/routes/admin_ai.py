@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 
 import governance
 from core.auth import recent_strong_auth, require_admin
-from core.config import JWT_SECRET
+from core import jwt_keys
 from services import ai_settings, chatgpt_auth
 from services.ai_settings import AiConfigError
 from services.chatgpt_auth import ChatGptError, NotYours
@@ -51,7 +51,7 @@ async def admin_session(current: dict = Depends(require_admin),
     """The admin, their session's claims and token, and a fingerprint of the token: what a sign-in is bound to."""
     token = (authorization or "").split(" ", 1)[-1]
     try:
-        claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        claims = jwt_keys.decode(token)
     except pyjwt.PyJWTError:
         claims = {}
     # The session a sign-in is bound to: this admin's session generation, which stays the same across a step-up

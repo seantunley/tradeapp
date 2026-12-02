@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Share, Platform, useWindowDimensions, Alert } from "react-native";
+import { Share, Platform, useWindowDimensions } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -109,9 +110,9 @@ export function useProfile() {
       });
       setDealership(r?.dealership || null);
       setInvoiceOpen(false);
-      Alert.alert("Saved", "Your company invoice details have been updated.");
+      toast.success("Saved", "Your company invoice details have been updated.");
     } catch (e: any) {
-      Alert.alert("Could not save", e?.message || "Unknown error.");
+      toast.error("Couldn't save the invoice details", e);
     } finally {
       setInvoiceSaving(false);
     }
@@ -165,7 +166,7 @@ export function useProfile() {
         }
       }
     } catch (e: any) {
-      Alert.alert("Download failed", e?.message || "Could not generate the PDF.");
+      toast.error("Couldn't download the invoice details PDF", e);
     } finally {
       setInvoiceDownloading(false);
     }
@@ -218,8 +219,7 @@ export function useProfile() {
             await nav.share({ title: "TradeAPP", text: message, url });
           } else if (nav?.clipboard?.writeText) {
             await nav.clipboard.writeText(message);
-            // eslint-disable-next-line no-alert
-            globalThis.alert?.("Referral message copied to clipboard.");
+            toast.success("Copied", "Referral message copied to the clipboard.");
           }
         } catch {
           /* user cancelled — no-op */

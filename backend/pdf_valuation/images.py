@@ -20,7 +20,7 @@ class PdfImages:
         self._prefetched = prefetched
 
     async def fetch(self, uri: str) -> Optional[bytes]:
-        """Return raw bytes for a Cloudinary URL or a base64 data-URL, or
+        """Return raw bytes for an https image URL or a base64 data-URL, or
         None if the URI is empty / unreachable."""
         if not uri or not isinstance(uri, str):
             return None

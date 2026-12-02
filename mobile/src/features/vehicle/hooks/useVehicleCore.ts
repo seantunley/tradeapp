@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Alert, LayoutAnimation, useWindowDimensions } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Submission, ReportOrder } from "@/src/types/vehicle";
 import { makeStyles } from "@/src/styles/vehicleDetail";
@@ -90,11 +91,7 @@ export function useVehicleCore() {
   const showNoManagerAlert = useCallback(() => {
     const title = "Access restricted";
     const message = "You don't have permission to order this report. Please contact your dealership manager.";
-    if (Platform.OS === "web" && typeof window !== "undefined") {
-      window.alert(`${title}\n\n${message}`);
-    } else {
-      Alert.alert(title, message);
-    }
+    toast.warning(title, message);
   }, []);
   const [loading, setLoading] = useState(true);
   const [priceModal, setPriceModal] = useState(false);
@@ -188,7 +185,7 @@ export function useVehicleCore() {
       });
       setSub((prev) => (prev ? { ...prev, market_values: r.market_values } : prev));
     } catch (e: any) {
-      Alert.alert("Refresh failed", e?.message || "Could not refresh market values.");
+      toast.error("Couldn't refresh market values", e);
     } finally {
       setMarketValuesLoading(false);
     }

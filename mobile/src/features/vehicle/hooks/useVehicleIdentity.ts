@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert } from "react-native";
+import { } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { type KredoHistory, type CoverOffer } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
@@ -220,13 +221,10 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
       });
       setSub((prev) => (prev ? { ...prev, bimmer_spec: r.bimmer_spec } : prev));
       if (r?.bimmer_spec?.status !== "ok") {
-        Alert.alert(
-          "Factory spec",
-          r?.bimmer_spec?.error || "Could not fetch factory spec.",
-        );
+        toast.warning("No factory spec for this VIN", r?.bimmer_spec?.error || "The factory spec service has nothing for this VIN.");
       }
     } catch (e: any) {
-      Alert.alert("Factory spec", e?.message || "Could not fetch factory spec.");
+      toast.error("Couldn't fetch the factory spec", e);
     } finally {
       setBimmerLoading(false);
     }

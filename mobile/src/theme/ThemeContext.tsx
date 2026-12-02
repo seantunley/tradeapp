@@ -49,6 +49,9 @@ export interface Palette {
 
   // Modal / scrim overlay
   overlay: string;
+  /** Pop-up cards: a raised surface that stands out from every page (src/theme/popup.ts). */
+  popup?: string;
+  popupBorder?: string;
 }
 
 // ---------- Palettes ----------
@@ -82,6 +85,8 @@ export const darkPalette: Palette = {
   onDanger: "#FFFFFF",
 
   overlay: "rgba(0,0,0,0.7)",
+  popup: "#1C1C1E",
+  popupBorder: "rgba(255,255,255,0.16)",
 };
 
 export const lightPalette: Palette = {
@@ -113,6 +118,8 @@ export const lightPalette: Palette = {
   onDanger: "#FFFFFF",
 
   overlay: "rgba(0,0,0,0.45)",
+  popup: "#FFFFFF",
+  popupBorder: "rgba(0,0,0,0.12)",
 };
 
 // ---------- Context ----------

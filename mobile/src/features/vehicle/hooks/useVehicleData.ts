@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform, Alert } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
@@ -80,64 +82,63 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       });
       setKredoHistory(r as KredoHistory);
     } catch (e: any) {
-      Alert.alert(
-        "Accident / Claim History",
-        e?.message || "Could not fetch accident history from Kredo.",
-      );
+      toast.error("Couldn't fetch the accident history", e, "Could not fetch accident history from Kredo.");
     } finally {
       setKredoLoading(false);
     }
   };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const subRequest = useCallback(async () => (id ? (await apiFetch(`/api/submissions/${id}`)).submission : undefined), [id]);
+  const applySub = useCallback((s: any) => {
+    if (s === undefined) return;
+    setSub(s);
+    setLoading(false);
+  }, []);
+  const failSub = useCallback((e: any) => {
+    // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft
+    // "expired" state: clear the stale sub so we can't accidentally show data from a previously-viewed vehicle, mark
+    // the flag so the UI can render the "file expired" notice + Alert popup.
+    const msg: string = (e?.message || "").toLowerCase();
+    const is404 = msg.includes("not found") || msg.includes("404") || msg.includes("submission not found");
+    if (is404) {
+      setSub(null);
+      setExpired(true);
+      toast.warning(
+        "Submission expired",
+        "This submission is no longer available — its retention window has elapsed or it was archived. Please re-submit the vehicle to generate a fresh valuation.",
+      );
+    } else {
+      setLoadError(e?.message || "Could not load this vehicle.");
+    }
+    setLoading(false);
+  }, []);
+  // Reset all sub-scoped state when the route id changes, so the previously-viewed vehicle can never bleed into the
+  // current render (this used to briefly show FB-000140 when the user navigated to an expired FB-000105, until the
+  // fetch completed and the 404 was swallowed).
+  const [seenId, setSeenId] = useState(id);
+  if (id !== seenId) {
+    setSeenId(id);
+    if (id) {
+      setSub(null);
+      setCoverOffers([]);
+      setCoverOffersOpen(false);
+      setPriceHistoryOpen(false);
+      setLoadError(null);
+      setExpired(false);
+      setLoading(true);
+    }
+  }
+  useLoadOnOpen(subRequest, { apply: applySub, fail: failSub });
   const loadSub = useCallback(async () => {
     setLoadError(null);
     setExpired(false);
     try {
-      const data = await apiFetch(`/api/submissions/${id}`);
-      setSub(data.submission);
+      applySub(await subRequest());
     } catch (e: any) {
-      // 404 = the submission has been purged (retention window elapsed
-      // or an admin deleted it). Treat this as a soft "expired" state:
-      // clear the stale sub so we can't accidentally show data from a
-      // previously-viewed vehicle, mark the flag so the UI can render
-      // the "file expired" notice + Alert popup.
-      const msg: string = (e?.message || "").toLowerCase();
-      const is404 =
-        msg.includes("not found") ||
-        msg.includes("404") ||
-        msg.includes("submission not found");
-      if (is404) {
-        setSub(null);
-        setExpired(true);
-        Alert.alert(
-          "Submission expired",
-          "This submission is no longer available — its retention window has elapsed or it was archived. Please re-submit the vehicle to generate a fresh valuation.",
-          [{ text: "OK" }],
-        );
-      } else {
-        setLoadError(e?.message || "Could not load this vehicle.");
-      }
-    } finally {
-      setLoading(false);
+      failSub(e);
     }
-  }, [id]);
-  useEffect(() => {
-    if (!id) return;
-    // Reset all sub-scoped state when the route id changes so the
-    // previously-viewed vehicle can never bleed into the current
-    // render (this used to briefly show FB-000140 when the user
-    // navigated to an expired FB-000105, until the fetch completed
-    // and the 404 was swallowed).
-    setSub(null);
-    setCoverOffers([]);
-    setCoverOffersOpen(false);
-    setPriceHistoryOpen(false);
-    setLoadError(null);
-    setExpired(false);
-    setLoading(true);
-    loadSub();
-  }, [id, loadSub]);
+  }, [subRequest, applySub, failSub]);
   // Auto-load cached Kredo VIN history for admins on mount. `cache_only`
   // means we NEVER hit Kredo on page load — only surface a previously
   // fetched result. The user has to click the button to make a fresh call.
@@ -179,10 +180,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const nowPopulated =
         next?.status === "completed" && next?.ownership_status === "populated";
       if (wasPending && nowPopulated) {
-        Alert.alert(
-          "NaTIS ownership query complete",
-          "Kredo has finished the NaTIS owners query for this VIN — open the CarTrust report to see the current registered owner and history.",
-        );
+        toast.success("NaTIS ownership query complete", "Kredo has finished the NaTIS owners query for this VIN — open the CarTrust report to see the current registered owner and history.");
       }
       cartrustPrevRef.current = {
         status: next?.status,
@@ -260,21 +258,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const msg =
         "CarTrust ordered — Kredo is preparing your report. This can take " +
         "a few minutes. The report card will update automatically when it's ready.";
-      if (Platform.OS === "web") {
-        // react-native Alert.alert is a no-op on react-native-web (empty
-        // function in react-native-web/dist/exports/Alert) — fall back to
-        // the browser's native alert so dealers actually see feedback.
-        globalThis.alert?.(msg);
-      } else {
-        Alert.alert("CarTrust ordered", msg);
-      }
+      toast.success("CarTrust ordered", msg);
     } catch (e: any) {
-      const errMsg = e?.message || "Could not place the order.";
-      if (Platform.OS === "web") {
-        globalThis.alert?.(`CarTrust order failed\n\n${errMsg}`);
-      } else {
-        Alert.alert("CarTrust order failed", errMsg);
-      }
+      toast.error("Couldn't order the CarTrust report", e, "Could not place the order.");
     } finally {
       setCartrustLoading(false);
     }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, Modal, TextInput, Alert, Pressable } from "react-native";
+import { View, Text, Modal, TextInput, Pressable } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { makeStyles } from "@/src/features/profile/styles";
 
@@ -21,28 +23,29 @@ export function DeleteAccountModal({
   const [password, setPassword] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (visible) { setPassword(""); setReason(""); setBusy(false); } }, [visible]);
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) { setPassword(""); setReason(""); setBusy(false); }
+  }
   const confirm = async () => {
-    if (!password) { Alert.alert("Please enter your current password."); return; }
+    if (!password) { toast.warning("Password required", "Enter your current password to confirm."); return; }
     setBusy(true);
     try {
       await apiFetch("/api/auth/me", {
         method: "DELETE",
         body: JSON.stringify({ password, reason: reason.trim() || undefined }),
       });
-      Alert.alert(
-        "Account deactivated",
-        "Your account has been deactivated. TradeAPP retains your dealership records for legal and auditing purposes.",
-      );
+      toast.success("Account deactivated", "Your account has been deactivated. TradeAPP retains your dealership records for legal and auditing purposes.");
       onDeleted();
     } catch (e: any) {
-      Alert.alert("Couldn't delete account", e?.message || "Please try again.");
+      toast.error("Couldn't delete account", e, "Please try again.");
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <Pressable style={styles.deleteModalBg} onPress={onClose}>
         <Pressable style={styles.deleteModalCard} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <Text style={styles.deleteModalTitle}>Delete Your Account</Text>
@@ -87,6 +90,6 @@ export function DeleteAccountModal({
           </View>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }

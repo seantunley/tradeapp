@@ -17,6 +17,8 @@ import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
+import { ToastHost } from "@/src/components/feedback/ToastHost";
+import { WebTooltips } from "@/src/components/feedback/WebTooltips";
 
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
@@ -252,6 +254,8 @@ export default function RootLayout() {
               <RootNavigation />
               <PwaBanners />
             </AuthProvider>
+            <ToastHost />
+            <WebTooltips />
           </ThemeProvider>
         </SafeAreaProvider>
       </KeyboardProvider>

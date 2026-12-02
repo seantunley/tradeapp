@@ -20,6 +20,7 @@ import {
   Platform,
   useWindowDimensions,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -89,16 +90,17 @@ export default function VinHistoryCompareModal({
   const [pickedId, setPickedId] = useState<string | null>(null);
 
   // Auto-select when only one candidate.
-  useEffect(() => {
-    if (!visible) return;
-    if (matches.length === 1) setPickedId(matches[0].id);
-    else if (matches.length > 1) setPickedId(null);
-  }, [visible, matches]);
+  const [seen, setSeen] = useState<{ visible: boolean; matches: typeof matches } | null>(null);
+  if (!seen || seen.visible !== visible || seen.matches !== matches) {
+    setSeen({ visible, matches });
+    if (visible && matches.length === 1) setPickedId(matches[0].id);
+    else if (visible && matches.length > 1) setPickedId(null);
+  }
 
   const picked = matches.find((m) => m.id === pickedId) || null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           {/* Header */}
@@ -168,7 +170,7 @@ export default function VinHistoryCompareModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

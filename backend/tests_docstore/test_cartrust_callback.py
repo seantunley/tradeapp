@@ -24,7 +24,7 @@ def run(monkeypatch, scenario):
     async def fake_fetch(_ref, url):
         if "broken" in url:
             raise RuntimeError("download failed")
-        return {"pdf_b64": "JVBERi0=", "size_bytes": 5, "pdf_public_id": None}
+        return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
 
     async def go():
         client = AsyncIOMotorClient(URL)

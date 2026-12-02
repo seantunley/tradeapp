@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Alert } from "react-native";
+import { Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import type { ReportOrder } from "@/src/types/vehicle";
@@ -89,7 +90,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         });
       }
     } catch (e: any) {
-      Alert.alert("Could not open PDF", e?.message || String(e));
+      toast.error("Couldn't open the PDF", e);
     }
   };
   // Auto-refresh whenever the screen regains focus (e.g. dealer navigates
@@ -130,10 +131,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
             await storage.removeItem(SCAN_PARSED_KEY);
             await storage.removeItem(SCAN_PHOTO_KEY);
             if (!raw || !raw.trim()) {
-              Alert.alert(
-                "No scan detected",
-                "The scanner didn't return any data. Please try scanning the licence disc again.",
-              );
+              toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
             } else {
               try {
                 const patched = await apiFetch(
@@ -149,17 +147,10 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
                 );
                 if (!cancelled) {
                   setSub(patched.submission);
-                  Alert.alert(
-                    "Licence disc attached",
-                    `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked. Your invoice was not affected.`,
-                  );
+                  toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked. Your invoice was not affected.`);
                 }
               } catch (patchErr: any) {
-                Alert.alert(
-                  "Could not attach licence disc",
-                  patchErr?.message ||
-                    "Something went wrong updating this submission. Please try again.",
-                );
+                toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
               }
             }
           } catch (e) {
@@ -232,17 +223,14 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   const handleOfferPrice = async () => {
     const price = parseRand(priceInput) ?? NaN;
     if (isNaN(price) || price <= 0) {
-      Alert.alert("Invalid price", "Please enter a valid price");
+      toast.warning("Invalid price", "Please enter a valid price");
       return;
     }
     // Price UPDATES require a rationale comment (backend enforces this
     // too, but stopping the request client-side gives a nicer error
     // than a 400).
     if (sub?.status === "priced" && changeCommentInput.trim().length < 3) {
-      Alert.alert(
-        "Reason required",
-        "Please tell the dealer why the offer has changed. This will be logged in the price history.",
-      );
+      toast.warning("Reason required", "Please tell the dealer why the offer has changed. This will be logged in the price history.");
       return;
     }
     // Two-step confirmation: the "Confirm Price" button in the modal is
@@ -273,7 +261,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       setNotesInput("");
       setChangeCommentInput("");
     } catch (e: any) {
-      Alert.alert("Error", e.message);
+      toast.error("Couldn't save the price", e);
     } finally {
       setSubmittingPrice(false);
     }
@@ -291,7 +279,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       setDeclineModal(false);
       setDeclineNote("");
     } catch (e: any) {
-      Alert.alert("Could not decline", e.message || "Please try again.");
+      toast.error("Couldn't decline the vehicle", e);
     } finally {
       setDeclining(false);
     }
@@ -303,7 +291,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       const data = await apiFetch(`/api/submissions/${id}/market-analysis`, { method: "POST" });
       setSub({ ...sub, market_analysis: data, market_analysis_at: data.generated_at });
     } catch (e: any) {
-      Alert.alert("Analysis failed", e.message);
+      toast.error("Couldn't run the market analysis", e);
     } finally {
       setAnalysing(false);
     }
@@ -315,7 +303,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       const data = await apiFetch(`/api/submissions/${id}/tyre-estimate`, { method: "POST" });
       setSub({ ...sub, tyre_estimate: data, tyre_estimate_at: data.generated_at });
     } catch (e: any) {
-      Alert.alert("Tyre estimate failed", e.message);
+      toast.error("Couldn't estimate the tyres", e);
     } finally {
       setEstimatingTyres(false);
     }
@@ -338,7 +326,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       const data = await apiFetch(`/api/submissions/${id}/vehicle-insights`, { method: "POST" });
       setSub({ ...sub, vehicle_insights: data, vehicle_insights_at: data.generated_at } as any);
     } catch (e: any) {
-      Alert.alert("Vehicle insights failed", e?.message || "Please try again in a moment.");
+      toast.error("Couldn't load vehicle insights", e);
     } finally {
       setLoadingInsights(false);
     }
@@ -356,7 +344,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         setAdBlurbCollapsed(false);
       }
     } catch (e: any) {
-      Alert.alert("Advert copy failed", e?.message || "Please try again in a moment.");
+      toast.error("Couldn't write the advert copy", e);
     } finally {
       setLoadingAdBlurb(false);
     }
@@ -369,17 +357,18 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   // the dealer sees the copy without any extra taps. The former
   // Stock-List origin for this deep-link was retired in Feb 2027 but
   // the mechanism itself is kept for future entry points.
+  const [adBlurbDeepLinked, setAdBlurbDeepLinked] = useState(false);
+  if (!adBlurbDeepLinked && sub && openAdBlurb === "1") {
+    setAdBlurbDeepLinked(true);
+    setAdBlurbCollapsed(false);
+  }
   const adBlurbAutoTriggered = useRef(false);
   useEffect(() => {
-    if (adBlurbAutoTriggered.current) return;
-    if (!sub) return;
-    if (openAdBlurb !== "1") return;
+    if (!adBlurbDeepLinked || adBlurbAutoTriggered.current || !sub) return;
     adBlurbAutoTriggered.current = true;
-    setAdBlurbCollapsed(false);
-    if (!(sub as any)?.ad_blurb) {
-      handleFetchAdBlurb(false);
-    }
-  }, [sub, openAdBlurb]);
+    // Generating the copy is an action, as if the dealer had tapped Generate: started after this commit.
+    if (!(sub as any)?.ad_blurb) queueMicrotask(() => handleFetchAdBlurb(false));
+  }, [adBlurbDeepLinked, sub]); // eslint-disable-line react-hooks/exhaustive-deps
   const REPORT_CATALOG: Record<
     ReportOrder["type"] | "kredo_cartrust",
     { name: string; cost_zar: number }

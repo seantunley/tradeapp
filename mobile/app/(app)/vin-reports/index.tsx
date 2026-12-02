@@ -73,10 +73,6 @@ export default function VinReportsScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const renderRow = (o: VinReportOrder) => {

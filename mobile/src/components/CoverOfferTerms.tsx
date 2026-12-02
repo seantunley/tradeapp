@@ -24,6 +24,8 @@ import {
   StyleSheet,
   Platform,
 } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -52,9 +54,8 @@ export function CoverOfferTermsModal({
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   return (
-    <Modal
+    <PopupModal
       visible={visible}
-      animationType="slide"
       transparent
       onRequestClose={onClose}
     >
@@ -136,7 +137,7 @@ export function CoverOfferTermsModal({
           </View>
         </SafeAreaView>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
@@ -185,19 +186,11 @@ export function CoverOfferTermsButton({
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     backdrop: {
-      flex: 1,
-      backgroundColor: "rgba(0,0,0,0.55)",
-      justifyContent: "flex-end",
-      ...(Platform.OS === "web" && { justifyContent: "center", alignItems: "center" }),
+      ...popupBackdrop,
     },
     sheet: {
-      backgroundColor: colors.bg,
-      width: "100%" as const,
-      ...(Platform.OS === "web" && { maxWidth: 780 as any, maxHeight: "92%" as any, borderRadius: radius.lg }),
-      // Native full-screen sheet — round the top corners only.
-      ...(Platform.OS !== "web" && { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg }),
-      flex: Platform.OS === "web" ? undefined : 1,
-      overflow: "hidden" as const,
+      ...popupCard(colors),
+      maxWidth: 780, // the terms are long: a wider card where there is room
     },
     header: {
       flexDirection: "row",

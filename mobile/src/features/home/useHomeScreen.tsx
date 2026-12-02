@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import * as React from "react";
 import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
@@ -107,8 +108,8 @@ export function useHomeScreen() {
               try {
                 await Linking.openURL(waUrl);
               } catch {
-                Alert.alert(
-                  "Could not open WhatsApp",
+                toast.error(
+                  "Couldn't open WhatsApp",
                   "Please install WhatsApp or contact +27 84 881 9073 directly."
                 );
               }
@@ -200,7 +201,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile will simply hide the stat row on failure.
     }
   }, []);
-  useEffect(() => { loadCoversTotal(); }, [loadCoversTotal]);
   useFocusEffect(useCallback(() => { loadCoversTotal(); }, [loadCoversTotal]));
   const [dealOutcomes, setDealOutcomes] = useState<DealOutcomes | null>(null);
   const loadDealOutcomes = useCallback(async () => {
@@ -211,7 +211,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile stays hidden if the endpoint fails.
     }
   }, []);
-  useEffect(() => { loadDealOutcomes(); }, [loadDealOutcomes]);
   useFocusEffect(useCallback(() => { loadDealOutcomes(); }, [loadDealOutcomes]));
   const [rewards, setRewards] = useState<RewardsSummary | null>(null);
   const loadRewards = useCallback(async () => {
@@ -235,7 +234,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile falls back to its base copy without stats.
     }
   }, [user?.role]);
-  useEffect(() => { loadRewards(); }, [loadRewards]);
   useFocusEffect(useCallback(() => { loadRewards(); }, [loadRewards]));
   // How many submissions are currently AVAILABLE for the caller to
   // cover — powers the badge on the "Give Cover" home tile so pricing
@@ -263,7 +261,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile just shows the base hint if the fetch fails.
     }
   }, [user?.is_cover_agent, user?.is_pricing_agent]);
-  useEffect(() => { loadCoversAvailable(); }, [loadCoversAvailable]);
   useFocusEffect(useCallback(() => { loadCoversAvailable(); }, [loadCoversAvailable]));
   // Admin-only — count of incoming (still-to-be-priced) submissions.
   // Powers the badge on the "Submissions" home tile so admins see at
@@ -284,7 +281,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile falls back to the base hint.
     }
   }, [user?.role]);
-  useEffect(() => { loadIncomingCount(); }, [loadIncomingCount]);
   useFocusEffect(useCallback(() => { loadIncomingCount(); }, [loadIncomingCount]));
   const [activeAds, setActiveAds] = useState<ActiveAd[]>([]);
   useEffect(() => {

@@ -20,9 +20,12 @@
 // keeps rendering the supplier even if the supplier is later deleted.
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
-  View, Text, StyleSheet, TextInput, Modal, ScrollView, ActivityIndicator, Alert,
+  View, Text, StyleSheet, TextInput, Modal, ScrollView, ActivityIndicator,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -52,7 +55,6 @@ export type SupplierListSectionProps = {
 export default function SupplierListSection({ colors, canEdit = true, mode = "profile" }: SupplierListSectionProps) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const isPageMode = mode === "page";
-  const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<Supplier[]>([]);
   const [categoryEnum, setCategoryEnum] = useState<string[]>([]);
   const [editing, setEditing] = useState<Supplier | null>(null);
@@ -61,20 +63,13 @@ export default function SupplierListSection({ colors, canEdit = true, mode = "pr
   // when rendered as its own page (Home → Suppliers).
   const [open, setOpen] = useState(isPageMode);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const r = await apiFetch("/api/suppliers");
-      setItems(r.suppliers || []);
-      setCategoryEnum(r.categories || []);
-    } catch (e: any) {
-      Alert.alert("Suppliers", e?.message || "Could not load suppliers");
-    } finally {
-      setLoading(false);
-    }
+  const request = useCallback(() => apiFetch("/api/suppliers"), []);
+  const apply = useCallback((r: any) => {
+    setItems(r.suppliers || []);
+    setCategoryEnum(r.categories || []);
   }, []);
-
-  useEffect(() => { load(); }, [load]);
+  const fail = useCallback((e: any) => toast.error("Couldn't load suppliers", e), []);
+  const loading = useLoadOnOpen(request, { apply, fail });
 
   const closeModal = () => { setEditing(null); setAdding(false); };
 
@@ -91,8 +86,9 @@ export default function SupplierListSection({ colors, canEdit = true, mode = "pr
     try {
       await apiFetch(`/api/suppliers/${s.id}`, { method: "DELETE" });
       setItems((prev) => prev.filter((x) => x.id !== s.id));
+      toast.success("Supplier deleted", `${s.name} is no longer in your suppliers.`);
     } catch (e: any) {
-      Alert.alert("Delete", e?.message || "Could not delete supplier");
+      toast.error("Couldn't delete the supplier", e);
     }
   };
 
@@ -284,14 +280,16 @@ function SupplierFormModal({
   const [categories, setCategories] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  const [seen, setSeen] = useState<{ visible: boolean; initial: typeof initial } | null>(null);
+  if (!seen || seen.visible !== visible || seen.initial !== initial) {
+    setSeen({ visible, initial });
     if (visible) {
       setName(initial?.name || "");
       setContactName(initial?.contact_name || "");
       setContactPhone(initial?.contact_phone || "");
       setCategories(initial?.categories || []);
     }
-  }, [visible, initial]);
+  }
 
   const toggleCategory = (c: string) => {
     setCategories((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
@@ -299,7 +297,7 @@ function SupplierFormModal({
 
   const submit = async () => {
     if (!name.trim()) {
-      Alert.alert("Supplier", "Supplier name is required.");
+      toast.warning("Supplier name required", "Enter the supplier's name before saving.");
       return;
     }
     setSaving(true);
@@ -314,15 +312,16 @@ function SupplierFormModal({
         ? await apiFetch(`/api/suppliers/${initial.id}`, { method: "PUT", body: JSON.stringify(body) })
         : await apiFetch(`/api/suppliers`, { method: "POST", body: JSON.stringify(body) });
       onSaved(r.supplier);
+      toast.success(initial ? "Supplier updated" : "Supplier added", `${r.supplier?.name || name.trim()} is saved.`);
     } catch (e: any) {
-      Alert.alert("Supplier", e?.message || "Could not save supplier");
+      toast.error("Couldn't save the supplier", e);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
@@ -402,7 +401,7 @@ function SupplierFormModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

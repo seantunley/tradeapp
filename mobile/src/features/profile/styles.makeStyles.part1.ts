@@ -1,4 +1,5 @@
 import { StyleSheet, Platform } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { spacing, radius, fonts } from "@/src/theme";
 import { type Palette } from "@/src/theme/ThemeContext";
 
@@ -259,9 +260,7 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean) => StyleSheet.
   },
   // Invoice-editor modal
   modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    justifyContent: "flex-end",
+    ...popupBackdrop,
   },
   modalSheet: {
     // The palette exposes `card` / `paper` / `cardElev` — NOT `surface`
@@ -269,11 +268,7 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean) => StyleSheet.
     // transparent, which is what made the sheet see-through. `paper`
     // is our darkest "solid canvas" hue and the correct choice for a
     // full-height modal card.
-    backgroundColor: colors.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderTopWidth: 1,
-    borderColor: colors.border,
+    ...popupCard(colors),
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     paddingBottom: Platform.OS === "ios" ? 24 : 12,

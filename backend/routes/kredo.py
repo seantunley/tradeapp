@@ -40,7 +40,7 @@ from services.referral import allocate_unique_code  # noqa: F401 (kept for parit
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import get_current_user, get_user_flexible
-from core.config import logger, CLOUDINARY_ENABLED
+from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
 from core.util import now_utc
