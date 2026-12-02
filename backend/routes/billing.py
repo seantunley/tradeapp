@@ -1816,7 +1816,7 @@ async def _monthly_scheduler_loop() -> None:
     from core import ops_jobs
     governance._system_actor.set("billing-scheduler")
     while True:
-        ops_jobs.start('billing_scheduler')
+        ops_jobs.start('billing_scheduler', 15 * 60)
         error = None
         backlog = None
         try:
