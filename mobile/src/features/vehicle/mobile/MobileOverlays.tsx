@@ -1,4 +1,5 @@
-import { Platform, Alert } from "react-native";
+import { Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import CoverPlacementBar from "@/src/components/vehicle/CoverPlacementBar";
 import AssignSuppliersModal from "@/src/components/vehicle/modals/AssignSuppliersModal";
 import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
@@ -117,7 +118,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               });
               router.replace("/(app)/cover?tab=available" as never);
             } catch (e: any) {
-              Alert.alert("Decline", e?.message || "Could not decline this cover.");
+              toast.error("Couldn't decline the cover", e);
             } finally {
               setDecliningCover(false);
             }
@@ -125,7 +126,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
           onSubmitCover={async () => {
             const n = parseInt(coverPriceInput.replace(/[^0-9]/g, ""), 10);
             if (!n || n <= 0) {
-              Alert.alert("Enter a valid amount", "Please enter your cover price in Rand.");
+              toast.warning("Enter a valid amount", "Please enter your cover price in Rand.");
               return;
             }
             const cost = coverMeta.cover_cost_zar;
@@ -147,10 +148,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               setCoverPriceInput("");
               if (isUpdate) {
                 await loadCoverMeta();
-                Alert.alert(
-                  "Cover updated",
-                  `Your binding cover is now R${n.toLocaleString()}. No additional charge for updates.`,
-                );
+                toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}. No additional charge for updates.`);
               } else {
                 router.replace({
                   pathname: "/(app)/cover",
@@ -158,7 +156,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
                 });
               }
             } catch (e: any) {
-              Alert.alert("Cover", e?.message || "Could not save cover.");
+              toast.error("Couldn't save your cover", e);
             } finally {
               setPlacingCover(false);
             }

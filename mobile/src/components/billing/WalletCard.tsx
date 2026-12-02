@@ -12,7 +12,8 @@
  *                             surfaces the depleted state.
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, StyleSheet, ActivityIndicator, Alert } from "react-native";
+import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -70,7 +71,7 @@ function openInvoicePdf(invoiceId: string, reference: string) {
   openAuthedPdf(
     `/api/billing/my-invoice/${invoiceId}.pdf`,
     `invoice_${reference}.pdf`,
-  ).catch((e) => Alert.alert("Couldn't open PDF", e?.message || ""));
+  ).catch((e) => toast.error("Couldn't open PDF", e));
 }
 
 // ---------------------------------------------------------------------------

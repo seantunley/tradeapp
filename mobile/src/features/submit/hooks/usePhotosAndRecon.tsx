@@ -1,6 +1,7 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
 import { useMemo } from "react";
 import { Platform, Alert } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
 import { type PhotoKey, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
@@ -115,8 +116,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
             onPress: async () => {
               const perm = await ImagePicker.requestCameraPermissionsAsync();
               if (!perm.granted) {
-                Alert.alert(
-                  "Camera permission needed",
+                toast.warning(
+                  "Camera access needed",
                   "Enable camera access in Settings to take photos, or choose one from your library instead.",
                 );
                 return done(null);
@@ -136,8 +137,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
             onPress: async () => {
               const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
               if (!perm.granted) {
-                Alert.alert(
-                  "Photo library permission needed",
+                toast.warning(
+                  "Photo library access needed",
                   "Enable photo library access in Settings to pick an image.",
                 );
                 return done(null);

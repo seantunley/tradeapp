@@ -7,7 +7,8 @@
 // toast; local state is optimistically updated for snappy UX.
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, StyleSheet, Switch, ActivityIndicator, Alert, Platform, Linking } from "react-native";
+import { View, Text, StyleSheet, Switch, ActivityIndicator, Platform, Linking } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
@@ -51,7 +52,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
       setCatalog(r.catalog || {});
       setPrefs(r.preferences || {});
     } catch (e: any) {
-      Alert.alert("Preferences", e?.message || "Could not load notification preferences");
+      toast.error("Couldn't load notification settings", e);
     } finally {
       setLoading(false);
     }
@@ -76,7 +77,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
     } catch (e: any) {
       // Rollback on failure
       setPrefs(prev);
-      Alert.alert("Preferences", e?.message || "Could not update preference. Please try again.");
+      toast.error("Couldn't change the notification setting", e);
     } finally {
       setSaving(null);
     }

@@ -1,6 +1,7 @@
 import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
@@ -164,13 +165,7 @@ export function useDealersData() {
       load(showArchived);
     }, [load, showArchived])
   );
-  const showError = (msg: string) => {
-    if (Platform.OS === "web" && typeof globalThis.alert === "function") {
-      globalThis.alert(msg);
-      return;
-    }
-    Alert.alert("Error", msg);
-  };
+  const showError = (msg: string) => toast.error("Couldn't complete the dealer change", msg);
   // Alert.alert doesn't render on react-native-web, so on web we fall back to
   // window.confirm which produces a native browser dialog. Same signature as
   // Alert.alert with a destructive/OK-style callback.

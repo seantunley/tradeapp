@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, Modal, TextInput, Alert, Pressable } from "react-native";
+import { View, Text, Modal, TextInput, Pressable } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { makeStyles } from "@/src/features/profile/styles";
 
@@ -23,20 +24,17 @@ export function DeleteAccountModal({
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (visible) { setPassword(""); setReason(""); setBusy(false); } }, [visible]);
   const confirm = async () => {
-    if (!password) { Alert.alert("Please enter your current password."); return; }
+    if (!password) { toast.warning("Password required", "Enter your current password to confirm."); return; }
     setBusy(true);
     try {
       await apiFetch("/api/auth/me", {
         method: "DELETE",
         body: JSON.stringify({ password, reason: reason.trim() || undefined }),
       });
-      Alert.alert(
-        "Account deactivated",
-        "Your account has been deactivated. TradeAPP retains your dealership records for legal and auditing purposes.",
-      );
+      toast.success("Account deactivated", "Your account has been deactivated. TradeAPP retains your dealership records for legal and auditing purposes.");
       onDeleted();
     } catch (e: any) {
-      Alert.alert("Couldn't delete account", e?.message || "Please try again.");
+      toast.error("Couldn't delete account", e, "Please try again.");
     } finally {
       setBusy(false);
     }
