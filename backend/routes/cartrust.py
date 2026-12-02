@@ -10,7 +10,6 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-import cloudinary.uploader
 import httpx as _httpx
 import uuid
 import docstore
@@ -21,7 +20,7 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
 from core.auth import get_current_user, get_user_flexible
-from core.config import IS_PRODUCTION, CLOUDINARY_ENABLED, logger
+from core.config import IS_PRODUCTION, logger
 from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
@@ -124,7 +123,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
     # angle / cropped edges — verified on FB-000156), the barcode string
     # is null and no top-level plate field was ever set, so the plate
     # is effectively lost. However, the license-disk photograph itself
-    # is stored on Cloudinary and we can re-OCR it on-demand right here
+    # is stored with the submission and we can re-OCR it on-demand right here
     # to recover the registration. We then persist the recovered plate
     # on the submission so subsequent orders / retries are instant.
     if not licence_no and sub.get("license_disk_photo"):
@@ -280,9 +279,6 @@ async def _fetch_and_host_cartrust_pdf(
     inline storage lets us serve authenticated downloads through our own
     backend without leaning on any third-party delivery config.
 
-    Cloudinary upload is also attempted best-effort as a redundant
-    backup — the same authenticated bytes can then be replayed later if
-    Mongo ever loses the record.
     """
     async with _httpx.AsyncClient(timeout=60.0) as http:
         r = await http.get(download_url)
@@ -293,23 +289,6 @@ async def _fetch_and_host_cartrust_pdf(
         "pdf_b64": _base64.b64encode(pdf_bytes).decode("ascii"),
         "size_bytes": len(pdf_bytes),
     }
-
-    # Optional Cloudinary backup — never blocks primary storage.
-    if CLOUDINARY_ENABLED:
-        try:
-            data_url = f"data:application/pdf;base64,{result['pdf_b64']}"
-            res = cloudinary.uploader.upload(
-                data_url,
-                folder=f"fourbuy/submissions/{submission_id}",
-                public_id="cartrust_pdf",
-                resource_type="raw",
-                type="authenticated",
-                overwrite=True,
-                format="pdf",
-            )
-            result["pdf_public_id"] = res.get("public_id")
-        except Exception:
-            logger.exception("cartrust_callback: cloudinary backup failed (non-fatal)")
 
     return result
 
@@ -328,7 +307,7 @@ async def kredo_cartrust_callback(request: Request):
 
     Kredo POSTs here with an HMAC-signed body containing the presigned
     `download_url` (15-min TTL). We verify the signature, fetch the PDF,
-    re-host it on Cloudinary for permanence, and mark the submission's
+    keep it with the report for permanence, and mark the submission's
     report record as completed.
 
     NOTE: this endpoint is intentionally unauthenticated (no Bearer). It
@@ -463,8 +442,6 @@ async def kredo_cartrust_callback(request: Request):
     if fetched:
         set_updates["reports.kredo_cartrust.pdf_b64"] = fetched["pdf_b64"]
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
-        set_updates["reports.kredo_cartrust.pdf_public_id"] = fetched.get("pdf_public_id")
-        set_updates["reports.kredo_cartrust.hosted_on_cloudinary"] = bool(fetched.get("pdf_public_id"))
 
     # Compute an at-a-glance ownership_status derived from the callback
     # payload so the mobile app doesn't need to walk the whole cartrust
@@ -526,7 +503,6 @@ async def kredo_cartrust_callback(request: Request):
                 "pdf_url": download_url,
                 "pdf_b64": (fetched or {}).get("pdf_b64"),
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
-                "pdf_public_id": (fetched or {}).get("pdf_public_id"),
                 "ownership_status": ownership_status,
             }
             if ownership_status == "populated" and "reports.kredo_cartrust.ownership_summary" in set_updates:

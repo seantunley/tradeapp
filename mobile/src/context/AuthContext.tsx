@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
@@ -86,7 +87,6 @@ async function releasePendingPush(): Promise<void> {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
 
   const registerForPush = useCallback(async () => {
@@ -108,32 +108,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const bootstrap = useCallback(async () => {
+  // The saved session, checked once at launch. Only a rejected session (401) signs the user out. A network blip,
+  // timeout or server restart is retried, and the saved session is kept so the next launch can try again.
+  const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
     await releasePendingPush();
     const token = await storage.secureGet<string>(TOKEN_KEY, "");
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    // Only a rejected session (401) signs the user out. A network blip, timeout or server restart
-    // is retried, and the saved session is kept so the next launch can try again.
+    if (!token) return {};
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
         const data = await apiFetch("/api/auth/me");
-        setUser(data.user);
         registerForPush();
-        break;
+        return { user: data.user };
       } catch (e: any) {
         if (e?.status === 401) {
-          setNotice(e?.message || null);
           await storage.secureRemove(TOKEN_KEY);
-          break;
+          return { notice: e?.message || null };
         }
       }
     }
-    setLoading(false);
+    return {};
   }, [registerForPush]);
+  const applyBootstrap = useCallback((r: { user?: User; notice?: string | null }) => {
+    if (r.user) setUser(r.user);
+    if (r.notice !== undefined) setNotice(r.notice);
+  }, []);
+  const loading = useLoadOnOpen(bootstrap, { apply: applyBootstrap });
 
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
@@ -144,10 +144,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     return () => setUnauthorizedHandler(null);
   }, []);
-
-  useEffect(() => {
-    bootstrap();
-  }, [bootstrap]);
 
   const finishSignIn = async (data: { token: string; user: User }) => {
     await storage.secureSet(TOKEN_KEY, data.token);

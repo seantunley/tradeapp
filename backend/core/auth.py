@@ -9,7 +9,8 @@ import governance
 import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException, Query, Request
 
-from core.config import JWT_EXPIRES_IN, JWT_SECRET, logger
+from core import jwt_keys
+from core.config import JWT_EXPIRES_IN, logger
 from core.db import db
 
 
@@ -85,7 +86,7 @@ def password_version(password_hash: Optional[str]) -> str:
 
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
                amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
-               epoch: int = 0) -> str:
+               epoch: int = 0, ttl: Optional[int] = None) -> str:
     """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
     last checked (a step-up renews it). `pwv` (or `password_hash`) binds it to a password, `epoch` to the user's
     session generation at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token).
@@ -97,7 +98,7 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         "email": email,
         "role": role,
         "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
-        "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
+        "exp": now + timedelta(seconds=ttl or JWT_EXPIRES_IN),  # ttl: shorter for admins (core.mfa.issue_token)
         "sv": epoch,
         "sid": secrets.token_urlsafe(16),
         "amr": sorted(set(amr)),
@@ -107,7 +108,7 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         payload["pwv"] = password_version(password_hash)
     if pwv is not None:
         payload["pwv"] = pwv
-    return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+    return jwt_keys.encode(payload)
 
 
 STRONG_AUTH_SECONDS = 600
@@ -118,7 +119,7 @@ def recent_strong_auth(token: str) -> bool:
     claims ("otp": authenticator code, "hwk": passkey), which sign-in sets (core.mfa.issue_token). There is no
     password fallback."""
     try:
-        claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        claims = jwt_keys.decode(token)
     except Exception:
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
@@ -143,7 +144,7 @@ def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> s
                "sv": session["sv"], "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
     if session.get("pwv"):
         payload["pwv"] = session["pwv"]
-    return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+    return jwt_keys.encode(payload)
 
 
 async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
@@ -159,7 +160,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     sessions alike, and admin or manager sessions signed in without a second factor are refused (older sessions,
     or a dealer since made a manager). A group manager's acting dealership is attached here (core.tenancy.attach_group)."""
     try:
-        decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        decoded = jwt_keys.decode(token)
     except pyjwt.ExpiredSignatureError:
         raise HTTPException(401, "Token expired")
     except Exception:

@@ -64,7 +64,6 @@ logger = logging.getLogger("fourbuy.billing")
 _db: Optional[AsyncIOMotorDatabase] = None
 _require_admin = None
 _get_current_user = None
-_upload_pdf_to_cloudinary = None
 _send_email = None
 _now_utc = None
 
@@ -74,17 +73,15 @@ def init_billing_module(
     db,
     require_admin,
     get_current_user,
-    upload_pdf_to_cloudinary,
     send_email,
     now_utc,
 ):
     """Called from server.py at import time to wire dependencies."""
     global _db, _require_admin, _get_current_user
-    global _upload_pdf_to_cloudinary, _send_email, _now_utc
+    global _send_email, _now_utc
     _db = db
     _require_admin = require_admin
     _get_current_user = get_current_user
-    _upload_pdf_to_cloudinary = upload_pdf_to_cloudinary
     _send_email = send_email
     _now_utc = now_utc
 
@@ -845,8 +842,7 @@ async def admin_resend_invoice_email(
     """Re-send an already-generated invoice by email to the accounts
     contact currently on file for the dealership. Useful if the contact
     changed, if the original delivery failed, or if the dealer just
-    lost the email. Does NOT regenerate the PDF — the same Cloudinary
-    URL from the original generation is re-linked."""
+    lost the email. The PDF itself is rendered on demand in the app."""
     d = await _db.dealerships.find_one({"id": dealership_id})
     if not d:
         raise HTTPException(404, "Dealership not found")
@@ -870,9 +866,7 @@ async def admin_resend_invoice_email(
 # ---------------------------------------------------------------------------
 # Invoice PDF stream endpoints (Aug 2026).
 #
-# Cloudinary's default policy blocks raw PDFs (401 "deny or ACL
-# failure"), so we can't rely on the stored `pdf_url` for in-app
-# viewing. Instead these endpoints re-render the PDF from the
+# PDFs are not stored, so these endpoints re-render the PDF from the
 # invoice's stored line items on demand and stream it back to the
 # authenticated caller. The regeneration is cheap (<100 ms) and
 # guarantees the document always reflects the current company
@@ -1207,7 +1201,7 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
             "generated_at": now,
             "generated_by": generated_by,
         }
-        # The PDF is rendered on demand from the stored line items (Cloudinary blocks raw PDFs).
+        # The PDF is rendered on demand from the stored line items (PDFs are not stored).
         await _db.dealer_invoices.insert_one(doc)
         await _db[invoice_ledger.ALLOCATIONS].insert_many(invoice_ledger.allocation_rows(doc, line_items, now))
     to_addr = email_to or (d.get("accounts_contact") or {}).get("email")
@@ -1336,8 +1330,7 @@ def _build_invoice_pdf(invoice: dict, dealership: dict, company: dict) -> bytes:
 
 
 def _invoice_email_html(invoice: dict, dealership: dict, company: dict, pdf_url: Optional[str]) -> str:
-    # `pdf_url` is now always None (Cloudinary blocks raw PDF
-    # delivery). The dealer downloads the PDF from within the app
+    # `pdf_url` is always None (PDFs are not stored). The dealer downloads the PDF from within the app
     # instead — the streaming endpoint requires auth so we can't
     # embed a public link in the email. If in future we add a
     # public signed-URL flow it can be passed here.
@@ -1807,14 +1800,19 @@ def _prior_month_sast(now: Optional[datetime] = None) -> tuple[int, int]:
 
 
 async def _monthly_scheduler_loop() -> None:
-    """Long-running task, cancelled on shutdown. Every 15 minutes it checks whether last month's batch has
+    """Long-running task, cancelled on shutdown. Every configured interval (15 minutes by default) it checks whether last month's batch has
     completed and runs it if not, so a server that was down on the 1st catches up when it comes back, and
     dealerships that failed are retried. Safe on several instances at once: invoice creation is idempotent
     per dealership and period (unique index), so the marker only saves repeated work."""
     logger.info("Monthly invoice scheduler started")
     import governance
+    from core import ops_jobs
+    from core.config import BILLING_SCHEDULER_INTERVAL_SECONDS as interval
     governance._system_actor.set("billing-scheduler")
     while True:
+        ops_jobs.start('billing_scheduler', interval)
+        error = None
+        backlog = None
         try:
             year, month = _prior_month_sast()
             key = f"monthly_invoice:{year:04d}-{month:02d}"
@@ -1822,6 +1820,8 @@ async def _monthly_scheduler_loop() -> None:
             if not marker.get("completed", "ran_at" in marker):  # markers written before 2026-11-30 mean it ran
                 logger.info("Monthly invoice batch triggered by scheduler (period=%s-%02d)", year, month)
                 result = await run_monthly_invoice_batch(year, month)
+                if result["failed"]:
+                    error = "MonthlyBatchIncomplete"
                 await _db.billing_scheduler.update_one(
                     {"_id": key},
                     {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
@@ -1831,16 +1831,26 @@ async def _monthly_scheduler_loop() -> None:
             day_key = f"reconcile:{datetime.now(SAST).date().isoformat()}"
             if not (await _db.billing_scheduler.find_one({"_id": day_key}) or {}).get("completed"):
                 result = await reconcile_uninvoiced_charges()
+                if result["failed"]:
+                    error = "ReconciliationIncomplete"
                 await _db.billing_scheduler.update_one(
                     {"_id": day_key}, {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
                     upsert=True)
             await retry_failed_invoice_emails()
             await release_stale_in_flight()  # purchases cut off before their vendor answered: released, not charged
+            # This backlog is retryable invoice emails only, not all billing work.
+            try:
+                backlog = await _billing_asyncio.wait_for(_db.dealer_invoices.count_documents(
+                    {"email_status": "failed", "email_attempts": {"$lt": 5}}), timeout=2)
+            except Exception:
+                pass  # missing telemetry must not fail the scheduler
         except _billing_asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            error = type(exc).__name__
             logger.exception("Monthly scheduler iteration errored")  # never let a bad iteration kill the loop
-        await _billing_asyncio.sleep(15 * 60)
+        ops_jobs.finish('billing_scheduler', interval, error=error, backlog=backlog)
+        await _billing_asyncio.sleep(interval)
 
 
 def start_monthly_invoice_scheduler() -> _billing_asyncio.Task:

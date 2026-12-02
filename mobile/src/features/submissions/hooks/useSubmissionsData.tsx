@@ -157,6 +157,7 @@ export function useSubmissionsData() {
   useFocusEffect(
     useCallback(() => {
       load({ silent: true });
+      if (process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true") return;
       pollRef.current = setInterval(() => {
         load({ silent: true });
       }, 30_000);

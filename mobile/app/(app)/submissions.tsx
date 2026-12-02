@@ -1,3 +1,4 @@
+import { manualMonitoring } from "@/src/features/operations/economy";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, FlatList, RefreshControl, ActivityIndicator, Image, Platform, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -54,6 +55,15 @@ export default function DashboardScreen() {
       ) : null}
       {Platform.OS === "web" ? (
         <SubmissionsWebHeader view={view} />
+      ) : null}
+
+      {manualMonitoring() ? (
+        <View testID="economy-manual-refresh" style={{ padding: 10, backgroundColor: "#FFF3CD", borderRadius: 6, marginVertical: 6 }}>
+          <Text style={{ color: "#664D03", fontSize: 12 }}>Development economy mode: automatic refresh is off.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={view.onRefresh} style={{ alignSelf: "flex-start", paddingVertical: 6 }}>
+            <Text style={{ color: "#664D03", fontWeight: "700" }}>Refresh now</Text>
+          </TouchableOpacity>
+        </View>
       ) : null}
 
       {loading ? (

@@ -20,8 +20,9 @@
 // keeps rendering the supplier even if the supplier is later deleted.
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
-  View, Text, StyleSheet, TextInput, Modal, ScrollView, ActivityIndicator, Alert,
+  View, Text, StyleSheet, TextInput, Modal, ScrollView, ActivityIndicator,
 } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -53,7 +54,6 @@ export type SupplierListSectionProps = {
 export default function SupplierListSection({ colors, canEdit = true, mode = "profile" }: SupplierListSectionProps) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const isPageMode = mode === "page";
-  const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<Supplier[]>([]);
   const [categoryEnum, setCategoryEnum] = useState<string[]>([]);
   const [editing, setEditing] = useState<Supplier | null>(null);
@@ -62,20 +62,13 @@ export default function SupplierListSection({ colors, canEdit = true, mode = "pr
   // when rendered as its own page (Home → Suppliers).
   const [open, setOpen] = useState(isPageMode);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const r = await apiFetch("/api/suppliers");
-      setItems(r.suppliers || []);
-      setCategoryEnum(r.categories || []);
-    } catch (e: any) {
-      toast.error("Couldn't load suppliers", e);
-    } finally {
-      setLoading(false);
-    }
+  const request = useCallback(() => apiFetch("/api/suppliers"), []);
+  const apply = useCallback((r: any) => {
+    setItems(r.suppliers || []);
+    setCategoryEnum(r.categories || []);
   }, []);
-
-  useEffect(() => { load(); }, [load]);
+  const fail = useCallback((e: any) => toast.error("Couldn't load suppliers", e), []);
+  const loading = useLoadOnOpen(request, { apply, fail });
 
   const closeModal = () => { setEditing(null); setAdding(false); };
 
@@ -286,14 +279,16 @@ function SupplierFormModal({
   const [categories, setCategories] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  const [seen, setSeen] = useState<{ visible: boolean; initial: typeof initial } | null>(null);
+  if (!seen || seen.visible !== visible || seen.initial !== initial) {
+    setSeen({ visible, initial });
     if (visible) {
       setName(initial?.name || "");
       setContactName(initial?.contact_name || "");
       setContactPhone(initial?.contact_phone || "");
       setCategories(initial?.categories || []);
     }
-  }, [visible, initial]);
+  }
 
   const toggleCategory = (c: string) => {
     setCategories((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));

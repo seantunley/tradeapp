@@ -137,6 +137,8 @@ updates:
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-screens"
         update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native-svg"  # added with the MFA QR code (#123); pinned by the SDK
+        update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-web"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-webview"
