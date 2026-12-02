@@ -21,7 +21,7 @@ from core.auth import end_sessions, hash_password, require_admin, validate_new_p
 from core.tenancy import recheck_admin
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
-from core.storage import upload_image_to_cloudinary
+from core.storage import store_image
 from core.util import now_utc
 
 router = APIRouter()
@@ -455,14 +455,14 @@ async def admin_upload_dealer_photos(
         if not payload.profile_pic:
             updates["profile_pic"] = None
         else:
-            updates["profile_pic"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+            updates["profile_pic"] = await asyncio.to_thread(store_image, 
                 payload.profile_pic, folder=folder, public_id="profile_pic",
             )
     if payload.cover_photo is not None:
         if not payload.cover_photo:
             updates["cover_photo"] = None
         else:
-            updates["cover_photo"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+            updates["cover_photo"] = await asyncio.to_thread(store_image, 
                 payload.cover_photo, folder=folder, public_id="cover_photo",
             )
     if not updates:

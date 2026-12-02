@@ -5,8 +5,6 @@ import logging
 import os
 from pathlib import Path
 
-import cloudinary
-import cloudinary.uploader  # noqa: F401  (used through `cloudinary.uploader` by core.storage)
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).resolve().parents[1]  # backend/
@@ -110,26 +108,6 @@ if IS_PRODUCTION and not MFA_ENCRYPTION_KEY:
     raise RuntimeError("In production MFA_ENCRYPTION_KEY is required (generate one with: python -c \"from "
                        "cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\").")
 
-
-# ============ Cloudinary (image hosting) ============
-# Photos are uploaded to Cloudinary server-side; MongoDB stores only the
-# returned secure HTTPS URL. Legacy base64 photos from prior submissions are
-# left untouched (Option B) — the helper is a no-op for anything that is
-# already an https URL.
-
-CLOUDINARY_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME", "")
-CLOUDINARY_API_KEY = os.environ.get("CLOUDINARY_API_KEY", "")
-CLOUDINARY_API_SECRET = os.environ.get("CLOUDINARY_API_SECRET", "")
-CLOUDINARY_ENABLED = bool(
-    CLOUDINARY_CLOUD_NAME and CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET
-)
-if CLOUDINARY_ENABLED:
-    cloudinary.config(
-        cloud_name=CLOUDINARY_CLOUD_NAME,
-        api_key=CLOUDINARY_API_KEY,
-        api_secret=CLOUDINARY_API_SECRET,
-        secure=True,
-    )
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger("server")  # the name every log line has always carried

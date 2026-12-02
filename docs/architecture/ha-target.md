@@ -15,7 +15,7 @@ flowchart TD
   N[iOS and Android apps] -->|EXPO_PUBLIC_BACKEND_URL| P
   P -->|asyncpg pool, DB_POOL_SIZE| D[(PostgreSQL<br/>docstore tables)]
   P -->|in-process loops| J[billing scheduler / e-mail retry<br/>trash retention / log prune<br/>query indexes / Playwright install]
-  P --> C[Cloudinary]
+  P --> C[Files: in PostgreSQL for now<br/>Cloudflare R2 later, SEC-04]
   P --> V[Vendors: Kredo, BimmerVIN, MBTools,<br/>Outvin, JLR OSH, OpenAI, Gemini]
   P --> M[Resend, FCM, APNs]
   K[Kredo CarTrust] -->|signed webhook| P
@@ -40,7 +40,7 @@ flowchart TD
   A --> Q[Jobs + outbox in PostgreSQL<br/>leases with fencing tokens]
   B --> Q
   Q --> D
-  A --> S[Cloudinary object storage]
+  A --> S[Files: PostgreSQL for now<br/>private Cloudflare R2 later, SEC-04]
   B --> S
   K[Kredo CarTrust webhook] --> R
   MON[Independent monitoring - future] -.-> R
@@ -69,7 +69,7 @@ or more instances without the HA PRs.
 | F2 | Two or more instances (N>1) | **Kredo token thrash**: each auth invalidates the other's token. **Duplicate invoice e-mails** from every instance's retry loop. **Stale picker cache.** The JLR concurrency limit becomes 2 × N. (INV number gaps and duplicate invoices are fixed at `edf391a` by the invoice ledger.) | HA-05a/b: leases with database-clock fencing, the shared Kredo token, the outbox, and a cache key from the shared marker. | **One replica until the full gate in [ha-plan.md](ha-plan.md) section 4** (HA-02, HA-03, HA-04, HA-05a/b and the HA-07 two-process drills). |
 | F3 | Database unreachable | Requests hang: no acquire timeout and no query deadline (`backend/docstore/__init__.py:73,119,149`). `/api/` still says "ok" (`backend/routes/app_info.py:12-16`). The start-up lock waits indefinitely. | HA-04: timeouts and explicit 503s. HA-03: readiness fails, so the router stops sending traffic. | None at the application layer. Database HA is Neon's (Client plan). |
 | F4 | Pool exhaustion | Concurrent wallet recomputes can deadlock the pool (`backend/routes/billing.py:159-165`). Others queue without bound. | HA-04: acquire timeout and a single-connection lock helper. The billing call site changes after #37 (RR-4). | Connection budget across instances: Client plan limits. |
-| F5 | Slow or failing vendor (Kredo, OpenAI, Gemini, Cloudinary) | Per-call timeouts of 10 to 60 s exist for most; there are none for OpenAI, Gemini and Cloudinary (`backend/llm_compat.py:75,98`, `backend/core/storage.py:59`). No breaker, so worker capacity is consumed. | HA-03: explicit timeouts and a degraded signal. Breakers deferred (HA-07 test plan). | A breaker is an explicit deferral; the release blocker is recorded in HA-07. |
+| F5 | Slow or failing vendor (Kredo, OpenAI, Gemini) | Per-call timeouts of 10 to 60 s exist for most; there are none for OpenAI and Gemini (`backend/llm_compat.py:75,98`). Cloudinary was removed on 2 December 2026. No breaker, so worker capacity is consumed. | HA-03: explicit timeouts and a degraded signal. Breakers deferred (HA-07 test plan). | A breaker is an explicit deferral; the release blocker is recorded in HA-07. |
 | F6 | Duplicate or replayed CarTrust webhook | Compare-and-set prevents status and charge duplication. Since `6588832`, content is refreshed only from a verified fetch and ownership is never removed. A replay is still accepted: there is no timestamp window. | HA-05b: receipt persisted first, event dedup, timestamp window, reconciliation poll. | Kredo's retry policy (Client or vendor). |
 | F7 | Webhook during a deploy or crash | The 60 s PDF fetch runs before the 200 (`backend/routes/cartrust.py:285`). A kill mid-fetch loses the event unless Kredo retries. | HA-05: persist the receipt, acknowledge, then process from the outbox. | as F6 |
 | F8 | Lost response then retry (payment, refund, submission) | **Safe at `edf391a`.** Submissions, payments and refunds require keys bound to the payload, under per-key locks. The admin app keeps unconfirmed attempts on the device (`0e72145`, `0d4677b`, `ed28901`). | HA-05a generalises the scheme (`idempotency.py`) for new money paths. | — |
@@ -80,7 +80,7 @@ or more instances without the HA PRs.
 | F13 | Region loss (backend) | Total outage: one region, one provider. The web bundle and apps point at one hostname. | ADR-HA-4: same hostname, standby provider (future). HA-06: portable image. | Client: standby provider, DNS or traffic manager. |
 | F14 | Region loss (database) | Total outage. | DR replica plus restore drills (future, brief 8.2-8.3). | Client: region and residency (POPIA, cross-border transfer). |
 | F15 | Secret compromise or rotation | Rotating `JWT_SECRET` signs out every user, and there is no `kid`. (Since `cff44f2`, production refuses to start without a real `PUBLIC_PDF_SECRET`.) | HA-02: `kid` and a previous-key window. ADR-HA-7: immediate removal on compromise, plus a deny list for targeted revocation. | Client: secret custody per provider. |
-| F16 | Object storage outage | Uploads fall back to base64 in Postgres, so there is no loss (`backend/core/storage.py:66-67`). Public photo URLs do not load. | No change in this phase (brief 4.7). | Client: Cloudinary plan and backups. |
+| F16 | Object storage outage | No separate store today: files are kept in postgresql for development; private cloudflare r2 comes with sec-04 (`backend/core/storage.py`), so files share the database's availability and backups. | R2 adds signed, expiring links (SEC-04). | Client: the R2 bucket, its region and backups. |
 | F17 | Local disk loss | Only the uploaded catalogue file copy is lost (`backend/routes/vehicles.py:44-55`); the database is authoritative. Chromium is re-downloaded (`backend/services/playwright_bootstrap.py:110-146`). | HA-05: stop relying on the file. HA-06: Chromium in the image. | — |
 | F18 | Monitoring outage, or shared-fate monitoring | There is no monitoring today. | HA-03: endpoints and structured logs ready for an external monitor. | Client: an independent monitoring provider (brief 3, 8.7). |
 

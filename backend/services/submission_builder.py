@@ -9,7 +9,7 @@ from models.submission import VehicleSubmission
 from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
-from core.storage import _looks_like_base64_image, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
+from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
 
 
@@ -98,20 +98,17 @@ async def _build_submission_doc(
     Shared by `POST /submissions` (new submission) and
     `POST /submissions/{id}/resubmit` (Edit & Re-submit — retracts the
     original and creates a `-vN` version with the edited data). Handles
-    all Cloudinary uploads (main photos, licence disc, recon photos) —
-    existing HTTPS URLs are passed through untouched, so re-submits
-    don't re-upload the previous images.
+    photo storage (main photos, licence disc, recon photos; core.storage) —
+    existing HTTPS URLs are passed through untouched.
 
     Caller is responsible for inserting the returned doc into MongoDB
     and, for re-submits, appending the retract/version metadata.
     """
     if total_recon is None:
         total_recon = sum((r.get("amount_zar", 0) or 0) for r in payload.reconditioning_items)
-    # Upload photos to Cloudinary (server-side). Old submissions with base64
-    # in the DB are left untouched. New submissions store the returned https
-    # secure URL instead of the huge base64 payload.
-    photos_uploaded = await asyncio.to_thread(upload_photos_dict_to_cloudinary, payload.photos, sub_id)
-    license_disk_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
+    # Store photos (core.storage: in the database for now, R2 later).
+    photos_uploaded = await asyncio.to_thread(store_photos, payload.photos, sub_id)
+    license_disk_uploaded = await asyncio.to_thread(store_image, 
         payload.license_disk_data,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk",
@@ -119,14 +116,14 @@ async def _build_submission_doc(
     # Physical licence-disc photograph (camera capture or gallery upload).
     # Kept alongside the decoded PDF-417 blob so admins can visually
     # verify the disc if the decode ever looks off.
-    license_disk_photo_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
+    license_disk_photo_uploaded = await asyncio.to_thread(store_image, 
         payload.license_disk_photo,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk_photo",
     )
     # Reconditioning items may carry EITHER a legacy single `photo` (old
     # clients) OR a `photos` list of up to 5 base64 data URLs (new clients).
-    # We upload every base64 photo to Cloudinary and normalise storage so
+    # We store every base64 photo (core.storage) and normalise storage so
     # downstream code (mobile, web admin, PDF) can just read `photos`.
     recon_folder = f"fourbuy/submissions/{sub_id}/recon"
     recon_items_uploaded: list[dict] = []
@@ -144,7 +141,7 @@ async def _build_submission_doc(
         uploaded_photos: list[str] = []
         for pidx, ph in enumerate(raw_photos[:5]):
             if _looks_like_base64_image(ph):
-                url = await asyncio.to_thread(upload_image_to_cloudinary, 
+                url = await asyncio.to_thread(store_image, 
                     ph, folder=recon_folder,
                     public_id=f"item_{idx}_photo_{pidx}",
                 )
