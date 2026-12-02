@@ -51,10 +51,13 @@ def request_metrics(now=None):
     was not running for that whole minute (unknown, not zero)."""
     minute = int((now or time.time()) // 60) - 1
     t = ops_telemetry.endpoints.totals(minute)
+    routes = ops_telemetry.endpoints.summary(1, now=minute * 60 + 30) if t else []
+    slowest = max((r for r in routes if r["p95_ms"] is not None), key=lambda r: r["p95_ms"], default=None)
     return {"requests": t and t["requests"], "errors": t and t["errors"],
             "p95_ms": ops_telemetry._pct(t["hist"], 95) if t else None,
             "minute": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(minute * 60)),
-            "scope": "this server; the last complete minute"}
+            "scope": "this server; the last complete minute",
+            "slowest_route": {k: slowest[k] for k in ("key", "requests", "p95_ms")} if slowest else None}
 
 
 def history_minutes(after, db):
@@ -85,6 +88,8 @@ async def database_probe():
                 pool = await client._pool.get()
                 async with pool.acquire(timeout=2) as conn:
                     await conn.fetchval("SELECT 1", timeout=1)
+                    from core.ops_tls import client_tls
+                    tls = client_tls(conn)
                     latency = round((time.monotonic() - start) * 1000, 2)
                     if _size_cache is None or time.monotonic() - _size_cache[0] >= 300:
                         try:
@@ -101,7 +106,7 @@ async def database_probe():
                         except Exception:
                             _stats_cache = None
                 result = {"stats": _stats_cache[1] if _stats_cache else None, "status": "healthy", "latency_ms": latency,
-                          "observed_at": time.time(),
+                          "observed_at": time.time(), "tls": tls,
                           "size_bytes": _size_cache[1] if _size_cache else None,
                           "pool_size": pool.get_size(), "pool_idle": pool.get_idle_size(),
                           "pool_max": pool.get_max_size()}
