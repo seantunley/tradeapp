@@ -151,4 +151,4 @@ REWARD_VOUCHER_PROVIDER = "Takealot"
 
 # The Kredo vehicle catalogue shipped with the backend, gzip-compressed (ARCH-12: 8.5 MB as plain JSON; the raw
 # 22 MB vendor workbook it is generated from now lives in data/, outside the deployed backend).
-KREDO_SPECS_PATH = ROOT_DIR / "vehicle_specs_kredo.json.gz"
+KREDO_SPECS_PATH = Path(os.environ.get("KREDO_SPECS_PATH") or ROOT_DIR / "vehicle_specs_kredo.json.gz")
