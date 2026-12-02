@@ -120,7 +120,7 @@ export default function LiveSubmissionsTicker() {
   const fetchEntries = useCallback(() => request().then(setEntries, fail), [request, fail]);
 
   useEffect(() => {
-    if (Platform.OS !== "web") return;
+    if (Platform.OS !== "web" || process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true") return;
     const id = setInterval(() => {
       if (typeof document === "undefined") return;
       if (document.visibilityState !== "visible") return;
@@ -175,9 +175,9 @@ export default function LiveSubmissionsTicker() {
       <View style={styles.metaCol}>
         <View style={styles.liveBadgeRow}>
           <View style={styles.liveDot} />
-          <Text style={styles.metaLabel}>LIVE</Text>
+          <Text style={styles.metaLabel}>{process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true" ? "SNAPSHOT" : "LIVE"}</Text>
         </View>
-        <Text style={styles.metaSource}>Dealer activity</Text>
+        <Text style={styles.metaSource}>{process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true" ? "Refresh page for updates" : "Dealer activity"}</Text>
       </View>
 
       {/* Middle scrolling window — flex, edge-faded. */}

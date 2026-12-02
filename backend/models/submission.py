@@ -36,7 +36,7 @@ class VehicleSubmission(BaseModel):
     engine_number: Optional[str] = "TBC"
     license_disk_data: Optional[str] = None
     # Base64 photo of the physical licence disc (from live-camera capture or
-    # a gallery upload). Uploaded to Cloudinary on submit for permanent
+    # a gallery upload). Stored with the submission (core.storage) for permanent
     # attachment to the submission.
     license_disk_photo: Optional[str] = None
 

@@ -19,7 +19,7 @@ from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
-from core.storage import upload_image_to_cloudinary
+from core.storage import store_image
 from core.vin import clean_vin
 
 router = APIRouter()
@@ -309,7 +309,7 @@ class AttachLicenseDiskPayload(BaseModel):
     Dealer scans / uploads a licence disc for a submission that was
     originally submitted with VIN=TBC. We extract VIN + engine number
     from the raw PDF-417 blob, upload the raw blob and (optional)
-    physical photograph to Cloudinary, and stamp them on the sub —
+    physical photograph (core.storage), and stamp them on the sub —
     no new invoice, no re-pricing, no touching the offer.
     """
     license_disk_data: str
@@ -359,14 +359,14 @@ async def attach_license_disk(
             "The scanned licence disc did not contain a VIN. Please retake the scan or upload a clearer photo.",
         )
 
-    # Upload the raw disc payload + photo to Cloudinary (folder-scoped
+    # Store the raw disc payload + photo (core.storage; folder-scoped
     # to the submission so admin can reconcile later).
-    disk_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
+    disk_uploaded = await asyncio.to_thread(store_image, 
         payload.license_disk_data,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk",
     )
-    disk_photo_uploaded = await asyncio.to_thread(upload_image_to_cloudinary, 
+    disk_photo_uploaded = await asyncio.to_thread(store_image, 
         payload.license_disk_photo,
         folder=f"fourbuy/submissions/{sub_id}",
         public_id="license_disk_photo",

@@ -61,7 +61,7 @@ export type Database = {
   age_seconds: number;
 };
 
-export type EncryptionCheck = { id: string; label: string; status: "ok" | "warn" | "fail" | "provider" | "not_measured"; detail?: string; days_left?: number };
+export type EncryptionCheck = { id: string; label: string; status: "ok" | "warn" | "fail" | "provider" | "not_measured" | "not_required"; detail?: string; days_left?: number };
 
 export type Encryption = { checked_at: string; checks: EncryptionCheck[] };
 

@@ -13,6 +13,7 @@ MIN_FAILURES failures, so one failed request in a quiet minute isn't a 100% erro
 from __future__ import annotations
 
 import time
+from core.ops_jobs import assess, service_health
 
 MIN_CALLS = 20  # requests (API) or calls (a provider) before an error rate counts on its own
 MIN_FAILURES = 5  # ...or this many failures, however few the calls
@@ -42,12 +43,20 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
     crit = {k: v["crit"] for k, v in th.items()}
     probe_obs = str(db.get("observed_at") or reading)
     if db.get("status") == "failed":
-        add("P1", "database", "The database did not answer its test query within 3 seconds", probe_obs)
+        add("P1", "database", f"The database did not answer its test query (deadline {db.get('probe_timeout_seconds', 3):g} seconds)", probe_obs)
     elif db.get("latency_ms") is not None and db["latency_ms"] > crit["db_latency_ms"]:
         add("P2", "database", f"The database answered in {db['latency_ms']:g} ms (critical {crit['db_latency_ms']:g} ms)",
             probe_obs)
     elif db.get("latency_ms") is not None:
         clear["database"] = probe_obs
+
+    tls = db.get('tls') or {}
+    if tls.get('status') == 'fail':
+        add('P1', 'database_tls', tls['detail'], probe_obs)
+    elif tls.get('status') in ('ok', 'not_required'):
+        # A measured policy exemption makes the old violation inapplicable;
+        # an unknown reading still cannot close an incident.
+        clear['database_tls'] = probe_obs
 
     n, errors, p95 = api.get("requests") or 0, api.get("errors") or 0, api.get("p95_ms")
     api_obs = str(api.get("minute") or minute)
@@ -55,7 +64,9 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
     if (n >= MIN_CALLS or errors >= MIN_FAILURES) and n and errors / n > crit["api_error_rate"]:
         parts.append(f"{errors} of {n} requests failed (critical {crit['api_error_rate']:.0%})")
     if n >= MIN_FOR_LATENCY and p95 is not None and p95 > crit["api_p95_ms"]:
-        parts.append(f"the slowest 5% took {p95:g} ms (critical {crit['api_p95_ms']:g} ms)")
+        route = api.get('slowest_route')
+        context = (f"; highest route p95: {route['key']} ({route['p95_ms']:g} ms, {route['requests']} requests)" if route else '')
+        parts.append(f"the slowest 5% of {n} requests took {p95:g} ms (critical {crit['api_p95_ms']:g} ms){context}")
     if parts:
         add("P2", "api", "In the last minute " + " and ".join(parts), api_obs)
     elif (n >= MIN_TO_CLEAR and errors / n <= crit["api_error_rate"]
@@ -68,11 +79,11 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
             add("P2", probe["id"], "Its configured health check failed", obs)
         elif probe.get("status") == "healthy":
             clear[probe["id"]] = obs
-    failed = [j for j in jobs if j.get("status") == "failed"]
+    failed = [(j, reason) for j in jobs for status, reason in [assess(j)] if status == 'failed']
     if failed:
-        add("P2", "background_jobs", "Stopped with an error: " + ", ".join(
-            f"{j['id']} ({j.get('error') or 'error'})" for j in failed), reading)
-    elif jobs and all(j.get("status") == "running" for j in jobs):
+        add("P2", "background_jobs", "Worker failed or last check incomplete: " + ", ".join(
+            f"{j['id']} ({reason})" for j, reason in failed), reading)
+    elif service_health(jobs) == "healthy":
         clear["background_jobs"] = reading
 
     # Each provider on its own: a busy healthy one can't hide another that is down.

@@ -68,6 +68,7 @@ jobs:
           WEBAUTHN_RP_ID: tradeapp.example  # CI-only values; production also requires both
           WEBAUTHN_ORIGINS: https://app.tradeapp.example
           MFA_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=  # CI only: 32 "0" bytes, never a real key
+          FIELD_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=  # CI only, as above (SEC-03)
         run: .venv/bin/python -c "import server; print('routes:', len(server.app.routes))"
       - name: Postgres layer tests
         working-directory: backend
