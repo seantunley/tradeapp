@@ -1,4 +1,4 @@
-import { manualMonitoring, OperationsRefresh } from "./economy";
+import { manualMonitoring, monitoringTimeout, OperationsRefresh } from "./economy";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/src/api";
 
@@ -72,7 +72,7 @@ function pathFor(t: Target) {
 
 function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
   return run(controller.signal).finally(() => clearTimeout(timer));
 }
 
@@ -119,7 +119,7 @@ export function useSecurityData(enabled: boolean) {
     let controller: AbortController | undefined;
     async function poll() {
       controller = new AbortController();
-      timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
         const next = await apiFetch(OVERVIEW, { signal: controller.signal });
         if (current) {
