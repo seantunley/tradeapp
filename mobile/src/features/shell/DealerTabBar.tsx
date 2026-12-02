@@ -5,7 +5,6 @@
  */
 import React from "react";
 import { Text, View } from "react-native";
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { History, Home, Plus, Receipt, User, type LucideIcon } from "lucide-react-native";
 import { Pressable } from "@/src/components/HapticButtons";
@@ -21,7 +20,10 @@ const TABS: { route: string; label: string; icon: LucideIcon }[] = [
   { route: "profile", label: "Profile", icon: User },
 ];
 
-export function DealerTabBar({ state, navigation }: BottomTabBarProps) {
+/** The parts of the tab navigator's bar props this uses (expo-router passes the full BottomTabBarProps). */
+type BarProps = { state: { index: number; routes: { name: string }[] }; navigation: { navigate: (name: never) => void } };
+
+export function DealerTabBar({ state, navigation }: BarProps) {
   const insets = useSafeAreaInsets();
   const go = useGuardedNavigate();
   const current = state.routes[state.index]?.name;

@@ -27,7 +27,7 @@ export function DealerHeader() {
       <View style={{ width: "100%", maxWidth: LOOK.maxWidth, alignSelf: "center", paddingVertical: 14, paddingHorizontal: 16,
                      flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 36, rowGap: 12 }}>
         <BrandLogo size="lg" variant="dark" linkToHome testID="web-top-nav-logo" />
-        <View accessibilityRole="navigation" style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 26, rowGap: 6 }}>
+        <View role="navigation" style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 26, rowGap: 6 }}>
           {items.map((d) => {
             const on = d.key === active;
             return (

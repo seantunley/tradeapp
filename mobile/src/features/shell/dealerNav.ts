@@ -1,3 +1,5 @@
+import type { User } from "@/src/context/AuthContext";
+
 /** The dealer's destinations in the refresh, shared by the desktop header and the Home links (one list, one source). */
 export type DealerDest = {
   key: string;
@@ -22,7 +24,7 @@ export const DEALER_NAV: DealerDest[] = [
   { key: "billing", label: "Billing", to: "/(app)/billing", match: ["/billing"] },
 ];
 
-export function isCoverAgent(user: { is_cover_agent?: boolean; is_pricing_agent?: boolean } | null | undefined): boolean {
+export function isCoverAgent(user: User | null | undefined): boolean {
   return !!(user?.is_cover_agent ?? user?.is_pricing_agent);
 }
 
@@ -32,7 +34,7 @@ export function currentKey(pathname: string): string {
   return DEALER_NAV.find((d) => d.match.some((m) => path.startsWith(m)))?.key ?? "";
 }
 
-export function initials(user: { name?: string; email?: string; dealer_info?: { first_name?: string; last_name?: string } } | null | undefined): string {
+export function initials(user: User | null | undefined): string {
   const first = user?.dealer_info?.first_name || user?.name?.split(" ")[0] || user?.email || "";
   const last = user?.dealer_info?.last_name || user?.name?.split(" ").slice(1).join(" ") || "";
   return ((first[0] || "") + (last[0] || "")).toUpperCase() || "?";
