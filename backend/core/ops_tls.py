@@ -6,9 +6,18 @@ changes. pg_stat_ssl describes the server-side session, not a proxy's client.
 Never return a DSN, certificate identity or exception text.
 """
 import ssl
+import os
+from urllib.parse import urlsplit
 
 
-def client_tls(conn) -> dict:
+def verification_required(url: str, mode: str) -> bool:
+    return mode.strip().lower() == 'production' and (urlsplit(url).hostname or '') not in ('localhost', '127.0.0.1', '::1')
+
+
+def client_tls(conn, *, required=None) -> dict:
+    if required is None:
+        required = verification_required(os.environ.get('DATABASE_URL', ''), os.environ.get('APP_ENV', 'production'))
+    exempt = {'status': 'not_required', 'detail': 'Verified client TLS not required by local/development policy'}
     unknown = {"status": "not_measured", "detail": "Client transport could not be inspected"}
     try:
         transport = conn._transport
@@ -16,7 +25,7 @@ def client_tls(conn) -> dict:
             return unknown
         tls = transport.get_extra_info("ssl_object")
         if tls is None:
-            return {"status": "fail", "detail": "Client connection is not encrypted"}
+            return {"status": "fail", "detail": "Client connection is not encrypted"} if required else exempt
         version = tls.version()
         cipher = tls.cipher()
         if not version or not cipher:
@@ -24,7 +33,7 @@ def client_tls(conn) -> dict:
         hostname = tls.context.check_hostname
         certificate = tls.context.verify_mode == ssl.CERT_REQUIRED
         return {
-            "status": "ok" if hostname and certificate else "fail",
+            "status": "ok" if hostname and certificate else "fail" if required else "not_required",
             "detail": f"{version} {cipher[0]} · " + (
                 "certificate and hostname verified" if hostname and certificate
                 else "certificate or hostname verification not enabled"),
