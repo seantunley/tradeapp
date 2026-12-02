@@ -16,7 +16,7 @@ from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
-from core import login_guard
+from core import field_crypto, login_guard
 from core.auth import end_sessions, hash_password, require_admin, validate_new_password
 from core.tenancy import recheck_admin
 from core.config import BILLING_FEE_ZAR, logger
@@ -139,9 +139,10 @@ async def admin_get_dealership(dealership_id: str, current: dict = Depends(requi
     d = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Dealership not found")
+    field_crypto.present(d, "bank_account_no")
     users = await db.users.find(
         {"dealership_id": dealership_id},
-        {"_id": 0, "password_hash": 0},
+        {"_id": 0, "password_hash": 0, "sa_id_number_enc": 0},
     ).sort("created_at", 1).to_list(200)
     for u in users:
         u["active"] = u.get("active", True)
@@ -177,12 +178,13 @@ async def admin_update_dealership(
         existing_contact = (d.get("accounts_contact") or {})
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
+    unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03
     updates["updated_at"] = now_utc()
     await docstore.prepare(db, ("dealerships", "users"))
     async with docstore.transaction(db):  # waits for, and is seen by, a purchase in flight (tenancy.recheck_reach)
         await docstore.lock("wallet-spend:" + dealership_id)
         await recheck_admin(current)  # wallet lock, then the admin row: the order purchases take
-        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
+        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates, **({"$unset": unset} if unset else {})})
         # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
         # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
         # restores users this switch disabled (DEAL-13..20).
@@ -253,7 +255,7 @@ async def admin_add_user_to_dealership(
         "archived_at": None,
         "agreement_accepted_at": None,
         "dealer_info": payload.dealer_info.dict(),
-        "sa_id_number": sa_id_clean,
+        "sa_id_number_enc": field_crypto.seal(sa_id_clean, "sa_id_number"),  # SEC-03: never stored plain
         "referral_code": referral_code,
         "referred_by_user_id": referred_by_user_id,
         "referred_by_code": referred_by_code_clean,

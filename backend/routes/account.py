@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from models.registration import DealershipUpdate
 from pydantic import BaseModel, Field
 
+from core import field_crypto
 from core.auth import get_current_user, get_user_flexible
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
@@ -175,7 +176,7 @@ async def get_my_dealership(current: dict = Depends(get_current_user)):
     d = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Dealership not found.")
-    return {"dealership": d}
+    return {"dealership": field_crypto.present(d, "bank_account_no")}
 
 
 @router.patch("/my-dealership")
@@ -207,15 +208,16 @@ async def patch_my_dealership(
     updates = {k: v for k, v in incoming.items() if k in editable_fields}
     if not updates:
         raise HTTPException(400, "No editable fields supplied.")
+    unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03: sealed, never stored plain
     updates["updated_at"] = now_utc()
 
     result = await db.dealerships.update_one(
-        {"id": dealership_id}, {"$set": updates}
+        {"id": dealership_id}, {"$set": updates, **({"$unset": unset} if unset else {})}
     )
     if result.matched_count == 0:
         raise HTTPException(404, "Dealership not found.")
     fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
-    return {"dealership": fresh}
+    return {"dealership": field_crypto.present(fresh, "bank_account_no")}
 
 
 @router.get("/my-dealership/invoice-details.pdf")
@@ -269,6 +271,9 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
     from reportlab.lib import colors as rl_colors
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
     from io import BytesIO
+
+    # The dealer's own document: the full account number, opened only here (SEC-03).
+    d = {**d, "bank_account_no": field_crypto.reveal(d.get("bank_account_no_enc"), "bank_account_no")}
 
     def _v(*keys: str) -> str:
         """First non-empty stringified value from the doc for any of the
