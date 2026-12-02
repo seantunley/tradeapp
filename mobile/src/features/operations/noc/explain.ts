@@ -133,19 +133,18 @@ function database(issue: Issue, report: Partial<Snapshot> | null | undefined, la
 }
 
 function jobs(report: Partial<Snapshot> | null | undefined, label: string) {
-  const failed = (report?.jobs ?? []).filter((j) => j.status === "failed");
+  const failed = (report?.jobs ?? []).filter((j) => j.status === "failed" || j.health === "failed" || j.last_error);
   return {
     meaning:
-      "Background jobs (trash clean-up, the billing schedule) run inside the API server. One stopped with an error " +
-      "and does not run again until that server restarts.",
+      "Background jobs (trash clean-up, the billing schedule) run inside the API server. A task crashed, a check failed, or its schedule is overdue.",
     evidence: failed.length
-      ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) + " stopped with " + (j.error ?? "an error") + ".")
+      ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) + ": " + (j.health_error ?? j.last_error ?? j.error ?? "an error") + ".")
       : [label + ": no job is failing in its latest report."],
     steps: [
       "Find the error in " + LOGS + ": search for the job's name.",
       "Fix its cause if it is data or configuration.",
       "Restart the API service (Railway: API service, then Restart). The job starts again with the server.",
-      "This closes when the new server reports the job running.",
+      "A failed trash sweep retries on its next daily run. Recovery requires a healthy scheduler reading, not merely a running task.",
     ],
     view: { id: "performance", label: "Open Performance" },
   };
