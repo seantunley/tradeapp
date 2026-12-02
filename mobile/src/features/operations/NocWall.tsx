@@ -96,6 +96,8 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
           <StatTile big label="Server error rate" value={fmt.rate(errRate)} level={levelFor(th, "api_error_rate", errRate)} note={`${errors} errors, 5 min`} />
           <StatTile big label="Slowest 5% of requests" value={p95 == null ? "n/a" : fmt.ms(p95)} level={levelFor(th, "api_p95_ms", p95)} />
           <StatTile big label="Database" value={dbMs == null ? "down" : fmt.ms(dbMs)} level={dbMs == null ? "down" : levelFor(th, "db_latency_ms", dbMs)} />
+          <StatTile big label="Database TLS" value={ops.data?.database.tls?.status === "ok" ? "Verified" : ops.data?.database.tls?.status === "fail" ? "Failed" : ops.data?.database.tls?.status === "not_required" ? "Not required" : "Unknown"}
+            level={ops.data?.database.tls?.status === "ok" ? "ok" : ops.data?.database.tls?.status === "fail" ? "down" : "none"} note={ops.data?.database.tls?.detail} />
           <StatTile big label="Open incidents" value={String(issues.length)} level={issues.length ? "down" : "ok"} />
         </Grid>
         <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "stretch" }}>
@@ -149,8 +151,8 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
             <Grid>
               <Gauge label="Connections" percent={connPct} level={levelFor(th, "db_connections_pct", connPct)}
                 detail={d ? (d.connections ? `${d.connections.total} of ${d.connections.max}` : "Unknown: no answer in time") : "Loading"} />
-              <Gauge label="Size of plan" percent={sizePct} level={levelFor(th, "db_size_pct", sizePct)}
-                detail={d?.size.limit_bytes ? "Against OPS_DB_SIZE_LIMIT_GB" : "Plan limit not configured"} />
+              <Gauge label="Size of plan" unknownLabel={d?.size.bytes != null && !d.size.limit_bytes ? "Limit unknown" : "Not measured"} percent={sizePct} level={levelFor(th, "db_size_pct", sizePct)}
+                detail={d?.size.bytes != null ? `${(d.size.bytes / 1024 / 1024).toFixed(1)} MiB measured · ${d.size.limit_bytes ? "against configured plan limit" : "plan limit not configured"}` : "Database size not measured"} />
               <Gauge label="Cache hit" percent={d?.cache_hit_ratio == null ? null : d.cache_hit_ratio * 100}
                 level={levelFor(th, "db_cache_hit", d?.cache_hit_ratio)} detail="Reads served from memory" />
               <StatTile label="Waiting on locks" value={d ? String(d.waiting_locks) : "-"} level={levelFor(th, "waiting_locks", d?.waiting_locks)} />

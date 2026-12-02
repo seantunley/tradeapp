@@ -105,6 +105,14 @@ describe("operations model", () => {
     expect(headline("loading", null, []).level).toBe("none");
   });
 
+  test("TLS headline distinguishes verified, exempt, failed and unknown readings", () => {
+    const data = snapshot();
+    for (const status of ["ok", "not_required", "fail", "not_measured"] as const) {
+      data.database.tls = { status, detail: "sample" };
+      expect(headline("live", data, []).level).toBe(status === "fail" ? "down" : status === "not_measured" ? "warn" : "ok");
+    }
+  });
+
   test("unmonitored services are named, not shown as a status", () => {
     expect(serviceGroups(snapshot())).toEqual({
       monitored: [
