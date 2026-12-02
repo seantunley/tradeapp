@@ -52,28 +52,6 @@ export default function WheelPicker<T extends string | number>({
   const lastScrollY = useRef<number>(0);           // tracked in onScroll for both platforms
   const [current, setCurrent] = useState<T | null>(value ?? options[0] ?? null);
 
-  // Sync the wheel to the incoming value on open (BOTH platforms use
-  // the same scroll-snap layout).
-  useEffect(() => {
-    if (!visible) return;
-    const idx = Math.max(0, options.findIndex((o) => o === value));
-    const snapIndex = idx === -1 ? 0 : idx;
-    setCurrent(options[snapIndex] ?? options[0] ?? null);
-    lastScrollY.current = snapIndex * ITEM_HEIGHT;
-    drum.sync(snapIndex * ITEM_HEIGHT);
-    const t = setTimeout(() => {
-      if (Platform.OS === "web") {
-        try {
-          webScrollRef.current?.scrollTo?.({ y: snapIndex * ITEM_HEIGHT, animated: false });
-        } catch (e) { console.warn("Ignored error:", e); }
-      } else {
-        scrollRef.current?.scrollTo({ y: snapIndex * ITEM_HEIGHT, animated: false });
-      }
-    }, 30);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, value, options.length]);
-
   // Native — read scroll offset when momentum stops and snap to it.
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const y = e.nativeEvent.contentOffset.y;
@@ -101,6 +79,28 @@ export default function WheelPicker<T extends string | number>({
   );
 
   const drum = useDrum(ITEM_HEIGHT, options.length, Platform.OS === "web" ? onWebScroll : undefined);
+
+  // Sync the wheel to the incoming value on open (BOTH platforms use
+  // the same scroll-snap layout).
+  useEffect(() => {
+    if (!visible) return;
+    const idx = Math.max(0, options.findIndex((o) => o === value));
+    const snapIndex = idx === -1 ? 0 : idx;
+    setCurrent(options[snapIndex] ?? options[0] ?? null);
+    lastScrollY.current = snapIndex * ITEM_HEIGHT;
+    drum.sync(snapIndex * ITEM_HEIGHT);
+    const t = setTimeout(() => {
+      if (Platform.OS === "web") {
+        try {
+          webScrollRef.current?.scrollTo?.({ y: snapIndex * ITEM_HEIGHT, animated: false });
+        } catch (e) { console.warn("Ignored error:", e); }
+      } else {
+        scrollRef.current?.scrollTo({ y: snapIndex * ITEM_HEIGHT, animated: false });
+      }
+    }, 30);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, value, options.length]);
 
   const scrollToIndex = (i: number) => {
     lastScrollY.current = i * ITEM_HEIGHT;
