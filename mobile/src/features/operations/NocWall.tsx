@@ -151,8 +151,8 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
             <Grid>
               <Gauge label="Connections" percent={connPct} level={levelFor(th, "db_connections_pct", connPct)}
                 detail={d ? (d.connections ? `${d.connections.total} of ${d.connections.max}` : "Unknown: no answer in time") : "Loading"} />
-              <Gauge label="Size of plan" percent={sizePct} level={levelFor(th, "db_size_pct", sizePct)}
-                detail={d?.size.limit_bytes ? "Against OPS_DB_SIZE_LIMIT_GB" : "Plan limit not configured"} />
+              <Gauge label="Size of plan" unknownLabel={d?.size.bytes != null && !d.size.limit_bytes ? "Limit unknown" : "Not measured"} percent={sizePct} level={levelFor(th, "db_size_pct", sizePct)}
+                detail={d?.size.bytes != null ? `${(d.size.bytes / 1024 / 1024).toFixed(1)} MiB measured · ${d.size.limit_bytes ? "against configured plan limit" : "plan limit not configured"}` : "Database size not measured"} />
               <Gauge label="Cache hit" percent={d?.cache_hit_ratio == null ? null : d.cache_hit_ratio * 100}
                 level={levelFor(th, "db_cache_hit", d?.cache_hit_ratio)} detail="Reads served from memory" />
               <StatTile label="Waiting on locks" value={d ? String(d.waiting_locks) : "-"} level={levelFor(th, "waiting_locks", d?.waiting_locks)} />
