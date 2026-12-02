@@ -1,5 +1,5 @@
 {
-  "_about": "High/critical dependency advisories accepted for a limited time. The audit job fails on any high/critical advisory not listed here, and on any entry past its expiry. Each entry needs the advisory id, the package and severity it covers (all three must match), a reason, the scope it affects, an owner and an expiry date. Remove an entry as soon as a fix is available. Expiry is a YYYY-MM-DD date.",
+  "_about": "High/critical dependency advisories accepted for a limited time. The audit job fails on any high/critical advisory not listed here, and on any entry past its expiry. Each entry needs the advisory id, the package and severity it covers (mobile: all three must match; python: id or alias and package, since pip-audit reports no severity), a reason, the scope it affects, an owner and an expiry date. Remove an entry as soon as a fix is available. Expiry is a YYYY-MM-DD date.",
   "mobile": [
     {
       "id": "GHSA-mrhx-c7xc-m3w5",
