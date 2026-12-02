@@ -53,7 +53,9 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
     tls = db.get('tls') or {}
     if tls.get('status') == 'fail':
         add('P1', 'database_tls', tls['detail'], probe_obs)
-    elif tls.get('status') == 'ok':
+    elif tls.get('status') in ('ok', 'not_required'):
+        # A measured policy exemption makes the old violation inapplicable;
+        # an unknown reading still cannot close an incident.
         clear['database_tls'] = probe_obs
 
     n, errors, p95 = api.get("requests") or 0, api.get("errors") or 0, api.get("p95_ms")
