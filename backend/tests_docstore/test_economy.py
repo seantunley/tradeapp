@@ -114,3 +114,41 @@ def test_shared_compute_refused_only_in_economy_mode(monkeypatch):
     assert _url_problem(separate) is None
     monkeypatch.setenv("APP_ECONOMY_MODE", "false")
     assert _url_problem(same) is None
+
+
+def test_cold_start_budget_and_production_reversal(monkeypatch):
+    import asyncio
+    from core import ops_readiness
+    from unittest.mock import AsyncMock
+
+    async def run():
+        state = AsyncMock(return_value=("writable", "present"))
+        monkeypatch.setattr(ops_readiness, "_database_state", state)
+        monkeypatch.setattr(ops_readiness, "STATE", {"started": True, "draining": False})
+        budgets = []
+        async def wait_for(coro, timeout):
+            budgets.append(timeout)
+            return await coro
+        monkeypatch.setattr(ops_readiness.asyncio, "wait_for", wait_for)
+        monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+        assert economy.connection_budget(1) == 10
+        assert economy.diagnostic_budget(4, 20) == 20
+        assert (await ops_readiness.check())["ready"]
+        monkeypatch.setenv("APP_ECONOMY_MODE", "false")
+        assert economy.connection_budget(1) == 1
+        assert economy.diagnostic_budget(4, 20) == 4
+        assert (await ops_readiness.check())["ready"]
+        assert budgets == [15.0, 2.0]
+
+    asyncio.run(run())
+
+
+def test_startup_warning_is_development_only(monkeypatch, caplog):
+    from core import config, startup
+    monkeypatch.setattr(config, "APP_ECONOMY_MODE", True)
+    startup._report_configuration()
+    assert "DEVELOPMENT ECONOMY MODE ENABLED" in caplog.text
+    caplog.clear()
+    monkeypatch.setattr(config, "APP_ECONOMY_MODE", False)
+    startup._report_configuration()
+    assert "DEVELOPMENT ECONOMY MODE ENABLED" not in caplog.text
