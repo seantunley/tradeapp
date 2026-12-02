@@ -69,6 +69,7 @@ async def admin_list_dealerships(current: dict = Depends(require_admin)):
         d["submission_count"] = t.get("submissions", 0)
         d["billable_count"] = t.get("charged", 0)
         d["billable_total_zar"] = round(t.get("charged_cents", 0) / 100, 2)
+        field_crypto.present(d, "bank_account_no")  # SEC-03: masked, never the sealed value
     return {"dealerships": dships, "fee_zar": BILLING_FEE_ZAR}
 
 

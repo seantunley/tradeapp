@@ -33,16 +33,44 @@ def test_bank_account_is_sealed_masked_and_printed_only_for_the_dealer(monkeypat
         await api.patch("/api/my-dealership", json={"bank_account_no": shown["bank_account_no"]}, headers=a)  # unchanged
         kept = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
         admin = (await api.get("/api/admin/dealerships/DA", headers=auth(tokens["admin"]))).json()["dealership"]
+        listed = (await api.get("/api/admin/dealerships", headers=auth(tokens["admin"]))).json()["dealerships"]
         pdf = await api.get("/api/my-dealership/invoice-details.pdf", headers=a)
-        return saved, stored, shown, kept, admin, pdf
+        return saved, stored, shown, kept, admin, next(d for d in listed if d["id"] == "DA"), pdf
 
-    saved, stored, shown, kept, admin, pdf = run(monkeypatch, scenario)
+    saved, stored, shown, kept, admin, listed, pdf = run(monkeypatch, scenario)
     assert "bank_account_no" not in stored and ACCOUNT not in str(stored) and stored["bank_account_no_last4"] == "5678"
     assert saved["bank_account_no"] == shown["bank_account_no"] == admin["bank_account_no"] == "•••• 5678"
-    assert "bank_account_no_enc" not in shown and "bank_account_no_enc" not in admin
+    assert listed["bank_account_no"] == "•••• 5678"
+    assert not any("bank_account_no_enc" in d for d in (shown, admin, listed))
     assert kept["bank_account_no_enc"] == stored["bank_account_no_enc"]  # the masked value sent back changes nothing
     with pdfplumber.open(io.BytesIO(pdf.content)) as doc:
         assert ACCOUNT in "".join(p.extract_text() or "" for p in doc.pages)
+
+
+def test_audit_trail_never_keeps_id_or_bank_numbers(monkeypatch):
+    """With the audit hook on: plain values written, the start-up migration that seals them, and an older entry that
+    still holds them all end with none of them (plain, sealed or last 4) on the trail."""
+    from test_governance import run as run_audited
+    from core import field_crypto as fc
+
+    async def scenario(db, governance):
+        await db.users.insert_one({"id": "u1", "email": "u1@example.com", "sa_id_number": VALID_SA_ID,
+                                   "dealer_info": {"first_name": "Nia", "id_number": "770101"}})
+        await db.dealerships.insert_one({"id": "d1", "name": "D1", "bank_account_no": ACCOUNT})
+        await db.audit_events.insert_one({"id": "old", "collection": "users", "op": "update", "changes": {
+            "sa_id_number": [None, VALID_SA_ID], "dealer_info": [{}, {"first_name": "Nia", "id_number": "770101"}]}})
+        sealed = await fc.migrate(db)
+        scrubbed, again = await governance.scrub_history(db), await governance.scrub_history(db)
+        return sealed, scrubbed, again, await db.audit_events.find({}, {"_id": 0}).to_list(None)
+
+    sealed, scrubbed, again, trail = run_audited(monkeypatch, scenario)
+    assert sealed == 3 and (scrubbed, again) == (1, 0)
+    text = str(trail)
+    assert VALID_SA_ID not in text and "770101" not in text and ACCOUNT not in text and "fe1:" not in text
+    updates = [e["changes"] for e in trail if e.get("op") == "update" and e["id"] != "old"]
+    assert any(c.get("sa_id_number") == "[REDACTED]" for c in updates)  # the change is still on record
+    assert any(c.get("bank_account_no_last4") == "[REDACTED]" for c in updates)
+    assert next(e for e in trail if e["id"] == "old")["changes"]["dealer_info"] == [{}, {"first_name": "Nia", "id_number": "[REDACTED]"}]
 
 
 def test_id_numbers_are_sealed_at_invite_and_old_plain_values_at_start_up(monkeypatch):
