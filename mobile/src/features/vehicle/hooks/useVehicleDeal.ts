@@ -5,9 +5,7 @@ import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { DealInfo } from "@/src/types/vehicle";
-import { apiFetch, grantedUrl } from "@/src/api";
-import { storage } from "@/src/utils/storage";
-import { TOKEN_KEY } from "@/src/api";
+import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { type LiveListingsBrand } from "@/src/components/vehicle/modals/LiveListingsModal";
 import { type OutcomeChoice, type CartrustReport, formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
@@ -239,13 +237,13 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         // resolved to null, which made the fetch fire without an
         // Authorization header → backend 401 → user saw "Download
         // failed (401)".
-        const token = await storage.secureGet<string>(TOKEN_KEY, "");
+        const session = await withSession();
         const base =
           process.env.EXPO_PUBLIC_BACKEND_URL ||
           globalThis.location?.origin ||
           "";
         const res = await fetch(`${base}${url}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          ...session,
         });
         if (!res.ok) throw new Error(`Download failed (${res.status})`);
         const blob = await res.blob();
@@ -263,7 +261,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         // Previously the profit sheet went straight to a Share sheet
         // via FileSystem.downloadAsync + Sharing.shareAsync, which felt
         // heavier than needed — user just wants to preview.
-        const token = await storage.secureGet<string>(TOKEN_KEY, "");
+        const session = await withSession();
         const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
         try {
           const previewUrl = await grantedUrl(url);
@@ -282,7 +280,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
           console.error("[profit-pdf] preview failed:", previewErr);
           const dest = `${FileSystem.cacheDirectory}profit_${sub.id}.pdf`;
           const dl = await FileSystem.downloadAsync(`${base}${url}`, dest, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            ...session,
           });
           if (dl.status >= 200 && dl.status < 300) {
             const canShare = await Sharing.isAvailableAsync();

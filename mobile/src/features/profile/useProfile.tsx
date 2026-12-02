@@ -4,8 +4,7 @@ import { toast } from "@/src/components/feedback/toast";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { apiFetch, TOKEN_KEY, grantedUrl } from "@/src/api";
-import { storage } from "@/src/utils/storage";
+import { apiFetch, withSession, grantedUrl } from "@/src/api";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { useAuth } from "@/src/context/AuthContext";
 import { useThemeColors, useTheme } from "@/src/theme/ThemeContext";
@@ -120,7 +119,7 @@ export function useProfile() {
   const downloadInvoicePdf = async () => {
     try {
       setInvoiceDownloading(true);
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
       const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
       const ts = Date.now();
       const filename = `${(dealership?.name || "company").replace(/\s+/g, "_")}_invoice_details.pdf`;
@@ -128,7 +127,7 @@ export function useProfile() {
         // Web: fetch with header, blob → open in new tab. Safer than
         // putting the token in the URL (would leak into browser history).
         const res = await fetch(`${base}/api/my-dealership/invoice-details.pdf?t=${ts}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          ...session,
           cache: "no-store" as any,
         });
         if (!res.ok) throw new Error(`Server returned ${res.status}`);

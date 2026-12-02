@@ -5,9 +5,8 @@ import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { apiFetch, grantedUrl } from "@/src/api";
+import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { storage } from "@/src/utils/storage";
-import { TOKEN_KEY } from "@/src/api";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
 import { formatZAR, parseRand } from "@/src/utils/format";
 import { resolvePhoto, confirmAsync } from "@/src/utils/vehicle-detail";
@@ -56,7 +55,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       // IMPORTANT: tokens are stored via `storage.secureSet` (Keychain /
       // SecureStore); reading with `getItem` (AsyncStorage) returns null
       // and the request goes out unauthenticated → 401.
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
       const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
       // Cache-buster: the endpoint's PDF payload has churned twice in
       // Aug 2026 (compact local render → full Kredo 5-page → merged
@@ -70,7 +69,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         // will happily follow a redirect and expose the token in
         // history/logs; the header + blob route is safer.
         const res = await fetch(`${base}/api/kredo/cartrust/pdf/${sub.id}?t=${ts}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          ...session,
           cache: "no-store" as any,
         });
         if (!res.ok) throw new Error(`Server returned ${res.status}`);

@@ -4,8 +4,7 @@
 import { useMemo, useState } from "react";
 import { View, Text, TextInput } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { apiFetch, TOKEN_KEY } from "@/src/api";
-import { storage } from "@/src/utils/storage";
+import { apiFetch, keepSession } from "@/src/api";
 import type { Palette } from "@/src/theme/ThemeContext";
 import { getPasskey, passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { CodeField, makeMfaStyles } from "@/src/features/auth/mfaUi";
@@ -36,7 +35,7 @@ export default function StepUpPrompt({ totp, passkeys, userId, colors, onDone, o
         const body = totp ? { code: value.trim() } : { password: value };
         token = (await apiFetch("/api/auth/step-up", { method: "POST", body: JSON.stringify(body) })).token;
       }
-      await storage.secureSet(TOKEN_KEY, token);
+      await keepSession(token);  // none in cookie mode: the server renewed the cookie
       onDone();
     } catch (e: any) {
       if (!passkeyCancelled(e)) setError(e?.message || "That didn't work. Try again.");
