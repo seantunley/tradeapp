@@ -51,10 +51,16 @@ jobs:
         run: .venv/bin/python -m compileall -q .
       - name: Undefined names (catches a missing import before it fails at runtime)
         working-directory: backend
+        # Fail closed (#103): pyflakes exits 1 for any finding, so a crash shows as a traceback or as a failure with
+        # no "file:line:col" findings; either fails the step instead of counting as "no undefined names".
         run: |
-          out=$(uvx pyflakes==3.4.0 server.py governance.py trash.py docstore unique_indexes.py query_indexes.py pdf_valuation pdf_documents models core routes services | grep "undefined name" || true)
-          echo "$out"
-          test -z "$out"
+          out=$(uvx pyflakes==3.4.0 server.py governance.py trash.py docstore unique_indexes.py query_indexes.py pdf_valuation pdf_documents models core routes services 2>&1) && rc=0 || rc=$?
+          if echo "$out" | grep -q "Traceback" || { [ "$rc" -ne 0 ] && ! echo "$out" | grep -qE '^[^ ]+:[0-9]+:[0-9]+:? '; }; then
+            echo "$out"; echo "pyflakes failed to run (exit $rc)"; exit 1
+          fi
+          bad=$(echo "$out" | grep "undefined name" || true)
+          echo "$bad"
+          test -z "$bad"
       - name: Import the app (catches missing modules and config errors)
         working-directory: backend
         env:  # production mode (the default) requires a TLS-verified database URL; importing doesn't connect
@@ -93,9 +99,15 @@ jobs:
       # Ratchets: the inherited code has type and lint errors (.github/quality-baseline.json).
       # A change may reduce them but never add new ones. Lower the baseline as they are fixed.
       - name: Type check (ratchet)
+        # Fail closed (#103): tsc failing with no "error TS" lines (a crash), or a configuration error (TS5xxx, TS6053
+        # file not found, TS18003 no inputs), fails the step instead of counting as zero errors.
         run: |
           max=$(jq .typescript_errors ../.github/quality-baseline.json)
-          n=$(npx tsc --noEmit -p tsconfig.json | grep -c "error TS" || true)
+          out=$(npx tsc --noEmit -p tsconfig.json 2>&1) && rc=0 || rc=$?
+          n=$(echo "$out" | grep -c "error TS" || true)
+          if { [ "$rc" -ne 0 ] && [ "$n" -eq 0 ]; } || echo "$out" | grep -qE "error TS(5[0-9]{3}|6053|18003)"; then
+            echo "$out" | tail -40; echo "tsc failed to run or couldn't read its configuration (exit $rc)"; exit 1
+          fi
           echo "TypeScript errors: $n (allowed: $max)"
           test "$n" -le "$max"
       - name: Screen smoke tests
@@ -118,6 +130,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+      # .gitignore only stops accidental adds; this also stops forced adds and files already tracked (#115). The
+      # repository is public: vendor API docs, Postman collections, client PDFs and key or credential files stay local.
+      - name: No vendor docs, client PDFs or credential files tracked
+        run: |
+          bad=$(git ls-files | grep -iE '^api docs/|postman_(collection|environment)|\.pdf$|(^|/)\.env$|\.env\.(local|production|staging|development)$|\.(pem|p8|p12|pfx|key|jks|keystore)$|credentials[^/]*\.json$|token\.json|google-services\.json$|GoogleService-Info\.plist$' || true)
+          if [ -n "$bad" ]; then echo "These files must not be in this public repository:"; echo "$bad"; exit 1; fi
+      # The action above scans this change's commits; this scans every commit on every branch and tag (#115).
+      - name: Full-history secret scan
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.21.2
+          git /repo --log-opts="--all" --redact --no-banner
 
   audit-python:
     runs-on: ubuntu-latest
@@ -125,10 +148,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Audit gate tests (a failed or incomplete audit must never pass)
+        run: node --test .github/scripts/pip-audit-gate.test.mjs
+      # Fail closed, like the mobile gate (#102): expired, malformed or unused exceptions are reported, and a pip-audit
+      # that didn't complete never counts as clean.
       - name: Python dependencies (pip-audit, blocking except accepted, unexpired exceptions)
-        run: |
-          ignores=$(jq -r --arg today "$(date -u +%F)" '.python[] | select(.expires >= $today) | "--ignore-vuln " + .id' .github/audit-exceptions.json)
-          uvx pip-audit -r backend/requirements.txt --no-deps --disable-pip --progress-spinner off $ignores
+        run: node .github/scripts/pip-audit-gate.mjs
 
   audit-mobile:
     runs-on: ubuntu-latest
