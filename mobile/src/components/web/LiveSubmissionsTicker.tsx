@@ -25,6 +25,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   Platform,
   Pressable,
@@ -109,24 +110,14 @@ export default function LiveSubmissionsTicker() {
   }, []);
 
   // Fetch loop — initial fetch on mount, then every 60s while tab visible.
-  const fetchEntries = useCallback(async () => {
-    try {
-      const r = await apiFetch("/api/dealer/recent-submissions-ticker?limit=20");
-      const next: TickerEntry[] = Array.isArray(r?.entries) ? r.entries : [];
-      setEntries(next);
-    } catch {
-      // Soft-fail: keep whatever we have. Empty state collapses the strip.
-      if (entries === null) setEntries([]);
-    }
-    // Intentionally omit `entries` from deps — we only consult it on failure
-    // to decide between "first load error → render empty" vs "later error →
-    // keep previous data".
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const request = useCallback(async () => {
+    const r = await apiFetch("/api/dealer/recent-submissions-ticker?limit=20");
+    return Array.isArray(r?.entries) ? (r.entries as TickerEntry[]) : [];
   }, []);
-
-  useEffect(() => {
-    fetchEntries();
-  }, [fetchEntries]);
+  // Soft-fail: keep whatever we have; a failed first load shows nothing (the strip collapses).
+  const fail = useCallback(() => setEntries((prev) => prev ?? []), []);
+  useLoadOnOpen(request, { apply: setEntries, fail });
+  const fetchEntries = useCallback(() => request().then(setEntries, fail), [request, fail]);
 
   useEffect(() => {
     if (Platform.OS !== "web") return;

@@ -11,7 +11,8 @@
  * (or a stub with just `id`), an onSaved callback and it PATCHes
  * `/api/admin/dealerships/{id}` and closes on success.
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, Modal, Pressable, ScrollView, TextInput, StyleSheet, Alert, Platform } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -59,25 +60,24 @@ export default function EditDealershipDetailsModal({
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open || !dealership) return;
-    // If the caller passed a stub with just the id (e.g. from a group
-    // header where we only have id+name), fetch the fresh doc from the
-    // billing-summary endpoint so we know the current accounts_contact.
-    setLoadError(null);
-    (async () => {
-      let d: any = dealership;
-      const needsFetch = !d.address && !d.accounts_contact;
-      if (needsFetch) {
-        try {
-          const res = await apiFetch(`/api/admin/dealerships/${d.id}/billing-summary`);
-          d = { ...d, ...(res?.dealership || {}) };
-        } catch (e: any) {
-          setLoadError(e?.message || "Could not fetch dealership details.");
-        }
+  // On open: the form from the dealership. A stub with just the id (e.g. from a group header where we only have
+  // id+name) is completed from the billing-summary endpoint, so we know the current accounts_contact.
+  const detailsRequest = useCallback(async () => {
+    if (!open || !dealership) return null;
+    let d: any = dealership;
+    let error: string | null = null;
+    if (!d.address && !d.accounts_contact) {
+      try {
+        const res = await apiFetch(`/api/admin/dealerships/${d.id}/billing-summary`);
+        d = { ...d, ...(res?.dealership || {}) };
+      } catch (e: any) {
+        error = e?.message || "Could not fetch dealership details.";
       }
-      const c = d?.accounts_contact || {};
-      setValues({
+    }
+    const c = d?.accounts_contact || {};
+    return {
+      error,
+      values: {
         name: d?.name || "",
         address: d?.address || "",
         company_reg_no: d?.company_reg_no || "",
@@ -85,9 +85,15 @@ export default function EditDealershipDetailsModal({
         accounts_contact_name: c.name || "",
         accounts_contact_phone: c.phone || "",
         accounts_contact_email: c.email || "",
-      });
-    })();
+      },
+    };
   }, [open, dealership]);
+  const applyDetails = useCallback((r: { error: string | null; values: any } | null) => {
+    if (!r) return;
+    setLoadError(r.error);
+    setValues(r.values);
+  }, []);
+  useLoadOnOpen(detailsRequest, { apply: applyDetails });
 
   const set = (k: string, v: any) => setValues((s: any) => ({ ...s, [k]: v }));
 

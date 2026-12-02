@@ -369,17 +369,18 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   // the dealer sees the copy without any extra taps. The former
   // Stock-List origin for this deep-link was retired in Feb 2027 but
   // the mechanism itself is kept for future entry points.
+  const [adBlurbDeepLinked, setAdBlurbDeepLinked] = useState(false);
+  if (!adBlurbDeepLinked && sub && openAdBlurb === "1") {
+    setAdBlurbDeepLinked(true);
+    setAdBlurbCollapsed(false);
+  }
   const adBlurbAutoTriggered = useRef(false);
   useEffect(() => {
-    if (adBlurbAutoTriggered.current) return;
-    if (!sub) return;
-    if (openAdBlurb !== "1") return;
+    if (!adBlurbDeepLinked || adBlurbAutoTriggered.current || !sub) return;
     adBlurbAutoTriggered.current = true;
-    setAdBlurbCollapsed(false);
-    if (!(sub as any)?.ad_blurb) {
-      handleFetchAdBlurb(false);
-    }
-  }, [sub, openAdBlurb]);
+    // Generating the copy is an action, as if the dealer had tapped Generate: started after this commit.
+    if (!(sub as any)?.ad_blurb) queueMicrotask(() => handleFetchAdBlurb(false));
+  }, [adBlurbDeepLinked, sub]); // eslint-disable-line react-hooks/exhaustive-deps
   const REPORT_CATALOG: Record<
     ReportOrder["type"] | "kredo_cartrust",
     { name: string; cost_zar: number }

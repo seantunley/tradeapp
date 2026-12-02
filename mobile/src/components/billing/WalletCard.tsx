@@ -12,6 +12,7 @@
  *                             surfaces the depleted state.
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ActivityIndicator, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -78,14 +79,15 @@ export function WalletCard() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [summary, setSummary] = useState<MySummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setLoading] = useState(false);
 
+  const opening = useLoadOnOpen(fetchMySummary, { apply: setSummary });
   const load = useCallback(async () => {
     setLoading(true);
     setSummary(await fetchMySummary());
     setLoading(false);
   }, []);
-  useEffect(() => { load(); }, [load]);
+  const loading = refreshing || opening;
 
   if (loading) return <ActivityIndicator style={{ padding: spacing.md }} color={colors.primary} />;
   if (!summary) return null;
@@ -171,7 +173,7 @@ export function WalletSuspendBanner() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!user || user.role !== "dealer") { setSuspended(false); return; }
+    if (!user || user.role !== "dealer") return;
     (async () => {
       const s = await fetchMySummary();
       if (!cancelled) setSuspended(!!s?.wallet?.suspended);
@@ -179,7 +181,7 @@ export function WalletSuspendBanner() {
     return () => { cancelled = true; };
   }, [user]);
 
-  if (!suspended) return null;
+  if (!suspended || user?.role !== "dealer") return null;
   return (
     <View style={styles.suspendBanner} testID="wallet-suspend-banner">
       <Ionicons name="warning" size={14} color="#fff" />

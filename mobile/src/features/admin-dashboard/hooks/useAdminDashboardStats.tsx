@@ -1,5 +1,6 @@
 import type { MtdStats, DealerOutcome } from "@/src/features/admin-dashboard/cockpitTypes";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Animated } from "react-native";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
@@ -85,46 +86,51 @@ export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboard
     };
   }, [incomingTotal, incomingPulse, incomingSweep, incomingWobble]);
   const [mtd, setMtd] = useState<MtdStats | null>(null);
-  const [mtdLoading, setMtdLoading] = useState(false);
+  const [mtdRefreshing, setMtdLoading] = useState(false);
+  const mtdRequest = useCallback(
+    async () => (view === "home" ? ((await apiFetch("/api/admin/stats/home-mtd")) as MtdStats) : undefined), [view]);
+  const applyMtd = useCallback((d: MtdStats | undefined) => { if (d) setMtd(d); }, []);
+  const mtdOpening = useLoadOnOpen(mtdRequest, { apply: applyMtd, fail: (e) => console.log(e) });
   const loadMtd = useCallback(async () => {
     setMtdLoading(true);
     try {
-      const data = await apiFetch("/api/admin/stats/home-mtd");
-      setMtd(data as MtdStats);
+      setMtd((await apiFetch("/api/admin/stats/home-mtd")) as MtdStats);
     } catch (e) {
       console.log(e);
     } finally {
       setMtdLoading(false);
     }
   }, []);
-  useEffect(() => {
-    if (view === "home") loadMtd();
-  }, [view, loadMtd]);
+  const mtdLoading = mtdRefreshing || (mtdOpening && view === "home");
   // Deal Outcomes state preserved — JSX relocates to Billing in Batch D.1
   // (follow-up). Everything from `dealerOutcomes` down to the
   // `useEffect` auto-loader stays in-file so the Billing view can mount
   // this block without re-wiring state or fetch handlers.
   const [dealerOutcomes, setDealerOutcomes] = useState<DealerOutcome[] | null>(null);
   const [dealerOutcomesOpen, setDealerOutcomesOpen] = useState(false);
-  const [dealerOutcomesLoading, setDealerOutcomesLoading] = useState(false);
+  const [dealerOutcomesRefreshing, setDealerOutcomesLoading] = useState(false);
+  const fetchDealerOutcomes = useCallback(async () => {
+    const list = ((await apiFetch("/api/admin/stats/deal-outcomes-by-dealer")) as any)?.dealers;
+    return Array.isArray(list) ? (list as DealerOutcome[]) : undefined;
+  }, []);
+  // Loaded the first time the section is expanded, and again whenever the admin returns to the Home view with it
+  // open (to keep counts fresh). Never while the section is closed.
+  const outcomesRequest = useCallback(
+    async () => (view === "home" && dealerOutcomesOpen ? fetchDealerOutcomes() : undefined),
+    [view, dealerOutcomesOpen, fetchDealerOutcomes]);
+  const applyOutcomes = useCallback((list: DealerOutcome[] | undefined) => { if (list) setDealerOutcomes(list); }, []);
+  const outcomesOpening = useLoadOnOpen(outcomesRequest, { apply: applyOutcomes, fail: (e) => console.log(e) });
   const loadDealerOutcomes = useCallback(async () => {
     setDealerOutcomesLoading(true);
     try {
-      const r = await apiFetch("/api/admin/stats/deal-outcomes-by-dealer");
-      const list = (r as any)?.dealers;
-      if (Array.isArray(list)) setDealerOutcomes(list as DealerOutcome[]);
+      applyOutcomes(await fetchDealerOutcomes());
     } catch (e) {
       console.log(e);
     } finally {
       setDealerOutcomesLoading(false);
     }
-  }, []);
-  // Auto-load the FIRST time the section is expanded, and every time
-  // the admin returns to the Home view AFTER a load (to keep counts
-  // fresh). Doesn't nag the endpoint when the section is closed.
-  useEffect(() => {
-    if (view === "home" && dealerOutcomesOpen) loadDealerOutcomes();
-  }, [view, dealerOutcomesOpen, loadDealerOutcomes]);
+  }, [fetchDealerOutcomes, applyOutcomes]);
+  const dealerOutcomesLoading = dealerOutcomesRefreshing || (outcomesOpening && view === "home" && dealerOutcomesOpen);
   const monthLabel = useMemo(() => {
     if (!mtd?.period?.month) return "This month";
     try {
