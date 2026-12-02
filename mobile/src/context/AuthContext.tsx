@@ -5,6 +5,7 @@ import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
 import { getPasskey } from "@/src/utils/webauthn";
+import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
 export type User = {
   id: string;
@@ -50,8 +51,6 @@ type AuthContextType = {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-const PUSH_DEVICE_KEY = "app.push.device_token";
-const PUSH_SECRET_KEY = "app.push.device_secret";
 const PENDING_RELEASE_KEY = "app.push.pending_release";
 
 /** Stop this device getting any account's notifications. Uses the device secret issued at registration, not the
@@ -72,7 +71,6 @@ async function releaseDevice(deviceToken: string, deviceSecret: string): Promise
 
 /** Finish a release that failed at logout (e.g. offline). */
 async function releasePendingPush(): Promise<void> {
-  if (Platform.OS === "web") return;
   const raw = await storage.secureGet<string>(PENDING_RELEASE_KEY, "");
   if (!raw) return;
   try {
@@ -90,7 +88,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const registerForPush = useCallback(async () => {
-    if (Platform.OS === "web") return;
+    // Web: never prompts here (a browser asks only after a tap: the banner or Profile). A browser that already
+    // allowed notifications moves to the user now signed in (#178).
+    if (Platform.OS === "web") return syncWebPush();
     try {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== "granted") return;
@@ -184,20 +184,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     // Release this device first, so a shared phone stops receiving the previous user's notifications. Uses the
     // token and secret remembered at registration, whatever the permission or the session is now. If it can't
-    // be done now (offline), it is kept and retried at the next launch. Never blocks logout.
-    if (Platform.OS !== "web") {
-      const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
-      const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
-      if (deviceToken && deviceSecret && !(await releaseDevice(deviceToken, deviceSecret))) {
-        await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
-      } else if (deviceToken && !deviceSecret) {
-        // Registered by an older app version (no secret yet): release with the session while it is still valid.
-        await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
-          .catch(() => undefined);
-      }
-      await storage.secureRemove(PUSH_DEVICE_KEY);
-      await storage.secureRemove(PUSH_SECRET_KEY);
+    // be done now (offline), it is kept and retried at the next launch. Never blocks logout. A browser (#178) is
+    // also unsubscribed, so nothing more arrives in it.
+    const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
+    const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
+    if (deviceToken && deviceSecret && !(await releaseDevice(deviceToken, deviceSecret))) {
+      await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
+    } else if (deviceToken && !deviceSecret) {
+      // Registered by an older app version (no secret yet): release with the session while it is still valid.
+      await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
+        .catch(() => undefined);
     }
+    await storage.secureRemove(PUSH_DEVICE_KEY);
+    await storage.secureRemove(PUSH_SECRET_KEY);
+    if (Platform.OS === "web") await unsubscribeWebPush();
     await storage.secureRemove(TOKEN_KEY);
     setUser(null);
   };

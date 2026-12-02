@@ -6,6 +6,7 @@
  *   network fails or takes longer than NAV_TIMEOUT_MS, then the offline page. The shell holds no user data.
  * - /_expo/static/: hashed file names never change content, so cache first (capped at STATIC_LIMIT entries).
  * - Icons, images, manifest: the cached copy at once, refreshed in the background.
+ * - Push (#178): shows the generic notification; a tap opens or focuses the app with the event id.
  * Change VERSION when this file's behaviour changes: the old caches are deleted on activation. */
 const VERSION = "v1";
 const SHELL = `tradeapp-shell-${VERSION}`;
@@ -78,7 +79,43 @@ async function refresh(request, event) {
   return network;
 }
 
+/* Web push (#178). The payload is the server's generic message and an event id, never the update itself: the app
+ * fetches the details for the signed-in recipient only. Anything else in a payload is ignored. */
+const PUSH_FALLBACK = { title: "TradeAPP", body: "You have a new update. Open TradeAPP to see it." };
+
+function pushNotice(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const id = typeof d.event_id === "string" && /^[\w-]{1,64}$/.test(d.event_id) ? d.event_id : "";
+  return {
+    title: typeof d.title === "string" && d.title ? d.title.slice(0, 80) : PUSH_FALLBACK.title,
+    options: {
+      body: typeof d.body === "string" && d.body ? d.body.slice(0, 200) : PUSH_FALLBACK.body,
+      icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", tag: id || "tradeapp", data: { event_id: id },
+    },
+  };
+}
+
+async function openFromNotification(notification) {
+  notification.close();
+  const id = (notification.data && notification.data.event_id) || "";
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+  if (open) {  // the app is open: bring it forward and let it show the update
+    await open.focus();
+    if (id) open.postMessage({ type: "tradeapp-push-open", event_id: id });
+    return;
+  }
+  await self.clients.openWindow(id ? `/?push_event=${encodeURIComponent(id)}` : "/");
+}
+
 if (typeof self !== "undefined" && typeof self.addEventListener === "function" && typeof caches !== "undefined") {
+  self.addEventListener("push", (event) => {
+    let data = {};
+    try { data = event.data ? event.data.json() : {}; } catch { /* not JSON: show the generic message */ }
+    const { title, options } = pushNotice(data);
+    event.waitUntil(self.registration.showNotification(title, options));
+  });
+  self.addEventListener("notificationclick", (event) => event.waitUntil(openFromNotification(event.notification)));
   self.addEventListener("install", (event) => {
     event.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
   });
@@ -98,4 +135,4 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
   });
 }
 
-if (typeof module === "object" && module.exports) module.exports = { strategyFor, storable };  // unit tests
+if (typeof module === "object" && module.exports) module.exports = { strategyFor, storable, pushNotice };  // unit tests

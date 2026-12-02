@@ -31,6 +31,7 @@ def _report_configuration() -> None:
         "Anti-bot check on public forms (Turnstile)": ("TURNSTILE_SECRET",),
         "Android push (FCM)": ("FCM_SERVICE_ACCOUNT_FILE",),
         "iOS push (APNs)": ("APNS_KEY_FILE", "APNS_KEY_ID", "APNS_TEAM_ID"),
+        "Web push to browsers (VAPID)": ("WEB_PUSH_VAPID_PRIVATE_KEY", "WEB_PUSH_CONTACT"),
     }
     for name, keys in groups.items():
         missing = [k for k in keys if not os.environ.get(k) and not (k == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))]

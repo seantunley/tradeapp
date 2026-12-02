@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Dict
+import json
+from typing import Dict, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -38,8 +39,8 @@ NOTIFICATION_PREF_KEYS = {
 
 
 class RegisterPushBody(BaseModel):
-    platform: str
-    device_token: str
+    platform: Literal["ios", "android", "web"]
+    device_token: str = Field(..., min_length=1, max_length=4096)  # web: the browser's PushSubscription as JSON
 
 
 # ============ Billing agreement ============
@@ -68,13 +69,28 @@ async def agreement_accept(current: dict = Depends(get_current_user)):
 # ============ Push registration ============
 @router.post("/register-push", status_code=201)
 async def register_push(body: RegisterPushBody, current: dict = Depends(get_current_user)):
+    token = body.device_token
+    if body.platform == "web":
+        import web_push
+        try:  # only a real browser push service, stored in one canonical form so re-subscribing finds the same row
+            token = json.dumps(web_push.parse_subscription(token), sort_keys=True, separators=(",", ":"))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
     try:
         import push_direct  # device tokens are stored in Postgres
-        secret = await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=body.device_token)
+        secret = await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=token)
     except Exception:
         logger.exception("register-push failed")
         raise HTTPException(503, "Push notifications could not be enabled right now. Please try again later.")
-    return {"status": "registered", "device_secret": secret}
+    # device_token: what to keep for unregister/release (web: the canonical form stored here)
+    return {"status": "registered", "device_secret": secret, "device_token": token}
+
+
+@router.get("/push/web-key")
+async def web_push_key():
+    """The VAPID public key a browser subscribes with (#178); null when web push is switched off."""
+    import web_push
+    return {"public_key": web_push.public_key()}
 
 
 class UnregisterPushBody(BaseModel):

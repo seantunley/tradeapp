@@ -40,6 +40,7 @@ cryptography==50.0.2
     # via
     #   -r requirements.in
     #   google-auth
+    #   http-ece
     #   pdfminer-six
     #   pyopenssl
     #   webauthn
@@ -72,6 +73,8 @@ h2==4.4.1
     # via -r requirements.in
 hpack==4.2.0
     # via h2
+http-ece==1.2.1
+    # via -r requirements.in
 httpcore==1.0.9
     # via httpx
 httpx==0.28.1
