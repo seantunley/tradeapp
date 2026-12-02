@@ -121,7 +121,6 @@ export default function DealOutcomesScreen() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const rows = report ? report[bucket] : [];

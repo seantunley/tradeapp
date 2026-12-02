@@ -14,6 +14,7 @@
  * DEP-NNNNNN or send an invoice.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput,
   Modal, Pressable, Platform, Linking, Alert,
@@ -126,10 +127,10 @@ export default function AdminBillingCockpit() {
   const [rows, setRows] = useState<DealerRow[]>([]);
   const [meta, setMeta] = useState<OverviewMeta>({ total: 0, malformed: 0, orphans: 0 });
   const [next, setNext] = useState<Cursor | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [refreshing, setLoading] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryRefreshing, setSummaryLoading] = useState(false);
   const [tab, setTab] = useState<"invoices" | "payments" | "refunds">("invoices");
   const [sort, setSort] = useState<Sort | null>({ key: "unpaid", dir: "desc" });
 
@@ -140,22 +141,29 @@ export default function AdminBillingCockpit() {
   const [editDealerOpen, setEditDealerOpen] = useState(false);
 
   // No cursor: reload from the first page. A cursor: append the page after it ("Load more").
+  const applyOverview = useCallback((res: any, after?: Cursor | null) => {
+    const page: DealerRow[] = res?.dealerships || [];
+    setRows((prev) => (after ? [...prev, ...page] : page));
+    setNext(res?.next || null);
+    setMeta({ total: Number(res?.total || 0), malformed: Number(res?.malformed_invoices || 0), orphans: Number(res?.orphan_invoices || 0) });
+    setSelectedId((cur) => cur ?? page[0]?.id ?? null);
+  }, []);
+  const overviewFail = useCallback((e: any) => Alert.alert("Couldn't load billing overview", e?.message || ""), []);
+  const overviewRequest = useCallback(() => apiFetch("/api/admin/billing/overview"), []);
+  const overviewOpening = useLoadOnOpen(overviewRequest, { apply: applyOverview, fail: overviewFail });
+  // No cursor: reload from the first page. A cursor: append the page after it ("Load more").
   const loadOverview = useCallback(async (after?: Cursor | null) => {
     setLoading(true);
     try {
       const q = after ? `?after_name=${encodeURIComponent(after.name)}&after_id=${encodeURIComponent(after.id)}` : "";
-      const res = await apiFetch(`/api/admin/billing/overview${q}`);
-      const page: DealerRow[] = res?.dealerships || [];
-      setRows((prev) => (after ? [...prev, ...page] : page));
-      setNext(res?.next || null);
-      setMeta({ total: Number(res?.total || 0), malformed: Number(res?.malformed_invoices || 0), orphans: Number(res?.orphan_invoices || 0) });
-      setSelectedId((cur) => cur ?? page[0]?.id ?? null);
+      applyOverview(await apiFetch(`/api/admin/billing/overview${q}`), after);
     } catch (e: any) {
-      Alert.alert("Couldn't load billing overview", e?.message || "");
+      overviewFail(e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyOverview, overviewFail]);
+  const loading = refreshing || overviewOpening;
 
   // Say so when the list is cut short or some invoices aren't in any total, never show them as fine.
   const notice = [
@@ -164,20 +172,24 @@ export default function AdminBillingCockpit() {
     meta.orphans ? `${meta.orphans} unpaid invoice(s) belong to no existing dealership and are in no dealer's total.` : "",
   ].filter(Boolean).join(" ");
 
+  const summaryFail = useCallback((e: any) => Alert.alert("Couldn't load summary", e?.message || ""), []);
+  const summaryRequest = useCallback(
+    async () => (selectedId ? ((await apiFetch(`/api/admin/dealerships/${selectedId}/billing-summary`)) as Summary) : null),
+    [selectedId]);
+  const applySummary = useCallback((res: Summary | null) => { if (res) setSummary(res); }, []);
+  const summaryOpening = useLoadOnOpen(summaryRequest, { apply: applySummary, fail: summaryFail });
   const loadSummary = useCallback(async (id: string) => {
     setSummaryLoading(true);
     try {
       const res = await apiFetch(`/api/admin/dealerships/${id}/billing-summary`);
       setSummary(res as Summary);
     } catch (e: any) {
-      Alert.alert("Couldn't load summary", e?.message || "");
+      summaryFail(e);
     } finally {
       setSummaryLoading(false);
     }
-  }, []);
-
-  useEffect(() => { loadOverview(); }, [loadOverview]);
-  useEffect(() => { if (selectedId) loadSummary(selectedId); }, [selectedId, loadSummary]);
+  }, [summaryFail]);
+  const summaryLoading = summaryRefreshing || (summaryOpening && !!selectedId);
 
   const dealerColumns: Column<DealerRow>[] = [
     {
