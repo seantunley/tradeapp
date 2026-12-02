@@ -7,7 +7,7 @@ jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "a
 
 import { useOperationsData } from "@/src/features/operations/useOperationsData";
 import { useInsight } from "@/src/features/operations/noc/useInsight";
-import { manualMonitoring } from "@/src/features/operations/economy";
+import { manualMonitoring, monitoringTimeout } from "@/src/features/operations/economy";
 
 const original = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
 beforeEach(() => {
@@ -45,4 +45,12 @@ test("normal mode restores the five-second snapshot poll", async () => {
   await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
   expect(mockFetch.mock.calls.length).toBeGreaterThan(count);
   await root.unmount();
+});
+
+
+test("only development economy mode extends client diagnostic deadlines", () => {
+  process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "true";
+  expect(monitoringTimeout(8000)).toBe(45000);
+  process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";
+  expect(monitoringTimeout(8000)).toBe(8000);
 });
