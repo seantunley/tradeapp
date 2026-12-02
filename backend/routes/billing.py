@@ -1807,16 +1807,17 @@ def _prior_month_sast(now: Optional[datetime] = None) -> tuple[int, int]:
 
 
 async def _monthly_scheduler_loop() -> None:
-    """Long-running task, cancelled on shutdown. Every 15 minutes it checks whether last month's batch has
+    """Long-running task, cancelled on shutdown. Every configured interval (15 minutes by default) it checks whether last month's batch has
     completed and runs it if not, so a server that was down on the 1st catches up when it comes back, and
     dealerships that failed are retried. Safe on several instances at once: invoice creation is idempotent
     per dealership and period (unique index), so the marker only saves repeated work."""
     logger.info("Monthly invoice scheduler started")
     import governance
     from core import ops_jobs
+    from core.config import BILLING_SCHEDULER_INTERVAL_SECONDS as interval
     governance._system_actor.set("billing-scheduler")
     while True:
-        ops_jobs.start('billing_scheduler', 15 * 60)
+        ops_jobs.start('billing_scheduler', interval)
         error = None
         backlog = None
         try:
@@ -1855,8 +1856,8 @@ async def _monthly_scheduler_loop() -> None:
         except Exception as exc:
             error = type(exc).__name__
             logger.exception("Monthly scheduler iteration errored")  # never let a bad iteration kill the loop
-        ops_jobs.finish('billing_scheduler', 15 * 60, error=error, backlog=backlog)
-        await _billing_asyncio.sleep(15 * 60)
+        ops_jobs.finish('billing_scheduler', interval, error=error, backlog=backlog)
+        await _billing_asyncio.sleep(interval)
 
 
 def start_monthly_invoice_scheduler() -> _billing_asyncio.Task:

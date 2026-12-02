@@ -113,7 +113,7 @@ function database(issue: Issue, report: Partial<Snapshot> | null | undefined, la
   const failed = issue.title === "The database is not responding";
   const used = d?.pool_size != null && d.pool_idle != null ? d.pool_size - d.pool_idle : null;
   const evidence = [
-    label + ": " + (d?.status === "failed" ? "the last test query got no answer within 3 seconds" : "test query answered in " + formatMs(d?.latency_ms) + " (limit " + limitsOf(report).databaseMs + " ms)") + ".",
+    label + ": " + (d?.status === "failed" ? "the last test query got no answer (deadline " + (d.probe_timeout_seconds ?? 3) + " seconds)" : "test query answered in " + formatMs(d?.latency_ms) + " (limit " + limitsOf(report).databaseMs + " ms)") + ".",
   ];
   if (used != null && d?.pool_max) evidence.push("Connections from this server: " + used + " of " + d.pool_max + " in use.");
   return {

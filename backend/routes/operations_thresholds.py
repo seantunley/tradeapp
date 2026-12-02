@@ -63,11 +63,21 @@ def merged(stored: dict | None) -> dict:
     return out
 
 
-async def effective() -> tuple[dict, dict]:
+async def effective(*, allow_db: bool = True) -> tuple[dict, dict]:
     """The levels in force for the collector, and where they came from: {source: stored | last_known | defaults,
     revision, read_seconds_ago}. Read at most every 30 s; while the database doesn't answer within a second the last
     known levels (or the defaults) are used, and the source says so, so monitoring never waits on it."""
     global _effective
+    if not allow_db:
+        # Economy collector never wakes the business DB just to read settings.
+        # Do not mutate the cache: the next on-demand read may refresh it.
+        if _effective is None:
+            return merged(None), {"source": "defaults", "revision": None, "read_seconds_ago": None}
+        _, levels, meta = _effective
+        read_at = meta["read_at"]
+        return levels, {"source": "last_known" if read_at is not None else "defaults",
+                        "revision": meta["revision"],
+                        "read_seconds_ago": None if read_at is None else round(time.monotonic() - read_at)}
     if _effective is None or time.monotonic() - _effective[0] >= 30:
         try:
             doc = await asyncio.wait_for(db.operations_settings.find_one({"id": _ID}, {"_id": 0}), 1) or {}

@@ -253,7 +253,7 @@ export function serviceGroups(data: Snapshot | null): { monitored: ServiceRow[];
       : s.id === "api"
         ? "Measured from live requests"
         : s.id === "database"
-          ? "Measured every few seconds"
+          ? (s.source ?? "Last database probe")
           : (s.source ?? "");
     monitored.push({ id: s.id, name: serviceName(s.id), level, detail });
   }

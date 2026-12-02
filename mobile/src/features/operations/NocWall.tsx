@@ -1,3 +1,4 @@
+import { manualMonitoring } from "./economy";
 import React, { useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { darkPalette } from "@/src/theme";
@@ -86,6 +87,10 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
           <Text style={s.meta} numberOfLines={1}>{head.detail}</Text>
         </View>
         <Clock />
+        {manualMonitoring() ? <>
+          <Text style={s.meta}>On demand · development only</Text>
+          <Pressable testID="noc-refresh" accessibilityRole="button" onPress={ops.refresh} style={s.button}><Text style={s.buttonText}>Refresh</Text></Pressable>
+        </> : null}
         <Pressable testID="noc-exit" accessibilityRole="button" accessibilityLabel="Leave the wall display" onPress={onExit} style={s.button}>
           <Text style={s.buttonText}>Exit (Esc)</Text>
         </Pressable>
