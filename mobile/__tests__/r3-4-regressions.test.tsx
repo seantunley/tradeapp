@@ -67,6 +67,10 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 }));
 
 const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+// Messages are toasts now (no dialog); only questions use Alert.
+const { toast } = require("@/src/components/feedback/toast");
+const toastSuccess = jest.spyOn(toast, "success");
+const toastWarning = jest.spyOn(toast, "warning");
 const calls = (method: string) => mockApiFetch.mock.calls.filter(([, init]) => (init?.method || "GET") === method);
 
 beforeEach(async () => {
@@ -99,7 +103,7 @@ describe("report purchase", () => {
     expect(prev.setSub).toHaveBeenCalledWith({
       id: "sub-1", report_orders: [{ id: "o1", type: "lightstone_verification" }, { id: "o0", type: "car_vertical" }],
     });
-    expect(alert).toHaveBeenCalledWith("Report Ordered", expect.stringContaining("R150 plus VAT"));
+    expect(toastSuccess).toHaveBeenCalledWith("Report Ordered", expect.stringContaining("R150 plus VAT"));
   });
 
   test("Kredo VIN history uses its live lookup, not the reports endpoint", async () => {
@@ -138,7 +142,7 @@ describe("vehicle actions", () => {
     await storage.setItem(SCAN_PHOTO_KEY, "data:image/jpeg;base64,AAAA");
     mockRoute = (path, init) => (init?.method === "PATCH" ? { submission: { id: "sub-1" }, vin: "AHTBB3HE300012345" } : { submission: { id: "sub-1" } });
     await renderHook(() => useVehicleActions(base({ attach: "1" }) as never));
-    await waitFor(() => expect(alert).toHaveBeenCalledWith("Licence disc attached", expect.stringContaining("AHTBB3HE300012345")));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Licence disc attached", expect.stringContaining("AHTBB3HE300012345")));
     const [[path, init]] = calls("PATCH");
     expect(path).toBe("/api/submissions/sub-1/license-disk");
     expect(JSON.parse(init!.body!)).toEqual({ license_disk_data: "%MVL1CC%0154%4025T0AB%1%", license_disk_photo: "data:image/jpeg;base64,AAAA" });
@@ -148,7 +152,7 @@ describe("vehicle actions", () => {
 
   test("with nothing stashed, the dealer is told and nothing is sent", async () => {
     await renderHook(() => useVehicleActions(base({ attach: "1" }) as never));
-    await waitFor(() => expect(alert).toHaveBeenCalledWith("No scan detected", expect.any(String)));
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledWith("No scan detected", expect.any(String)));
     expect(calls("PATCH")).toHaveLength(0);
   });
 
