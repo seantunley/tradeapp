@@ -303,7 +303,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: colors.borderLight,
     backgroundColor: "rgba(127,127,127,0.12)",
-    backgroundColor: colors.paper,
   },
   fadeTop: {
     position: "absolute",

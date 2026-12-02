@@ -265,7 +265,6 @@ const makeStyles = (colors: Palette, isWide: boolean) => StyleSheet.create({
     ...popupBackdrop,
   },
   card: {
-    backgroundColor: colors.card,
     ...popupCard(colors),
     maxHeight: isWide ? 640 : "90%",
     overflow: "hidden",
