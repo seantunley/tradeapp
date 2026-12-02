@@ -75,6 +75,11 @@ if not JWT_SECRET:
         "string in backend/.env (dev) or the deployment env panel (prod)."
     )
 JWT_EXPIRES_IN = int(os.environ.get('JWT_EXPIRES_IN', '604800'))
+# Earlier signing keys, still accepted (never used to sign) while their tokens run out after a rotation (SEC-05,
+# core/jwt_keys.py). Comma-separated; empty normally.
+JWT_PREVIOUS_SECRETS = [s.strip() for s in os.environ.get("JWT_PREVIOUS_SECRETS", "").split(",") if s.strip()]
+# Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
+ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
 # The initial admin password MUST be provided via the environment. We do
 # NOT fall back to a hardcoded default so production boots fail-fast if
