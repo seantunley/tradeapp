@@ -47,7 +47,13 @@ def assess(row, now=None):
         elapsed = (now - datetime.fromisoformat(stamp)).total_seconds()
     except (ValueError, TypeError):
         return "unknown", None
-    if elapsed > 2 * interval:
+    # Monthly billing can legitimately take longer than its polling cadence.
+    # Allow at least two hours for a running batch, but keep the existing
+    # missed-next-check threshold. This is a monitoring bound, not cancellation.
+    limit = 2 * interval
+    if row.get("in_progress") and row.get("id") == "billing_scheduler":
+        limit = max(limit, 2 * 3600)
+    if elapsed > limit:
         return "failed", "RunOverdue" if row.get("in_progress") else "NextCheckOverdue"
     return ("healthy", None) if row.get("last_success") else ("unknown", None)
 
