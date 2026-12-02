@@ -129,7 +129,18 @@ async def _merge_legacy_password_hash() -> None:
         await db.users.update_one({"id": u["id"]}, fix)
 
 
+# Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
+# this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
+TX_COLLECTIONS = [
+    "ai_usage", "audit_events", "catalogue_versions", "cover_offers", "dealer_groups", "dealer_invoices", "dealerships",
+    "finance_approver_changes", "invoice_allocations", "invoice_ledger_approvals", "invoice_ledger_findings",
+    "login_failures", "login_lock_notices", "migrations", "operations_settings", "passkeys", "report_orders",
+    "security_approvals", "security_events", "submissions", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+]
+
+
 async def _seed_and_migrate():
+    await docstore.prepare(db, TX_COLLECTIONS)
     # Once per database (marker in `migrations`): allocations for invoices issued before the invoice ledger, so no
     # charge already billed can be billed again (#37 RR-2).
     from core import invoice_ledger

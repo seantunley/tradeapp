@@ -64,6 +64,26 @@ def _tls_options(url: str = "") -> dict:
     context = ssl.create_default_context()  # CERT_REQUIRED and check_hostname
     return {"ssl": context}
 
+def _limits() -> dict:
+    """Server-side limits on every pooled connection (#105), so no statement, lock wait or forgotten transaction holds
+    a connection without bound. Milliseconds; 0 turns one off (the importer does); empty sends nothing (a pooler that
+    refuses start-up settings: set them on the database role instead). Long DDL lifts them for itself (UNBOUNDED)."""
+    settings = {"statement_timeout": os.environ.get("DB_STATEMENT_TIMEOUT_MS", "30000"),
+                "lock_timeout": os.environ.get("DB_LOCK_TIMEOUT_MS", "10000"),
+                "idle_in_transaction_session_timeout": os.environ.get("DB_IDLE_TX_TIMEOUT_MS", "120000")}
+    return {"server_settings": {k: str(int(v)) for k, v in settings.items() if v.strip()}}
+
+
+# Index builds and the start-up lock may legitimately take longer than a request's limits (#105).
+UNBOUNDED = "SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = 0"
+# Seconds a request waits for a pooled connection before it is told the database is busy (#105).
+ACQUIRE_TIMEOUT = float(os.environ.get("DB_ACQUIRE_TIMEOUT_S", "10"))
+
+
+class PoolTimeout(Exception):
+    """No database connection came free within ACQUIRE_TIMEOUT: the API answers 503, never hangs (#105)."""
+
+
 class _Pool:
     """One asyncpg pool per event loop (tests and scripts each run their own loop)."""
 
@@ -84,7 +104,7 @@ class _Pool:
             pool = self._pools.get(loop)
             if pool is None or pool.is_closing():
                 pool = await asyncpg.create_pool(self.url, min_size=1, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
-                                                 **_tls_options(self.url))
+                                                 **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
 
@@ -130,8 +150,21 @@ async def _acquire(pool):
     if conn is not None:
         yield conn
     else:
-        async with pool.acquire() as c:
+        async with _pooled(pool) as c:
             yield c
+
+
+@contextlib.asynccontextmanager
+async def _pooled(pool):
+    """A pooled connection within ACQUIRE_TIMEOUT, else PoolTimeout (a 503), never an endless wait."""
+    try:
+        conn = await pool.acquire(timeout=ACQUIRE_TIMEOUT)
+    except asyncio.TimeoutError:
+        raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+    try:
+        yield conn
+    finally:
+        await pool.release(conn)
 
 
 TABLE_WAIT = 30  # seconds a table created inside a transaction waits for a connection before failing loudly
@@ -172,7 +205,7 @@ async def transaction(db: "Database"):
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
-    async with pool.acquire() as conn:
+    async with _pooled(pool) as conn:
         async with conn.transaction():
             token = _TX_CONN.set(conn)
             try:
@@ -327,6 +360,7 @@ class Collection:
                                    f"['{self.name}']) before the transaction") from None
             async with _released(pool, acquired) as conn:
                 async with conn.transaction():
+                    await conn.execute(UNBOUNDED)
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
                     await conn.execute(
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
@@ -344,7 +378,7 @@ class Collection:
         # one would wait on forever (#37 RR-22). The next use outside one purges.
         if self._ttl and _TX_CONN.get() is None and time.monotonic() - self._last_purge > 60:
             self._last_purge = time.monotonic()
-            async with pool.acquire() as conn:
+            async with _pooled(pool) as conn:
                 for field, secs in self._ttl:
                     path = "{" + ",".join(field.split(".")) + ",$date}"
                     # CASE guards the cast: only ISO strings (how dates are stored) are compared.
@@ -715,6 +749,7 @@ class Collection:
                 # Two processes creating the same index at once (replicas starting together) can make Postgres
                 # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
                 async with conn.transaction():
+                    await conn.execute(UNBOUNDED)  # a unique index on a large table may take minutes to build
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "index:" + idx)
                     await conn.execute(sql)
             except asyncpg.PostgresError as e:
