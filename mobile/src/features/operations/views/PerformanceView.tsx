@@ -109,18 +109,29 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
           </Card>
           <Card
             title="Background jobs"
-            hint="Whether each job's process is alive. It does not confirm the last run succeeded."
+            hint="Task state and last observed checks on this process. History resets after a restart; a successful scheduler check does not prove invoice delivery."
           >
             {data.jobs.length ? (
               <View style={{ marginTop: -6 }}>
                 {data.jobs.map((job, i) => {
-                  const level = levelOf(job.status);
+                  const level = job.last_error ? "down" : job.status === "disabled" ? "none" : job.last_success ? levelOf(job.status) : job.status === "failed" ? "down" : "none";
                   return (
                     <Row key={job.id} first={i === 0}>
-                      <Text style={[s.body, { flex: 1 }]}>{JOB_NAMES[job.id] ?? serviceName(job.id)}</Text>
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={s.body}>{JOB_NAMES[job.id] ?? serviceName(job.id)}</Text>
+                        {job.status === "disabled" ? <Text style={s.meta}>Automatic trash retention is disabled.</Text> : (
+                          <>
+                            <Text style={s.meta}>Last attempt: {job.last_attempt ?? "Not observed"}</Text>
+                            <Text style={s.meta}>Last successful check: {job.last_success ?? "Not observed"}</Text>
+                            <Text style={s.meta}>Next check: {job.in_progress ? "In progress" : job.next_run ?? "Unknown"}</Text>
+                            <Text style={s.meta}>{job.id === "billing_scheduler" ? "Retryable invoice email backlog" : "Eligible trash backlog"}: {job.backlog ?? "Not measured"}</Text>
+                            {job.last_error ? <Text style={[s.meta, { color: c.danger }]}>{job.last_error}</Text> : null}
+                          </>
+                        )}
+                      </View>
                       <StatusLabel
                         level={level}
-                        label={level === "ok" ? "Running" : level === "down" ? "Crashed" : "Not running"}
+                        label={job.status === "disabled" ? "Disabled" : job.status === "failed" ? "Crashed" : job.last_error ? "Last check failed" : job.status === "running" ? "Running" : "Not running"}
                       />
                     </Row>
                   );
