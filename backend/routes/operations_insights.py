@@ -280,14 +280,21 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
     and certificate expiry for the public hosts. At-rest encryption is the provider's and is reported as such.
     Certificates are read at most hourly, one refresh at a time, within CERT_DEADLINE seconds; each says when."""
     _no_store(response)
-    db_tls: dict = {"ssl": None}
+    from core.ops_tls import client_tls, server_tls
+    db_tls = client_tls(None)
+    pg_tls = server_tls(None)
     try:
-        pool = await client._pool.get()
-        async with pool.acquire(timeout=1.5) as conn:
-            row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
-        db_tls = dict(row) if row else db_tls
+        async with asyncio.timeout(3):
+            pool = await client._pool.get()
+            async with pool.acquire(timeout=1.5) as conn:
+                db_tls = client_tls(conn)
+                try:
+                    row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
+                    pg_tls = server_tls(row)
+                except Exception:
+                    pass
     except Exception:
-        db_tls = {"ssl": None, "unknown": True}
+        pass
     hosts, invalid = _public_hosts()
     api_host = (request.url.hostname or "").lower()  # the API's own host, as the console reached it
     if request.url.scheme == "https" and _HOST.match(api_host) and api_host not in hosts:
@@ -297,10 +304,8 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
     certs = [_graded(c, th["cert_days"]) for c in await _certificates(hosts)]
     mfa = importlib.util.find_spec("core.mfa") is not None  # two-factor sign-in arrives with PR #80
     checks = [
-        {"id": "database_in_transit", "label": "Database connection encrypted (TLS, to the database or its pooler)",
-         "status": "not_measured" if db_tls.get("unknown") else "ok" if db_tls.get("ssl") else "fail",
-         "detail": "The database did not answer in time" if db_tls.get("unknown")
-         else f"{db_tls.get('version')} {db_tls.get('cipher')}" if db_tls.get("ssl") else "Plain connection"},
+        {"id": "database_in_transit", "label": "Application to database endpoint (client TLS)", **db_tls},
+        {"id": "database_server_transport", "label": "PostgreSQL-side session transport", **pg_tls},
         {"id": "database_at_rest", "label": "Database encrypted at rest", "status": "provider",
          "detail": "Managed by the database provider; not verifiable from the application"},
         {"id": "mfa_key", "label": "MFA secret encryption key loaded",
