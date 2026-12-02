@@ -3,6 +3,8 @@ from fastapi.responses import JSONResponse
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
+import asyncpg
+import docstore
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
 import governance
 import pdf_safety  # noqa: F401  (every PDF paragraph tolerates stray markup characters)
@@ -36,6 +38,18 @@ from core.config import IS_PRODUCTION  # noqa: E402
 _API_DOCS = {"openapi_url": "/api/openapi.json", "docs_url": "/api/docs", "redoc_url": "/api/redoc"}
 app = FastAPI(**({name: None for name in _API_DOCS} if IS_PRODUCTION else _API_DOCS))
 api_router = APIRouter(prefix="/api")
+
+
+def _busy(request, exc):
+    """The database is busy (#105): no connection came free, a lock wait or a statement ran past its limit. A 503 the
+    app can retry, never a hang or a 500. The statement and lock limits roll their transaction back."""
+    logger.warning("database busy on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    return JSONResponse(status_code=503, headers={"Retry-After": "5"},
+                        content={"detail": "The system is busy right now. Please try again in a moment."})
+
+
+for _exc in (docstore.PoolTimeout, asyncpg.exceptions.QueryCanceledError, asyncpg.exceptions.LockNotAvailableError):
+    app.add_exception_handler(_exc, _busy)
 
 
 @app.exception_handler(RequestValidationError)
@@ -349,6 +363,31 @@ async def _no_cache_for_authed_api(request, call_next):
     return response
 
 
+_ADMISSION: dict = {}  # per event loop: the semaphore below
+MAX_CONCURRENT_REQUESTS = int(os.environ.get("MAX_CONCURRENT_REQUESTS", "200"))
+ADMISSION_WAIT = 5  # seconds
+
+
+@app.middleware("http")
+async def _admission(request, call_next):
+    """At most MAX_CONCURRENT_REQUESTS API requests at once per server (#105): a burst beyond that waits up to 5 s,
+    then gets a 503 to retry, instead of queueing without limit. Liveness and readiness are never held back."""
+    path = request.url.path
+    if not path.startswith("/api/") or path in ("/api/operations/live", "/api/operations/ready"):
+        return await call_next(request)
+    loop = asyncio.get_running_loop()
+    sem = _ADMISSION.get(loop) or _ADMISSION.setdefault(loop, asyncio.Semaphore(MAX_CONCURRENT_REQUESTS))
+    try:
+        await asyncio.wait_for(sem.acquire(), ADMISSION_WAIT)
+    except asyncio.TimeoutError:
+        return JSONResponse(status_code=503, headers={"Retry-After": "5"},
+                            content={"detail": "The system is busy right now. Please try again in a moment."})
+    try:
+        return await call_next(request)
+    finally:
+        sem.release()
+
+
 @app.middleware("http")
 async def _operations_metrics(request, call_next):
     from time import monotonic
@@ -434,6 +473,7 @@ async def seed_data():
     # them at a time, and the others then find the work already done (every step below is idempotent).
     pool = await client._pool.get()
     async with pool.acquire() as lock_conn:
+        await lock_conn.execute("SET lock_timeout = 0")  # waits for another server's start-up, however long (#105)
         await lock_conn.execute("SELECT pg_advisory_lock(hashtext('tradeapp-startup'))")
         try:
             await _seed_and_migrate()
