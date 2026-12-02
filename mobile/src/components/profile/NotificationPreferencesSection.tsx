@@ -7,6 +7,7 @@
 // toast; local state is optimistically updated for snappy UX.
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, Switch, ActivityIndicator, Alert, Platform, Linking } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,42 +26,29 @@ export type NotificationPreferencesSectionProps = {
 
 export default function NotificationPreferencesSection({ colors }: NotificationPreferencesSectionProps) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Catalog>({});
   const [prefs, setPrefs] = useState<Preferences>({});
   const [permStatus, setPermStatus] = useState<"granted" | "denied" | "undetermined" | "web">("undetermined");
 
-  const loadPerms = useCallback(async () => {
-    if (Platform.OS === "web") {
-      setPermStatus("web");
-      return;
-    }
+  const permRequest = useCallback(async () => {
+    if (Platform.OS === "web") return "web" as const;
     try {
-      const { status } = await Notifications.getPermissionsAsync();
-      setPermStatus(status as any);
+      return (await Notifications.getPermissionsAsync()).status as "granted" | "denied" | "undetermined";
     } catch {
-      /* non-fatal */
+      return null; // non-fatal
     }
   }, []);
+  const applyPerm = useCallback((s: "granted" | "denied" | "undetermined" | "web" | null) => { if (s) setPermStatus(s); }, []);
+  useLoadOnOpen(permRequest, { apply: applyPerm });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const r = await apiFetch("/api/notifications/preferences");
-      setCatalog(r.catalog || {});
-      setPrefs(r.preferences || {});
-    } catch (e: any) {
-      Alert.alert("Preferences", e?.message || "Could not load notification preferences");
-    } finally {
-      setLoading(false);
-    }
+  const request = useCallback(() => apiFetch("/api/notifications/preferences"), []);
+  const apply = useCallback((r: any) => {
+    setCatalog(r.catalog || {});
+    setPrefs(r.preferences || {});
   }, []);
-
-  useEffect(() => {
-    load();
-    loadPerms();
-  }, [load, loadPerms]);
+  const fail = useCallback((e: any) => Alert.alert("Preferences", e?.message || "Could not load notification preferences"), []);
+  const loading = useLoadOnOpen(request, { apply, fail });
 
   const setPref = async (key: string, next: boolean) => {
     const prev = prefs;

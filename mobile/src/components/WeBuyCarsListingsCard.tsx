@@ -355,10 +355,12 @@ export default function WeBuyCarsListingsCard(props: Props) {
 
   // Refresh the selection if the underlying vehicle changes (e.g. the
   // parent screen navigates between subs without unmounting this card).
-  useEffect(() => {
+  const [seenGuess, setSeenGuess] = useState(initialGuess);
+  if (initialGuess !== seenGuess) {
+    setSeenGuess(initialGuess);
     setSelectedModel(initialGuess);
     setSearch("");
-  }, [initialGuess]);
+  }
 
   const filteredModels = useMemo(() => {
     if (!catalogueModels) return [];
