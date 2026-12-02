@@ -120,12 +120,19 @@ async def purge(db, trash_id: str, reason: str) -> Optional[dict]:
 
 async def retention_loop(db) -> None:
     """Daily: permanently delete entries older than TRASH_RETENTION_DAYS (only when it is above 0)."""
+    from core import ops_jobs
     while TRASH_RETENTION_DAYS > 0:
+        ops_jobs.start('trash_retention')
+        error = None
+        backlog = None
         try:
             cutoff = (datetime.now(timezone.utc) - timedelta(days=TRASH_RETENTION_DAYS)).isoformat()
             with governance.system_actor("trash-retention"):
                 async for e in db[TRASH].find({"deleted_at": {"$lt": cutoff}}, {"id": 1}):
                     await purge(db, e["id"], f"older than the {TRASH_RETENTION_DAYS}-day retention period")
-        except Exception:
+            backlog = await asyncio.wait_for(db[TRASH].count_documents({"deleted_at": {"$lt": cutoff}}), timeout=2)
+        except Exception as exc:
+            error = type(exc).__name__
             logger.exception("Trash retention sweep failed; entries were left in place and are retried tomorrow")
+        ops_jobs.finish('trash_retention', 24 * 3600, error=error, backlog=backlog)
         await asyncio.sleep(24 * 3600)
