@@ -2,7 +2,7 @@ import { StyleSheet, Platform } from "react-native";
 
 export const webDesktopStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#0C0C0C" },
-  scroll: { paddingHorizontal: 32, paddingTop: 24, paddingBottom: 64, gap: 20, maxWidth: 1440, width: "100%", marginHorizontal: "auto" },
+  scroll: { paddingHorizontal: 32, paddingTop: 24, paddingBottom: 64, gap: 20, width: "100%" },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 16 },
   backBtn: { width: 36, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#333333" },
   title: { color: "#F5F5F5", fontSize: 32, fontWeight: "700", letterSpacing: -0.4 },

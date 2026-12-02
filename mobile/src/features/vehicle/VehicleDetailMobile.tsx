@@ -51,7 +51,6 @@ export function VehicleDetailMobile({ view }: { view: VehicleDetailView }) {
     styles,
     isCoverMode,
     scrollRef,
-    _isWideWeb,
   } = view;
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -61,7 +60,6 @@ export function VehicleDetailMobile({ view }: { view: VehicleDetailView }) {
         ref={scrollRef as any}
         contentContainerStyle={[
           styles.scroll,
-          _isWideWeb && { maxWidth: 1600 },
           isCoverMode && { paddingBottom: 220 },
         ]}
         keyboardShouldPersistTaps="handled"

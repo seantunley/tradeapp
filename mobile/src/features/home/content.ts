@@ -111,4 +111,3 @@ export const TILE_HEIGHT_MOBILE = 220;
 
 export const TILE_HEIGHT_WIDE = 260;
 
-export const PAGE_MAX_WIDTH = 1200;

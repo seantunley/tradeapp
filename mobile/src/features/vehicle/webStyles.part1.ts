@@ -11,9 +11,7 @@ export const webStylesPart1 = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 64,
     gap: 20,
-    maxWidth: 1480,
     width: "100%",
-    marginHorizontal: "auto",
   },
   // ─── Phase 2 identity-edit tokens (web-desktop only) ─────────────
   // Inline VIN / Engine / Plate edit UI inside the Identity & Licence

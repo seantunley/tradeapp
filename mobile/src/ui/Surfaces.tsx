@@ -1,16 +1,16 @@
 /** The refresh's building blocks (look.ts): page, card, pill buttons, eyebrow label, orb and text link. */
 import React from "react";
-import { ScrollView, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { ScrollView, Text, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { Pressable } from "@/src/components/HapticButtons";
 import { CARD, GHOST_BUTTON, LIME_BUTTON, LOOK, SPOTLIGHT, orb } from "./look";
 
-/** A page on the spotlight background, its content centred and capped at the design's width. */
+/** A page on the spotlight background. It fills the width (never a centred column); wide screens get wider gutters. */
 export function Screen({ children, scroll = true, header, testID }: {
   children: React.ReactNode; scroll?: boolean; header?: React.ReactNode; testID?: string;
 }) {
+  const wide = useWindowDimensions().width >= 768;
   const body = (
-    <View style={{ flexGrow: 1, width: "100%", maxWidth: LOOK.maxWidth, alignSelf: "center", paddingHorizontal: 16, paddingTop: 28,
-                   paddingBottom: 40, gap: 20 }}>
+    <View style={{ flexGrow: 1, width: "100%", paddingHorizontal: wide ? 32 : 16, paddingTop: 28, paddingBottom: 40, gap: 20 }}>
       {children}
     </View>
   );

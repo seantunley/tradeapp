@@ -3,9 +3,7 @@ import { StyleSheet, Platform } from "react-native";
 export const webDesktopStylesPart1 = StyleSheet.create({
   pageMax: {
     width: "100%",
-    maxWidth: 1200,
-    alignSelf: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 32,
     paddingVertical: 24,
     gap: 24,
   },

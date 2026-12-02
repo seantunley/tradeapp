@@ -76,7 +76,7 @@ export const makeStylesPart2 = (colors: Palette, isWide: boolean) => StyleSheet.
   // aligns flush instead of the footer stretching edge-to-edge.
   footerStack: {
     ...(isWide
-      ? { maxWidth: 720, width: "100%", alignSelf: "center", paddingHorizontal: spacing.lg * 2 }
+      ? { width: "100%", paddingHorizontal: spacing.lg * 2 }
       : {}),
   },
   logoutBtn: {

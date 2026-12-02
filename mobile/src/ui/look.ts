@@ -16,7 +16,6 @@ export const LOOK = {
   chipLine: "#3A3A3C",
   inputBg: "#0A0A0B",
   inputLine: "#2C2C2C",
-  maxWidth: 1120,
 } as const;
 
 /** A CSS gradient as a background, over a solid fallback colour. */

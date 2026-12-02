@@ -10,9 +10,7 @@ export const webDeskStylesPart1 = StyleSheet.create({
     paddingTop: 24,
     paddingBottom: 64,
     gap: 20,
-    maxWidth: 1480,
     width: "100%",
-    marginHorizontal: "auto",
   },
   // ─── Header ─────────────────────────────────────────────────────
   headerRow: {

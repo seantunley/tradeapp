@@ -301,11 +301,10 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
           </View>
         </View>
 
-        {/* Constrained-width footer stack — Notifications, Sign Out,
-            Danger Zone. Wraps them in the same `maxWidth: 720`
-            container the identity/referral/appearance cards use so
-            everything below the Appearance card lines up flush on
-            wide screens. Nothing else changed — the child components
+        {/* Footer stack — Notifications, Sign Out, Danger Zone. Same
+            full-width padding as the identity/referral/appearance
+            cards, so everything below the Appearance card lines up on
+            wide screens. The child components
             keep their own paddings and dividers. */}
         <View style={styles.footerStack}>
           {/* Push notification preferences — per-type opt-in toggles.

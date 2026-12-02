@@ -24,7 +24,7 @@ export function DealerHeader() {
   return (
     <View testID="web-top-nav" accessibilityRole="header"
       style={{ borderBottomWidth: 1, borderBottomColor: "rgba(255,255,255,0.08)", backgroundColor: "rgba(10,10,10,0.85)" }}>
-      <View style={{ width: "100%", maxWidth: LOOK.maxWidth, alignSelf: "center", paddingVertical: 14, paddingHorizontal: 16,
+      <View style={{ width: "100%", paddingVertical: 14, paddingHorizontal: 32,
                      flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 36, rowGap: 12 }}>
         <BrandLogo size="md" variant="dark" linkToHome testID="web-top-nav-logo" />
         <View role="navigation" style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 26, rowGap: 6 }}>

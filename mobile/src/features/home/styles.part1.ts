@@ -1,7 +1,6 @@
 import { StyleSheet, Platform } from "react-native";
 import { spacing, radius, fonts } from "@/src/theme";
 import { type Palette } from "@/src/theme/ThemeContext";
-import { PAGE_MAX_WIDTH } from "@/src/features/home/content";
 
 export const makeStylesPart1 = (colors: Palette, isWide: boolean, windowWidth: number = 0) => {
   return StyleSheet.create({
@@ -16,7 +15,6 @@ export const makeStylesPart1 = (colors: Palette, isWide: boolean, windowWidth: n
     // like a phone dumped in the middle of a desktop.
     pageMax: {
       width: "100%",
-      maxWidth: PAGE_MAX_WIDTH,
       gap: isWide ? spacing.xl : spacing.md,
     },
     // Welcome header ------------------------------------------------------
