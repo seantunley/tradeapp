@@ -1,65 +1,29 @@
-import { Slot, Tabs, useRouter, usePathname } from "expo-router";
+import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, useWindowDimensions, View } from "react-native";
 
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import AgreementModal from "@/src/components/AgreementModal";
-import BrandLogo from "@/src/components/BrandLogo";
+import { DealerHeader } from "@/src/features/shell/DealerHeader";
+import { DealerTabBar } from "@/src/features/shell/DealerTabBar";
 import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
 
 export default function AppLayout() {
   const colors = useThemeColors();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
-  const router = useRouter();
   const { width } = useWindowDimensions();
-  const pathname = usePathname() || "/";
   const isDealer = user?.role === "dealer";
   const isAdmin = user?.role === "admin";
 
-  // Feb 2027 — the dealer-portal web chrome (top nav strip + "Trade with
-  // confidence." footer) was previously inlined in (app)/index.tsx so
-  // only Home showed it. Dave wants it on every dealer page at
-  // viewport >= 1024px, so it moves up here into the layout and
-  // wraps the Tabs tree. Native (iOS/Android) and narrow web still
-  // see nothing — the gate below returns false and the wrap renders
-  // null. Admins have a dedicated WebAdminDashboard above, so this
-  // chrome is scoped to dealers only.
+  // The UI refresh (docs/design/ui-refresh.md): on web at 1024 px and wider a dealer gets the desktop header
+  // (DealerHeader) on every page; phones and narrow web get the refresh's tab bar (DealerTabBar). Admins keep their
+  // own screens (the cockpit on wide web, the standard tab bar elsewhere).
   const isWebDealerWide =
     Platform.OS === "web" && width >= 1024 && isDealer;
-
-  // Active-pill resolution: Expo Router's usePathname() returns paths
-  // WITHOUT the (app) group prefix, so we match on the simple suffix.
-  // `/` and `/(app)` both resolve to the Home tab. Everything else is
-  // the segment after the leading slash.
-  const normalisedPath = pathname.replace(/^\/\(app\)/, "") || "/";
-  const activeNavKey = (() => {
-    if (normalisedPath === "/" || normalisedPath === "") return "home";
-    if (normalisedPath.startsWith("/history")) return "history";
-    if (normalisedPath.startsWith("/submit")) return "submit";
-    if (normalisedPath.startsWith("/billing")) return "billing";
-    if (normalisedPath.startsWith("/profile")) return "profile";
-    return "";
-  })();
-
-  // Nav items mirror the native bottom-tab bar 1:1 — same icons,
-  // same labels, same route paths (reused verbatim from the pre-move
-  // index.tsx top nav so there's no routing drift).
-  const navItems: Array<{
-    key: string;
-    label: string;
-    icon: React.ComponentProps<typeof Ionicons>["name"];
-    to: string;
-  }> = [
-    { key: "home", label: "Home", icon: "home-outline", to: "/(app)" },
-    { key: "history", label: "History", icon: "time-outline", to: "/(app)/history" },
-    { key: "submit", label: "Submit", icon: "add-circle-outline", to: "/(app)/submit" },
-    { key: "billing", label: "Billing", icon: "receipt-outline", to: "/(app)/billing" },
-    { key: "profile", label: "Profile", icon: "person-outline", to: "/(app)/profile" },
-  ];
 
   // Wide-screen web admin cockpit: a left sidebar with every section (Data Governance included) beside it.
   if (Platform.OS === "web" && isAdmin && width >= 1024) {
@@ -71,60 +35,15 @@ export default function AppLayout() {
     );
   }
 
-  // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
-  // and thumb-friendly. Everything else (Billing, History, Rewards, Dealers,
-  // Kredo, Give Cover, Advertising) is surfaced as flip-tiles on the home
-  // screen — see /app/(app)/index.tsx for the tile grid.
+  // Five tabs (Home, History, Submit, Billing, Profile); everything else is reached from Home, the header and Profile.
   return (
     <View style={{ flex: 1 }}>
       <WalletSuspendBanner />
       <DealershipSwitcher />
-      {isWebDealerWide ? (
-        <View style={webChromeStyles.topNav} testID="web-top-nav">
-          <View style={webChromeStyles.topNavInner}>
-            {/* Left: brand + portal label */}
-            <View style={webChromeStyles.navLeft}>
-              {/* The Dec 2026 lockup, dark-surface version (the bar is always dark); the logo goes Home. */}
-              <BrandLogo size="md" variant="dark" linkToHome testID="web-top-nav-logo" />
-              <Text style={webChromeStyles.portalLabel}>DEALER PORTAL</Text>
-            </View>
-            {/* Right: 5 native-styled tab items */}
-            <View style={webChromeStyles.navRight}>
-              {navItems.map((item) => {
-                const active = item.key === activeNavKey;
-                return (
-                  <Pressable
-                    key={item.key}
-                    testID={`web-nav-${item.key}`}
-                    onPress={() => router.push(item.to as never)}
-                    style={({ hovered }: any) => [
-                      webChromeStyles.navTab,
-                      hovered && !active && webChromeStyles.navTabHover,
-                    ]}
-                  >
-                    <Ionicons
-                      name={item.icon}
-                      size={22}
-                      color={active ? "#FFFFFF" : "#8E8E93"}
-                    />
-                    <Text
-                      style={[
-                        webChromeStyles.navTabLabel,
-                        { color: active ? "#FFFFFF" : "#8E8E93" },
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
-                    {active ? <View style={webChromeStyles.navTabUnderline} /> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        </View>
-      ) : null}
+      {isWebDealerWide ? <DealerHeader /> : null}
       <Tabs
         key={acting ?? "home"}
+        tabBar={isDealer ? (props) => (isWebDealerWide ? null : <DealerTabBar {...props} />) : undefined}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.primary,
@@ -235,139 +154,9 @@ export default function AppLayout() {
         <Tabs.Screen name="vin-reports/index" options={{ href: null }} />
         <Tabs.Screen name="vin-reports/new" options={{ href: null }} />
         <Tabs.Screen name="partner-api" options={{ href: null }} />
+        <Tabs.Screen name="why" options={{ href: null }} />
       </Tabs>
-      {isWebDealerWide ? (
-        <View style={webChromeStyles.footer} testID="web-footer">
-          <View style={webChromeStyles.footerInner}>
-            <Text style={webChromeStyles.footerLeft}>
-              Trade with confidence.
-            </Text>
-            <Pressable
-              testID="web-footer-link"
-              onPress={() => router.push("/support" as never)}
-              style={({ hovered }: any) => [
-                webChromeStyles.footerLinkWrap,
-                hovered && { opacity: 0.8 },
-              ]}
-            >
-              <Text style={webChromeStyles.footerRight}>Why Trade App</Text>
-              <Ionicons
-                name="open-outline"
-                size={13}
-                color="#8E8E93"
-                style={{ marginLeft: 6 }}
-              />
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
       <AgreementModal />
     </View>
   );
 }
-
-// =====================================================================
-// Web-only chrome shared by every dealer page at viewport >= 1024px.
-// Rendered only when `isWebDealerWide` is true (Platform.OS === "web"
-// && width >= 1024 && role === "dealer"). Native iOS / Android and
-// narrow web never mount these. Colors are pinned to the native
-// dark-theme palette from `src/theme/ThemeContext.tsx` (bg #000000,
-// paper #0A0A0A, border #222222, active #FFFFFF, inactive #8E8E93).
-// =====================================================================
-const webChromeStyles = StyleSheet.create({
-  topNav: {
-    width: "100%",
-    height: 72,
-    backgroundColor: "#151515",
-    borderBottomWidth: 1,
-    borderBottomColor: "#3E3E3E",
-    justifyContent: "center",
-    paddingHorizontal: 40,
-  },
-  topNavInner: {
-    width: "100%",
-    maxWidth: 1600,
-    marginHorizontal: "auto",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 24,
-  },
-  navLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    minWidth: 0,
-  },
-  portalLabel: {
-    color: "#B9B9B9",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-    textTransform: "uppercase",
-  },
-  navRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-  navTab: {
-    position: "relative",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: 10,
-    minWidth: 72,
-  },
-  navTabHover: {
-    backgroundColor: "#202020",
-  },
-  navTabLabel: {
-    fontSize: 11,
-    fontWeight: "600",
-    marginTop: 2,
-  },
-  navTabUnderline: {
-    position: "absolute",
-    bottom: 0,
-    left: 20,
-    right: 20,
-    height: 2,
-    borderRadius: 2,
-    backgroundColor: "#FFFFFF",
-  },
-  footer: {
-    width: "100%",
-    backgroundColor: "#151515",
-    borderTopWidth: 1,
-    borderTopColor: "#3E3E3E",
-    paddingVertical: 20,
-    paddingHorizontal: 40,
-  },
-  footerInner: {
-    width: "100%",
-    maxWidth: 1600,
-    marginHorizontal: "auto",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  footerLeft: {
-    color: "#B9B9B9",
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  footerLinkWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  footerRight: {
-    color: "#F6F6F4",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-});

@@ -1,41 +1,23 @@
-import { Pressable } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, Image, Platform } from "react-native";
+import { View, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { VideoView } from "expo-video";
-import TradeAppWordmark from "@/src/components/TradeAppWordmark";
-import { LinearGradient } from "expo-linear-gradient";
-import AppIconTile from "@/src/components/home/AppIconTile";
-import HeroAdRotator from "@/src/components/web/HeroAdRotator";
-import IndustryNewsTicker from "@/src/components/web/IndustryNewsTicker";
-import LiveSubmissionsTicker from "@/src/components/web/LiveSubmissionsTicker";
 import TuValuesGuideModal from "@/src/components/home/TuValuesGuideModal";
+import { useAuth } from "@/src/context/AuthContext";
 import { spacing } from "@/src/theme";
-import { webHomeStyles } from "@/src/features/home/styles";
-import { FlipTile } from "@/src/features/home/FlipTiles";
+import DealerHome from "@/src/features/home/DealerHome";
 import { useHomeScreen } from "@/src/features/home/useHomeScreen";
 import { HomeRewardsAndMore } from "@/src/features/home/sections/HomeRewardsAndMore";
 import { HomeTilesAndDeals } from "@/src/features/home/sections/HomeTilesAndDeals";
 import { HomeHeroAndActions } from "@/src/features/home/sections/HomeHeroAndActions";
-import { HomeWeb } from "@/src/features/home/sections/HomeWeb";
 
+/** Dealers get the refreshed Home (docs/design/ui-refresh.md); admins keep theirs (admin screens are out of scope). */
 export default function HomeScreen() {
-  const view = useHomeScreen();
-  const {
-    isWebDealerWide,
-    setTuGuideOpen,
-    tuGuideOpen,
-    styles,
-    isNativeMobile,
-    NATIVE_PALETTE,
-    insets,
-  } = view;
-  if (isWebDealerWide) {
+  const { user } = useAuth();
+  return user?.role === "dealer" ? <DealerHome /> : <AdminHome />;
+}
 
-    return (
-      <HomeWeb view={view} />
-    );
-  }
+function AdminHome() {
+  const view = useHomeScreen();
+  const { setTuGuideOpen, tuGuideOpen, styles, isNativeMobile, NATIVE_PALETTE, insets } = view;
   return (
     <SafeAreaView
       style={[
@@ -62,4 +44,3 @@ export default function HomeScreen() {
     </SafeAreaView>
   );
 }
-

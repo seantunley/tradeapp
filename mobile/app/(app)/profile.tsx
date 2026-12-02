@@ -13,6 +13,7 @@ import { InvoiceDetailsSheet } from "@/src/features/profile/sections/InvoiceDeta
 import { InvoiceDetailsCard } from "@/src/features/profile/sections/InvoiceDetailsCard";
 import { ProfilePhone } from "@/src/features/profile/sections/ProfilePhone";
 import { ProfileDesktop } from "@/src/features/profile/sections/ProfileDesktop";
+import { ProfileLinks } from "@/src/features/profile/sections/ProfileLinks";
 
 export default function Profile() {
   const view = useProfile();
@@ -52,7 +53,10 @@ export default function Profile() {
              ─────────────────────────────────────────────────────── */
           <ProfileDesktop view={view} />
         ) : (
-          <ProfilePhone view={view} />
+          <>
+            <ProfilePhone view={view} />
+            {user.role === "dealer" ? <ProfileLinks /> : null}
+          </>
         )}
       </ScrollView>
       <DeleteAccountModal
