@@ -13,6 +13,7 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { View, Text, Modal, Pressable, ScrollView, TextInput, StyleSheet, Platform } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -120,7 +121,7 @@ export default function EditDealershipDetailsModal({
   };
 
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={open} transparent onRequestClose={onClose}>
       <Pressable
         style={[
           styles.modalBg,
@@ -176,7 +177,7 @@ export default function EditDealershipDetailsModal({
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

@@ -18,6 +18,7 @@ import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput,
   Modal, Pressable, Platform, Linking, type KeyboardTypeOptions, type StyleProp, type ViewStyle,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -904,7 +905,7 @@ function CompanySettingsModal({ open, onClose, colors, styles }: any) {
 function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
   const colors = useCockpitColors();
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={open} transparent onRequestClose={onClose}>
       <Pressable style={styles.modalBg} onPress={onClose}>
         <Pressable style={[styles.modalCard, wide && { width: "min(720px, 92vw)" as any }]} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <View style={styles.modalHeader}>
@@ -914,7 +915,7 @@ function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
           <ScrollView>{children}</ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

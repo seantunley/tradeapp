@@ -18,6 +18,7 @@ import {
   Pressable,
   useWindowDimensions,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -499,7 +500,7 @@ function SlotEditorModal({
   }, [slot.slot_number, slot.has_image, onSaved, onClose]);
 
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
+    <PopupModal transparent visible onRequestClose={onClose}>
       <View style={styles.modalBackdrop}>
         <View
           style={[
@@ -707,7 +708,7 @@ function SlotEditorModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

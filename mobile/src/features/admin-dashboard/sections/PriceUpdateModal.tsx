@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, TextInput, Modal, Pressable } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { formatMoneyInput } from "@/src/utils/format";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
@@ -22,10 +23,9 @@ export function PriceUpdateModal({ screen }: { screen: WebAdminDashboardVM }) {
     handlePriceUpdate,
   } = screen;
   return (
-    <Modal
+    <PopupModal
         visible={priceUpdateOpen}
         transparent
-        animationType="fade"
         onRequestClose={() => setPriceUpdateOpen(false)}
       >
         <Pressable
@@ -123,6 +123,6 @@ export function PriceUpdateModal({ screen }: { screen: WebAdminDashboardVM }) {
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
+      </PopupModal>
   );
 }

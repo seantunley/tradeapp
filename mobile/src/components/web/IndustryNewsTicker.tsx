@@ -43,6 +43,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import {
   INDUSTRY_NEWS_META,
@@ -289,10 +290,9 @@ interface ModalProps {
 
 function ViewAllModal({ open, onClose, headlines }: ModalProps) {
   return (
-    <Modal
+    <PopupModal
       visible={open}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
       testID="web-industry-ticker-modal"
     >
@@ -349,7 +349,7 @@ function ViewAllModal({ open, onClose, headlines }: ModalProps) {
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

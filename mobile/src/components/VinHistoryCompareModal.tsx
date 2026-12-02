@@ -20,6 +20,7 @@ import {
   Platform,
   useWindowDimensions,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -98,7 +99,7 @@ export default function VinHistoryCompareModal({
   const picked = matches.find((m) => m.id === pickedId) || null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           {/* Header */}
@@ -168,7 +169,7 @@ export default function VinHistoryCompareModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

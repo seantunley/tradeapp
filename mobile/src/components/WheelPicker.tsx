@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ScrollView, Modal, NativeSyntheticEvent, NativeScrollEvent, Platform } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 
@@ -123,7 +125,7 @@ export default function WheelPicker<T extends string | number>({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card} testID={testID}>
           <View style={styles.header}>
@@ -250,19 +252,17 @@ export default function WheelPicker<T extends string | number>({
           )}
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.85)", justifyContent: "flex-end" },
+  backdrop: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.85)" },
   card: {
+    ...popupCard,
     backgroundColor: colors.card,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.borderLight,
-    overflow: "hidden",
     maxWidth: 720,
     width: "100%",
     alignSelf: "center",

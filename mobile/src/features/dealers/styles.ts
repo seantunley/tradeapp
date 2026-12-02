@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { spacing, radius, fonts } from "@/src/theme";
 import { type Palette } from "@/src/theme/ThemeContext";
 
@@ -115,17 +116,14 @@ export const makeStyles = (colors: Palette) => StyleSheet.create({
 
   // Edit modal
   modalBackdrop: {
-    flex: 1,
+    ...popupBackdrop,
     backgroundColor: "rgba(0,0,0,0.85)",
-    justifyContent: "flex-end",
   },
   modalCard: {
+    ...popupCard,
     backgroundColor: colors.card,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.neon + "55",
-    maxHeight: "90%",
   },
   modalHeader: {
     flexDirection: "row",

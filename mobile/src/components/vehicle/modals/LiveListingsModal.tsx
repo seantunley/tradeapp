@@ -4,6 +4,7 @@
 // -----------------------------------------------------------------------------
 import React, { useMemo } from "react";
 import { View, Text, Modal, ScrollView, StyleSheet, Image, useWindowDimensions } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { LiveListingsResults } from "@/src/components/vehicle/LiveListingsResults";
@@ -48,7 +49,7 @@ export function LiveListingsModal({
   const tab = TABS.find((t) => t.site === brand) ?? TABS[0];
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="live-listings-modal">
           <View style={styles.header}>
@@ -98,7 +99,7 @@ export function LiveListingsModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

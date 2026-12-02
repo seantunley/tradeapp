@@ -1,6 +1,8 @@
 import { useEffect, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, Modal, Image, ActivityIndicator, ScrollView, Platform, useWindowDimensions } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
@@ -155,7 +157,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
   };
 
   return (
-    <Modal visible={!!dealer} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={!!dealer} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.header}>
@@ -254,7 +256,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
@@ -262,22 +264,14 @@ const makeStyles = (colors: Palette, isWide: boolean) => StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.85)",
-    // Centered card on desktop / tablet; bottom sheet on phone.
-    justifyContent: isWide ? "center" : "flex-end",
-    alignItems: isWide ? "center" : "stretch",
-    padding: isWide ? spacing.lg : 0,
+    ...popupBackdrop,
   },
   card: {
     backgroundColor: colors.card,
-    // Rounded on all corners for centered card; top-only for bottom sheet.
-    borderRadius: isWide ? radius.lg : 0,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    ...popupCard,
     borderWidth: 1,
     borderColor: colors.borderLight,
-    maxHeight: isWide ? 640 : "92%",
-    width: isWide ? "100%" : undefined,
-    maxWidth: isWide ? 560 : undefined,
+    maxHeight: isWide ? 640 : "90%",
     overflow: "hidden",
   },
   header: {

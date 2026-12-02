@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import type { DealersVM } from "@/src/features/dealers/useDealers";
@@ -18,9 +19,8 @@ export function CreateDealershipModal({ view }: { view: DealersVM }) {
     submitCreateDealership,
   } = view;
   return (
-    <Modal
+    <PopupModal
         visible={creatingDealership}
-        animationType="slide"
         transparent
         onRequestClose={() => setCreatingDealership(false)}
       >
@@ -109,6 +109,6 @@ export function CreateDealershipModal({ view }: { view: DealersVM }) {
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
+      </PopupModal>
   );
 }

@@ -35,6 +35,7 @@ import {
   Platform,
   useWindowDimensions,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
@@ -440,10 +441,9 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
   );
 
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
       statusBarTranslucent
     >
@@ -477,7 +477,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

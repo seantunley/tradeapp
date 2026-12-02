@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Modal, ScrollView, StyleSheet, Platform } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -82,7 +84,7 @@ export default function MonthYearPicker({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
@@ -188,7 +190,7 @@ export default function MonthYearPicker({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
@@ -211,14 +213,13 @@ export function formatIsoMonthYear(v: string | null | undefined): string {
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" },
+  backdrop: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.65)" },
   sheet: {
+    ...popupCard,
     backgroundColor: colors.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingBottom: Platform.OS === "ios" ? 24 : spacing.md,
+    paddingBottom: spacing.md,
   },
   header: {
     flexDirection: "row",

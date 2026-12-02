@@ -1,4 +1,5 @@
 import { StyleSheet, Platform } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { spacing, radius, fonts } from "@/src/theme";
 import { type Palette } from "@/src/theme/ThemeContext";
 
@@ -289,12 +290,11 @@ export const makeStylesPart5 = (colors: Palette) => StyleSheet.create({
     paddingVertical: 14,
   },
   priceBtnText: { color: colors.onPrimary, fontWeight: "800", fontSize: 15, letterSpacing: 0.4 },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
+  modalOverlay: { ...popupBackdrop, backgroundColor: "rgba(0,0,0,0.6)" },
   modalSheet: {
+    ...popupCard,
     backgroundColor: colors.paper,
     padding: spacing.lg,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
     borderWidth: 1,
     borderColor: colors.border,
     gap: spacing.sm,
