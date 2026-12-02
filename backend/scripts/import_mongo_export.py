@@ -42,6 +42,8 @@ from bson import json_util
 from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+for _limit in ("DB_STATEMENT_TIMEOUT_MS", "DB_LOCK_TIMEOUT_MS", "DB_IDLE_TX_TIMEOUT_MS"):
+    os.environ.setdefault(_limit, "0")  # a one-off import of a whole database outlasts any request limit (#105)
 import docstore  # noqa: E402
 from docstore import AsyncIOMotorClient, _LOAD, _table_name  # noqa: E402
 

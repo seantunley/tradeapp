@@ -14,6 +14,7 @@
  */
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Modal } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -51,7 +52,6 @@ export default function VinReportsNewScreen() {
   const [selectedMake, setSelectedMake] = useState<string>("");
   const [vin, setVin] = useState<string>("");
   const [available, setAvailable] = useState<ReportEntry[]>([]);
-  const [availableLoading, setAvailableLoading] = useState(false);
   const [ordering, setOrdering] = useState<string | null>(null);   // report_type being ordered
   const [makePickerOpen, setMakePickerOpen] = useState(false);
   const [makeQuery, setMakeQuery] = useState("");
@@ -63,7 +63,6 @@ export default function VinReportsNewScreen() {
   // Result / view-order mode — if `orderId` was passed we're viewing
   // a previously completed order rather than starting a new one.
   const [viewOrder, setViewOrder] = useState<any | null>(null);
-  const [viewLoading, setViewLoading] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<"view" | "download" | null>(null);
 
   const openPdf = useCallback(async (mode: "view" | "download") => {
@@ -145,38 +144,22 @@ export default function VinReportsNewScreen() {
   }, []);
 
   // If entered with an orderId, fetch and display that order in read-only mode.
-  useEffect(() => {
-    if (!params?.orderId) return;
-    setViewLoading(true);
-    (async () => {
-      try {
-        const r = await apiFetch(`/api/vin-reports/${params.orderId}`);
-        setViewOrder(r?.order || null);
-      } catch (e) {
-        console.warn("order fetch failed:", e);
-      } finally {
-        setViewLoading(false);
-      }
-    })();
-  }, [params?.orderId]);
+  const viewOrderId = params?.orderId;
+  const viewRequest = useCallback(
+    async () => (viewOrderId ? ((await apiFetch(`/api/vin-reports/${viewOrderId}`))?.order || null) : undefined), [viewOrderId]);
+  const applyView = useCallback((o: any) => { if (o !== undefined) setViewOrder(o); }, []);
+  const viewOpening = useLoadOnOpen(viewRequest, { apply: applyView, fail: (e) => console.warn("order fetch failed:", e) });
+  const viewLoading = viewOpening && !!viewOrderId;
 
-  // Load available reports whenever make changes.
-  useEffect(() => {
-    if (!selectedMake) { setAvailable([]); return; }
-    let cancelled = false;
-    setAvailableLoading(true);
-    (async () => {
-      try {
-        const r = await apiFetch(`/api/vin-reports/available?make=${encodeURIComponent(selectedMake)}`);
-        if (!cancelled && Array.isArray(r?.reports)) setAvailable(r.reports);
-      } catch (e) {
-        console.warn("available load:", e);
-      } finally {
-        if (!cancelled) setAvailableLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
+  // Load available reports whenever make changes (none without a make; a bad answer keeps the last list).
+  const availableRequest = useCallback(async () => {
+    if (!selectedMake) return [] as any[];
+    const r = await apiFetch(`/api/vin-reports/available?make=${encodeURIComponent(selectedMake)}`);
+    return Array.isArray(r?.reports) ? (r.reports as any[]) : null;
   }, [selectedMake]);
+  const applyAvailable = useCallback((rs: any[] | null) => { if (rs) setAvailable(rs); }, []);
+  const availableOpening = useLoadOnOpen(availableRequest, { apply: applyAvailable, fail: (e) => console.warn("available load:", e) });
+  const availableLoading = availableOpening && !!selectedMake;
 
   // Consume any scan-buffer left by /scan (returnPath=vinReports).
   useFocusEffect(useCallback(() => {

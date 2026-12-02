@@ -1,0 +1,37 @@
+# Repository-root build context: only backend and PDF branding assets.
+**
+!backend/
+!backend/**
+!mobile/
+!mobile/assets/
+!mobile/assets/images/
+!mobile/assets/images/logo-tradeapp.png
+!mobile/assets/make-icons/
+!mobile/assets/make-icons/*.png
+
+# Never include environment files, host-local credentials, state or tests.
+**/.env
+**/.env.*
+**/.cors-origins
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*service-account*.json
+**/*service_account*.json
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.venv
+**/.git
+**/.data
+**/db-export
+**/*.sql.gz
+**/*.dump
+**/*.sqlite*
+backend/tests/
+backend/tests_docstore/
+**/.coverage
+**/htmlcov
+backend/vehicle_specs_kredo.json.gz.bak-*

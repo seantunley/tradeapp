@@ -150,7 +150,9 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
 
   // Reset everything whenever the modal is dismissed so the next open
   // starts from a clean form.
-  useEffect(() => {
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (!visible) {
       setVin("");
       setPlate("");
@@ -158,7 +160,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
       setResult(null);
       setError(null);
     }
-  }, [visible]);
+  }
 
   // Esc-to-close on web only. Native handles back-press through the
   // Modal's `onRequestClose` prop below.

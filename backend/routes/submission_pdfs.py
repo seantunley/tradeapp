@@ -1,10 +1,8 @@
 """Downloadable PDFs for a submission: the valuation, the reconditioning sheet and the profit analysis."""
 from __future__ import annotations
 
-import asyncio
-
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import Response
 from pdf_valuation import _build_valuation_pdf
 
 from core.auth import get_user_flexible
@@ -12,8 +10,7 @@ from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.deals import _compute_deal_profit, compute_bucket
-from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
-from core.storage import upload_pdf_bytes_to_cloudinary
+from core.pdf_support import _fmt_zar, _pdf_http, _prefetch_pdf_images
 from core.tenancy import owns
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from pdf_documents.profit import _build_profit_pdf
@@ -86,28 +83,10 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
         {"_id": 0},
     ).sort("created_at", -1).to_list(50)
 
-    # ----- Smart cache (Feb 2026) ---------------------------------
-    # Fingerprint the PDF-visible state. On a cache hit we 302 to the
-    # Cloudinary URL where the previous bytes live. On a miss we build
-    # fresh, upload (best-effort), and store the pointer back on the
-    # submission doc. Any upload failure is logged but does NOT block
-    # the download — stale cache is self-healing on next retry.
+    # Always built fresh: PDFs aren't stored (nothing is stored), and a legacy `pdf_cache_url` (an externally
+    # hosted copy from before) is never followed.
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # never print an AI result whose inputs changed since it was made
-    submitter_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
-    submitter = await db.users.find_one(
-        {"id": submitter_id}, {"_id": 0, "email": 1, "dealer_info": 1, "profile_pic": 1, "role": 1}
-    ) if submitter_id else None
-    dealership = await db.dealerships.find_one(
-        {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1}
-    ) if sub.get("dealership_id") else None
-    current_etag = _compute_valuation_pdf_etag(
-        sub, reports, cover_offers, expired=expired, submitter=submitter, dealership=dealership,
-    )
-    cached_etag = sub.get("pdf_cache_etag")
-    cached_url = sub.get("pdf_cache_url")
-    if cached_etag == current_etag and cached_url:
-        return RedirectResponse(url=cached_url, status_code=302)
 
     try:
         pdf_bytes = await _build_valuation_pdf(
@@ -116,24 +95,6 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
     except Exception as e:
         logger.exception("PDF generation failed")
         raise HTTPException(500, f"Failed to generate PDF: {e}")
-
-    # Fire-and-forget cache write — never block the dealer's download.
-    try:
-        secure_url = await asyncio.to_thread(upload_pdf_bytes_to_cloudinary, 
-            pdf_bytes,
-            folder="fourbuy/pdf-cache/valuations",
-            public_id=f"valuation_{sub['id']}",
-        )
-        if secure_url:
-            await db.submissions.update_one(
-                {"id": sub["id"]},
-                {"$set": {
-                    "pdf_cache_etag": current_etag,
-                    "pdf_cache_url": secure_url,
-                }},
-            )
-    except Exception:
-        logger.exception("PDF cache write failed — serving fresh bytes anyway")
 
     filename = f"valuation_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     # `inline` so mobile in-app browsers preview the PDF instead of prompting to

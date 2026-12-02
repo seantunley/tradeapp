@@ -132,6 +132,6 @@ def test_topology_statuses_come_from_what_is_measured():
     assert out["ai"]["status"] == "failed"                       # 3 of 10 refused (401/403/429 count; 404 would not)
     assert out["email"]["status"] == "failed" and "health probe failed" in out["email"]["source"]
     assert out["push"] == {"status": "unknown", "source": "no calls in the last 5 minutes"}
-    assert out["api"]["source"].startswith("no app requests") and out["database"]["source"].startswith("probed every 5 s")
+    assert out["api"]["source"].startswith("no app requests") and out["database"]["source"].startswith("Database probe")
     slow = measured_statuses(snap, [row("Kredo", 20, p95=3000)], th)
     assert slow["vehicle_reports"]["status"] == "degraded"       # nothing failed, but past the 2 s warning level

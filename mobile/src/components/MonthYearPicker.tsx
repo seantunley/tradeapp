@@ -60,20 +60,30 @@ export default function MonthYearPicker({
   const monthScrollRef = useRef<ScrollView | null>(null);
   const yearScrollRef = useRef<ScrollView | null>(null);
 
-  // Sync scroll offsets whenever the modal opens.
+  // Where the wheels start when the modal opens: the current value, else this month.
+  const openAt = () => {
+    const parsedNow = parseIso(value);
+    const yi = years.indexOf(parsedNow?.year ?? nowYear);
+    return { m: parsedNow?.month ?? new Date().getMonth(), yi: yi >= 0 ? yi : 0 };
+  };
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      const { m, yi } = openAt();
+      setMonthIndex(m);
+      setYearIndex(yi);
+    }
+  }
+  // Scroll the wheels there once the ScrollViews have laid out.
   useEffect(() => {
     if (!visible) return;
-    const parsedNow = parseIso(value);
-    const m = parsedNow?.month ?? new Date().getMonth();
-    const y = parsedNow?.year ?? nowYear;
-    const yi = years.indexOf(y);
-    setMonthIndex(m);
-    setYearIndex(yi >= 0 ? yi : 0);
-    // Defer scroll until the ScrollView has laid out.
-    setTimeout(() => {
+    const { m, yi } = openAt();
+    const t = setTimeout(() => {
       monthScrollRef.current?.scrollTo({ y: m * ITEM_HEIGHT, animated: false });
-      yearScrollRef.current?.scrollTo({ y: (yi >= 0 ? yi : 0) * ITEM_HEIGHT, animated: false });
+      yearScrollRef.current?.scrollTo({ y: yi * ITEM_HEIGHT, animated: false });
     }, 30);
+    return () => clearTimeout(t);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleConfirm = () => {

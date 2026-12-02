@@ -23,7 +23,11 @@ export function DeleteAccountModal({
   const [password, setPassword] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (visible) { setPassword(""); setReason(""); setBusy(false); } }, [visible]);
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) { setPassword(""); setReason(""); setBusy(false); }
+  }
   const confirm = async () => {
     if (!password) { toast.warning("Password required", "Enter your current password to confirm."); return; }
     setBusy(true);

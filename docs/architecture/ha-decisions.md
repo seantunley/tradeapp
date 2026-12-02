@@ -238,8 +238,8 @@ ADR-HA-1's external fencing is mandatory.
   - requests that can take 60 to 90 s (`backend/services/kredo_client.py:83`, `backend/services/landrover_osh.py:291`).
 - The web app is a static Expo export with the API URL baked in at build time (`scripts/dev.mjs:92-110`).
 - Native apps also use `EXPO_PUBLIC_BACKEND_URL`.
-- There are no provider-specific SDKs in business logic except Cloudinary, called directly in
-  `backend/routes/cartrust.py:299`.
+- There are no provider-specific SDKs in business logic. (Cloudinary, once called directly in `cartrust.py`, was
+  removed on 2 December 2026. Files are kept in PostgreSQL for development; private Cloudflare R2 comes with SEC-04.)
 
 **Decision**
 1. **The backend runs as a container on a long-running platform:** Railway as primary, with a standby provider to be
@@ -255,8 +255,8 @@ ADR-HA-1's external fencing is mandatory.
    - scheduling: ADR-HA-3, which is PostgreSQL and therefore portable;
    - telemetry: structured logs on stdout.
 
-   There is no new abstraction for a single implementation. The direct Cloudinary call in `cartrust.py` moves behind
-   `core/storage.py` when that file is next touched after #37.
+   There is no new abstraction for a single implementation. `core/storage.py` (store_image, store_photos,
+   store_pdf) is the only file seam; R2 replaces its bodies.
 4. Every secret is an environment variable, and file-based keys can also be given as contents (`push_direct.py`,
    gap matrix row 19). Every provider gets the same names.
 5. One build per commit SHA. Both providers deploy the same approved revision (brief 4.8).
@@ -370,7 +370,7 @@ ADR-HA-1's external fencing is mandatory.
    for a grace period at least as long as the router's probe interval plus its timeout, then stops. Background jobs
    stop taking new work and release their leases. The traffic manager must treat 503 on `ready` as "send no new
    requests", not "the server is dead": liveness stays 200 while draining.
-3. Optional integrations (OpenAI, Gemini, Resend, Cloudinary, Kredo, push) are never readiness dependencies.
+3. Optional integrations (OpenAI, Gemini, Resend, Kredo, push) are never readiness dependencies.
 4. Probes are bounded: no fan-out and a fixed timeout. Public responses contain no hostnames, connection strings,
    versions or error text.
 5. The platform liveness probe uses `/api/health/live`; the load balancer and deploy gate use `/api/health/ready`.

@@ -18,7 +18,7 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.tenancy import dealership_scope, owns, visible_dealerships
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket
-from core.storage import _looks_like_base64_image, _valid_front_photo, upload_image_to_cloudinary, upload_photos_dict_to_cloudinary
+from core.storage import _looks_like_base64_image, _valid_front_photo, store_image, store_photos
 from core.util import agreement_is_current, is_billable, now_utc
 from models.submission import VehicleSubmission
 from services.submission_builder import _build_submission_doc, next_version_reference
@@ -344,7 +344,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         # Only expose the front photo if it looks like a real image. Sub-500
         # byte base64 payloads are almost certainly 1x1 placeholder pixels
         # that would render as an ugly blank square on the mobile card.
-        # Cloudinary URLs are short (~130 chars) so we accept any http(s) URL.
+        # Any http(s) URL is accepted.
         front = photos.get("front") or None
         s["front_photo"] = _valid_front_photo(front)
         # Rev C (Feb 2026) — additive alias fields so the new web

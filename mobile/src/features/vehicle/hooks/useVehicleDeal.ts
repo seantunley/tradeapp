@@ -63,51 +63,21 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // Whenever the server-side `sub.deal` changes, mirror BOTH the tri-
   // state choices and the numeric fields into the local form state so
   // the UI reflects persisted values on load.
-  useEffect(() => {
-    const d = sub?.deal as DealInfo | null | undefined;
-    setDealDoneChoice(
-      d?.done === true ? "yes" : d?.done === false ? "no" : "pending",
-    );
-    // Stage 2 default when the deal is done but no sale answer yet is
-    // "no" (Not yet) — no "pending" option per user spec. When the
-    // deal isn't done, Stage 2 is hidden anyway so the value is moot.
-    setDealSoldChoice(
-      d?.sold === true
-        ? "yes"
-        : d?.sold === false
-          ? "no"
-          : d?.done === true
-            ? "no"
-            : "pending",
-    );
-    setDealPurchaseInput(
-      d?.purchase_price_zar != null
-        ? formatMoneyString(String(d.purchase_price_zar))
-        : ""
-    );
-    setDealReconInput(
-      d?.recon_cost_zar != null
-        ? formatMoneyString(String(d.recon_cost_zar))
-        : ""
-    );
-    setDealSaleInput(
-      d?.sale_price_zar != null
-        ? formatMoneyString(String(d.sale_price_zar))
-        : ""
-    );
-    setDealOfferInput(
-      d?.dealer_offer_zar != null
-        ? formatMoneyString(String(d.dealer_offer_zar))
-        : ""
-    );
-  }, [
-    sub?.deal?.done,
-    sub?.deal?.sold,
-    sub?.deal?.purchase_price_zar,
-    sub?.deal?.recon_cost_zar,
-    sub?.deal?.sale_price_zar,
-    sub?.deal?.dealer_offer_zar,
-  ]);
+  const serverDeal = sub?.deal as DealInfo | null | undefined;
+  const dealKey = JSON.stringify([serverDeal?.done, serverDeal?.sold, serverDeal?.purchase_price_zar, serverDeal?.recon_cost_zar, serverDeal?.sale_price_zar,
+                                  serverDeal?.dealer_offer_zar]);
+  const [seenDealKey, setSeenDealKey] = useState<string | null>(null);
+  if (dealKey !== seenDealKey) {
+    setSeenDealKey(dealKey);
+    setDealDoneChoice(serverDeal?.done === true ? "yes" : serverDeal?.done === false ? "no" : "pending");
+    // Stage 2 default when the deal is done but no sale answer yet is "no" (Not yet): no "pending" option per user
+    // spec. When the deal isn't done, Stage 2 is hidden anyway so the value is moot.
+    setDealSoldChoice(serverDeal?.sold === true ? "yes" : serverDeal?.sold === false ? "no" : serverDeal?.done === true ? "no" : "pending");
+    setDealPurchaseInput(serverDeal?.purchase_price_zar != null ? formatMoneyString(String(serverDeal.purchase_price_zar)) : "");
+    setDealReconInput(serverDeal?.recon_cost_zar != null ? formatMoneyString(String(serverDeal.recon_cost_zar)) : "");
+    setDealSaleInput(serverDeal?.sale_price_zar != null ? formatMoneyString(String(serverDeal.sale_price_zar)) : "");
+    setDealOfferInput(serverDeal?.dealer_offer_zar != null ? formatMoneyString(String(serverDeal.dealer_offer_zar)) : "");
+  }
   const parseMoneyInput = (raw: string): number | null => {
     // Accept "R 450 000", "450,000", "450000.50" — strips spaces, commas
     // and any leading "R". Returns null when the field is empty.
@@ -189,11 +159,9 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // answer — either "yes" (sold) or "no" (not yet). If it's still on
   // the initial "pending" default from before Stage 1 was answered,
   // drop it to "no" so the buttons visibly reflect the correct state.
-  useEffect(() => {
-    if (dealDoneChoice === "yes" && dealSoldChoice === "pending") {
-      setDealSoldChoice("no");
-    }
-  }, [dealDoneChoice, dealSoldChoice]);
+  if (dealDoneChoice === "yes" && dealSoldChoice === "pending") {
+    setDealSoldChoice("no");
+  }
   const choiceToApi = (c: OutcomeChoice): boolean | null =>
     c === "yes" ? true : c === "no" ? false : null;
   const dealFinancialsDirty = useMemo(() => {
