@@ -1,5 +1,8 @@
 -- Apply only to a dedicated operations database, never automatically at application startup.
 BEGIN;
+-- One upgrade at a time (#111): two runs at once wait for each other instead of racing on CREATE ... IF NOT EXISTS.
+-- Everything below is one transaction, so a failure part-way leaves the previous version untouched.
+SELECT pg_advisory_xact_lock(hashtext('tradeapp-ops-schema'));
 CREATE SCHEMA IF NOT EXISTS ops;
 CREATE TABLE IF NOT EXISTS ops.snapshots (
  instance text PRIMARY KEY, observed_at timestamptz NOT NULL, payload jsonb NOT NULL
@@ -52,5 +55,16 @@ WHERE i.resolved_at IS NULL AND i.notified_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM ops.alert_events e WHERE e.incident_id=i.id);
 -- The schema version the application checks before it writes (core/operations_store.SCHEMA_VERSION).
 CREATE TABLE IF NOT EXISTS ops.meta (key text PRIMARY KEY, value text NOT NULL);
-INSERT INTO ops.meta VALUES ('schema_version','4') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value;
+-- Schema 5 (#111). A replayed alert is marked, so the receiver can tell history from the latest state.
+ALTER TABLE ops.alert_events ADD COLUMN IF NOT EXISTS replayed_at timestamptz;
+-- Operator actions across the two databases (replay, retire) by an id the console chose: a repeat with the same id
+-- returns the recorded result, and an unknown outcome (a timeout) can be looked up.
+CREATE TABLE IF NOT EXISTS ops.operator_actions (
+ action_id text PRIMARY KEY, kind text NOT NULL, actor_id text NOT NULL, reason text NOT NULL,
+ result jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now()
+);
+-- This operations database's own name for its alerts' idempotency keys: made once, never changed by a restore of
+-- another environment's database or by APP_ENV.
+INSERT INTO ops.meta VALUES ('namespace', gen_random_uuid()::text) ON CONFLICT (key) DO NOTHING;
+INSERT INTO ops.meta VALUES ('schema_version','5') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value;
 COMMIT;
