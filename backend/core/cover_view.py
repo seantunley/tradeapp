@@ -31,9 +31,10 @@ Free text is refused unless classified here:
 All allowed text is length-capped and also passes `_text`, which hides e-mail addresses and long digit runs:
 defence in depth, not the boundary.
 
-Images: inline photos only (Cloudinary is not used, 2 December 2026; any outside address is dropped): a
-data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
-camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB. The six
+Images: an inline data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
+camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB; or an existing link to a Cloudinary-hosted image
+(https://res.cloudinary.com/<cloud>/image/upload/..., query and fragment removed) from data made before Cloudinary was
+removed on 2 December 2026: shown as before, never created now. The six
 known photo slots, five photos per reconditioning line. Raw upstream error text is never passed on."""
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ import base64
 import io
 import re
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
 PHOTO_SLOTS = ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior")
 # The app's fixed choices (models/submission.py, mobile/src/features/submit/options.ts).
@@ -120,14 +122,20 @@ def _list(f: Field, cap: int) -> Field:  # entries with nothing allowed in them 
 
 
 # Images ------------------------------------------------------------------------------------------------------
+_LEGACY_CLOUDINARY = re.compile(r"/[\w-]+/image/upload/[\w\-./,%]+")
 _DATA_IMAGE = re.compile(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)")
 
 
 def _image(v: Any) -> Optional[str]:
     if not isinstance(v, str) or len(v) > 3_000_000:
         return None
-    # Files are kept in the database for now (core.storage); private R2 links come with SEC-04.
-    return _data_image(v) if v.startswith("data:") else None
+    if v.startswith("data:"):
+        return _data_image(v)
+    # New files stay in the database (core.storage); existing Cloudinary links (imported data) still show.
+    u = urlsplit(v.strip())
+    if u.scheme != "https" or u.netloc != "res.cloudinary.com" or not _LEGACY_CLOUDINARY.fullmatch(u.path) or len(v) > 1000:
+        return None
+    return f"https://res.cloudinary.com{u.path}"
 
 
 MAX_INLINE_PIXELS = 25_000_000   # a 3 MB photo that declares more is a decompression bomb, not a photo
