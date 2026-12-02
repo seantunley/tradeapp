@@ -1,4 +1,5 @@
 import ssl
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from core import ops_jobs, ops_tls, ops_alerts
@@ -29,8 +30,8 @@ def test_proxy_tls_is_not_overridden_by_postgresql_session():
     assert ops_tls.client_tls(connection())["status"] == "ok"
     assert ops_tls.server_tls({"ssl": False, "version": None, "cipher": None})["status"] == "provider"
     assert ops_tls.server_tls(None)["status"] == "not_measured"
-    assert ops_tls.client_tls(connection(verified=False))["status"] == "fail"
-    assert ops_tls.client_tls(connection(encrypted=False))["status"] == "fail"
+    assert ops_tls.client_tls(connection(verified=False), required=True)["status"] == "fail"
+    assert ops_tls.client_tls(connection(encrypted=False), required=True)["status"] == "fail"
     assert ops_tls.client_tls(None)["status"] == "not_measured"
 
 
@@ -43,7 +44,7 @@ def test_transport_alert_and_latency_denominator():
     incidents, clear = evaluate(ops_tls.client_tls(connection()))
     assert "database_tls" in clear
     assert any("11 requests" in i["message"] and "POST /api/auth/login" in i["message"] for i in incidents)
-    incidents, clear = evaluate(ops_tls.client_tls(connection(encrypted=False)))
+    incidents, clear = evaluate(ops_tls.client_tls(connection(encrypted=False), required=True))
     assert any(i["service"] == "database_tls" and i["severity"] == "P1" for i in incidents)
     assert "database_tls" not in clear
     _, clear = evaluate(ops_tls.client_tls(None))
@@ -62,3 +63,37 @@ def test_worker_success_not_replaced_by_failed_run(monkeypatch):
     assert reading["last_success"] == success
     assert reading["last_error"] == "RuntimeError"
     assert reading["backlog"] is None and reading["next_run"]
+
+
+def test_tls_exemption_is_not_an_incident_or_recovery(monkeypatch):
+    for mode, host in [("development", "db.example"), ("production", "127.0.0.1"),
+                       ("production", "localhost"), ("production", "[::1]")]:
+        monkeypatch.setenv("APP_ENV", mode)
+        monkeypatch.setenv("DATABASE_URL", f"postgresql://u:p@{host}/db")
+        tls = ops_tls.client_tls(connection(encrypted=False))
+        assert tls["status"] == "not_required"
+        incidents, clear = ops_alerts.evaluate(db={"status": "healthy", "tls": tls},
+                                               api={}, probes=[], jobs=[], flows=[], th=merged(None))
+        assert not any(i["service"] == "database_tls" for i in incidents)
+        assert "database_tls" not in clear
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db.example/db?sslmode=verify-full")
+    assert ops_tls.client_tls(connection(encrypted=False))["status"] == "fail"
+
+
+def test_worker_hung_or_overdue_is_not_healthy():
+    now = datetime.now(timezone.utc)
+    old = (now - timedelta(hours=36)).isoformat()
+    future = (now + timedelta(minutes=15)).isoformat()
+    base = {"id": "billing_scheduler", "status": "running", "last_success": old, "interval_seconds": 900}
+    hung = {**base, "in_progress": True, "last_attempt": old}
+    overdue = {**base, "in_progress": False, "next_run": old}
+    good = {**base, "in_progress": False, "next_run": future}
+    disabled = {"id": "trash_retention", "status": "disabled"}
+    for row in (hung, overdue):
+        assert ops_jobs.assess(row, now)[0] == "failed"
+        incidents, clear = ops_alerts.evaluate(db={}, api={}, probes=[], jobs=[row, disabled], flows=[], th=merged(None))
+        assert any(i["service"] == "background_jobs" for i in incidents)
+        assert "background_jobs" not in clear
+    assert ops_jobs.service_health([good, disabled], now) == "healthy"
+    assert ops_jobs.service_health([disabled], now) == "unknown"
