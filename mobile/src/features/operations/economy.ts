@@ -6,3 +6,8 @@ export function manualMonitoring() {
 }
 
 export const OperationsRefresh = createContext({ revision: 0, refresh: () => {} });
+
+/** Give deliberate cold-start reads time to finish; normal mode remains unchanged. */
+export function monitoringTimeout(normal: number) {
+  return manualMonitoring() ? 45000 : normal;
+}
