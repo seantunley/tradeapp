@@ -487,7 +487,11 @@ function ArrearsToggle({ dealershipId, value, onChanged, styles, colors }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState(value);
-  useEffect(() => { setLocal(value); }, [value]);
+  const [seenValue, setSeenValue] = useState(value);
+  if (value !== seenValue) {
+    setSeenValue(value);
+    setLocal(value);
+  }
   const flip = async () => {
     if (busy) return;
     const target = !local;

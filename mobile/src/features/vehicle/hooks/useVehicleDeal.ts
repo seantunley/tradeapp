@@ -196,11 +196,9 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // answer — either "yes" (sold) or "no" (not yet). If it's still on
   // the initial "pending" default from before Stage 1 was answered,
   // drop it to "no" so the buttons visibly reflect the correct state.
-  useEffect(() => {
-    if (dealDoneChoice === "yes" && dealSoldChoice === "pending") {
-      setDealSoldChoice("no");
-    }
-  }, [dealDoneChoice, dealSoldChoice]);
+  if (dealDoneChoice === "yes" && dealSoldChoice === "pending") {
+    setDealSoldChoice("no");
+  }
   const choiceToApi = (c: OutcomeChoice): boolean | null =>
     c === "yes" ? true : c === "no" ? false : null;
   const dealFinancialsDirty = useMemo(() => {

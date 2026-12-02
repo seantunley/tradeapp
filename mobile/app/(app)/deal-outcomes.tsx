@@ -101,11 +101,13 @@ export default function DealOutcomesScreen() {
 
   // Keep the pill selection in sync if the user navigates back to the
   // dashboard and taps a different bucket without unmounting the route.
-  useEffect(() => {
+  const [seenBucket, setSeenBucket] = useState(bucketParam);
+  if (bucketParam !== seenBucket) {
+    setSeenBucket(bucketParam);
     if (bucketParam === "pending" || bucketParam === "deal_done" || bucketParam === "no_deal") {
       setBucket(bucketParam as Bucket);
     }
-  }, [bucketParam]);
+  }
 
   const load = useCallback(async () => {
     try {

@@ -91,15 +91,13 @@ export default function GiveCoverScreen() {
   // back-arrow on a covered vehicle detail returns via
   // /cover?tab=given so the pricing agent lands back on the same
   // list they came from.
-  useEffect(() => {
-    if (
-      params?.tab === "given" ||
-      params?.tab === "available" ||
-      params?.tab === "declined"
-    ) {
+  const [seenTab, setSeenTab] = useState(params?.tab);
+  if (params?.tab !== seenTab) {
+    setSeenTab(params?.tab);
+    if (params?.tab === "given" || params?.tab === "available" || params?.tab === "declined") {
       setTab(params.tab as Tab);
     }
-  }, [params?.tab]);
+  }
 
   const load = useCallback(async (opts?: { silent?: boolean }) => {
     // `silent` — used by the on-focus refresh and interval polling. We

@@ -56,7 +56,6 @@ export default function ScanScreen() {
       await storage.removeItem(SCAN_PHOTO_KEY);
     })();
     mountedAtRef.current = Date.now();
-    setScanned(null);
   }, []);
 
   useEffect(() => {

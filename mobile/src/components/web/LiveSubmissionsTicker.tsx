@@ -19,6 +19,7 @@
 // name + year/make/model + action + id + created_at. Public
 // submissions are already anonymised to "Someone" / "" server-side.
 
+import { usePrefersReducedMotion } from "@/src/hooks/usePrefersReducedMotion";
 import React, {
   useCallback,
   useEffect,
@@ -64,19 +65,6 @@ function ensureKeyframesInjected() {
   document.head.appendChild(el);
 }
 
-function usePrefersReducedMotion(): boolean {
-  const [reduce, setReduce] = useState<boolean>(false);
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined") return;
-    const mql = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!mql) return;
-    setReduce(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => setReduce(e.matches);
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, []);
-  return reduce;
-}
 
 function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState<boolean>(true);

@@ -37,13 +37,16 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   // Sync local state whenever a new dealer is opened.
-  useEffect(() => {
-    if (!dealer) return;
-    setProfilePic(dealer.profile_pic ?? null);
-    setCoverPhoto(dealer.cover_photo ?? null);
-    setDirty(false);
-    setError(null);
-  }, [dealer]);
+  const [seenDealer, setSeenDealer] = useState<typeof dealer | undefined>(undefined);
+  if (dealer !== seenDealer) {
+    setSeenDealer(dealer);
+    if (dealer) {
+      setProfilePic(dealer.profile_pic ?? null);
+      setCoverPhoto(dealer.cover_photo ?? null);
+      setDirty(false);
+      setError(null);
+    }
+  }
 
   const pick = async (kind: "profile" | "cover") => {
     try {

@@ -23,6 +23,7 @@
 //     the first active slot is shown statically.
 //   • Single `aria-roledescription="advertisement"` region.
 
+import { usePrefersReducedMotion } from "@/src/hooks/usePrefersReducedMotion";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -48,19 +49,6 @@ interface Props {
 const ROTATION_MS = 8000;
 const CROSSFADE_MS = 400;
 
-function usePrefersReducedMotion(): boolean {
-  const [reduce, setReduce] = useState<boolean>(false);
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined") return;
-    const mql = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!mql) return;
-    setReduce(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => setReduce(e.matches);
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, []);
-  return reduce;
-}
 
 function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState<boolean>(true);
@@ -101,11 +89,9 @@ export default function HeroAdRotator({ activeAds }: Props) {
     docVisible;
 
   // Clamp currentIndex if the ad list shrinks while we're rotating.
-  useEffect(() => {
-    if (currentIndex >= activeAds.length && activeAds.length > 0) {
-      setCurrentIndex(0);
-    }
-  }, [activeAds.length, currentIndex]);
+  if (currentIndex >= activeAds.length && activeAds.length > 0) {
+    setCurrentIndex(0);
+  }
 
   const scheduleNext = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
