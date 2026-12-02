@@ -72,7 +72,7 @@ export type Snapshot = {
   features?: { security: boolean };
   shared: { instances: Instance[]; incidents: StoredIncident[];
     /** Alert delivery: events waiting, the oldest one's wait, and how many were given up on in 7 days. */
-    outbox?: { pending: number; oldest_seconds: number | null; dead: number } } | null;
+    outbox?: { pending: number; oldest_seconds: number | null; dead: number; oldest_dead_seconds?: number | null } } | null;
 };
 
 export type HistoryPoint = { instance: string; at: string; database_ms: number | null; api_p95_ms: number | null };

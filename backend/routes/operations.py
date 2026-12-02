@@ -299,17 +299,31 @@ async def history(response: Response, hours: int = Query(1, ge=1, le=168), _admi
         raise HTTPException(503, "Operations history unavailable") from None
 
 
+# Chosen by the console for each operator action (#111): a repeat with the same id returns the recorded result, and
+# after a timeout GET /operator-actions/{id} says whether it happened.
+ActionId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+
+
 class RetiredClosure(Acknowledgement):
     instance: str = Field(min_length=1, max_length=64)  # the server the operator saw: a different one is refused
     reason: str = Field(min_length=5, max_length=500)
+    action_id: ActionId | None = None
 
 
 class StoppedRetirement(BaseModel):
     instances: list[str] = Field(min_length=1, max_length=100)  # exactly the stopped servers the operator saw
     reason: str = Field(min_length=5, max_length=500)
+    action_id: ActionId | None = None
 
 
-async def _retire(instances: list[str], reason: str, current: dict, incident_id: str | None = None) -> int:
+class AlertReplay(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=500)]
+    limit: int = Field(50, ge=1, le=200)  # at most this many, oldest first
+    action_id: ActionId
+
+
+async def _retire(instances: list[str], reason: str, current: dict, incident_id: str | None = None,
+                  action_id: str | None = None) -> int:
     """Retiring closes incidents, so it is held to the operator policy (core/ops_operator): checked at the start,
     and again on the actor's locked row while the retirement runs. The store retires only if every named server is
     still not reporting (all or nothing)."""
@@ -324,11 +338,11 @@ async def _retire(instances: list[str], reason: str, current: dict, incident_id:
         async with asyncio.timeout(10):
             async with docstore.transaction(app_db):  # the actor's row stays locked until the retirement is done
                 await ops_operator.confirm(app_db, current)
-                closed = await store.retire_servers(instances, str(current["id"]), reason, incident_id)
+                closed = await store.retire_servers(instances, str(current["id"]), reason, incident_id, action_id)
     except HTTPException:
         raise
     except TimeoutError:
-        raise HTTPException(504, "No answer in time: reload to see whether the servers were retired.") from None
+        raise HTTPException(504, "No answer in time: checking whether the servers were retired.") from None
     except Exception:
         raise HTTPException(503, "Operations store unavailable") from None
     if closed is None:
@@ -339,26 +353,55 @@ async def _retire(instances: list[str], reason: str, current: dict, incident_id:
 @router.post("/incidents/close-retired")
 async def close_retired(body: RetiredClosure, current: dict = Depends(ops_operator.operator)):
     """Retire the server that raised this incident (it has stopped reporting): closes everything it raised."""
-    return {"closed": await _retire([body.instance], body.reason, current, body.incident_id)}
+    return {"closed": await _retire([body.instance], body.reason, current, body.incident_id, body.action_id)}
 
 
 @router.post("/incidents/retire-stopped")
 async def retire_stopped(body: StoppedRetirement, current: dict = Depends(ops_operator.operator)):
     """Retire the stopped servers the operator lists, closing all they raised (with the reason)."""
-    return {"closed": await _retire(sorted(set(body.instances)), body.reason, current), "retired": len(set(body.instances))}
+    return {"closed": await _retire(sorted(set(body.instances)), body.reason, current, action_id=body.action_id),
+            "retired": len(set(body.instances))}
 
 
 @router.post("/alerts/replay-failed")
-async def replay_failed_alerts(current: dict = Depends(ops_operator.operator)):
-    """Queue the alerts that were given up on again (after the webhook is fixed). Operator only."""
+async def replay_failed_alerts(body: AlertReplay, current: dict = Depends(ops_operator.operator)):
+    """Queue up to `limit` alerts that were given up on again (after the webhook is fixed), oldest first. Operator
+    only, with a reason; recorded with who and why in the operations store (with the replay) and the audit log, and
+    held to one deadline. On a timeout, GET /operator-actions/{action_id} says whether it happened (#111)."""
     import docstore
+    import governance
     from core.db import db as app_db
-    async with docstore.transaction(app_db):
-        await ops_operator.confirm(app_db, current)
-        try:
-            return {"queued": await store.replay_failed_alerts()}
-        except Exception:
-            raise HTTPException(503, "Operations store unavailable") from None
+    try:
+        async with asyncio.timeout(10):
+            async with docstore.transaction(app_db):
+                await ops_operator.confirm(app_db, current)
+                queued = await store.replay_failed_alerts(str(current["id"]), body.reason, body.limit, body.action_id)
+                if queued is None:
+                    raise HTTPException(503, "Operations store unavailable")
+                await governance.record("ops_alert_replay", f"Replayed {queued} failed alert(s): {body.reason}",
+                                        entity_type="operations", entity_id=body.action_id,
+                                        details={"queued": queued, "limit": body.limit, "reason": body.reason}, db=app_db)
+    except HTTPException:
+        raise
+    except TimeoutError:
+        raise HTTPException(504, "No answer in time: check the action before replaying again.") from None
+    except Exception:
+        raise HTTPException(503, "Operations store unavailable") from None
+    return {"queued": queued, "action_id": body.action_id}
+
+
+@router.get("/operator-actions/{action_id}")
+async def operator_action(action_id: str, response: Response, _admin: dict = Depends(require_admin)):
+    """Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer
+    instead of a guess. 404: it never happened, so trying again is safe."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        got = await store.operator_action(action_id)
+    except Exception:
+        raise HTTPException(503, "Operations store unavailable") from None
+    if got is None:
+        raise HTTPException(404, "No such action: it didn't happen, so it is safe to try again.")
+    return got
 
 
 @router.get("/deployments")
