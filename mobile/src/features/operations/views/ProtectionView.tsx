@@ -9,7 +9,7 @@ import { Card, Empty, StatusLabel, useLayout, useOpsStyles } from "../ui";
 
 const STATUS: Record<EncryptionCheck["status"], [Level, string]> = {
   ok: ["ok", "Encrypted / present"], warn: ["warn", "Attention"], fail: ["down", "Failing"],
-  provider: ["none", "Provider-managed"], not_measured: ["none", "Not measured"],
+  provider: ["none", "Provider-managed"], not_required: ["none", "Not required by policy"], not_measured: ["none", "Not measured"],
 };
 
 /** Encryption checked from the server, and backup status: what protects the data if something goes wrong. */
@@ -54,10 +54,11 @@ export function ProtectionView() {
           <StatusLabel level={backups.status === "healthy" ? "ok" : backups.status === "failed" ? "down" : "none"}
             label={`${backups.status} · ${backups.source}`} />
         ) : <Empty icon="archive-outline" title={topo.failing ? "Backup status unavailable. Retrying." : "Loading"} />}
+        {backups?.status === "healthy" ? <Text style={s.meta}>Configured probe passed; this alone does not attest to a backup or restore date.</Text> : null}
         <Text style={s.meta}>Protected resource: primary PostgreSQL database.</Text>
-        <Text style={s.meta}>Last successful backup: not independently reported.</Text>
-        <Text style={s.meta}>Independent encrypted copy: not independently reported.</Text>
-        <Text style={s.meta}>Last restore exercise: not independently reported.</Text>
+        <Text style={s.meta}>Last successful backup: not reported by this endpoint.</Text>
+        <Text style={s.meta}>Independent encrypted copy: not reported by this endpoint.</Text>
+        <Text style={s.meta}>Last restore exercise: not reported by this endpoint.</Text>
       </Card>
     </View>
   );
