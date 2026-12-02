@@ -1813,8 +1813,12 @@ async def _monthly_scheduler_loop() -> None:
     per dealership and period (unique index), so the marker only saves repeated work."""
     logger.info("Monthly invoice scheduler started")
     import governance
+    from core import ops_jobs
     governance._system_actor.set("billing-scheduler")
     while True:
+        ops_jobs.start('billing_scheduler')
+        error = None
+        backlog = None
         try:
             year, month = _prior_month_sast()
             key = f"monthly_invoice:{year:04d}-{month:02d}"
@@ -1822,6 +1826,8 @@ async def _monthly_scheduler_loop() -> None:
             if not marker.get("completed", "ran_at" in marker):  # markers written before 2026-11-30 mean it ran
                 logger.info("Monthly invoice batch triggered by scheduler (period=%s-%02d)", year, month)
                 result = await run_monthly_invoice_batch(year, month)
+                if result["failed"]:
+                    error = "MonthlyBatchIncomplete"
                 await _db.billing_scheduler.update_one(
                     {"_id": key},
                     {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
@@ -1831,15 +1837,25 @@ async def _monthly_scheduler_loop() -> None:
             day_key = f"reconcile:{datetime.now(SAST).date().isoformat()}"
             if not (await _db.billing_scheduler.find_one({"_id": day_key}) or {}).get("completed"):
                 result = await reconcile_uninvoiced_charges()
+                if result["failed"]:
+                    error = "ReconciliationIncomplete"
                 await _db.billing_scheduler.update_one(
                     {"_id": day_key}, {"$set": {"ran_at": _now_utc(), "result": result, "completed": result["failed"] == 0}},
                     upsert=True)
             await retry_failed_invoice_emails()
             await release_stale_in_flight()  # purchases cut off before their vendor answered: released, not charged
+            # This backlog is retryable invoice emails only, not all billing work.
+            try:
+                backlog = await _billing_asyncio.wait_for(_db.dealer_invoices.count_documents(
+                    {"email_status": "failed", "email_attempts": {"$lt": 5}}), timeout=2)
+            except Exception:
+                pass  # missing telemetry must not fail the scheduler
         except _billing_asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            error = type(exc).__name__
             logger.exception("Monthly scheduler iteration errored")  # never let a bad iteration kill the loop
+        ops_jobs.finish('billing_scheduler', 15 * 60, error=error, backlog=backlog)
         await _billing_asyncio.sleep(15 * 60)
 
 
