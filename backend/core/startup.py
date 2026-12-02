@@ -133,6 +133,24 @@ async def _merge_legacy_password_hash() -> None:
         await db.users.update_one({"id": u["id"]}, fix)
 
 
+async def _first_security_operator() -> None:
+    """Only another admin can grant the security operator permission, and the app seeds a single admin, so a new
+    server would have no way to get its first operator. Grant it to the seeded admin, once: only while no admin has
+    ever had the permission set (granted or removed). After that, removing the last operator stays removed."""
+    if await db.users.find_one({"role": "admin", "security_operator": {"$exists": True}}, {"_id": 0, "id": 1}):
+        return
+    admin = await db.users.find_one({"email": ADMIN_EMAIL.lower(), "role": "admin"}, {"_id": 0, "id": 1})
+    if not admin:
+        return
+    await db.users.update_one({"id": admin["id"]}, {"$set": {
+        "security_operator": True, "security_operator_by": "bootstrap", "security_operator_at": now_utc()}})
+    import governance
+    await governance.record("security.operator_granted", "Security operator granted to the seeded admin (first operator)",
+                            entity_type="users", entity_id=admin["id"], db=db,
+                            details={"reason": "No admin had the permission; only another admin can grant it."})
+    logger.warning("Security operator granted to the seeded admin: this server had none (first operator).")
+
+
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
@@ -165,6 +183,7 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    await _first_security_operator()
     from core import field_crypto
     await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
     import governance
