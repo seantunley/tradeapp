@@ -1,0 +1,72 @@
+name: Container validation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tradeapp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build backend container
+        run: docker build -t tradeapp-api:ci backend
+      - name: Verify non-root Chromium and dependencies
+        run: |
+          docker run --rm tradeapp-api:ci python -m pip check
+          docker run --rm tradeapp-api:ci python -c "import os; assert os.getuid() != 0; from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(args=['--disable-dev-shm-usage']); page=b.new_page(); page.set_content('<h1>OK</h1>'); assert page.locator('h1').inner_text()=='OK'; b.close(); p.stop()"
+      - name: Boot container on disposable PostgreSQL 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker logs tradeapp-ci; docker rm -f tradeapp-ci' EXIT
+          docker run -d --name tradeapp-ci --network host \
+            -e APP_ENV=development \
+            -e DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test \
+            -e DB_NAME=tradeapp_container_ci -e DB_POOL_SIZE=10 -e PORT=8000 \
+            -e JWT_SECRET="$(openssl rand -hex 48)" \
+            -e PUBLIC_PDF_SECRET="$(openssl rand -hex 48)" \
+            -e ADMIN_PASSWORD="$(openssl rand -hex 24)" \
+            -e ADMIN_EMAIL=container-ci@example.invalid \
+            -e LIVE_LISTINGS_ENABLED=false -e AI_CHATGPT_SUBSCRIPTION=off \
+            -e THREAT_DETECTION_MODE=observe -e KREDO_CARTRUST_SKIP_HMAC=false \
+            tradeapp-api:ci
+          for i in $(seq 1 150); do
+            if curl -fsS --max-time 5 http://127.0.0.1:8000/api/operations/ready > /tmp/tradeapp-ready.json; then
+              jq -e '.status == "ready" and .checks.database == "writable" and .checks.schema == "present"' /tmp/tradeapp-ready.json
+              curl -fsS --max-time 5 http://127.0.0.1:8000/api/operations/live
+              exit 0
+            fi
+            test "$(docker inspect -f '{{.State.Running}}' tradeapp-ci)" = true
+            sleep 2
+          done
+          exit 1
+      - name: Scan image for fixable high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: tradeapp-api:ci
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          scan-type: image
+          scanners: vuln
