@@ -76,11 +76,11 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
             add("P2", probe["id"], "Its configured health check failed", obs)
         elif probe.get("status") == "healthy":
             clear[probe["id"]] = obs
-    failed = [j for j in jobs if j.get("status") == "failed"]
+    failed = [j for j in jobs if j.get("status") == "failed" or j.get("last_error")]
     if failed:
-        add("P2", "background_jobs", "Stopped with an error: " + ", ".join(
-            f"{j['id']} ({j.get('error') or 'error'})" for j in failed), reading)
-    elif jobs and all(j.get("status") == "running" for j in jobs):
+        add("P2", "background_jobs", "Worker failed or last check incomplete: " + ", ".join(
+            f"{j['id']} ({j.get('error') or j.get('last_error') or 'error'})" for j in failed), reading)
+    elif jobs and all(j.get("status") == "disabled" or (j.get("status") == "running" and j.get("last_success")) for j in jobs):
         clear["background_jobs"] = reading
 
     # Each provider on its own: a busy healthy one can't hide another that is down.
