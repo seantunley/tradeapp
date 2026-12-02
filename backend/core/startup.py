@@ -154,6 +154,10 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    from core import field_crypto
+    await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
+    import governance
+    await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

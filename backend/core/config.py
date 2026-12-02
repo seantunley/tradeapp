@@ -107,6 +107,12 @@ MFA_ENCRYPTION_KEY = os.environ.get("MFA_ENCRYPTION_KEY", "").strip()
 if IS_PRODUCTION and not MFA_ENCRYPTION_KEY:
     raise RuntimeError("In production MFA_ENCRYPTION_KEY is required (generate one with: python -c \"from "
                        "cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\").")
+# Encrypts SA ID numbers and bank account numbers (SEC-03, core/field_crypto.py): base64 of 32 random bytes. Several,
+# comma-separated, to rotate (the first encrypts, all decrypt). Production refuses to start without it.
+FIELD_ENCRYPTION_KEYS = [k.strip() for k in os.environ.get("FIELD_ENCRYPTION_KEY", "").split(",") if k.strip()]
+if IS_PRODUCTION and not FIELD_ENCRYPTION_KEYS:
+    raise RuntimeError("In production FIELD_ENCRYPTION_KEY is required (generate one with: python -c \"import base64, "
+                       "os; print(base64.b64encode(os.urandom(32)).decode())\").")
 
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
