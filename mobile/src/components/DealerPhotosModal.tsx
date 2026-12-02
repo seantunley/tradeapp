@@ -262,7 +262,6 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
 
 const makeStyles = (colors: Palette, isWide: boolean) => StyleSheet.create({
   backdrop: {
-    flex: 1,
     backgroundColor: "rgba(0,0,0,0.85)",
     ...popupBackdrop,
   },

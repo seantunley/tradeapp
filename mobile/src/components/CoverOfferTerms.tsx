@@ -186,7 +186,6 @@ export function CoverOfferTermsButton({
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     backdrop: {
-      flex: 1,
       ...popupBackdrop,
       backgroundColor: "rgba(0,0,0,0.55)",
     },
