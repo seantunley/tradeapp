@@ -32,8 +32,7 @@ jobs:
         run: docker build --pull -f backend/Dockerfile -t tradeapp-api:ci .
       - name: Verify non-root Chromium and dependencies
         run: |
-          docker run --rm tradeapp-api:ci python -m pip check
-          docker run --rm tradeapp-api:ci python -c "import os; assert os.getuid() != 0; assert not os.path.exists('/app/backend/.cors-origins'); assert not os.access('/app/backend/server.py', os.W_OK); from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(args=['--disable-dev-shm-usage']); page=b.new_page(); page.set_content('<h1>OK</h1>'); assert page.locator('h1').inner_text()=='OK'; b.close(); p.stop()"
+          docker run --rm tradeapp-api:ci python -c "import os, importlib.util; assert importlib.util.find_spec('pip') is None; assert os.getuid() != 0; assert not os.access('/app/backend', os.W_OK); assert not os.access('/app/mobile/assets', os.W_OK); assert not os.path.exists('/app/backend/.cors-origins'); assert not os.access('/app/backend/server.py', os.W_OK); from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(args=['--disable-dev-shm-usage']); page=b.new_page(); page.set_content('<h1>OK</h1>'); assert page.locator('h1').inner_text()=='OK'; b.close(); p.stop()"
       - name: Enable verified TLS on disposable PostgreSQL
         shell: bash
         env:
@@ -110,6 +109,9 @@ jobs:
           import pdfplumber
           from PIL import Image
           from core.db import client
+          from core.config import KREDO_SPECS_PATH
+          from core.util import _read_kredo_specs
+          from routes.vehicles import _write_kredo_specs
           from core.pdf_support import MAKE_ICON_WHITELIST, _resolve_make_icon_path
           from pdf_valuation import build_valuation_pdf
 
@@ -117,6 +119,12 @@ jobs:
               pool = await client._pool.get()
               async with pool.acquire() as conn:
                   assert await conn.fetchval("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+              assert KREDO_SPECS_PATH.parent == Path('/var/lib/tradeapp')
+              rows = _read_kredo_specs()
+              assert rows
+              _write_kredo_specs(rows)
+              assert _read_kredo_specs() == rows
+              assert list(KREDO_SPECS_PATH.parent.glob(KREDO_SPECS_PATH.name + '.bak-*'))
               logo = Path("/app/mobile/assets/images/logo-tradeapp.png")
               for make in MAKE_ICON_WHITELIST:
                   assert _resolve_make_icon_path(make), make
@@ -155,9 +163,17 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: tradeapp-api:ci
-          format: table
+          format: json
+          output: trivy.json
           exit-code: '1'
           ignore-unfixed: true
           severity: HIGH,CRITICAL
           scan-type: image
           scanners: vuln
+      - name: Print vulnerability locations
+        if: always()
+        shell: bash
+        run: |
+          if [ -f trivy.json ]; then
+            jq -c '.Results[] | .Target as $target | (.Vulnerabilities // [])[] | {Target: $target, VulnerabilityID, PkgName, InstalledVersion, FixedVersion, PkgPath, Severity}' trivy.json
+          fi
