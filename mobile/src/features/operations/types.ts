@@ -51,6 +51,7 @@ export type Snapshot = {
     pool_idle?: number;
     pool_max?: number;
     stats?: Record<string, number> | null;
+    tls?: { status: "ok" | "fail" | "not_measured"; detail: string; version?: string; cipher?: string };
   };
   /** The last complete minute; requests null: this server was not running for all of it (unknown). */
   api: { requests: number | null; errors: number | null; p95_ms: number | null; scope: string; minute?: string };
