@@ -122,7 +122,7 @@ async def retention_loop(db) -> None:
     """Daily: permanently delete entries older than TRASH_RETENTION_DAYS (only when it is above 0)."""
     from core import ops_jobs
     while TRASH_RETENTION_DAYS > 0:
-        ops_jobs.start('trash_retention')
+        ops_jobs.start('trash_retention', 24 * 3600)
         error = None
         backlog = None
         try:
