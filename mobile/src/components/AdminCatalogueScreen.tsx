@@ -119,6 +119,7 @@ export default function AdminCatalogueScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ disabled_makes, disabled_models }),
       });
+      toast.success("Catalogue saved", "Dealers now see only the makes and models switched on.");
     } catch (e: any) {
       // Roll back the optimistic view on failure
       toast.error("Couldn't save the catalogue", e);

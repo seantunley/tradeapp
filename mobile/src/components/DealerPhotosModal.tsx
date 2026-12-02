@@ -144,6 +144,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
         profile_pic: res.dealer?.profile_pic ?? null,
         cover_photo: res.dealer?.cover_photo ?? null,
       });
+      toast.success("Photos saved", "The dealer's profile and cover photos are updated.");
     } catch (e: any) {
       const msg = e.message || "Could not save photos";
       setError(msg);

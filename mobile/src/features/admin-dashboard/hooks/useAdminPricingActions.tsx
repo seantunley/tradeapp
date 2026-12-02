@@ -1,4 +1,5 @@
 import { apiFetch } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
 import { formatMoneyInput, parseRand } from "@/src/utils/format";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 
@@ -31,7 +32,7 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
     if (!selected) return;
     const price = parseRand(priceInput) ?? NaN;
     if (isNaN(price) || price <= 0) {
-      alert("Enter a valid price");
+      toast.warning("Enter a valid price", "The price must be a number above R0.");
       return;
     }
     setPriceSubmitting(true);
@@ -40,10 +41,11 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
         method: "POST",
         body: JSON.stringify({ price, notes: notesInput.trim() || null }),
       });
+      toast.success("Price sent", `R${Number(price).toLocaleString("en-ZA")} is now the offer on ${selected.reference || "this vehicle"}.`);
       await loadList();
       await loadSelected();
     } catch (e: any) {
-      alert(e.message);
+      toast.error("Couldn't save the price", e);
     } finally {
       setPriceSubmitting(false);
     }
@@ -67,12 +69,12 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
     if (!selected) return;
     const price = parseRand(priceUpdateInput) ?? NaN;
     if (isNaN(price) || price <= 0) {
-      alert("Enter a valid new price.");
+      toast.warning("Enter a valid new price", "The price must be a number above R0.");
       return;
     }
     const comment = priceUpdateComment.trim();
     if (comment.length < 3) {
-      alert("Please add a reason (at least 3 characters) for the price change.");
+      toast.warning("Reason required", "Add a reason of at least 3 characters: it is logged in the price history.");
       return;
     }
     setPriceSubmitting(true);
@@ -86,10 +88,11 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
         }),
       });
       setPriceUpdateOpen(false);
+      toast.success("Price updated", "The new offer and your reason are in the price history.");
       await loadList();
       await loadSelected();
     } catch (e: any) {
-      alert(e.message || "Could not update price.");
+      toast.error("Couldn't update the price", e);
     } finally {
       setPriceSubmitting(false);
     }
@@ -103,7 +106,7 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
       });
       setSelected({ ...selected, market_analysis: data });
     } catch (e: any) {
-      alert(e.message);
+      toast.error("Couldn't run the market analysis", e);
     } finally {
       setAnalysing(false);
     }
@@ -117,7 +120,7 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
       });
       setSelected({ ...selected, tyre_estimate: data });
     } catch (e: any) {
-      alert(e.message);
+      toast.error("Couldn't estimate the tyres", e);
     } finally {
       setEstimatingTyres(false);
     }
@@ -130,9 +133,10 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
       await apiFetch(`/api/admin/submissions/${selected.id}`, { method: "DELETE" });
       setSelectedId(null);
       setSelected(null);
+      toast.success("Submission deleted", "It is in the trash for now and can be restored from Governance.");
       await loadList();
     } catch (e: any) {
-      alert(e.message);
+      toast.error("Couldn't delete the submission", e);
     } finally {
       setDeleting(false);
     }
