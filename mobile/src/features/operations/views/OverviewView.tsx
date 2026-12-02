@@ -90,6 +90,14 @@ export function OverviewView({
         </View>
       </View>
 
+      {data ? (
+        <Card title="Database transport">
+          <StatusLabel level={data.database.tls?.status === "ok" ? "ok" : data.database.tls?.status === "fail" ? "down" : "none"}
+            label={data.database.tls?.status === "ok" ? "Verified client TLS" : data.database.tls?.status === "fail" ? "TLS verification failed" : "TLS not measured"} />
+          <Text style={s.meta}>{data.database.tls?.detail ?? "No current client transport reading"}</Text>
+          <Button label="Encryption details" onPress={() => onOpenView("protection")} />
+        </Card>
+      ) : null}
       {data?.alerting && (!data.alerting.store || !data.alerting.webhook) ? (
         <View style={[s.card, { borderColor: c.warning, borderLeftWidth: 6, backgroundColor: tint(c.warning, 0.12), padding: 14, gap: 2 }]}>
           <Text style={[s.bodyStrong, { color: c.warning }]}>
