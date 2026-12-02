@@ -1,0 +1,106 @@
+"""SEC-03: SA ID numbers and bank account numbers are sealed (AES-256-GCM) before they are stored, shown masked, opened
+only for the dealer's own invoice-details PDF, and any plain value left from before is sealed at start-up."""
+import io
+
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from test_security_phase1 import _production_import
+from test_user_manager import NEW, VALID_SA_ID
+
+ACCOUNT = "62012345678"
+
+
+def test_seal_is_bound_to_its_field_and_rotates(monkeypatch):
+    from core import field_crypto as fc
+    sealed = fc.seal(ACCOUNT, "bank_account_no")
+    assert ACCOUNT not in sealed and sealed.startswith("fe1:")
+    assert fc.reveal(sealed, "bank_account_no") == ACCOUNT
+    assert fc.reveal(sealed, "sa_id_number") is None  # moved to another field: won't open
+    old = fc.KEYS[0]
+    monkeypatch.setattr(fc, "KEYS", [b"n" * 32, old])  # rotated: the new key seals, the old still opens
+    assert fc.reveal(sealed, "bank_account_no") == ACCOUNT and fc.seal("x", "f").split(":")[1] != sealed.split(":")[1]
+    monkeypatch.setattr(fc, "KEYS", [b"n" * 32])  # the old key removed
+    assert fc.reveal(sealed, "bank_account_no") is None
+
+
+def test_bank_account_is_sealed_masked_and_printed_only_for_the_dealer(monkeypatch):
+    import pdfplumber
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        saved = (await api.patch("/api/my-dealership", json={"bank_account_no": ACCOUNT}, headers=a)).json()["dealership"]
+        stored = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+        shown = (await api.get("/api/my-dealership", headers=a)).json()["dealership"]
+        await api.patch("/api/my-dealership", json={"bank_account_no": shown["bank_account_no"]}, headers=a)  # unchanged
+        kept = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
+        admin = (await api.get("/api/admin/dealerships/DA", headers=auth(tokens["admin"]))).json()["dealership"]
+        listed = (await api.get("/api/admin/dealerships", headers=auth(tokens["admin"]))).json()["dealerships"]
+        pdf = await api.get("/api/my-dealership/invoice-details.pdf", headers=a)
+        return saved, stored, shown, kept, admin, next(d for d in listed if d["id"] == "DA"), pdf
+
+    saved, stored, shown, kept, admin, listed, pdf = run(monkeypatch, scenario)
+    assert "bank_account_no" not in stored and ACCOUNT not in str(stored) and stored["bank_account_no_last4"] == "5678"
+    assert saved["bank_account_no"] == shown["bank_account_no"] == admin["bank_account_no"] == "•••• 5678"
+    assert listed["bank_account_no"] == "•••• 5678"
+    assert not any("bank_account_no_enc" in d for d in (shown, admin, listed))
+    assert kept["bank_account_no_enc"] == stored["bank_account_no_enc"]  # the masked value sent back changes nothing
+    with pdfplumber.open(io.BytesIO(pdf.content)) as doc:
+        assert ACCOUNT in "".join(p.extract_text() or "" for p in doc.pages)
+
+
+def test_audit_trail_never_keeps_id_or_bank_numbers(monkeypatch):
+    """With the audit hook on: plain values written, the start-up migration that seals them, and an older entry that
+    still holds them all end with none of them (plain, sealed or last 4) on the trail."""
+    from test_governance import run as run_audited
+    from core import field_crypto as fc
+
+    async def scenario(db, governance):
+        await db.users.insert_one({"id": "u1", "email": "u1@example.com", "sa_id_number": VALID_SA_ID,
+                                   "dealer_info": {"first_name": "Nia", "id_number": "770101"}})
+        await db.dealerships.insert_one({"id": "d1", "name": "D1", "bank_account_no": ACCOUNT})
+        await db.audit_events.insert_one({"id": "old", "collection": "users", "op": "update", "changes": {
+            "sa_id_number": [None, VALID_SA_ID], "dealer_info": [{}, {"first_name": "Nia", "id_number": "770101"}]}})
+        sealed = await fc.migrate(db)
+        scrubbed, again = await governance.scrub_history(db), await governance.scrub_history(db)
+        return sealed, scrubbed, again, await db.audit_events.find({}, {"_id": 0}).to_list(None)
+
+    sealed, scrubbed, again, trail = run_audited(monkeypatch, scenario)
+    assert sealed == 3 and (scrubbed, again) == (1, 0)
+    text = str(trail)
+    assert VALID_SA_ID not in text and "770101" not in text and ACCOUNT not in text and "fe1:" not in text
+    updates = [e["changes"] for e in trail if e.get("op") == "update" and e["id"] != "old"]
+    assert any(c.get("sa_id_number") == "[REDACTED]" for c in updates)  # the change is still on record
+    assert any(c.get("bank_account_no_last4") == "[REDACTED]" for c in updates)
+    assert next(e for e in trail if e["id"] == "old")["changes"]["dealer_info"] == [{}, {"first_name": "Nia", "id_number": "[REDACTED]"}]
+
+
+def test_id_numbers_are_sealed_at_invite_and_old_plain_values_at_start_up(monkeypatch):
+    from core import field_crypto as fc
+
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        user = {"email": "new@example.com", "password": NEW, "sa_id_number": VALID_SA_ID,
+                "dealer_info": {"first_name": "Nia", "last_name": "Cole", "phone": "0820000000", "id_number": "x"}}
+        invited = (await api.post("/api/admin/dealerships/DA/users", json=user, headers=adm)).status_code
+        created = await db.users.find_one({"email": "new@example.com"}, {"_id": 0})
+        listed = (await api.get("/api/admin/dealerships/DA", headers=adm)).json()["dealership"]["users"]
+        await db.users.update_one({"id": "ub"}, {"$set": {"sa_id_number": VALID_SA_ID, "dealer_info.id_number": "770101"}})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"bank_account_no": ACCOUNT}})
+        first, again = await fc.migrate(db), await fc.migrate(db)
+        ub = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        dealership = await db.dealerships.find_one({"id": "DB"}, {"_id": 0})
+        return invited, created, listed, first, again, ub, dealership
+
+    invited, created, listed, first, again, ub, dealership = run(monkeypatch, scenario)
+    assert invited == 200 and "sa_id_number" not in created and "id_number" not in created["dealer_info"]
+    assert fc.reveal(created["sa_id_number_enc"], "sa_id_number") == VALID_SA_ID
+    assert not any("sa_id_number_enc" in u or "sa_id_number" in u for u in listed)
+    assert (first, again) == (3, 0)  # idempotent
+    assert "sa_id_number" not in ub and "id_number" not in ub["dealer_info"]
+    assert fc.reveal(ub["sa_id_number_enc"], "sa_id_number") == VALID_SA_ID
+    assert fc.reveal(ub["dealer_info"]["id_number_enc"], "dealer_info.id_number") == "770101"
+    assert "bank_account_no" not in dealership and dealership["bank_account_no_last4"] == "5678"
+
+
+def test_production_requires_the_field_key():
+    no_key = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full", FIELD_ENCRYPTION_KEY="")
+    assert no_key.returncode != 0 and "FIELD_ENCRYPTION_KEY" in no_key.stderr

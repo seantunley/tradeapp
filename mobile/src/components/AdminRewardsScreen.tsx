@@ -4,8 +4,10 @@
  * with Fulfil / Reject actions.
  */
 import { useCallback, useEffect, useState, useMemo } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Alert, Linking, Platform } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Linking, Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -67,7 +69,7 @@ export default function AdminRewardsScreen() {
   const statusStyles = buildStatusStyles(colors);
   const statusTextStyles = buildStatusTextStyles(colors);
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setLoading] = useState(false);
   const [filter, setFilter] = useState<"pending" | "fulfilled" | "rejected" | "all">("pending");
   // Track pending count independently so we can badge the PENDING tab
   // regardless of which filter the admin currently has selected.
@@ -94,49 +96,59 @@ export default function AdminRewardsScreen() {
   // Leaderboard
   const [leaderboard, setLeaderboard] = useState<Leaderboard | null>(null);
   const [leaderTab, setLeaderTab] = useState<"current" | "all_time">("current");
-  const [leaderLoading, setLeaderLoading] = useState(true);
+  const [leaderRefreshing, setLeaderLoading] = useState(false);
 
+  const leaderRequest = useCallback(() => apiFetch("/api/admin/rewards/leaderboard?limit=10"), []);
+  // Non-blocking: the leaderboard is secondary to the request inbox.
+  const leaderFail = useCallback((e: any) => console.warn("Leaderboard load failed:", e?.message), []);
+  const leaderOpening = useLoadOnOpen(leaderRequest, { apply: setLeaderboard, fail: leaderFail });
   const loadLeaderboard = useCallback(async () => {
     setLeaderLoading(true);
     try {
-      const res = await apiFetch("/api/admin/rewards/leaderboard?limit=10");
-      setLeaderboard(res);
+      setLeaderboard(await leaderRequest());
     } catch (e: any) {
-      // Non-blocking — leaderboard is secondary to the request inbox.
-      console.warn("Leaderboard load failed:", e?.message);
+      leaderFail(e);
     } finally {
       setLeaderLoading(false);
     }
-  }, []);
+  }, [leaderRequest, leaderFail]);
+  const leaderLoading = leaderRefreshing || leaderOpening;
 
+  const request = useCallback(async () => {
+    const path = filter === "all" ? "/api/admin/reward-redemptions" : `/api/admin/reward-redemptions?status=${filter}`;
+    const res = await apiFetch(path);
+    // Backend returns pending_count scoped to the SAME query, so we only trust it when we're actually asking for
+    // pending. For any other filter, an extra lightweight count-only fetch (a failure just hides the badge).
+    let pending: number | null = null;
+    if (filter === "pending") {
+      pending = (res.redemptions || []).length;
+    } else {
+      try {
+        const p = await apiFetch("/api/admin/reward-redemptions?status=pending");
+        pending = (p.redemptions || []).length;
+      } catch {
+        /* ignore: badge just won't show */
+      }
+    }
+    return { redemptions: res.redemptions || [], pending };
+  }, [filter]);
+  const apply = useCallback((r: { redemptions: any[]; pending: number | null }) => {
+    setRedemptions(r.redemptions);
+    if (r.pending != null) setPendingCount(r.pending);
+  }, []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load redemption requests", e), []);
+  const opening = useLoadOnOpen(request, { apply, fail });
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const path = filter === "all" ? "/api/admin/reward-redemptions" : `/api/admin/reward-redemptions?status=${filter}`;
-      const res = await apiFetch(path);
-      setRedemptions(res.redemptions || []);
-      // Backend returns pending_count scoped to the SAME query, so we
-      // only trust it when we're actually asking for pending. For any
-      // other filter, hit an extra lightweight count-only fetch.
-      if (filter === "pending") {
-        setPendingCount((res.redemptions || []).length);
-      } else {
-        try {
-          const p = await apiFetch("/api/admin/reward-redemptions?status=pending");
-          setPendingCount((p.redemptions || []).length);
-        } catch {
-          /* ignore — badge just won't show */
-        }
-      }
+      apply(await request());
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load redemptions");
+      fail(e);
     } finally {
       setLoading(false);
     }
-  }, [filter]);
-
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { loadLeaderboard(); }, [loadLeaderboard]);
+  }, [request, apply, fail]);
+  const loading = refreshing || opening;
 
   const openGrant = async () => {
     setGrantOpen(true);
@@ -149,7 +161,7 @@ export default function AdminRewardsScreen() {
       const res = await apiFetch("/api/admin/rewards/users");
       setGrantUsers(res.users || []);
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load dealer list");
+      toast.error("Couldn't load the dealer list", e);
     } finally {
       setGrantLoading(false);
     }
@@ -158,11 +170,11 @@ export default function AdminRewardsScreen() {
     if (!grantSelected) return;
     const pts = parseInt(grantPoints, 10);
     if (!pts || Number.isNaN(pts)) {
-      Alert.alert("Invalid points", "Enter a non-zero whole number (use a negative to debit).");
+      toast.warning("Invalid points", "Enter a non-zero whole number (use a negative to debit).");
       return;
     }
     if (!grantReason.trim()) {
-      Alert.alert("Reason required", "Please add a short reason for the adjustment — it's recorded in the audit log.");
+      toast.warning("Reason required", "Please add a short reason for the adjustment — it's recorded in the audit log.");
       return;
     }
     setGrantSubmitting(true);
@@ -175,14 +187,11 @@ export default function AdminRewardsScreen() {
           reason: grantReason.trim(),
         }),
       });
-      Alert.alert(
-        "Adjustment applied",
-        `${grantSelected.name} · new balance ${res.balance} pt${res.balance === 1 ? "" : "s"}.`,
-      );
+      toast.success("Adjustment applied", `${grantSelected.name} · new balance ${res.balance} pt${res.balance === 1 ? "" : "s"}.`);
       setGrantOpen(false);
       loadLeaderboard();
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Grant failed");
+      toast.error("Couldn't apply the points adjustment", e);
     } finally {
       setGrantSubmitting(false);
     }
@@ -201,7 +210,7 @@ export default function AdminRewardsScreen() {
   const submit = async () => {
     if (!actionModal) return;
     if (actionModal.type === "fulfill" && !voucherCode.trim()) {
-      Alert.alert("Voucher code required", "Paste the Takealot voucher code before sending.");
+      toast.warning("Voucher code required", "Paste the Takealot voucher code before sending.");
       return;
     }
     setSubmitting(true);
@@ -255,7 +264,7 @@ export default function AdminRewardsScreen() {
           } else {
             const supported = await Linking.canOpenURL(waUrl);
             if (supported) await Linking.openURL(waUrl);
-            else Alert.alert("WhatsApp not installed", "Copy the code and message the dealer manually.");
+            else toast.warning("WhatsApp not installed", "Copy the code and message the dealer manually.");
           }
         } catch (waErr) {
           console.log("WhatsApp launch failed:", waErr);
@@ -265,7 +274,7 @@ export default function AdminRewardsScreen() {
       await load();
       loadLeaderboard();
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Action failed");
+      toast.error("Couldn't update the redemption", e);
     } finally {
       setSubmitting(false);
     }

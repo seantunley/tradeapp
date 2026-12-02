@@ -18,7 +18,10 @@
  *   4. Modal for viewing a client's monthly usage with a month picker
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Alert, Modal, Platform, Linking } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -94,7 +97,7 @@ export default function AdminPartnerApiScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [clients, setClients] = useState<PartnerClient[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [newKeyOverlay, setNewKeyOverlay] = useState<{ key: string; name: string } | null>(null);
   const [usageOpen, setUsageOpen] = useState<PartnerClient | null>(null);
@@ -102,19 +105,24 @@ export default function AdminPartnerApiScreen() {
   const [usageLoading, setUsageLoading] = useState(false);
   const [month, setMonth] = useState<string>(currentMonthKey());
 
+  const request = useCallback(async () => {
+    const r = await apiFetch("/api/admin/partner-clients");
+    return Array.isArray(r?.clients) ? (r.clients as PartnerClient[]) : [];
+  }, []);
+  const fail = useCallback((e: any) => console.warn("partner clients load:", e), []);
+  const opening = useLoadOnOpen(request, { apply: setClients, fail });
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await apiFetch("/api/admin/partner-clients");
-      setClients(Array.isArray(r?.clients) ? r.clients : []);
+      setClients(await request());
     } catch (e) {
-      console.warn("partner clients load:", e);
+      fail(e);
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
+  }, [request, fail]);
+  const loading = refreshing || opening;
 
   const openUsage = useCallback(async (client: PartnerClient, monthKey: string) => {
     setUsageOpen(client);
@@ -124,7 +132,7 @@ export default function AdminPartnerApiScreen() {
       const r = await apiFetch(`/api/admin/partner-clients/${client.id}/usage?month=${monthKey}`);
       setUsage(r);
     } catch (e) {
-      Alert.alert("Usage load failed", String((e as any)?.message || e));
+      toast.error("Couldn't load API usage", e);
     } finally {
       setUsageLoading(false);
     }
@@ -145,9 +153,10 @@ export default function AdminPartnerApiScreen() {
     try {
       const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST" });
       if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
+      toast.success("API key rotated", `${client.name}'s old key stopped working. Give them the new one.`);
       await load();
     } catch (e) {
-      Alert.alert("Rotate failed", String((e as any)?.message || e));
+      toast.error("Couldn't rotate the API key", e);
     }
   }, [load]);
 
@@ -165,9 +174,10 @@ export default function AdminPartnerApiScreen() {
     if (!confirmed) return;
     try {
       await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST" });
+      toast.success("API access revoked", `${client.name} can no longer call the API.`);
       await load();
     } catch (e) {
-      Alert.alert("Revoke failed", String((e as any)?.message || e));
+      toast.error("Couldn't revoke the API key", e);
     }
   }, [load]);
 
@@ -217,10 +227,10 @@ export default function AdminPartnerApiScreen() {
               } else {
                 const ok = await Linking.canOpenURL(url);
                 if (ok) await Linking.openURL(url);
-                else Alert.alert("Could not open PDF", "Please try again in a moment.");
+                else toast.error("Couldn't open the usage PDF", "Try again in a moment.");
               }
             } catch (e: any) {
-              Alert.alert("PDF unavailable", e?.message || "Please try again.");
+              toast.error("Couldn't open the usage PDF", e);
             }
           }}
           style={[styles.docsBtn, { backgroundColor: colors.primary + "18" }]}
@@ -330,7 +340,7 @@ export default function AdminPartnerApiScreen() {
 
       {/* ----- New-key overlay (one-time display) ----- */}
       {newKeyOverlay ? (
-        <Modal transparent visible animationType="fade">
+        <PopupModal transparent visible>
           <View style={styles.backdrop}>
             <View
               style={[
@@ -354,7 +364,7 @@ export default function AdminPartnerApiScreen() {
                   style={[styles.actionBtnGhost, { borderColor: colors.primary, flex: 1 }]}
                   onPress={() => {
                     if (Platform.OS === "web") (navigator as any).clipboard?.writeText?.(newKeyOverlay.key);
-                    Alert.alert("Copied", "API key copied to clipboard.");
+                    toast.success("Copied", "API key copied to clipboard.");
                   }}
                 >
                   <Ionicons name="copy-outline" size={14} color={colors.primary} />
@@ -369,12 +379,12 @@ export default function AdminPartnerApiScreen() {
               </View>
             </View>
           </View>
-        </Modal>
+        </PopupModal>
       ) : null}
 
       {/* ----- Usage modal ----- */}
       {usageOpen ? (
-        <Modal transparent visible animationType="slide" onRequestClose={() => setUsageOpen(null)}>
+        <PopupModal transparent visible onRequestClose={() => setUsageOpen(null)}>
           <View style={styles.backdrop}>
             <View
               style={[
@@ -461,7 +471,7 @@ export default function AdminPartnerApiScreen() {
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        </PopupModal>
       ) : null}
     </AdminPage>
   );
@@ -491,7 +501,7 @@ function CreatePartnerModal({
   const reset = () => { setName(""); setRate("10"); setRateLimit("30"); setContact(""); setIps(""); setNotes(""); };
 
   const submit = async () => {
-    if (!name.trim()) { Alert.alert("Name required"); return; }
+    if (!name.trim()) { toast.warning("Name required", "Give the API client a name."); return; }
     setBusy(true);
     try {
       const r = await apiFetch("/api/admin/partner-clients", {
@@ -511,14 +521,14 @@ function CreatePartnerModal({
         reset();
       }
     } catch (e) {
-      Alert.alert("Create failed", String((e as any)?.message || e));
+      toast.error("Couldn't create the API client", e);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
+    <PopupModal transparent visible={visible} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View
           style={[
@@ -552,7 +562,7 @@ function CreatePartnerModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

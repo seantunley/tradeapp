@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Platform,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 
@@ -68,10 +69,9 @@ export default function OwnerTimelineModal({
       : "No owner records yet";
 
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
@@ -208,7 +208,7 @@ export default function OwnerTimelineModal({
           </Text>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

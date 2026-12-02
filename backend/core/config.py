@@ -5,8 +5,6 @@ import logging
 import os
 from pathlib import Path
 
-import cloudinary
-import cloudinary.uploader  # noqa: F401  (used through `cloudinary.uploader` by core.storage)
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).resolve().parents[1]  # backend/
@@ -33,6 +31,13 @@ APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
 if APP_ENV not in APP_ENVS:  # a typo ("prod", "production ") must not quietly switch production checks off
     raise RuntimeError(f"APP_ENV must be one of {', '.join(APP_ENVS)}, not {APP_ENV!r}.")
 IS_PRODUCTION = APP_ENV == "production"
+# Which service this is, apart from how strictly it is configured: the hosted development server runs
+# APP_ENV=production (every safety check on) with APP_STAGE=development, because it is not the commercial service.
+# Only testing features read the stage (the ChatGPT subscription); no production check does. Production unless set.
+APP_STAGES = ("production", "development")
+APP_STAGE = os.environ.get("APP_STAGE", "").strip().lower() or "production"
+if APP_STAGE not in APP_STAGES:
+    raise RuntimeError(f"APP_STAGE must be one of {', '.join(APP_STAGES)}, not {APP_STAGE!r}.")
 # Cost controls are independent of security mode, and opt-in only.
 from core import economy  # noqa: E402
 APP_ECONOMY_MODE = economy.enabled()
@@ -75,6 +80,11 @@ if not JWT_SECRET:
         "string in backend/.env (dev) or the deployment env panel (prod)."
     )
 JWT_EXPIRES_IN = int(os.environ.get('JWT_EXPIRES_IN', '604800'))
+# Earlier signing keys, still accepted (never used to sign) while their tokens run out after a rotation (SEC-05,
+# core/jwt_keys.py). Comma-separated; empty normally.
+JWT_PREVIOUS_SECRETS = [s.strip() for s in os.environ.get("JWT_PREVIOUS_SECRETS", "").split(",") if s.strip()]
+# Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
+ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
 # The initial admin password MUST be provided via the environment. We do
 # NOT fall back to a hardcoded default so production boots fail-fast if
@@ -104,27 +114,13 @@ MFA_ENCRYPTION_KEY = os.environ.get("MFA_ENCRYPTION_KEY", "").strip()
 if IS_PRODUCTION and not MFA_ENCRYPTION_KEY:
     raise RuntimeError("In production MFA_ENCRYPTION_KEY is required (generate one with: python -c \"from "
                        "cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\").")
+# Encrypts SA ID numbers and bank account numbers (SEC-03, core/field_crypto.py): base64 of 32 random bytes. Several,
+# comma-separated, to rotate (the first encrypts, all decrypt). Production refuses to start without it.
+FIELD_ENCRYPTION_KEYS = [k.strip() for k in os.environ.get("FIELD_ENCRYPTION_KEY", "").split(",") if k.strip()]
+if IS_PRODUCTION and not FIELD_ENCRYPTION_KEYS:
+    raise RuntimeError("In production FIELD_ENCRYPTION_KEY is required (generate one with: python -c \"import base64, "
+                       "os; print(base64.b64encode(os.urandom(32)).decode())\").")
 
-
-# ============ Cloudinary (image hosting) ============
-# Photos are uploaded to Cloudinary server-side; MongoDB stores only the
-# returned secure HTTPS URL. Legacy base64 photos from prior submissions are
-# left untouched (Option B) — the helper is a no-op for anything that is
-# already an https URL.
-
-CLOUDINARY_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME", "")
-CLOUDINARY_API_KEY = os.environ.get("CLOUDINARY_API_KEY", "")
-CLOUDINARY_API_SECRET = os.environ.get("CLOUDINARY_API_SECRET", "")
-CLOUDINARY_ENABLED = bool(
-    CLOUDINARY_CLOUD_NAME and CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET
-)
-if CLOUDINARY_ENABLED:
-    cloudinary.config(
-        cloud_name=CLOUDINARY_CLOUD_NAME,
-        api_key=CLOUDINARY_API_KEY,
-        api_secret=CLOUDINARY_API_SECRET,
-        secure=True,
-    )
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger("server")  # the name every log line has always carried

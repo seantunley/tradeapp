@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ScrollView, TextInput, Image, ActivityIndicator, KeyboardAvoidingView, Platform, Modal } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -202,7 +203,7 @@ export default function SubmitVehicle() {
       />
 
       {/* Billing confirmation */}
-      <Modal visible={billingConfirmOpen} transparent animationType="fade" onRequestClose={() => setBillingConfirmOpen(false)}>
+      <PopupModal visible={billingConfirmOpen} transparent onRequestClose={() => setBillingConfirmOpen(false)}>
         <View style={styles.billBackdrop}>
           <View style={styles.billCard} testID="billing-confirm-modal">
             <View style={styles.billHeader}>
@@ -229,7 +230,7 @@ export default function SubmitVehicle() {
             </View>
           </View>
         </View>
-      </Modal>
+      </PopupModal>
       {/* Post-submit confirmation modal — cross-platform replacement
           for `Alert.alert` (a no-op on react-native-web). Navigation
           now fires from the OK handler (not from performSubmit) to

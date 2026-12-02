@@ -35,6 +35,7 @@ import {
   Platform,
   useWindowDimensions,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
@@ -149,7 +150,9 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
 
   // Reset everything whenever the modal is dismissed so the next open
   // starts from a clean form.
-  useEffect(() => {
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (!visible) {
       setVin("");
       setPlate("");
@@ -157,7 +160,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
       setResult(null);
       setError(null);
     }
-  }, [visible]);
+  }
 
   // Esc-to-close on web only. Native handles back-press through the
   // Modal's `onRequestClose` prop below.
@@ -440,10 +443,9 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
   );
 
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
       statusBarTranslucent
     >
@@ -477,7 +479,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

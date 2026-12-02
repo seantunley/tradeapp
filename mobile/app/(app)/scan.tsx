@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ActivityIndicator, Alert, Platform } from "react-native";
+import { View, Text, StyleSheet, ActivityIndicator, Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -42,7 +43,7 @@ export default function ScanScreen() {
   const [scanned, setScanned] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const cameraRef = useRef<any>(null);
-  const mountedAtRef = useRef<number>(Date.now());
+  const mountedAtRef = useRef<number>(0); // set by the mount effect below (no clock read during render)
 
   useEffect(() => {
     // On every fresh mount, wipe any stale scan artefacts from a previous
@@ -56,7 +57,6 @@ export default function ScanScreen() {
       await storage.removeItem(SCAN_PHOTO_KEY);
     })();
     mountedAtRef.current = Date.now();
-    setScanned(null);
   }, []);
 
   useEffect(() => {
@@ -185,10 +185,7 @@ export default function ScanScreen() {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert(
-          "Photo access needed",
-          "Please allow access to your photo library to upload a photo of the license disc.",
-        );
+        toast.warning("Photo access needed", "Please allow access to your photo library to upload a photo of the license disc.");
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -201,7 +198,7 @@ export default function ScanScreen() {
       const asset = result.assets[0];
       const b64 = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null;
       if (!b64) {
-        Alert.alert("Upload failed", "Could not read the selected photo.");
+        toast.error("Couldn't read the photo", "The selected photo couldn't be opened. Choose another photo.");
         return;
       }
       setUploading(true);
@@ -215,11 +212,7 @@ export default function ScanScreen() {
         });
       } catch (apiErr: any) {
         setUploading(false);
-        Alert.alert(
-          "Decode failed",
-          apiErr?.message ||
-            "Could not read the barcode on that photo. Please try a clearer, close-up shot of the license disc.",
-        );
+        toast.error("Couldn't read the barcode", apiErr, "Could not read the barcode on that photo. Please try a clearer, close-up shot of the license disc.");
         return;
       }
       setUploading(false);
@@ -231,7 +224,7 @@ export default function ScanScreen() {
       await persistAndReturn(json?.raw || "", b64, json?.parsed || {});
     } catch (err: any) {
       setUploading(false);
-      Alert.alert("Upload failed", err?.message || "Something went wrong reading the photo.");
+      toast.error("Couldn't read the photo", err);
     }
   };
 
@@ -280,10 +273,7 @@ export default function ScanScreen() {
                 if (permission.canAskAgain) {
                   requestPermission();
                 } else {
-                  Alert.alert(
-                    "Camera Permission",
-                    "Please enable camera permissions in Settings to scan license disks.",
-                  );
+                  toast.warning("Camera access needed", "Allow camera access in Settings to scan licence discs.");
                 }
               }}
             >

@@ -31,9 +31,10 @@ Free text is refused unless classified here:
 All allowed text is length-capped and also passes `_text`, which hides e-mail addresses and long digit runs:
 defence in depth, not the boundary.
 
-Images: https://res.cloudinary.com/<our cloud>/image/upload/... only (query and fragment removed), or a legacy
-data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
-camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB. The six
+Images: an inline data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
+camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB; or an existing link to a Cloudinary-hosted image
+(https://res.cloudinary.com/<cloud>/image/upload/..., query and fragment removed) from data made before Cloudinary was
+removed on 2 December 2026: shown as before, never created now. The six
 known photo slots, five photos per reconditioning line. Raw upstream error text is never passed on."""
 from __future__ import annotations
 
@@ -42,8 +43,6 @@ import io
 import re
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
-
-from core.config import CLOUDINARY_CLOUD_NAME
 
 PHOTO_SLOTS = ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior")
 # The app's fixed choices (models/submission.py, mobile/src/features/submit/options.ts).
@@ -123,7 +122,7 @@ def _list(f: Field, cap: int) -> Field:  # entries with nothing allowed in them 
 
 
 # Images ------------------------------------------------------------------------------------------------------
-_CLOUDINARY_PATH = re.compile(r"/([\w-]+)/image/upload/[\w\-./,%]+")
+_LEGACY_CLOUDINARY = re.compile(r"/[\w-]+/image/upload/[\w\-./,%]+")
 _DATA_IMAGE = re.compile(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)")
 
 
@@ -132,11 +131,9 @@ def _image(v: Any) -> Optional[str]:
         return None
     if v.startswith("data:"):
         return _data_image(v)
+    # New files stay in the database (core.storage); existing Cloudinary links (imported data) still show.
     u = urlsplit(v.strip())
-    m = _CLOUDINARY_PATH.fullmatch(u.path)
-    if u.scheme != "https" or u.netloc != "res.cloudinary.com" or not m or len(v) > 1000:
-        return None
-    if CLOUDINARY_CLOUD_NAME and m.group(1) != CLOUDINARY_CLOUD_NAME:
+    if u.scheme != "https" or u.netloc != "res.cloudinary.com" or not _LEGACY_CLOUDINARY.fullmatch(u.path) or len(v) > 1000:
         return None
     return f"https://res.cloudinary.com{u.path}"
 
@@ -146,14 +143,14 @@ MAX_INLINE_BYTES = 3_000_000     # the re-encoded photo is no bigger than the st
 
 
 def _data_image(v: str) -> Optional[str]:
-    """A legacy photo stored inline (before Cloudinary, or when an upload failed), re-encoded without metadata.
+    """A photo stored inline (core.storage keeps files in the database for now), re-encoded without metadata.
     Image.open reads only the header, so the declared size is refused before any pixel is decoded; only the
     first frame is written, and an output over MAX_INLINE_BYTES is dropped."""
     from PIL import Image
     m = _DATA_IMAGE.fullmatch(v)
     if not m:
         return None
-    # ponytail: re-encoded on every read; cache or migrate legacy inline photos to Cloudinary if reads get slow.
+    # ponytail: re-encoded on every read; private R2 storage (SEC-04) replaces this when reads get slow.
     try:
         with Image.open(io.BytesIO(base64.b64decode(m.group(2)))) as im:
             if (im.format or "").lower() != m.group(1) or im.width * im.height > MAX_INLINE_PIXELS:

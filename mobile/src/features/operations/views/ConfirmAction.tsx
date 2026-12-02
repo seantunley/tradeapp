@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Modal, Text, TextInput, View } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { radius } from "@/src/theme";
 import { Button, useOpsStyles } from "../ui";
 import { verbFor, type SubmitResult, type Target } from "../useSecurityData";
@@ -42,7 +43,7 @@ export function ConfirmAction({
   };
 
   return (
-    <Modal transparent animationType="fade" onRequestClose={onCancel}>
+    <PopupModal transparent onRequestClose={onCancel}>
       <View style={{ flex: 1, justifyContent: "center", padding: 16, backgroundColor: "rgba(0,0,0,0.4)" }}>
         <View accessibilityViewIsModal style={[s.card, { padding: 16, gap: 10, width: "100%", maxWidth: 460, alignSelf: "center" }]}>
           <Text accessibilityRole="header" style={s.title}>
@@ -85,6 +86,6 @@ export function ConfirmAction({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }

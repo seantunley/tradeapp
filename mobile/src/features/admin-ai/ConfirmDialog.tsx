@@ -6,6 +6,7 @@
  */
 import React, { useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { Button, useAdminUi } from "@/src/features/admin-shell/ui";
@@ -53,7 +54,7 @@ export function ConfirmDialog({ ask, onClose }: { ask: ConfirmAsk | null; onClos
   };
 
   return (
-    <Modal visible={!!ask} transparent animationType="fade" onRequestClose={close}>
+    <PopupModal visible={!!ask} transparent onRequestClose={close}>
       <Pressable onPress={close} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 16 }}>
         <Pressable onPress={(e) => e.stopPropagation?.()} testID="ai-confirm-dialog" accessibilityViewIsModal
           style={{ backgroundColor: c.card, borderRadius: 12, padding: 20, width: "100%", maxWidth: 440, gap: 12 }}>
@@ -76,6 +77,6 @@ export function ConfirmDialog({ ask, onClose }: { ask: ConfirmAsk | null; onClos
           )}
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }

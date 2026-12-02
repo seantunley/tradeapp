@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Modal, View, Text, ScrollView, StyleSheet, Platform } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -115,7 +117,7 @@ export default function ConditionRatingInfoModal({ visible, onClose }: Props) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
@@ -175,19 +177,14 @@ export default function ConditionRatingInfoModal({ visible, onClose }: Props) {
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" },
+  backdrop: { ...popupBackdrop },
   sheet: {
-    backgroundColor: colors.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    maxHeight: "92%",
+    ...popupCard(colors),
   },
   header: {
     flexDirection: "row",

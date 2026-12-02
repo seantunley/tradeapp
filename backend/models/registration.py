@@ -15,7 +15,6 @@ class DealerInfo(BaseModel):
     first_name: str
     last_name: str
     phone: str
-    id_number: Optional[str] = None
     # Job Title (e.g. "Sales Manager", "F&I", "Buyer"). Free text.
     # Optional for backwards compatibility with pre-multi-user users.
     job_title: Optional[str] = None

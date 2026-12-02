@@ -1,6 +1,9 @@
 import { useCallback, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, Modal, TextInput, Alert, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Modal, TextInput, ActivityIndicator, RefreshControl } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -78,7 +81,7 @@ export default function RewardsScreen() {
       const res = await apiFetch("/api/rewards/me");
       setData(res);
     } catch (e: any) {
-      Alert.alert("Error", e?.message || "Could not load rewards");
+      toast.error("Couldn't load your rewards", e);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -104,10 +107,7 @@ export default function RewardsScreen() {
       });
       setRedeemOpen(false);
       await load();
-      Alert.alert(
-        "Redemption submitted",
-        "Your points have been deducted and TradeAPP will action your voucher shortly.",
-      );
+      toast.success("Redemption submitted", "Your points have been deducted and TradeAPP will action your voucher shortly.");
     } catch (e: any) {
       setRedeemError(e?.message || "Could not redeem");
     } finally {
@@ -318,7 +318,7 @@ export default function RewardsScreen() {
       </ScrollView>
 
       {/* Redeem modal */}
-      <Modal visible={redeemOpen} transparent animationType="slide" onRequestClose={() => setRedeemOpen(false)}>
+      <PopupModal visible={redeemOpen} transparent onRequestClose={() => setRedeemOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
@@ -363,7 +363,7 @@ export default function RewardsScreen() {
             </View>
           </View>
         </View>
-      </Modal>
+      </PopupModal>
     </SafeAreaView>
   );
 }
@@ -539,8 +539,8 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   emptyText: { color: colors.textSecondary, fontSize: 12, textAlign: "center", padding: spacing.lg },
 
   // Modal
-  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
-  modalCard: { backgroundColor: colors.bg, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingBottom: spacing.lg },
+  modalBackdrop: { ...popupBackdrop },
+  modalCard: { ...popupCard(colors), paddingBottom: spacing.lg },
   modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
   modalTitle: { color: colors.text, fontSize: 16, fontWeight: "800", letterSpacing: 0.4, flex: 1 },
   modalHint: { color: colors.textSecondary, fontSize: 12, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

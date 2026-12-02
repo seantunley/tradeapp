@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, TextInput, Linking, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Linking } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -56,10 +57,7 @@ export default function RegisterInvitationOnly() {
     const dealerClean = dealership.trim();
     const nameClean = name.trim();
     if (!dealerClean || !nameClean) {
-      Alert.alert(
-        "Fill in both fields",
-        "Please enter your dealership and your name so the TradeAPP team can help you quickly.",
-      );
+      toast.warning("Fill in both fields", "Please enter your dealership and your name so the TradeAPP team can help you quickly.");
       return;
     }
     const referralLine = referralCode && referrer
@@ -82,10 +80,7 @@ export default function RegisterInvitationOnly() {
       }
       await Linking.openURL(url);
     } catch {
-      Alert.alert(
-        "Could not open WhatsApp",
-        "Please make sure WhatsApp is installed, or contact us on +27 84 881 9073.",
-      );
+      toast.error("Could not open WhatsApp", "Please make sure WhatsApp is installed, or contact us on +27 84 881 9073.");
     }
   };
 

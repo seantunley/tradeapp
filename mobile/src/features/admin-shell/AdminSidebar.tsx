@@ -126,6 +126,8 @@ function NavRow({
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       testID={item.testID}
+      // The collapsed sidebar shows its own label beside the icon: no second, app-wide tooltip (WebTooltips).
+      {...({ dataSet: { tooltipOff: "1" } } as object)}
       accessibilityRole="link"
       accessibilityLabel={count ? `${item.label}, ${count} waiting` : item.label}
       accessibilityState={{ selected: !!active }}

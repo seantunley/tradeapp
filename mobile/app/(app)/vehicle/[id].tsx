@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Platform, Alert, UIManager } from "react-native";
+import { View, Text, ActivityIndicator, Platform, UIManager } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as WebBrowser from "expo-web-browser";
@@ -121,7 +122,7 @@ export default function VehicleDetail() {
                       }
                     }
                   } catch (err: any) {
-                    Alert.alert("Could not download PDF", err?.message || "Please try again shortly.");
+                    toast.error("Couldn't download the PDF", err);
                   }
                 }}
                 style={{

@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Modal } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -22,10 +23,9 @@ export function SubmitModals({ view }: { view: SubmitVehicleVM }) {
   } = view;
   return (
     <>
-      <Modal
+      <PopupModal
         visible={submittedModalOpen}
         transparent
-        animationType="fade"
         onRequestClose={() => {
           // Android back-button / RN-Web ESC: perform the same
           // close-then-navigate as the OK button so the dealer never
@@ -70,11 +70,10 @@ export function SubmitModals({ view }: { view: SubmitVehicleVM }) {
             </View>
           </View>
         </View>
-      </Modal>
-      <Modal
+      </PopupModal>
+      <PopupModal
         visible={resetPromptOpen}
         transparent
-        animationType="fade"
         onRequestClose={() => setResetPromptOpen(false)}
       >
         <View style={styles.resetBackdrop}>
@@ -120,7 +119,7 @@ export function SubmitModals({ view }: { view: SubmitVehicleVM }) {
             </View>
           </View>
         </View>
-      </Modal>
+      </PopupModal>
     </>
   );
 }

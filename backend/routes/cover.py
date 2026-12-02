@@ -521,7 +521,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
                 "dealer_info": 1,
                 "dealership_id": 1,
                 # `profile_pic` lives at the top-level of the user
-                # document (Cloudinary URL, populated via the profile
+                # document (an image, populated via the profile
                 # editor). Older code looked for `dealer_info.
                 # profile_photo` which was never populated — that's why
                 # cover rows rendered the fallback initial disc even

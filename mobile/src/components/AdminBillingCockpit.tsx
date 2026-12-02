@@ -14,11 +14,13 @@
  * DEP-NNNNNN or send an invoice.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput,
-  Modal, Pressable, Platform, Linking, Alert,
-  type KeyboardTypeOptions, type StyleProp, type ViewStyle,
+  Modal, Pressable, Platform, Linking, type KeyboardTypeOptions, type StyleProp, type ViewStyle,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -126,10 +128,10 @@ export default function AdminBillingCockpit() {
   const [rows, setRows] = useState<DealerRow[]>([]);
   const [meta, setMeta] = useState<OverviewMeta>({ total: 0, malformed: 0, orphans: 0 });
   const [next, setNext] = useState<Cursor | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [refreshing, setLoading] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryRefreshing, setSummaryLoading] = useState(false);
   const [tab, setTab] = useState<"invoices" | "payments" | "refunds">("invoices");
   const [sort, setSort] = useState<Sort | null>({ key: "unpaid", dir: "desc" });
 
@@ -140,22 +142,29 @@ export default function AdminBillingCockpit() {
   const [editDealerOpen, setEditDealerOpen] = useState(false);
 
   // No cursor: reload from the first page. A cursor: append the page after it ("Load more").
+  const applyOverview = useCallback((res: any, after?: Cursor | null) => {
+    const page: DealerRow[] = res?.dealerships || [];
+    setRows((prev) => (after ? [...prev, ...page] : page));
+    setNext(res?.next || null);
+    setMeta({ total: Number(res?.total || 0), malformed: Number(res?.malformed_invoices || 0), orphans: Number(res?.orphan_invoices || 0) });
+    setSelectedId((cur) => cur ?? page[0]?.id ?? null);
+  }, []);
+  const overviewFail = useCallback((e: any) => toast.error("Couldn't load billing overview", e), []);
+  const overviewRequest = useCallback(() => apiFetch("/api/admin/billing/overview"), []);
+  const overviewOpening = useLoadOnOpen(overviewRequest, { apply: applyOverview, fail: overviewFail });
+  // No cursor: reload from the first page. A cursor: append the page after it ("Load more").
   const loadOverview = useCallback(async (after?: Cursor | null) => {
     setLoading(true);
     try {
       const q = after ? `?after_name=${encodeURIComponent(after.name)}&after_id=${encodeURIComponent(after.id)}` : "";
-      const res = await apiFetch(`/api/admin/billing/overview${q}`);
-      const page: DealerRow[] = res?.dealerships || [];
-      setRows((prev) => (after ? [...prev, ...page] : page));
-      setNext(res?.next || null);
-      setMeta({ total: Number(res?.total || 0), malformed: Number(res?.malformed_invoices || 0), orphans: Number(res?.orphan_invoices || 0) });
-      setSelectedId((cur) => cur ?? page[0]?.id ?? null);
+      applyOverview(await apiFetch(`/api/admin/billing/overview${q}`), after);
     } catch (e: any) {
-      Alert.alert("Couldn't load billing overview", e?.message || "");
+      overviewFail(e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyOverview, overviewFail]);
+  const loading = refreshing || overviewOpening;
 
   // Say so when the list is cut short or some invoices aren't in any total, never show them as fine.
   const notice = [
@@ -164,20 +173,24 @@ export default function AdminBillingCockpit() {
     meta.orphans ? `${meta.orphans} unpaid invoice(s) belong to no existing dealership and are in no dealer's total.` : "",
   ].filter(Boolean).join(" ");
 
+  const summaryFail = useCallback((e: any) => toast.error("Couldn't load the dealership summary", e), []);
+  const summaryRequest = useCallback(
+    async () => (selectedId ? ((await apiFetch(`/api/admin/dealerships/${selectedId}/billing-summary`)) as Summary) : null),
+    [selectedId]);
+  const applySummary = useCallback((res: Summary | null) => { if (res) setSummary(res); }, []);
+  const summaryOpening = useLoadOnOpen(summaryRequest, { apply: applySummary, fail: summaryFail });
   const loadSummary = useCallback(async (id: string) => {
     setSummaryLoading(true);
     try {
       const res = await apiFetch(`/api/admin/dealerships/${id}/billing-summary`);
       setSummary(res as Summary);
     } catch (e: any) {
-      Alert.alert("Couldn't load summary", e?.message || "");
+      summaryFail(e);
     } finally {
       setSummaryLoading(false);
     }
-  }, []);
-
-  useEffect(() => { loadOverview(); }, [loadOverview]);
-  useEffect(() => { if (selectedId) loadSummary(selectedId); }, [selectedId, loadSummary]);
+  }, [summaryFail]);
+  const summaryLoading = summaryRefreshing || (summaryOpening && !!selectedId);
 
   const dealerColumns: Column<DealerRow>[] = [
     {
@@ -259,7 +272,7 @@ export default function AdminBillingCockpit() {
               label="Debtors report"
               onPress={() =>
                 openAuthedPdf("/api/admin/billing/debtors-report.pdf", `debtors_report_${new Date().toISOString().slice(0, 10)}.pdf`).catch((e) =>
-                  Alert.alert("Couldn't open the debtors report", e?.message || ""),
+                  toast.error("Couldn't open the debtors report", e),
                 )
               }
             />
@@ -363,7 +376,7 @@ export default function AdminBillingCockpit() {
                     openAuthedPdf(
                       `/api/admin/dealerships/${summary.dealership.id}/statement.pdf`,
                       `statement_${summary.dealership.name.replace(/\s+/g, "_")}.pdf`,
-                    ).catch((e) => Alert.alert("Couldn't open the statement", e?.message || ""))
+                    ).catch((e) => toast.error("Couldn't open the statement", e))
                   }
                 />
               </View>
@@ -487,7 +500,11 @@ function ArrearsToggle({ dealershipId, value, onChanged, styles, colors }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState(value);
-  useEffect(() => { setLocal(value); }, [value]);
+  const [seenValue, setSeenValue] = useState(value);
+  if (value !== seenValue) {
+    setSeenValue(value);
+    setLocal(value);
+  }
   const flip = async () => {
     if (busy) return;
     const target = !local;
@@ -509,7 +526,7 @@ function ArrearsToggle({ dealershipId, value, onChanged, styles, colors }: {
       onChanged();
     } catch (e: any) {
       setLocal(!target);
-      Alert.alert("Couldn't update terms", e?.message || "");
+      toast.error("Couldn't update the payment terms", e);
     } finally {
       setBusy(false);
     }
@@ -576,10 +593,10 @@ function InvoiceLedger({ invoices, dealershipId, onResent, styles, colors }: {
         `/api/admin/dealerships/${dealershipId}/invoices/${inv.id}/resend-email`,
         { method: "POST", body: "{}" },
       );
-      Alert.alert("Invoice email sent", `Emailed to ${res?.emailed_to || "accounts contact"}.`);
+      toast.success("Invoice email sent", `Emailed to ${res?.emailed_to || "accounts contact"}.`);
       onResent();
     } catch (e: any) {
-      Alert.alert("Couldn't resend", e?.message || "");
+      toast.error("Couldn't resend the invoice email", e);
     } finally {
       setBusyId(null);
     }
@@ -606,7 +623,7 @@ function InvoiceLedger({ invoices, dealershipId, onResent, styles, colors }: {
                 onPress={() => openAuthedPdf(
                   `/api/admin/dealerships/${dealershipId}/invoices/${i.id}.pdf`,
                   `invoice_${i.reference}.pdf`,
-                ).catch((e) => Alert.alert("Couldn't open PDF", e?.message || ""))}
+                ).catch((e) => toast.error("Couldn't open the invoice PDF", e))}
               >
                 <Text style={styles.ledgerLink}>PDF</Text>
               </TouchableOpacity>
@@ -693,16 +710,16 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
         amount_zar: String(p.body.amount_zar), payment_date: p.body.payment_date, bank_reference: p.body.bank_reference,
         notes: p.body.notes || "", allocation: p.body.invoice_id ? "invoice" : "deposit", invoice_id: p.body.invoice_id || "",
       });
-      Alert.alert("Payment not confirmed", RESUMED_MESSAGE);
+      toast.warning("Payment not confirmed", RESUMED_MESSAGE);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const save = async () => {
     const amt = parseFloat(values.amount_zar);
-    if (!amt || amt <= 0) { Alert.alert("Enter a valid amount"); return; }
-    if (!values.bank_reference) { Alert.alert("Bank reference is required"); return; }
+    if (!amt || amt <= 0) { toast.warning("Enter a valid amount", "The amount must be more than R0."); return; }
+    if (!values.bank_reference) { toast.warning("Bank reference required", "Enter the reference shown on the bank statement."); return; }
     if (values.allocation === "invoice" && !values.invoice_id) {
-      Alert.alert("Pick the invoice this payment settles, or switch to 'Top-up Deposit'.");
+      toast.warning("Choose an invoice", "Pick the invoice this payment settles, or switch to 'Top-up Deposit'.");
       return;
     }
     setBusy(true);
@@ -720,15 +737,15 @@ function LoadPaymentModal({ open, onClose, dealership, invoices, onSaved, colors
       });
       await clearUnconfirmed(pendingStore);
       onSaved(); onClose();
-      Alert.alert("Payment recorded", paymentOutcome(res, values.allocation));
+      toast.success("Payment recorded", paymentOutcome(res, values.allocation));
     } catch (e: any) {
       if (isUnconfirmed(e)) {
         await keepUnconfirmed(pendingStore, { key, body });
-        Alert.alert("Not confirmed", UNCONFIRMED_MESSAGE);
+        toast.warning("Payment not confirmed", UNCONFIRMED_MESSAGE);
       } else {
         await clearUnconfirmed(pendingStore);
         pending.current = null;
-        Alert.alert("Failed", e?.message || "");
+        toast.error("Couldn't record the payment", e);
       }
     } finally { setBusy(false); }
   };
@@ -798,13 +815,13 @@ function RefundModal({ open, onClose, dealership, onSaved, colors, styles }: any
       pending.current = p;
       setValues({ amount_zar: String(p.body.amount_zar), refund_date: p.body.refund_date,
                   bank_reference: p.body.bank_reference, notes: p.body.notes || "" });
-      Alert.alert("Refund not confirmed", RESUMED_MESSAGE);
+      toast.warning("Refund not confirmed", RESUMED_MESSAGE);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const save = async () => {
     const amt = parseFloat(values.amount_zar);
-    if (!amt || amt <= 0) { Alert.alert("Enter a valid amount"); return; }
+    if (!amt || amt <= 0) { toast.warning("Enter a valid amount", "The amount must be more than R0."); return; }
     setBusy(true);
     const body: RefundBody = { amount_zar: amt, refund_date: values.refund_date, bank_reference: values.bank_reference, notes: values.notes };
     const key = pending.current && sameRefund(pending.current.body, body) ? pending.current.key : refundKey.current;
@@ -814,15 +831,15 @@ function RefundModal({ open, onClose, dealership, onSaved, colors, styles }: any
       });
       await clearUnconfirmed(pendingStore);
       onSaved(); onClose();
-      if (res?.duplicate) Alert.alert("Refund recorded", "This refund was already recorded; nothing was added.");
+      if (res?.duplicate) toast.success("Refund recorded", "This refund was already recorded; nothing was added.");
     } catch (e: any) {
       if (isUnconfirmed(e)) {
         await keepUnconfirmed(pendingStore, { key, body });
-        Alert.alert("Not confirmed", UNCONFIRMED_MESSAGE);
+        toast.warning("Refund not confirmed", UNCONFIRMED_MESSAGE);
       } else {
         await clearUnconfirmed(pendingStore);
         pending.current = null;
-        Alert.alert("Failed", e?.message || "");
+        toast.error("Couldn't record the refund", e);
       }
     } finally { setBusy(false); }
   };
@@ -847,7 +864,7 @@ function CompanySettingsModal({ open, onClose, colors, styles }: any) {
       try {
         const res = await apiFetch("/api/admin/company-settings");
         setValues(res?.settings || {});
-      } catch (e: any) { Alert.alert("Couldn't load", e?.message || ""); }
+      } catch (e: any) { toast.error("Couldn't load the company details", e); }
     })();
   }, [open]);
   const set = (k: string, v: any) => setValues((s: any) => ({ ...s, [k]: v }));
@@ -856,8 +873,8 @@ function CompanySettingsModal({ open, onClose, colors, styles }: any) {
     try {
       await apiFetch("/api/admin/company-settings", { method: "PUT", body: JSON.stringify(values) });
       onClose();
-      Alert.alert("Saved", "Company details updated. New invoices and deposit requests will use these details.");
-    } catch (e: any) { Alert.alert("Failed", e?.message || ""); }
+      toast.success("Saved", "Company details updated. New invoices and deposit requests will use these details.");
+    } catch (e: any) { toast.error("Couldn't save the company details", e); }
     finally { setBusy(false); }
   };  return (
     <MinimalModal open={open} onClose={onClose} title="Company Details (invoice issuer)" styles={styles} wide>
@@ -904,7 +921,7 @@ function CompanySettingsModal({ open, onClose, colors, styles }: any) {
 function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
   const colors = useCockpitColors();
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={open} transparent onRequestClose={onClose}>
       <Pressable style={styles.modalBg} onPress={onClose}>
         <Pressable style={[styles.modalCard, wide && { width: "min(720px, 92vw)" as any }]} onPress={(e: any) => e.stopPropagation && e.stopPropagation()}>
           <View style={styles.modalHeader}>
@@ -914,7 +931,7 @@ function MinimalModal({ open, onClose, title, children, styles, wide }: any) {
           <ScrollView>{children}</ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

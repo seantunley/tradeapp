@@ -64,7 +64,6 @@ logger = logging.getLogger("fourbuy.billing")
 _db: Optional[AsyncIOMotorDatabase] = None
 _require_admin = None
 _get_current_user = None
-_upload_pdf_to_cloudinary = None
 _send_email = None
 _now_utc = None
 
@@ -74,17 +73,15 @@ def init_billing_module(
     db,
     require_admin,
     get_current_user,
-    upload_pdf_to_cloudinary,
     send_email,
     now_utc,
 ):
     """Called from server.py at import time to wire dependencies."""
     global _db, _require_admin, _get_current_user
-    global _upload_pdf_to_cloudinary, _send_email, _now_utc
+    global _send_email, _now_utc
     _db = db
     _require_admin = require_admin
     _get_current_user = get_current_user
-    _upload_pdf_to_cloudinary = upload_pdf_to_cloudinary
     _send_email = send_email
     _now_utc = now_utc
 
@@ -845,8 +842,7 @@ async def admin_resend_invoice_email(
     """Re-send an already-generated invoice by email to the accounts
     contact currently on file for the dealership. Useful if the contact
     changed, if the original delivery failed, or if the dealer just
-    lost the email. Does NOT regenerate the PDF — the same Cloudinary
-    URL from the original generation is re-linked."""
+    lost the email. The PDF itself is rendered on demand in the app."""
     d = await _db.dealerships.find_one({"id": dealership_id})
     if not d:
         raise HTTPException(404, "Dealership not found")
@@ -870,9 +866,7 @@ async def admin_resend_invoice_email(
 # ---------------------------------------------------------------------------
 # Invoice PDF stream endpoints (Aug 2026).
 #
-# Cloudinary's default policy blocks raw PDFs (401 "deny or ACL
-# failure"), so we can't rely on the stored `pdf_url` for in-app
-# viewing. Instead these endpoints re-render the PDF from the
+# PDFs are not stored, so these endpoints re-render the PDF from the
 # invoice's stored line items on demand and stream it back to the
 # authenticated caller. The regeneration is cheap (<100 ms) and
 # guarantees the document always reflects the current company
@@ -1207,7 +1201,7 @@ async def _create_invoice(dealership_id: str, year: int, month: int, generated_b
             "generated_at": now,
             "generated_by": generated_by,
         }
-        # The PDF is rendered on demand from the stored line items (Cloudinary blocks raw PDFs).
+        # The PDF is rendered on demand from the stored line items (PDFs are not stored).
         await _db.dealer_invoices.insert_one(doc)
         await _db[invoice_ledger.ALLOCATIONS].insert_many(invoice_ledger.allocation_rows(doc, line_items, now))
     to_addr = email_to or (d.get("accounts_contact") or {}).get("email")
@@ -1336,8 +1330,7 @@ def _build_invoice_pdf(invoice: dict, dealership: dict, company: dict) -> bytes:
 
 
 def _invoice_email_html(invoice: dict, dealership: dict, company: dict, pdf_url: Optional[str]) -> str:
-    # `pdf_url` is now always None (Cloudinary blocks raw PDF
-    # delivery). The dealer downloads the PDF from within the app
+    # `pdf_url` is always None (PDFs are not stored). The dealer downloads the PDF from within the app
     # instead — the streaming endpoint requires auth so we can't
     # embed a public link in the email. If in future we add a
     # public signed-URL flow it can be passed here.

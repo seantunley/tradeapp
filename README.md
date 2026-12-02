@@ -31,7 +31,7 @@ API_REFERENCE.md    endpoint reference
 | AI | OpenAI (text), Google Gemini (licence-disc reading) |
 | Email | Resend |
 | Push | Firebase Cloud Messaging, Apple Push Notification service |
-| Files | Cloudinary |
+| Files | PostgreSQL for now (development); Cloudflare R2 planned (SEC-04) |
 | Vehicle data | Kredo, CarTrust, OutVIN, BimmerVIN, MBTools |
 
 ## Running locally

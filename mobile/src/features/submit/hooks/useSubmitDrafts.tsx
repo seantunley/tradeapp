@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from "react";
 import { Platform, Alert } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { formatMoneyInput } from "@/src/utils/format";
@@ -141,7 +142,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
           setLoadedDraftId(res.draft.id);
         }
       } catch {
-        Alert.alert("Draft not found", "This draft may have been deleted.");
+        toast.warning("Draft not found", "This draft may have been deleted.");
       }
     })();
   }, [params?.draft, applyDraft]);
@@ -163,10 +164,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         // re-submitted. Backend enforces the same rule but a friendly
         // client-side check saves an extra round-trip.
         if (sub.status !== "priced") {
-          Alert.alert(
-            "Cannot re-submit",
-            "Only priced valuations can be edited & re-submitted.",
-          );
+          toast.warning("Can't re-submit this one", "Only priced valuations can be edited & re-submitted.");
           setResubmitLoading(false);
           return;
         }
@@ -200,10 +198,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         setResubmitFromId(sub.id);
         setResubmitFromRef(sub.reference || null);
       } catch {
-        Alert.alert(
-          "Cannot re-submit",
-          "The original valuation couldn't be loaded. It may have been retracted already.",
-        );
+        toast.error("Couldn't re-submit", "The original valuation couldn't be loaded. It may have been retracted already.");
       } finally {
         setResubmitLoading(false);
       }
@@ -223,7 +218,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         setLoadedDraftId(res.draft.id);
       }
     } catch {
-      Alert.alert("Draft not found", "This draft may have been deleted.");
+      toast.warning("Draft not found", "This draft may have been deleted.");
       reloadDrafts();
     }
   }, [applyDraft, reloadDrafts]);
@@ -252,7 +247,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       if (loadedDraftId === id) setLoadedDraftId(null);
       reloadDrafts();
     } catch (e: any) {
-      Alert.alert("Could not delete draft", e?.message || "Please try again.");
+      toast.error("Couldn't delete the draft", e);
     }
   }, [loadedDraftId, reloadDrafts]);
   /** Save the current in-progress form as a draft and then reset the form. */
@@ -269,9 +264,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       resetAll();
       // Refresh the inline drafts list so the new entry appears immediately.
       reloadDrafts();
-      Alert.alert("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
+      toast.success("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
     } catch (e: any) {
-      Alert.alert("Could not save draft", e?.message || "Please try again.");
+      toast.error("Couldn't save the draft", e);
     } finally {
       setSavingDraft(false);
     }

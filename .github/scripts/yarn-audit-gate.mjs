@@ -19,7 +19,7 @@ const IGNORED = new Set(["warning", "info"]); // yarn's notices; anything else u
 
 const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
 const text = (v) => typeof v === "string" && v.trim() !== "";
-const EXCEPTION_FIELDS = ["id", "package", "severity", "reason", "scope", "owner", "expires"];
+export const EXCEPTION_FIELDS = ["id", "package", "severity", "reason", "scope", "owner", "expires"];
 
 /** A real calendar date written YYYY-MM-DD (2027-02-30 is not one). */
 export function isIsoDate(s) {

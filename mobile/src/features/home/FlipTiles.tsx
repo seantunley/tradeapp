@@ -33,16 +33,16 @@ export function NavFlipTile({
     // Brief flip forward, run the router.push while the tile is
     // face-down (so the navigation feels like the tile *is* the
     // destination), then unwind so it doesn't get stuck backwards.
-    rot.value = withSequence(
+    rot.set(withSequence(
       withTiming(0.5, { duration: 140, easing: Easing.in(Easing.cubic) }, () => {
         runOnJS(onNavigate)();
       }),
       withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) }),
-    );
-    scale.value = withSequence(
+    ));
+    scale.set(withSequence(
       withTiming(0.96, { duration: 140 }),
       withTiming(1, { duration: 300 }),
-    );
+    ));
   }, [rot, scale, onNavigate]);
   return (
     <Pressable
@@ -151,16 +151,16 @@ export function FlipTile({ tile, styles, colors, autoRotateMs = 0, outerStyle }:
   }, [totalPages]);
 
   const flipToNext = useCallback(() => {
-    rot.value = withSequence(
+    rot.set(withSequence(
       withTiming(1, { duration: 220, easing: Easing.in(Easing.cubic) }, () => {
         runOnJS(setNext)();
       }),
       withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) }),
-    );
-    scale.value = withSequence(
+    ));
+    scale.set(withSequence(
       withTiming(0.96, { duration: 220 }),
       withTiming(1, { duration: 260 }),
-    );
+    ));
   }, [rot, scale, setNext]);
 
   // Disintegrate transition for the Ads tile. Total cycle ~1.0 s
@@ -168,12 +168,12 @@ export function FlipTile({ tile, styles, colors, autoRotateMs = 0, outerStyle }:
   // 220/260 ms flip because the blur-and-scale motion needs breathing
   // room to read as a disintegration rather than a jittery cross-fade.
   const disintegrateToNext = useCallback(() => {
-    dissolve.value = withSequence(
+    dissolve.set(withSequence(
       withTiming(1, { duration: 450, easing: Easing.in(Easing.quad) }, () => {
         runOnJS(setNext)();
       }),
       withTiming(0, { duration: 550, easing: Easing.out(Easing.quad) }),
-    );
+    ));
   }, [dissolve, setNext]);
 
   // Advance strategy: ads → disintegrate; everything else → flip.

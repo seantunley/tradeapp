@@ -10,9 +10,11 @@
 //   - Save cascades a POST-per-changed-line to the backend
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
-  View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator, Alert,
-} from "react-native";
+  View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -62,30 +64,21 @@ export default function AssignSuppliersModal({
   onAssignmentsChanged,
 }: AssignSuppliersModalProps) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [loading, setLoading] = useState(true);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [saving, setSaving] = useState<number | null>(null);
   // Which line index is currently expanded to show the picker
   const [pickerOpenFor, setPickerOpenFor] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const r = await apiFetch("/api/suppliers");
-      setSuppliers(r.suppliers || []);
-    } catch (e: any) {
-      Alert.alert("Suppliers", e?.message || "Could not load suppliers");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (visible) {
-      load();
-      setPickerOpenFor(null);
-    }
-  }, [visible, load]);
+  const request = useCallback(async () => (visible ? ((await apiFetch("/api/suppliers")).suppliers || []) as Supplier[] : null), [visible]);
+  const apply = useCallback((list: Supplier[] | null) => { if (list) setSuppliers(list); }, []);
+  const fail = useCallback((e: any) => toast.error("Couldn't load suppliers", e), []);
+  const opening = useLoadOnOpen(request, { apply, fail });
+  const loading = opening && visible;
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) setPickerOpenFor(null);
+  }
 
   const assign = async (lineIndex: number, supplierId: string | null) => {
     setSaving(lineIndex);
@@ -99,8 +92,10 @@ export default function AssignSuppliersModal({
       );
       onAssignmentsChanged();
       setPickerOpenFor(null);
+      toast.success(supplierId ? "Supplier assigned" : "Supplier removed",
+        supplierId ? "The reconditioning line now has its supplier." : "The reconditioning line has no supplier now.");
     } catch (e: any) {
-      Alert.alert("Assign supplier", e?.message || "Could not assign supplier");
+      toast.error("Couldn't assign the supplier", e);
     } finally {
       setSaving(null);
     }
@@ -110,7 +105,7 @@ export default function AssignSuppliersModal({
     v == null ? "" : `R ${Math.round(v).toLocaleString()}`;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.header}>
@@ -252,7 +247,7 @@ export default function AssignSuppliersModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
