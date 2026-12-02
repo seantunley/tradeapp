@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { manualMonitoring, monitoringTimeout, OperationsRefresh } from "./economy";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/src/api";
 
 const POLL_MS = 15000;
@@ -71,7 +72,7 @@ function pathFor(t: Target) {
 
 function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
   return run(controller.signal).finally(() => clearTimeout(timer));
 }
 
@@ -84,6 +85,8 @@ function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>) {
  * cursor); an action or refresh starts again from the newest page.
  */
 export function useSecurityData(enabled: boolean) {
+  const { revision } = useContext(OperationsRefresh);
+  const lastRevision = useRef(revision);
   const [data, setData] = useState<SecurityData | null>(null);
   const [receivedAt, setReceivedAt] = useState<number | null>(null);
   const [failing, setFailing] = useState(false);
@@ -102,6 +105,13 @@ export function useSecurityData(enabled: boolean) {
   }, []);
 
   useEffect(() => {
+    if (revision !== lastRevision.current) {
+      lastRevision.current = revision;
+      refresh();
+    }
+  }, [revision, refresh]);
+
+  useEffect(() => {
     if (!enabled) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -109,7 +119,7 @@ export function useSecurityData(enabled: boolean) {
     let controller: AbortController | undefined;
     async function poll() {
       controller = new AbortController();
-      timeout = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+      timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
         const next = await apiFetch(OVERVIEW, { signal: controller.signal });
         if (current) {
@@ -121,7 +131,7 @@ export function useSecurityData(enabled: boolean) {
         if (current) setFailing(true);
       } finally {
         clearTimeout(timeout);
-        if (current) timer = setTimeout(poll, POLL_MS);
+        if (current && !manualMonitoring()) timer = setTimeout(poll, POLL_MS);
       }
     }
     poll();

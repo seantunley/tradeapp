@@ -89,7 +89,7 @@ function api(report: Partial<Snapshot> | null | undefined, label: string): Pick<
     const at = parseTime(r.last_server_error);
     evidence.push(r.key + ": " + r.server_errors + " of " + r.requests + " failed" + (at != null ? ", last at " + formatDateTime(at) : "") + ".");
   }
-  for (const r of slow) if (!failing.includes(r)) evidence.push(r.key + ": slowest 5% took " + formatMs(r.p95_ms) + ".");
+  for (const r of slow) if (!failing.includes(r)) evidence.push(r.key + ": slowest 5% of " + r.requests + " requests took " + formatMs(r.p95_ms) + ".");
   if (a && !a.errors && (a.p95_ms == null || a.p95_ms <= limitsOf(report).apiMs))
     evidence.push("Nothing failed or was slow in the last minute. It closes on the next healthy minute with traffic.");
   return {
@@ -113,7 +113,7 @@ function database(issue: Issue, report: Partial<Snapshot> | null | undefined, la
   const failed = issue.title === "The database is not responding";
   const used = d?.pool_size != null && d.pool_idle != null ? d.pool_size - d.pool_idle : null;
   const evidence = [
-    label + ": " + (d?.status === "failed" ? "the last test query got no answer within 3 seconds" : "test query answered in " + formatMs(d?.latency_ms) + " (limit " + limitsOf(report).databaseMs + " ms)") + ".",
+    label + ": " + (d?.status === "failed" ? "the last test query got no answer (deadline " + (d.probe_timeout_seconds ?? 3) + " seconds)" : "test query answered in " + formatMs(d?.latency_ms) + " (limit " + limitsOf(report).databaseMs + " ms)") + ".",
   ];
   if (used != null && d?.pool_max) evidence.push("Connections from this server: " + used + " of " + d.pool_max + " in use.");
   return {
@@ -133,19 +133,20 @@ function database(issue: Issue, report: Partial<Snapshot> | null | undefined, la
 }
 
 function jobs(report: Partial<Snapshot> | null | undefined, label: string) {
-  const failed = (report?.jobs ?? []).filter((j) => j.status === "failed");
+  const failed = (report?.jobs ?? []).filter((j) => j.status === "failed" || j.health === "failed" || j.last_error);
   return {
     meaning:
-      "Background jobs (trash clean-up, the billing schedule) run inside the API server. One stopped with an error " +
-      "and does not run again until that server restarts.",
+      "Background jobs (trash clean-up, the billing schedule) run inside the API server. A task crashed, a check failed, or its schedule is overdue.",
     evidence: failed.length
-      ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) + " stopped with " + (j.error ?? "an error") + ".")
+      ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) +
+          (j.status === "failed" ? " stopped with " : ": ") +
+          (j.health_error ?? j.last_error ?? j.error ?? "an error") + ".")
       : [label + ": no job is failing in its latest report."],
     steps: [
       "Find the error in " + LOGS + ": search for the job's name.",
       "Fix its cause if it is data or configuration.",
       "Restart the API service (Railway: API service, then Restart). The job starts again with the server.",
-      "This closes when the new server reports the job running.",
+      "A failed trash sweep retries on its next daily run. Recovery requires a healthy scheduler reading, not merely a running task.",
     ],
     view: { id: "performance", label: "Open Performance" },
   };
@@ -188,6 +189,11 @@ export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number 
   const body =
     issue.service === "api" ? api(report, label)
       : issue.service === "database" ? database(issue, report, label)
+        : issue.service === "database_tls" ? measured(issue, label, "The actual client transport failed encryption or certificate/hostname verification. PostgreSQL-side TLS alone does not establish client security.", [
+            "Inspect Encryption & backups for the client transport reading.",
+            "Check APP_ENV and the verify-full database connection settings without disclosing the DSN.",
+            "Do not weaken TLS verification to clear the alert.",
+          ], { id: "protection", label: "Open Encryption & backups" })
         : issue.service === "background_jobs" ? jobs(report, label)
           : issue.service === "database_pool" ? measured(issue, label, "This server is using almost all its database " +
             "connections. New requests wait for one, so the app slows down and then fails.", [

@@ -18,6 +18,11 @@ from core.util import _read_kredo_specs, now_utc
 def _report_configuration() -> None:
     """Say at startup which integrations are switched off for lack of settings, so a missing key shows up in the
     System Log instead of as a silent failure later (ARCH-9). The test-only Turnstile bypass is an error if set."""
+    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    if APP_ECONOMY_MODE:
+        logger.warning("DEVELOPMENT ECONOMY MODE ENABLED: billing checks every %s seconds; primary background "
+                       "probes disabled. Disable APP_ECONOMY_MODE before commercial launch.",
+                       BILLING_SCHEDULER_INTERVAL_SECONDS)
     groups = {
         "Email (Resend)": ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS"),
         "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),

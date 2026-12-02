@@ -38,7 +38,7 @@ export default function PartnerApiDocsScreen() {
           <View style={{ flex: 1 }}>
             <Text style={s.title}>TradeAPP VIN Data API</Text>
             <Text style={s.subtitle}>
-              Whitelabel VIN factory-options decode service. Base URL:
+              Whitelabel VIN factory-options decode service. Production example (not the development API):
               {"\n"}
               <Text style={s.mono}>https://api.tradeapp.co.za/api/partner/v1</Text>
             </Text>
@@ -90,7 +90,7 @@ export default function PartnerApiDocsScreen() {
           per-lookup rate. Failed calls (404 / 502 / 500) are NOT billed.
         </Text>
 
-        <Text style={s.h3}>Example</Text>
+        <Text style={s.h3}>Production request example</Text>
         <View style={s.code}>
           <Text style={s.codeText}>{`curl -H "Authorization: Bearer $TRADEAPP_API_KEY" \\
   https://api.tradeapp.co.za/api/partner/v1/vin-lookup/WVGZZZ5NZJW402485`}</Text>
