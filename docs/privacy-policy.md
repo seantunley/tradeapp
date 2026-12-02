@@ -70,7 +70,6 @@ We use the following third-party processors. Each handles only the data strictly
 
 | Processor | Role | Data processed | Location |
 |---|---|---|---|
-| **Cloudinary** | Image + PDF hosting | Vehicle photos, PDF reports | USA (Cloudinary data centres) |
 | **Stripe** | Payment processing | Masked card data, transaction records | USA / EU |
 | **Resend** | Transactional email delivery | Email address, email content | USA / EU |
 | **Kredo (Pty) Ltd** | VIN reports (CarTrust, VIN History, Vehicle Values) | VIN, plate, make, model, year | South Africa |
@@ -87,7 +86,7 @@ If TradeAPP is sold or restructured, data may transfer to the new entity under t
 
 ## 6. International transfers of personal information
 
-Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:
+Some of our processors (Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:
 - Have substantially similar data protection laws, OR
 - Where the processor is bound by binding corporate rules / adequate safeguards, OR
 - Where you have consented to the transfer (by using the service)

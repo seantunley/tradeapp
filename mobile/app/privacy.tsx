@@ -141,7 +141,6 @@ const BLOCKS: Block[] = [
     kind: "table",
     headers: ["Processor", "Role", "Data processed", "Location"],
     rows: [
-      ["Cloudinary", "Image + PDF hosting", "Vehicle photos, PDF reports", "USA (Cloudinary data centres)"],
       ["Stripe", "Payment processing", "Masked card data, transaction records", "USA / EU"],
       ["Resend", "Transactional email delivery", "Email address, email content", "USA / EU"],
       ["Kredo (Pty) Ltd", "VIN reports (CarTrust, VIN History, Vehicle Values)", "VIN, plate, make, model, year", "South Africa"],
@@ -165,7 +164,7 @@ const BLOCKS: Block[] = [
   { kind: "h2", text: "6. International transfers of personal information" },
   {
     kind: "p",
-    text: "Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:",
+    text: "Some of our processors (Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:",
   },
   {
     kind: "ul",

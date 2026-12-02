@@ -13,7 +13,7 @@ from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.deals import _compute_deal_profit, compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
-from core.storage import upload_pdf_bytes_to_cloudinary
+from core.storage import store_pdf
 from core.tenancy import owns
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from pdf_documents.profit import _build_profit_pdf
@@ -88,7 +88,7 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
 
     # ----- Smart cache (Feb 2026) ---------------------------------
     # Fingerprint the PDF-visible state. On a cache hit we 302 to the
-    # Cloudinary URL where the previous bytes live. On a miss we build
+    # stored copy (none while PDFs aren't stored: core.store_pdf). On a miss we build
     # fresh, upload (best-effort), and store the pointer back on the
     # submission doc. Any upload failure is logged but does NOT block
     # the download — stale cache is self-healing on next retry.
@@ -119,7 +119,7 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
 
     # Fire-and-forget cache write — never block the dealer's download.
     try:
-        secure_url = await asyncio.to_thread(upload_pdf_bytes_to_cloudinary, 
+        secure_url = await asyncio.to_thread(store_pdf, 
             pdf_bytes,
             folder="fourbuy/pdf-cache/valuations",
             public_id=f"valuation_{sub['id']}",

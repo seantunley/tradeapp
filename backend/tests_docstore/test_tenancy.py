@@ -315,7 +315,6 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     unknown keys, ids and account numbers (under known keys too), free text, foreign or tokenised image addresses,
     and camera metadata."""
     from core import cover_view
-    monkeypatch.setattr(cover_view, "CLOUDINARY_CLOUD_NAME", "tradeapp")
 
     async def scenario(api, tokens, db):
         h = auth(tokens["agent"])
@@ -337,18 +336,20 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
 
     # client decision SD-7: who submitted it, and the vehicle facts
     assert detail["vin"] == "WVWZZZ1KZAW000002" and detail["company_name"] == "Beta Motors"
-    assert detail["submitter_profile_pic"] == f"{CLOUD}/profile_pic.jpg" and "submitter_cover_photo" not in detail
+    assert "submitter_profile_pic" not in detail and "submitter_cover_photo" not in detail  # outside links never pass
     assert "future_private_field" not in detail                  # unclassified fields stay private by default
     assert "service_history" not in detail                       # typed text instead of one of the app's choices
     assert detail["accident_damage_types"] == ["Cosmetic"] and detail["paint_quality"] == "Fair"
-    assert detail["reconditioning_items"] == [{"category": "Tyres", "label": "Tyres", "amount_zar": 4000,
-                                               "photos": [f"{CLOUD}/recon/t.jpg"]}]   # typed label, ID amount: gone
+    [item] = detail["reconditioning_items"]                      # typed label, ID amount: gone
+    assert {k: v for k, v in item.items() if k != "photos"} == {"category": "Tyres", "label": "Tyres", "amount_zar": 4000}
+    assert not item.get("photos")                                # outside image links: dropped
     assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
     assert detail["market_values"] == {"status": "error"}         # no raw upstream error text
 
-    # images: our Cloudinary only, query and fragment removed, the six slots; inline photos lose their metadata
-    assert set(detail["photos"]) == {"front", "interior"} and detail["photos"]["front"] == f"{CLOUD}/front.jpg"
-    assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
+    # images: inline photos only (Cloudinary is not used; old links to it are dropped like any other outside
+    # address), the six slots; inline photos lose their metadata
+    assert set(detail["photos"]) == {"interior"}
+    assert card["thumbnail"] == detail["photos"]["interior"] and "photos" not in card
     import base64
     import io
     from PIL import Image
