@@ -194,6 +194,7 @@ def test_covers_expire_after_14_days(monkeypatch):
     async def scenario(api, tokens, db):
         import push_direct
         from core import cover_expiry, notify_outbox
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
         sent = []
 
         async def fake_send(_db, users, data):
@@ -228,6 +229,7 @@ def test_cover_expiry_against_renewals(monkeypatch):
         import asyncio
         import push_direct
         from core import cover_expiry, notify_outbox
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
         now = datetime.now(timezone.utc)
         old = (now - timedelta(days=15)).isoformat()
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
