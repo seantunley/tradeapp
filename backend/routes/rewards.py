@@ -23,12 +23,12 @@ crediting, etc.) — this module late-imports them.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, EmailStr
 
+import docstore
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
@@ -158,42 +158,44 @@ async def rewards_me(current: dict = Depends(get_current_user)):
     }
 
 
-REDEEM_LEASE_SECONDS = 30
-
-
 @router.post("/rewards/redeem")
-async def rewards_redeem(payload: RedeemRequest, current: dict = Depends(get_current_user)):
-    """Dealer submits a voucher redemption. Points are debited immediately
-    (prevents double-redemption) — refunded if the admin later rejects."""
+async def rewards_redeem(
+    payload: RedeemRequest,
+    current: dict = Depends(get_current_user),
+    idempotency_key: Annotated[Optional[str], Header(alias="Idempotency-Key", max_length=100)] = None,
+):
+    """Dealer requests a voucher: status pending until an admin fulfils it (or rejects it, refunding the points).
+    The request and its points debit are one transaction, so neither exists without the other (#243). An
+    Idempotency-Key (one per attempt, resent on retry) returns the original request instead of a second one."""
     if current.get("role") != "dealer":
         raise HTTPException(400, "Only dealer users can redeem")
-    # One redemption at a time per user: a short lease on the user record, so two taps can't both
-    # pass the balance check and spend the same points. The lease expires on its own if we crash.
-    now = datetime.now(timezone.utc)
-    lease = (now + timedelta(seconds=REDEEM_LEASE_SECONDS)).isoformat()
-    got = await db.users.update_one(
-        {"id": current["id"], "$or": [{"reward_redeem_lease": {"$exists": False}}, {"reward_redeem_lease": {"$lt": now.isoformat()}}]},
-        {"$set": {"reward_redeem_lease": lease}},
-    )
-    if got.matched_count == 0:
-        raise HTTPException(409, "A redemption is already being processed. Please wait a moment.")
-    try:
-        return await _redeem(payload, current)
-    finally:
-        await db.users.update_one({"id": current["id"], "reward_redeem_lease": lease}, {"$unset": {"reward_redeem_lease": ""}})
-
-
-async def _redeem(payload: RedeemRequest, current: dict) -> dict:
-    balance = await get_user_reward_balance(current["id"])
-    if balance < REWARD_POINTS_PER_VOUCHER:
-        raise HTTPException(400, f"Not enough points — you have {balance} of {REWARD_POINTS_PER_VOUCHER} required")
     desired_email = (payload.desired_email or current.get("email") or "").strip().lower()
     if not desired_email:
         raise HTTPException(400, "A delivery email is required")
-    redemption_id = str(uuid.uuid4())
+    key = (idempotency_key or "").strip() or None
+    async with docstore.transaction(db):
+        # One redemption at a time per user: two taps or two servers queue here instead of both passing the
+        # balance check. Held until the transaction ends.
+        await docstore.lock("rewards-redeem:" + current["id"])
+        if key:
+            prior = await db.reward_redemptions.find_one({"user_id": current["id"], "idempotency_key": key}, {"_id": 0})
+            if prior:
+                return {"redemption": prior, "balance": await get_user_reward_balance(current["id"])}
+        balance = await get_user_reward_balance(current["id"])
+        if balance < REWARD_POINTS_PER_VOUCHER:
+            raise HTTPException(400, f"Not enough points — you have {balance} of {REWARD_POINTS_PER_VOUCHER} required")
+        doc = _redemption_doc(current, desired_email, key)
+        await db.reward_redemptions.insert_one(doc)
+        await spend_points(current["id"], REWARD_POINTS_PER_VOUCHER, doc["id"], f"Voucher redemption request → {desired_email}")
+    await _tell_admins(doc, current)
+    doc.pop("_id", None)
+    return {"redemption": doc, "balance": await get_user_reward_balance(current["id"])}
+
+
+def _redemption_doc(current: dict, desired_email: str, key: Optional[str]) -> dict:
     info = current.get("dealer_info") or {}
-    doc = {
-        "id": redemption_id,
+    return {
+        "id": str(uuid.uuid4()),
         "user_id": current["id"],
         "user_name": (f"{info.get('first_name','')} {info.get('last_name','')}".strip()) or None,
         "user_email": current.get("email"),
@@ -209,12 +211,11 @@ async def _redeem(payload: RedeemRequest, current: dict) -> dict:
         "actioned_by_admin_id": None,
         "actioned_at": None,
         "requested_at": now_utc(),
+        **({"idempotency_key": key} if key else {}),
     }
-    await db.reward_redemptions.insert_one(doc)
-    await spend_points(
-        current["id"], REWARD_POINTS_PER_VOUCHER, redemption_id,
-        f"Voucher redemption request → {desired_email}",
-    )
+
+
+async def _tell_admins(doc: dict, current: dict) -> None:
     # Notify all admins so they can action promptly.
     try:
         admin_ids = [a["id"] async for a in db.users.find({"role": "admin"}, {"_id": 0, "id": 1})]
@@ -229,9 +230,6 @@ async def _redeem(payload: RedeemRequest, current: dict) -> dict:
             )
     except Exception as e:
         logger.warning("Reward redemption push failed (non-blocking): %s", e)
-    doc.pop("_id", None)
-    fresh_balance = await get_user_reward_balance(current["id"])
-    return {"redemption": doc, "balance": fresh_balance}
 
 
 @router.get("/admin/reward-redemptions")
@@ -335,21 +333,22 @@ async def admin_reject_redemption(
     if r.get("status") != "pending":
         raise HTTPException(400, f"Cannot reject a {r.get('status')} redemption")
     reason = (payload.admin_note or "").strip() or "Rejected by admin"
-    res = await db.reward_redemptions.update_one(
-        {"id": redemption_id, "status": "pending"},
-        {"$set": {
-            "status": "rejected",
-            "admin_note": reason,
-            "actioned_by_admin_id": current["id"],
-            "actioned_at": now_utc(),
-        }},
-    )
-    if res.matched_count == 0:
-        raise HTTPException(409, "This redemption was actioned by someone else a moment ago.")
-    await refund_points(
-        r["user_id"], r.get("points_cost") or REWARD_POINTS_PER_VOUCHER, redemption_id,
-        f"Refund · {reason}",
-    )
+    async with docstore.transaction(db):  # rejected and refunded together, or neither (#243)
+        res = await db.reward_redemptions.update_one(
+            {"id": redemption_id, "status": "pending"},
+            {"$set": {
+                "status": "rejected",
+                "admin_note": reason,
+                "actioned_by_admin_id": current["id"],
+                "actioned_at": now_utc(),
+            }},
+        )
+        if res.matched_count == 0:
+            raise HTTPException(409, "This redemption was actioned by someone else a moment ago.")
+        await refund_points(
+            r["user_id"], r.get("points_cost") or REWARD_POINTS_PER_VOUCHER, redemption_id,
+            f"Refund · {reason}",
+        )
     try:
         await send_push(
             recipients=[r["user_id"]],

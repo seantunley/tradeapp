@@ -72,6 +72,60 @@ def test_double_tap_redeems_once(monkeypatch):
     assert redemptions == 1 and balance == 0
 
 
+def test_failure_between_request_and_debit_leaves_neither(monkeypatch):
+    """#243: the voucher request and its points debit commit together: a failure after the request is written
+    leaves no unfunded request, and the same attempt can then be retried."""
+    async def scenario(rewards, db):
+        real_spend = rewards.spend_points
+
+        async def failing_spend(*a, **k):
+            raise RuntimeError("injected: the debit never happens")
+        monkeypatch.setattr(rewards, "spend_points", failing_spend)
+        try:
+            await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER, idempotency_key="k1")
+            failed = None
+        except RuntimeError as e:
+            failed = str(e)
+        after_failure = await db.reward_redemptions.count_documents({}), await rewards.get_user_reward_balance("u1")
+        monkeypatch.setattr(rewards, "spend_points", real_spend)
+        retried = await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER, idempotency_key="k1")
+        return failed, after_failure, retried, await db.reward_redemptions.count_documents({})
+
+    failed, after_failure, retried, redemptions = run(monkeypatch, scenario)
+    assert failed and after_failure == (0, 50)  # nothing left behind; the points are still there
+    assert retried["redemption"]["status"] == "pending" and retried["balance"] == 0 and redemptions == 1
+
+
+def test_same_idempotency_key_redeems_once(monkeypatch):
+    """#243: a double tap or a retry after a lost response sends the attempt's key again and gets the original
+    request back, never a second funded one; the database refuses a second row with that key too."""
+    async def scenario(rewards, db):
+        from pymongo.errors import DuplicateKeyError
+        from unique_indexes import ensure_unique_indexes
+        assert await ensure_unique_indexes(db) == []
+        concurrent = await asyncio.gather(*(rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER, idempotency_key="k1")
+                                            for _ in range(3)))
+        retry = await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER, idempotency_key="k1")
+        try:
+            await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER, idempotency_key="k2")
+            new_attempt = 200
+        except HTTPException as e:
+            new_attempt = e.status_code
+        try:
+            await db.reward_redemptions.insert_one({"id": "dup", "user_id": "u1", "idempotency_key": "k1"})
+            unique = False
+        except DuplicateKeyError:
+            unique = True
+        spends = await db.reward_ledger.count_documents({"type": "spend"})
+        return concurrent, retry, new_attempt, unique, await db.reward_redemptions.count_documents({}), spends
+
+    concurrent, retry, new_attempt, unique, redemptions, spends = run(monkeypatch, scenario)
+    ids = {r["redemption"]["id"] for r in [*concurrent, retry]}
+    assert len(ids) == 1 and all(r["balance"] == 0 for r in [*concurrent, retry])
+    assert new_attempt == 400  # a genuinely new attempt is a new request: here, not enough points left
+    assert unique and redemptions == 1 and spends == 1
+
+
 def test_fulfil_and_reject_cannot_both_apply(monkeypatch):
     async def scenario(rewards, db):
         red = (await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER))["redemption"]

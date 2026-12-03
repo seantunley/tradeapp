@@ -36,6 +36,8 @@ UNIQUE_RULES = [
     ("reward_ledger", [("sub_id", 1)], "uniq_earn_sub_id", {"type": "earn", "sub_id": _STRING}),
     ("reward_ledger", [("sub_id", 1)], "uniq_referral_earn_sub_id", {"type": "referral_earn", "sub_id": _STRING}),
     ("users", [("referral_code", 1)], "uniq_referral_code", "sparse"),
+    # one voucher request per redeem attempt: a retry with the same Idempotency-Key can't create a second (#243)
+    ("reward_redemptions", [("user_id", 1), ("idempotency_key", 1)], "uniq_redeem_idempotency_key", {"idempotency_key": _STRING}),
 ]
 
 
