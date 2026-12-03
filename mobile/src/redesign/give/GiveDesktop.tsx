@@ -9,6 +9,7 @@ import { useNow } from "../useNow";
 import { Tag } from "../ui";
 import { CarCard } from "./CarCard";
 import { FilterSidebar } from "./FilterSidebar";
+import { ListStatus } from "./ListStatus";
 import { isNew, type GiveCar } from "./filters";
 import { lastOpened, TABS, type GiveScreenProps } from "./shared";
 
@@ -72,6 +73,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
           </View>
         ) : null}
         <Text style={[body(400), s.l13, { color: t.muted }]}>{g.countLine}</Text>
+        <ListStatus g={g} />
         {g.fresh.length ? (
           <>
             <View style={s.freshHead}>
@@ -88,7 +90,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
             {grid(g.older)}
           </>
         ) : null}
-        {!g.loading && !g.res.length ? (
+        {!g.loading && !g.error && !g.res.length ? (
           <View style={[s.empty, { borderColor: t.divider }]}>
             <Text style={[heading(600), { fontSize: 20, color: t.text }]}>No cars match</Text>
             <Text style={[body(400), s.l14, { color: t.muted }]}>Try fewer filters or a different search.</Text>
