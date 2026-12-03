@@ -32,7 +32,7 @@ export function DetailCard({ title, rows, actions, testID }: {
   return (
     <Box testID={testID}>
       <View style={s.head}>
-        <Title>{title}</Title>
+        <Title style={{ marginTop: 1.3 }}>{title}</Title>
         <View style={{ flexDirection: "row", gap: 8 }}>
           {actions?.map((a) => <Btn key={a.label} kind="ghost" label={a.label} onPress={a.onPress} disabled={a.disabled} />)}
         </View>
@@ -146,10 +146,10 @@ export function NotificationsCard() {
 
 const s = StyleSheet.create({
   box: { flexGrow: 1, padding: 20, borderWidth: 1, borderRadius: 14 },
-  title: { fontSize: 19, lineHeight: 21.85 },
-  head: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
+  title: { fontSize: 19, lineHeight: 23 },
+  head: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", height: 32, marginBottom: 10 },
   rows: { flexDirection: "row", flexWrap: "wrap", rowGap: 10, columnGap: 14 },
-  key: { fontSize: 10, lineHeight: 15.5, letterSpacing: 1, textTransform: "uppercase" },
+  key: { fontSize: 10, lineHeight: 12, letterSpacing: 1, textTransform: "uppercase" },
   val: { fontSize: 14, lineHeight: 21.7 },
   sub: { fontSize: 12, lineHeight: 18.6 },
   line: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
