@@ -1,8 +1,8 @@
 /**
  * Cockpit > AI: the ChatGPT sign-in states (not connected, waiting for approval, another admin's sign-in,
  * connected, expired, switched off), every change behind the confirmation dialog (with the passkey/code step-up
- * on a 428), the model picker with the settings revision, cancel and retry-revoke, and the error states. The
- * backend is mocked.
+ * on a 428), the model picker with the settings revision, cancel and retry-revoke, the Anthropic API key and
+ * Claude's model picker, and the error states. The backend is mocked.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -12,9 +12,10 @@ type Status = Record<string, any>;
 const base = (): Status => ({
   provider: "openai_api",
   model: "gpt-5.2",
-  models: { openai_api: "gpt-5.2", chatgpt: "gpt-6-sol" },
+  models: { openai_api: "gpt-5.2", chatgpt: "gpt-6-sol", anthropic_api: "claude-opus-5-5" },
   revision: 3,
   openai_api: { configured: true },
+  anthropic_api: { configured: false, source: null, unreadable: false },
   chatgpt: { state: "disconnected", login: null, revoke_pending: 0 },
   config: { can_store_tokens: true, subscription_enabled: true },
 });
@@ -25,7 +26,15 @@ const MODELS: Record<string, { id: string; label: string; default: boolean }[]> 
     { id: "gpt-6-sol", label: "GPT-6 Sol", default: true },
     { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", default: false },
   ],
+  anthropic_api: [
+    { id: "claude-opus-5-5", label: "Claude Opus 5.5 (most capable)", default: true },
+    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (faster, lower cost)", default: false },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (fastest, lowest cost)", default: false },
+  ],
 };
+const KEY = "sk-ant-api03-" + "A".repeat(40) + "wxyz";
+const LOADED = { configured: true, source: "cockpit", unreadable: false, last4: "wxyz",
+  set_at: "2026-12-03T08:00:00Z", set_by: "admin@example.com" };
 
 const MY_LOGIN = { mine: true, user_code: "ABCD-1234", verification_url: "https://auth.openai.com/codex/device",
   expires_at: "2099-12-01T10:15:00Z", started_at: "2026-12-01T10:00:00Z", started_by: "admin@example.com" };
@@ -68,6 +77,14 @@ jest.mock("@/src/api", () => ({
     if (path.endsWith("/chatgpt/retry-revoke")) {
       mockStatus = { ...mockStatus, chatgpt: { ...mockStatus.chatgpt, revoke_pending: 0 } };
       return { revoke_pending: 0, status: mockStatus };
+    }
+    if (path.endsWith("/anthropic/key")) {
+      mockStatus = { ...mockStatus, anthropic_api: LOADED };
+      return mockStatus;
+    }
+    if (path.endsWith("/anthropic/remove")) {
+      mockStatus = { ...mockStatus, provider: "openai_api", anthropic_api: base().anthropic_api };
+      return mockStatus;
     }
     if (path.endsWith("/settings")) {
       if (body.revision !== mockStatus.revision) throw mockError("Someone else changed the AI settings meanwhile.", 409);
@@ -225,8 +242,54 @@ describe("cockpit AI page", () => {
   test("no encryption key: says so and offers no sign-in", async () => {
     mockStatus = { ...base(), config: { can_store_tokens: false, subscription_enabled: true } };
     await open();
-    expect(screen.getByText(/AI_TOKEN_ENCRYPTION_KEY/)).toBeTruthy();
+    expect(screen.getAllByText(/AI_TOKEN_ENCRYPTION_KEY/).length).toBe(2); // the ChatGPT and Anthropic cards
     expect(screen.queryByTestId("ai-chatgpt-signin")).toBeNull();
+    expect(screen.queryByTestId("ai-anthropic-input")).toBeNull();
+  });
+
+  test("Claude: can't be chosen without a key; loading one is confirmed, then the field clears", async () => {
+    await open();
+    expect(screen.getByText("No key")).toBeTruthy();
+    expect(screen.getByTestId("ai-provider-anthropic_api").props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByTestId("ai-anthropic-load").props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(screen.getByTestId("ai-anthropic-input"), `  ${KEY} `);
+    await fireEvent.press(screen.getByTestId("ai-anthropic-load"));
+    await confirmIt();
+    await waitFor(() => expect(screen.getByText(/Anthropic API key loaded/)).toBeTruthy());
+    expect(mockCalls.find((c) => c.path.endsWith("/anthropic/key"))!.body).toEqual({ key: KEY });
+    expect(screen.getByText("ending wxyz")).toBeTruthy();
+    expect(screen.queryByText(KEY)).toBeNull();
+    expect(screen.getByTestId("ai-anthropic-input").props.value).toBe("");
+    expect(screen.getByTestId("ai-provider-anthropic_api").props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  test("Claude: the model picker lists Claude models and saves the choice", async () => {
+    mockStatus = { ...base(), anthropic_api: LOADED };
+    await open();
+    await fireEvent.press(screen.getByTestId("ai-provider-anthropic_api"));
+    expect(await screen.findByTestId("ai-model-claude-haiku-5-5")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ai-model-claude-sonnet-5-5"));
+    await fireEvent.press(screen.getByTestId("ai-save"));
+    await confirmIt();
+    await waitFor(() => expect(screen.getByText("Anthropic API key (Claude) · claude-sonnet-5-5")).toBeTruthy());
+    expect(mockCalls.find((c) => c.method === "PUT" && c.path.endsWith("/settings"))!.body).toEqual(
+      { provider: "anthropic_api", model: "claude-sonnet-5-5", revision: 3 });
+  });
+
+  test("Claude: removing the key is confirmed", async () => {
+    mockStatus = { ...base(), provider: "anthropic_api", anthropic_api: LOADED };
+    await open();
+    await fireEvent.press(screen.getByTestId("ai-anthropic-remove"));
+    await confirmIt();
+    await waitFor(() => expect(screen.getByText("Anthropic API key removed.")).toBeTruthy());
+    expect(screen.getByText("No key")).toBeTruthy();
+  });
+
+  test("an API from before Claude still renders, with Claude unavailable", async () => {
+    const { anthropic_api: _gone, ...old } = base();
+    mockStatus = old;
+    await open();
+    expect(screen.getByTestId("ai-provider-anthropic_api").props.accessibilityState).toMatchObject({ disabled: true });
   });
 
   test("a failed load says so and offers a retry", async () => {

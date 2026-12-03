@@ -7,10 +7,12 @@ test-only mode that serves only the admin who connected it, see services/ai_sett
     POST /api/admin/ai/chatgpt/cancel         cancel a sign-in in progress
     POST /api/admin/ai/chatgpt/disconnect     forget it here, revoke it at OpenAI, back to the API key
     POST /api/admin/ai/chatgpt/retry-revoke   revoke replaced sign-ins OpenAI hasn't yet confirmed revoked
+    PUT  /api/admin/ai/anthropic/key          {key}: load an Anthropic API key (checked with Anthropic first)
+    POST /api/admin/ai/anthropic/remove       forget it; if Claude was the provider, back to the OpenAI API key
     GET  /api/admin/ai/models?provider=       the models the picker offers, and the current choice
     PUT  /api/admin/ai/settings               {provider?, model?, revision}: choose provider/model
 
-Admin only, never cached, tokens never in a response. Every change (and every poll) is held to the one operator
+Admin only, never cached, tokens and keys never in a response (a loaded key shows only its last four characters). Every change (and every poll) is held to the one operator
 model (routes/security_operators, #85): a security operator whose passkey or authenticator-code sign-in is within
 10 minutes, no password fallback; otherwise 428 and the cockpit asks for the passkey or code (POST
 /api/auth/step-up), then retries. The same predicate is checked again on the actor's locked row inside every
@@ -30,11 +32,12 @@ from pydantic import BaseModel, Field
 import governance
 from core.auth import recent_strong_auth, require_admin
 from core import jwt_keys
-from services import ai_settings, chatgpt_auth
-from services.ai_settings import AiConfigError
+from services import ai_settings, anthropic_client, chatgpt_auth
+from services.ai_settings import AiConfigError, AiUnavailable
 from services.chatgpt_auth import ChatGptError, NotYours
 
 STEP_UP = "Confirm with your passkey or authenticator code first, then try again."
+ENTITY = {"entity_type": ai_settings.COLLECTION, "entity_id": ai_settings.DOC_ID}
 
 
 def _no_store(response: Response) -> None:
@@ -43,7 +46,7 @@ def _no_store(response: Response) -> None:
 
 router = APIRouter(prefix="/admin/ai", dependencies=[Depends(require_admin), Depends(_no_store)])
 
-Provider = Literal["openai_api", "chatgpt"]
+Provider = Literal["openai_api", "chatgpt", "anthropic_api"]
 
 
 async def admin_session(current: dict = Depends(require_admin),
@@ -88,6 +91,18 @@ def _state(conn: dict) -> str:
     return "connected" if float(conn.get("expires_ts") or 0) > time.time() else "renewal_due"
 
 
+def _anthropic(doc: dict) -> dict:
+    """Whether Claude can run, and where its key comes from: loaded here ("cockpit"), the server ("server") or
+    nowhere. Only the last four characters of a loaded key are ever shown."""
+    loaded = doc.get("anthropic") or {}
+    readable = bool(ai_settings.decrypt(loaded.get("api_key_enc")))
+    source = "cockpit" if readable else "server" if os.environ.get("ANTHROPIC_API_KEY") else None
+    return {"configured": bool(source), "source": source,
+            "unreadable": bool(loaded.get("api_key_enc")) and not readable,
+            **({"last4": loaded.get("last4"), "set_at": loaded.get("set_at"), "set_by": loaded.get("set_by_email")}
+               if readable else {})}
+
+
 def _status(doc: dict, me: Optional[dict] = None) -> dict:
     conn = doc.get("chatgpt") or {}
     pending = chatgpt_auth.pending_login(doc)
@@ -105,6 +120,7 @@ def _status(doc: dict, me: Optional[dict] = None) -> dict:
         "models": doc["models"],
         "revision": doc["revision"],
         "openai_api": {"configured": bool(os.environ.get("OPENAI_API_KEY"))},
+        "anthropic_api": _anthropic(doc),
         "chatgpt": {
             "state": _state(conn),
             "email": conn.get("email"), "plan": conn.get("plan"),
@@ -126,6 +142,10 @@ async def _current(me=None) -> dict:
 
 class CompleteBody(BaseModel):
     user_code: str = Field(min_length=1, max_length=64)
+
+
+class AnthropicKeyBody(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
 
 
 class SettingsBody(BaseModel):
@@ -193,6 +213,50 @@ async def chatgpt_retry_revoke(who=Depends(operator)):
     return {**await chatgpt_auth.backlog_state(left), "status": await _current(who)}
 
 
+@router.put("/anthropic/key")
+async def anthropic_key_set(body: AnthropicKeyBody, who=Depends(operator)):
+    key = body.key.strip()
+    if not anthropic_client.KEY_PATTERN.fullmatch(key):
+        raise HTTPException(422, "That is not an Anthropic API key: they start with sk-ant-.")
+    try:  # checked before taking the lock: no database transaction waits on Anthropic
+        await anthropic_client.verify(key)
+    except AiUnavailable as e:
+        raise HTTPException(400, str(e).removeprefix("AI unavailable: "))
+    async with chatgpt_auth.locked():
+        try:
+            await chatgpt_auth._actor_ok(who)
+            enc = ai_settings.encrypt(key)
+        except (NotYours, AiConfigError) as e:
+            raise _refused(e)
+        replaced = bool(((await ai_settings.load()).get("anthropic") or {}).get("api_key_enc"))
+        await ai_settings.save({"anthropic": {"api_key_enc": enc, "last4": key[-4:],
+                                              "set_at": chatgpt_auth._iso(time.time()),
+                                              "set_by_email": who["user"].get("email")}})
+        await governance.record("ai.anthropic_key_set", f"Loaded an Anthropic API key ending {key[-4:]}"
+                                + (", replacing the previous one" if replaced else ""), **ENTITY,
+                                details={"last4": key[-4:], "replaced": replaced})
+    return await _current(who)
+
+
+@router.post("/anthropic/remove")
+async def anthropic_key_remove(who=Depends(operator)):
+    async with chatgpt_auth.locked():
+        try:
+            await chatgpt_auth._actor_ok(who)
+        except NotYours as e:
+            raise _refused(e)
+        doc = await ai_settings.load()
+        # Without a server key Claude can't run: back to the OpenAI API key, as a ChatGPT disconnect does.
+        fallback = doc["provider"] == "anthropic_api" and not os.environ.get("ANTHROPIC_API_KEY")
+        await ai_settings.save({"anthropic": None, **({"provider": "openai_api"} if fallback else {})},
+                               bump="revision" if fallback else None)
+        await governance.record("ai.anthropic_key_removed", "Removed the Anthropic API key"
+                                + (". AI provider is now the OpenAI API key" if fallback else ""), **ENTITY,
+                                details={"provider_before": doc["provider"],
+                                         "provider_after": "openai_api" if fallback else doc["provider"]})
+    return await _current(who)
+
+
 @router.get("/models")
 async def ai_models(provider: Optional[Provider] = None):
     doc = await ai_settings.load()
@@ -216,6 +280,8 @@ async def ai_update(body: SettingsBody, who=Depends(operator)):
             raise HTTPException(409, "ChatGPT subscription mode is switched off on this server.")
         if provider == "chatgpt" and _state(doc.get("chatgpt") or {}) not in ("connected", "renewal_due"):
             raise HTTPException(409, "Sign in with ChatGPT before choosing it as the AI provider.")
+        if provider == "anthropic_api" and not _anthropic(doc)["configured"]:
+            raise HTTPException(409, "Load an Anthropic API key before choosing Claude as the AI provider.")
         if body.model is not None and body.model not in ai_settings.model_ids(provider):
             raise HTTPException(400, f"Unknown model for this provider: {body.model}")
         models = {**doc["models"], **({provider: body.model} if body.model is not None else {})}

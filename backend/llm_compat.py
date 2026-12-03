@@ -4,8 +4,10 @@ directly.
 
     with_model("openai", ...)  the app's text AI (market analysis, tyre estimate, insights, ad copy). Routed to
                                the provider and model an admin chose in the cockpit (services/ai_settings.py):
-                                 openai_api  OPENAI_API_KEY, pay per token (the default, and production's)
-                                 chatgpt     a ChatGPT subscription, for testing (services/chatgpt_client.py)
+                                 openai_api     OPENAI_API_KEY, pay per token (the default)
+                                 anthropic_api  Claude, with the key loaded in the cockpit, pay per token
+                                                (services/anthropic_client.py)
+                                 chatgpt        a ChatGPT subscription, for testing (services/chatgpt_client.py)
                                Every call names its purpose (ai_settings.PURPOSES) and who it is for
                                (`for_purpose`), passes services/ai_guard (quotas, in-flight cap, breaker), and
                                records what really answered: `provider_used`, `model_used`.
@@ -126,7 +128,7 @@ class LlmChat:
         if size > MAX_INPUT_CHARS or image_bytes > MAX_IMAGE_B64:
             raise AiUnavailable("the request is too large for the AI.")
         chosen = await ai_settings.load()
-        provider = "openai_api"
+        provider = "anthropic_api" if chosen["provider"] == "anthropic_api" else "openai_api"
         conn = chosen.get("chatgpt") or {}
         owner = conn.get("connected_by")
         expect = None
@@ -149,6 +151,8 @@ class LlmChat:
         async with ai_guard.admitted(provider, self.user_id, self.dealership_id):
             if provider == "chatgpt":
                 reply, answered = await self._chatgpt(message, model, expect)
+            elif provider == "anthropic_api":
+                reply, answered = await self._claude(message, model, chosen)
             else:
                 reply, answered = await self._openai(message, model)
         self.provider_used, self.model_used = provider, answered
@@ -167,6 +171,17 @@ class LlmChat:
         # The backend's own output cap is unverified, so the answer is capped as it streams: ~4 characters a token.
         return await chatgpt_client.respond(minimise(self.system_message), items, model, expect=expect,
                                             max_chars=4 * (self.max_tokens or DEFAULT_MAX_TOKENS))
+
+    async def _claude(self, message: UserMessage, model: str, chosen: dict) -> tuple[str, str]:
+        from services import anthropic_client
+        from services.ai_settings import AiUnavailable
+
+        key = anthropic_client.stored_key(chosen)
+        if not key:
+            raise AiUnavailable("no Anthropic API key is loaded. Load one in the admin cockpit (AI).")
+        turns = [(m.text, m.file_contents, r) for m, r in self._history] + [(message.text, message.file_contents, "")]
+        return await anthropic_client.respond(key, model, minimise(self.system_message), turns,
+                                              self.max_tokens or DEFAULT_MAX_TOKENS)
 
     async def _openai(self, message: UserMessage, model: str) -> tuple[str, str]:
         from services import ai_guard
