@@ -257,7 +257,7 @@ def test_cover_expiry_against_renewals(monkeypatch):
         await cover_expiry.expire_covers()
         await notify_outbox.drain()
         rows = {d["id"].rsplit(":", 1)[1]: d for d in await db.notify_outbox.find({}, {"_id": 0}).to_list(None)}
-        r["isolated"] = (sent, rows["owner"]["status"], rows["agent"]["status"], rows["agent"]["attempts"])
+        r["isolated"] = (list(sent), rows["owner"]["status"], rows["agent"]["status"], rows["agent"]["attempts"])
 
         async def ok(_db, users, data):
             sent.append(tuple(users))
