@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { filtersOn, isNew, matches, NO_FILTERS, type Filters, type GiveCar } from "./filters";
+import { alertsLabel, filtersOn, isNew, matches, NO_FILTERS, type Filters, type GiveCar } from "./filters";
 
 export type Channel = "Push" | "Email" | "WhatsApp";
 export type Saved = { id: string; name: string; filters: Filters; channels: Channel[]; alerts: boolean };
@@ -28,7 +28,7 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     const f = { ...NO_FILTERS, ...s.filters };
     const hits = waiting.filter((c) => matches(c, f, lastVisit));
     const fresh = hits.filter((c) => isNew(c, lastVisit)).length;
-    return `${hits.length} car${hits.length === 1 ? "" : "s"}${fresh ? ` · ${fresh} new` : ""} · ${s.alerts ? `Alerts: ${s.channels.join(", ")}` : "Alerts off"}`;
+    return `${hits.length} car${hits.length === 1 ? "" : "s"}${fresh ? ` · ${fresh} new` : ""} · ${alertsLabel(s.alerts, s.channels ?? [])}`;
   };
   const save = useCallback(async (name: string, channels: Channel[]) => {
     try {
