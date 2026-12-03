@@ -20,6 +20,8 @@ import {
   Platform,
   Linking,
 } from "react-native";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeSupport } from "@/src/features/help/TradeSupport";
 
 // --- Content model --------------------------------------------------------
 // Keep in sync with privacy.tsx's block schema.
@@ -179,7 +181,12 @@ function BlockView({ block }: { block: Block }) {
 }
 
 // --- Page -----------------------------------------------------------------
-export default function SupportScreen() {
+/** The redesigned Support page (3b) when the trade-flow flag is on (#193); today's otherwise. */
+export default function Support() {
+  return TRADE_FLOW_REDESIGN ? <TradeSupport /> : <SupportScreen />;
+}
+
+function SupportScreen() {
   return (
     <ScrollView
       style={styles.outer}

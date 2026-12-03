@@ -250,7 +250,7 @@ export default function AppLayout() {
             </Text>
             <Pressable
               testID="web-footer-link"
-              onPress={() => router.push("/support" as never)}
+              onPress={() => router.push((TRADE_FLOW_REDESIGN ? "/why" : "/support") as never)}
               style={({ hovered }: any) => [
                 webChromeStyles.footerLinkWrap,
                 hovered && { opacity: 0.8 },
