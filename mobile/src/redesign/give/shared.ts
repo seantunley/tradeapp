@@ -1,7 +1,7 @@
 import type { GiveCar } from "./filters";
 import type { Give, Tab } from "./useGiveCover";
 
-export type GiveScreenProps = { g: Give; open: (c: GiveCar) => void };
+export type GiveScreenProps = { g: Give; open: (c: GiveCar) => void; flash?: string | null; onFlashX?: () => void };
 
 export const TABS: [Tab, string][] = [["waiting", "Waiting"], ["given", "Given"], ["declined", "Declined"]];
 

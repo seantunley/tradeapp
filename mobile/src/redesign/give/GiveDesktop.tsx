@@ -12,7 +12,7 @@ import { FilterSidebar } from "./FilterSidebar";
 import { isNew, type GiveCar } from "./filters";
 import { lastOpened, TABS, type GiveScreenProps } from "./shared";
 
-export function GiveDesktop({ g, open }: GiveScreenProps) {
+export function GiveDesktop({ g, open, flash, onFlashX }: GiveScreenProps) {
   const t = useTokens();
   const now = useNow();
   const cols = g.sideShut ? 4 : 3;
@@ -65,6 +65,12 @@ export function GiveDesktop({ g, open }: GiveScreenProps) {
             })}
           </View>
         </View>
+        {flash ? (
+          <View style={[s.flash, { borderColor: t.accent, backgroundColor: t.mode === "dark" ? "rgba(201,214,163,0.1)" : "rgba(86,100,58,0.1)" }]}>
+            <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>{flash}</Text>
+            <Pressable onPress={onFlashX}><Text style={[heading(600), { fontSize: 13, color: t.text, textDecorationLine: "underline", textDecorationColor: t.accent }]}>Dismiss</Text></Pressable>
+          </View>
+        ) : null}
         <Text style={[body(400), s.l13, { color: t.muted }]}>{g.countLine}</Text>
         {g.fresh.length ? (
           <>
@@ -108,6 +114,7 @@ const s = StyleSheet.create({
   searchIcon: { position: "absolute", left: 14, zIndex: 1 },
   search: { minHeight: 46, paddingLeft: 42, paddingRight: 10, fontSize: 15, borderWidth: 1, borderRadius: 10 },
   freshHead: { flexDirection: "row", alignItems: "baseline", gap: 10 },
+  flash: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1 },
   grid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -7, rowGap: 14 },
   cell: { paddingHorizontal: 7 },
   empty: { paddingVertical: 48, paddingHorizontal: 20, alignItems: "center", gap: 10, borderWidth: 1, borderStyle: "dashed", borderRadius: 10 },
