@@ -118,11 +118,12 @@ export function expiryBanner(covers: Cover[], now = Date.now()) {
 export type Draft = { outcome: "done" | "nodeal" | null; buyer: string | null; final: number | null; reason: string | null };
 export const EMPTY_DRAFT: Draft = { outcome: null, buyer: null, final: null, reason: null };
 
-export type BuyerOption = { key: string; name: string; sub: string; price: number | null };
+export type BuyerOption = { key: string; name: string; sub: string; price: number | null; version?: string | null };
 
 export function buyerOptions(covers: Cover[]): BuyerOption[] {
   return [
-    ...liveCovers(covers).filter((c) => c.status !== "expired").map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c), price: c.price_zar })),
+    ...liveCovers(covers).filter((c) => c.status !== "expired").map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
+      price: c.price_zar, version: c.updated_at || c.created_at || null })),
     { key: "outside", name: "A dealer outside TradeAPP", sub: "Sold dealer-to-dealer, off platform", price: null },
     { key: "stock", name: "Kept for my stock", sub: "Not traded", price: null },
   ];
@@ -141,8 +142,11 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
   const { chosen, final } = resolveDraft(draft, options);
   if (draft.outcome === "nodeal") return { done: false, no_deal_reason: draft.reason };
   const kind = chosen.key === "outside" || chosen.key === "stock" ? chosen.key : "cover";
+  // The cover's price as the dealer saw it: the server refuses the sale if that cover has since changed or closed (#231).
   return { done: true, sold: true, sale_price_zar: final,
-    buyer: { kind, cover_id: kind === "cover" ? chosen.key : null } };
+    buyer: kind === "cover"
+      ? { kind, cover_id: chosen.key, expected_price_zar: chosen.price, expected_version: chosen.version ?? null }
+      : { kind, cover_id: null } };
 }
 
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */

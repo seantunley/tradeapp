@@ -7,6 +7,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import docstore
+from core import notify_outbox
 from core.auth import get_current_user, is_manager
 from core.db import db
 from core.tenancy import owns
@@ -58,6 +60,26 @@ async def update_submission_deal(
     if not await owns(current, sub):
         raise HTTPException(403, "Only dealers on the vehicle's dealership can update deal tracking.")
 
+    # The outcome and its covers change together or not at all, one change per car at a time (the same lock as cover
+    # placement and expiry), and the winner's notice is queued in the same transaction, sent after it commits (#231).
+    await docstore.prepare(db, ["submissions", "cover_offers", notify_outbox.COLL])
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(sub_id))
+        result = await _save_deal(sub_id, payload, current)
+    notify_outbox.kick()
+    return result
+
+
+def cover_state_lock(sub_id: str) -> str:
+    """The lock every change to a car's outcome or covers takes (docstore.lock, inside a transaction)."""
+    return f"cover-state:{sub_id}"
+
+
+async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
+    """The deal update itself: read under the lock, check, write."""
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
     prev = sub.get("deal") or {}
     now_iso = datetime.now(timezone.utc).isoformat()
     deal = dict(prev)
@@ -151,7 +173,7 @@ async def update_submission_deal(
     if deal.get("sold") is not True and any(k in payload and payload.get(k) is not None for k in ("recon_cost_zar", "sale_price_zar")):
         raise HTTPException(400, "Mark the vehicle as sold before recording recon cost or sale price.")
 
-    await _apply_outcome_fields(sub_id, deal, payload)
+    await _apply_outcome_fields(sub, deal, payload, prev)
 
     deal["updated_at"] = now_iso
     deal["updated_by_user_id"] = current.get("id")
@@ -181,7 +203,17 @@ NO_DEAL_REASONS = ("Kept it for stock", "Sold to a dealer elsewhere", "Covers to
 BUYER_KINDS = ("cover", "outside", "stock")
 
 
-async def _apply_outcome_fields(sub_id: str, deal: dict, payload: dict) -> None:
+def _expired(cover: dict, now: datetime) -> bool:
+    from core.cover_expiry import cover_expires_at
+    exp = cover_expires_at(cover)
+    if not exp:
+        return False
+    at = datetime.fromisoformat(exp)
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) <= now
+
+
+async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict) -> None:
+    sub_id = sub["id"]
     if "buyer" in payload:
         buyer = payload.get("buyer")
         if buyer is None:
@@ -191,10 +223,23 @@ async def _apply_outcome_fields(sub_id: str, deal: dict, payload: dict) -> None:
             if kind not in BUYER_KINDS:
                 raise HTTPException(400, "buyer.kind must be cover, outside or stock")
             cover_id = buyer.get("cover_id") if kind == "cover" else None
-            if kind == "cover" and not (
-                isinstance(cover_id, str) and await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id})
-            ):
+            cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {"_id": 0}) \
+                if kind == "cover" and isinstance(cover_id, str) else None
+            if kind == "cover" and not cover:
                 raise HTTPException(400, "That cover isn't on this vehicle.")
+            kept = prev.get("done") is True and (prev.get("buyer") or {}).get("cover_id") == cover_id
+            if cover and not kept:
+                # Not on a car withdrawn for an edit, or being re-submitted: its covers are no longer on offer (#231).
+                if sub.get("retracted") or sub.get("resubmit_in_progress"):
+                    raise HTTPException(409, "This car was withdrawn for an edit, so its covers can't be accepted.")
+                # A cover is chosen as the dealer saw it: still open, in date, at the same price (#231).
+                if (cover.get("status") or "active") != "active" or _expired(cover, datetime.now(timezone.utc)):
+                    raise HTTPException(409, "That cover has closed or expired. Refresh and choose again.")
+                expected = buyer.get("expected_price_zar")
+                version = cover.get("updated_at") or cover.get("created_at")
+                if (not isinstance(expected, int) or isinstance(expected, bool) or expected != cover.get("price_zar")
+                        or buyer.get("expected_version") != version):  # the version catches a same-price change of terms
+                    raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
             deal["buyer"] = {"kind": kind, "cover_id": cover_id}
     if "no_deal_reason" in payload:
         reason = payload.get("no_deal_reason")
@@ -210,35 +255,34 @@ async def _apply_outcome_fields(sub_id: str, deal: dict, payload: dict) -> None:
 
 async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     """Sold to a cover dealer: that cover is accepted and the rest closed; the winner gets a push (owner's
-    decision: the others see their cover closed, with no push). Any other outcome reopens them."""
+    decision: the others see their cover closed, with no push). Any other outcome reopens them, but only those
+    still in date; the rest become expired. Runs inside update_submission_deal's transaction and lock (#231)."""
     was = (prev.get("buyer") or {}).get("cover_id") if prev.get("done") is True else None
     now = (deal.get("buyer") or {}).get("cover_id") if deal.get("done") is True else None
     if was == now:
         return
     sub_id = sub["id"]
-    await db.cover_offers.update_many(
-        {"submission_id": sub_id, "status": {"$in": ["accepted", "closed"]}}, {"$set": {"status": "active"}}
-    )
+    at = datetime.now(timezone.utc)
+    for c in await db.cover_offers.find({"submission_id": sub_id, "status": {"$in": ["accepted", "closed"]}}, {"_id": 0}).to_list(500):
+        await db.cover_offers.update_one({"id": c["id"], "status": c["status"]},
+                                         {"$set": {"status": "expired" if _expired(c, at) else "active"}})
     if not now:
         return
     await db.cover_offers.update_many({"submission_id": sub_id, "status": "active", "id": {"$ne": now}},
                                       {"$set": {"status": "closed"}})
-    await db.cover_offers.update_one({"id": now}, {"$set": {"status": "accepted"}})
+    won = await db.cover_offers.update_one({"id": now, "submission_id": sub_id, "status": "active"}, {"$set": {"status": "accepted"}})
+    if not won.modified_count:  # checked above under the same lock; anything else rolls the whole change back
+        raise HTTPException(409, "That cover has closed or expired. Refresh and choose again.")
     winner = await db.cover_offers.find_one({"id": now}, {"_id": 0, "agent_user_id": 1, "price_zar": 1})
     if not winner or not winner.get("agent_user_id"):
         return
-    from core.notifications import send_push
     title = " ".join(str(sub[k]) for k in ("year", "make_name", "model_name") if sub.get(k))
-    try:
-        await send_push([winner["agent_user_id"]], {
-            "title": "Your cover was accepted",
-            "message": f"{title or sub.get('reference') or 'A vehicle you covered'} is yours at "
-                       f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
-            "action_url": "/cover",
-        })
-    except Exception:
-        import logging
-        logging.getLogger(__name__).warning("Cover accepted push failed (non-blocking)", exc_info=True)
+    await notify_outbox.enqueue(f"cover-accepted:{now}:{deal.get('updated_at')}", "push", [winner["agent_user_id"]], {
+        "title": "Your cover was accepted",
+        "message": f"{title or sub.get('reference') or 'A vehicle you covered'} is yours at "
+                   f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
+        "action_url": "/cover",
+    })
 
 
 # ─── PATCH /submissions/{sub_id}/identity — manual VIN/engine/plate ──
