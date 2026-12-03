@@ -20,6 +20,8 @@ export function useCarDetail(id: string | null) {
   const [val, setVal] = useState<number | null>(null);
   const [terms, setTerms] = useState<Terms>("subject_to_view");
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!id) return;
@@ -31,14 +33,16 @@ export function useCarDetail(id: string | null) {
         setVal(r?.my_cover?.price_zar ?? null);
         setTerms(r?.my_cover?.terms ?? "subject_to_view");
       })
-      .catch((e: any) => live && toast.error("Couldn't open this car", e));
+      .catch((e: any) => { if (live) setFailed({ id, message: e?.message || "Couldn't open this car" }); });
     return () => { live = false; };
-  }, [id]);
+  }, [id, attempt]);
 
   const current = data && data.id === id ? data : null;
+  const error = !current && failed && failed.id === id ? failed.message : null;
   const sub = current?.sub ?? null;
   return {
-    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, loading: !!id && !current,
+    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, loading: !!id && !current && !error, error,
+    retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? sub?.tu_values_trade ?? 0) + n)),
     terms, setTerms, busy,
     hint: coverHint(val, sub?.tu_values_trade ?? null, sub?.tu_values_retail ?? null),
