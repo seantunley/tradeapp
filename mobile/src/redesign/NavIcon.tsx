@@ -1,0 +1,39 @@
+/**
+ * The navigation icons, drawn from the prototype's own Lucide paths. The installed lucide-react-native draws
+ * kanban, gift, file-search and menu differently, so these are kept here to match the design exactly.
+ */
+import React from "react";
+import Svg, { Circle, Path, Rect } from "react-native-svg";
+
+type Shape = ["p", string] | ["c", number, number, number] | ["r", number, number, number, number, number];
+
+const ICONS = {
+  home: [["p", "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"], ["p", "M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"]],
+  getCover: [["p", "M3 7V5a2 2 0 0 1 2-2h2"], ["p", "M17 3h2a2 2 0 0 1 2 2v2"], ["p", "M21 17v2a2 2 0 0 1-2 2h-2"], ["p", "M7 21H5a2 2 0 0 1-2-2v-2"], ["p", "M7 12h10"]],
+  giveCover: [["p", "M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17"], ["p", "m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"], ["p", "m2 16 6 6"], ["c", 16, 9, 2.9], ["c", 6, 5, 3]],
+  submissions: [["p", "M6 5v11"], ["p", "M12 5v6"], ["p", "M18 5v14"]],
+  history: [["p", "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"], ["p", "M3 3v5h5"], ["p", "M12 7v5l4 2"]],
+  vinReports: [["p", "M4.268 21a2 2 0 0 0 1.727 1H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v3"], ["p", "M14 2v4a2 2 0 0 0 2 2h4"], ["p", "m9 18-1.5-1.5"], ["c", 5, 14, 3]],
+  rewards: [["r", 3, 8, 18, 4, 1], ["p", "M12 8v13"], ["p", "M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"], ["p", "M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"]],
+  more: [["p", "M4 12h16"], ["p", "M4 6h16"], ["p", "M4 18h16"]],
+  help: [["c", 12, 12, 10], ["p", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"], ["p", "M12 17h.01"]],
+  chevron: [["p", "m9 18 6-6-6-6"]],
+} satisfies Record<string, Shape[]>;
+
+export type IconName = keyof typeof ICONS;
+
+export function NavIcon({ name, size = 15, color }: { name: IconName; size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      {(ICONS[name] as Shape[]).map((s, i) =>
+        s[0] === "p" ? (
+          <Path key={i} d={s[1]} />
+        ) : s[0] === "c" ? (
+          <Circle key={i} cx={s[1]} cy={s[2]} r={s[3]} />
+        ) : (
+          <Rect key={i} x={s[1]} y={s[2]} width={s[3]} height={s[4]} rx={s[5]} />
+        ),
+      )}
+    </Svg>
+  );
+}

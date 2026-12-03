@@ -6,6 +6,10 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
+import { COLUMN, REDESIGN, useTokens } from "@/src/redesign/tokens";
+import { useRedesignAssets } from "@/src/redesign/fonts";
+import { TopBar } from "@/src/redesign/TopBar";
+import { TabBar } from "@/src/redesign/TabBar";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -26,7 +30,12 @@ export default function AppLayout() {
   // null. Admins have a dedicated WebAdminDashboard above, so this
   // chrome is scoped to dealers only.
   const isWebDealerWide =
-    Platform.OS === "web" && width >= 1024 && isDealer;
+    Platform.OS === "web" && width >= COLUMN.wideFrom && isDealer;
+  // Dealer portal redesign (#211), behind EXPO_PUBLIC_DEALER_REDESIGN: the design's top bar and 1280 column on the
+  // desktop, its five-tab bar on the phone. Admin screens are unchanged.
+  const redesign = REDESIGN && isDealer;
+  const t = useTokens();
+  useRedesignAssets(redesign);
 
   // Active-pill resolution: Expo Router's usePathname() returns paths
   // WITHOUT the (app) group prefix, so we match on the simple suffix.
@@ -72,7 +81,8 @@ export default function AppLayout() {
   return (
     <View style={{ flex: 1 }}>
       <DealershipSwitcher />
-      {isWebDealerWide ? (
+      {redesign && isWebDealerWide ? <TopBar /> : null}
+      {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.topNav} testID="web-top-nav">
           <View style={webChromeStyles.topNavInner}>
             {/* Left: brand + portal label */}
@@ -120,10 +130,13 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
+      <View style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
+        tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
         screenOptions={{
           headerShown: false,
+          ...(redesign ? { sceneStyle: { backgroundColor: t.bg } } : {}),
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.textSecondary,
           tabBarStyle: {
@@ -222,8 +235,10 @@ export default function AppLayout() {
         <Tabs.Screen name="vin-reports/index" options={{ href: null }} />
         <Tabs.Screen name="vin-reports/new" options={{ href: null }} />
         <Tabs.Screen name="partner-api" options={{ href: null }} />
+        <Tabs.Screen name="more" options={{ href: null }} />
       </Tabs>
-      {isWebDealerWide ? (
+      </View>
+      {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.footer} testID="web-footer">
           <View style={webChromeStyles.footerInner}>
             <Text style={webChromeStyles.footerLeft}>
@@ -251,6 +266,11 @@ export default function AppLayout() {
     </View>
   );
 }
+
+/** Redesign: every dealer page sits in the top bar's centred 1280 column; the background still fills the window. */
+const layoutStyles = StyleSheet.create({
+  column: { width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center", paddingHorizontal: COLUMN.padX },
+});
 
 // =====================================================================
 // Web-only chrome shared by every dealer page at viewport >= 1024px.

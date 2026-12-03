@@ -1,0 +1,65 @@
+/**
+ * Dealer portal redesign (#211): design tokens from docs/design/design_handoff_trade_flow_redesign (README §4),
+ * checked against the prototype's own theme values. Dark is the default.
+ */
+import { useThemeMode, type ThemeMode } from "@/src/theme/ThemeContext";
+
+/** On while the redesign is built step by step; off in every hosted build until the owner switches it on. */
+export const REDESIGN = process.env.EXPO_PUBLIC_DEALER_REDESIGN === "true";
+
+const DARK = {
+  bg: "#0A0A0A",
+  surface: "#161616",
+  text: "#F4F4F2",
+  /** Text at 70%, 65% and 60%: the prototype's three muted steps. */
+  text70: "rgba(244,244,242,0.7)",
+  text65: "rgba(244,244,242,0.65)",
+  muted: "rgba(244,244,242,0.6)",
+  divider: "rgba(244,244,242,0.15)",
+  accent: "#C9D6A3",
+  accentPressed: "#B8C78E",
+  onAccent: "#0A0A0A",
+  accentTint: "#C9D6A3",
+  accentTagText: "#0A0A0A",
+  accentLink: "#DBE3C4",
+  /** Selected row: accent at 12%. */
+  selected: "rgba(201,214,163,0.12)",
+};
+
+const LIGHT: typeof DARK = {
+  bg: "#F5F5F3",
+  surface: "#EAEAE8",
+  text: "#0C0C0C",
+  text70: "rgba(12,12,12,0.7)",
+  text65: "rgba(12,12,12,0.65)",
+  muted: "rgba(12,12,12,0.6)",
+  divider: "rgba(12,12,12,0.15)",
+  accent: "#56643A",
+  accentPressed: "#47532F",
+  onAccent: "#F5F5F3",
+  accentTint: "#E6EAD9",
+  accentTagText: "#2E3519",
+  accentLink: "#0C0C0C",
+  selected: "rgba(86,100,58,0.12)",
+};
+
+const SHARED = {
+  warning: "#E2B33C",
+  danger: "#E04A5F",
+  /** Mileage bands: very low, low, average, high, very high. */
+  mileage: ["#3BA3D4", "#4FC3A1", "#E2B33C", "#E57A3B", "#E04A5F"] as const,
+};
+
+export type Tokens = typeof DARK & typeof SHARED & { mode: ThemeMode };
+
+export const tokens = (mode: ThemeMode): Tokens => ({ ...(mode === "light" ? LIGHT : DARK), ...SHARED, mode });
+
+export function useTokens(): Tokens {
+  return tokens(useThemeMode());
+}
+
+/** Radii (README §4 Shape). */
+export const radius = { button: 10, input: 8, card: 12, pill: 999 } as const;
+
+/** Desktop layout: the bar and every page sit in one centred column. */
+export const COLUMN = { maxWidth: 1280, padX: 32, wideFrom: 1024 } as const;

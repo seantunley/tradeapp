@@ -1,0 +1,101 @@
+/** Desktop top bar (README §3, prototype #wide): logo block, seven menu items, Help pill and avatar, in the 1280 column. */
+import React from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Link, usePathname } from "expo-router";
+
+import { useAuth, type User } from "@/src/context/AuthContext";
+import { body, heading } from "./fonts";
+import { MENU, activeKey } from "./nav";
+import { NavIcon } from "./NavIcon";
+import { COLUMN, useTokens } from "./tokens";
+
+const LOGO = { dark: require("../../assets/images/tradeapp-logo-dark.png"), light: require("../../assets/images/tradeapp-logo-light.png") };
+const LOGO_RATIO = 440 / 76;
+
+/** The logo with DEALER PORTAL centred under it: 26 high on the desktop, 22 on the phone. */
+export function Logo({ height }: { height: 26 | 22 }) {
+  const t = useTokens();
+  return (
+    <View style={s.logo}>
+      <Image source={LOGO[t.mode]} style={{ height, width: height * LOGO_RATIO }} accessibilityLabel="TradeApp" />
+      <Text style={[s.portal, { fontSize: height === 26 ? 9.5 : 8.5, color: t.text70 }]}>DEALER PORTAL</Text>
+    </View>
+  );
+}
+
+const initials = (u: User | null) => {
+  const d = u?.dealer_info;
+  const parts = d ? [d.first_name, d.last_name] : (u?.name || u?.email || "").split(/\s+/);
+  return parts.map((p) => p?.[0] ?? "").join("").slice(0, 2).toUpperCase();
+};
+
+/** Help pill (to Support) and the avatar (to Profile). */
+export function HeaderActions() {
+  const t = useTokens();
+  const { user } = useAuth();
+  return (
+    <View style={s.actions}>
+      <Link href="/support" asChild>
+        <Pressable style={[s.help, { borderColor: t.divider }]} accessibilityLabel="Help and FAQs">
+          <NavIcon name="help" color={t.text} />
+          <Text style={[body(600), s.helpText, { color: t.text }]}>Help</Text>
+        </Pressable>
+      </Link>
+      <Link href="/profile" asChild>
+        <Pressable style={[s.avatar, { borderColor: t.divider }]} accessibilityLabel="Profile">
+          <Text style={[heading(600), s.avatarText, { color: t.text }]}>{initials(user)}</Text>
+        </Pressable>
+      </Link>
+    </View>
+  );
+}
+
+export function TopBar() {
+  const t = useTokens();
+  const active = activeKey(usePathname() || "/");
+  return (
+    <View style={{ backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.divider }} testID="web-top-nav">
+      <View style={s.bar}>
+        <Logo height={26} />
+        <View style={s.menu}>
+          {MENU.map((i) => {
+            const on = i.key === active;
+            const color = on ? t.text : t.muted;
+            return (
+              <Link key={i.key} href={i.to as never} asChild>
+                <Pressable testID={`web-nav-${i.key}`} style={[s.item, { borderBottomColor: on ? t.accent : "transparent" }]}>
+                  <NavIcon name={i.icon} color={color} />
+                  <Text style={[body(600), s.itemText, { color }]}>{i.label}</Text>
+                </Pressable>
+              </Link>
+            );
+          })}
+        </View>
+        <HeaderActions />
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  bar: {
+    width: "100%",
+    maxWidth: COLUMN.maxWidth,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 22,
+    paddingVertical: 14,
+    paddingHorizontal: COLUMN.padX,
+  },
+  logo: { alignItems: "center", gap: 4 },
+  portal: { ...body(600), letterSpacing: 2.09, lineHeight: 10 },
+  menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 15, marginLeft: 6 },
+  item: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, borderBottomWidth: 2 },
+  itemText: { fontSize: 11.5, letterSpacing: 0.575, textTransform: "uppercase" },
+  actions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  help: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 11, borderWidth: 1, borderRadius: 999 },
+  helpText: { fontSize: 12 },
+  avatar: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  avatarText: { fontSize: 12 },
+});
