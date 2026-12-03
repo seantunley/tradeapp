@@ -24,8 +24,10 @@ import { StepService } from "./StepService";
 import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
 
-/** Fill the form from Get cover's link: the disc the phone scanned, or the registration and VIN typed in. */
-function useEntry(vm: SubmitVehicleVM) {
+/** Fill the form from Get cover's link: the disc the phone scanned, or the registration and VIN typed in. The disc
+ * is taken from the link in one atomic step (#238): only this request gets it, and the link can't be used again.
+ * `onDealership` receives the dealership the link was sent for, which the car is then submitted to. */
+function useEntry(vm: SubmitVehicleVM, onDealership: (id: string | null) => void) {
   const { link, reg, vin } = useLocalSearchParams<{ link?: string; reg?: string; vin?: string }>();
   const typed = `${reg ?? ""}|${vin ?? ""}`;
   const [seeded, setSeeded] = useState("|");
@@ -34,24 +36,35 @@ function useEntry(vm: SubmitVehicleVM) {
     if (reg) vm.setManualLicenseNumber(reg.toUpperCase());
     if (vin) vm.setVin(vin.toUpperCase());
   }
-  // The link's disc is applied once, by the latest run only (#239): a reply that arrives after the link changed, the
-  // screen closed or the effect re-ran is dropped, and the link is consumed (its disc deleted, #238) once applied.
+  // One take per link, however often the effect runs (a re-render, React's dev double-run): the request is kept
+  // and its answer applied once, by a run still current (#239). A reply after the link changed or the screen
+  // closed is dropped. Failures are said plainly: expired, already taken (another tab), not yours, or unreachable.
+  const taking = useRef<{ link: string; reply: Promise<any> } | null>(null);
   const applied = useRef<string | null>(null);
-  const { applyLicenseDiskParsed: apply, setLicenseDisk } = vm;
+  const fill = useRef({ apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, onDealership });
+  useEffect(() => { fill.current = { apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, onDealership }; });
   useEffect(() => {
-    if (!link || applied.current === link) return;
+    if (!link) return;
+    if (taking.current?.link !== link) {
+      taking.current = { link, reply: apiFetch(`/api/scan-links/${link}/take`, { method: "POST" }) };
+    }
     let live = true;
-    apiFetch(`/api/scan-links/${link}`).then((r: any) => {
-      const d = r?.disc;
-      if (!live || !d || applied.current === link) return;
+    taking.current.reply.then((r: any) => {
+      if (!live || applied.current === link) return;
       applied.current = link;
+      const d = r?.disc ?? {};
+      const { apply, setLicenseDisk, onDealership: keep } = fill.current;
       if (d.license_disk_data) setLicenseDisk(d.license_disk_data);
       apply({ raw: d.license_disk_data ?? "", tokens: [], licenseNumber: d.license_number, vin: d.vin, engineNo: d.engine_number,
         registerNumber: d.register_number, expiryDate: d.disc_expiry, make: d.make, model: d.model, colour: d.colour });
-      apiFetch(`/api/scan-links/${link}`, { method: "DELETE" }).catch(() => {});
-    }).catch(() => { if (live) toast.warning("That scan link has expired", "Enter the details yourself or send a new link."); });
+      keep(r?.dealership_id ?? null);
+    }, (e: any) => {
+      if (!live || applied.current === link) return;
+      applied.current = link;
+      toast.error("Couldn't fill in the scanned disc", e, "Enter the details yourself, or send a new scan link from Get cover.");
+    });
     return () => { live = false; };
-  }, [link, apply, setLicenseDisk]);
+  }, [link]);
 }
 
 function confirmReset(yes: () => void) {
@@ -61,9 +74,11 @@ function confirmReset(yes: () => void) {
 }
 
 export function SubmitRedesign() {
-  const vm = useSubmitVehicle({ seekingCover: true });
+  // The dealership a scan link was sent for: the car goes there whatever the switcher says later (#239).
+  const [linked, setLinked] = useState<string | null>(null);
+  const vm = useSubmitVehicle({ seekingCover: true, dealershipId: linked });
   const cat = useCatalogue(vm);
-  useEntry(vm);
+  useEntry(vm, setLinked);
   const t = useTokens();
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -79,17 +94,26 @@ export function SubmitRedesign() {
     ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
     ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
   const next = () => { const e = stepError(step); if (e) vm.setError(e); else go((step + 1) as Step); };
-  const submit = () => {
+  const checking = useRef(false);
+  const submit = async () => {
+    if (checking.current) return;
     for (const n of [1, 2, 3, 4] as Step[]) {
       const e = stepError(n);
       if (e) { go(n); vm.setError(e); return; }
+    }
+    checking.current = true;
+    try {
+      const bad = await cat.check(); // the catalogue selection still holds (#239)
+      if (bad) { go(1); vm.setError(bad); return; }
+    } finally {
+      checking.current = false;
     }
     setSentModel(vm.model);
     vm.handleSubmit();
   };
   const home = wide ? "/get-cover" : "/";
   const save = async () => { await vm.saveAsDraft(); setStep(1); };
-  const reset = () => confirmReset(() => { vm.resetForm(); setStep(1); });
+  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
 
   const footer = (
     <View style={[s.foot, { borderTopColor: t.divider }]}>
@@ -109,7 +133,7 @@ export function SubmitRedesign() {
         <Label style={{ letterSpacing: 1.32 }}>{`Step ${step} of 4`}</Label>
         <Text style={[heading(600), { fontSize: 32, lineHeight: 35.84, letterSpacing: -0.48, marginTop: 2, color: t.text }]}>{STEPS[step - 1]}</Text>
       </View>
-      {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} /> : null}
+      {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} linked={linked} /> : null}
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
       {step === 4 ? <StepRecon vm={vm} narrow={cols === 1} /> : null}

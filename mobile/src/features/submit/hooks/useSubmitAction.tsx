@@ -10,7 +10,7 @@ import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePic
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
-export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false) {
+export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
   const {
     colors,
     styles,
@@ -78,7 +78,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
-    const forDealership = dealershipForNewRecord(); // dealer groups: which dealership this car is for
+    // Dealer groups: which dealership this car is for. A disc taken from a scan link names the dealership the link was
+    // sent for (#239), so switching dealership afterwards can't move the car; otherwise the switcher decides.
+    const forDealership = dealershipId ? { "X-Dealership-Id": dealershipId } : dealershipForNewRecord();
     if (!forDealership) {
       setError("Choose which dealership this car is for (at the top of the form).");
       return;

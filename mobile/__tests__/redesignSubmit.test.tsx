@@ -2,7 +2,7 @@
  * answers dropped, each field checked against its own list) and the Province of the dealership the car is for. */
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const mockFetch = jest.fn<(path: string) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockFetch(path) }));
@@ -61,15 +61,36 @@ describe("catalogue settle", () => {
   });
 });
 
-function useVm(start: Record<string, any>) {
+/** The parts of the Submit view model useCatalogue reads, with the form's epoch as useSubmitFields keeps it: `load`
+ * replaces the whole form (a reset or a draft) and moves the epoch, as resetForm and applyDraft do. */
+function useVm(start: Record<string, any>, manualEntry = true) {
   const [v, set] = useState<Record<string, any>>(start);
+  const formEpoch = useRef(0);
   const setter = (k: string) => (x: any) => set((o) => ({ ...o, [k]: x }));
   return {
     yearOfProduction: v.year_of_production, make: v.make, model: v.model, derivative: v.derivative,
-    fuelType: v.fuel_type, transmission: v.transmission, manualEntry: true,
+    fuelType: v.fuel_type, transmission: v.transmission, manualEntry,
     setYearOfProduction: setter("year_of_production"), setMake: setter("make"), setModel: setter("model"),
     setDerivative: setter("derivative"), setFuelType: setter("fuel_type"), setTransmission: setter("transmission"),
+    formEpoch, bumpForm: () => { formEpoch.current += 1; },
+    load: (x: Record<string, any>) => { formEpoch.current += 1; set({ ...empty, ...x }); },
   } as any;
+}
+
+/** A pick whose catalogue answer is held until `release`. */
+let picks = 0;
+async function slowPick(start: Record<string, any>) {
+  let release!: (r: any) => void;
+  const make = `Mazda${++picks}`; // a fresh make each time: the catalogue cache keeps answers across tests
+  mockFetch.mockImplementation((path: string) => (path.includes(`make=${make}`) && !path.includes("model=") ? new Promise((r) => { release = r; }) : Promise.resolve({})));
+  const hook = await renderHook(() => {
+    const vm = useVm(start);
+    return { vm, cat: useCatalogue(vm) };
+  });
+  let pending!: Promise<void>;
+  await act(async () => { pending = hook.result.current.cat.pick(1, make); });
+  const finish = async () => { await act(async () => { release({ models: ["Hilux"], derivatives: ["2.4"] }); await pending; }); };
+  return { hook, finish };
 }
 
 describe("catalogue pick", () => {
@@ -89,6 +110,46 @@ describe("catalogue pick", () => {
     expect(result.current.values).toMatchObject({ make: "Kia", model: "Picanto", derivative: "1.0 Start" });
     await act(async () => { slow({ models: ["Hilux"], derivatives: ["2.4"] }); await first; });
     expect(result.current.values).toMatchObject({ make: "Kia", model: "Picanto", derivative: "1.0 Start" });
+  });
+});
+
+describe("a settle in flight when the form changes (#239)", () => {
+  const start = { ...empty, year_of_production: 2017, make: "Toyota", model: "Hilux", derivative: "2.4" };
+  it("Reset: the reset form stays empty", async () => {
+    const { hook, finish } = await slowPick(start);
+    await act(async () => { hook.result.current.vm.load({}); });
+    await finish();
+    expect(hook.result.current.cat.values).toEqual(empty);
+  });
+  it("switching to typing it in: nothing is refilled", async () => {
+    const { hook, finish } = await slowPick(start);
+    await act(async () => { hook.result.current.cat.invalidate(); });
+    await finish();
+    expect(hook.result.current.cat.values).toMatchObject({ model: null, derivative: null });
+    expect(String(hook.result.current.cat.values.make)).toMatch(/^Mazda/);
+  });
+  it("a draft loaded meanwhile is kept as it was saved", async () => {
+    const { hook, finish } = await slowPick(start);
+    const draft = { year_of_production: 2020, make: "VW", model: "Polo", derivative: "1.0 TSI" };
+    await act(async () => { hook.result.current.vm.load(draft); });
+    await finish();
+    expect(hook.result.current.cat.values).toEqual({ ...empty, ...draft });
+  });
+});
+
+describe("check before submit", () => {
+  it("clears what the catalogue no longer offers and says so; typed-in vehicles aren't checked", async () => {
+    mockFetch.mockImplementation((path: string) => Promise.resolve(path.includes("model=Polo")
+      ? { derivatives: ["1.0 TSI"] } : { years: [2020], makes: ["VW"], models: ["Polo"], fuel_types: ["Petrol"], transmissions: ["Manual"] }));
+    const start = { ...empty, year_of_production: 2020, make: "VW", model: "Polo", derivative: "2.0 GTI" };
+    const picked = await renderHook(() => useCatalogue(useVm(start, false)));
+    let said: string | null = null;
+    await act(async () => { said = await picked.result.current.check(); });
+    expect(said).toMatch(/Derivative no longer matches/);
+    expect(picked.result.current.values).toMatchObject({ model: "Polo", derivative: null });
+    const typed = await renderHook(() => useCatalogue(useVm(start, true)));
+    await act(async () => { said = await typed.result.current.check(); });
+    expect(said).toBeNull();
   });
 });
 

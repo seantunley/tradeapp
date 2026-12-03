@@ -4,7 +4,9 @@
  * then checks each of them against its own filtered list: a field still offered comes back, a field the pick rules out
  * stays cleared with everything after it, and a field left with a single answer is filled (a derivative usually
  * settles fuel and gearbox). Only the latest pick's answer is applied (#239): a slower answer to an earlier pick is
- * dropped, so rapid changes can't leave a mixed selection.
+ * dropped, and so is any answer once the form was replaced meanwhile (reset, a draft loaded, a disc applied: the
+ * form's epoch moved) or the dealer switched to typing it in (invalidate). check() re-validates the whole selection
+ * before submitting.
  */
 import { useEffect, useRef, useState } from "react";
 
@@ -79,8 +81,11 @@ export function useCatalogue(vm: SubmitVehicleVM) {
   };
 
   const latest = useRef(0);
+  /** Drop every answer still on its way (the dealer switched to typing the vehicle in). */
+  const invalidate = () => { latest.current += 1; vm.bumpForm(); };
   const pick = async (i: number, v: Value) => {
     const n = ++latest.current;
+    const epoch = vm.formEpoch.current;
     const vals = { ...values, [CATALOGUE[i].key]: v };
     const later = CATALOGUE.slice(i + 1);
     setters[CATALOGUE[i].key](v);
@@ -88,12 +93,27 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     for (const f of later) if (values[f.key] != null) setters[f.key](null);
     let out: Values;
     try { out = await settle(i, vals); } catch { return; }
-    if (n !== latest.current) return; // a newer pick has been made: its answer decides
+    // A newer pick decides, and a replaced form or a switch to typing it in keeps what it now holds.
+    if (n !== latest.current || epoch !== vm.formEpoch.current) return;
     for (const f of later) if (out[f.key] != null) setters[f.key](out[f.key]);
+  };
+
+  /** Before submitting: every catalogue field checked against its filtered list. Fills what has a single answer;
+   * returns a message (and clears what is no longer offered) when the selection doesn't hold, null when it does. */
+  const check = async (): Promise<string | null> => {
+    if (vm.manualEntry) return null;
+    const n = ++latest.current;
+    const epoch = vm.formEpoch.current;
+    let out: Values;
+    try { out = await settle(-1, values); } catch { return "Couldn't check the vehicle against the catalogue. Try again."; }
+    if (n !== latest.current || epoch !== vm.formEpoch.current) return "The vehicle changed while it was being checked. Submit again.";
+    const cleared = CATALOGUE.filter((f) => values[f.key] != null && out[f.key] == null);
+    for (const f of CATALOGUE) if (out[f.key] !== values[f.key]) setters[f.key](out[f.key]);
+    return cleared.length ? `${cleared[0].label} no longer matches the catalogue. Choose it again.` : null;
   };
 
   /** The chosen derivative's M&M code, from the list that offered it. */
   const mmCode = vm.derivative ? (lists[queries[3]] as any)?.derivative_mm_codes?.[vm.derivative] ?? null : null;
 
-  return { values, setters, options, pick, mmCode: mmCode as string | null };
+  return { values, setters, options, pick, invalidate, check, mmCode: mmCode as string | null };
 }

@@ -17,8 +17,11 @@ import type { useCatalogue } from "./useCatalogue";
 
 const ROUND = { borderRadius: 8 } as const;
 
-/** forId: the dealership chosen for this car in a group manager's "all" view (see SubmitDealershipPicker). */
-export function StepVehicle({ vm, cat, cols, forId }: { vm: SubmitVehicleVM; cat: ReturnType<typeof useCatalogue>; cols: number; forId: string | null }) {
+/** forId: the dealership chosen for this car in a group manager's "all" view (see SubmitDealershipPicker); linked: the
+ * dealership a scan link was sent for, which the car goes to. */
+export function StepVehicle({ vm, cat, cols, forId, linked }: {
+  vm: SubmitVehicleVM; cat: ReturnType<typeof useCatalogue>; cols: number; forId: string | null; linked: string | null;
+}) {
   const t = useTokens();
   const router = useRouter();
   const { user } = useAuth();
@@ -73,7 +76,7 @@ export function StepVehicle({ vm, cat, cols, forId }: { vm: SubmitVehicleVM; cat
       </Grid>
       <View style={s.specHead}>
         <Label>Specification</Label>
-        <Btn kind="ghost" size={13} testID="manual-toggle" onPress={() => vm.setManualEntry(!vm.manualEntry)}
+        <Btn kind="ghost" size={13} testID="manual-toggle" onPress={() => { cat.invalidate(); vm.setManualEntry(!vm.manualEntry); }}
           label={vm.manualEntry ? "Pick from the list" : "Not in the list? Type it in"} />
       </View>
       <Grid cols={cols}>
@@ -83,7 +86,7 @@ export function StepVehicle({ vm, cat, cols, forId }: { vm: SubmitVehicleVM; cat
         {yop}{make}{model}{derivative}
         <Box label="Colour"><Select title="Colour" value={vm.colour} options={COLOURS} onChange={vm.setColour} testID="pick-colour" /></Box>
         {fuel}{trans}
-        <Box label="Province">{readOnly(provinceFor(user, acting, forId), false)}</Box>
+        <Box label="Province">{readOnly(provinceFor(user, linked ?? acting, forId), false)}</Box>
       </Grid>
       <View style={{ flexDirection: "row", gap: 14 }}>
         <Box label="Current mileage (km)" style={{ flex: 1, maxWidth: 300 }}>
