@@ -219,7 +219,7 @@ def test_saved_search_alerts(monkeypatch):
         await notify_outbox.drain()
         off = await api.patch(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=h, json={"alerts": False})
         await db.saved_searches.delete_many({"name": "Kias"})
-        await db.submissions.insert_one({**suv, "id": "n4"})
+        await db.submissions.insert_one({**{k: v for k, v in suv.items() if k != "_id"}, "id": "n4"})
         out["alerts off"] = await saved_searches.queue_alerts("n4")
         other = await api.delete(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=auth(tokens["b"]))
         return made.status_code, bad.status_code, twin.status_code, len(listed), out, off.status_code, other.status_code, sent
@@ -303,6 +303,11 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
         await db.saved_searches.insert_one({"id": "s2", "user_id": "ua", "name": "Polos", "filters": {"q": "polo"},
                                             "channels": ["Push", "Email"], "alerts": True})
         r["car withdrawn"] = await queued_then("p6", lambda: db.submissions.update_one({"id": "p6"}, {"$set": {"retracted": True}}))
+        r["no channels"] = await queued_then("p8", lambda: api.patch("/api/cover/saved-searches/s2", headers=auth(tokens["a"]),
+                                                                     json={"channels": []}))
+        await db.submissions.insert_one({"id": "p9", "dealership_id": "DB", "model_name": "Polo"})
+        r["no channels, new car"] = await saved_searches.queue_alerts("p9")
+        await db.saved_searches.update_one({"id": "s2"}, {"$set": {"channels": ["Push", "Email"]}})
         r["alerts off"] = await queued_then("p7", lambda: db.saved_searches.update_one({"id": "s2"}, {"$set": {"alerts": False}}))
         await db.saved_searches.delete_many({"id": "s2"})
         await db.saved_searches.insert_many([{"id": f"f{i}", "user_id": "ua", "name": f"f{i}", "filters": {}, "alerts": False}
@@ -318,6 +323,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
     assert r["revoked"] == 0 and r["own group"] == 0
     assert r["email dropped"] == (1, 0)  # the push still goes; the email no longer does
     assert r["search deleted"] == (0, 0) and r["car withdrawn"] == (0, 0) and r["alerts off"] == (0, 0)
+    assert r["no channels"] == (0, 0) and r["no channels, new car"] == 0  # an empty choice means no alerts, not Push
     assert r["cap"] == ([200, 400, 400], saved_searches_max())
 
 
