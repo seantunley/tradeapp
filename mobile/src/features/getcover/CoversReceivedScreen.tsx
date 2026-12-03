@@ -41,11 +41,21 @@ export function CoversReceivedScreen({ g, id }: { g: CoversReceived; id: string 
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }} edges={["top", "bottom"]} testID="get-cover-received">
+      {!wide ? (
+        <View style={[styles.phoneHeader, { borderBottomColor: c.border }]}>
+          <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back to the vehicle" style={[styles.iconBtn, { borderColor: c.border }]}>
+            <Ionicons name="chevron-back" size={18} color={c.text} />
+          </Pressable>
+          <Text style={{ flex: 1, fontSize: 20, fontWeight: "800", color: c.text }}>Get cover</Text>
+        </View>
+      ) : null}
       <ScrollView contentContainerStyle={{ padding: wide ? 32 : 16, gap: 14 }}>
-        <Pressable onPress={back} accessibilityRole="link" style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 32 }}>
-          <Ionicons name="chevron-back" size={16} color={c.textSecondary} />
-          <Text style={[s.muted, { fontSize: 13 }]}>Full vehicle</Text>
-        </Pressable>
+        {wide ? (
+          <Pressable onPress={back} accessibilityRole="link" style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 32 }}>
+            <Ionicons name="chevron-back" size={16} color={c.textSecondary} />
+            <Text style={[s.muted, { fontSize: 13 }]}>Full vehicle</Text>
+          </Pressable>
+        ) : null}
         <View style={[s.card, { flexDirection: "row", gap: wide ? 18 : 12, alignItems: "center", padding: wide ? 18 : 12 }]}>
           {photo ? <Image source={{ uri: photo }} style={{ width: wide ? 120 : 72, height: wide ? 80 : 52, borderRadius: 4 }} /> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -96,7 +106,7 @@ export function CoversReceivedScreen({ g, id }: { g: CoversReceived; id: string 
 
         {g.state === "accepted" ? (
           <View style={[styles.result, { borderColor: c.text }]} testID="get-cover-accepted">
-            <Tag label="Deal done" accent />
+            <View style={{ alignSelf: "flex-start" }}><Tag label="Deal done" accent /></View>
             <Text style={[s.money, { fontSize: wide ? 32 : 24 }]}>{formatZAR(g.sub.deal?.final_price_zar)}</Text>
             <Text style={{ fontSize: 15, color: c.text }}>
               {[g.sub.deal?.buyer?.name, g.sub.deal?.buyer?.dealership].filter(Boolean).join(" · ") || "Cover dealer"}
@@ -160,6 +170,8 @@ export function CoversReceivedScreen({ g, id }: { g: CoversReceived; id: string 
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  phoneHeader: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  iconBtn: { width: 44, height: 44, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderRadius: radius.md },
   radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
