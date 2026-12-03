@@ -4,7 +4,7 @@
  * licence-disc dates, which the allowlist keeps from other dealerships.
  */
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono } from "../fonts";
@@ -213,17 +213,18 @@ export function TuValues({ sub }: { sub: any }) {
   );
 }
 
-export function Listings({ sites, onOpen }: { sites: SiteSummary[]; onOpen: (s: SiteSummary) => void }) {
+/** The live listing counts and prices. Read only: no listing link is approved for cover agents yet (review #234). */
+export function Listings({ sites }: { sites: SiteSummary[] }) {
   const t = useTokens();
   return (
     <Section title="Live listings">
       {sites.map((x) => (
-        <Pressable key={x.site} onPress={() => onOpen(x)} style={[s.kv, { borderBottomColor: t.divider }]}>
+        <View key={x.site} style={[s.kv, { borderBottomColor: t.divider }]}>
           <Text style={[body(500), s.l13, { color: t.text }]}>{x.label}</Text>
-          <Text style={[body(400), s.l13, { color: t.accentLink }]}>
-            {x.loading ? "…" : x.count != null ? `${x.price ? randK(x.price) : "—"} · ${x.count} listing${x.count === 1 ? "" : "s"} →` : "Open the search →"}
+          <Text style={[body(400), s.l13, { color: t.text }]}>
+            {x.loading ? "…" : x.count != null ? `${x.price ? randK(x.price) : "—"} · ${x.count} listing${x.count === 1 ? "" : "s"}` : "—"}
           </Text>
-        </Pressable>
+        </View>
       ))}
     </Section>
   );

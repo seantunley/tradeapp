@@ -1,9 +1,10 @@
 /** Give cover (05): browse on desktop (1024 and wider, web) or phone; a car opens its detail over the list. */
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 
 import { COLUMN } from "../tokens";
 import { CarDetailView } from "./CarDetailView";
+import type { GiveCar } from "./filters";
 import { GiveDesktop } from "./GiveDesktop";
 import { GiveMobile } from "./GiveMobile";
 import { useGiveCover } from "./useGiveCover";
@@ -12,22 +13,34 @@ export function GiveRedesign() {
   const g = useGiveCover();
   const { width } = useWindowDimensions();
   const wide = Platform.OS === "web" && width >= COLUMN.wideFrom;
-  const [index, setIndex] = useState<number | null>(null);
+  // The open car by identity (review #234): a reload that reorders or drops cars never moves the selection.
+  const [openCar, setOpenCar] = useState<GiveCar | null>(null);
+  // Cars given or declined since the detail opened: Previous / Next skip them before the reload drops them.
+  const [done, setDone] = useState<string[]>([]);
   const [flash, setFlash] = useState<string | null>(null);
-  const open = (c: { id: string }) => setIndex(g.res.findIndex((x) => x.id === c.id));
+  const queue = useMemo(() => g.res.filter((c) => !done.includes(c.id)), [g.res, done]);
+  const latest = useRef(queue);
+  useEffect(() => { latest.current = queue; });
+  const car = openCar ? queue.find((c) => c.id === openCar.id) ?? openCar : null;
+
+  const close = () => { setOpenCar(null); setDone([]); g.reload(); };
+  /** Move on from the car just given or declined, in the queue as it is now (not when the write started). */
+  const processed = (id: string, message: string) => {
+    setFlash(message);
+    const q = latest.current;
+    const i = q.findIndex((c) => c.id === id);
+    const next = i < 0 ? null : q[i + 1] ?? q[i - 1] ?? null;
+    if (next) {
+      setDone((d) => [...d, id]);
+      setOpenCar(next);
+      g.reload();
+    } else close();
+  };
   const Screen = wide ? GiveDesktop : GiveMobile;
   return (
     <>
-      <Screen g={g} open={open} flash={flash} onFlashX={() => setFlash(null)} />
-      <CarDetailView
-        cars={g.res}
-        index={index}
-        tab={g.tab}
-        wide={wide}
-        onIndex={setIndex}
-        onClose={() => { setIndex(null); g.reload(); }}
-        onDone={setFlash}
-      />
+      <Screen g={g} open={(c) => { setDone([]); setOpenCar(c); }} flash={flash} onFlashX={() => setFlash(null)} />
+      <CarDetailView cars={queue} car={car} tab={g.tab} wide={wide} onPick={setOpenCar} onClose={close} onProcessed={processed} />
     </>
   );
 }
