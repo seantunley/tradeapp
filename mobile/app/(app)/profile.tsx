@@ -1,11 +1,8 @@
-import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ScrollView, Image, Platform, Modal, TextInput, ActivityIndicator, KeyboardAvoidingView } from "react-native";
+import { View, Text, ScrollView, Platform, KeyboardAvoidingView } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { spacing, BRAND } from "@/src/theme";
 import BrandLogo from "@/src/components/BrandLogo";
-import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
-import { Ionicons } from "@expo/vector-icons";
 import { webDesktopStyles } from "@/src/features/profile/styles";
 import { DeleteAccountModal } from "@/src/features/profile/DeleteAccountModal";
 import { useProfile } from "@/src/features/profile/useProfile";
@@ -13,6 +10,8 @@ import { InvoiceDetailsSheet } from "@/src/features/profile/sections/InvoiceDeta
 import { InvoiceDetailsCard } from "@/src/features/profile/sections/InvoiceDetailsCard";
 import { ProfilePhone } from "@/src/features/profile/sections/ProfilePhone";
 import { ProfileDesktop } from "@/src/features/profile/sections/ProfileDesktop";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeProfile } from "@/src/features/profile/TradeProfile";
 
 export default function Profile() {
   const view = useProfile();
@@ -32,6 +31,8 @@ export default function Profile() {
   if (!user) return null;
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
+      {/* Dealers get the redesigned Profile (3a) when the trade-flow flag is on (#193); the modals below are shared. */}
+      {TRADE_FLOW_REDESIGN && user.role === "dealer" ? <TradeProfile view={view} /> : (<>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>Profile</Text>
@@ -55,6 +56,7 @@ export default function Profile() {
           <ProfilePhone view={view} />
         )}
       </ScrollView>
+      </>)}
       <DeleteAccountModal
         visible={deleteAccountOpen}
         onClose={() => setDeleteAccountOpen(false)}
