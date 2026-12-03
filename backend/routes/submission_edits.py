@@ -232,7 +232,9 @@ async def _apply_outcome_fields(sub_id: str, deal: dict, payload: dict, prev: di
                 if (cover.get("status") or "active") != "active" or _expired(cover, datetime.now(timezone.utc)):
                     raise HTTPException(409, "That cover has closed or expired. Refresh and choose again.")
                 expected = buyer.get("expected_price_zar")
-                if not isinstance(expected, int) or isinstance(expected, bool) or expected != cover.get("price_zar"):
+                version = cover.get("updated_at") or cover.get("created_at")
+                if (not isinstance(expected, int) or isinstance(expected, bool) or expected != cover.get("price_zar")
+                        or buyer.get("expected_version") != version):  # the version catches a same-price change of terms
                     raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
             deal["buyer"] = {"kind": kind, "cover_id": cover_id}
     if "no_deal_reason" in payload:
