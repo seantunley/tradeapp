@@ -141,8 +141,9 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
   const { chosen, final } = resolveDraft(draft, options);
   if (draft.outcome === "nodeal") return { done: false, no_deal_reason: draft.reason };
   const kind = chosen.key === "outside" || chosen.key === "stock" ? chosen.key : "cover";
+  // The cover's price as the dealer saw it: the server refuses the sale if that cover has since changed or closed (#231).
   return { done: true, sold: true, sale_price_zar: final,
-    buyer: { kind, cover_id: kind === "cover" ? chosen.key : null } };
+    buyer: kind === "cover" ? { kind, cover_id: chosen.key, expected_price_zar: chosen.price } : { kind, cover_id: null } };
 }
 
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */

@@ -60,7 +60,7 @@ describe("recording an outcome", () => {
 
   it("sends deal done as a sale to the buyer, and no deal with its reason", () => {
     expect(outcomeBody({ outcome: "done", buyer: "c2", final: 330000, reason: null }, options)).toEqual({
-      done: true, sold: true, sale_price_zar: 330000, buyer: { kind: "cover", cover_id: "c2" } });
+      done: true, sold: true, sale_price_zar: 330000, buyer: { kind: "cover", cover_id: "c2", expected_price_zar: 331500 } });
     expect(outcomeBody({ outcome: "done", buyer: "stock", final: 300000, reason: null }, options).buyer).toEqual({ kind: "stock", cover_id: null });
     expect(outcomeBody({ outcome: "nodeal", buyer: null, final: null, reason: "Covers too low" }, options)).toEqual({
       done: false, no_deal_reason: "Covers too low" });
