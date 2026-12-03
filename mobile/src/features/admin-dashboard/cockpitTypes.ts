@@ -12,23 +12,12 @@ export type CoverOffer = {
 
 export type MtdStats = {
     period: { start: string; end: string; month: string };
-    evaluations: { priced_count: number; billable_count: number };
+    evaluations: { priced_count: number };
     reports: {
       count: number;
-      amount_zar: number;
-      by_type: { type: string; name: string; count: number; amount_zar: number }[];
+      by_type: { type: string; name: string; count: number }[];
     };
     covers: { count: number; total_zar: number };
-    billing: {
-      submission_amount_zar: number;
-      report_amount_zar: number;
-      cover_fee_amount_zar: number;
-      cover_fee_count: number;
-      advertising_amount_zar: number;
-      advertising_count: number;
-      total_zar: number;
-      submission_fee_zar: number;
-    };
   };
 
 export type DealerOutcome = {

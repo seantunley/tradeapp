@@ -13,7 +13,7 @@ MARK = "ZEBRA"  # in every one of B's records, so a leak shows up as this word i
 
 B_IDS = {  # the path prefix decides which of B's records an id parameter points at
     "/api/stock/": "stock-b", "/api/suppliers/": "sup-b", "/api/drafts/": "draft-b", "/api/vin-reports/": "vro-b",
-    "/api/billing/my-invoice/": "inv-b", "/api/push/events/": "push-b",
+    "/api/push/events/": "push-b",
 }
 SUB_B = "sub-zb"
 CLOUD = f"https://res.cloudinary.com/tradeapp/image/upload/v1733000000/fourbuy/submissions/{SUB_B}"
@@ -192,8 +192,6 @@ async def seed_b(db):
     await db.drafts.insert_one({"id": "draft-b", **b, "data": {"note": MARK}})
     await db.vin_report_orders.insert_one({"id": "vro-b", "user_id": "ub", "dealership_id": "DB", "vin": "WVWZZZ1KZAW000002",
                                            "status": "complete", "reference": f"VR-{MARK}"})
-    await db.dealer_invoices.insert_one({"id": "inv-b", "dealership_id": "DB", "reference": f"INV-{MARK}", "status": "issued",
-                                         "total_zar": 50})
     await db.cover_offers.insert_one({"id": "cov-b", "submission_id": SUB_B, "agent_user_id": "ub", "dealership_id": "DB",
                                       "amount_zar": 1000, "note": MARK})
     await db.dealerships.update_one({"id": "DB"}, {"$set": {"name": f"{MARK} Motors"}})
@@ -205,8 +203,8 @@ async def seed_b(db):
 def snapshot_b(db):
     async def snap():
         out = {}
-        for coll in ("submissions", "stock_items", "suppliers", "drafts", "vin_report_orders", "dealer_invoices",
-                     "cover_offers", "dealerships"):
+        for coll in ("submissions", "stock_items", "suppliers", "drafts", "vin_report_orders", "cover_offers",
+                     "dealerships"):
             out[coll] = await db[coll].find({"$or": [{"dealership_id": "DB"}, {"id": "DB"}]}, {"_id": 0}).to_list(None)
         return json.dumps(out, sort_keys=True, default=str)
     return snap()
@@ -233,8 +231,7 @@ def run_as_dealer_a(monkeypatch, scenario):
         monkeypatch.setattr(governance, "_db", db)
         await seed_b(db)
         await db.users.insert_one({"id": "agent", "email": "agent@example.com", "role": "dealer", "dealership_id": "DA",
-                                   "is_cover_agent": True, "active": True,
-                                   "agreement_accepted_at": "2026-12-01T00:00:00+00:00"})
+                                   "is_cover_agent": True, "active": True})
         tokens["agent"] = server.sign_token("agent", "agent@example.com", "dealer")
         return await scenario(api, tokens, db)
     return run(monkeypatch, wrapped)
@@ -249,10 +246,10 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
              ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf")}
 
-# Endpoints whose first checks (charge accepted, report type, body fields) would otherwise stop a generic request
+# Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.
 OWNER_ONLY = [
-    ("POST", f"/api/submissions/{SUB_B}/reports", {"type": "bmw_options", "accepted_charge": True}),
+    ("POST", f"/api/submissions/{SUB_B}/reports", {"type": "bmw_options"}),
     ("POST", "/api/kredo/tu-values", {"submission_id": SUB_B}),
     ("POST", "/api/kredo/vin-history", {"submission_id": SUB_B, "vin": "WVWZZZ1KZAW000002"}),
     ("GET", f"/api/submissions/{SUB_B}/reconditioning.pdf", None),

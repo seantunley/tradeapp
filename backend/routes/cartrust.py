@@ -404,11 +404,10 @@ async def kredo_cartrust_callback(request: Request):
         or (vin_order or {}).get("status") == "completed"
     )
     sub_open = {"id": sub_id, "reports.kredo_cartrust.status": {"$ne": "completed"}}
-    # Held (delivered late, awaiting an admin): later callbacks may refresh its content but not change it (RR-23).
-    order_open = {"id": vin_order_id, "status": {"$nin": ["completed", "late_held"]}}
+    order_open = {"id": vin_order_id, "status": {"$ne": "completed"}}
 
     if kredo_status in ("failed", "error", "rejected"):
-        # A failure never touches a completed (delivered and charged) report, even one completed a moment ago.
+        # A failure never touches a completed (delivered) report, even one completed a moment ago.
         changed = 0
         if sub_id:
             changed += (await db.submissions.update_one(
@@ -426,7 +425,7 @@ async def kredo_cartrust_callback(request: Request):
                 {"id": vin_order_id, "status": "expired"}, {"$set": {"vendor_error": error, "vendor_failed_at": now}},
             )).matched_count
             changed += (await db.vin_report_orders.update_one(
-                {**order_open, "status": {"$nin": ["completed", "late_held", "expired"]}},
+                {**order_open, "status": {"$nin": ["completed", "expired"]}},
                 {"$set": {"status": "failed", "error": error, "completed_at": now}},
             )).matched_count
         if not changed:
@@ -503,11 +502,8 @@ async def kredo_cartrust_callback(request: Request):
                 logger.exception("cartrust callback: PDF ownership summary scan failed")
         set_updates["reports.kredo_cartrust.ownership_summary"] = summary
 
-    from routes import late_reports
-    from routes.billing import SPEND_COLLECTIONS
-    await docstore.prepare(db, SPEND_COLLECTIONS)  # a late report takes the wallet lock inside the transaction
-    charged_dealership = None
-    async with docstore.transaction(db):  # state, content and the billing row commit together or not at all
+    await docstore.prepare(db, ("submissions", "vin_report_orders"))
+    async with docstore.transaction(db):  # state and content commit together or not at all
         if sub_id:
             first = await db.submissions.update_one(sub_open, {"$set": {**set_updates, **first_completion}})
             if not first.matched_count and fetched:
@@ -527,51 +523,16 @@ async def kredo_cartrust_callback(request: Request):
             }
             if ownership_status == "populated" and "reports.kredo_cartrust.ownership_summary" in set_updates:
                 result_data["ownership_summary"] = set_updates["reports.kredo_cartrust.ownership_summary"]
-            # The wallet lock first, then the order row, the same order as every other path (RR-29); the dealership
-            # never changes, so it can be read before locking. Then the decision is made on the locked, current row.
-            owner = await db.vin_report_orders.find_one({"id": vin_order_id}, {"_id": 0, "dealership_id": 1}) or {}
-            if owner.get("dealership_id"):
-                await docstore.lock("wallet-spend:" + owner["dealership_id"])
-            order_row = next(iter(await db.vin_report_orders.find_locked({"id": vin_order_id})), None)
-            cost_zar = 0 if (order_row or {}).get("free_for_admin") else CARTRUST_VIN_FEE_ZAR
-            # A reservation no longer counted against the wallet (released, failed, or past its time limit before the
-            # sweep reached it): the dealer may have spent that money, so the report is charged only if a new
-            # purchase would be allowed now, otherwise held for an admin (RR-23, RR-29).
-            held = (completed_ok and cost_zar > 0 and order_row is not None
-                    and order_row.get("status") not in ("completed", late_reports.LATE_HELD)
-                    and not late_reports.reservation_counted(order_row)
-                    and not await late_reports.may_charge_late(order_row.get("dealership_id")))
-            once = {  # status, charge and charge date are set once, on first completion
-                "status": late_reports.LATE_HELD if held else ("completed" if completed_ok else "failed"),
-                "completed_at": now,
-                "cost_zar": cost_zar if completed_ok and not held else 0,
-                "billing_charge_cents": cost_zar * 100 if completed_ok and not held else 0,
-                "billed": completed_ok and cost_zar > 0 and not held,
-            }
-            if held:
-                once["error"] = late_reports.HELD_NOTE
-                logger.error("CarTrust order %s delivered after release; held for an admin (not charged)", vin_order_id)
-            elif not completed_ok:
+            # Status and completion date are set once, on first completion; a report arriving after its order
+            # expired is still delivered.
+            once = {"status": "completed" if completed_ok else "failed", "completed_at": now}
+            if not completed_ok:
                 once["error"] = fetch_error or "Vendor could not deliver the PDF."
             first = await db.vin_report_orders.update_one(order_open, {"$set": {"result_data": result_data, **once}})
-            if not first.matched_count:
-                if completed_ok:  # e.g. the ownership update: refresh the report, keep status and charge as they were
-                    await db.vin_report_orders.update_one({"id": vin_order_id}, {"$set": _content_refresh(
-                        {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data.")})
-            elif completed_ok and cost_zar > 0 and not held and order_row and order_row.get("dealership_id"):
-                # The billing row, in the same transaction as the completion. Idempotent via vin_report_order_id.
-                await db.report_orders.update_one(
-                    {"vin_report_order_id": vin_order_id},
-                    {"$setOnInsert": late_reports.billing_row(order_row, cost_zar, now, "Standalone VIN Report — CarTrust.")},
-                    upsert=True,
-                )
-                charged_dealership = order_row["dealership_id"]
-    if charged_dealership:  # after commit: the wallet total is derived, so a failure here is caught up next time
-        try:
-            from routes.billing import _recompute_wallet as _bill_recompute
-            await _bill_recompute(charged_dealership)
-        except Exception:
-            logger.warning("cartrust: wallet recompute after charge failed; it is recomputed on the next read", exc_info=True)
+            if not first.matched_count and completed_ok:
+                # e.g. the ownership update: refresh the report, keep its status as it was
+                await db.vin_report_orders.update_one({"id": vin_order_id}, {"$set": _content_refresh(
+                    {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data.")})
 
     return {"ok": True, "matched": True, "status": "completed", "ownership_status": ownership_status}
 

@@ -32,9 +32,8 @@ export function useDealersData() {
   const [busyId, setBusyId] = useState<string | null>(null);
   // Add-user-to-dealership modal state
   const [invitingDealership, setInvitingDealership] = useState<{ id: string; name: string } | null>(null);
-  // Edit-dealership-details modal (Aug 2026 billing) — reused from the
-  // Billing Cockpit so admins can edit dealership address / VAT /
-  // accounts contact from either screen.
+  // Edit-dealership-details modal — admins edit dealership address / VAT /
+  // accounts contact.
   const [editingDealership, setEditingDealership] = useState<{ id: string; name: string } | null>(null);
   const [inviteForm, setInviteForm] = useState({ first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" });
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
@@ -43,8 +42,7 @@ export function useDealersData() {
   const [creatingDealership, setCreatingDealership] = useState(false);
   const [newDealershipForm, setNewDealershipForm] = useState({
     name: "", address: "", company_reg_no: "", vat_no: "",
-    // Accounts contact (Aug 2026 billing) — the person who receives
-    // monthly invoices, statements and deposit requests. Optional at
+    // Accounts contact — the dealership's contact for accounts. Optional at
     // create-time; can be filled in via PATCH later.
     accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "",
   });
@@ -192,7 +190,7 @@ export function useDealersData() {
     if (n > 0) {
       confirmAction(
         "Archive dealer",
-        `${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name} has ${n} submission${n === 1 ? "" : "s"}. They'll be archived so all data and billing history are preserved. They will no longer appear in the active dealers list and won't be able to log in. Proceed?`,
+        `${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name} has ${n} submission${n === 1 ? "" : "s"}. They'll be archived so all their data is kept. They will no longer appear in the active dealers list and won't be able to log in. Proceed?`,
         "Archive",
         async () => {
           setBusyId(dealer.id);

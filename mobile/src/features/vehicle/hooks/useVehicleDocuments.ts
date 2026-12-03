@@ -46,16 +46,15 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     // Kredo VIN accident / claim history — uses a dedicated live-lookup
     // endpoint (POST /kredo/vin-history) instead of the standard reports
     // POST. `fetchKredoHistory(true)` runs a fresh Kredo call, writes the
-    // R100 billing row into `report_orders`, and updates the cache. We
-    // then refetch the submission so `sub.report_orders` includes the
-    // new row and the card flips from "Order" to "View" instantly.
+    // report row into `report_orders`, and updates the cache. We then
+    // refetch the submission so `sub.report_orders` includes the new row
+    // and the card flips from "Order" to "View" instantly.
     if (confirmReport.type === "kredo_vin_history") {
       setConfirmReport(null);
       setOrderingReportType("kredo_vin_history");
       try {
-        await fetchKredoHistory(true, { skipConfirm: true });
-        // Refetch submission so the unified report list reflects the new
-        // billing row.
+        await fetchKredoHistory(true);
+        // Refetch submission so the unified report list shows the new row.
         try {
           const fresh = await apiFetch(`/api/submissions/${id}`);
           setSub(fresh.submission ?? fresh);
@@ -69,23 +68,22 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     try {
       const res = await apiFetch(`/api/submissions/${id}/reports`, {
         method: "POST",
-        body: JSON.stringify({ type: confirmReport.type, accepted_charge: true }),
+        body: JSON.stringify({ type: confirmReport.type }),
       });
       setSub({
         ...sub,
         report_orders: [res.order, ...(sub.report_orders || [])],
       });
       setConfirmReport(null);
-      toast.success("Report Ordered", `${confirmReport.name} has been ordered. The charge of R${confirmReport.cost_zar.toFixed(0)} plus VAT will be added to your next invoice. Results will populate once the provider responds.`);
+      toast.success("Report Ordered", `${confirmReport.name} has been ordered. Results will populate once the provider responds.`);
     } catch (e: any) {
       // 404 means the vendor reported "no data for this VIN" (not our
-      // fault, not a system error, not billed). Show a soft "no data
+      // fault, not a system error). Show a soft "no data
       // available" info alert instead of a red "Order failed" — this is
       // very common for grey-imports and brand-new models.
       if (e?.status === 404) {
         toast.error("No factory data available", e, "The vehicle spec provider has no data on file for this VIN yet. " +
-            "Not all models are in their dataset — please try again in a few weeks. " +
-            "You have NOT been charged for this attempt.");
+            "Not all models are in their dataset — please try again in a few weeks.");
       } else {
         toast.error("Couldn't order the report", e);
       }

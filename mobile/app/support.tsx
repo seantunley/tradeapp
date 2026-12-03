@@ -61,13 +61,7 @@ const BLOCKS: Block[] = [
   { kind: "h3", text: "I need to order a VIN-linked report" },
   {
     kind: "p",
-    text: "On the vehicle detail screen, scroll to **Order a VIN-Linked Report** and pick the report type. Reports are charged on your monthly invoice.",
-  },
-
-  { kind: "h3", text: "Billing and invoices" },
-  {
-    kind: "p",
-    text: "Monthly invoices are generated on the 1st of each month and emailed to your dealership admin. If you need a reprint, log in and go to **Billing → Download Invoice PDF**. For queries, email `dave@fourbuy.co.za`.",
+    text: "On the vehicle detail screen, scroll to **Order a VIN-Linked Report** and pick the report type.",
   },
 
   { kind: "h3", text: "How do I delete my account?" },

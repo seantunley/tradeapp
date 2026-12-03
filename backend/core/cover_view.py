@@ -2,7 +2,7 @@
 
 Client decision SD-7 (1 December 2026): cover agents see who submitted the car (name, dealership, profile photo)
 and the paid vehicle data (vehicle reports, TransUnion values, AI analysis, reconditioning lines). They never see
-TradeAPP's price, the owner's offer, deal, billing or stock data, contact details, user ids, who ordered or paid
+TradeAPP's price, the owner's offer, deal or stock data, contact details, user ids, who ordered or paid
 for a report, or other agents' covers. The AI's trade price estimate and margin are hidden until the client
 confirms under SD-7 (they could be read as TradeAPP's offer).
 

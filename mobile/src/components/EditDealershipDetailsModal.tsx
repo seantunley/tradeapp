@@ -1,11 +1,9 @@
 /**
  * EditDealershipDetailsModal — shared modal for editing every
  * dealership-level field (name, address, VAT / reg numbers, and the
- * billing accounts contact block). Aug 2026.
+ * accounts contact block). Aug 2026.
  *
- * Used from:
- *  • Admin Billing Cockpit → wallet card → "Edit dealership" pill
- *  • Admin Dealers screen  → group header → "Edit details" pill
+ * Used from the Admin Dealers screen → group header → "Edit details" pill.
  *
  * The modal is fully self-contained: pass the current dealership doc
  * (or a stub with just `id`), an onSaved callback and it PATCHes
@@ -36,8 +34,8 @@ type DealershipStub = {
 // ---------------------------------------------------------------------------
 // Batch C2b — Web admin cockpit charcoal palette.
 //
-// This modal is launched from two already-retoned surfaces (Admin Billing
-// Cockpit — Batch C1a, and Admin Dealers screen — Batch C2a). The retone
+// This modal is launched from the already-retoned Admin Dealers screen
+// (Batch C2a). The retone
 // is platform-gated so native paths that might reach this modal stay
 // byte-identical: on web the component aliases colors to COCKPIT_PALETTE
 // (charcoal); on native, colors continues to point at the theme palette.
@@ -63,14 +61,14 @@ export default function EditDealershipDetailsModal({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // On open: the form from the dealership. A stub with just the id (e.g. from a group header where we only have
-  // id+name) is completed from the billing-summary endpoint, so we know the current accounts_contact.
+  // id+name) is completed from the dealership endpoint, so we know the current accounts_contact.
   const detailsRequest = useCallback(async () => {
     if (!open || !dealership) return null;
     let d: any = dealership;
     let error: string | null = null;
     if (!d.address && !d.accounts_contact) {
       try {
-        const res = await apiFetch(`/api/admin/dealerships/${d.id}/billing-summary`);
+        const res = await apiFetch(`/api/admin/dealerships/${d.id}`);
         d = { ...d, ...(res?.dealership || {}) };
       } catch (e: any) {
         error = e?.message || "Could not fetch dealership details.";
@@ -131,8 +129,8 @@ export default function EditDealershipDetailsModal({
       <Pressable
         style={[
           styles.modalBg,
-          // Web admin cockpit uses a deeper scrim (matches Billing /
-          // Rewards modal lift from C1a/C1b).
+          // Web admin cockpit uses a deeper scrim (matches the Rewards
+          // modal lift from C1b).
           Platform.OS === "web" && { backgroundColor: "rgba(0,0,0,0.55)" },
         ]}
         onPress={onClose}
@@ -146,7 +144,7 @@ export default function EditDealershipDetailsModal({
           </View>
           <ScrollView contentContainerStyle={{ paddingBottom: spacing.md }}>
             <Text style={styles.hint}>
-              These details appear on every invoice, deposit request and statement PDF for this dealership. The accounts contact receives all billing email correspondence.
+              {"The dealership's registered details and its accounts contact."}
             </Text>
             {loadError ? (
               <Text

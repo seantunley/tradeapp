@@ -101,7 +101,7 @@ def test_failures_reach_the_system_log_redacted(monkeypatch):
 def test_trash_moves_related_records_and_restores_them_exactly(monkeypatch):
     async def scenario(db, governance):
         import trash
-        await db.submissions.insert_one({"id": "s1", "reference": "TA-1", "dealership_id": "D1", "billing_charge_cents": 5000})
+        await db.submissions.insert_one({"id": "s1", "reference": "TA-1", "dealership_id": "D1"})
         await db.report_orders.insert_many([{"id": "r1", "submission_id": "s1"}, {"id": "r2", "submission_id": "other"}])
         before = await db.submissions.find_one({"id": "s1"})
         entry = await trash.move_to_trash(db, "submissions", {"id": "s1"}, label="Submission TA-1", reason="test",

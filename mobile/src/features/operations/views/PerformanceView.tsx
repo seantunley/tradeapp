@@ -5,7 +5,7 @@ import { LIMITS, formatBytes, formatDateTime, formatNumber, formatPercent, parse
 import type { OperationsData } from "../useOperationsData";
 import { Card, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
 
-const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", billing_scheduler: "Monthly invoicing" };
+const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up" };
 
 function Fact({
   label,
@@ -124,7 +124,7 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
                             <Text style={s.meta}>Last attempt: {job.last_attempt ? formatDateTime(parseTime(job.last_attempt)) : "Not observed"}</Text>
                             <Text style={s.meta}>Last successful check: {job.last_success ? formatDateTime(parseTime(job.last_success)) : "Not observed"}</Text>
                             <Text style={s.meta}>Next check: {job.in_progress ? "In progress" : job.next_run ? formatDateTime(parseTime(job.next_run)) : "Unknown"}</Text>
-                            <Text style={s.meta}>{job.id === "billing_scheduler" ? "Retryable invoice email backlog" : "Eligible trash backlog"}: {job.backlog ?? "Not measured"}</Text>
+                            <Text style={s.meta}>Eligible trash backlog: {job.backlog ?? "Not measured"}</Text>
                             {job.health_error || job.last_error ? <Text style={[s.meta, { color: c.danger }]}>{job.health_error || job.last_error}</Text> : null}
                           </>
                         )}

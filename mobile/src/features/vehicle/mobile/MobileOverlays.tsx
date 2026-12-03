@@ -129,13 +129,12 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               toast.warning("Enter a valid amount", "Please enter your cover price in Rand.");
               return;
             }
-            const cost = coverMeta.cover_cost_zar;
             const isUpdate = !!coverMeta.my_cover;
             const proceed = await confirmAsync(
               isUpdate ? "Confirm cover update" : "Confirm binding cover",
               isUpdate
-                ? `Update your binding cover to R${n.toLocaleString()}. This update is free — the R${cost} cover fee was charged on the initial placement. Cover remains binding subject to physical inspection.`
-                : `Cover of R${n.toLocaleString()}. You'll be billed R${cost} to your next invoice. Cover is binding subject to physical inspection and confirmation that all submission details are accurate.`,
+                ? `Update your binding cover to R${n.toLocaleString()}. Cover remains binding subject to physical inspection.`
+                : `Cover of R${n.toLocaleString()}. Cover is binding subject to physical inspection and confirmation that all submission details are accurate.`,
               "Confirm",
             );
             if (!proceed) return;

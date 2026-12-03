@@ -102,10 +102,9 @@ export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboard
     }
   }, []);
   const mtdLoading = mtdRefreshing || (mtdOpening && view === "home");
-  // Deal Outcomes state preserved — JSX relocates to Billing in Batch D.1
-  // (follow-up). Everything from `dealerOutcomes` down to the
-  // `useEffect` auto-loader stays in-file so the Billing view can mount
-  // this block without re-wiring state or fetch handlers.
+  // Deal Outcomes state: everything from `dealerOutcomes` down to the
+  // `useEffect` auto-loader stays in-file so a view can mount this
+  // block without re-wiring state or fetch handlers.
   const [dealerOutcomes, setDealerOutcomes] = useState<DealerOutcome[] | null>(null);
   const [dealerOutcomesOpen, setDealerOutcomesOpen] = useState(false);
   const [dealerOutcomesRefreshing, setDealerOutcomesLoading] = useState(false);

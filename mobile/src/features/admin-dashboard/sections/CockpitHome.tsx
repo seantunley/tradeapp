@@ -68,13 +68,13 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
               <Text style={styles.homeKpiValue}>{archivedCount}</Text>
               <Text style={styles.homeKpiSub}>Closed submissions</Text>
             </View>
-            <View testID="cockpit-home-kpi-mtd-billed" style={styles.homeKpiTile}>
+            <View testID="cockpit-home-kpi-mtd-priced" style={styles.homeKpiTile}>
               <View style={styles.homeKpiIconWrap}>
-                <Ionicons name="card-outline" size={18} color={colors.text} />
+                <Ionicons name="pricetag-outline" size={18} color={colors.text} />
               </View>
               <Text style={styles.homeKpiLabel}>MONTH TO DATE</Text>
-              <Text style={styles.homeKpiValue}>{fmtZAR(mtd?.billing?.total_zar)}</Text>
-              <Text style={styles.homeKpiSub}>Amount billed</Text>
+              <Text style={styles.homeKpiValue}>{mtd?.evaluations?.priced_count ?? 0}</Text>
+              <Text style={styles.homeKpiSub}>Valuations priced</Text>
             </View>
           </View>
 
@@ -86,7 +86,6 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
             {([
               { key: "submissions", label: "Submissions", sub: "Review & price", icon: "document-text-outline" as const },
               { key: "dealers", label: "Dealers", sub: "Manage accounts", icon: "people-outline" as const },
-              { key: "billing", label: "Billing", sub: "Invoices & credits", icon: "card-outline" as const },
               { key: "rewards", label: "Rewards", sub: "Points & vouchers", icon: "gift-outline" as const },
               { key: "ads", label: "Advertising", sub: "Home-page adverts", icon: "megaphone-outline" as const },
               { key: "catalogue", label: "Make catalogue", sub: "Makes & models", icon: "car-sport-outline" as const },
@@ -211,31 +210,6 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
                 <Text style={styles.homeMtdKvLabel}>Total cover value</Text>
                 <Text style={styles.homeMtdKvValue}>{fmtZAR(mtd?.covers?.total_zar)}</Text>
               </View>
-              <View style={styles.homeMtdDivider} />
-              <View style={styles.homeMtdKv}>
-                <Text style={styles.homeMtdKvLabel}>Valuations</Text>
-                <Text style={styles.homeMtdKvValue}>{fmtZAR(mtd?.billing?.submission_amount_zar)}</Text>
-              </View>
-              <View style={styles.homeMtdKv}>
-                <Text style={styles.homeMtdKvLabel}>VIN reports</Text>
-                <Text style={styles.homeMtdKvValue}>{fmtZAR(mtd?.billing?.report_amount_zar)}</Text>
-              </View>
-              <View style={styles.homeMtdKv}>
-                <Text style={styles.homeMtdKvLabel}>Cover fees</Text>
-                <Text style={styles.homeMtdKvValue}>{fmtZAR(mtd?.billing?.cover_fee_amount_zar)}</Text>
-              </View>
-              <View style={styles.homeMtdKv}>
-                <Text style={styles.homeMtdKvLabel}>Advertising</Text>
-                <Text style={styles.homeMtdKvValue}>{fmtZAR(mtd?.billing?.advertising_amount_zar)}</Text>
-              </View>
-              <TouchableOpacity
-                testID="cockpit-home-mtd-open-billing"
-                style={styles.homeMtdCta}
-                onPress={() => setView("billing")}
-              >
-                <Ionicons name="card-outline" size={14} color="#111111" />
-                <Text style={styles.homeMtdCtaText}>Open billing</Text>
-              </TouchableOpacity>
             </View>
           </View>
 

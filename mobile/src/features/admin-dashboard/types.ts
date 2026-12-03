@@ -186,4 +186,4 @@ export type SubmissionFull = Submission & {
 
 export type Bucket = "incoming" | "priced" | "archived";
 
-export type CockpitView = "home" | "submissions" | "dealers" | "billing" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "users";
+export type CockpitView = "home" | "submissions" | "dealers" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "users";

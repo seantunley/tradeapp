@@ -1,14 +1,14 @@
-"""Small helpers shared across the backend: e-mail, timestamps, the billing rule, the pricing-agreement check,
-the bundled Kredo catalogue and the live ticker model."""
+"""Small helpers shared across the backend: e-mail, timestamps, calendar months in South African time, the bundled
+Kredo catalogue and the live ticker model."""
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from pydantic import BaseModel
 
-from core.config import AGREEMENT_TERMS_FROM, KREDO_SPECS_PATH
+from core.config import KREDO_SPECS_PATH
 
 
 async def send_email(
@@ -33,10 +33,6 @@ async def send_email(
     )
 
 
-def agreement_is_current(accepted_at) -> bool:
-    return bool(accepted_at) and str(accepted_at) >= AGREEMENT_TERMS_FROM
-
-
 def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -53,20 +49,15 @@ def parse_iso(ts: Optional[str]) -> Optional[datetime]:
         return None
 
 
-def is_billable(sub: dict) -> bool:
-    """Every submission is billable at the flat R50 fee.
+# South Africa has no daylight saving: a calendar month runs 00:00 SAST on the 1st to 00:00 SAST on the next 1st.
+SAST = timezone(timedelta(hours=2), "SAST")
 
-    Aug 2026: dropped the 24h SLA waiver — dealers pay R50 as soon as
-    they submit a vehicle, whether TradeAPP prices it inside the SLA
-    window, outside it, or not at all. Retracted submissions are the
-    only carve-out (usage debits are excluded from wallet recompute
-    via the `retracted` filter in `routes/billing.py`).
-    """
-    if not sub:
-        return False
-    if sub.get("retracted"):
-        return False
-    return True
+
+def month_bounds(year: int, month: int) -> tuple[datetime, datetime]:
+    """A calendar month in SAST, as [start, end)."""
+    start = datetime(year, month, 1, tzinfo=SAST)
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=SAST)
+    return start, end
 
 
 def _read_kredo_specs() -> list:

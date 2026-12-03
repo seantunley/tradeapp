@@ -6,8 +6,6 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
-import AgreementModal from "@/src/components/AgreementModal";
-import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -39,7 +37,6 @@ export default function AppLayout() {
     if (normalisedPath === "/" || normalisedPath === "") return "home";
     if (normalisedPath.startsWith("/history")) return "history";
     if (normalisedPath.startsWith("/submit")) return "submit";
-    if (normalisedPath.startsWith("/billing")) return "billing";
     if (normalisedPath.startsWith("/profile")) return "profile";
     return "";
   })();
@@ -56,7 +53,6 @@ export default function AppLayout() {
     { key: "home", label: "Home", icon: "home-outline", to: "/(app)" },
     { key: "history", label: "History", icon: "time-outline", to: "/(app)/history" },
     { key: "submit", label: "Submit", icon: "add-circle-outline", to: "/(app)/submit" },
-    { key: "billing", label: "Billing", icon: "receipt-outline", to: "/(app)/billing" },
     { key: "profile", label: "Profile", icon: "person-outline", to: "/(app)/profile" },
   ];
 
@@ -65,18 +61,16 @@ export default function AppLayout() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <AdminShell />
-        <AgreementModal />
       </View>
     );
   }
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
-  // and thumb-friendly. Everything else (Billing, History, Rewards, Dealers,
+  // and thumb-friendly. Everything else (History, Rewards, Dealers,
   // Kredo, Give Cover, Advertising) is surfaced as flip-tiles on the home
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
     <View style={{ flex: 1 }}>
-      <WalletSuspendBanner />
       <DealershipSwitcher />
       {isWebDealerWide ? (
         <View style={webChromeStyles.topNav} testID="web-top-nav">
@@ -208,16 +202,6 @@ export default function AppLayout() {
           }}
         />
         <Tabs.Screen
-          name="billing"
-          options={{
-            // Billing lives in the bottom tab bar (moved out of the
-            // home-screen flip-tiles Nov 2026). Kept visible for both
-            // dealers and admins so it's always one tap away.
-            title: "Billing",
-            tabBarIcon: ({ color, size }) => <Ionicons name="receipt-outline" color={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
           name="profile"
           options={{
             title: "Profile",
@@ -264,7 +248,6 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
-      <AgreementModal />
     </View>
   );
 }

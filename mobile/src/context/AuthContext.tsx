@@ -16,7 +16,6 @@ export type User = {
   is_pricing_agent?: boolean; // legacy: manager or cover agent
   is_manager?: boolean;
   is_cover_agent?: boolean;
-  agreement_accepted_at?: string | null;
   dealer_info?: { first_name: string; last_name: string; phone: string; job_title?: string | null };
   company_info?: { company_name: string; company_address: string };
   profile_pic?: string | null;
@@ -45,7 +44,6 @@ type AuthContextType = {
   finishSignIn: (data: { token: string; user: User }) => Promise<void>;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
-  markAgreementAccepted: (at: string) => void;
   refreshUser: () => Promise<void>;
 };
 
@@ -203,10 +201,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
-  const markAgreementAccepted = (at: string) => {
-    setUser((prev) => (prev ? { ...prev, agreement_accepted_at: at } : prev));
-  };
-
   const refreshUser = useCallback(async () => {
     try {
       const data = await apiFetch("/api/auth/me");
@@ -217,7 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, markAgreementAccepted, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -140,7 +140,7 @@ def database_probe_source(db, on_demand=False):
 
 async def collect(*, background: bool = False):
     from routes.operations_thresholds import ALERTING, effective
-    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    from core.config import APP_ECONOMY_MODE
     passive = background and APP_ECONOMY_MODE
     if passive:
         # Heartbeats and incident persistence continue on the independent store.
@@ -181,8 +181,7 @@ async def collect(*, background: bool = False):
     modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
                for r in ops_telemetry.modules.summary(1, now=minute)}
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
-            "economy": {"enabled": APP_ECONOMY_MODE, "billing_interval_seconds": BILLING_SCHEDULER_INTERVAL_SECONDS,
-                        "background_database_probes": not APP_ECONOMY_MODE},
+            "economy": {"enabled": APP_ECONOMY_MODE, "background_database_probes": not APP_ECONOMY_MODE},
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
             "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents, "clear": clear,

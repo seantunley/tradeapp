@@ -128,7 +128,6 @@ async def admin_trash_restore(trash_id: str, current: dict = Depends(require_adm
         raise HTTPException(409, str(e))
     if not restored:
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
-    await _after_change(restored)
     return {"restored": restored}
 
 
@@ -143,9 +142,3 @@ async def admin_trash_purge(trash_id: str, body: PurgeBody, current: dict = Depe
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
     return {"purged": purged}
 
-
-async def _after_change(entry: dict) -> None:
-    """Records that carry charges change the dealership's wallet when they leave or return."""
-    if entry.get("dealership_id") and set(entry.get("counts", {})) & {"submissions", "report_orders", "vin_report_orders"}:
-        from routes.billing import _recompute_wallet
-        await _recompute_wallet(entry["dealership_id"])

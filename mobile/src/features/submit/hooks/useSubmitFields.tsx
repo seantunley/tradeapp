@@ -94,12 +94,10 @@ export function useSubmitFields() {
   const [variantYearRange, setVariantYearRange] = useState<{ min: number; max: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [billingConfirmOpen, setBillingConfirmOpen] = useState(false);
   // Post-submit confirmation modal — cross-platform replacement for
   // Alert.alert (which is a no-op on react-native-web).
   const [submittedModalOpen, setSubmittedModalOpen] = useState(false);
   const [submittedReference, setSubmittedReference] = useState<string | null>(null);
-  const [billingAckChecked, setBillingAckChecked] = useState(false);
   // Draft tracking — if the dealer is editing a saved draft, we keep the id so
   // "Save to Drafts" upserts back into the same document.
   const params = useLocalSearchParams<{ draft?: string; resubmit_from?: string; intent?: string }>();
@@ -291,14 +289,10 @@ export function useSubmitFields() {
     setSubmitting,
     error,
     setError,
-    billingConfirmOpen,
-    setBillingConfirmOpen,
     submittedModalOpen,
     setSubmittedModalOpen,
     submittedReference,
     setSubmittedReference,
-    billingAckChecked,
-    setBillingAckChecked,
     params,
     loadedDraftId,
     setLoadedDraftId,

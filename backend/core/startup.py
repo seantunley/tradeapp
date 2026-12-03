@@ -18,11 +18,10 @@ from core.util import _read_kredo_specs, now_utc
 def _report_configuration() -> None:
     """Say at startup which integrations are switched off for lack of settings, so a missing key shows up in the
     System Log instead of as a silent failure later (ARCH-9). The test-only Turnstile bypass is an error if set."""
-    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    from core.config import APP_ECONOMY_MODE
     if APP_ECONOMY_MODE:
-        logger.warning("DEVELOPMENT ECONOMY MODE ENABLED: billing checks every %s seconds; primary background "
-                       "probes disabled. Disable APP_ECONOMY_MODE before commercial launch.",
-                       BILLING_SCHEDULER_INTERVAL_SECONDS)
+        logger.warning("DEVELOPMENT ECONOMY MODE ENABLED: primary background probes disabled. Disable "
+                       "APP_ECONOMY_MODE before commercial launch.")
     from core.config import IS_PRODUCTION
     if IS_PRODUCTION and not (os.environ.get("APP_BASE_URL") or "").strip():
         logger.error("APP_BASE_URL is not set: password-reset e-mails will not be sent (the link is never built "
@@ -190,19 +189,17 @@ def _start_thumbnail_backfill() -> None:
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
-    "ai_usage", "audit_events", "catalogue_versions", "cover_offers", "dealer_groups", "dealer_invoices", "dealerships",
-    "finance_approver_changes", "invoice_allocations", "invoice_ledger_approvals", "invoice_ledger_findings",
-    "login_failures", "login_lock_notices", "migrations", "operations_settings", "passkeys", "report_orders",
+    "ai_usage", "audit_events", "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices", "migrations", "operations_settings", "passkeys", "report_orders",
     "security_approvals", "security_events", "submissions", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
 ]
 
 
 async def _seed_and_migrate():
     await docstore.prepare(db, TX_COLLECTIONS)
-    # Once per database (marker in `migrations`): allocations for invoices issued before the invoice ledger, so no
-    # charge already billed can be billed again (#37 RR-2).
-    from core import invoice_ledger
-    await invoice_ledger.backfill(db, now_utc())
+    # Once per database: billing was removed (owner, 3 Dec 2026; it returns on a third-party platform), so its
+    # records are deleted.
+    from core.billing_removal import remove_billing_data
+    await remove_billing_data(db)
     # Seed admin
     existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
     if not existing_admin:

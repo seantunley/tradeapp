@@ -83,14 +83,6 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
             <Ionicons name="car-outline" size={13} color={colors.textSecondary} />
             <Text style={styles.metaText}>{item.submission_count} submissions</Text>
           </View>
-          {(item.billable_count || 0) > 0 ? (
-            <View style={styles.metaItem}>
-              <Ionicons name="cash-outline" size={13} color={colors.neon} />
-              <Text style={[styles.metaText, { color: colors.neon }]}>
-                {item.billable_count} billable · R{item.billable_total_zar?.toFixed(2)}
-              </Text>
-            </View>
-          ) : null}
           {(item.reward_balance || 0) > 0 || (item.reward_lifetime_earned || 0) > 0 ? (
             <View style={styles.metaItem}>
               <Ionicons name="ribbon-outline" size={13} color={colors.textSecondary} />

@@ -6,13 +6,12 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends
 
 from core.auth import get_current_user, require_admin
-from core.config import BILLING_FEE_ZAR
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import visible_dealerships
 from core.deals import _compute_deal_profit, auto_expire_pending_deal_outcomes
 from core.report_catalog import REPORT_CATALOG
-from core.util import is_billable, parse_iso
+from core.util import SAST, parse_iso
 
 router = APIRouter()
 
@@ -395,19 +394,12 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
 async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
     """Month-to-date roll-up for the Admin Cockpit Home screen.
 
-    Covers the window from the 1st of the current UTC month through *now*
-    and returns:
-      - Evaluations priced this month (with the billable-count subset).
-      - Reports ordered (count + amount, plus a per-type breakdown).
+    Covers the window from the 1st of the current month through *now* and returns:
+      - Evaluations priced this month.
+      - Reports ordered (count, plus a per-type breakdown).
       - Cars covered by pricing agents (count + total cover value).
-      - Full billing breakdown:
-            * submissions  (R50 × billable submissions)
-            * VIN reports  (sum of report_orders that are third-party lookups)
-            * cover fees   (R10 × initial cover placements)
-            * advertising  (R1 000 × active advertising placements)
     """
-    # The month starts at 00:00 SAST on the 1st, like invoices (RPT-17..24: it used to start 2 h late, at UTC).
-    from routes.billing import SAST
+    # The month starts at 00:00 SAST on the 1st (RPT-17..24: it used to start 2 h late, at UTC).
     now = datetime.now(timezone.utc)
     local_now = now.astimezone(SAST)
     start = datetime(local_now.year, local_now.month, 1, tzinfo=SAST).astimezone(timezone.utc)
@@ -420,59 +412,33 @@ async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
         {"_id": 0, "priced_at": 1, "created_at": 1, "status": 1},
     )
     priced_count = 0
-    billable_count = 0
     async for s in subs_cursor:
         priced_at = parse_iso(s.get("priced_at"))
-        if not priced_at or priced_at < start:
-            continue
-        priced_count += 1
-        if is_billable(s):
-            billable_count += 1
-    submission_amount = billable_count * BILLING_FEE_ZAR
+        if priced_at and priced_at >= start:
+            priced_count += 1
 
-    # --- 2) report_orders in the window (VIN reports + cover + ads) ---
+    # --- 2) Vehicle reports ordered in the window ---------------------
     reports_cursor = db.report_orders.find(
         {"ordered_at": {"$gte": start_iso}},
-        {"_id": 0, "type": 1, "name": 1, "cost_zar": 1, "ordered_at": 1},
+        {"_id": 0, "type": 1, "name": 1, "ordered_at": 1},
     )
     report_count = 0
-    report_amount = 0.0
-    cover_fee_count = 0
-    cover_fee_amount = 0.0
-    ad_count = 0
-    ad_amount = 0.0
     by_type_counts: dict = {}
-    by_type_amount: dict = {}
     by_type_name: dict = {}
     async for r in reports_cursor:
         t = r.get("type") or "unknown"
-        amt = float(r.get("cost_zar") or 0)
-        if t == "cover_offer":
-            cover_fee_count += 1
-            cover_fee_amount += amt
-        elif t == "advertising":
-            ad_count += 1
-            ad_amount += amt
-        else:
-            report_count += 1
-            report_amount += amt
-            by_type_counts[t] = by_type_counts.get(t, 0) + 1
-            by_type_amount[t] = by_type_amount.get(t, 0.0) + amt
-            # Prefer catalog name → order-level name → raw type key
-            by_type_name[t] = (
-                (REPORT_CATALOG.get(t) or {}).get("name")
-                or r.get("name")
-                or t.replace("_", " ").title()
-            )
+        report_count += 1
+        by_type_counts[t] = by_type_counts.get(t, 0) + 1
+        # Prefer catalog name → order-level name → raw type key
+        by_type_name[t] = (
+            (REPORT_CATALOG.get(t) or {}).get("name")
+            or r.get("name")
+            or t.replace("_", " ").title()
+        )
 
     reports_by_type = [
-        {
-            "type": t,
-            "name": by_type_name.get(t, t),
-            "count": by_type_counts[t],
-            "amount_zar": round(by_type_amount[t], 2),
-        }
-        for t in sorted(by_type_counts.keys(), key=lambda k: by_type_amount[k], reverse=True)
+        {"type": t, "name": by_type_name.get(t, t), "count": by_type_counts[t]}
+        for t in sorted(by_type_counts.keys(), key=lambda k: by_type_counts[k], reverse=True)
     ]
 
     # --- 3) Cars covered (cover_offers created in the window) ---------
@@ -489,38 +455,13 @@ async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
         except (TypeError, ValueError):
             continue
 
-    # --- 4) Roll everything up ---------------------------------------
-    total_billed = round(
-        submission_amount + report_amount + cover_fee_amount + ad_amount, 2
-    )
-
     return {
         "period": {
             "start": start_iso,
             "end": now_iso,
             "month": f"{start.year:04d}-{start.month:02d}",
         },
-        "evaluations": {
-            "priced_count": priced_count,
-            "billable_count": billable_count,
-        },
-        "reports": {
-            "count": report_count,
-            "amount_zar": round(report_amount, 2),
-            "by_type": reports_by_type,
-        },
-        "covers": {
-            "count": covers_count,
-            "total_zar": covers_total_zar,
-        },
-        "billing": {
-            "submission_amount_zar": round(submission_amount, 2),
-            "report_amount_zar": round(report_amount, 2),
-            "cover_fee_amount_zar": round(cover_fee_amount, 2),
-            "cover_fee_count": cover_fee_count,
-            "advertising_amount_zar": round(ad_amount, 2),
-            "advertising_count": ad_count,
-            "total_zar": total_billed,
-            "submission_fee_zar": BILLING_FEE_ZAR,
-        },
+        "evaluations": {"priced_count": priced_count},
+        "reports": {"count": report_count, "by_type": reports_by_type},
+        "covers": {"count": covers_count, "total_zar": covers_total_zar},
     }

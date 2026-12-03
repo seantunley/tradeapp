@@ -40,7 +40,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     setDeclineNote,
     setDeclining,
     cartrust,
-    KREDO_VIN_HISTORY_DEALER_COST_ZAR,
     setExpired,
   } = prev;
   const openCartrust = async () => {
@@ -370,37 +369,36 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   }, [adBlurbDeepLinked, sub]); // eslint-disable-line react-hooks/exhaustive-deps
   const REPORT_CATALOG: Record<
     ReportOrder["type"] | "kredo_cartrust",
-    { name: string; cost_zar: number }
+    { name: string }
   > = {
-    lightstone_verification: { name: "Lightstone Vehicle Verification Report", cost_zar: 100 },
-    lightstone_repair: { name: "Lightstone Vehicle Repair History Report", cost_zar: 50 },
-    car_vertical: { name: "Car Vertical Report", cost_zar: 200 },
-    kredo_cartrust: { name: "Kredo CarTrust Vehicle Report", cost_zar: 200 },
+    lightstone_verification: { name: "Lightstone Vehicle Verification Report" },
+    lightstone_repair: { name: "Lightstone Vehicle Repair History Report" },
+    car_vertical: { name: "Car Vertical Report" },
+    kredo_cartrust: { name: "Kredo CarTrust Vehicle Report" },
     // BMW factory options — live Bimmervin lookup, only offered on
     // BMW and MINI vehicles.
-    bmw_options: { name: "BMW Factory Options", cost_zar: 20 },
+    bmw_options: { name: "BMW Factory Options" },
     // Mercedes factory options — live mbtools.com lookup, offered on
     // any Mercedes-family vehicle (Mercedes-Benz, AMG, Maybach, Smart).
-    mb_options: { name: "Mercedes Factory Options", cost_zar: 20 },
-    // Outvin multi-make datacard — R20/lookup, covers 30+ manufacturers.
+    mb_options: { name: "Mercedes Factory Options" },
+    // Outvin multi-make datacard — covers 30+ manufacturers.
     // The display name is REWRITTEN per-submission by VinLinkedReportsCard
     // to the actual make name (e.g. "Volkswagen Factory Options") — the
     // generic label below only shows up for orders on submissions where
     // the make couldn't be resolved.
-    outvin_spec: { name: "Factory Options", cost_zar: 20 },
+    outvin_spec: { name: "Factory Options" },
     // JLR Online Service History — live osh.landrover.com scrape, only
     // offered on Land Rover / Range Rover / Jaguar vehicles.
-    landrover_osh: { name: "Land Rover / Jaguar Service History", cost_zar: 20 },
-    // Porsche VIN Decode — rule-based decoder, no external API. Sold
-    // at R20 to match the other OEM-datacard tier since Outvin doesn't
-    // carry Porsche data.
-    porsche_vin: { name: "Porsche VIN Decode", cost_zar: 20 },
-    // Ferrari VIN Decode — same rule-based pattern as Porsche. Sold
-    // at R20; only offered on Ferrari-tagged submissions.
-    ferrari_vin: { name: "Ferrari VIN Decode", cost_zar: 20 },
-    // Kredo VIN accident / claim history — R100 live lookup, one charge
-    // per submission, billed to the dealer's next invoice.
-    kredo_vin_history: { name: "Accident / Claim History (Kredo VIN)", cost_zar: KREDO_VIN_HISTORY_DEALER_COST_ZAR },
+    landrover_osh: { name: "Land Rover / Jaguar Service History" },
+    // Porsche VIN Decode — rule-based decoder, no external API (Outvin
+    // doesn't carry Porsche data).
+    porsche_vin: { name: "Porsche VIN Decode" },
+    // Ferrari VIN Decode — same rule-based pattern as Porsche; only
+    // offered on Ferrari-tagged submissions.
+    ferrari_vin: { name: "Ferrari VIN Decode" },
+    // Kredo VIN accident / claim history — live lookup, one report per
+    // submission.
+    kredo_vin_history: { name: "Accident / Claim History (Kredo VIN)" },
   };
 
   return {

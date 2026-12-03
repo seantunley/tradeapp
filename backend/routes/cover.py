@@ -18,7 +18,7 @@ Owns 8 routes:
     * POST   /submissions/{sub_id}/covers             (place a cover offer)
     * GET    /submissions/{sub_id}/covers             (list covers on a sub)
 
-`COVER_OFFER_COST_ZAR`, `_sanitise_sub_for_pricing_agent`, and
+`_sanitise_sub_for_pricing_agent` and
 `require_pricing_agent` are exported here (via `__all__`) so `server.py`
 can re-import them for the non-cover code path that also references
 `_sanitise_sub_for_pricing_agent` (the pricing-agent submission-view).
@@ -32,7 +32,6 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-import docstore
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
@@ -43,15 +42,12 @@ from core.auth import is_manager, is_cover_agent, get_current_user, require_admi
 from core.config import logger
 from core.db import db
 from core import cover_view
-from core.tenancy import dealership_scope, in_scope, owns
+from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
 from core.util import now_utc
 
 
 router = APIRouter()
-
-
-COVER_OFFER_COST_ZAR = 10.0
 
 
 def _sanitise_sub_for_pricing_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
@@ -60,7 +56,7 @@ def _sanitise_sub_for_pricing_agent(sub: dict, agent_id: Optional[str] = None) -
 
 
 def _agent_report_orders(reports: list, agent_id: Optional[str]) -> list:
-    """Vehicle reports the owner ordered, without who ordered or paid; other agents' cover entries removed."""
+    """Vehicle reports the owner ordered, without who ordered them; other agents' cover entries removed."""
     return cover_view.report_orders(reports, agent_id)
 
 
@@ -295,7 +291,6 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         "submission": _sanitise_sub_for_pricing_agent(sub, current["id"]),
         "report_orders": _agent_report_orders(reports, current["id"]),
         "my_cover": my_cover,
-        "cover_cost_zar": COVER_OFFER_COST_ZAR,
     }
 
 
@@ -319,9 +314,8 @@ async def place_cover_offer(
 ):
     """Place OR update a binding cover offer.
 
-    The FIRST cover an agent places on a car bills R10 (incl. VAT) to their dealership: debited from the
-    wallet and listed on the monthly invoice. Updating an existing cover is free. Previous prices are
-    pushed onto the offer's `history[]` for full auditability.
+    An agent has one cover per car; placing again updates it. Previous prices are pushed onto the offer's
+    `history[]` for full auditability.
     """
     price = payload.price_zar
     # Defense in depth — a suspended agent cannot place / update covers.
@@ -334,12 +328,6 @@ async def place_cover_offer(
             403,
             "Your account has been suspended. Please contact TradeAPP to reactivate before placing covers.",
         )
-    # Wallet-balance guard — a dealership with a depleted deposit
-    # cannot place new covers (Aug 2026 billing).
-    from routes.billing import (
-        assert_dealership_active as _assert_active_billing,
-        _recompute_wallet as _recompute_wallet_billing,
-    )
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
@@ -348,12 +336,10 @@ async def place_cover_offer(
     if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
         raise HTTPException(400, f"Enter a cover between R{COVER_MIN_ZAR:,} and R{COVER_MAX_ZAR:,}.")
     # A cover is an offer on a car still on offer (#161): not one withdrawn for an edit, nor one past its
-    # window. Before this, such a cover was accepted and its R10 charged.
+    # window.
     from core.deals import compute_bucket
     if compute_bucket(sub) in ("archived", "retracted"):
         raise HTTPException(409, "This vehicle is no longer open for cover.")
-    if current.get("dealership_id"):
-        await _assert_active_billing(current["dealership_id"], feature="Give Cover")
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     note = (payload.note or "").strip() or None
@@ -362,8 +348,7 @@ async def place_cover_offer(
     )
     if existing:
         # UPDATE path — push previous price to history, replace price/note.
-        # Updates are NOT billed — only the initial cover placement is
-        # billed. Cover remains binding subject to inspection.
+        # Cover remains binding subject to inspection.
         prev_history = existing.get("history") or []
         prev_history.append({
             "price_zar": existing.get("price_zar"),
@@ -390,9 +375,8 @@ async def place_cover_offer(
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
-        # No R10 bill for updates — return early with the fresh cover doc.
         fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
-        return {"ok": True, "cover": fresh, "billed_zar": 0}
+        return {"ok": True, "cover": fresh}
     else:
         # First-time cover.
         cover_id = str(uuid.uuid4())
@@ -414,38 +398,11 @@ async def place_cover_offer(
                 "reconditioning) are accurate."
             ),
         }
-        billing_note = f"Cover of R{price:,} placed on submission {sub.get('reference')}."
-    # Bill R10 to the agent's dealership — ONLY on the first-time cover placement (updates return early
-    # above). A proper charge (client decision 2026-11-30, RTE-10): VAT-inclusive like the R50 submission fee,
-    # debited from the wallet and listed on the monthly invoice and statement.
-    dealership_id_for_debit = current.get("dealership_id")
-    # The cover and its fee commit together: a failure can't leave a cover without its charge (a retry would
-    # then take the free-update path) or a charge without its cover (R32-4).
-    from routes.billing import spend_guard
     try:
-        async with spend_guard(dealership_id_for_debit, "Give Cover", current), docstore.transaction(db):
+        async with write_guard(current.get("dealership_id"), current):  # the right to act for it, checked again
             await db.cover_offers.insert_one(offer)
-            await db.report_orders.insert_one({
-                "id": str(uuid.uuid4()),
-                "submission_id": sub_id,
-                "dealer_id": current.get("id"),  # matches billing member_ids lookup
-                "dealership_id": dealership_id_for_debit,
-                "type": "cover_offer",
-                "name": f"Cover Offer · {sub.get('reference') or sub_id[:8]}",
-                "cost_zar": COVER_OFFER_COST_ZAR,
-                "billing_charge_cents": int(round(COVER_OFFER_COST_ZAR * 100)) if dealership_id_for_debit else 0,
-                "vat_inclusive": True,
-                "status": "delivered",
-                "ordered_at": now_iso,
-                "ordered_by": current["id"],
-                "delivered_at": now_iso,
-                "note": billing_note,
-                "cover_offer_id": cover_id,
-            })
     except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
         raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
-    if dealership_id_for_debit:
-        await _recompute_wallet_billing(dealership_id_for_debit)
     # Return the fresh cover doc so the UI can refresh without re-fetching.
     fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
     # Notify the owning dealer that a new binding cover has landed on
@@ -470,7 +427,7 @@ async def place_cover_offer(
     except Exception as e:
         import logging
         logging.getLogger(__name__).warning(f"Cover push failed (non-blocking): {e}")
-    return {"ok": True, "cover": fresh, "billed_zar": COVER_OFFER_COST_ZAR}
+    return {"ok": True, "cover": fresh}
 
 
 @router.get("/cover/mine")
@@ -765,7 +722,6 @@ async def admin_list_covers(
 
 __all__ = [
     "router",
-    "COVER_OFFER_COST_ZAR",
     "_sanitise_sub_for_pricing_agent",
     "require_pricing_agent",
 ]

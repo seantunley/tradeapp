@@ -28,9 +28,9 @@ from llm_compat import UserMessage  # OpenAI / Google Gemini, your own keys
 from services.kredo_client import get_kredo_client, KredoAPIError  # noqa: E402
 from services.sa_id import validate_sa_id  # noqa: E402
 from services.referral import allocate_unique_code  # noqa: E402
-from core.config import (ROOT_DIR, DATABASE_URL, DB_NAME, JWT_SECRET, JWT_EXPIRES_IN, ADMIN_EMAIL, ADMIN_PASSWORD, logger, ARCHIVE_AFTER_DAYS, BILLING_FEE_ZAR, AGREEMENT_TERMS_FROM, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER, KREDO_SPECS_PATH)  # noqa: F401  (re-exported)
+from core.config import (ROOT_DIR, DATABASE_URL, DB_NAME, JWT_SECRET, JWT_EXPIRES_IN, ADMIN_EMAIL, ADMIN_PASSWORD, logger, ARCHIVE_AFTER_DAYS, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER, KREDO_SPECS_PATH)  # noqa: F401  (re-exported)
 from core.db import client, db  # noqa: F401
-from core.util import (send_email, agreement_is_current, now_utc, parse_iso, is_billable, _read_kredo_specs, TickerEntry)  # noqa: F401
+from core.util import (send_email, now_utc, parse_iso, _read_kredo_specs, TickerEntry)  # noqa: F401
 
 
 # The API's own documentation maps every endpoint and field, so production doesn't publish it (SEC-07).
@@ -143,7 +143,7 @@ from models.registration import (
 
 # ============ Cover Offers (Pricing Agents) ============
 # Route handlers extracted 2026-08-09 → /app/backend/routes/cover.py.
-# `COVER_OFFER_COST_ZAR`, `_sanitise_sub_for_pricing_agent` and
+# `_sanitise_sub_for_pricing_agent` and
 # `require_pricing_agent` are re-imported at the bottom of this
 # file (see `include_router` block) because `_sanitise_sub_for_pricing_agent`
 # is still called from the submission-view code above.
@@ -194,7 +194,6 @@ from routes.admin_dealers import router as admin_dealers_router
 from routes.licence_disc import router as licence_disc_router, decode_license_disk  # noqa: F401  (used above)
 from routes.vehicles import router as vehicles_router
 from routes.admin_submissions import router as admin_submissions_router
-from routes.billing_overview import router as billing_overview_router
 from routes.market_values import router as market_values_router
 from routes.live_listings import router as live_listings_router
 from routes.vehicle_reports import router as vehicle_reports_router
@@ -204,7 +203,6 @@ from routes.submission_edits import router as submission_edits_router
 from routes.drafts import router as drafts_router
 from routes.submissions import router as submissions_router
 from routes.account import router as account_router
-from routes.late_reports import router as late_reports_router
 from routes.app_info import router as app_info_router
 from routes.ads import router as ads_router
 from routes.rewards import router as rewards_router
@@ -214,7 +212,6 @@ from routes.kredo_vin_history import router as kredo_vin_history_router
 from routes.kredo import router as kredo_router, _ensure_market_values  # noqa: F401 — used by submissions code above
 from routes.cover import (  # noqa: F401 — _sanitise_sub_for_pricing_agent used by submissions code above
     router as cover_router,
-    COVER_OFFER_COST_ZAR,
     _sanitise_sub_for_pricing_agent,
     require_pricing_agent,
 )
@@ -235,7 +232,6 @@ api_router.include_router(dealer_groups_router)
 api_router.include_router(licence_disc_router)
 api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)
-api_router.include_router(billing_overview_router)
 api_router.include_router(market_values_router)
 api_router.include_router(live_listings_router)
 api_router.include_router(vehicle_reports_router)
@@ -245,7 +241,6 @@ api_router.include_router(submission_edits_router)
 api_router.include_router(drafts_router)
 api_router.include_router(submissions_router)
 api_router.include_router(account_router)
-api_router.include_router(late_reports_router)
 api_router.include_router(app_info_router)
 api_router.include_router(ads_router)
 api_router.include_router(rewards_router)
@@ -264,26 +259,6 @@ api_router.include_router(vin_reports_router)
 api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
 api_router.include_router(admin_ai_router)
-
-# Billing / deposits / invoices / payments (Aug 2026 — see backend/routes/billing.py)
-from routes.billing import (
-    router as billing_router,
-    init_billing_module as _init_billing,
-    start_monthly_invoice_scheduler as _start_billing_scheduler,
-)
-_init_billing(
-    db=db,
-    require_admin=require_admin,
-    get_current_user=get_current_user,
-    send_email=lambda to, subject, html, from_name=None: send_email(
-        to=to, subject=subject, html=html, from_name=from_name,
-    ),
-    now_utc=now_utc,
-)
-# Billing router has its OWN /api prefix baked in (so it can be mounted
-# from anywhere). Include it on the app directly instead of via api_router
-# to avoid a double-prefix.
-app.include_router(billing_router)
 
 
 from routes.operations import router as operations_router, collector_loop, register_job
@@ -471,8 +446,8 @@ async def seed_data():
     except Exception:
         logger.exception("Could not schedule Playwright chromium bootstrap")
 
-    # Every uniqueness rule money and points depend on (one invoice per period, one charge per order, ...).
-    # Required: without them double charges become possible, so the server does not start serving (R32-7).
+    # Every uniqueness rule records and points depend on (one cover per agent per car, one order per id, ...).
+    # Required: without them duplicates become possible, so the server does not start serving (R32-7).
     from unique_indexes import ensure_unique_indexes
     failed = await ensure_unique_indexes(db)
     if failed:
@@ -490,14 +465,6 @@ async def seed_data():
         except Exception:
             logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
-
-    # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
-    try:
-        billing_task = _start_billing_scheduler()
-        _BACKGROUND_TASKS.add(billing_task)
-        register_job("billing_scheduler", billing_task)
-    except Exception:
-        logger.exception("Could not start monthly invoice scheduler")
 
     _report_configuration()
 

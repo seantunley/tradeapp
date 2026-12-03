@@ -30,8 +30,7 @@ def run(monkeypatch, scenario):
         pw = await asyncio.to_thread(server.hash_password, "Correct-Horse-1")
         users = {
             "admin": {"id": "adm", "email": "admin@example.com", "role": "admin"},
-            "a": {"id": "ua", "email": "a@example.com", "role": "dealer", "dealership_id": "DA",
-                  "agreement_accepted_at": "2026-12-01T00:00:00+00:00"},
+            "a": {"id": "ua", "email": "a@example.com", "role": "dealer", "dealership_id": "DA"},
             "b": {"id": "ub", "email": "b@example.com", "role": "dealer", "dealership_id": "DB"},
         }
         await db.users.insert_many([{**u, "password_hash": pw, "active": True} for u in users.values()])
@@ -100,10 +99,9 @@ def test_dealership_isolation_and_admin_only(monkeypatch):
             "owner reads": (await api.get("/api/submissions/sub-b", headers=auth(tokens["b"]))).status_code,
             "other dealer reads": (await api.get("/api/submissions/sub-b", headers=auth(tokens["a"]))).status_code,
             "other dealer orders report": (await api.post("/api/submissions/sub-b/reports", headers=auth(tokens["a"]),
-                                                          json={"type": "outvin_spec", "accepted_charge": True})).status_code,
+                                                          json={"type": "outvin_spec"})).status_code,
             "dealer audit log": (await api.get("/api/admin/audit", headers=auth(tokens["a"]))).status_code,
             "dealer trash": (await api.get("/api/admin/trash", headers=auth(tokens["a"]))).status_code,
-            "dealer admin billing": (await api.get("/api/admin/billing", headers=auth(tokens["a"]))).status_code,
             "admin audit log": (await api.get("/api/admin/audit", headers=auth(tokens["admin"]))).status_code,
         }
 
@@ -111,7 +109,7 @@ def test_dealership_isolation_and_admin_only(monkeypatch):
     assert codes["owner reads"] == 200
     assert codes["other dealer reads"] in (403, 404)
     assert codes["other dealer orders report"] in (403, 404)
-    assert codes["dealer audit log"] == codes["dealer trash"] == codes["dealer admin billing"] == 403
+    assert codes["dealer audit log"] == codes["dealer trash"] == 403
     assert codes["admin audit log"] == 200
 
 
@@ -156,25 +154,6 @@ def test_deal_rules_permissions_and_ai_access(monkeypatch):
     assert perms["is_manager"] is True and perms["is_cover_agent"] is True and perms["is_pricing_agent"] is True
 
 
-def test_cover_fee_invoiced_and_statement_itemised(monkeypatch):
-    async def scenario(api, tokens, db):
-        from routes import billing
-        await db.dealerships.update_one({"id": "DB"}, {"$set": {"name": "Société Motors"}})
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"billing_charge_cents": 5000}})
-        await db.report_orders.insert_one({"id": "cv1", "type": "cover_offer", "dealership_id": "DB", "name": "Cover Offer · TA-9",
-                                           "billing_charge_cents": 1000, "vat_inclusive": True,
-                                           "delivered_at": "2026-11-05T08:00:00+00:00"})
-        lines = await billing._invoice_line_items("DB", *billing._period_bounds(2026, 11))
-        stmt = await api.get("/api/admin/dealerships/DB/statement.pdf", headers=auth(tokens["admin"]))
-        return lines, stmt, billing.zar_to_cents("0.285"), billing.zar_to_cents("1 000.10".replace(" ", ""))
-
-    lines, stmt, c1, c2 = run(monkeypatch, scenario)
-    cover = [li for li in lines if li["type"] == "cover_fee"]
-    assert cover and cover[0]["vat_inclusive"] is True and cover[0]["amount_cents"] == 1000
-    assert stmt.status_code == 200 and stmt.content[:5] == b"%PDF-"   # accented name no longer a 500
-    assert (c1, c2) == (29, 100010)                                     # exact decimal rounding
-
-
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
     monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
@@ -198,21 +177,12 @@ def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
 
 def test_pdf_builders_return_pdfs(monkeypatch):
     async def scenario(api, tokens, db):
-        from routes import billing
-        inv = {"reference": "INV-000001", "period_label": "November 2026", "generated_at": "2026-12-01T07:00:00+00:00",
-               "line_items": [{"date": "2026-11-02", "description": "TA-1 · 2020 VW Polo <b>&", "amount_cents": 5000, "vat_inclusive": True}],
-               "subtotal_cents": 4348, "vat_cents": 652, "total_cents": 5000, "vat_rate_percent": 15.0}
-        invoice_pdf = await asyncio.to_thread(billing._build_invoice_pdf, inv, {"name": "A Motors"}, await billing._get_company_settings())
-        await db.dealer_invoices.insert_one({**inv, "id": "inv1", "dealership_id": "DB"})
-        streamed = await api.get("/api/billing/my-invoice/inv1.pdf", headers=auth(tokens["b"]))
         # a legacy pointer to an externally hosted copy is never followed: the PDF is always built fresh
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"pdf_cache_etag": "x", "pdf_cache_url": "https://res.cloudinary.com/x.pdf"}})
         valuation = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
-        return invoice_pdf, streamed, valuation
+        return valuation
 
-    invoice_pdf, streamed, valuation = run(monkeypatch, scenario)
-    assert invoice_pdf[:5] == b"%PDF-"
-    assert streamed.status_code == 200 and streamed.content[:5] == b"%PDF-"  # through the endpoint, not just the builder
+    valuation = run(monkeypatch, scenario)
     assert valuation.status_code == 200 and valuation.content[:5] == b"%PDF-"
 
 

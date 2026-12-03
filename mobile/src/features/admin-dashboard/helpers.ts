@@ -48,7 +48,7 @@ export function formatReportName(type: string): string {
 // (approved 2026-01-29). These values are HARDCODED on purpose so
 // the restyle is scoped to the home view and does not propagate
 // into the dealer app, native app, narrow web, or any other admin
-// sub-module (submissions / billing / dealers / rewards / ads /
+// sub-module (submissions / dealers / rewards / ads /
 // catalogue / partner-api) which continue to use the theme-driven
 // `colors` palette.
 // ---------------------------------------------------------------

@@ -87,8 +87,7 @@ const styles = StyleSheet.create({
   chipTextActive: { color: colors.onPrimary, fontWeight: "600" },
 });
 
-// While a group manager views all of the group, a new car must say which dealership it belongs to (it is billed
-// there). Held outside React so choosing doesn't reload the submit form.
+// While a group manager views all of the group, a new car must say which dealership it belongs to. Held outside React so choosing doesn't reload the submit form.
 let submitFor: string | null = null;
 
 /** Extra headers for creating a record: {} normally, the chosen dealership in "all" view, null if none chosen. */
