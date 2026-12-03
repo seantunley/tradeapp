@@ -56,11 +56,13 @@ function Photos({ sub, height, thumbs }: { sub: any; height?: number; thumbs: bo
   );
 }
 
-export function CarDetailView({ cars, car, tab, wide, onPick, onClose, onProcessed }: {
+export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, onProcessed }: {
   /** The queue Previous and Next step through. */
   cars: GiveCar[];
   /** The open car, pinned by identity: a reload that reorders or drops cars never moves it. */
-  car: GiveCar | null; tab: Tab; wide: boolean;
+  car: GiveCar | null;
+  /** This opening of the detail (user, acting dealership and an open counter): see useCarDetail. */
+  session: string; tab: Tab; wide: boolean;
   onPick: (c: GiveCar) => void; onClose: () => void;
   /** A cover was given or the car declined: the caller moves on and reloads the queue. */
   onProcessed: (id: string, message: string) => void;
@@ -68,7 +70,7 @@ export function CarDetailView({ cars, car, tab, wide, onPick, onClose, onProcess
   const t = useTokens();
   const now = useNow();
   const insets = useSafeAreaInsets();
-  const d = useCarDetail(car?.id ?? null);
+  const d = useCarDetail(car?.id ?? null, session);
   const market = useMarket(d.sub, !!d.sub);
   const title = car ? [yearOf(car), car.make_name, car.model_name, car.derivative_name].filter(Boolean).join(" ") : "";
   const closes = car ? timeLeft(car, now) : "";
@@ -76,9 +78,9 @@ export function CarDetailView({ cars, car, tab, wide, onPick, onClose, onProcess
   const index = car ? cars.findIndex((c) => c.id === car.id) : -1;
   // A give or decline in flight: no stepping, closing or second write until it answers, so its result lands on its car.
   const locked = d.busy;
-  const close = () => { if (!locked) onClose(); };
+  const close = () => { if (!locked && !d.pending()) onClose(); };
   const canStep = (dir: -1 | 1) => !locked && index >= 0 && !!cars[index + dir];
-  const step = (dir: -1 | 1) => { if (canStep(dir)) onPick(cars[index + dir]); };
+  const step = (dir: -1 | 1) => { if (canStep(dir) && !d.pending()) onPick(cars[index + dir]); };
   const give = () => {
     const id = car?.id, message = `Cover given · ${title} · ${rand(d.val)}`;
     if (id) d.give().then((ok) => { if (ok) onProcessed(id, message); });

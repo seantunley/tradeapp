@@ -1,9 +1,10 @@
 /** Give cover car detail (#211, review #234): selection pinned by car, locked while a write is in flight, load errors. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { GiveRedesign } from "@/src/redesign/give/GiveRedesign";
+import { useCarDetail } from "@/src/redesign/give/useCarDetail";
 
 type Pending = { path: string; method: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
@@ -11,6 +12,7 @@ const mockApiFetch = jest.fn((path: string, init?: { method?: string }) =>
   new Promise((resolve, reject) => { mockPending.push({ path, method: init?.method ?? "GET", resolve, reject }); }));
 const car = (id: string) => ({ id, make_name: "VW", model_name: id, reference: `TA-${id}` });
 let mockG: { res: ReturnType<typeof car>[]; tab: string; reload: jest.Mock };
+let mockActing: string | null = null;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: { method?: string }) => mockApiFetch(path, init) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
@@ -21,6 +23,8 @@ jest.mock("@/src/redesign/give/DetailSections", () => {
   return { ConditionService: none, Identity: none, Listings: none, MileageIndicator: none, Recalls: none, Recon: none,
     Reports: none, TuValues: none, facts: () => [] };
 });
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/give/useGiveCover", () => ({ useGiveCover: () => mockG }));
 jest.mock("@/src/redesign/give/GiveMobile", () => {
   const { createElement } = jest.requireActual<typeof import("react")>("react");
@@ -48,6 +52,7 @@ const pressGive = async () => {
 beforeEach(() => {
   mockPending = [];
   mockApiFetch.mockClear();
+  mockActing = null;
   mockG = { res: ["a", "b", "c", "d"].map(car), tab: "waiting", reload: jest.fn() };
 });
 
@@ -109,5 +114,69 @@ describe("Give cover car detail", () => {
     await answer("/api/submissions/d/covers", {}, "POST");
     expect(screen.queryByText(/\d+ of \d+/)).toBeNull(); // the last car done: the detail closes
     expect(mockG.reload).toHaveBeenCalledTimes(4);
+  });
+
+  it("closes when the acting dealership changes while the car loads, and ignores the late answer", async () => {
+    const view = await render(<GiveRedesign />);
+    await fireEvent.press(screen.getByTestId("open-b"));
+    mockActing = "D2";
+    await view.rerender(<GiveRedesign />);
+    expect(screen.queryByText(/\d+ of \d+/)).toBeNull();
+    await answer("/api/cover/submissions/b", detail("b"));
+    expect(screen.queryByText(/\d+ of \d+/)).toBeNull();
+    expect(screen.queryByTestId("cover-give")).toBeNull();
+  });
+
+  it("closes when the acting dealership changes during a write, and does not move on when it answers", async () => {
+    const view = await render(<GiveRedesign />);
+    await fireEvent.press(screen.getByTestId("open-b"));
+    await answer("/api/cover/submissions/b", detail("b"));
+    await pressGive();
+    mockActing = "D2";
+    await view.rerender(<GiveRedesign />);
+    expect(screen.queryByText(/\d+ of \d+/)).toBeNull();
+    await answer("/api/submissions/b/covers", {}, "POST");
+    expect(screen.queryByText(/\d+ of \d+/)).toBeNull(); // the old dealership's write opens nothing
+    expect(mockPending.filter((p) => p.path === "/api/cover/submissions/c")).toEqual([]);
+  });
+
+  it("shows a failed reopen of the same car as an error, not the last opening's data", async () => {
+    await render(<GiveRedesign />);
+    await fireEvent.press(screen.getByTestId("open-b"));
+    await answer("/api/cover/submissions/b", detail("b"));
+    expect(screen.getByTestId("cover-give")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Close"));
+    await fireEvent.press(screen.getByTestId("open-b"));
+    expect(screen.getByTestId("detail-loading")).toBeTruthy();
+    const [p] = mockPending.splice(0, 1);
+    await act(async () => { p.reject(new Error("Offline")); });
+    expect(screen.getByText("Couldn't open this car (Offline).")).toBeTruthy();
+    expect(screen.queryByTestId("cover-give")).toBeNull(); // no write on the old data
+  });
+});
+
+describe("Give cover detail writes", () => {
+  it("lets one write through when give and decline are tapped in the same frame", async () => {
+    const { result } = await renderHook(() => useCarDetail("b", "s1"));
+    await answer("/api/cover/submissions/b", detail("b"));
+    await act(async () => { result.current.setVal(90000); });
+    let second: Promise<boolean> = Promise.resolve(true);
+    await act(async () => {
+      void result.current.give();
+      second = result.current.decline(); // before `busy` has rendered: the ref refuses it
+      expect(result.current.pending()).toBe(true); // what Previous / Next check
+    });
+    expect(await second).toBe(false);
+    expect(mockApiFetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([path]) => path)).toEqual(["/api/submissions/b/covers"]);
+    await answer("/api/submissions/b/covers", {}, "POST");
+    expect(result.current.pending()).toBe(false);
+  });
+
+  it("refuses a write before this session's detail has loaded", async () => {
+    const { result } = await renderHook(() => useCarDetail("b", "s1"));
+    let ok = true;
+    await act(async () => { ok = await result.current.decline(); });
+    expect(ok).toBe(false);
+    expect(mockApiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
   });
 });
