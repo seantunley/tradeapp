@@ -45,10 +45,10 @@ export function TradeSubmit({ view }: { view: SubmitVehicleVM }) {
   );
   const footer = (
     <View style={[styles.footer, { borderTopColor: c.border, backgroundColor: c.bg }]}>
-      {step > 0 ? <SecondaryButton label="Back" onPress={() => goTo(step - 1)} testID="stepper-back" style={{ flex: wide ? 0 : 1 }} /> : <View />}
+      {step > 0 ? <SecondaryButton label="Back" onPress={() => goTo(step - 1)} testID="stepper-back" style={wide ? undefined : { flex: 1 }} /> : <View />}
       {step < LAST_STEP
-        ? <PrimaryButton label="Continue" onPress={() => goTo(step + 1)} testID="stepper-continue" style={{ flex: wide ? 0 : 1 }} />
-        : <PrimaryButton label="Submit for valuation" onPress={submit} disabled={!billingAckChecked} loading={submitting} testID="stepper-submit" style={{ flex: wide ? 0 : 1 }} />}
+        ? <PrimaryButton label="Continue" onPress={() => goTo(step + 1)} testID="stepper-continue" style={wide ? undefined : { flex: 1 }} />
+        : <PrimaryButton label="Submit for valuation" onPress={submit} disabled={!billingAckChecked} loading={submitting} testID="stepper-submit" style={wide ? undefined : { flex: 1 }} />}
     </View>
   );
 
