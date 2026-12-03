@@ -223,6 +223,50 @@ def test_saved_search_alerts(monkeypatch):
     assert other in (403, 404)  # another dealer can neither see nor delete it
 
 
+def test_weekly_summary(monkeypatch):
+    """#211 Profile: the weekly trading summary is off by default; switched on, it goes out on Monday from 07:00 SAST,
+    once per person per week, counting last week (Mon-Sun SAST) for their dealership."""
+    from datetime import datetime, timezone
+
+    async def scenario(api, tokens, db):
+        from core import notifications, util, weekly_summary
+        sent = []
+
+        async def fake_push(users, data):
+            sent.append(("push", tuple(users), data["message"]))
+
+        async def fake_email(**kw):
+            sent.append(("email", kw["to"], kw["html"]))
+            return True
+        monkeypatch.setattr(notifications, "send_push", fake_push)
+        monkeypatch.setattr(util, "send_email", fake_email)
+        defaults = (await api.get("/api/notifications/preferences", headers=auth(tokens["b"]))).json()["preferences"]
+        await api.put("/api/notifications/preferences", headers=auth(tokens["a"]), json={"preferences": {"weekly_summary": True}})
+        wk = "2026-11-2{}T10:00:00+00:00".format
+        await db.submissions.insert_many([
+            {"id": "a1", "dealership_id": "DA", "created_at": wk(5)},                       # submitted in the week
+            {"id": "a2", "dealership_id": "DA", "created_at": wk(5), "retracted": True},    # superseded: not counted
+            {"id": "a0", "dealership_id": "DA", "created_at": "2026-11-10T10:00:00+00:00",
+             "deal": {"done": True, "purchased_at": wk(6)}}])                               # deal done in the week
+        await db.cover_offers.insert_many([
+            {"id": "c1", "submission_id": "a1", "agent_dealership_id": "DB", "created_at": wk(6)},
+            {"id": "c2", "submission_id": "sub-b", "agent_dealership_id": "DA", "created_at": wk(7)},
+            {"id": "c3", "submission_id": "a1", "agent_dealership_id": "DB",
+             "created_at": "2026-11-29T22:30:00+00:00"}])                                    # Monday 00:30 SAST: next week
+        early = await weekly_summary.send_weekly(datetime(2026, 11, 30, 4, 0, tzinfo=timezone.utc))   # 06:00 SAST
+        first = await weekly_summary.send_weekly(datetime(2026, 11, 30, 6, 0, tzinfo=timezone.utc))   # 08:00 SAST
+        again = await weekly_summary.send_weekly(datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc))
+        tuesday = await weekly_summary.send_weekly(datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc))
+        return defaults, (early, first, again, tuesday), sent
+
+    defaults, runs, sent = run(monkeypatch, scenario)
+    assert defaults["weekly_summary"] is False and defaults["cover_offer_received"] is True
+    assert runs == (0, 1, 0, 0)
+    expected = "1 car submitted · 1 cover received · 1 deal done · 1 cover given"
+    assert [s[:2] for s in sent] == [("email", "a@example.com"), ("push", ("ua",))]
+    assert sent[1][2] == expected and "A Motors" in sent[0][2] and "23 Nov – 29 Nov 2026" in sent[0][2]
+
+
 def test_scan_link(monkeypatch):
     """#211 step 7: Get cover's scan link: the dealer's phone posts the decoded disc; only that dealer sees it; without
     BulkSMS set up nothing is sent and the link is returned for the screen."""

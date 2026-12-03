@@ -105,7 +105,7 @@ async def _whatsapp(phone: str, name: str, car: str) -> None:
 async def alert_new_car(sub: dict) -> int:
     """Tell everyone whose saved search (alerts on) matches this new car. Never the car's own dealership or group.
     Returns how many people were told."""
-    from core.notifications import send_push
+    from core.notifications import send_push_gated
     from core.tenancy import dealership_scope
     from core.util import send_email
     dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
@@ -120,7 +120,7 @@ async def alert_new_car(sub: dict) -> int:
         channels = s.get("channels") or ["Push"]
         try:
             if "Push" in channels:
-                await send_push([user["id"]], {"title": f"New match · {s['name']}", "message": car, "action_url": "/cover"})
+                await send_push_gated([user["id"]], "cover_wanted", {"title": f"New match · {s['name']}", "message": car, "action_url": "/cover"})
             if "Email" in channels and user.get("email"):
                 await send_email(to=user["email"], subject=f"New match · {s['name']}",
                                  html=f"<p>A car matching your saved search <b>{s['name']}</b> is waiting for your cover:</p>"

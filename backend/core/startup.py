@@ -224,6 +224,8 @@ async def _seed_and_migrate():
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
     from core import cover_expiry
     cover_expiry.start(_BACKGROUND)  # #211: covers close after 14 days, and both dealers are told
+    from core import weekly_summary
+    weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

@@ -20,20 +20,32 @@ router = APIRouter()
 
 
 # Notification preference keys. Each user document stores an optional
-# `notification_preferences` sub-doc — default is opted-IN for every
-# key (i.e. missing key or key=True → send; explicit False → skip).
+# `notification_preferences` sub-doc. A missing key takes the entry's
+# `default` (opted-IN when it has none); an explicit bool always wins.
 # Keep this list authoritative — the /notifications/preferences
-# endpoint returns exactly these keys with sensible labels.
+# endpoint returns exactly these keys, in this order (the Profile screen's
+# order, dealer portal redesign #211), with their labels.
 NOTIFICATION_PREF_KEYS = {
-    "vehicle_priced": {
-        "label": "Vehicle priced",
-        "description": "When a TradeAPP admin prices one of your submissions.",
+    "cover_offer_received": {
+        "label": "New cover on my vehicles",
+        "description": "When a dealer places a binding cover on your vehicle.",
         "roles": ["dealer"],
     },
-    "cover_offer_received": {
-        "label": "New cover offer",
-        "description": "When a pricing agent places a binding cover on your vehicle.",
+    "cover_wanted": {
+        "label": "Vehicles waiting for my cover",
+        "description": "When a new car matches one of your saved Give cover searches.",
         "roles": ["dealer"],
+    },
+    "vehicle_priced": {
+        "label": "TradeAPP valuation ready",
+        "description": "When TradeAPP has valued one of your submissions.",
+        "roles": ["dealer"],
+    },
+    "weekly_summary": {
+        "label": "Weekly trading summary",
+        "description": "Every Monday: last week's cars, covers and deals for your dealership, by email and push.",
+        "roles": ["dealer"],
+        "default": False,
     },
 }
 
@@ -113,16 +125,15 @@ async def push_event(event_id: str, current: dict = Depends(get_current_user)):
 async def get_notification_preferences(current: dict = Depends(get_current_user)):
     """Return the caller's per-type push notification preferences.
 
-    Missing keys default to True (opted-IN). The response always
+    Missing keys take the catalogue default (opted-IN unless it says otherwise). The response always
     contains every key in NOTIFICATION_PREF_KEYS so the client can
     render the full toggle list without knowing the taxonomy.
     """
     stored = current.get("notification_preferences") or {}
     prefs = {}
-    for key in NOTIFICATION_PREF_KEYS.keys():
-        # Default = True when missing / None; only explicit False opts out.
+    for key, meta in NOTIFICATION_PREF_KEYS.items():
         val = stored.get(key)
-        prefs[key] = False if val is False else True
+        prefs[key] = val if isinstance(val, bool) else meta.get("default", True)
     return {
         "preferences": prefs,
         "catalog": NOTIFICATION_PREF_KEYS,
