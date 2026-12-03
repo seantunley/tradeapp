@@ -106,7 +106,7 @@ export function useVinReports() {
       const r: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(a.id)}`);
       if (r?.order) settle(r.order);
     } catch {
-      // still unconfirmed: the form keeps offering Check again and Try again
+      // 404 (no order for this key yet) or no answer: still unconfirmed, the form keeps Check again and Try again
     } finally {
       ordering.current = false;
       setBusy(false);

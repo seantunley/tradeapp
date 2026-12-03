@@ -27,8 +27,8 @@ def test_one_order_and_one_vendor_call_per_request(monkeypatch):
                                       json={**ORDER, "vin": "WP0ZZZ99ZTS392125", "request_id": "press-0001"})
         second = await api.post("/api/vin-reports/order", headers=a, json={**ORDER, "request_id": "press-0002"})
         found = (await api.get("/api/vin-reports/request/press-0001", headers=a)).json()
-        missing = (await api.get("/api/vin-reports/request/press-9999", headers=a)).json()
-        not_theirs = (await api.get("/api/vin-reports/request/press-0001", headers=auth(tokens["b"]))).json()
+        missing = (await api.get("/api/vin-reports/request/press-9999", headers=a)).status_code
+        not_theirs = (await api.get("/api/vin-reports/request/press-0001", headers=auth(tokens["b"]))).status_code
         count = await db.vin_report_orders.count_documents({})
         return first, again, other_report.status_code, second, found, missing, not_theirs, count
 
@@ -39,4 +39,4 @@ def test_one_order_and_one_vendor_call_per_request(monkeypatch):
     assert second.status_code == 200 and second.json()["order"]["id"] != first.json()["order"]["id"]
     assert len(calls) == 2 and count == 2           # one vendor call and one order per press
     assert found["order"]["id"] == first.json()["order"]["id"] and found["order"]["status"] == "completed"
-    assert missing["order"] is None and not_theirs["order"] is None
+    assert missing == 404 and not_theirs == 404      # none yet, and never another user's
