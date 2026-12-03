@@ -96,8 +96,12 @@ export function dealershipForNewRecord(): Record<string, string> | null {
   return submitFor ? { "X-Dealership-Id": submitFor } : null;
 }
 
-/** On the submit screen, in "all" view only: which of the group's dealerships this car is for. */
-export function SubmitDealershipPicker() {
+/** The dealership chosen in "all" view for the next new car (null until one is chosen). */
+export const submitDealershipId = () => submitFor;
+
+/** On the submit screen, in "all" view only: which of the group's dealerships this car is for. `onChoose` lets a
+ * screen show that dealership's details (the redesigned Submit's Province, #239). */
+export function SubmitDealershipPicker({ onChoose }: { onChoose?: (id: string) => void } = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const [chosen, setChosen] = React.useState<string | null>(submitFor);
@@ -117,6 +121,7 @@ export function SubmitDealershipPicker() {
             onPress={() => {
               submitFor = d.id;
               setChosen(d.id);
+              onChoose?.(d.id);
             }}
             style={[styles.chip, active && styles.chipActive]}
           >
