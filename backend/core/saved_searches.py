@@ -138,8 +138,9 @@ async def may_receive(user: Optional[dict], sub: dict) -> bool:
 async def queue_alerts(sub_id: str) -> int:
     """The scan: queue an alert for each dealer whose saved search (alerts on) matches this car. Returns how many."""
     from core import notify_outbox
+    from core.deals import open_for_cover
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
-    if not sub:
+    if not sub or not open_for_cover(sub):
         return 0
     dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
     queued = 0
@@ -157,16 +158,35 @@ async def queue_alerts(sub_id: str) -> int:
     return queued
 
 
+async def _still_wanted(user_id: str, sub: dict, channel: str) -> Optional[str]:
+    """The name of a search of theirs that, as it stands now, has alerts on, picks this channel and matches the car;
+    None if they deleted it, turned its alerts off or dropped the channel since the alert was queued (#235)."""
+    dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
+    async for s in db.saved_searches.find({"user_id": user_id, "alerts": True}, {"_id": 0}).sort("created_at", 1):
+        if channel in [c.lower() for c in (s.get("channels") or ["Push"])] and matches(sub, s.get("filters") or {}, dship.get("province")):
+            return s["name"]
+    return None
+
+
 async def _deliver(channel: str, user_id, payload: dict) -> bool:
     import html
+    from core.deals import open_for_cover
     sub = await db.submissions.find_one({"id": payload["sub_id"]}, {"_id": 0, "photos": 0})
     user = await db.users.find_one({"id": user_id}, {"_id": 0})
-    if not sub or not await may_receive(user, sub):
+    # Checked again at every attempt: the car still open for cover, the dealer still allowed, and still asking.
+    if not sub or not open_for_cover(sub) or not await may_receive(user, sub):
         return True  # no longer theirs to hear about: nothing to send, nothing to retry
-    car, name = _car_title(sub), payload["search"]
+    name = await _still_wanted(user["id"], sub, channel)
+    if not name:
+        return True
+    car = _car_title(sub)
     if channel == "push":
+        from core import notify_outbox
         import push_direct
-        await push_direct.send(db, [user["id"]], {"title": f"New match · {name}", "message": car, "action_url": "/cover"})
+        result = await push_direct.send(db, [user["id"]], {"title": f"New match · {name}", "message": car, "action_url": "/cover"},
+                                        tokens=payload.get("tokens"))
+        if result and result.get("retry"):
+            raise notify_outbox.Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})
         return True
     if channel == "email":
         if not user.get("email"):
