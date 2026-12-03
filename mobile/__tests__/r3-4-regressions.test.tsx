@@ -9,7 +9,7 @@ import { Alert } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { storage } from "@/src/utils/storage";
-import { SCAN_BUFFER_KEY, SCAN_PHOTO_KEY } from "@/src/features/vehicle/constants";
+import { stashScan } from "@/src/features/scan/discScan";
 
 type Route = (path: string, init?: { method?: string; body?: string }) => unknown;
 let mockRoute: Route = () => ({});
@@ -139,16 +139,23 @@ describe("vehicle actions", () => {
   });
 
   test("a stashed licence-disc scan is attached once and the stash is cleared", async () => {
-    await storage.setItem(SCAN_BUFFER_KEY, "%MVL1CC%0154%4025T0AB%1%");
-    await storage.setItem(SCAN_PHOTO_KEY, "data:image/jpeg;base64,AAAA");
+    await stashScan({ raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: "data:image/jpeg;base64,AAAA" }, "adm");
     mockRoute = (path, init) => (init?.method === "PATCH" ? { submission: { id: "sub-1" }, vin: "AHTBB3HE300012345" } : { submission: { id: "sub-1" } });
     await renderHook(() => useVehicleActions(base({ attach: "1" }) as never));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Licence disc attached", expect.stringContaining("AHTBB3HE300012345")));
     const [[path, init]] = calls("PATCH");
     expect(path).toBe("/api/submissions/sub-1/license-disk");
     expect(JSON.parse(init!.body!)).toEqual({ license_disk_data: "%MVL1CC%0154%4025T0AB%1%", license_disk_photo: "data:image/jpeg;base64,AAAA" });
-    expect(await storage.getItem(SCAN_BUFFER_KEY, "")).toBe("");
+    expect(await storage.getItem("app.scan.stash", "")).toBe("");
     expect(mockRouter.setParams).toHaveBeenCalledWith({ attach: undefined });
+  });
+
+  test("a scan another account left on this device is never attached (#240)", async () => {
+    await stashScan({ raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: null }, "someone-else");
+    await renderHook(() => useVehicleActions(base({ attach: "1" }) as never));
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledWith("No scan detected", expect.any(String)));
+    expect(calls("PATCH")).toHaveLength(0);
+    expect(await storage.getItem("app.scan.stash", "")).toBe("");
   });
 
   test("with nothing stashed, the dealer is told and nothing is sent", async () => {

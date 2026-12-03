@@ -2,6 +2,11 @@
  * Scan licence disc (03, prototype #5b): the camera with a circular cut-out, Capture and "Enter details manually", then the
  * "Disc decoded" sheet. The camera reads the barcode by itself; Capture sends a still (on the web, a photo) to the server.
  * Opened from Get cover's text message (?link=ID), Continue sends the disc to the dealer's computer instead.
+ *
+ * One read at a time (#240): the camera can report the same barcode several times before React re-renders, so the
+ * guard is a ref, set synchronously, and it stays held while a disc is on screen. Re-scan or leaving the screen starts
+ * a new generation, and a result from an older one is dropped. A disc with neither a VIN nor a registration is not
+ * offered: the dealer captures again or enters the details.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -13,7 +18,8 @@ import Svg, { Circle, Path } from "react-native-svg";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, stashScan } from "@/src/features/scan/discScan";
+import { useAuth } from "@/src/context/AuthContext";
+import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, stashScan, usableDisc } from "@/src/features/scan/discScan";
 import { body, heading, mono } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -55,37 +61,67 @@ export function ScanRedesign() {
   const t = useTokens();
   const router = useRouter();
   const params = useLocalSearchParams<{ link?: string; returnPath?: string; submissionId?: string }>();
+  const owner = useAuth().user?.id;
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const [disc, setDisc] = useState<DiscScan | null>(null);
   const [sent, setSent] = useState(false);
   const cameraRef = useRef<any>(null);
   const openedAt = useRef(0);
+  const reading = useRef(false); // single flight: a read is running, or its disc is on screen
+  const sending = useRef(false);
+  const generation = useRef(0); // bumped by Re-scan and on leaving: older results are dropped
   const live = Platform.OS !== "web" && !!permission?.granted;
 
-  useEffect(() => { clearScan(); openedAt.current = Date.now(); }, []);
+  useEffect(() => {
+    clearScan();
+    openedAt.current = Date.now();
+    const gen = generation;
+    return () => { gen.current += 1; };
+  }, []);
   useEffect(() => {
     if (Platform.OS !== "web" && permission && !permission.granted && permission.canAskAgain) requestPermission();
   }, [permission, requestPermission]);
 
-  const read = async (work: () => Promise<DiscScan | null>) => {
-    if (busy) return;
+  /** `quiet`: the camera's own barcode reads, which repeat many times a second, retry without a message. */
+  const read = async (work: () => Promise<DiscScan | null>, quiet = false) => {
+    if (reading.current) return;
+    reading.current = true;
+    const gen = generation.current;
+    let shown = false;
     setBusy(true);
     try {
       const d = await work();
-      if (d) setDisc(d);
+      if (gen !== generation.current) return;
+      if (usableDisc(d)) {
+        shown = true;
+        setDisc(d);
+      } else if (d && !quiet) {
+        toast.warning("Couldn't read the disc", "No VIN or registration was found. Try again closer to the disc, or enter the details yourself.");
+      }
     } catch (e: any) {
-      toast.error("Couldn't read the disc", e, "Try again closer to the disc, or enter the details yourself.");
+      if (gen === generation.current) toast.error("Couldn't read the disc", e, "Try again closer to the disc, or enter the details yourself.");
     } finally {
-      setBusy(false);
+      if (gen === generation.current) {
+        reading.current = shown;
+        setBusy(false);
+      }
     }
   };
+  const rescan = () => {
+    generation.current += 1;
+    reading.current = false;
+    sending.current = false;
+    openedAt.current = Date.now();
+    setBusy(false);
+    setDisc(null);
+  };
   const onBarcode = (raw: string) => {
-    if (disc || busy || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
+    if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
     read(async () => {
       const shot = await cameraRef.current?.takePictureAsync?.({ base64: true, quality: 0.7, skipProcessing: true }).catch(() => null);
       return decodeRaw(raw, shot?.base64 ? `data:image/jpeg;base64,${shot.base64}` : null);
-    });
+    }, true);
   };
   const capture = () => read(async () => {
     if (live) {
@@ -97,7 +133,9 @@ export function ScanRedesign() {
   });
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
   const carryOn = async () => {
-    if (!disc) return;
+    if (!usableDisc(disc) || sending.current) return;
+    sending.current = true;
+    const gen = generation.current;
     const p: any = disc.parsed ?? {};
     if (params.link) {
       setBusy(true);
@@ -107,16 +145,19 @@ export function ScanRedesign() {
           register_number: p.registerNumber || p.vehicleRegisterNo || p.registration, disc_expiry: p.expiryDate,
           make: p.make, model: p.model, colour: p.colour, license_disk_data: disc.raw?.slice(0, 4000) || undefined,
         }) });
-        setSent(true);
+        if (gen === generation.current) setSent(true);
       } catch (e: any) {
-        toast.error("Couldn't send the disc", e, "The link may have expired. Send a new one from your computer.");
+        if (gen === generation.current) toast.error("Couldn't send the disc", e, "The link may have expired. Send a new one from your computer.");
       } finally {
-        setBusy(false);
+        if (gen === generation.current) {
+          sending.current = false;
+          setBusy(false);
+        }
       }
       return;
     }
-    await stashScan(disc);
-    router.replace((scanReturnTarget(params) ?? "/submit") as never);
+    await stashScan(disc, owner);
+    if (gen === generation.current) router.replace((scanReturnTarget(params) ?? "/submit") as never);
   };
 
   const p: any = disc?.parsed ?? {};
@@ -165,7 +206,7 @@ export function ScanRedesign() {
               </View>
               <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : "Continue · step 1 of 4"} onPress={carryOn} disabled={busy}
                 style={{ minHeight: 52 }} testID="scan-continue" />
-              <Btn label="Re-scan" onPress={() => { setDisc(null); openedAt.current = Date.now(); }} style={{ minHeight: 44 }} testID="scan-rescan" />
+              <Btn label="Re-scan" onPress={rescan} style={{ minHeight: 44 }} testID="scan-rescan" />
             </>
           )}
         </View>

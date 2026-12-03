@@ -26,7 +26,8 @@ import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
-import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY } from "../scan";
+import { useAuth } from "@/src/context/AuthContext";
+import { takeScan } from "@/src/features/scan/discScan";
 
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
@@ -41,6 +42,7 @@ type ReportEntry = {
 };
 
 export default function VinReportsNewScreen() {
+  const owner = useAuth().user?.id;
   const colors = useThemeColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ orderId?: string }>();
@@ -170,12 +172,10 @@ export default function VinReportsNewScreen() {
         //   • SCAN_BUFFER_KEY  → raw barcode payload (live camera path).
         //     Fed through `decodeLicenseDisk()` client-side. Older callers
         //     with only a VIN string also land here.
-        const parsedRaw = await storage.getItem<string>(SCAN_PARSED_KEY, "");
-        const buf = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
-        let parsed: any = null;
-        if (parsedRaw) {
-          try { parsed = JSON.parse(parsedRaw); } catch { parsed = null; }
-        }
+        // Taken and removed in one step, for this user only (#240).
+        const scan = await takeScan(owner);
+        const buf = scan?.raw ?? "";
+        let parsed: any = scan?.parsed ?? null;
         if (!parsed && buf) {
           try { parsed = decodeLicenseDisk(buf); } catch { parsed = null; }
         }
@@ -213,15 +213,9 @@ export default function VinReportsNewScreen() {
         if (scannedPlate) {
           setCtPlate((prev) => prev || scannedPlate.toUpperCase());
         }
-        // Only clear the buffers if we actually consumed something so a
-        // deep-linked entry with no scan sitting in storage stays quiet.
-        if (parsed || buf) {
-          await storage.removeItem(SCAN_BUFFER_KEY);
-          await storage.removeItem(SCAN_PARSED_KEY);
-        }
       } catch { /* no-op */ }
     })();
-  }, [makes, selectedMake]));
+  }, [makes, selectedMake, owner]));
 
   const filteredMakes = useMemo(() => {
     if (!makeQuery.trim()) return makes;
