@@ -126,6 +126,89 @@ def test_same_idempotency_key_redeems_once(monkeypatch):
     assert unique and redemptions == 1 and spends == 1
 
 
+def _grant(rewards, points):
+    return rewards.admin_grant_reward_points(rewards.RewardGrantRequest(user_id="u1", points=points, reason="test"), current=ADMIN)
+
+
+def test_admin_debits_and_redemptions_cannot_overspend(monkeypatch):
+    """#243 re-review: an admin debit takes the same lock as a redemption and checks the balance inside it, so a debit
+    racing a redemption, or two debits, never take the ledger below 0."""
+    async def scenario(rewards, db):
+        from core.rewards import ledger_totals
+        out = {}
+        results = await asyncio.gather(rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER), _grant(rewards, -50),
+                                       return_exceptions=True)
+        out["debit vs redeem"] = (sum(isinstance(r, dict) for r in results), (await ledger_totals("u1"))["net"])
+        await _grant(rewards, 50)
+        results = await asyncio.gather(_grant(rewards, -30), _grant(rewards, -30), return_exceptions=True)
+        out["two debits"] = (sum(isinstance(r, dict) for r in results), (await ledger_totals("u1"))["net"])
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["debit vs redeem"] == (1, 0)
+    assert out["two debits"] == (1, 20)
+
+
+def test_negative_ledger_is_flagged_not_hidden(monkeypatch, caplog):
+    """#243 re-review: points taken after they were spent leave the ledger below 0: the dealer sees 0, the error is
+    logged and the admin list flags it. Totals come from the whole ledger, not the 200 rows listed."""
+    async def scenario(rewards, db):
+        await db.reward_ledger.insert_many([{"id": f"x{i}", "user_id": "u1", "type": "earn", "delta": 1, "sub_id": f"x{i}"}
+                                            for i in range(200)])
+        me = await rewards.rewards_me(current=DEALER)
+        await db.reward_ledger.insert_one({"id": "neg", "user_id": "u1", "type": "adjust", "delta": -300})
+        users = (await rewards.admin_list_reward_users(current=ADMIN))["users"]
+        return me, await rewards.get_user_reward_balance("u1"), users
+
+    me, balance, users = run(monkeypatch, scenario)
+    assert me["totals"]["earned"] == 250 and me["balance"] == 250 and len(me["ledger"]) == 200
+    assert balance == 0 and "negative (-50)" in caplog.text
+    assert [(u["balance"], u["ledger_negative"]) for u in users if u["id"] == "u1"] == [(0, True)]
+
+
+def test_same_key_with_another_email_is_refused(monkeypatch):
+    """#243 re-review: a key names one request; reusing it with another delivery email is a 409, not a retry."""
+    async def scenario(rewards, db):
+        await rewards.rewards_redeem(rewards.RedeemRequest(desired_email="a@example.com"), current=DEALER, idempotency_key="k1")
+        same = await rewards.rewards_redeem(rewards.RedeemRequest(desired_email="A@Example.com "), current=DEALER, idempotency_key="k1")
+        try:
+            await rewards.rewards_redeem(rewards.RedeemRequest(desired_email="b@example.com"), current=DEALER, idempotency_key="k1")
+            other = 200
+        except HTTPException as e:
+            other = e.status_code
+        return same["redemption"]["requested_email"], other, await db.reward_redemptions.count_documents({})
+
+    assert run(monkeypatch, scenario) == ("a@example.com", 409, 1)
+
+
+def test_fulfil_records_and_notifies_together(monkeypatch):
+    """#243 re-review: issuing a voucher, its audit entry and the dealer's durable notice commit together."""
+    async def scenario(rewards, db):
+        from core import notify_outbox
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        red = (await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER))["redemption"]
+        req = rewards.RedemptionActionRequest(voucher_code="CODE-1234")
+        real = notify_outbox.enqueue
+
+        async def failing(*a, **k):
+            raise RuntimeError("injected: the notice can't be queued")
+        monkeypatch.setattr(notify_outbox, "enqueue", failing)
+        try:
+            await rewards.admin_fulfill_redemption(red["id"], req, current=ADMIN)
+        except RuntimeError:
+            pass
+        after_failure = ((await db.reward_redemptions.find_one({"id": red["id"]}))["status"],
+                         await db.reward_ledger.count_documents({"type": "fulfill"}))
+        monkeypatch.setattr(notify_outbox, "enqueue", real)
+        done = (await rewards.admin_fulfill_redemption(red["id"], req, current=ADMIN))["redemption"]["status"]
+        notice = await db.notify_outbox.find_one({"id": f"reward-voucher:{red['id']}"})
+        return after_failure, done, notice["to"], await db.reward_ledger.count_documents({"type": "fulfill"})
+
+    after_failure, done, to, audits = run(monkeypatch, scenario)
+    assert after_failure == ("pending", 0)
+    assert done == "fulfilled" and to == ["u1"] and audits == 1
+
+
 def test_referral_link_uses_the_configured_address(monkeypatch):
     """#243: the referral link is built on APP_BASE_URL; without it there is no link, never a guessed host."""
     async def scenario(rewards, db):

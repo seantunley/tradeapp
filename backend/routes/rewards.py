@@ -37,7 +37,8 @@ from core.auth import get_current_user, require_admin
 from core.config import logger, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER
 from core.db import db
 from core.notifications import send_push
-from core.rewards import get_user_reward_balance, spend_points, refund_points
+from core import notify_outbox
+from core.rewards import balance_lock, get_user_reward_balance, ledger_totals, refund_points, shown_balance, spend_points
 from core.util import now_utc
 from routes.scan_links import base_url
 
@@ -70,7 +71,10 @@ async def rewards_me(current: dict = Depends(get_current_user)):
     redemption history."""
     if current.get("role") != "dealer":
         raise HTTPException(400, "Only dealer users have a rewards balance")
-    balance = await get_user_reward_balance(current["id"])
+    # Balance and totals from the whole ledger (#243); only the list below is capped.
+    sums = await ledger_totals(current["id"])
+    balance = shown_balance(current["id"], sums["net"])
+    by_type = sums["by_type"]
     # Ledger — newest first, capped so we don't ship huge payloads.
     ledger = await db.reward_ledger.find(
         {"user_id": current["id"]},
@@ -80,10 +84,10 @@ async def rewards_me(current: dict = Depends(get_current_user)):
         {"user_id": current["id"]},
         {"_id": 0},
     ).sort("requested_at", -1).to_list(200)
-    total_earned = sum(int(e.get("delta") or 0) for e in ledger if e.get("type") in ("earn", "referral_earn"))
-    total_spent = sum(abs(int(e.get("delta") or 0)) for e in ledger if e.get("type") == "spend")
-    total_refunded = sum(int(e.get("delta") or 0) for e in ledger if e.get("type") == "refund")
-    total_referred = sum(int(e.get("delta") or 0) for e in ledger if e.get("type") == "referral_earn")
+    total_earned = by_type.get("earn", 0) + by_type.get("referral_earn", 0)
+    total_spent = abs(by_type.get("spend", 0))
+    total_refunded = by_type.get("refund", 0)
+    total_referred = by_type.get("referral_earn", 0)
 
     # Referred dealers list — every dealer who signed up via *this* user's
     # referral code. Never exposes email / phone / SA-ID; only safe display
@@ -181,9 +185,12 @@ async def rewards_redeem(
     async with docstore.transaction(db):
         # One redemption at a time per user: two taps or two servers queue here instead of both passing the
         # balance check. Held until the transaction ends.
-        await docstore.lock("rewards-redeem:" + current["id"])
+        await docstore.lock(balance_lock(current["id"]))
         if key:
             prior = await db.reward_redemptions.find_one({"user_id": current["id"], "idempotency_key": key}, {"_id": 0})
+            if prior and prior.get("requested_email") != desired_email:
+                # A key names one request: the same key with other details is a different request, not a retry.
+                raise HTTPException(409, "This request was already made with a different delivery email.")
             if prior:
                 return {"redemption": prior, "balance": await get_user_reward_balance(current["id"])}
         balance = await get_user_reward_balance(current["id"])
@@ -289,39 +296,37 @@ async def admin_fulfill_redemption(
     code = (payload.voucher_code or "").strip()
     if not code:
         raise HTTPException(400, "voucher_code is required")
-    res = await db.reward_redemptions.update_one(
-        {"id": redemption_id, "status": "pending"},
-        {"$set": {
-            "status": "fulfilled",
-            "voucher_code": code,
-            "admin_note": (payload.admin_note or "").strip() or None,
-            "actioned_by_admin_id": current["id"],
-            "actioned_at": now_utc(),
-        }},
-    )
-    if res.matched_count == 0:
-        raise HTTPException(409, "This redemption was actioned by someone else a moment ago.")
-    # Also log to the ledger for full auditability (no delta — informational).
-    await db.reward_ledger.insert_one({
-        "id": str(uuid.uuid4()),
-        "user_id": r["user_id"],
-        "type": "fulfill",
-        "delta": 0,
-        "redemption_id": redemption_id,
-        "note": f"Voucher issued · code {code[:4]}…",
-        "at": now_utc(),
-    })
-    try:
-        await send_push(
-            recipients=[r["user_id"]],
-            data={
-                "title": "Voucher Ready",
-                "message": f"Your R{r.get('voucher_value_zar')} {r.get('voucher_provider')} voucher code is on the way.",
-                "action_url": "/rewards",
-            },
+    # Issued, its audit entry and the dealer's notice commit together, or none of them (#243). The notice is the
+    # durable outbox's (delivered at least once), and says the voucher is issued: nothing here emails the code.
+    async with docstore.transaction(db):
+        res = await db.reward_redemptions.update_one(
+            {"id": redemption_id, "status": "pending"},
+            {"$set": {
+                "status": "fulfilled",
+                "voucher_code": code,
+                "admin_note": (payload.admin_note or "").strip() or None,
+                "actioned_by_admin_id": current["id"],
+                "actioned_at": now_utc(),
+            }},
         )
-    except Exception as e:
-        logger.warning("Fulfill push failed (non-blocking): %s", e)
+        if res.matched_count == 0:
+            raise HTTPException(409, "This redemption was actioned by someone else a moment ago.")
+        # Also log to the ledger for full auditability (no delta — informational).
+        await db.reward_ledger.insert_one({
+            "id": str(uuid.uuid4()),
+            "user_id": r["user_id"],
+            "type": "fulfill",
+            "delta": 0,
+            "redemption_id": redemption_id,
+            "note": f"Voucher issued · code {code[:4]}…",
+            "at": now_utc(),
+        })
+        await notify_outbox.enqueue(f"reward-voucher:{redemption_id}", "push", [r["user_id"]], {
+            "title": "Voucher issued",
+            "message": f"Your R{r.get('voucher_value_zar')} {r.get('voucher_provider')} voucher has been issued. Open Rewards to see it.",
+            "action_url": "/rewards",
+        })
+    notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
     return {"redemption": fresh}
 
@@ -354,17 +359,12 @@ async def admin_reject_redemption(
             r["user_id"], r.get("points_cost") or REWARD_POINTS_PER_VOUCHER, redemption_id,
             f"Refund · {reason}",
         )
-    try:
-        await send_push(
-            recipients=[r["user_id"]],
-            data={
-                "title": "Voucher Request Rejected",
-                "message": f"Your points have been refunded. Reason: {reason}",
-                "action_url": "/rewards",
-            },
-        )
-    except Exception as e:
-        logger.warning("Reject push failed (non-blocking): %s", e)
+        await notify_outbox.enqueue(f"reward-rejected:{redemption_id}", "push", [r["user_id"]], {
+            "title": "Voucher Request Rejected",
+            "message": f"Your points have been refunded. Reason: {reason}",
+            "action_url": "/rewards",
+        })
+    notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
     return {"redemption": fresh}
 
@@ -492,7 +492,9 @@ async def admin_list_reward_users(current: dict = Depends(require_admin)):
             "active": u.get("active", True),
             "dealership_id": u.get("dealership_id"),
             "dealership_name": (d or {}).get("name"),
-            "balance": max(0, balances.get(u["id"], 0)),
+            "balance": shown_balance(u["id"], balances.get(u["id"], 0)),
+            # A ledger below 0 is a fault (points taken after they were spent): flagged here and logged (#243).
+            "ledger_negative": balances.get(u["id"], 0) < 0,
         })
     out.sort(key=lambda x: (x["dealership_name"] or "", x["name"]))
     return {"users": out, "points_per_voucher": REWARD_POINTS_PER_VOUCHER}
@@ -519,16 +521,7 @@ async def admin_grant_reward_points(
     if target.get("role") != "dealer":
         raise HTTPException(400, "Bonus points can only be granted to dealer users")
 
-    # If it's a debit, guard against sending the balance below zero.
     delta = int(payload.points)
-    if delta < 0:
-        current_balance = await get_user_reward_balance(payload.user_id)
-        if current_balance + delta < 0:
-            raise HTTPException(
-                400,
-                f"Cannot debit {abs(delta)} pts — user only has {current_balance} pt(s)",
-            )
-
     doc = {
         "id": str(uuid.uuid4()),
         "user_id": payload.user_id,
@@ -540,7 +533,18 @@ async def admin_grant_reward_points(
         "granted_by_admin_email": current.get("email"),
         "at": now_utc(),
     }
-    await db.reward_ledger.insert_one(doc)
+    # A debit takes the same lock as a redemption and checks the balance after it, in one transaction with the
+    # write, so a debit racing a redemption or another debit can't take the balance below 0 (#243).
+    async with docstore.transaction(db):
+        await docstore.lock(balance_lock(payload.user_id))
+        if delta < 0:
+            current_balance = await get_user_reward_balance(payload.user_id)
+            if current_balance + delta < 0:
+                raise HTTPException(
+                    400,
+                    f"Cannot debit {abs(delta)} pts — user only has {current_balance} pt(s)",
+                )
+        await db.reward_ledger.insert_one(doc)
     fresh_balance = await get_user_reward_balance(payload.user_id)
     return {
         "user_id": payload.user_id,
