@@ -52,9 +52,37 @@ export interface Palette {
   /** Pop-up cards: a raised surface that stands out from every page (src/theme/popup.ts). */
   popup?: string;
   popupBorder?: string;
+
+  // Trade-flow redesign (docs/design/README.md), used only by screens behind TRADE_FLOW_REDESIGN (src/features/
+  // flags.ts), so the current screens keep their look. Lime is for fills, underlines and markers only: never as text
+  // on the light ground (about 1.3:1).
+  lime: string;
+  limePressed: string;
+  /** Text and icons on a lime fill. */
+  onLime: string;
+  /** A selected row or the "your call" column: lime at 11%. */
+  limeTint: string;
+  /** Cover expiry under 24 hours, and the expiry banner. */
+  expiry: string;
+  expiryTint: string;
+  /** The redesign's red (danger zone, very-high mileage). */
+  tradeDanger: string;
 }
 
 // ---------- Palettes ----------
+
+/** The trade-flow redesign's tokens on a dark ground (also used by the dark admin cockpit palette). */
+export const TRADE_TOKENS_DARK = {
+  lime: "#B6F22A",
+  limePressed: "#A3DC1E",
+  onLime: "#0A0A0A",
+  limeTint: "rgba(182,242,42,0.11)",
+  expiry: "#E2B33C",
+  expiryTint: "rgba(226,179,60,0.12)",
+  tradeDanger: "#E04A5F",
+};
+
+const TRADE_TOKENS_LIGHT = { ...TRADE_TOKENS_DARK, onLime: "#0C0C0C", limeTint: "rgba(182,242,42,0.12)" };
 
 export const darkPalette: Palette = {
   bg: "#000000",
@@ -87,6 +115,7 @@ export const darkPalette: Palette = {
   overlay: "rgba(0,0,0,0.7)",
   popup: "#1C1C1E",
   popupBorder: "rgba(255,255,255,0.16)",
+  ...TRADE_TOKENS_DARK,
 };
 
 export const lightPalette: Palette = {
@@ -120,6 +149,7 @@ export const lightPalette: Palette = {
   overlay: "rgba(0,0,0,0.45)",
   popup: "#FFFFFF",
   popupBorder: "rgba(0,0,0,0.12)",
+  ...TRADE_TOKENS_LIGHT,
 };
 
 // ---------- Context ----------

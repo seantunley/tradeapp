@@ -1,4 +1,4 @@
-import { type Palette } from "@/src/theme/ThemeContext";
+import { TRADE_TOKENS_DARK, type Palette } from "@/src/theme/ThemeContext";
 
 export type Dealer = {
   id: string;
@@ -70,4 +70,5 @@ export const COCKPIT_PALETTE: Palette = {
   onPrimary: "#111111",     // text on ivory
   onDanger: "#FFFFFF",
   overlay: "rgba(0,0,0,0.55)",
+  ...TRADE_TOKENS_DARK,
 };
