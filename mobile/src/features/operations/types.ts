@@ -1,7 +1,8 @@
 /** Shapes returned by /api/operations/* (backend/routes/operations.py). */
 import type { MeterRow } from "./noc/types";
 
-export type ServiceStatus = { id: string; status: string; source?: string; latency_ms?: number };
+/** `note`: something seen that doesn't change the status, e.g. the API's one slow minute, not repeated. */
+export type ServiceStatus = { id: string; status: string; source?: string; latency_ms?: number; note?: string };
 
 export type Observation = { severity: string; service: string; message: string };
 

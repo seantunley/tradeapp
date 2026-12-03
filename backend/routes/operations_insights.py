@@ -88,9 +88,11 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
     from routes.operations import database_probe_source
     out = {s["id"]: dict(s) for s in snap["services"]}
     api, db = snap["api"], snap["database"]
+    note = out.get("api", {}).get("note")
     out["api"] = {**out.get("api", {}), "source": (
         f"measured: {api['requests']} requests in the last minute, {api['errors'] or 0} server errors"
         + (f", slowest 5% {api['p95_ms']:g} ms" if api.get("p95_ms") is not None else "")
+        + (f" ({note})" if note else "")
         if api.get("requests") else "no app requests in the last complete minute (the console's own are not counted)")}
     out["database"] = {**out.get("database", {}), "source":
                        database_probe_source(db, bool((snap.get("economy") or {}).get("enabled")))}

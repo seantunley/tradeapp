@@ -25,6 +25,19 @@ EVIDENCE_FRESH = 900  # seconds after which an unrepeated reading no longer coun
 FRESH_FOR = {"certificates": CERT_FRESH}  # measures read less often than every few minutes keep evidence longer
 
 
+def api_problems(api: dict, crit: dict) -> list[str]:
+    """What is wrong with one minute of API requests at the critical levels, worded; empty when nothing is."""
+    n, errors, p95 = api.get("requests") or 0, api.get("errors") or 0, api.get("p95_ms")
+    parts = []
+    if (n >= MIN_CALLS or errors >= MIN_FAILURES) and n and errors / n > crit["api_error_rate"]:
+        parts.append(f"{errors} of {n} requests failed (critical {crit['api_error_rate']:.0%})")
+    if n >= MIN_FOR_LATENCY and p95 is not None and p95 > crit["api_p95_ms"]:
+        route = api.get('slowest_route')
+        context = (f"; highest route p95: {route['key']} ({route['p95_ms']:g} ms, {route['requests']} requests)" if route else '')
+        parts.append(f"the slowest 5% of {n} requests took {p95:g} ms (critical {crit['api_p95_ms']:g} ms){context}")
+    return parts
+
+
 def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows: list[dict], th: dict,
              pool_pct: float | None = None, disk_pct: float | None = None, certs: list[dict] = (),
              cert_hosts: list[str] = (), reading: str | None = None,
@@ -60,13 +73,7 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
 
     n, errors, p95 = api.get("requests") or 0, api.get("errors") or 0, api.get("p95_ms")
     api_obs = str(api.get("minute") or minute)
-    parts = []
-    if (n >= MIN_CALLS or errors >= MIN_FAILURES) and n and errors / n > crit["api_error_rate"]:
-        parts.append(f"{errors} of {n} requests failed (critical {crit['api_error_rate']:.0%})")
-    if n >= MIN_FOR_LATENCY and p95 is not None and p95 > crit["api_p95_ms"]:
-        route = api.get('slowest_route')
-        context = (f"; highest route p95: {route['key']} ({route['p95_ms']:g} ms, {route['requests']} requests)" if route else '')
-        parts.append(f"the slowest 5% of {n} requests took {p95:g} ms (critical {crit['api_p95_ms']:g} ms){context}")
+    parts = api_problems(api, crit)
     if parts:
         add("P2", "api", "In the last minute " + " and ".join(parts), api_obs)
     elif (n >= MIN_TO_CLEAR and errors / n <= crit["api_error_rate"]
