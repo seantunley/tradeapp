@@ -15,10 +15,11 @@ const LOGO_RATIO = 440 / 76;
 /** The logo with DEALER PORTAL centred under it: 26 high on the desktop, 22 on the phone. */
 export function Logo({ height }: { height: 26 | 22 }) {
   const t = useTokens();
+  const size = height === 26 ? 9.5 : 8.5;
   return (
     <View style={s.logo}>
       <Image source={LOGO[t.mode]} style={{ height, width: height * LOGO_RATIO }} accessibilityLabel="TradeApp" />
-      <Text style={[s.portal, { fontSize: height === 26 ? 9.5 : 8.5, color: t.text70 }]}>DEALER PORTAL</Text>
+      <Text style={[s.portal, { fontSize: size, lineHeight: size, letterSpacing: size * 0.22, color: t.text70 }]}>DEALER PORTAL</Text>
     </View>
   );
 }
@@ -89,7 +90,7 @@ const s = StyleSheet.create({
     paddingHorizontal: COLUMN.padX,
   },
   logo: { alignItems: "center", gap: 4 },
-  portal: { ...body(600), letterSpacing: 2.09, lineHeight: 10 },
+  portal: body(600),
   menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 15, marginLeft: 6 },
   item: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, borderBottomWidth: 2 },
   itemText: { fontSize: 11.5, letterSpacing: 0.575, textTransform: "uppercase" },
