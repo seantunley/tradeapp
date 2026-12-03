@@ -175,6 +175,19 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
             "highest_cover_zar": row.get("max_price"),
             "cover_count": int(row.get("count") or 0),
         }
+    # Who placed the highest cover, for the redesign's "Top cover: <name>" (#211 step 5): one query each for the
+    # top covers and their agents.
+    top_by_sub: dict[str, dict] = {}
+    for c in await db.cover_offers.find({"submission_id": {"$in": ids}},
+                                        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1}).to_list(5000):
+        cur = top_by_sub.get(c["submission_id"])
+        if cur is None or (c.get("price_zar") or 0) > (cur.get("price_zar") or 0):
+            top_by_sub[c["submission_id"]] = c
+    agent_ids = list({c.get("agent_user_id") for c in top_by_sub.values() if c.get("agent_user_id")})
+    names = {}
+    for u in await db.users.find({"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1}).to_list(len(agent_ids) or 1):
+        info = u.get("dealer_info") or {}
+        names[u["id"]] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None
     for s in subs:
         info = agg_map.get(s.get("id"))
         if info:
@@ -183,6 +196,9 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         else:
             s["highest_cover_zar"] = None
             s["cover_count"] = 0
+        top = top_by_sub.get(s.get("id"))
+        s["highest_cover_id"] = top.get("id") if top else None
+        s["highest_cover_by"] = names.get(top.get("agent_user_id")) if top else None
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal
