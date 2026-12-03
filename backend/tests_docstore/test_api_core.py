@@ -285,6 +285,7 @@ def test_outcome_and_covers_change_together(monkeypatch):
         from fastapi import HTTPException
         import push_direct
         from core import notify_outbox
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
         sent = []
 
         async def fake_send(_db, users, data):
