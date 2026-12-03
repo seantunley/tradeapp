@@ -3,9 +3,12 @@ ChatGPT sign-in at rest.
 
 One document, `ai_settings` / id "ai":
 
-    provider        "openai_api" (OPENAI_API_KEY, pay per token, the default) or "chatgpt" (an admin's ChatGPT
-                    subscription, see services/chatgpt_auth.py)
-    models          {"openai_api": "...", "chatgpt": "..."}: the model chosen for each provider
+    provider        "openai_api" (OPENAI_API_KEY, pay per token, the default), "anthropic_api" (Claude, pay per
+                    token, see services/anthropic_client.py) or "chatgpt" (an admin's ChatGPT subscription, see
+                    services/chatgpt_auth.py)
+    models          {"openai_api": "...", "chatgpt": "...", "anthropic_api": "..."}: the model chosen for each
+    anthropic       the Anthropic API key loaded in the cockpit: `api_key_enc` (encrypted, never returned), last4,
+                    set_at, set_by_email
     revision        bumped by every change of provider or model: a change must name the revision it was made
                     from, so two admins can't silently overwrite each other (409 instead)
     generation      bumped by every sign-in started, connected, cancelled or disconnected: a sign-in or renewal
@@ -43,11 +46,17 @@ from services import chatgpt_protocol as proto
 
 COLLECTION = "ai_settings"
 DOC_ID = "ai"
-PROVIDERS = ("openai_api", "chatgpt")
-DEFAULT_MODELS = {"openai_api": "gpt-5.2", "chatgpt": proto.DEFAULT_MODEL}
+PROVIDERS = ("openai_api", "chatgpt", "anthropic_api")
+DEFAULT_MODELS = {"openai_api": "gpt-5.2", "chatgpt": proto.DEFAULT_MODEL, "anthropic_api": "claude-opus-5-5"}
 # The API key path's picker: the model the app has always used. Add API models here when the app should offer
 # them (and rebuild the AI Layer PDF).
 API_MODELS: list[tuple[str, str]] = [("gpt-5.2", "GPT-5.2 (current default)")]
+# Claude's picker (services/anthropic_client.py).
+CLAUDE_MODELS: list[tuple[str, str]] = [
+    ("claude-opus-5-5", "Claude Opus 5.5 (most capable)"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (faster, lower cost)"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5 (fastest, lowest cost)"),
+]
 
 # What the text AI may be used for, and the data each sends. Only these run on the subscription provider; a call
 # without one of them is refused there (llm_compat). Each sends vehicle data only: make, model, year, mileage,
@@ -135,7 +144,7 @@ async def save(fields: dict, *, bump=None) -> None:
 
 
 def model_options(provider: str) -> list[dict]:
-    table = proto.MODELS if provider == "chatgpt" else API_MODELS
+    table = {"chatgpt": proto.MODELS, "anthropic_api": CLAUDE_MODELS}.get(provider, API_MODELS)
     return [{"id": m, "label": label, "default": m == DEFAULT_MODELS[provider]} for m, label in table]
 
 
@@ -152,6 +161,10 @@ async def check_deployment() -> Optional[str]:
     if doc["provider"] == "chatgpt":
         return ("AI provider is set to the ChatGPT subscription, which production refuses: choose the OpenAI API key "
                 "in cockpit > AI.")
+    if doc["provider"] == "anthropic_api":
+        if not ((doc.get("anthropic") or {}).get("api_key_enc") or os.environ.get("ANTHROPIC_API_KEY")):
+            return "AI provider is Claude but no Anthropic API key is loaded: load one in cockpit > AI."
+        return None
     if not os.environ.get("OPENAI_API_KEY"):
         return "OPENAI_API_KEY is not set: the AI features report unavailable until it is."
     return None

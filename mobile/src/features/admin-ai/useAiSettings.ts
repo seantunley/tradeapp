@@ -1,6 +1,7 @@
 /**
  * State and actions for the cockpit's AI page, over /api/admin/ai (backend/routes/admin_ai.py): the provider and
- * model behind the app's text AI, and the ChatGPT sign-in (a test-only mode; production uses the API key).
+ * model behind the app's text AI (OpenAI, Claude or ChatGPT), the Anthropic API key, and the ChatGPT sign-in (a
+ * test-only mode; production uses an API key).
  *
  * Every change is confirmed first (`ask`, answered by the page's ConfirmDialog). The server holds it to the
  * security-operator rule (a passkey or authenticator code in the last 10 minutes); its 428 is handled by the dialog,
@@ -18,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 import { apiFetch } from "@/src/api";
 
-export type AiProvider = "openai_api" | "chatgpt";
+export type AiProvider = "openai_api" | "chatgpt" | "anthropic_api";
 
 export type AiLogin = {
   mine: boolean;
@@ -35,6 +36,15 @@ export type AiStatus = {
   models: Record<AiProvider, string>;
   revision: number;
   openai_api: { configured: boolean };
+  /** Claude: a key loaded here ("cockpit", only its last four characters shown) or on the server ("server"). */
+  anthropic_api: {
+    configured: boolean;
+    source: "cockpit" | "server" | null;
+    unreadable: boolean;
+    last4?: string | null;
+    set_at?: string | null;
+    set_by?: string | null;
+  };
   chatgpt: {
     state: "connected" | "renewal_due" | "disconnected" | "expired" | "unreadable";
     serves?: string | null;
@@ -58,9 +68,10 @@ export type ConfirmAsk = { title: string; message: string; confirmLabel: string;
 export const PROVIDER_LABEL: Record<AiProvider, string> = {
   openai_api: "OpenAI API key",
   chatgpt: "ChatGPT subscription (your own requests, testing)",
+  anthropic_api: "Anthropic API key (Claude)",
 };
 
-type Busy = null | "start" | "disconnect" | "save" | "cancel" | "revoke";
+type Busy = null | "start" | "disconnect" | "save" | "cancel" | "revoke" | "key";
 
 const message = (e: unknown) => (e instanceof Error && e.message) || "Something went wrong. Try again.";
 const statusOf = (e: unknown) => (e as { status?: number })?.status;
@@ -230,8 +241,32 @@ export function useAiSettings() {
     [confirm],
   );
 
+  /** The key is checked with Anthropic before the server keeps it; `done` clears the field once it is saved. */
+  const loadAnthropicKey = useCallback(
+    (key: string, done: () => void) =>
+      confirm("Load this Anthropic API key?",
+        "It is checked with Anthropic, then stored encrypted. Only its last four characters are ever shown again.",
+        "Load key", "key", async () => {
+          setStatus(await apiFetch("/api/admin/ai/anthropic/key", { method: "PUT", body: JSON.stringify({ key }) }));
+          done();
+          setNotice("Anthropic API key loaded. Choose Claude as the provider below to use it.");
+        }),
+    [confirm],
+  );
+
+  const removeAnthropicKey = useCallback(
+    () =>
+      confirm("Remove the Anthropic API key?",
+        "Claude stops working. If it is the provider, the AI goes back to the OpenAI API key.",
+        "Remove key", "key", async () => {
+          setStatus(await apiFetch("/api/admin/ai/anthropic/remove", { method: "POST" }));
+          setNotice("Anthropic API key removed.");
+        }),
+    [confirm],
+  );
+
   return { status, loadError, error, notice, busy, load, startSignIn, cancelSignIn, disconnect, retryRevoke, save,
-    ask, closeAsk: () => setAsk(null) };
+    loadAnthropicKey, removeAnthropicKey, ask, closeAsk: () => setAsk(null) };
 }
 
 export async function fetchModels(provider: AiProvider): Promise<AiModel[]> {
