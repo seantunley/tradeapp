@@ -47,7 +47,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
                   <Radio on={on} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{c.agent_name}</Text>
-                    <Text numberOfLines={1} style={[s.text12, { color: t.muted }]}>{c.agent_dealership_name}</Text>
+                    <Text numberOfLines={1} style={[body(400), { fontSize: 12, color: t.muted }]}>{c.agent_dealership_name}</Text>
                   </View>
                   <Text style={[heading(600), { fontSize: 22, color: t.text }]}>{rand(c.price_zar)}</Text>
                 </Pressable>
@@ -66,7 +66,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
             <Tag label="Deal done" />
             <Text style={[heading(600), { fontSize: 24, lineHeight: 24, color: t.text }]}>{x.doneTitle}</Text>
             <Text style={[body(400), { fontSize: 14, lineHeight: 21.7, color: t.text }]}>{x.doneWho}</Text>
-            {x.winner?.agent_phone ? <Btn kind="primary" label={`Call ${x.winner.agent_phone}`} onPress={() => call(x.winner!.agent_phone!)} style={{ minHeight: 48 }} /> : null}
+            {x.winner?.agent_phone ? <Btn kind="primary" label={["Call", x.winner.agent_phone]} onPress={() => call(x.winner!.agent_phone!)} style={{ minHeight: 48 }} /> : null}
             {x.canEdit ? <Btn label="Undo" onPress={x.undo} disabled={x.saving} testID="undo" /> : null}
           </View>
         ) : null}
@@ -79,7 +79,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
       </ScrollView>
       {x.state === "open" && n > 0 && x.canEdit ? (
         <View style={[s.bar, { borderTopColor: t.divider, paddingBottom: 24 + insets.bottom }]}>
-          <Btn kind="primary" size={17} label={`Accept · ${rand(x.pick?.price_zar)}`} onPress={() => setConfirm(true)} style={{ flex: 1, minHeight: 52 }} testID="accept-cover" />
+          <Btn kind="primary" size={17} label={["Accept ·", rand(x.pick?.price_zar)]} onPress={() => setConfirm(true)} style={{ flex: 1, minHeight: 52 }} testID="accept-cover" />
           <Btn label="Decline all" onPress={x.declineAll} disabled={x.saving} style={{ width: 110, minHeight: 52 }} testID="decline-all" />
         </View>
       ) : null}

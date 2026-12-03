@@ -35,7 +35,8 @@ export function Card({ children, style, selected }: { children: React.ReactNode;
 }
 
 type BtnProps = {
-  label: React.ReactNode;
+  /** Text, or several pieces drawn 6px apart as the prototype's buttons draw "Accept cover ·" and the price. */
+  label: React.ReactNode | string[];
   onPress?: () => void;
   kind?: "primary" | "secondary" | "ghost";
   disabled?: boolean;
@@ -73,20 +74,21 @@ export function Btn({ label, onPress, kind = "secondary", disabled, size = 14, s
         style,
       ]}
     >
-      {typeof label === "string" ? (
-        <Text
-          style={[
-            heading(600),
-            { fontSize: size, lineHeight: size * 1.2, color: filled ? t.onAccent : t.text },
-            kind === "ghost" ? { textDecorationLine: "underline", textDecorationColor: t.accent } : null,
-            textStyle,
-          ]}
-        >
-          {label}
-        </Text>
-      ) : (
-        label
-      )}
+      {typeof label === "string" || Array.isArray(label)
+        ? (Array.isArray(label) ? label : [label]).map((piece, i) => (
+          <Text
+            key={i}
+            style={[
+              heading(600),
+              { fontSize: size, lineHeight: size * 1.2, color: filled ? t.onAccent : t.text },
+              kind === "ghost" ? { textDecorationLine: "underline", textDecorationColor: t.accent } : null,
+              textStyle,
+            ]}
+          >
+            {piece}
+          </Text>
+        ))
+        : label}
     </Pressable>
   );
 }

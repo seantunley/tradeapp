@@ -57,10 +57,11 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
                   <Radio on={on} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[heading(600), { fontSize: 20, color: t.text }]}>{c.agent_name}</Text>
-                    <Text style={[s.text13, { color: t.text65 }]}>
+                    {/* Inside the prototype's <button>, text keeps the normal line height (buttons don't inherit 1.55). */}
+                    <Text style={[body(400), { fontSize: 13, color: t.text65 }]}>
                       {[coverPlace(c), TERMS_LABEL[c.terms ?? "subject_to_view"], ago(c.updated_at || c.created_at, now)].filter(Boolean).join(" · ")}
                     </Text>
-                    <Text style={[exp.warn ? body(700) : body(400), s.text12, { marginTop: 2, color: exp.warn ? t.warning : t.muted }]}>{exp.text}</Text>
+                    <Text style={[exp.warn ? body(700) : body(400), { fontSize: 12, marginTop: 2, color: exp.warn ? t.warning : t.muted }]}>{exp.text}</Text>
                   </View>
                   <Text style={[heading(600), { fontSize: 32, lineHeight: 32, color: t.text, fontVariant: ["tabular-nums"] }]}>{rand(c.price_zar)}</Text>
                 </Pressable>
@@ -68,7 +69,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
             })}
             {x.canEdit ? (
               <View style={s.actions}>
-                <Btn kind="primary" size={18} label={`Accept cover · ${rand(x.pick?.price_zar)}`} onPress={() => setConfirm(true)}
+                <Btn kind="primary" size={18} label={["Accept cover ·", rand(x.pick?.price_zar)]} onPress={() => setConfirm(true)}
                   style={[s.big, { flex: 2 }]} testID="accept-cover" />
                 <Btn size={18} label="Decline all" onPress={x.declineAll} disabled={x.saving} style={[s.big, { flex: 1 }]} testID="decline-all" />
               </View>
@@ -89,7 +90,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
             <View style={{ flexDirection: "row", gap: 10 }}>
               {x.winner?.agent_phone ? (
                 <>
-                  <Btn kind="primary" label={`Call ${x.winner.agent_phone}`} onPress={() => call(x.winner!.agent_phone!)} style={s.mid} />
+                  <Btn kind="primary" label={["Call", x.winner.agent_phone]} onPress={() => call(x.winner!.agent_phone!)} style={s.mid} />
                   <Btn label="WhatsApp" onPress={() => whatsapp(x.winner!.agent_phone!)} style={s.mid} />
                 </>
               ) : null}
@@ -141,7 +142,7 @@ const s = StyleSheet.create({
   headRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
   row: { flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 18, paddingHorizontal: 20, borderRadius: 10, borderWidth: 1 },
   actions: { flexDirection: "row", gap: 12, marginTop: 6 },
-  big: { padding: 15 },
+  big: { paddingVertical: 15, paddingHorizontal: 15 },
   mid: { paddingVertical: 11, paddingHorizontal: 18 },
   empty: { padding: 28, borderWidth: 1, borderStyle: "dashed", borderRadius: 8 },
   result: { padding: 24, borderWidth: 1, borderRadius: 10 },
