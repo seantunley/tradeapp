@@ -1,4 +1,5 @@
 /** Submit (03, prototype #5a): the four steps, the condition pills, the catalogue's order and the summary's wording. */
+import type { User } from "@/src/context/AuthContext";
 
 export const STEPS = ["Vehicle", "Service history & plans", "Condition & photos", "Recon & submit"] as const;
 export type Step = 1 | 2 | 3 | 4;
@@ -64,6 +65,15 @@ export const grouped = (s: string | null | undefined) => digits(s).replace(/\B(?
 export function monthYear(iso: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})/.exec(iso ?? "");
   return m ? `${m[2]} / ${m[1]}` : "";
+}
+
+/** The province of the dealership the car is for (#239): for a group manager, the dealership they act for, or the one
+ * chosen for this car in "all" view (null until chosen); for anyone else, their dealership. */
+export function provinceFor(user: User | null, acting: string | null, chosen: string | null): string | null {
+  const group = user?.dealer_group;
+  if (!group) return user?.dealership?.province ?? null;
+  const id = acting === "all" ? chosen : acting;
+  return group.dealerships.find((d) => d.id === id)?.province ?? null;
 }
 
 export const blank = (v: string | null | undefined) => (!v || v === "TBC" ? "" : v);

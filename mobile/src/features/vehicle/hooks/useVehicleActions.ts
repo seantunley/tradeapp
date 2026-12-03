@@ -6,11 +6,11 @@ import * as WebBrowser from "expo-web-browser";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { apiFetch, grantedUrl, withSession } from "@/src/api";
-import { storage } from "@/src/utils/storage";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
 import { formatZAR, parseRand } from "@/src/utils/format";
 import { resolvePhoto, confirmAsync } from "@/src/utils/vehicle-detail";
-import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY } from "@/src/features/vehicle/constants";
+import { useAuth } from "@/src/context/AuthContext";
+import { takeScan } from "@/src/features/scan/discScan";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
@@ -18,6 +18,7 @@ import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData
 
 /** CarTrust viewer, admin pricing and declining, and the AI tools. */
 export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData>) {
+  const owner = useAuth().user?.id;
   const {
     id,
     attach,
@@ -121,13 +122,11 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         // PATCH the sub non-billably, then refresh and show a toast.
         if (attach === "1" && !cancelled) {
           try {
-            const raw = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
-            const photo = await storage.getItem<string>(SCAN_PHOTO_KEY, "");
-            // Wipe the storage IMMEDIATELY so a re-focus can't
-            // re-trigger the PATCH (route param can linger).
-            await storage.removeItem(SCAN_BUFFER_KEY);
-            await storage.removeItem(SCAN_PARSED_KEY);
-            await storage.removeItem(SCAN_PHOTO_KEY);
+            // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
+            // (the route param can linger) and another account's scan is never attached.
+            const scan = await takeScan(owner, `attach:${id}`);
+            const raw = scan?.raw ?? "";
+            const photo = scan?.photo ?? "";
             if (!raw || !raw.trim()) {
               toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
             } else {
@@ -166,7 +165,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       return () => {
         cancelled = true;
       };
-    }, [id, attach])
+    }, [id, attach, owner])
   );
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!sub) return [];

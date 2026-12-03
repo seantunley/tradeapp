@@ -1,5 +1,5 @@
 import type { WarrantyStatus, DraftRow } from "@/src/features/submit/submitTypes";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
@@ -12,6 +12,10 @@ import { makeStyles } from "@/src/features/submit/styles";
 
 /** Every field of the submission form, with its setter. */
 export function useSubmitFields() {
+  // Bumped whenever the form is replaced wholesale (reset, a draft or re-submit loaded, a disc applied): work started
+  // on the old form (the redesigned Submit's catalogue checks, #239) sees the change and drops its result.
+  const formEpoch = useRef(0);
+  const bumpForm = useCallback(() => { formEpoch.current += 1; }, []);
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
@@ -147,6 +151,7 @@ export function useSubmitFields() {
    * is fresh for the next vehicle).
    */
   const resetAll = useCallback(() => {
+    formEpoch.current += 1;
     setMake(null);
     setFuelType(null);
     setYearOfProduction(null);
@@ -216,6 +221,8 @@ export function useSubmitFields() {
   }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition]);
 
   return {
+    formEpoch,
+    bumpForm,
     colors,
     styles,
     router,
