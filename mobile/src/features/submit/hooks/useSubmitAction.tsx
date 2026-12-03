@@ -4,14 +4,13 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
-import { REDESIGN } from "@/src/redesign/tokens";
 import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, ratingColor } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
-export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>) {
+export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false) {
   const {
     colors,
     styles,
@@ -186,8 +185,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           // tile). Reads /(app)/submit?intent=cover from the route.
           // Any other entry point (tab bar, "Submit similar", resubmit,
           // draft resume) defaults to false → labelled "for Trade".
-          // In the redesigned portal every car comes in through Get cover (#211).
-          seeking_cover: REDESIGN || params.intent === "cover",
+          // The redesigned Submit (#211) passes seekingCover: every car there comes in through Get cover. Only that
+          // screen sets it, so the legacy and admin forms are unchanged whatever the build's flag (#239).
+          seeking_cover: seekingCover || params.intent === "cover",
         }),
       });
       // If this submission originated from a saved draft, delete the draft now

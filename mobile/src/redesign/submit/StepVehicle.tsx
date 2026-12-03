@@ -4,6 +4,7 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { COLOURS } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, heading, mono } from "../fonts";
@@ -11,15 +12,17 @@ import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Field, Label } from "../ui";
 import { Box, Check, Grid, Select } from "./controls";
-import { BODY_TYPES, blank, CATALOGUE, digits, grouped, monthYear } from "./model";
+import { BODY_TYPES, blank, CATALOGUE, digits, grouped, monthYear, provinceFor } from "./model";
 import type { useCatalogue } from "./useCatalogue";
 
 const ROUND = { borderRadius: 8 } as const;
 
-export function StepVehicle({ vm, cat, cols }: { vm: SubmitVehicleVM; cat: ReturnType<typeof useCatalogue>; cols: number }) {
+/** forId: the dealership chosen for this car in a group manager's "all" view (see SubmitDealershipPicker). */
+export function StepVehicle({ vm, cat, cols, forId }: { vm: SubmitVehicleVM; cat: ReturnType<typeof useCatalogue>; cols: number; forId: string | null }) {
   const t = useTokens();
   const router = useRouter();
   const { user } = useAuth();
+  const acting = useActingDealership();
   const disc = vm.licenseDiskInfo;
   const now = new Date().getFullYear();
   const regYears: number[] = [];
@@ -80,7 +83,7 @@ export function StepVehicle({ vm, cat, cols }: { vm: SubmitVehicleVM; cat: Retur
         {yop}{make}{model}{derivative}
         <Box label="Colour"><Select title="Colour" value={vm.colour} options={COLOURS} onChange={vm.setColour} testID="pick-colour" /></Box>
         {fuel}{trans}
-        <Box label="Province">{readOnly(user?.dealership?.province, false)}</Box>
+        <Box label="Province">{readOnly(provinceFor(user, acting, forId), false)}</Box>
       </Grid>
       <View style={{ flexDirection: "row", gap: 14 }}>
         <Box label="Current mileage (km)" style={{ flex: 1, maxWidth: 300 }}>

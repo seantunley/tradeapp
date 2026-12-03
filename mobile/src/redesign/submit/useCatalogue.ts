@@ -1,9 +1,12 @@
 /**
  * The Vehicle step's catalogue selects in the design's order (year of production, make, model, derivative, fuel,
- * gearbox). Each list is filtered by the fields chosen before it. Picking a value clears the later fields it rules out
- * and fills any later field left with a single answer (a derivative usually settles fuel and gearbox).
+ * gearbox). Each list is filtered by the fields chosen before it. Picking a value clears the later fields at once,
+ * then checks each of them against its own filtered list: a field still offered comes back, a field the pick rules out
+ * stays cleared with everything after it, and a field left with a single answer is filled (a derivative usually
+ * settles fuel and gearbox). Only the latest pick's answer is applied (#239): a slower answer to an earlier pick is
+ * dropped, so rapid changes can't leave a mixed selection.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -11,6 +14,7 @@ import { CATALOGUE, type CatalogueKey } from "./model";
 
 type Lists = Record<string, (string | number)[]>;
 type Value = string | number | null;
+type Values = Record<CatalogueKey, Value>;
 
 const cache = new Map<string, Promise<Lists>>();
 function load(q: string): Promise<Lists> {
@@ -22,32 +26,32 @@ function load(q: string): Promise<Lists> {
   return cache.get(q)!;
 }
 
-/** After field `i` is picked: the later fields to change, given the catalogue filtered up to `i`. A field the pick
- * rules out is cleared with everything after it; a field left with a single answer is filled. */
-export function settleAfter(i: number, vals: Record<CatalogueKey, Value>, r: Lists): Partial<Record<CatalogueKey, Value>> {
-  const out: Partial<Record<CatalogueKey, Value>> = {};
-  let ruledOut = false;
-  for (const f of CATALOGUE.slice(i + 1)) {
-    const opts = r[f.list] ?? [];
-    const cur = vals[f.key];
-    if (ruledOut || (cur != null && !opts.some((x) => String(x) === String(cur)))) {
-      ruledOut = true;
-      if (cur != null) out[f.key] = null;
-    } else if (cur == null && opts.length === 1) {
-      out[f.key] = opts[0];
-    }
-  }
-  return out;
-}
-
-const queryFor = (i: number, vals: Record<CatalogueKey, Value>) => {
+const queryFor = (i: number, vals: Values) => {
   const p = new URLSearchParams();
   for (const f of CATALOGUE.slice(0, i)) if (vals[f.key] != null && vals[f.key] !== "") p.set(f.key, String(vals[f.key]));
   return p.toString();
 };
 
+/** After field `i` is picked: the values of every field, each later one checked against the catalogue filtered by
+ * all the fields before it. A field that is no longer offered is cleared with everything after it; an empty field
+ * with a single answer is filled. */
+export async function settle(i: number, vals: Values, get: (q: string) => Promise<Lists> = load): Promise<Values> {
+  const out = { ...vals };
+  for (let j = i + 1; j < CATALOGUE.length; j++) {
+    const f = CATALOGUE[j];
+    const opts = (await get(queryFor(j, out)))[f.list] ?? [];
+    const cur = out[f.key];
+    if (cur != null && !opts.some((x) => String(x) === String(cur))) {
+      for (const g of CATALOGUE.slice(j)) out[g.key] = null;
+      break;
+    }
+    if (cur == null && opts.length === 1) out[f.key] = opts[0];
+  }
+  return out;
+}
+
 export function useCatalogue(vm: SubmitVehicleVM) {
-  const values: Record<CatalogueKey, Value> = {
+  const values: Values = {
     year_of_production: vm.yearOfProduction, make: vm.make, model: vm.model,
     derivative: vm.derivative, fuel_type: vm.fuelType, transmission: vm.transmission,
   };
@@ -74,12 +78,18 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     return cur != null && !list.some((x) => String(x) === String(cur)) ? [cur, ...list] : list;
   };
 
+  const latest = useRef(0);
   const pick = async (i: number, v: Value) => {
+    const n = ++latest.current;
     const vals = { ...values, [CATALOGUE[i].key]: v };
+    const later = CATALOGUE.slice(i + 1);
     setters[CATALOGUE[i].key](v);
-    let r: Lists;
-    try { r = await load(queryFor(i + 1, vals)); } catch { return; }
-    for (const [k, v] of Object.entries(settleAfter(i, vals, r))) setters[k as CatalogueKey](v);
+    // Nothing the pick may rule out stays selectable while its list loads (it comes back below if still offered).
+    for (const f of later) if (values[f.key] != null) setters[f.key](null);
+    let out: Values;
+    try { out = await settle(i, vals); } catch { return; }
+    if (n !== latest.current) return; // a newer pick has been made: its answer decides
+    for (const f of later) if (out[f.key] != null) setters[f.key](out[f.key]);
   };
 
   /** The chosen derivative's M&M code, from the list that offered it. */

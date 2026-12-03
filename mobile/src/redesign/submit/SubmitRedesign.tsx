@@ -10,7 +10,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { SubmitDealershipPicker } from "@/src/features/groups/DealershipSwitcher";
+import { SubmitDealershipPicker, submitDealershipId } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle, type SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -34,18 +34,23 @@ function useEntry(vm: SubmitVehicleVM) {
     if (reg) vm.setManualLicenseNumber(reg.toUpperCase());
     if (vin) vm.setVin(vin.toUpperCase());
   }
+  // The link's disc is applied once, by the latest run only (#239): a reply that arrives after the link changed, the
+  // screen closed or the effect re-ran is dropped, and the link is consumed (its disc deleted, #238) once applied.
   const applied = useRef<string | null>(null);
   const { applyLicenseDiskParsed: apply, setLicenseDisk } = vm;
   useEffect(() => {
     if (!link || applied.current === link) return;
-    applied.current = link;
+    let live = true;
     apiFetch(`/api/scan-links/${link}`).then((r: any) => {
       const d = r?.disc;
-      if (!d) return;
+      if (!live || !d || applied.current === link) return;
+      applied.current = link;
       if (d.license_disk_data) setLicenseDisk(d.license_disk_data);
       apply({ raw: d.license_disk_data ?? "", tokens: [], licenseNumber: d.license_number, vin: d.vin, engineNo: d.engine_number,
         registerNumber: d.register_number, expiryDate: d.disc_expiry, make: d.make, model: d.model, colour: d.colour });
-    }).catch(() => toast.warning("That scan link has expired", "Enter the details yourself or send a new link."));
+      apiFetch(`/api/scan-links/${link}`, { method: "DELETE" }).catch(() => {});
+    }).catch(() => { if (live) toast.warning("That scan link has expired", "Enter the details yourself or send a new link."); });
+    return () => { live = false; };
   }, [link, apply, setLicenseDisk]);
 }
 
@@ -56,7 +61,7 @@ function confirmReset(yes: () => void) {
 }
 
 export function SubmitRedesign() {
-  const vm = useSubmitVehicle();
+  const vm = useSubmitVehicle({ seekingCover: true });
   const cat = useCatalogue(vm);
   useEntry(vm);
   const t = useTokens();
@@ -66,6 +71,7 @@ export function SubmitRedesign() {
   const cols = wide ? 3 : width >= 560 ? 2 : 1;
   const [step, setStep] = useState<Step>(1);
   const [sentModel, setSentModel] = useState<string | null>(null);
+  const [forId, setForId] = useState(submitDealershipId);
 
   const scroller = useRef<ScrollView>(null);
   const go = (n: Step) => { vm.setError(null); setStep(n); scroller.current?.scrollTo({ y: 0, animated: false }); };
@@ -98,12 +104,12 @@ export function SubmitRedesign() {
   );
   const form = (
     <>
-      <SubmitDealershipPicker />
+      <SubmitDealershipPicker onChoose={setForId} />
       <View>
         <Label style={{ letterSpacing: 1.32 }}>{`Step ${step} of 4`}</Label>
         <Text style={[heading(600), { fontSize: 32, lineHeight: 35.84, letterSpacing: -0.48, marginTop: 2, color: t.text }]}>{STEPS[step - 1]}</Text>
       </View>
-      {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} /> : null}
+      {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} /> : null}
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
       {step === 4 ? <StepRecon vm={vm} narrow={cols === 1} /> : null}
