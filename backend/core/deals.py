@@ -13,7 +13,10 @@ from core.db import db
 
 def open_for_cover(sub: dict) -> bool:
     """A car still taking covers: awaiting or holding a valuation, not withdrawn for an edit, not past its window, and
-    no outcome recorded (#231). Read it under the car's cover lock before writing a cover."""
+    no outcome recorded, no re-submit under way (#231). Read it under the car's cover lock before writing a cover. A car
+    that isn't there (None, or a read that found nothing) is not open."""
+    if not sub or not sub.get("id") or sub.get("resubmit_in_progress"):
+        return False
     return ((sub.get("status") or "pending") in ("pending", "priced") and compute_bucket(sub) not in ("archived", "retracted")
             and (sub.get("deal") or {}).get("done") is None)
 

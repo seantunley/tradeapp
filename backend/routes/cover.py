@@ -369,7 +369,7 @@ async def place_cover_offer(
             await docstore.lock(cover_state_lock(sub_id))
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
-            if not open_for_cover(await db.submissions.find_one({"id": sub_id}, {"_id": 0}) or {}):
+            if not open_for_cover(await db.submissions.find_one({"id": sub_id}, {"_id": 0})):  # gone, decided or withdrawn
                 raise HTTPException(409, "This vehicle is no longer open for cover.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
             if existing:

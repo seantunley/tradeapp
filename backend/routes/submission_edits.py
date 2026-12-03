@@ -173,7 +173,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     if deal.get("sold") is not True and any(k in payload and payload.get(k) is not None for k in ("recon_cost_zar", "sale_price_zar")):
         raise HTTPException(400, "Mark the vehicle as sold before recording recon cost or sale price.")
 
-    await _apply_outcome_fields(sub_id, deal, payload, prev)
+    await _apply_outcome_fields(sub, deal, payload, prev)
 
     deal["updated_at"] = now_iso
     deal["updated_by_user_id"] = current.get("id")
@@ -212,7 +212,8 @@ def _expired(cover: dict, now: datetime) -> bool:
     return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) <= now
 
 
-async def _apply_outcome_fields(sub_id: str, deal: dict, payload: dict, prev: dict) -> None:
+async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict) -> None:
+    sub_id = sub["id"]
     if "buyer" in payload:
         buyer = payload.get("buyer")
         if buyer is None:
@@ -228,6 +229,9 @@ async def _apply_outcome_fields(sub_id: str, deal: dict, payload: dict, prev: di
                 raise HTTPException(400, "That cover isn't on this vehicle.")
             kept = prev.get("done") is True and (prev.get("buyer") or {}).get("cover_id") == cover_id
             if cover and not kept:
+                # Not on a car withdrawn for an edit, or being re-submitted: its covers are no longer on offer (#231).
+                if sub.get("retracted") or sub.get("resubmit_in_progress"):
+                    raise HTTPException(409, "This car was withdrawn for an edit, so its covers can't be accepted.")
                 # A cover is chosen as the dealer saw it: still open, in date, at the same price (#231).
                 if (cover.get("status") or "active") != "active" or _expired(cover, datetime.now(timezone.utc)):
                     raise HTTPException(409, "That cover has closed or expired. Refresh and choose again.")
