@@ -112,6 +112,13 @@ async def _whatsapp(phone: str, name: str, car: str) -> bool:
 PREF = "cover_wanted"  # "Vehicles waiting for my cover" in Profile; on unless the dealer turns it off
 
 
+def channels_of(search: dict) -> list:
+    """The channels a search alerts by. A search saved before channels existed has none stored and means Push; an
+    empty list the dealer chose means no alerts at all (#235)."""
+    chosen = search.get("channels")
+    return list(chosen) if isinstance(chosen, list) else ["Push"]
+
+
 def _car_title(sub: dict) -> str:
     return " ".join(str(sub[k]) for k in ("year_registered", "make_name", "model_name", "derivative_name") if sub.get(k)) \
         or sub.get("reference") or "A vehicle"
@@ -150,7 +157,7 @@ async def queue_alerts(sub_id: str) -> int:
         user = await db.users.find_one({"id": s["user_id"]}, {"_id": 0})
         if not await may_receive(user, sub):
             continue
-        for channel in dict.fromkeys(s.get("channels") or ["Push"]):
+        for channel in dict.fromkeys(channels_of(s)):
             if channel in CHANNELS and await notify_outbox.enqueue(
                     f"saved-search:{sub_id}:{user['id']}:{channel}", f"search_{channel.lower()}", user["id"],
                     {"sub_id": sub_id, "search": s["name"]}):
@@ -163,7 +170,7 @@ async def _still_wanted(user_id: str, sub: dict, channel: str) -> Optional[str]:
     None if they deleted it, turned its alerts off or dropped the channel since the alert was queued (#235)."""
     dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
     async for s in db.saved_searches.find({"user_id": user_id, "alerts": True}, {"_id": 0}).sort("created_at", 1):
-        if channel in [c.lower() for c in (s.get("channels") or ["Push"])] and matches(sub, s.get("filters") or {}, dship.get("province")):
+        if channel in [c.lower() for c in channels_of(s)] and matches(sub, s.get("filters") or {}, dship.get("province")):
             return s["name"]
     return None
 

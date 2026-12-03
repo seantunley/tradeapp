@@ -56,33 +56,51 @@ function Photos({ sub, height, thumbs }: { sub: any; height?: number; thumbs: bo
   );
 }
 
-export function CarDetailView({ cars, index, tab, wide, onIndex, onClose, onDone }: {
-  cars: GiveCar[]; index: number | null; tab: Tab; wide: boolean;
-  onIndex: (i: number) => void; onClose: () => void; onDone: (message: string) => void;
+export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, onProcessed }: {
+  /** The queue Previous and Next step through. */
+  cars: GiveCar[];
+  /** The open car, pinned by identity: a reload that reorders or drops cars never moves it. */
+  car: GiveCar | null;
+  /** This opening of the detail (user, acting dealership and an open counter): see useCarDetail. */
+  session: string; tab: Tab; wide: boolean;
+  onPick: (c: GiveCar) => void; onClose: () => void;
+  /** A cover was given or the car declined: the caller moves on and reloads the queue. */
+  onProcessed: (id: string, message: string) => void;
 }) {
   const t = useTokens();
   const now = useNow();
   const insets = useSafeAreaInsets();
-  const car = index != null ? cars[index] : null;
-  const d = useCarDetail(car?.id ?? null);
+  const d = useCarDetail(car?.id ?? null, session);
   const market = useMarket(d.sub, !!d.sub);
   const title = car ? [yearOf(car), car.make_name, car.model_name, car.derivative_name].filter(Boolean).join(" ") : "";
   const closes = car ? timeLeft(car, now) : "";
   const label = d.mine ? `Update cover · ${rand(d.val)}` : d.val ? `Give cover · ${rand(d.val)}` : "Give cover";
-  const moveOn = (message: string) => {
-    onDone(message);
-    if (index == null) return;
-    if (cars.length > 1) onIndex(index < cars.length - 1 ? index + 1 : index - 1);
-    else onClose();
+  const index = car ? cars.findIndex((c) => c.id === car.id) : -1;
+  // A give or decline in flight: no stepping, closing or second write until it answers, so its result lands on its car.
+  const locked = d.busy;
+  const close = () => { if (!locked && !d.pending()) onClose(); };
+  const canStep = (dir: -1 | 1) => !locked && index >= 0 && !!cars[index + dir];
+  const step = (dir: -1 | 1) => { if (canStep(dir) && !d.pending()) onPick(cars[index + dir]); };
+  const give = () => {
+    const id = car?.id, message = `Cover given · ${title} · ${rand(d.val)}`;
+    if (id) d.give().then((ok) => { if (ok) onProcessed(id, message); });
   };
-  const give = async () => { if (await d.give()) moveOn(`Cover given · ${title} · ${rand(d.val)}`); };
-  const decline = async () => { if (await d.decline()) moveOn(`Declined · ${title}`); };
-  const pos = index != null ? `${index + 1} of ${cars.length}` : "";
+  const decline = () => {
+    const id = car?.id, message = `Declined · ${title}`;
+    if (id) d.decline().then((ok) => { if (ok) onProcessed(id, message); });
+  };
+  const pos = index >= 0 ? `${index + 1} of ${cars.length}` : "";
   const sub = d.sub;
   const stepBtn = (dir: -1 | 1) => (
-    <Btn label={dir < 0 ? "Previous" : "Next"} disabled={index == null || index + dir < 0 || index + dir >= cars.length}
-      onPress={() => index != null && onIndex(index + dir)} style={{ paddingVertical: 7, paddingHorizontal: 12 }} />
+    <Btn label={dir < 0 ? "Previous" : "Next"} disabled={!canStep(dir)} onPress={() => step(dir)}
+      testID={dir < 0 ? "detail-prev" : "detail-next"} style={{ paddingVertical: 7, paddingHorizontal: 12 }} />
   );
+  const status = d.error ? (
+    <View testID="detail-error" style={[s.status, { borderColor: t.danger }]}>
+      <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>{`Couldn't open this car (${d.error}).`}</Text>
+      <Btn label="Retry" onPress={d.retry} testID="detail-retry" />
+    </View>
+  ) : d.loading ? <Text testID="detail-loading" style={[body(400), { fontSize: 14, color: t.muted }]}>Loading the car…</Text> : null;
   const body1 = sub ? (
     <>
       <Identity sub={sub} columns={wide ? 3 : 2} />
@@ -94,15 +112,15 @@ export function CarDetailView({ cars, index, tab, wide, onIndex, onClose, onDone
     </>
   ) : null;
   return (
-    <Modal visible={index != null} transparent animationType={wide ? "fade" : "slide"} onRequestClose={onClose}>
-      <Pressable style={s.scrim} onPress={onClose} />
+    <Modal visible={!!car} transparent animationType={wide ? "fade" : "slide"} onRequestClose={close}>
+      <Pressable style={s.scrim} onPress={close} />
       {wide ? (
         <View style={[s.popup, { backgroundColor: t.bg, borderColor: t.divider }]}>
           <View style={[s.top, { borderBottomColor: t.divider }]}>
             {stepBtn(-1)}{stepBtn(1)}
             <Text style={[body(400), { fontSize: 13, marginLeft: 6, color: t.muted }]}>{pos}</Text>
             <View style={{ flex: 1 }} />
-            <Pressable onPress={onClose} accessibilityLabel="Close" style={s.close}><Text style={[body(400), { fontSize: 20, color: t.text }]}>×</Text></Pressable>
+            <Pressable onPress={close} disabled={locked} accessibilityLabel="Close" style={s.close}><Text style={[body(400), { fontSize: 20, color: t.text }]}>×</Text></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ paddingVertical: 24, paddingHorizontal: 28, gap: 18 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
@@ -115,13 +133,14 @@ export function CarDetailView({ cars, index, tab, wide, onIndex, onClose, onDone
               </View>
               <Tag label={STATUS[tab]} />
             </View>
+            {status}
             {sub ? <Photos sub={sub} thumbs /> : null}
             <View style={{ flexDirection: "row", gap: 20, alignItems: "flex-start" }}>
               <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{body1}</View>
               <View style={{ width: 320, gap: 20 }}>
                 {sub ? <CoverBox d={d} label={label} onGive={give} onDecline={decline} /> : null}
                 {sub ? <TuValues sub={sub} /> : null}
-                {sub ? <Listings sites={market} onOpen={() => {}} /> : null}
+                {sub ? <Listings sites={market} /> : null}
               </View>
             </View>
           </ScrollView>
@@ -129,13 +148,16 @@ export function CarDetailView({ cars, index, tab, wide, onIndex, onClose, onDone
       ) : (
         <View style={[s.sheet, { backgroundColor: t.bg, borderTopColor: t.divider }]}>
           <View style={[s.top, { borderBottomColor: t.divider, paddingVertical: 10, paddingHorizontal: 12 }]}>
-            <Pressable onPress={onClose} accessibilityLabel="Close" style={s.icon44}><NavIcon name="down" size={20} color={t.text} /></Pressable>
+            <Pressable onPress={close} disabled={locked} accessibilityLabel="Close" style={s.icon44}><NavIcon name="down" size={20} color={t.text} /></Pressable>
             <Text style={[body(400), { flex: 1, textAlign: "center", fontSize: 13, color: t.muted }]}>{pos}</Text>
-            <Pressable onPress={() => index != null && index > 0 && onIndex(index - 1)} style={[s.icon44, s.outline, { borderColor: t.divider }]}><NavIcon name="back" size={18} color={t.text} /></Pressable>
-            <Pressable onPress={() => index != null && index < cars.length - 1 && onIndex(index + 1)} style={[s.icon44, s.outline, { borderColor: t.divider }]}><NavIcon name="chevron" size={18} color={t.text} /></Pressable>
+            <Pressable onPress={() => step(-1)} disabled={!canStep(-1)} accessibilityLabel="Previous car" testID="detail-prev"
+              style={[s.icon44, s.outline, { borderColor: t.divider, opacity: canStep(-1) ? 1 : 0.45 }]}><NavIcon name="back" size={18} color={t.text} /></Pressable>
+            <Pressable onPress={() => step(1)} disabled={!canStep(1)} accessibilityLabel="Next car" testID="detail-next"
+              style={[s.icon44, s.outline, { borderColor: t.divider, opacity: canStep(1) ? 1 : 0.45 }]}><NavIcon name="chevron" size={18} color={t.text} /></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ paddingBottom: 16, gap: 14 }}>
             {sub ? <Photos sub={sub} height={220} thumbs={false} /> : null}
+            {status ? <View style={{ paddingHorizontal: 16 }}>{status}</View> : null}
             <View style={{ paddingHorizontal: 16, gap: 14 }}>
               <View>
                 <Text style={[body(500), { fontSize: 11, letterSpacing: 1.32, color: t.muted }]}>{[car?.reference, closes].filter(Boolean).join(" · ")}</Text>
@@ -154,7 +176,7 @@ export function CarDetailView({ cars, index, tab, wide, onIndex, onClose, onDone
               ) : null}
               {body1}
               {sub ? <TuValues sub={sub} /> : null}
-              {sub ? <Listings sites={market} onOpen={() => {}} /> : null}
+              {sub ? <Listings sites={market} /> : null}
             </View>
           </ScrollView>
           {sub ? <View style={{ paddingBottom: insets.bottom }}><CoverBox compact d={d} label={label} onGive={give} onDecline={decline} /></View> : null}
@@ -177,5 +199,6 @@ const s = StyleSheet.create({
   pos: { position: "absolute", bottom: 10, right: 12, paddingVertical: 3, paddingHorizontal: 10, borderRadius: 999, borderWidth: 1 },
   dots: { position: "absolute", bottom: 10, left: 0, right: 0, flexDirection: "row", justifyContent: "center", gap: 5 },
   thumb: { flex: 1, aspectRatio: 4 / 3, borderRadius: 6, overflow: "hidden", justifyContent: "flex-end", padding: 5 },
+  status: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14 },
   fact: { width: "48.5%", padding: 10, borderWidth: 1, borderRadius: 8 },
 });

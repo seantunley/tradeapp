@@ -237,6 +237,7 @@ def test_saved_search_alerts(monkeypatch):
         bad = await api.post("/api/cover/saved-searches", headers=h, json={"name": "x", "filters": {"body": "Tank"}})
         twin = await api.post("/api/cover/saved-searches", headers=h, json={"name": "Kias", "filters": {"q": "kia"}, "channels": ["Push"]})
         listed = (await api.get("/api/cover/saved-searches", headers=h)).json()["saved_searches"]
+        quiet = (await api.post("/api/cover/saved-searches", headers=h, json={"name": "Quiet", "filters": {"q": "kia"}, "channels": []})).json()
         suv = {"id": "n1", "dealership_id": "DB", "make_name": "Kia", "model_name": "Seltos", "body_type": "SUV",
                "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000}
         await db.submissions.insert_many([suv, {**suv, "id": "n2", "body_type": "Sedan", "make_name": "Audi"},
@@ -246,12 +247,13 @@ def test_saved_search_alerts(monkeypatch):
         await notify_outbox.drain()
         off = await api.patch(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=h, json={"alerts": False})
         await db.saved_searches.delete_many({"name": "Kias"})
-        await db.submissions.insert_one({**suv, "id": "n4"})
+        await db.submissions.insert_one({**{k: v for k, v in suv.items() if k != "_id"}, "id": "n4"})
         out["alerts off"] = await saved_searches.queue_alerts("n4")
         other = await api.delete(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=auth(tokens["b"]))
-        return made.status_code, bad.status_code, twin.status_code, len(listed), out, off.status_code, other.status_code, sent
+        return made.status_code, bad.status_code, twin.status_code, len(listed), out, off.status_code, other.status_code, sent, quiet
 
-    made, bad, twin, n, out, off, other, sent = run(monkeypatch, scenario)
+    made, bad, twin, n, out, off, other, sent, quiet = run(monkeypatch, scenario)
+    assert quiet["saved_search"]["channels"] == []  # chosen at creation: kept, and the matching Kia below alerts no one through it
     assert (made, bad, twin, n, off) == (200, 422, 200, 2, 200)
     # two searches match n1, but the dealer gets one push and one email; a second scan queues nothing new
     assert out == {"match": 2, "again": 0, "no match": 0, "own dealership": 0, "alerts off": 0}
@@ -330,6 +332,11 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
         await db.saved_searches.insert_one({"id": "s2", "user_id": "ua", "name": "Polos", "filters": {"q": "polo"},
                                             "channels": ["Push", "Email"], "alerts": True})
         r["car withdrawn"] = await queued_then("p6", lambda: db.submissions.update_one({"id": "p6"}, {"$set": {"retracted": True}}))
+        r["no channels"] = await queued_then("p8", lambda: api.patch("/api/cover/saved-searches/s2", headers=auth(tokens["a"]),
+                                                                     json={"channels": []}))
+        await db.submissions.insert_one({"id": "p9", "dealership_id": "DB", "model_name": "Polo"})
+        r["no channels, new car"] = await saved_searches.queue_alerts("p9")
+        await db.saved_searches.update_one({"id": "s2"}, {"$set": {"channels": ["Push", "Email"]}})
         r["alerts off"] = await queued_then("p7", lambda: db.saved_searches.update_one({"id": "s2"}, {"$set": {"alerts": False}}))
         await db.saved_searches.delete_many({"id": "s2"})
         await db.saved_searches.insert_many([{"id": f"f{i}", "user_id": "ua", "name": f"f{i}", "filters": {}, "alerts": False}
@@ -345,6 +352,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
     assert r["revoked"] == 0 and r["own group"] == 0
     assert r["email dropped"] == (1, 0)  # the push still goes; the email no longer does
     assert r["search deleted"] == (0, 0) and r["car withdrawn"] == (0, 0) and r["alerts off"] == (0, 0)
+    assert r["no channels"] == (0, 0) and r["no channels, new car"] == 0  # an empty choice means no alerts, not Push
     assert r["cap"] == ([200, 400, 400], saved_searches_max())
 
 
@@ -530,13 +538,32 @@ def test_no_cover_once_the_outcome_is_recorded(monkeypatch):
         later = (await give("sub-b", 106000)).status_code
         await db.submissions.insert_one({"id": "sub-r", "dealership_id": "DB", "dealer_id": "ub", "status": "pending",
                                          "retracted": True, "created_at": now})
-        return sold.status_code, placed.status_code, covers, later, (await give("sub-r", 105000)).status_code
+        retracted = (await give("sub-r", 105000)).status_code
+        # A re-submit under way: its covers can be neither placed nor accepted.
+        await db.submissions.insert_one({"id": "sub-q", "dealership_id": "DB", "dealer_id": "ub", "status": "pending",
+                                         "resubmit_in_progress": "new-id", "created_at": now})
+        await db.cover_offers.insert_one({"id": "cq", "submission_id": "sub-q", "agent_user_id": "uz", "price_zar": 90000,
+                                          "status": "active", "updated_at": now})
+        accept = (await api.patch("/api/submissions/sub-q/deal", headers=auth(tokens["b"]), json={
+            "done": True, "sold": True, "sale_price_zar": 90000,
+            "buyer": {"kind": "cover", "cover_id": "cq", "expected_price_zar": 90000, "expected_version": now}})).status_code
+        return sold.status_code, placed.status_code, covers, later, retracted, (await give("sub-q", 95000)).status_code, accept
 
-    sold, placed, covers, later, retracted = run(monkeypatch, scenario)
+    sold, placed, covers, later, retracted, resubmitting, accept = run(monkeypatch, scenario)
     assert sold == 200 and placed in (200, 409)
     assert covers["uz"] == "accepted" and covers.get("ua") in (None, "closed")  # never an open cover after the sale
     assert (placed == 200) == ("ua" in covers)
-    assert later == 409 and retracted == 409
+    assert later == 409 and retracted == 409 and resubmitting == 409 and accept == 409
+
+
+def test_open_for_cover():
+    """#231 re-review: a car that isn't there (deleted before the locked re-read) is not open for cover."""
+    from core.deals import open_for_cover
+    car = {"id": "s", "status": "pending", "created_at": "2099-01-01T00:00:00+00:00"}
+    assert open_for_cover(car) is True
+    assert open_for_cover(None) is False and open_for_cover({}) is False
+    assert open_for_cover({**car, "resubmit_in_progress": "n"}) is False
+    assert open_for_cover({**car, "deal": {"done": False}}) is False and open_for_cover({**car, "status": "declined"}) is False
 
 
 def test_outbox_retries_only_failed_devices(monkeypatch):
@@ -562,12 +589,20 @@ def test_outbox_retries_only_failed_devices(monkeypatch):
             return {"devices": 0, "delivered": 0, "retry": [], "skipped": []}
         monkeypatch.setattr(push_direct, "send", nobody)
         await notify_outbox.enqueue("n2", "push", ["ub"], {"title": "T", "message": "M"})
-        return first, row["status"], row["payload"].get("tokens"), second, calls, await notify_outbox.drain()
+        none = await notify_outbox.drain()
 
-    first, status, tokens_kept, second, calls, none = run(monkeypatch, scenario)
+        async def refusing(_db, users, data, tokens=None):
+            return {"devices": 1, "delivered": 0, "refused": 1, "retry": [], "skipped": []}
+        monkeypatch.setattr(push_direct, "send", refusing)
+        await notify_outbox.enqueue("n3", "push", ["ub"], {"title": "T", "message": "M"})
+        refused = (await notify_outbox.drain(), (await db.notify_outbox.find_one({"id": "n3"}))["status"])
+        return first, row["status"], row["payload"].get("tokens"), second, calls, none, refused
+
+    first, status, tokens_kept, second, calls, none, refused = run(monkeypatch, scenario)
     assert (first, status, tokens_kept) == (0, "pending", ["t2"])
     assert second == 1 and calls == [None, ["t2"]]
     assert none == 1
+    assert refused == (0, "failed")  # refused for good: recorded, not retried, not counted as sent
 
 
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):

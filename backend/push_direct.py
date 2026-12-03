@@ -112,7 +112,8 @@ async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str
         logger.warning("FCM send to retry: %s %s", r.status_code, r.text[:200])
         return "retry"
     if r.status_code >= 400:
-        logger.warning("FCM send failed: %s %s", r.status_code, r.text[:200])
+        logger.warning("FCM send refused: %s %s", r.status_code, r.text[:200])
+        return "refused"
     return True
 
 
@@ -135,7 +136,8 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
         logger.warning("APNs send to retry: %s %s", r.status_code, r.text[:200])
         return "retry"
     if r.status_code >= 400:
-        logger.warning("APNs send failed: %s %s", r.status_code, r.text[:200])
+        logger.warning("APNs send refused: %s %s", r.status_code, r.text[:200])
+        return "refused"
     return True
 
 
@@ -158,14 +160,15 @@ EVENTS = "push_events"
 async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = None) -> dict:
     """data: {"title", "message", "action_url", ...} as built by the send_push callers. `tokens` limits the send to
     those devices (a retry of the ones that failed). Returns what happened, for callers that retry (core.notify_outbox):
-    {"devices", "delivered", "retry": [device tokens worth trying again], "skipped": [platforms not configured]}.
+    {"devices", "delivered", "refused": refused for good, "retry": [device tokens worth trying again],
+     "skipped": [platforms not configured]}.
     No devices, or none configured, is not a failure: there is nothing to retry."""
     fresh_since = (datetime.now(timezone.utc) - timedelta(days=PUSH_BINDING_DAYS)).isoformat()
     query = {"user_id": {"$in": list(user_ids)}, "updated_at": {"$gte": fresh_since}}
     if tokens is not None:
         query["device_token"] = {"$in": list(tokens)}
     rows = await db.push_tokens.find(query, {"_id": 0}).to_list(None)
-    summary = {"devices": len(rows), "delivered": 0, "retry": [], "skipped": []}
+    summary = {"devices": len(rows), "delivered": 0, "refused": 0, "retry": [], "skipped": []}
     if not rows:
         return summary
     event = {"id": secrets.token_urlsafe(16), "user_ids": sorted({r["user_id"] for r in rows}),
@@ -182,7 +185,7 @@ async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = N
                 ok = await sender(client, row["device_token"], title, body, extra)
             except httpx.HTTPStatusError as e:  # web push raises for its error statuses
                 logger.warning("push to %s device failed: %s", platform, e)
-                ok = "retry" if _transient(e.response.status_code) else True
+                ok = "retry" if _transient(e.response.status_code) else "refused"
             except Exception as e:  # network trouble: worth another go
                 logger.warning("push to %s device failed: %s", platform, e)
                 ok = "retry"
@@ -190,6 +193,8 @@ async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = N
                 skipped.add(platform or "android")
             elif ok is False:
                 await db.push_tokens.delete_one({"device_token": row["device_token"]})
+            elif ok == "refused":  # the provider turned it down for good (a bad payload, not the device)
+                summary["refused"] += 1
             elif ok == "retry":
                 summary["retry"].append(row["device_token"])
             else:
