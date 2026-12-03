@@ -43,6 +43,7 @@ from core.config import logger
 from core.db import db
 from core.cover_expiry import cover_expires_at
 from core import cover_view
+import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
 from core.util import now_utc
@@ -109,6 +110,11 @@ _LIST_FIELDS = {
 }
 
 
+# Each Give cover list reads at most this many rows (newest first) and says `truncated` when there were more, with
+# the `limit`, so the client can say the list is cut.
+WAITING_CAP, GIVEN_CAP, DECLINED_CAP = 500, 1000, 2000
+
+
 async def _list_cards(subs: list) -> dict:
     """List rows by submission id: the allowlisted card plus its dealership's province and when it stops taking covers."""
     from core.deals import open_until
@@ -124,19 +130,37 @@ async def _list_cards(subs: list) -> dict:
 VISIT_GAP = timedelta(minutes=30)
 
 
-async def _visit_baseline(user: dict, visiting: bool) -> Optional[str]:
-    prev, last = user.get("cover_visit_prev"), user.get("cover_visit_last")
-    if not visiting:
-        return prev
-    now = datetime.now(timezone.utc)
+def _visit_time(value) -> Optional[datetime]:
+    """A stored visit time as an aware datetime. Older rows may hold a timezone-naive value: that is UTC."""
     try:
-        recent = last and now - datetime.fromisoformat(last) < VISIT_GAP
+        t = datetime.fromisoformat(value) if isinstance(value, str) else value
     except ValueError:
-        recent = False
-    if not recent:
-        prev = last
-        await db.users.update_one({"id": user["id"]}, {"$set": {"cover_visit_prev": prev, "cover_visit_last": now.isoformat()}})
-    return prev
+        return None
+    if not isinstance(t, datetime):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _iso(value) -> Optional[str]:
+    t = _visit_time(value)
+    return t.isoformat() if t else None
+
+
+async def _visit_baseline(user: dict, visiting: bool) -> Optional[str]:
+    if not visiting:
+        return _iso(user.get("cover_visit_prev"))
+    # Two clients opening Give cover together: the second waits, then sees the first one's visit as recent, so both
+    # get the same baseline and the visit before is kept.
+    async with docstore.transaction(db):
+        await docstore.lock("cover-visit:" + user["id"])
+        row = await db.users.find_one({"id": user["id"]}, {"_id": 0, "cover_visit_prev": 1, "cover_visit_last": 1}) or {}
+        prev, last = row.get("cover_visit_prev"), _visit_time(row.get("cover_visit_last"))
+        now = datetime.now(timezone.utc)
+        if not (last and now - last < VISIT_GAP):
+            prev = last.isoformat() if last else None
+            await db.users.update_one({"id": user["id"]},
+                                      {"$set": {"cover_visit_prev": prev, "cover_visit_last": now.isoformat()}})
+    return _iso(prev)
 
 
 @router.get("/cover/declined-submissions")
@@ -161,9 +185,11 @@ async def list_declined_cover_submissions(
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
-    ).sort("declined_at", -1).to_list(2000)
+    ).sort("declined_at", -1).to_list(DECLINED_CAP + 1)
+    truncated = len(declines) > DECLINED_CAP
+    declines = declines[:DECLINED_CAP]
     if not declines:
-        return {"submissions": []}
+        return {"submissions": [], "truncated": False, "limit": DECLINED_CAP}
 
     sub_ids = [d["submission_id"] for d in declines if d.get("submission_id")]
     declined_at_by_id = {d["submission_id"]: d.get("declined_at") for d in declines}
@@ -198,7 +224,7 @@ async def list_declined_cover_submissions(
         ordered[s["id"]] = card
 
     out = [ordered[sid] for sid in sub_ids if sid in ordered]
-    return {"submissions": out}
+    return {"submissions": out, "truncated": truncated, "limit": DECLINED_CAP}
 
 
 @router.get("/cover/submissions")
@@ -213,13 +239,6 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     which case the decline is auto-cleared server-side).
     """
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
-    # Load the set of submission ids this agent has declined. We keep
-    # this in a dedicated collection so undecline / audit is trivial.
-    declined_docs = await db.cover_declines.find(
-        {"agent_user_id": current["id"]},
-        {"_id": 0, "submission_id": 1},
-    ).to_list(5000)
-    declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")}
     cursor = db.submissions.find(
         {
             "status": {"$in": ["pending", "priced"]},
@@ -227,14 +246,23 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
         },
         _LIST_FIELDS,
     ).sort("created_at", -1)
-    subs = await cursor.to_list(500)
+    subs = await cursor.to_list(WAITING_CAP + 1)
+    truncated = len(subs) > WAITING_CAP  # more live cars than the newest WAITING_CAP read: the client says so
+    subs = subs[:WAITING_CAP]
+    ids = [s["id"] for s in subs]
     cards = await _list_cards(subs)
+    # This agent's declines and covers on these cars only, so no separate cap can hide one.
+    declined_docs = await db.cover_declines.find(
+        {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
+        {"_id": 0, "submission_id": 1},
+    ).to_list(len(ids) or 1)
+    declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")}
     # Attach my own cover for each (if any) — so the UI can flip the
     # button to "Cover placed · R<amount>".
     my_covers = await db.cover_offers.find(
-        {"agent_user_id": current["id"]},
+        {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
         {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1},
-    ).to_list(1000)
+    ).to_list(len(ids) or 1)
     covers_by_sub = {c["submission_id"]: c for c in my_covers}
     filtered: list = []
     for s in subs:
@@ -261,7 +289,8 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cards[sid], "my_cover": None})
-    return {"submissions": filtered, "last_visit_at": await _visit_baseline(current, visit)}
+    return {"submissions": filtered, "truncated": truncated, "limit": WAITING_CAP,
+            "last_visit_at": await _visit_baseline(current, visit)}
 
 
 @router.post("/cover/submissions/{sub_id}/decline")
@@ -479,14 +508,16 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
     my_covers = await db.cover_offers.find(
         {"agent_user_id": current["id"]},
         {"_id": 0},
-    ).sort("created_at", -1).to_list(1000)
+    ).sort("created_at", -1).to_list(GIVEN_CAP + 1)
+    truncated = len(my_covers) > GIVEN_CAP
+    my_covers = my_covers[:GIVEN_CAP]
     if not my_covers:
-        return {"submissions": []}
+        return {"submissions": [], "truncated": False, "limit": GIVEN_CAP}
     sub_ids = [c["submission_id"] for c in my_covers if c.get("submission_id")]
     subs = await db.submissions.find(
         {"id": {"$in": sub_ids}},
         _LIST_FIELDS,
-    ).to_list(2000)
+    ).to_list(len(sub_ids) or 1)
     subs_by_id = {s["id"]: s for s in subs}
     cards = await _list_cards(subs)
     out: list = []
@@ -497,7 +528,7 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
             # Sub was hard-deleted after the cover was placed. Skip.
             continue
         out.append({**cards[sid], "my_cover": c})  # another dealership's car: allowlisted fields
-    return {"submissions": out}
+    return {"submissions": out, "truncated": truncated, "limit": GIVEN_CAP}
 
 
 @router.get("/submissions/{sub_id}/covers")
