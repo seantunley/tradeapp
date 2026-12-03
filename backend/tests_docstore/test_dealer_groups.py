@@ -332,3 +332,52 @@ def test_dealer_writes_recheck_reach_in_their_transaction(monkeypatch):
     assert out["security hold"] == 429 and out["security lock"] == 403 and out["password changed"] == 401
     assert out["order"] == ["charged", "removed", "charged", "signed out"]
     assert out["after removal"] == 403 and out["after sign-out"] == 401
+
+
+def test_dealership_details_change_only_the_chosen_dealership(monkeypatch):
+    """Review of #228: Profile's company details are read and saved for the acting dealership; the all view names
+    none, so a save there is refused instead of landing on the home dealership."""
+    async def scenario(api, tokens, db, g):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        a, url = tokens["a"], "/api/my-dealership"
+        out = {"all": (await api.patch(url, json={"website": "all.example"}, headers=acting(a, "all"))).status_code,
+               "B": (await api.patch(url, json={"website": "b.example"}, headers=acting(a, "DB"))).status_code,
+               "read B": (await api.get(url, headers=acting(a, "DB"))).json()["dealership"]["id"]}
+        out["sites"] = {d["id"]: d.get("website") for d in await db.dealerships.find({"id": {"$in": ["DA", "DB"]}}).to_list(None)}
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["all"] == 400 and out["B"] == 200 and out["read B"] == "DB"
+    assert out["sites"] == {"DA": None, "DB": "b.example"}
+
+
+def test_weekly_summary_for_a_group_manager(monkeypatch):
+    """Review of #228: a group manager's weekly summary is their group's totals, labelled as the group's."""
+    from datetime import datetime, timezone
+
+    async def scenario(api, tokens, db, g):
+        import push_direct
+        from core import notify_outbox, util, weekly_summary
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        sent = []
+
+        async def fake_push(_db, users, data, **kw):
+            sent.append(data["message"])
+
+        async def fake_email(**kw):
+            sent.append(kw["html"])
+            return True
+        monkeypatch.setattr(push_direct, "send", fake_push)
+        monkeypatch.setattr(util, "send_email", fake_email)
+        await db.users.update_one({"id": "ua"}, {"$set": {"notification_preferences": {"weekly_summary": True}}})
+        week = {"created_at": "2026-11-25T10:00:00+00:00"}
+        await db.submissions.insert_many([{**week, "id": "g1", "dealership_id": "DA", "dealer_id": "ua"},
+                                          {**week, "id": "g2", "dealership_id": "DB", "dealer_id": "ub"},
+                                          {**week, "id": "g3", "dealership_id": "DC", "dealer_id": "uc"}])  # not the group's
+        await weekly_summary.queue_weekly(datetime(2026, 11, 30, 6, tzinfo=timezone.utc))
+        await notify_outbox.drain()
+        return sorted(sent)
+
+    mail, push = with_group(monkeypatch, scenario)
+    assert push == "Your group: 2 dealerships · 2 cars submitted · 0 covers received · 0 deals done · 0 covers given"
+    assert "your group, <b>North</b> (2 dealerships)" in mail and "<li>2 cars submitted</li>" in mail

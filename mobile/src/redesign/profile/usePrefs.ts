@@ -1,0 +1,67 @@
+/**
+ * Profile's notification switches (review of #228). A tap shows at once; each switch saves only its own key (the
+ * server sets just the keys sent), one save at a time per key, and then sends the latest choice if it changed
+ * meanwhile, so replies can't arrive out of order. A failed save puts the switch back to what was last saved.
+ */
+import { useEffect, useRef, useState } from "react";
+
+import { apiFetch } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
+
+type Prefs = Record<string, boolean>;
+const URL = "/api/notifications/preferences";
+
+export function usePrefs() {
+  const [catalog, setCatalog] = useState<Record<string, { label: string }>>({});
+  const [shown, setShown] = useState<Prefs>({});
+  const saved = useRef<Prefs>({});
+  const wanted = useRef<Prefs>({});
+  const busy = useRef(new Set<string>());
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    apiFetch(URL).then(
+      (r: any) => {
+        if (!mounted.current) return;
+        saved.current = { ...r.preferences };
+        wanted.current = { ...r.preferences };
+        setCatalog(r.catalog || {});
+        setShown({ ...r.preferences });
+      },
+      (e) => toast.error("Couldn't load notification settings", e),
+    );
+    return () => { mounted.current = false; };
+  }, []);
+
+  const save = async (key: string) => {
+    busy.current.add(key);
+    try {
+      while (wanted.current[key] !== saved.current[key]) {
+        const value = wanted.current[key];
+        try {
+          await apiFetch(URL, { method: "PUT", body: JSON.stringify({ preferences: { [key]: value } }) });
+          saved.current[key] = value;
+        } catch (e) {
+          wanted.current[key] = saved.current[key];
+          if (mounted.current) {
+            setShown((s) => ({ ...s, [key]: saved.current[key] }));
+            toast.error("Couldn't change the notification setting", e);
+          }
+        }
+      }
+    } finally {
+      busy.current.delete(key);
+    }
+  };
+
+  const flip = (key: string) => {
+    if (!(key in saved.current)) return; // not loaded yet
+    const next = !wanted.current[key];
+    wanted.current[key] = next;
+    setShown((s) => ({ ...s, [key]: next }));
+    if (!busy.current.has(key)) void save(key);
+  };
+
+  return { catalog, shown, flip };
+}

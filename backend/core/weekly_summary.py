@@ -11,9 +11,10 @@ Sunday) by email and by push. It is off unless switched on (owner's decision, 3 
   if they have switched it off, are no longer an active dealer, are locked or on hold, or their dealership is
   suspended, archived or deleted. The figures and the email address are read then too, so a move to another
   dealership or a new address is honoured.
-- **Whose figures:** managers (and group managers) get their dealerships' totals; everyone else gets their own: cars
-  they submitted, covers on those cars, deals done on them and covers they gave. Each figure is one count in the
-  database over last week.
+- **Whose figures** (owner's decision, 3 December 2026; scope_of): a group manager gets their live group's totals,
+  labelled "Your group: N dealerships"; a manager gets their dealership's totals; everyone else gets their own
+  activity last week at whichever dealership it happened: cars they submitted, covers on those cars, deals done on
+  them and covers they gave. Each figure is one count in the database over last week.
 """
 from __future__ import annotations
 
@@ -65,20 +66,35 @@ async def _recipient(user_id) -> Optional[dict]:
     return user
 
 
-async def figures(user: dict, start: datetime, end: datetime) -> dict:
-    """Last week's four counts for this person: their dealerships' totals for a manager, their own otherwise."""
+def scope_of(user: dict) -> tuple[str, list[str]]:
+    """Whose figures: ("group", its dealerships) for a group manager (a live group, as /auth/me shows it and the
+    dealership switcher offers it), ("dealership", [it]) for a manager, else ("own", [])."""
     from core.auth import is_manager
-    from core.tenancy import dealership_scope
-    rng = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lt": end.astimezone(timezone.utc).isoformat()}
+    if user.get("dealer_group_id") and user.get("dealership_ids"):  # set by attach_group only while the group exists
+        return "group", sorted(user["dealership_ids"])
     if is_manager(user):
-        scope = sorted(await dealership_scope(user) or [])
-        mine, gave = {"dealership_id": {"$in": scope}}, {"agent_dealership_id": {"$in": scope}}
-    else:
+        return "dealership", [user["dealership_id"]]
+    return "own", []
+
+
+async def figures(user: dict, start: datetime, end: datetime) -> dict:
+    """Last week's four counts for this person, scoped as scope_of says. "Own" means the person's own activity at
+    whichever dealership it happened (owner's decision, 3 December 2026): cars they submitted, covers on those cars,
+    deals done on them, covers they gave, so a dealer who moved mid-week keeps the week's work before the move."""
+    rng = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lt": end.astimezone(timezone.utc).isoformat()}
+    kind, ids = scope_of(user)
+    if kind == "own":
         mine, gave = {"dealer_id": user["id"]}, {"agent_user_id": user["id"]}
-    # Covers received: the week's covers, narrowed to cars of theirs. Bounded by one week's covers (ids only).
-    # ponytail: a week's cover ids in memory; store the car's dealership on each cover if that grows large.
-    covered = {c["submission_id"] for c in await db.cover_offers.find({"created_at": rng}, {"_id": 0, "submission_id": 1}).to_list(None)}
-    theirs = [s["id"] for s in await db.submissions.find({"id": {"$in": list(covered)}, **mine}, {"_id": 0, "id": 1}).to_list(None)]
+    else:
+        mine, gave = {"dealership_id": {"$in": ids}}, {"agent_dealership_id": {"$in": ids}}
+    # Covers received: covers placed last week on their cars that could still take one. A priced car stops taking
+    # covers ARCHIVE_AFTER_DAYS after it was made, so only cars made from then on are read (ids only).
+    # ponytail: a car still pending after ARCHIVE_AFTER_DAYS isn't counted; store the car's dealership on each cover
+    # to count exactly.
+    from core.config import ARCHIVE_AFTER_DAYS
+    since = (start - timedelta(days=ARCHIVE_AFTER_DAYS)).astimezone(timezone.utc).isoformat()
+    theirs = [s["id"] for s in await db.submissions.find(
+        {**mine, "created_at": {"$gte": since, "$lt": rng["$lt"]}}, {"_id": 0, "id": 1}).to_list(None)]
     return {
         "submitted": await db.submissions.count_documents({**mine, "created_at": rng, "retracted": {"$ne": True}}),
         "covers_received": await db.cover_offers.count_documents({"created_at": rng, "submission_id": {"$in": theirs}}) if theirs else 0,
@@ -101,12 +117,14 @@ def lines(c: dict) -> list[str]:
 async def _send(channel: str, user_id, payload: dict) -> bool:
     """The outbox sender: re-check the person, count their week as it stands, then send on this channel."""
     from core import notify_outbox
-    from core.auth import is_manager
     user = await _recipient(user_id)
     if not user:
         return True  # switched off or no longer allowed: nothing to send, nothing to retry
     start, end = week_of(payload["week"])
+    kind, ids = scope_of(user)
     items = lines(await figures(user, start, end))
+    if kind == "group":
+        items = [f"Your group: {_plural(len(ids), 'dealership', 'dealerships')}", *items]
     if channel == "push":
         import push_direct
         result = await push_direct.send(db, [user["id"]], {"title": "Your week on TradeAPP", "message": " · ".join(items),
@@ -119,9 +137,15 @@ async def _send(channel: str, user_id, payload: dict) -> bool:
     if not user.get("email"):
         return True
     from core.util import send_email
-    dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "name": 1}) or {}
-    whose = (f"for <b>{html.escape(dship.get('name') or 'your dealership')}</b>" if is_manager(user)
-             else f"for your own cars and covers at <b>{html.escape(dship.get('name') or 'your dealership')}</b>")
+    if kind == "group":
+        whose = (f"for your group, <b>{html.escape(user.get('dealer_group_name') or 'your group')}</b> "
+                 f"({_plural(len(ids), 'dealership', 'dealerships')})")
+        items = items[1:]
+    elif kind == "dealership":
+        dship = await db.dealerships.find_one({"id": ids[0]}, {"_id": 0, "name": 1}) or {}
+        whose = f"for <b>{html.escape(dship.get('name') or 'your dealership')}</b>"
+    else:
+        whose = "for your own cars and covers"
     sun = end - timedelta(days=1)
     span = f"{start.day} {start:%b} – {sun.day} {sun:%b %Y}"
     first = ((user.get("dealer_info") or {}).get("first_name") or "").strip()

@@ -7,6 +7,8 @@ import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useAuth } from "@/src/context/AuthContext";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useProfile, type ProfileVM } from "@/src/features/profile/useProfile";
 import { ProfileModals } from "@/src/features/profile/ProfileModals";
 import { body, heading, mono } from "../fonts";
@@ -14,6 +16,7 @@ import { COLUMN, useTokens } from "../tokens";
 import { Btn } from "../ui";
 import { Box, DetailCard, NotificationsCard, SecurityCard, Title } from "./cards";
 import { cards, fullName, initials, roleLine } from "./model";
+import { useDetails } from "./useDetails";
 
 /** The left list: the first five scroll to their card (row of the grid), the rest open their page. */
 const SECTIONS: [string, number | string][] = [
@@ -21,10 +24,13 @@ const SECTIONS: [string, number | string][] = [
   ["VIN reports", "/vin-reports"], ["Rewards", "/rewards"], ["Support", "/support"], ["Privacy policy", "/privacy"],
 ];
 
-function Cards({ v, wide, onRow }: { v: ProfileVM; wide: boolean; onRow?: (i: number, y: number) => void }) {
+type V = ProfileVM & ReturnType<typeof useDetails>;
+
+function Cards({ v, wide, onRow }: { v: V; wide: boolean; onRow?: (i: number, y: number) => void }) {
   const t = useTokens();
   const c = cards(v.user!, v.dealership);
-  const edit = [{ label: "Edit", onPress: () => v.setInvoiceOpen(true), disabled: v.invoiceLoading }];
+  // Only after a fresh load for this dealership, and never in a group's "all" view (useDetails).
+  const edit = v.canEdit ? [{ label: "Edit", onPress: () => v.setInvoiceOpen(true) }] : [];
   const pill = (dark: boolean) => {
     const on = (v.mode === "dark") === dark;
     return (
@@ -73,7 +79,7 @@ function Cards({ v, wide, onRow }: { v: ProfileVM; wide: boolean; onRow?: (i: nu
   );
 }
 
-function Identity({ v, big }: { v: ProfileVM; big?: boolean }) {
+function Identity({ v, big }: { v: V; big?: boolean }) {
   const t = useTokens();
   const u = v.user!;
   const company = v.dealership?.name || u.dealership?.name;
@@ -90,7 +96,7 @@ function Identity({ v, big }: { v: ProfileVM; big?: boolean }) {
   );
 }
 
-function Desktop({ v }: { v: ProfileVM }) {
+function Desktop({ v }: { v: V }) {
   const t = useTokens();
   const scroll = useRef<ScrollView>(null);
   const rows = useRef<number[]>([]);
@@ -117,7 +123,7 @@ function Desktop({ v }: { v: ProfileVM }) {
   );
 }
 
-function Phone({ v }: { v: ProfileVM }) {
+function Phone({ v }: { v: V }) {
   const t = useTokens();
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
@@ -131,8 +137,15 @@ function Phone({ v }: { v: ProfileVM }) {
   );
 }
 
+/** Remounted per user and acting dealership (review of #228): a switch closes the editor and loads afresh. */
 export function ProfileRedesign() {
-  const v = useProfile();
+  const { user } = useAuth();
+  const acting = useActingDealership();
+  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} />;
+}
+
+function Screen({ acting }: { acting: string | null }) {
+  const v: V = { ...useProfile({ details: false }), ...useDetails(acting) };
   const { width } = useWindowDimensions();
   if (!v.user) return null;
   return (

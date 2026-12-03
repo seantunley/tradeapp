@@ -13,6 +13,7 @@ import { body, heading } from "../fonts";
 import { useTokens } from "../tokens";
 import { Btn } from "../ui";
 import { NOT_SET, passkeyLine, type Row } from "./model";
+import { usePrefs } from "./usePrefs";
 
 export function Box({ children, style, testID }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
   const t = useTokens();
@@ -116,29 +117,14 @@ export function Toggle({ on, onPress, label, testID }: { on: boolean; onPress: (
   );
 }
 
-type Prefs = { catalog: Record<string, { label: string }>; preferences: Record<string, boolean> };
-
-/** The four notification switches, in the server's order and words; a change is saved at once and undone if it fails. */
+/** The four notification switches, in the server's order and words (saving: usePrefs). */
 export function NotificationsCard() {
-  const [p, setP] = useState<Prefs | null>(null);
-  useEffect(() => { apiFetch("/api/notifications/preferences").then(setP, (e) => toast.error("Couldn't load notification settings", e)); }, []);
-  const flip = async (key: string) => {
-    if (!p) return;
-    const before = p;
-    const preferences = { ...p.preferences, [key]: !p.preferences[key] };
-    setP({ ...p, preferences });
-    try {
-      await apiFetch("/api/notifications/preferences", { method: "PUT", body: JSON.stringify({ preferences }) });
-    } catch (e) {
-      setP(before);
-      toast.error("Couldn't change the notification setting", e);
-    }
-  };
+  const p = usePrefs();
   return (
     <Box testID="profile-notifications">
       <Title style={{ marginBottom: 6 }}>Notifications</Title>
-      {Object.entries(p?.catalog ?? {}).map(([k, c]) => (
-        <Toggle key={k} label={c.label} on={!!p?.preferences[k]} onPress={() => flip(k)} testID={`notif-${k}`} />
+      {Object.entries(p.catalog).map(([k, c]) => (
+        <Toggle key={k} label={c.label} on={!!p.shown[k]} onPress={() => p.flip(k)} testID={`notif-${k}`} />
       ))}
     </Box>
   );

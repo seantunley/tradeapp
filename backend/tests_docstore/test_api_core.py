@@ -266,8 +266,10 @@ def test_weekly_summary(monkeypatch):
     """#211 Profile, review of #228 (#245): the weekly trading summary is off by default. Switched on, it is queued on
     the durable outbox from Monday 07:00 SAST (catching up until Wednesday), one row per person per week and channel,
     so a second sweep (as after a restart) queues nothing. Each row is re-checked when sent: an opt-out after queueing
-    sends nothing, a move to another dealership counts the new one. A manager gets the dealership's totals, anyone
-    else their own figures. A failing channel retries on its own; two workers at once send each row once."""
+    sends nothing, a manager's move to another dealership counts the new one, a dealer who moved mid-week keeps their
+    own week, a manager demoted to staff gets their own figures. A manager gets the dealership's totals, anyone else
+    their own figures (group managers: test_dealer_groups). A failing channel retries on its own; two workers at once
+    send each row once."""
     from datetime import datetime, timezone
     utc = lambda *a: datetime(*a, tzinfo=timezone.utc)  # noqa: E731
 
@@ -295,7 +297,8 @@ def test_weekly_summary(monkeypatch):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True, "dealer_info": {"first_name": "<Ann>"}}})
         await db.users.insert_many([
             {"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DA", "active": True, **on},
-            {"id": "ud", "email": "d@example.com", "role": "dealer", "dealership_id": "DA", "active": True, **on}])
+            {"id": "ud", "email": "d@example.com", "role": "dealer", "dealership_id": "DA", "active": True, **on},
+            {"id": "ue", "email": "e@example.com", "role": "dealer", "dealership_id": "DA", "active": True, "is_manager": True, **on}])
         wk = "2026-11-2{}T10:00:00+00:00".format
         await db.submissions.insert_many([
             {"id": "a1", "dealership_id": "DA", "dealer_id": "uc", "created_at": wk(5)},     # submitted in the week
@@ -308,13 +311,16 @@ def test_weekly_summary(monkeypatch):
             {"id": "c3", "submission_id": "a1", "agent_user_id": "ub", "agent_dealership_id": "DB",
              "created_at": "2026-11-29T22:30:00+00:00"}])                                     # Monday 00:30 SAST: next week
         r["queued"] = (await weekly_summary.queue_weekly(utc(2026, 11, 30, 4)),   # Monday 06:00 SAST: too early
-                       await weekly_summary.queue_weekly(utc(2026, 11, 30, 6)),   # 08:00: ua, uc, ud x email, push
+                       await weekly_summary.queue_weekly(utc(2026, 11, 30, 6)),   # 08:00: ua, uc, ud, ue x email, push
                        await weekly_summary.queue_weekly(utc(2026, 11, 30, 9)))   # again, as after a restart
         r["DA totals"] = weekly_summary.lines(await weekly_summary.figures(await db.users.find_one({"id": "ua"}),
                                                                           *weekly_summary.week_of("2026-11-23")))
-        # Between queueing and sending: ud switches it off, ua moves to dealership DB.
+        # Between queueing and sending: ud switches it off, manager ua moves to dealership DB, dealer uc (who submitted
+        # a1 at DA last week) moves to DB too, manager ue is made staff.
         await db.users.update_one({"id": "ud"}, {"$set": {"notification_preferences.weekly_summary": False}})
         await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DB"}})
+        await db.users.update_one({"id": "uc"}, {"$set": {"dealership_id": "DB"}})
+        await db.users.update_one({"id": "ue"}, {"$set": {"is_manager": False}})
         await asyncio.gather(notify_outbox.drain(), notify_outbox.drain())  # two workers at once
         rows = {d["id"]: d for d in await db.notify_outbox.find({}, {"_id": 0}).to_list(None) if d["id"].startswith("weekly:")}
         r["first pass"] = (sorted(s[:2] for s in sent), {k.split(":", 2)[2]: (v["status"], v["attempts"]) for k, v in rows.items()})
@@ -327,18 +333,39 @@ def test_weekly_summary(monkeypatch):
 
     r, sent = run(monkeypatch, scenario)
     assert r["defaults"]["weekly_summary"] is False and r["defaults"]["cover_offer_received"] is True
-    assert r["queued"] == (0, 6, 0)
+    assert r["queued"] == (0, 8, 0)
     assert r["DA totals"] == ["1 car submitted", "1 cover received", "1 deal done", "1 cover given"]
     pushes = {s[1]: s[2] for s in sent if s[0] == "push"}
-    assert pushes == {("uc",): "1 car submitted · 1 cover received · 0 deals done · 0 covers given",   # uc's own
-                      ("ua",): "0 cars submitted · 1 cover received · 0 deals done · 1 cover given"}   # DB's totals now
+    assert pushes == {("uc",): "1 car submitted · 1 cover received · 0 deals done · 0 covers given",   # own, made at DA
+                      ("ua",): "0 cars submitted · 1 cover received · 0 deals done · 1 cover given",   # DB's totals now
+                      ("ue",): "0 cars submitted · 0 covers received · 0 deals done · 0 covers given"}  # staff: own, not DA's
     first, status = r["first pass"]
-    assert first == [("email", "c@example.com"), ("push", ("ua",)), ("push", ("uc",))]  # each sent once
+    assert first == [("email", "c@example.com"), ("email", "e@example.com"),
+                     ("push", ("ua",)), ("push", ("uc",)), ("push", ("ue",))]  # each sent once
+    assert "your own cars and covers" in [s for s in sent if s[1] == "e@example.com"][0][2]
     assert status["ua:email"] == ("pending", 1) and status["ud:email"][0] == status["ud:push"][0] == "sent"
-    assert r["retry"] == 1 and len(sent) == 4
+    assert r["retry"] == 1 and len(sent) == 6
     ua_mail = sent[-1][2]
     assert sent[-1][1] == "a@example.com" and "B Motors" in ua_mail and "&lt;Ann&gt;" in ua_mail and "23 Nov – 29 Nov 2026" in ua_mail
     assert r["catch-up"] == (0, 2)
+
+
+def test_notification_preferences_change_only_what_is_sent(monkeypatch):
+    """Review of #228: a save sets only the keys it sends, so saves at once don't undo each other, keys this client
+    doesn't know (a newer app's) are kept, and junk is ignored."""
+    async def scenario(api, tokens, db):
+        import asyncio
+        h = auth(tokens["a"])
+        put = lambda prefs: api.put("/api/notifications/preferences", headers=h, json={"preferences": prefs})  # noqa: E731
+        await db.users.update_one({"id": "ua"}, {"$set": {"notification_preferences": {"from_a_newer_app": False}}})
+        await asyncio.gather(put({"weekly_summary": True}), put({"cover_wanted": False}), put({"vehicle_priced": False}))
+        last = (await put({"nonsense": True, "weekly_summary": "yes"})).json()["preferences"]
+        stored = (await db.users.find_one({"id": "ua"}))["notification_preferences"]
+        return last, stored
+
+    last, stored = run(monkeypatch, scenario)
+    assert last == {"cover_offer_received": True, "cover_wanted": False, "vehicle_priced": False, "weekly_summary": True}
+    assert stored == {"from_a_newer_app": False, "weekly_summary": True, "cover_wanted": False, "vehicle_priced": False}
 
 
 def test_saved_search_alerts_respect_rights(monkeypatch):
