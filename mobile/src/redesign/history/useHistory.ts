@@ -32,8 +32,8 @@ async function saveCsv(csv: string, name: string) {
 }
 
 export function useHistory() {
-  const load = useScopedLoad(async () => {
-    const r: any = await apiFetch("/api/history");
+  const load = useScopedLoad(async (signal) => {
+    const r: any = await apiFetch("/api/history", { signal });
     return { rows: (r?.submissions ?? []) as Row[], now: new Date() };
   });
   const rows = load.data?.rows;
@@ -57,7 +57,7 @@ export function useHistory() {
     saveCsv(toCsv(v.shown), `tradeapp-history-${now.toISOString().slice(0, 10)}.csv`).catch((e) => toast.error("Couldn't export the CSV", e));
   };
 
-  return { loading: !rows && !load.error, error: rows ? null : load.error, reload: load.reload, ...v, tf, setTf, chip, setChip, q, setQ, custom, setCustom, months, exportCsv };
+  return { loading: !rows && !load.error, error: rows ? null : load.error, refreshError: rows ? load.error : null, reload: load.reload, ...v, tf, setTf, chip, setChip, q, setQ, custom, setCustom, months, exportCsv };
 }
 
 export type History = ReturnType<typeof useHistory>;

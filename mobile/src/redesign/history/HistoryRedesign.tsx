@@ -79,6 +79,12 @@ function Filters({ h }: { h: History }) {
   const t15 = { borderColor: t.divider };
   return (
     <>
+      {h.refreshError ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }} testID="history-refresh-error">
+          <Text style={[body(400), { flex: 1, fontSize: 13, color: t.muted }]}>{"Couldn't refresh your history. Showing what loaded before."}</Text>
+          <Btn label="Retry" onPress={h.reload} testID="history-refresh-retry" />
+        </View>
+      ) : null}
       <Text style={[heading(600), { fontSize: 20, color: t.text }]} testID="history-summary">{h.summary}</Text>
       <TextInput value={h.q} onChangeText={h.setQ} placeholder="Search reference, make, model or VIN" placeholderTextColor={t.muted}
         autoCorrect={false} testID="history-search"

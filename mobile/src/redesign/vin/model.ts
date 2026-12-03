@@ -1,4 +1,4 @@
-/** VIN reports: the checks before an order is sent, and what to make of an order whose answer was lost. */
+/** VIN reports: the checks before an order is sent, the key for one press of Order, and what an order's state means. */
 export const CARTRUST = "kredo_cartrust";
 
 export type Order = { id: string; make?: string; vin?: string; report_type?: string; report_label?: string; status?: string; ordered_at?: string; error?: string | null };
@@ -17,14 +17,18 @@ export function missing(f: Form) {
   return null;
 }
 
-/** A failure that may still have placed the order (timeout, network, 5xx): the list must be checked before a retry. */
+/** A failure that may still have placed the order (timeout, network, 408, 5xx): its outcome must be looked up. */
 export const ambiguous = (e: any) => {
   const status = e?.status;
   return typeof status !== "number" || status === 408 || status >= 500;
 };
 
-/** After an ambiguous failure: the order that appeared in the reloaded list for this VIN and report, if any. */
-export function reconciled(before: Order[], after: Order[], vin: string, type: string): Order | null {
-  const known = new Set(before.map((o) => o.id));
-  return after.find((o) => !known.has(o.id) && (o.vin || "").toUpperCase() === vin.toUpperCase() && o.report_type === type) ?? null;
+/** The key for one press of Order (the server's request_id: letters, digits and dashes). A retry of that press
+ * sends the same key, so the server returns the order already made instead of ordering again (#244). */
+export const newRequestId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+/** What the form shows for an order the server has: done (ready or processing), or the provider's failure. */
+export function outcomeOf(o: Order): { done: "ready" | "pending" } | { failed: string } {
+  if (o.status === "failed" || o.status === "expired") return { failed: `The order failed: ${o.error || "the provider returned no report."}` };
+  return { done: o.status === "completed" ? "ready" : "pending" };
 }

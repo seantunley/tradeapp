@@ -2,7 +2,7 @@
 import { describe, expect, it } from "@jest/globals";
 
 import { cell, range, statusOf, toCsv, view } from "@/src/redesign/history/model";
-import { ambiguous, missing, reconciled } from "@/src/redesign/vin/model";
+import { ambiguous, missing, newRequestId, outcomeOf } from "@/src/redesign/vin/model";
 
 const NOW = new Date(2026, 11, 3); // 3 December 2026
 const M = 2026 * 12 + 11;
@@ -71,14 +71,21 @@ describe("VIN report order checks", () => {
     expect(missing({ ...ok, pick: "outvin" })?.[0]).toBe("Report required");
     expect(missing({ ...ok, reports: [] })?.[0]).toBe("Report required"); // the make's list hasn't arrived
   });
-  it("a lost answer is checked against the list before a retry (#244)", () => {
+  it("a lost answer (network, timeout, 408, 5xx) is looked up, a refusal is not (#244)", () => {
     expect(ambiguous({})).toBe(true); // network or timeout: no status
+    expect(ambiguous({ status: 408 })).toBe(true);
     expect(ambiguous({ status: 502 })).toBe(true);
     expect(ambiguous({ status: 400 })).toBe(false);
-    const before = [{ id: "o1", vin: "VIN1", report_type: "vin_history" }];
-    expect(reconciled(before, before, "VIN1", "vin_history")).toBeNull();
-    const after = [{ id: "o2", vin: "VIN1", report_type: "vin_history", status: "pending" }, ...before];
-    expect(reconciled(before, after, "vin1", "vin_history")?.id).toBe("o2");
-    expect(reconciled(before, after, "VIN1", "outvin")).toBeNull();
+    expect(ambiguous({ status: 404 })).toBe(false);
+  });
+  it("each press gets its own key in the server's request_id format (#244)", () => {
+    const a = newRequestId();
+    expect(a).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+    expect(newRequestId()).not.toBe(a);
+  });
+  it("an order the server has shows its real state (#244)", () => {
+    expect(outcomeOf({ id: "o1", status: "completed" })).toEqual({ done: "ready" });
+    expect(outcomeOf({ id: "o1", status: "pending" })).toEqual({ done: "pending" });
+    expect(outcomeOf({ id: "o1", status: "failed", error: "No data" })).toEqual({ failed: "The order failed: No data" });
   });
 });

@@ -1,9 +1,11 @@
 /**
  * VIN reports: the dealer's orders (useScopedLoad: per user and acting dealership, on focus, error told from empty) and
  * the order form. Same endpoints and checks as today's screens; the reports offered are the ones the make supports, and
- * Order waits for that list. Orders cost vendor money, so an order whose answer was lost (timeout, network, 5xx) is
- * looked for in a fresh list before another can be sent. The screen is keyed by scope, so forms and pending actions
- * reset on a change. No prices (billing is removed, #47).
+ * Order waits for that list. Orders cost vendor money, so each press of Order carries its own request_id: an order
+ * whose answer was lost (timeout, network, 408, 5xx) is looked up by that key, and Try again resends the same key, so
+ * the server returns the order already made instead of ordering twice (#244). Until it is found the form says it
+ * couldn't confirm the order, never that it didn't go through. The screen is keyed by scope, so forms and pending
+ * actions reset on a change. No prices (billing is removed, #47).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -14,15 +16,18 @@ import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { useScopedLoad } from "../useScopedLoad";
-import { ambiguous, CARTRUST, missing, reconciled, type Order, type Report } from "./model";
+import { ambiguous, CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
 
 export type { Order } from "./model";
+
+/** One press of Order: its key and what it asked for (resent unchanged by Try again). */
+type Attempt = { id: string; body: Record<string, unknown> };
 
 export function useVinReports() {
   const router = useRouter();
   const owner = useAuth().user?.id;
-  const orders = useScopedLoad(async () => {
-    const r: any = await apiFetch("/api/vin-reports/mine");
+  const orders = useScopedLoad(async (signal) => {
+    const r: any = await apiFetch("/api/vin-reports/mine", { signal });
     return (Array.isArray(r?.orders) ? r.orders : []) as Order[];
   });
   const [makes, setMakes] = useState<string[]>([]);
@@ -35,31 +40,32 @@ export function useVinReports() {
   const [pick, setPick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<null | "pending" | "ready">(null);
-  /** An order whose answer was lost: the list as it was, and what was ordered. */
-  const [check, setCheck] = useState<{ before: Order[] | null; vin: string; type: string } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  /** A press whose answer was lost and whose order hasn't been found yet. */
+  const [unsure, setUnsure] = useState<Attempt | null>(null);
   const ordering = useRef(false);
 
   /** A new make: no report chosen, and Order waits, until that make's list arrives. */
   const setMake = (m: string) => { setMakeRaw(m); setPick(null); };
 
   useEffect(() => {
-    let live = true;
-    apiFetch("/api/vin-reports/makes").then((r: any) => live && Array.isArray(r?.makes) && setMakes(r.makes)).catch(() => {});
-    return () => { live = false; };
+    const c = new AbortController();
+    apiFetch("/api/vin-reports/makes", { signal: c.signal }).then((r: any) => !c.signal.aborted && Array.isArray(r?.makes) && setMakes(r.makes)).catch(() => {});
+    return () => c.abort();
   }, []);
 
   useEffect(() => {
     if (!make) return;
-    let live = true;
-    apiFetch(`/api/vin-reports/available?make=${encodeURIComponent(make)}`)
+    const c = new AbortController();
+    apiFetch(`/api/vin-reports/available?make=${encodeURIComponent(make)}`, { signal: c.signal })
       .then((r: any) => {
-        if (!live) return;
+        if (c.signal.aborted) return;
         const list: Report[] = Array.isArray(r?.reports) ? r.reports : [];
         setAvail({ make, list });
         setPick((p) => p ?? list[0]?.id ?? null);
       })
-      .catch(() => live && setAvail({ make, list: [], failed: true }));
-    return () => { live = false; };
+      .catch(() => !c.signal.aborted && setAvail({ make, list: [], failed: true }));
+    return () => c.abort();
   }, [make, tries]);
 
   // A disc scanned for this form, left for this user on this screen (takeScan, #225).
@@ -78,62 +84,83 @@ export function useVinReports() {
 
   const ready = !!make && avail?.make === make && !avail.failed;
   const reports = ready ? avail!.list : [];
-  const checking = !!check && orders.data === check.before; // the fresh list hasn't arrived yet
-  const found = check && !checking ? reconciled(check.before ?? [], orders.data ?? [], check.vin, check.type) : null;
-  const placed = found && found.status !== "failed" ? found : null;
 
   const clearForm = () => { setVin(""); setPlate(""); setKm(""); setMakeRaw(""); setPick(null); };
 
-  const order = async () => {
-    if (ordering.current || checking) return;
-    const gap = missing({ vin, make, pick, plate, km, reports });
-    if (gap) { toast.warning(gap[0], gap[1]); return; }
+  /** The server has an order for the press: show its real state. */
+  const settle = (o: Order) => {
+    setUnsure(null);
+    orders.reload();
+    const out = outcomeOf(o);
+    if ("failed" in out) { setFailed(out.failed); return; }
+    setDone(out.done);
+    clearForm();
+  };
+
+  /** Look the press's order up by its key; nothing found keeps the form unsure (Check again / Try again). */
+  const lookUp = async (a: Attempt) => {
+    if (ordering.current) return;
     ordering.current = true;
     setBusy(true);
-    setCheck(null);
-    const sent = { vin: vin.trim().toUpperCase(), type: pick as string };
     try {
-      const r: any = await apiFetch("/api/vin-reports/order", {
-        method: "POST",
-        body: JSON.stringify({
-          make, vin: sent.vin, report_type: sent.type,
-          ...(pick === CARTRUST ? { registration_number: plate.replace(/\s+/g, "").toUpperCase(), mileage: Number(km.replace(/\D/g, "")), vehicle_condition: "Used" } : {}),
-        }),
-      });
-      setDone(r?.async_pending ? "pending" : "ready");
-      clearForm();
-      orders.reload();
-    } catch (e: any) {
-      const raw = String(e?.message || e || "");
-      if (ambiguous(e)) {
-        // It may have gone through: check the list before another order can be sent.
-        setCheck({ before: orders.data, ...sent });
-        orders.reload();
-        toast.error("Couldn't confirm the order", `${raw}\n\nChecking your reports before you can order again.`);
-      } else if (e?.status === 404) {
-        toast.error("No report available", "The provider has no record for this VIN. Check the VIN and try again.");
-      } else {
-        toast.error("Report couldn't be ordered", raw);
-      }
+      const r: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(a.id)}`);
+      if (r?.order) settle(r.order);
+    } catch {
+      // still unconfirmed: the form keeps offering Check again and Try again
     } finally {
       ordering.current = false;
       setBusy(false);
     }
   };
 
-  const doneKind = done ?? (placed ? (placed.status === "completed" ? "ready" : "pending") : null);
-  /** What the check found when nothing was placed: the provider's failure, or that it never arrived. */
-  const checkNote = !check ? null : checking ? (orders.error ? "Couldn't check your reports. Retry before ordering again." : "Checking whether the order went through…")
-    : placed ? null : found?.error ? `The order failed: ${found.error}` : "The order didn't go through. You can order again.";
+  const send = async (a: Attempt) => {
+    if (ordering.current) return;
+    ordering.current = true;
+    setBusy(true);
+    setFailed(null);
+    let lost = false;
+    try {
+      const r: any = await apiFetch("/api/vin-reports/order", { method: "POST", body: JSON.stringify({ ...a.body, request_id: a.id }) });
+      settle(r?.order ?? { id: "", status: r?.async_pending ? "pending" : "completed" });
+    } catch (e: any) {
+      const raw = String(e?.message || e || "");
+      if (ambiguous(e)) {
+        lost = true;
+        setUnsure(a);
+        toast.error("Couldn't confirm the order", `${raw}\n\nChecking whether it was placed.`);
+      } else {
+        setUnsure(null);
+        if (e?.status === 404) toast.error("No report available", "The provider has no record for this VIN. Check the VIN and try again.");
+        else toast.error("Report couldn't be ordered", raw);
+      }
+    } finally {
+      ordering.current = false;
+      setBusy(false);
+    }
+    if (lost) await lookUp(a);
+  };
+
+  const order = () => {
+    if (unsure) return;
+    const gap = missing({ vin, make, pick, plate, km, reports });
+    if (gap) { toast.warning(gap[0], gap[1]); return; }
+    send({
+      id: newRequestId(),
+      body: {
+        make, vin: vin.trim().toUpperCase(), report_type: pick,
+        ...(pick === CARTRUST ? { registration_number: plate.replace(/\s+/g, "").toUpperCase(), mileage: Number(km.replace(/\D/g, "")), vehicle_condition: "Used" } : {}),
+      },
+    });
+  };
 
   return {
-    loading: orders.loading, error: orders.data ? null : orders.error, reload: orders.reload,
+    loading: orders.loading, error: orders.data ? null : orders.error, refreshError: orders.data ? orders.error : null, reload: orders.reload,
     orders: orders.data ?? [], makes, reports, reportsLoading: !!make && avail?.make !== make,
     reportsFailed: !!make && avail?.make === make && !!avail.failed, retryReports: () => { setAvail(null); setTries((n) => n + 1); },
-    checkFailed: checking && !!orders.error,
-    vin, setVin, plate, setPlate, km, setKm, make, setMake, pick, setPick, busy,
-    canOrder: !busy && !checking && ready && reports.some((r) => r.id === pick),
-    checkNote, checking, done: doneKind, again: () => { setDone(null); setCheck(null); clearForm(); },
+    vin, setVin, plate, setPlate, km, setKm, make, setMake, pick, setPick, busy, failed,
+    canOrder: !busy && !unsure && ready && reports.some((r) => r.id === pick),
+    unsure: !!unsure, checkAgain: () => unsure && lookUp(unsure), tryAgain: () => unsure && send(unsure),
+    done, again: () => { setDone(null); setFailed(null); clearForm(); },
     order, download: (o: Order) => openVinReportPdf(o, "download").catch((e) => toast.error("Couldn't open the report PDF", e)),
     scan: () => router.push({ pathname: "/(app)/scan", params: { returnPath: "vinReports" } } as never),
   };

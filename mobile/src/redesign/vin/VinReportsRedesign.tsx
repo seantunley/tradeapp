@@ -53,6 +53,12 @@ function List({ v, phone }: { v: VinReports; phone: boolean }) {
         {"Accident & claim history, ownership and spec reports, linked to the VIN."}
       </Text>
       {v.orders.map((o) => <Row key={o.id} o={o} v={v} phone={phone} />)}
+      {v.refreshError ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }} testID="vin-refresh-error">
+          <Text style={[body(400), { flex: 1, fontSize: 13, color: t.muted }]}>{"Couldn't refresh your VIN reports. Showing what loaded before."}</Text>
+          <Btn label="Retry" onPress={v.reload} testID="vin-refresh-retry" />
+        </View>
+      ) : null}
       {v.error ? (
         <View style={{ paddingVertical: 24, alignItems: "center", gap: 10 }}>
           <Text style={[body(400), { fontSize: 14, color: t.muted }]}>{"Couldn't load your VIN reports."}</Text>
@@ -119,14 +125,22 @@ function Form({ v, phone }: { v: VinReports; phone: boolean }) {
               ) : null}
             </View>
           </Box>
-          {v.checkNote ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Text style={[body(400), { flex: 1, fontSize: 13, lineHeight: 19, color: t.text }]} testID="vin-check">{v.checkNote}</Text>
-              {v.checkFailed ? <Btn label="Retry" onPress={v.reload} testID="vin-check-retry" /> : null}
+          {v.failed ? <Text style={[body(400), { fontSize: 13, lineHeight: 19, color: t.danger }]} testID="vin-failed">{v.failed}</Text> : null}
+          {v.unsure ? (
+            <View style={{ gap: 10 }} testID="vin-unsure">
+              <Text style={[body(400), { fontSize: 13, lineHeight: 19, color: t.text }]}>
+                {v.busy ? "Checking whether the order was placed…"
+                  : "We couldn't confirm this order yet. Check again, or try again: trying again can't order it twice."}
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <View style={{ flex: 1 }}><Btn label="Check again" onPress={v.checkAgain} disabled={v.busy} style={{ minHeight: 44 }} testID="vin-check-again" /></View>
+                <View style={{ flex: 1 }}><Btn label="Try again" onPress={v.tryAgain} disabled={v.busy} style={{ minHeight: 44 }} testID="vin-try-again" /></View>
+              </View>
             </View>
-          ) : null}
-          <Btn kind="primary" label={v.busy ? "Ordering…" : "Order report"} disabled={!v.canOrder} onPress={v.order} size={17}
-            style={{ minHeight: 48, marginTop: 2 }} testID="vin-order" />
+          ) : (
+            <Btn kind="primary" label={v.busy ? "Ordering…" : "Order report"} disabled={!v.canOrder} onPress={v.order} size={17}
+              style={{ minHeight: 48, marginTop: 2 }} testID="vin-order" />
+          )}
         </>
       )}
     </View>
