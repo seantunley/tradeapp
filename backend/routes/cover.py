@@ -340,9 +340,9 @@ async def place_cover_offer(
     if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
         raise HTTPException(400, f"Enter a cover between R{COVER_MIN_ZAR:,} and R{COVER_MAX_ZAR:,}.")
     # A cover is an offer on a car still on offer (#161): not one withdrawn for an edit, nor one past its
-    # window.
-    from core.deals import compute_bucket
-    if compute_bucket(sub) in ("archived", "retracted"):
+    # window, nor one whose outcome is recorded. Checked here for a quick answer, and again under the lock below.
+    from core.deals import open_for_cover
+    if not open_for_cover(sub):
         raise HTTPException(409, "This vehicle is no longer open for cover.")
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
@@ -353,6 +353,10 @@ async def place_cover_offer(
     try:
         async with write_guard(current.get("dealership_id"), current):  # the right to act for it, checked again
             await docstore.lock(cover_state_lock(sub_id))
+            # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
+            # means no cover, new or renewed (#231).
+            if not open_for_cover(await db.submissions.find_one({"id": sub_id}, {"_id": 0}) or {}):
+                raise HTTPException(409, "This vehicle is no longer open for cover.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
             if existing:
                 if existing.get("status") in ("accepted", "closed"):
@@ -368,7 +372,8 @@ async def place_cover_offer(
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
                     {"$set": {"price_zar": price, "note": note, "terms": payload.terms, "status": "active",
-                              "updated_at": now_iso, "history": prev_history}},
+                              "updated_at": now_iso, "history": prev_history},
+                     "$unset": {"expired_at": ""}},  # a renewed cover is no longer expired (#232 review)
                 )
                 if not res.modified_count:
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
