@@ -6,7 +6,8 @@ the change it reports, then delivered by a worker, so a crash between the two ca
 - **At least once:** the worker claims a due row with a lease (compare-and-set on its token, the lease timed from the
   claim itself), sends it with no transaction open and within SEND_TIMEOUT_S (well inside the lease, so a slow send
   can't overlap a second worker's), and marks it sent under the same token. A failure backs off (30 s doubling, at
-  most an hour); after MAX_ATTEMPTS the row is marked dead and kept for the operations console, never dropped.
+  most an hour); after MAX_ATTEMPTS the row is marked dead and kept, never dropped, and SUPPORT_EMAIL is emailed once with its
+  key and last error (_tell_support, #241); no admin screen lists dead rows.
   Delivery is at least once, not exactly once: a worker that dies after a provider accepted a message but before
   marking the row sent sends it again when the lease runs out, and a send that times out may already have reached
   the provider and is still retried (push providers take no idempotency key). A provider that refuses a notice for
@@ -119,8 +120,28 @@ async def _deliver(row: dict, token: str) -> bool:
                   "last_error": error or "sender said no"}
         if payload is not None:
             update["payload"] = payload
-    await db[COLL].update_one({"id": row["id"], "lease_token": token}, {"$set": update})
+    res = await db[COLL].update_one({"id": row["id"], "lease_token": token}, {"$set": update})
+    if update.get("status") == "dead" and res.modified_count:  # once: only the worker holding the lease gets here
+        await _tell_support(row["id"], update["last_error"])
     return ok
+
+
+async def _tell_support(key: str, error: str) -> None:
+    """A notice given up on: email support its key and the last error (never its contents, which can hold personal
+    details). Sent directly, not through the outbox, so a failure here can't queue another notice; it is only logged."""
+    import html
+    from core.config import SUPPORT_EMAIL
+    from core.util import send_email
+    try:
+        sent = await asyncio.wait_for(send_email(
+            to=SUPPORT_EMAIL, subject=f"TradeAPP notice not delivered: {key}",
+            html=f"<p>TradeAPP gave up on a notice after {MAX_ATTEMPTS} attempts.</p>"
+                 f"<p><b>Key:</b> {html.escape(key)}<br><b>Last error:</b> {html.escape(error)}</p>"
+                 "<p>The notice is kept in notify_outbox with status \"dead\".</p>"), SEND_TIMEOUT_S)
+    except Exception:  # noqa: BLE001 - logged below; the row is already recorded as dead
+        sent = False
+    if not sent:
+        logger.error("notify_outbox: support could not be told that %s is dead", key)
 
 
 async def drain(limit: int = BATCH) -> int:

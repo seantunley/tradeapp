@@ -1,0 +1,89 @@
+/**
+ * Redesigned sign-in (#211, review #241): one sign-in at a time, password or passkey, however it is started (a double
+ * press, Enter in the password field while signing in); the code step still follows a password that needs one.
+ * The flag-off screen (app/(auth)/login) is unchanged and covered by signIn.test.tsx.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import React from "react";
+import { Platform } from "react-native";
+
+import { SignInRedesign } from "@/src/redesign/auth/SignInRedesign";
+
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+const mockAuth = { login: jest.fn<any>(), passkeyLogin: jest.fn<any>(), finishSignIn: jest.fn<any>(), notice: null };
+
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
+jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
+jest.mock("@/src/redesign/fonts", () => ({
+  ...jest.requireActual<object>("@/src/redesign/fonts"),
+  useRedesignAssets: () => true,
+}));
+
+/** A login that stays in flight until `finish` is called. */
+function pendingLogin(result: unknown = null) {
+  let finish = () => {};
+  mockAuth.login.mockImplementation(() => new Promise((resolve) => { finish = () => resolve(result); }));
+  return () => act(async () => finish());
+}
+
+/** Press a button straight through its handler, so two presses can land before a re-render. */
+const tap = (id: string) => screen.getByTestId(id).props.onClick({ nativeEvent: {} });
+
+/** Enter in the password field, not waiting for the sign-in it starts. */
+const enter = () => { screen.getByTestId("login-password-input").props.onSubmitEditing(); };
+
+async function fill() {
+  await render(<SignInRedesign />);
+  await fireEvent.changeText(screen.getByTestId("login-email-input"), "dealer@example.com");
+  await fireEvent.changeText(screen.getByTestId("login-password-input"), "Correct-Horse-1");
+}
+
+describe("redesigned sign-in", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Platform.OS = "web";
+    (globalThis as any).window = globalThis;
+    (globalThis as any).PublicKeyCredential = function PublicKeyCredential() {};
+  });
+
+  test("a double press signs in once", async () => {
+    const finish = pendingLogin();
+    await fill();
+    await act(async () => { tap("login-submit-button"); tap("login-submit-button"); }); // before the button re-renders disabled
+    expect(mockAuth.login).toHaveBeenCalledTimes(1);
+    await finish();
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+  });
+
+  test("the passkey can't start while a password sign-in is in flight", async () => {
+    const finish = pendingLogin();
+    await fill();
+    await act(async () => { tap("login-submit-button"); tap("login-passkey-button"); });
+    expect(mockAuth.login).toHaveBeenCalledTimes(1);
+    expect(mockAuth.passkeyLogin).not.toHaveBeenCalled();
+    await finish();
+  });
+
+  test("Enter in the password field while signing in doesn't start another", async () => {
+    const finish = pendingLogin();
+    await fill();
+    await act(async () => { tap("login-submit-button"); });
+    await act(async () => { enter(); }); // the button is disabled now; Enter isn't
+    expect(mockAuth.login).toHaveBeenCalledTimes(1);
+    await finish();
+    // Free again once it has finished.
+    await act(async () => { enter(); });
+    expect(mockAuth.login).toHaveBeenCalledTimes(2);
+  });
+
+  test("a password that needs a code still shows the code step", async () => {
+    const finish = pendingLogin({ method: "totp", ticket: "t1" });
+    await fill();
+    await act(async () => { enter(); });
+    await finish();
+    expect(await screen.findByTestId("second-step")).toBeTruthy();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+});
