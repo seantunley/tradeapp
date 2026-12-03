@@ -12,6 +12,8 @@
  * article column.
  */
 import React from "react";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { SupportRedesign } from "@/src/redesign/support/SupportRedesign";
 import {
   View,
   Text,
@@ -173,7 +175,12 @@ function BlockView({ block }: { block: Block }) {
 }
 
 // --- Page -----------------------------------------------------------------
-export default function SupportScreen() {
+/** Dealer portal redesign (#211): the design's Support (#3b) while the flag is on. */
+export default function SupportEntry() {
+  return REDESIGN ? <SupportRedesign /> : <SupportScreen />;
+}
+
+function SupportScreen() {
   return (
     <ScrollView
       style={styles.outer}

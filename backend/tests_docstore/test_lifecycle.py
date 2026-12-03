@@ -102,6 +102,28 @@ def test_request_dealer_access(monkeypatch):
     assert sent and sent[0]["subject"] == "Dealer access request: Northcliff Motors & Co" and "Northcliff Motors &amp; Co" in sent[0]["html"]
 
 
+def test_support_feedback(monkeypatch):
+    """#211 step 8: feedback is emailed to support with who sent it, escaped; signed-in dealers only."""
+    sent = []
+
+    async def fake_send(**kw):
+        sent.append(kw)
+        return True
+
+    async def scenario(api, tokens, db):
+        from core import util
+        monkeypatch.setattr(util, "send_email", fake_send)
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A"}}})
+        anon = (await api.post("/api/support/feedback", json={"message": "Hello there"})).status_code
+        ok = (await api.post("/api/support/feedback", headers=auth(tokens["a"]), json={"message": "Add <dark> mode\nplease", "page": "/support"})).status_code
+        empty = (await api.post("/api/support/feedback", headers=auth(tokens["a"]), json={"message": " "})).status_code
+        return anon, ok, empty
+
+    anon, ok, empty = run(monkeypatch, scenario)
+    assert anon == 401 and ok == 200 and empty == 422
+    assert sent[0]["subject"] == "App feedback from Ann A" and "Add &lt;dark&gt; mode<br>please" in sent[0]["html"]
+
+
 def test_cover_offer_gating(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])

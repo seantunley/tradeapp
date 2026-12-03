@@ -1,0 +1,18 @@
+/** Support's contact details and FAQ (#211). Contacts are today's (owner's decision, 3 December 2026): change them here. */
+export const CONTACT = {
+  whatsapp: "27848819073", // country code, no "+"
+  phone: "+27 84 881 9073",
+  email: "dave@fourbuy.co.za",
+  hours: "Mon–Fri 08:00–17:00 · Sat 08:00–13:00",
+};
+
+/** The prototype's questions and answers; "What does a submission cost?" is left out while there are no fees (#209). */
+export const FAQ: [string, string][] = [
+  ["How does blind cover work?", "Dealers place a number on your vehicle without seeing anyone else's. You see every cover and choose one, or decline all."],
+  ["Does TradeAPP buy my vehicle?", "No. TradeAPP values the vehicle. Buyers are always other dealers who place cover."],
+  ["How long do covers stay open?", "14 days from when each dealer places it. We warn you before they expire."],
+  ["Who can give cover?", "Managers and pricing agents at verified dealerships."],
+];
+
+export const matchesFaq = (q: string, [question, answer]: [string, string]) =>
+  !q.trim() || `${question} ${answer}`.toLowerCase().includes(q.trim().toLowerCase());
