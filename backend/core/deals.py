@@ -198,6 +198,7 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         s["top_cover_id"] = top.get("id") if top else None
         s["top_cover_zar"] = top.get("price_zar") if top else None
         s["top_cover_by"] = names.get(top.get("agent_user_id")) if top else None
+        s["top_cover_version"] = (top.get("updated_at") or top.get("created_at")) if top else None  # confirmed at sale (#231)
         bought = ((s.get("deal") or {}).get("buyer") or {}).get("cover_id")
         won = next((c for c in covers if c.get("id") == bought), None) if bought else None
         s["deal_buyer_name"] = names.get(won.get("agent_user_id")) if won else None

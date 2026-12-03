@@ -208,6 +208,7 @@ def test_board_top_cover_is_open_and_stable(monkeypatch):
     s, empty = run(monkeypatch, scenario)
     assert (s["highest_cover_zar"], s["highest_cover_id"], s["cover_count"]) == (130000, "x", 4)
     assert (s["top_cover_id"], s["top_cover_zar"], s["open_cover_count"]) == ("b", 120000, 2)
+    assert s["top_cover_version"] == t(3)
     assert s["deal_buyer_name"] == "Ann A"
     assert (empty["cover_count"], empty["top_cover_id"], empty["highest_cover_zar"]) == (0, None, None)
 

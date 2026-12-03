@@ -25,6 +25,11 @@ export function card(s: Row) {
   const n = s.cover_count ?? 0;
   const stage = stageOf(s, n);
   const price = s.status === "priced" ? s.price : null;
+  // A car still to decide shows the cover the quick sale would take (open: active and in date); a decided one shows
+  // the highest it was offered (#236).
+  const open = stage === "await" || stage === "decide";
+  const best = open ? s.top_cover_zar : s.highest_cover_zar;
+  const by = open ? s.top_cover_by : s.highest_cover_by;
   const line2 = stage === "await" ? (n ? `${plural(n, "cover")} in · TradeAPP valuing` : "TradeAPP valuing")
     : stage === "decide" ? `${price ? `Valuation ${rand(price)}` : "No valuation"} · ${plural(n, "cover")}`
       : stage === "done" ? `Sold to ${soldTo(s)}${s.deal?.sale_price_zar ? ` · ${rand(s.deal.sale_price_zar)}` : ""}`
@@ -34,10 +39,10 @@ export function card(s: Row) {
     title: [s.year_registered ?? s.year, s.make_name, s.model_name].filter(Boolean).join(" "),
     deriv: s.derivative_name ?? "", ref: s.reference ?? "",
     meta: [s.derivative_name, s.mileage != null ? km(s.mileage) : null].filter(Boolean).join(" · "),
-    best: s.highest_cover_zar ? rand(s.highest_cover_zar) : "—",
-    bestKey: s.highest_cover_zar ? `Top cover: ${s.highest_cover_by || "a dealer"}` : "No covers yet",
+    best: best ? rand(best) : "—",
+    bestKey: best ? `Top cover: ${by || "a dealer"}` : n && open ? "No open covers" : "No covers yet",
     valuation: price ? randK(price) : s.status === "declined" ? "None" : "…",
-    topCover: s.highest_cover_zar ? randK(s.highest_cover_zar) : "—",
+    topCover: best ? randK(best) : "—",
     covers: String(n),
     line2,
     thumbnail: s.thumbnail as string | null,
@@ -59,7 +64,7 @@ export const quickBody = (s: Row, done: boolean) =>
   done
     ? (s.top_cover_id && s.top_cover_zar
       ? { done: true, sold: true, sale_price_zar: s.top_cover_zar,
-        buyer: { kind: "cover", cover_id: s.top_cover_id, expected_price_zar: s.top_cover_zar } }
+        buyer: { kind: "cover", cover_id: s.top_cover_id, expected_price_zar: s.top_cover_zar, expected_version: s.top_cover_version ?? null } }
       : null)
     : { done: false, no_deal_reason: null };
 
