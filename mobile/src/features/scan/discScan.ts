@@ -3,9 +3,11 @@
  * on-device parser for a barcode), hand the result to Submit, a car's "attach disc" or a VIN report through storage,
  * and where to go back to.
  *
- * The hand-over (#240) is one stored entry, tagged with the signed-in user and the time: takeScan gives it only to that
- * user within STASH_MS and removes it as it reads (one reader at a time), so a disc and its photo never outlive the
- * hand-over or reach another account on a shared phone. Sign-out clears it too (AuthContext).
+ * The hand-over (#240) is one stored entry, tagged with the signed-in user, this app session, the screen it is for
+ * (scanTarget) and the time. takeScan gives it only to that user, in this session, on that screen, within STASH_MS,
+ * and removes it as it reads. Every storage operation (stash, clear, take) runs through one queue, in the order
+ * called, so a clear or a take can't interleave with a write. Sign-out (endScanSession) starts a new session and
+ * clears the entry: a write still queued from before is dropped, and nothing written earlier can be read after.
  */
 import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk, type LicenseDiskInfo } from "@/src/utils/licenseDisk";
@@ -48,30 +50,59 @@ export async function decodePhoto(dataUrl: string): Promise<DiscScan> {
   return d;
 }
 
-/** Leave the scan for `owner` (the signed-in user's id) to pick up with takeScan. */
-export async function stashScan(scan: DiscScan, owner: string | null | undefined) {
-  if (!owner) return;
-  await storage.setItem(STASH_KEY, JSON.stringify({ owner, at: Date.now(), ...scan }));
+let queue: Promise<unknown> = Promise.resolve();
+/** Run `op` after every storage operation queued before it. */
+function serial<T>(op: () => Promise<T>): Promise<T> {
+  const next = queue.then(op);
+  queue = next.catch(() => null);
+  return next;
 }
 
-export async function clearScan() {
+let session = Math.random().toString(36).slice(2);
+
+async function removeAll() {
   for (const k of [STASH_KEY, ...OLD_KEYS]) await storage.removeItem(k);
 }
 
-let queue: Promise<unknown> = Promise.resolve();
-/** The scan left for `owner`, removed as it is read: one reader at a time, so two screens can't both take it. Null
- * when there is none, it was left by someone else, or it is older than STASH_MS. */
-export function takeScan(owner: string | null | undefined): Promise<DiscScan | null> {
-  const next = queue.then(async () => {
+/** The screen a scan is handed to: a car's attach disc, a VIN report, or Submit (the default). */
+export function scanTarget(params: { returnPath?: string; submissionId?: string }): string {
+  if (params?.returnPath === "attachDisk" && params?.submissionId) return `attach:${params.submissionId}`;
+  return params?.returnPath === "vinReports" ? "vinReports" : "submit";
+}
+
+/** Leave the scan for `owner` on the screen `target`. `current` is asked when the write's turn comes: a scan
+ * superseded meanwhile (Re-scan, the screen left) is not written. Throws when the write fails. */
+export function stashScan(scan: DiscScan, to: { owner: string | null | undefined; target: string; current?: () => boolean }): Promise<boolean> {
+  const mine = session;
+  return serial(async () => {
+    if (!to.owner || mine !== session || (to.current && !to.current())) return false;
+    const ok = await storage.setItem(STASH_KEY, JSON.stringify({ owner: to.owner, session: mine, target: to.target, at: Date.now(), ...scan }));
+    if (ok === false) throw new Error("The scan couldn't be saved on this device.");
+    return true;
+  });
+}
+
+export function clearScan(): Promise<void> {
+  return serial(removeAll);
+}
+
+/** Sign-out: a new session, and the entry cleared after anything already queued. */
+export function endScanSession(): Promise<void> {
+  session = Math.random().toString(36).slice(2);
+  return clearScan();
+}
+
+/** The scan left for `owner` on the screen `target`, removed as it is read. Null when there is none, or it was left
+ * by someone else, in an earlier session, for another screen, or more than STASH_MS ago. */
+export function takeScan(owner: string | null | undefined, target: string): Promise<DiscScan | null> {
+  return serial(async () => {
     const text = await storage.getItem<string>(STASH_KEY, "");
-    await clearScan();
+    await removeAll();
     let e: any = null;
     try { e = text ? JSON.parse(text) : null; } catch { e = null; }
-    if (!e || !owner || e.owner !== owner || !(Date.now() - e.at < STASH_MS)) return null;
+    if (!e || !owner || e.owner !== owner || e.session !== session || e.target !== target || !(Date.now() - e.at < STASH_MS)) return null;
     return { raw: e.raw || "", parsed: e.parsed ?? null, photo: e.photo ?? null } as DiscScan;
   });
-  queue = next.catch(() => null);
-  return next;
 }
 
 /** Where a finished scan goes back to: attaching a disc to a car, Submit, or a new VIN report (null: just go back). */

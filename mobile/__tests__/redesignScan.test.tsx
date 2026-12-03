@@ -25,7 +25,9 @@ jest.mock("react-native-svg", () => {
 jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
 
 // eslint-disable-next-line import/first
-import { decodePhoto, stashScan, takeScan, usableDisc } from "@/src/features/scan/discScan";
+import { clearScan, decodePhoto, endScanSession, stashScan, takeScan, usableDisc } from "@/src/features/scan/discScan";
+// eslint-disable-next-line import/first
+import { storage } from "@/src/utils/storage";
 // eslint-disable-next-line import/first
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
 
@@ -47,20 +49,56 @@ async function open() {
   await act(async () => {});
   jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5000); // past the settle window after opening
 }
+/** Let queued storage work (the hand-over queue) finish. */
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 describe("hand-over storage", () => {
-  test("is taken once, only by the account that scanned, and not when stale", async () => {
-    const scan = { raw: "%MVL1CC%", parsed: { vin: "X1" } as any, photo: "data:image/jpeg;base64,AA" };
-    await stashScan(scan, "u1");
-    expect(await takeScan("u2")).toBeNull(); // another account: removed, never given
-    expect(await takeScan("u1")).toBeNull();
-    await stashScan(scan, "u1");
-    const [a, b] = await Promise.all([takeScan("u1"), takeScan("u1")]);
+  const scan = { raw: "%MVL1CC%", parsed: { vin: "X1" } as any, photo: "data:image/jpeg;base64,AA" };
+  const u1 = { owner: "u1", target: "submit" };
+
+  test("is taken once, only by the account and screen it was left for, and not when stale", async () => {
+    await stashScan(scan, u1);
+    expect(await takeScan("u2", "submit")).toBeNull(); // another account: removed, never given
+    expect(await takeScan("u1", "submit")).toBeNull();
+    await stashScan(scan, { owner: "u1", target: "attach:sub-1" });
+    expect(await takeScan("u1", "vinReports")).toBeNull(); // left for a car's attach disc, not a VIN report
+    await stashScan(scan, u1);
+    const [a, b] = await Promise.all([takeScan("u1", "submit"), takeScan("u1", "submit")]);
     expect([a, b].filter(Boolean)).toEqual([scan]); // two readers at once: one gets it
-    await stashScan(scan, "u1");
-    const later = Date.now() + 11 * 60 * 1000;
-    jest.spyOn(Date, "now").mockReturnValue(later);
-    expect(await takeScan("u1")).toBeNull();
+    await stashScan(scan, u1);
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60 * 1000);
+    expect(await takeScan("u1", "submit")).toBeNull();
+    jest.restoreAllMocks();
+  });
+
+  test("stash, clear and take run in the order called, whatever the storage timing", async () => {
+    const first = stashScan(scan, u1);
+    const cleared = clearScan();
+    const second = stashScan({ ...scan, raw: "SECOND" }, u1);
+    const took = takeScan("u1", "submit");
+    await Promise.all([first, cleared, second]);
+    expect((await took)?.raw).toBe("SECOND"); // the clear removed the first, never the second
+    expect(await takeScan("u1", "submit")).toBeNull();
+  });
+
+  test("sign-out while a write is queued: nothing is written, and an earlier scan can't be read after", async () => {
+    await stashScan(scan, u1);
+    const pending = stashScan({ ...scan, raw: "LATE" }, u1);
+    await endScanSession();
+    expect(await pending).toBe(false);
+    expect(await storage.getItem("app.scan.stash", "")).toBe("");
+    await stashScan(scan, u1); // the same user signs in again: a new session, a fresh hand-over works
+    expect((await takeScan("u1", "submit"))?.raw).toBe(scan.raw);
+  });
+
+  test("a write superseded before its turn (Re-scan) is dropped; a failed write is reported", async () => {
+    let current = true;
+    const held = stashScan(scan, { ...u1, current: () => current });
+    current = false;
+    expect(await held).toBe(false);
+    expect(await takeScan("u1", "submit")).toBeNull();
+    jest.spyOn(storage, "setItem").mockResolvedValueOnce(false as never);
+    await expect(stashScan(scan, u1)).rejects.toThrow(/couldn't be saved/);
     jest.restoreAllMocks();
   });
 
@@ -121,9 +159,27 @@ describe("scan screen", () => {
     await open();
     await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+    await flush();
     expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/(app)/vehicle/[id]", params: { id: "sub-1", attach: "1" } });
     jest.restoreAllMocks();
-    expect((await takeScan("u1"))?.parsed).toEqual(GOOD.parsed);
+    expect((await takeScan("u1", "attach:sub-1"))?.parsed).toEqual(GOOD.parsed); // left for that car
+  });
+
+  test("a failed hand-over is said, and Continue works again", async () => {
+    mockFetch.mockResolvedValue(GOOD);
+    await open();
+    await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
+    await flush(); // the screen's opening clear has run
+    jest.spyOn(storage, "setItem").mockResolvedValueOnce(false as never);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+    await flush();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("disc-sheet")).toBeTruthy();
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+    await flush();
+    expect(mockRouter.replace).toHaveBeenCalledWith("/submit");
+    jest.restoreAllMocks();
+    expect((await takeScan("u1", "submit"))?.parsed).toEqual(GOOD.parsed);
   });
 
   test("camera permission denied: no camera, Capture and Enter details manually remain", async () => {

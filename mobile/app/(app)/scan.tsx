@@ -8,11 +8,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { colors, spacing, radius } from "@/src/theme";
-import { decodeLicenseDisk, summariseLicenseDisk } from "@/src/utils/licenseDisk";
+import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { apiFetch } from "@/src/api";
 
 import { useAuth } from "@/src/context/AuthContext";
-import { clearScan, scanReturnTarget, stashScan } from "@/src/features/scan/discScan";
+import { clearScan, scanReturnTarget, scanTarget, stashScan } from "@/src/features/scan/discScan";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
 
@@ -91,20 +91,16 @@ function ScanScreen() {
       parsed = parsedOverride && Object.keys(parsedOverride).length
         ? parsedOverride
         : decodeLicenseDisk(raw);
-      // --- DIAG (temporary): confirm what we are about to persist. Remove
-      //     once the native licence-disc "License Number" bug is pinned.
-      try {
-        console.log("[DIAG scan parsed-before-store keys]", Object.keys(parsed ?? {}));
-        console.log("[DIAG scan parsed-before-store]", JSON.stringify(parsed));
-      } catch (diagErr) {
-        console.log("[DIAG scan parsed-before-store] stringify-failed", diagErr);
-      }
-      console.log("License disk parsed:", summariseLicenseDisk(parsed));
-    } catch (e) {
-      console.log("decodeLicenseDisk failed", e);
+    } catch {
+      parsed = null; // the disc's details are never logged (#240)
     }
-    // One hand-over entry for this user (#240), read once by Submit, the car's attach disc or a VIN report.
-    await stashScan({ raw, parsed, photo: imageDataUrl || null }, owner);
+    // One hand-over entry for this user and the screen that asked (#240), read once there.
+    try {
+      await stashScan({ raw, parsed, photo: imageDataUrl || null }, { owner, target: scanTarget(params) });
+    } catch (e: any) {
+      toast.error("Couldn't keep the scan", e, "Scan the disc again.");
+      return;
+    }
     setTimeout(returnToCaller, 500);
   };
 

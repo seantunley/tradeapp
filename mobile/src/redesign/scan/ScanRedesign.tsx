@@ -19,7 +19,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
-import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, stashScan, usableDisc } from "@/src/features/scan/discScan";
+import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, scanTarget, stashScan, usableDisc } from "@/src/features/scan/discScan";
 import { body, heading, mono } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -110,6 +110,7 @@ export function ScanRedesign() {
   };
   const rescan = () => {
     generation.current += 1;
+    clearScan(); // after any hand-over already queued: nothing from the old scan is left behind
     reading.current = false;
     sending.current = false;
     openedAt.current = Date.now();
@@ -156,8 +157,15 @@ export function ScanRedesign() {
       }
       return;
     }
-    await stashScan(disc, owner);
-    if (gen === generation.current) router.replace((scanReturnTarget(params) ?? "/submit") as never);
+    // Written only if this scan is still current when its turn in the storage queue comes (#240).
+    try {
+      const kept = await stashScan(disc, { owner, target: scanTarget(params), current: () => gen === generation.current });
+      if (kept && gen === generation.current) router.replace((scanReturnTarget(params) ?? "/submit") as never);
+    } catch (e: any) {
+      if (gen === generation.current) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
+    } finally {
+      if (gen === generation.current) sending.current = false;
+    }
   };
 
   const p: any = disc?.parsed ?? {};

@@ -280,7 +280,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
       (async () => {
         // The scan left by /scan for this user, taken (and removed) once (#240). Either a raw PDF-417 string, OR an
         // OCR-only parsed payload (backend fallback) triggers auto-fill. The disc is no longer logged.
-        const scan = await takeScan(owner);
+        const scan = await takeScan(owner, "submit");
         const buf = scan?.raw ?? "";
         if (scan && (buf || scan.parsed)) {
           if (buf) setLicenseDisk(buf);

@@ -173,7 +173,7 @@ export default function VinReportsNewScreen() {
         //     Fed through `decodeLicenseDisk()` client-side. Older callers
         //     with only a VIN string also land here.
         // Taken and removed in one step, for this user only (#240).
-        const scan = await takeScan(owner);
+        const scan = await takeScan(owner, "vinReports");
         const buf = scan?.raw ?? "";
         let parsed: any = scan?.parsed ?? null;
         if (!parsed && buf) {

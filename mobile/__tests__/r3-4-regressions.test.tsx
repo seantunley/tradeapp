@@ -139,7 +139,7 @@ describe("vehicle actions", () => {
   });
 
   test("a stashed licence-disc scan is attached once and the stash is cleared", async () => {
-    await stashScan({ raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: "data:image/jpeg;base64,AAAA" }, "adm");
+    await stashScan({ raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: "data:image/jpeg;base64,AAAA" }, { owner: "adm", target: "attach:sub-1" });
     mockRoute = (path, init) => (init?.method === "PATCH" ? { submission: { id: "sub-1" }, vin: "AHTBB3HE300012345" } : { submission: { id: "sub-1" } });
     await renderHook(() => useVehicleActions(base({ attach: "1" }) as never));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Licence disc attached", expect.stringContaining("AHTBB3HE300012345")));
@@ -151,7 +151,7 @@ describe("vehicle actions", () => {
   });
 
   test("a scan another account left on this device is never attached (#240)", async () => {
-    await stashScan({ raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: null }, "someone-else");
+    await stashScan({ raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: null }, { owner: "someone-else", target: "attach:sub-1" });
     await renderHook(() => useVehicleActions(base({ attach: "1" }) as never));
     await waitFor(() => expect(toastWarning).toHaveBeenCalledWith("No scan detected", expect.any(String)));
     expect(calls("PATCH")).toHaveLength(0);

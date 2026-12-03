@@ -124,7 +124,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
           try {
             // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
             // (the route param can linger) and another account's scan is never attached.
-            const scan = await takeScan(owner);
+            const scan = await takeScan(owner, `attach:${id}`);
             const raw = scan?.raw ?? "";
             const photo = scan?.photo ?? "";
             if (!raw || !raw.trim()) {
