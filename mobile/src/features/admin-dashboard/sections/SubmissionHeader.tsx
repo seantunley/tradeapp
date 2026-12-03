@@ -1,5 +1,8 @@
 import { Image, Platform, Text, View } from "react-native";
-import { GitCompare, MessageCircle, Trash2, User } from "lucide-react-native";
+import GitCompare from "lucide-react-native/icons/git-compare";
+import MessageCircle from "lucide-react-native/icons/message-circle";
+import Trash2 from "lucide-react-native/icons/trash-2";
+import User from "lucide-react-native/icons/user";
 import { buildDealerMessage, buildWhatsappUrl } from "@/src/utils/whatsapp";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Badge, Button, ICON_STROKE, formatRand, useAdminUi, useNow } from "@/src/features/admin-shell/ui";

@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import { Banknote, Car, CircleCheck, Download, Gift, Inbox, PauseCircle, RefreshCw } from "lucide-react-native";
+import Banknote from "lucide-react-native/icons/banknote";
+import Car from "lucide-react-native/icons/car";
+import CircleCheck from "lucide-react-native/icons/circle-check";
+import Download from "lucide-react-native/icons/download";
+import Gift from "lucide-react-native/icons/gift";
+import Inbox from "lucide-react-native/icons/inbox";
+import PauseCircle from "lucide-react-native/icons/pause-circle";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { apiFetch } from "@/src/api";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import {

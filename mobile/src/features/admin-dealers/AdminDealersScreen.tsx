@@ -1,5 +1,6 @@
 import { View } from "react-native";
-import { Archive, Plus } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Plus from "lucide-react-native/icons/plus";
 import { useDealers } from "@/src/features/dealers/useDealers";
 import { DealersBody } from "@/src/features/dealers/sections/DealersBody";
 import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";

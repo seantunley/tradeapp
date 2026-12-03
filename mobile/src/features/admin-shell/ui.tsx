@@ -14,7 +14,10 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { ArrowDown, ArrowUp, ChevronsUpDown, type LucideIcon } from "lucide-react-native";
+import ArrowDown from "lucide-react-native/icons/arrow-down";
+import ArrowUp from "lucide-react-native/icons/arrow-up";
+import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
+import type { LucideIcon } from "lucide-react-native";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 
 export const ICON_STROKE = 1.75;

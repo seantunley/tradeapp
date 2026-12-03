@@ -1,5 +1,6 @@
 import { View, Text, TextInput } from "react-native";
-import { Pencil, Send } from "lucide-react-native";
+import Pencil from "lucide-react-native/icons/pencil";
+import Send from "lucide-react-native/icons/send";
 import { Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { TuValuesCard } from "@/src/components/vehicle/TuValuesCard";
 import { formatMoneyInput } from "@/src/utils/format";

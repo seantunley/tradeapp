@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import { HandCoins } from "lucide-react-native";
+import HandCoins from "lucide-react-native/icons/hand-coins";
 import { Card, EmptyState, Tabs, useAdminUi } from "@/src/features/admin-shell/ui";
 import { SubmissionActions } from "./SubmissionActions";
 import { SubmissionAiAnalysis } from "./SubmissionAiAnalysis";
