@@ -43,7 +43,7 @@ NOTIFICATION_PREF_KEYS = {
     },
     "weekly_summary": {
         "label": "Weekly trading summary",
-        "description": "Every Monday: last week's cars, covers and deals for your dealership, by email and push.",
+        "description": "Every Monday, by email and push: last week's cars, covers and deals (your dealership's for managers, your own otherwise).",
         "roles": ["dealer"],
         "default": False,
     },

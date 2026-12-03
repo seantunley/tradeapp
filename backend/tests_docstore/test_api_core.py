@@ -263,47 +263,82 @@ def test_saved_search_alerts(monkeypatch):
 
 
 def test_weekly_summary(monkeypatch):
-    """#211 Profile: the weekly trading summary is off by default; switched on, it goes out on Monday from 07:00 SAST,
-    once per person per week, counting last week (Mon-Sun SAST) for their dealership."""
+    """#211 Profile, review of #228 (#245): the weekly trading summary is off by default. Switched on, it is queued on
+    the durable outbox from Monday 07:00 SAST (catching up until Wednesday), one row per person per week and channel,
+    so a second sweep (as after a restart) queues nothing. Each row is re-checked when sent: an opt-out after queueing
+    sends nothing, a move to another dealership counts the new one. A manager gets the dealership's totals, anyone
+    else their own figures. A failing channel retries on its own; two workers at once send each row once."""
     from datetime import datetime, timezone
+    utc = lambda *a: datetime(*a, tzinfo=timezone.utc)  # noqa: E731
 
     async def scenario(api, tokens, db):
-        from core import notifications, util, weekly_summary
-        sent = []
+        import asyncio
+        import push_direct
+        from core import notify_outbox, util, weekly_summary
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
+        sent, fail_once = [], {"a@example.com"}
 
-        async def fake_push(users, data):
+        async def fake_push(_db, users, data, **kw):
             sent.append(("push", tuple(users), data["message"]))
 
         async def fake_email(**kw):
+            if kw["to"] in fail_once:
+                fail_once.discard(kw["to"])
+                return False  # the provider said no: retried later
             sent.append(("email", kw["to"], kw["html"]))
             return True
-        monkeypatch.setattr(notifications, "send_push", fake_push)
+        monkeypatch.setattr(push_direct, "send", fake_push)
         monkeypatch.setattr(util, "send_email", fake_email)
-        defaults = (await api.get("/api/notifications/preferences", headers=auth(tokens["b"]))).json()["preferences"]
+        r = {"defaults": (await api.get("/api/notifications/preferences", headers=auth(tokens["b"]))).json()["preferences"]}
         await api.put("/api/notifications/preferences", headers=auth(tokens["a"]), json={"preferences": {"weekly_summary": True}})
+        on = {"notification_preferences": {"weekly_summary": True}}
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True, "dealer_info": {"first_name": "<Ann>"}}})
+        await db.users.insert_many([
+            {"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DA", "active": True, **on},
+            {"id": "ud", "email": "d@example.com", "role": "dealer", "dealership_id": "DA", "active": True, **on}])
         wk = "2026-11-2{}T10:00:00+00:00".format
         await db.submissions.insert_many([
-            {"id": "a1", "dealership_id": "DA", "created_at": wk(5)},                       # submitted in the week
-            {"id": "a2", "dealership_id": "DA", "created_at": wk(5), "retracted": True},    # superseded: not counted
-            {"id": "a0", "dealership_id": "DA", "created_at": "2026-11-10T10:00:00+00:00",
-             "deal": {"done": True, "purchased_at": wk(6)}}])                               # deal done in the week
+            {"id": "a1", "dealership_id": "DA", "dealer_id": "uc", "created_at": wk(5)},     # submitted in the week
+            {"id": "a2", "dealership_id": "DA", "dealer_id": "uc", "created_at": wk(5), "retracted": True},  # superseded
+            {"id": "a0", "dealership_id": "DA", "dealer_id": "ua", "created_at": "2026-11-10T10:00:00+00:00",
+             "deal": {"done": True, "purchased_at": wk(6)}}])                                # deal done in the week
         await db.cover_offers.insert_many([
-            {"id": "c1", "submission_id": "a1", "agent_dealership_id": "DB", "created_at": wk(6)},
-            {"id": "c2", "submission_id": "sub-b", "agent_dealership_id": "DA", "created_at": wk(7)},
-            {"id": "c3", "submission_id": "a1", "agent_dealership_id": "DB",
-             "created_at": "2026-11-29T22:30:00+00:00"}])                                    # Monday 00:30 SAST: next week
-        early = await weekly_summary.send_weekly(datetime(2026, 11, 30, 4, 0, tzinfo=timezone.utc))   # 06:00 SAST
-        first = await weekly_summary.send_weekly(datetime(2026, 11, 30, 6, 0, tzinfo=timezone.utc))   # 08:00 SAST
-        again = await weekly_summary.send_weekly(datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc))
-        tuesday = await weekly_summary.send_weekly(datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc))
-        return defaults, (early, first, again, tuesday), sent
+            {"id": "c1", "submission_id": "a1", "agent_user_id": "ub", "agent_dealership_id": "DB", "created_at": wk(6)},
+            {"id": "c2", "submission_id": "sub-b", "agent_user_id": "ua", "agent_dealership_id": "DA", "created_at": wk(7)},
+            {"id": "c3", "submission_id": "a1", "agent_user_id": "ub", "agent_dealership_id": "DB",
+             "created_at": "2026-11-29T22:30:00+00:00"}])                                     # Monday 00:30 SAST: next week
+        r["queued"] = (await weekly_summary.queue_weekly(utc(2026, 11, 30, 4)),   # Monday 06:00 SAST: too early
+                       await weekly_summary.queue_weekly(utc(2026, 11, 30, 6)),   # 08:00: ua, uc, ud x email, push
+                       await weekly_summary.queue_weekly(utc(2026, 11, 30, 9)))   # again, as after a restart
+        r["DA totals"] = weekly_summary.lines(await weekly_summary.figures(await db.users.find_one({"id": "ua"}),
+                                                                          *weekly_summary.week_of("2026-11-23")))
+        # Between queueing and sending: ud switches it off, ua moves to dealership DB.
+        await db.users.update_one({"id": "ud"}, {"$set": {"notification_preferences.weekly_summary": False}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DB"}})
+        await asyncio.gather(notify_outbox.drain(), notify_outbox.drain())  # two workers at once
+        rows = {d["id"]: d for d in await db.notify_outbox.find({}, {"_id": 0}).to_list(None) if d["id"].startswith("weekly:")}
+        r["first pass"] = (sorted(s[:2] for s in sent), {k.split(":", 2)[2]: (v["status"], v["attempts"]) for k, v in rows.items()})
+        await db.notify_outbox.update_many({"status": "pending"}, {"$set": {"next_at": "2000-01-01T00:00:00+00:00"}})
+        r["retry"] = await notify_outbox.drain()  # the failed email, on its own
+        await db.users.update_one({"id": "ub"}, {"$set": on})  # missed by Monday's sweep
+        r["catch-up"] = (await weekly_summary.queue_weekly(utc(2026, 12, 3, 20)),  # Thursday: too late
+                         await weekly_summary.queue_weekly(utc(2026, 12, 1, 6)))   # Tuesday: ub's two rows only
+        return r, sent
 
-    defaults, runs, sent = run(monkeypatch, scenario)
-    assert defaults["weekly_summary"] is False and defaults["cover_offer_received"] is True
-    assert runs == (0, 1, 0, 0)
-    expected = "1 car submitted · 1 cover received · 1 deal done · 1 cover given"
-    assert [s[:2] for s in sent] == [("email", "a@example.com"), ("push", ("ua",))]
-    assert sent[1][2] == expected and "A Motors" in sent[0][2] and "23 Nov – 29 Nov 2026" in sent[0][2]
+    r, sent = run(monkeypatch, scenario)
+    assert r["defaults"]["weekly_summary"] is False and r["defaults"]["cover_offer_received"] is True
+    assert r["queued"] == (0, 6, 0)
+    assert r["DA totals"] == ["1 car submitted", "1 cover received", "1 deal done", "1 cover given"]
+    pushes = {s[1]: s[2] for s in sent if s[0] == "push"}
+    assert pushes == {("uc",): "1 car submitted · 1 cover received · 0 deals done · 0 covers given",   # uc's own
+                      ("ua",): "0 cars submitted · 1 cover received · 0 deals done · 1 cover given"}   # DB's totals now
+    first, status = r["first pass"]
+    assert first == [("email", "c@example.com"), ("push", ("ua",)), ("push", ("uc",))]  # each sent once
+    assert status["ua:email"] == ("pending", 1) and status["ud:email"][0] == status["ud:push"][0] == "sent"
+    assert r["retry"] == 1 and len(sent) == 4
+    ua_mail = sent[-1][2]
+    assert sent[-1][1] == "a@example.com" and "B Motors" in ua_mail and "&lt;Ann&gt;" in ua_mail and "23 Nov – 29 Nov 2026" in ua_mail
+    assert r["catch-up"] == (0, 2)
 
 
 def test_scan_link(monkeypatch):
