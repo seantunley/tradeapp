@@ -15,7 +15,9 @@ const mockApiFetch = jest.fn((path: string, init?: unknown) => new Promise((reso
 const mockToast = { success: jest.fn(), error: jest.fn() };
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
+jest.mock("@/src/components/feedback/toast", () => ({ // read when called: the mock is made before mockToast exists
+  toast: { success: (...a: unknown[]) => mockToast.success(...a), error: (...a: unknown[]) => mockToast.error(...a) },
+}));
 
 const dealership = (id: string) => ({ dealership: { id, name: `${id} Motors`, website: `${id}.example`, bank_name: `${id} Bank` } });
 const reply = async (c: Call, v: unknown) => { await act(async () => { c.resolve(v); }); };

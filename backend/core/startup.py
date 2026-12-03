@@ -13,6 +13,7 @@ from core.dealerships import _ensure_dealership_for_user
 from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, IS_PRODUCTION, KREDO_SPECS_PATH, logger
 from core.db import db
 from core.util import _read_kredo_specs, now_utc
+from core import weekly_summary  # imported with the app, so it shares the app's db (and tests can repoint it)
 
 
 def _report_configuration() -> None:
@@ -224,7 +225,6 @@ async def _seed_and_migrate():
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
     from core import cover_expiry
     cover_expiry.start(_BACKGROUND)  # #211: covers close after 14 days, and both dealers are told
-    from core import weekly_summary
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
