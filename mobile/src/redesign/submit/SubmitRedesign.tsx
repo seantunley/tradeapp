@@ -3,15 +3,14 @@
  * decision, 3 December 2026). Form state, drafts and sending are the existing useSubmitVehicle; this draws it anew.
  * Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { apiFetch } from "@/src/api";
-import { toast } from "@/src/components/feedback/toast";
+import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId } from "@/src/features/groups/DealershipSwitcher";
-import { useSubmitVehicle, type SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { COLUMN, useTokens } from "../tokens";
@@ -23,49 +22,7 @@ import { StepRecon } from "./StepRecon";
 import { StepService } from "./StepService";
 import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
-
-/** Fill the form from Get cover's link: the disc the phone scanned, or the registration and VIN typed in. The disc
- * is taken from the link in one atomic step (#238): only this request gets it, and the link can't be used again.
- * `onDealership` receives the dealership the link was sent for, which the car is then submitted to. */
-function useEntry(vm: SubmitVehicleVM, onDealership: (id: string | null) => void) {
-  const { link, reg, vin } = useLocalSearchParams<{ link?: string; reg?: string; vin?: string }>();
-  const typed = `${reg ?? ""}|${vin ?? ""}`;
-  const [seeded, setSeeded] = useState("|");
-  if (typed !== seeded) {
-    setSeeded(typed);
-    if (reg) vm.setManualLicenseNumber(reg.toUpperCase());
-    if (vin) vm.setVin(vin.toUpperCase());
-  }
-  // One take per link, however often the effect runs (a re-render, React's dev double-run): the request is kept
-  // and its answer applied once, by a run still current (#239). A reply after the link changed or the screen
-  // closed is dropped. Failures are said plainly: expired, already taken (another tab), not yours, or unreachable.
-  const taking = useRef<{ link: string; reply: Promise<any> } | null>(null);
-  const applied = useRef<string | null>(null);
-  const fill = useRef({ apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, onDealership });
-  useEffect(() => { fill.current = { apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, onDealership }; });
-  useEffect(() => {
-    if (!link) return;
-    if (taking.current?.link !== link) {
-      taking.current = { link, reply: apiFetch(`/api/scan-links/${link}/take`, { method: "POST" }) };
-    }
-    let live = true;
-    taking.current.reply.then((r: any) => {
-      if (!live || applied.current === link) return;
-      applied.current = link;
-      const d = r?.disc ?? {};
-      const { apply, setLicenseDisk, onDealership: keep } = fill.current;
-      if (d.license_disk_data) setLicenseDisk(d.license_disk_data);
-      apply({ raw: d.license_disk_data ?? "", tokens: [], licenseNumber: d.license_number, vin: d.vin, engineNo: d.engine_number,
-        registerNumber: d.register_number, expiryDate: d.disc_expiry, make: d.make, model: d.model, colour: d.colour });
-      keep(r?.dealership_id ?? null);
-    }, (e: any) => {
-      if (!live || applied.current === link) return;
-      applied.current = link;
-      toast.error("Couldn't fill in the scanned disc", e, "Enter the details yourself, or send a new scan link from Get cover.");
-    });
-    return () => { live = false; };
-  }, [link]);
-}
+import { useScanLink } from "./useScanLink";
 
 function confirmReset(yes: () => void) {
   const text = "Clear every field and start again?";
@@ -74,11 +31,16 @@ function confirmReset(yes: () => void) {
 }
 
 export function SubmitRedesign() {
-  // The dealership a scan link was sent for: the car goes there whatever the switcher says later (#239).
+  // The dealership a scan link was sent for: this car goes there whatever the switcher says (#239); the next car
+  // doesn't (useScanLink ends the binding).
   const [linked, setLinked] = useState<string | null>(null);
   const vm = useSubmitVehicle({ seekingCover: true, dealershipId: linked });
   const cat = useCatalogue(vm);
-  useEntry(vm, setLinked);
+  useScanLink(vm, setLinked);
+  const { user } = useAuth();
+  const linkedName = linked
+    ? user?.dealer_group?.dealerships.find((d) => d.id === linked)?.name ?? (user?.dealership?.id === linked ? user.dealership.name : null)
+    : null;
   const t = useTokens();
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -128,7 +90,11 @@ export function SubmitRedesign() {
   );
   const form = (
     <>
-      <SubmitDealershipPicker onChoose={setForId} />
+      {linked ? (
+        <Text style={[body(400), { fontSize: 13, color: t.text70 }]} testID="submit-linked-dealership">
+          {`This car is for ${linkedName ?? "the dealership the scan link was sent for"} (from the scan link).`}
+        </Text>
+      ) : <SubmitDealershipPicker onChoose={setForId} />}
       <View>
         <Label style={{ letterSpacing: 1.32 }}>{`Step ${step} of 4`}</Label>
         <Text style={[heading(600), { fontSize: 32, lineHeight: 35.84, letterSpacing: -0.48, marginTop: 2, color: t.text }]}>{STEPS[step - 1]}</Text>
