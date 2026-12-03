@@ -116,9 +116,9 @@ function RewardsPage() {
             <Text style={[ARIAL, { fontSize: 13, color: t.muted }]}>{`${group(cost)} pts`}</Text>
           </Pressable>
         </Grid>
-        <View style={{ flexDirection: "row", gap: 10 }}>
+        <View style={{ flexDirection: wide ? "row" : "column", gap: 10 }}>
           <Field value={r.to} onChangeText={r.setTo} placeholder="Delivery email" autoCapitalize="none" keyboardType="email-address"
-            style={{ flex: 1, minWidth: 0, borderRadius: 8 }} testID="voucher-email" />
+            style={[{ minWidth: 0, borderRadius: 8 }, wide && { flex: 1 }]} testID="voucher-email" />
           <Btn kind="primary" label={r.busy ? "Sending…" : redeemLabel(r.chosen, r.sent, cost)} onPress={r.redeem} testID="voucher-redeem"
             disabled={!r.chosen || r.sent || r.busy || d.balance < cost || !r.to.trim()} style={{ paddingVertical: 10, paddingHorizontal: 24 }} />
         </View>
