@@ -192,12 +192,13 @@ def test_covers_expire_after_14_days(monkeypatch):
     from datetime import datetime, timedelta, timezone
 
     async def scenario(api, tokens, db):
-        from core import cover_expiry, notifications
+        import push_direct
+        from core import cover_expiry, notify_outbox
         sent = []
 
-        async def fake_push(users, data):
+        async def fake_send(_db, users, data):
             sent.append((tuple(users), data["title"]))
-        monkeypatch.setattr(notifications, "send_push", fake_push)
+        monkeypatch.setattr(push_direct, "send", fake_send)
         now = datetime.now(timezone.utc)
         old, fresh = (now - timedelta(days=15)).isoformat(), (now - timedelta(days=1)).isoformat()
         await db.submissions.insert_one({"id": "sub-done", "dealer_id": "ub", "deal": {"done": False}})
@@ -207,6 +208,7 @@ def test_covers_expire_after_14_days(monkeypatch):
             {"id": "moot", "submission_id": "sub-done", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": old}])
         first = await cover_expiry.expire_covers()
         again = await cover_expiry.expire_covers()
+        await notify_outbox.drain()
         statuses = {c["id"]: c["status"] for c in await db.cover_offers.find({}, {"_id": 0}).to_list(None)}
         return first, again, statuses, sent
 
@@ -214,6 +216,60 @@ def test_covers_expire_after_14_days(monkeypatch):
     assert (first, again) == (2, 0)
     assert statuses == {"old": "expired", "new": "active", "moot": "expired"}
     assert sorted(sent) == [(("ua",), "Your cover expired"), (("ub",), "A cover expired")]
+
+
+def test_cover_expiry_against_renewals(monkeypatch):
+    """#232: a renewal made while the sweep runs wins (the cover ends active either way); renewing reopens an expired
+    cover; a cover the outcome accepted or closed can't be renewed; each recipient's notice is sent and retried on
+    its own, and a notice still due after a failure is sent by a later run (as after a restart)."""
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        import push_direct
+        from core import cover_expiry, notify_outbox
+        now = datetime.now(timezone.utc)
+        old = (now - timedelta(days=15)).isoformat()
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.cover_offers.insert_one({"id": "k1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 90000,
+                                          "status": "active", "updated_at": old})
+        a = auth(tokens["a"])
+        give = lambda p: api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": p})  # noqa: E731
+        r = {}
+        swept, renewed = await asyncio.gather(cover_expiry.expire_covers(), give(91000))
+        r["race"] = (renewed.status_code, (await db.cover_offers.find_one({"id": "k1"}))["status"])
+        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "expired", "updated_at": old}})
+        r["reopen"] = ((await give(92000)).status_code, (await db.cover_offers.find_one({"id": "k1"}))["status"])
+        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "closed"}})
+        r["closed"] = ((await give(93000)).status_code, (await db.cover_offers.find_one({"id": "k1"}))["price_zar"])
+
+        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "active", "updated_at": old}})
+        await db.notify_outbox.delete_many({})
+        sent = []
+
+        async def flaky(_db, users, data):
+            if "ua" in users:
+                raise RuntimeError("agent's phone unreachable")
+            sent.append(tuple(users))
+        monkeypatch.setattr(push_direct, "send", flaky)
+        await cover_expiry.expire_covers()
+        await notify_outbox.drain()
+        rows = {d["id"].rsplit(":", 1)[1]: d for d in await db.notify_outbox.find({}, {"_id": 0}).to_list(None)}
+        r["isolated"] = (sent, rows["owner"]["status"], rows["agent"]["status"], rows["agent"]["attempts"])
+
+        async def ok(_db, users, data):
+            sent.append(tuple(users))
+        monkeypatch.setattr(push_direct, "send", ok)
+        await db.notify_outbox.update_many({"status": "pending"}, {"$set": {"next_at": now.isoformat()}})
+        r["later"] = (await notify_outbox.drain(), sent)
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["race"] == (200, "active")
+    assert r["reopen"] == (200, "active")
+    assert r["closed"] == (409, 92000)
+    assert r["isolated"] == ([("ub",)], "sent", "pending", 1)
+    assert r["later"] == (1, [("ub",), ("ua",)])
 
 
 def test_outcome_and_covers_change_together(monkeypatch):
