@@ -158,6 +158,6 @@ const s = StyleSheet.create({
   refer: { flexDirection: "row", alignItems: "center", gap: 12 },
   danger: { flexDirection: "row", alignItems: "center", gap: 16, borderColor: "#E04A5F" },
   dangerPhone: { flexDirection: "column", alignItems: "stretch", gap: 12 },
-  dangerKey: { fontSize: 11, lineHeight: 17, letterSpacing: 1.32, textTransform: "uppercase", color: "#E04A5F" },
+  dangerKey: { fontSize: 11, lineHeight: 13.2, letterSpacing: 1.32, textTransform: "uppercase", color: "#E04A5F" },
   h2: { fontSize: 32, lineHeight: 36, letterSpacing: -0.48, paddingTop: 8, paddingHorizontal: 16, paddingBottom: 12 },
 });

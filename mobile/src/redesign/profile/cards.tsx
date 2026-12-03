@@ -57,7 +57,7 @@ function Line({ label, sub, action, onPress, last, testID }: {
     <View style={[s.line, !last && { borderBottomWidth: 1, borderBottomColor: t.divider }]}>
       <View style={{ flex: 1 }}>
         <Text style={[body(400), s.val, { color: t.text }]}>{label}</Text>
-        {sub ? <Text style={[body(400), s.sub, { color: t.muted }]}>{sub}</Text> : null}
+        {sub ? <Text style={[body(400), s.sub, { lineHeight: 23.25, color: t.muted }]}>{sub}</Text> : null}
       </View>
       <Btn label={action} onPress={onPress} testID={testID} />
     </View>
