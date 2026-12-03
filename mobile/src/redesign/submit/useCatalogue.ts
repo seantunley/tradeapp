@@ -98,8 +98,9 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     for (const f of later) if (out[f.key] != null) setters[f.key](out[f.key]);
   };
 
-  /** Before submitting: every catalogue field checked against its filtered list. Fills what has a single answer;
-   * returns a message (and clears what is no longer offered) when the selection doesn't hold, null when it does. */
+  /** Before submitting: every catalogue field checked against its filtered list. Returns null when the selection holds
+   * as it is. Otherwise it clears what is no longer offered, fills what has a single answer, and returns a message:
+   * the car is not sent with values the dealer hasn't seen (the submit pressed held the old ones). */
   const check = async (): Promise<string | null> => {
     if (vm.manualEntry) return null;
     const n = ++latest.current;
@@ -107,9 +108,11 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     let out: Values;
     try { out = await settle(-1, values); } catch { return "Couldn't check the vehicle against the catalogue. Try again."; }
     if (n !== latest.current || epoch !== vm.formEpoch.current) return "The vehicle changed while it was being checked. Submit again.";
-    const cleared = CATALOGUE.filter((f) => values[f.key] != null && out[f.key] == null);
-    for (const f of CATALOGUE) if (out[f.key] !== values[f.key]) setters[f.key](out[f.key]);
-    return cleared.length ? `${cleared[0].label} no longer matches the catalogue. Choose it again.` : null;
+    const changed = CATALOGUE.filter((f) => out[f.key] !== values[f.key]);
+    for (const f of changed) setters[f.key](out[f.key]);
+    const cleared = changed.filter((f) => out[f.key] == null);
+    if (cleared.length) return `${cleared[0].label} no longer matches the catalogue. Choose it again.`;
+    return changed.length ? `${changed[0].label} was filled in from the catalogue. Check it and submit again.` : null;
   };
 
   /** The chosen derivative's M&M code, from the list that offered it. */
