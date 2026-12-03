@@ -313,25 +313,22 @@ app.include_router(admin_staff_router)
 from core.threat import ThreatMiddleware  # noqa: E402
 app.add_middleware(ThreatMiddleware, db_getter=lambda: __import__("core.db", fromlist=["db"]).db)
 app.add_middleware(governance.GovernanceMiddleware)
+# Comma-separated allowlist from env (custom domains are added there, no code change). CORS and the web session
+# cookie's CSRF check (SEC-11) use this one list.
+CORS_ORIGINS = [o.strip() for o in os.environ.get(
+    "CORS_ALLOWED_ORIGINS", "https://www.tradeapp.co.za,https://tradeapp.co.za").split(",") if o.strip()]
+# SEC-11: the web app's session cookie becomes the Authorization header inside CORS, so governance and every route
+# see an ordinary session (off unless WEB_SESSION_COOKIE is on; core/session_cookie.py).
+from core.session_cookie import SessionCookieMiddleware  # noqa: E402
+app.add_middleware(SessionCookieMiddleware, origins=CORS_ORIGINS)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    # Phase 4.3 (2026-10-06): comma-separated allowlist from env.
-    # Default = the current working preview URL only. Dave will append
-    # custom-domain origins (`https://www.tradeapp.co.za`,
-    # `https://tradeapp.co.za`) via `CORS_ALLOWED_ORIGINS` env after
-    # Cloudflare DNS cutover — no code change required.
-    allow_origins=[
-        o.strip()
-        for o in os.environ.get(
-            "CORS_ALLOWED_ORIGINS",
-            "https://www.tradeapp.co.za,https://tradeapp.co.za",
-        ).split(",")
-        if o.strip()
-    ],
+    allow_origins=CORS_ORIGINS,
     # Only what the apps send (SEC-13). Accept and Content-Language are always allowed by browsers.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id"],  # X-Dealership-Id: dealer groups
+    # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport"],
 )
 
 

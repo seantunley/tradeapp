@@ -519,6 +519,13 @@ async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends
     return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
+@router.post("/auth/logout")
+async def logout():
+    """Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app
+    holding a bearer token simply forgets it. No session needed: signing out must work with an expired one too."""
+    return {"ok": True}
+
+
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
     # Include billing-related fields that the client uses to gate flows.

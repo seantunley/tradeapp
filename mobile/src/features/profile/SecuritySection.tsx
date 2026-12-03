@@ -5,8 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { apiFetch, TOKEN_KEY } from "@/src/api";
-import { storage } from "@/src/utils/storage";
+import { apiFetch, keepSession as keepToken } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { spacing, radius, fonts } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
@@ -19,7 +18,7 @@ type Status = { required: boolean; totp: boolean; recovery_codes_left: number; p
 
 const fetchSettings = () => Promise.all([apiFetch("/api/auth/mfa"), apiFetch("/api/auth/passkeys")]);
 /** A change that ended the other sessions returns this device's new one. */
-const keepSession = async (data: any) => { if (data?.token) await storage.secureSet(TOKEN_KEY, data.token); };
+const keepSession = (data: any) => keepToken(data?.token);  // renewed session (none in cookie mode: the server set it)
 
 export default function SecuritySection({ colors }: { colors: Palette }) {
   const s = useMemo(() => ({ ...makeMfaStyles(colors), ...makeStyles(colors) }), [colors]);

@@ -6,9 +6,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { evaluateResubmitState, buildResubmitConfirmMessage } from "@/src/components/vehicle/EditResubmitCard";
-import { apiFetch, grantedUrl } from "@/src/api";
-import { storage } from "@/src/utils/storage";
-import { TOKEN_KEY } from "@/src/api";
+import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
@@ -102,13 +100,13 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
       if (!backend) throw new Error("Missing EXPO_PUBLIC_BACKEND_URL");
       const path = `/api/submissions/${sub.id}/valuation.pdf`;
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
       const filename = `valuation_${sub.reference || sub.id}.pdf`;
 
       if (Platform.OS === "web") {
         // Fetch as blob, then trigger a download link.
         const res = await fetch(`${backend}${path}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          ...session,
         });
         if (!res.ok) {
           const errText = await res.text().catch(() => "");
@@ -144,14 +142,14 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       // user still gets the PDF somehow.
       try {
         const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
-        const token = await storage.secureGet<string>(TOKEN_KEY, "");
+        const session = await withSession();
         const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
         if (cacheDir && sub) {
           const target = `${cacheDir}valuation_${sub.reference || sub.id}.pdf`;
           const dl = await FileSystem.downloadAsync(
             `${backend}/api/submissions/${sub.id}/valuation.pdf`,
             target,
-            { headers: token ? { Authorization: `Bearer ${token}` } : undefined }
+            { headers: session.headers as Record<string, string> }
           );
           if (dl.status >= 200 && dl.status < 300) {
             const canShare = await Sharing.isAvailableAsync();
@@ -182,12 +180,12 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
       if (!backend) throw new Error("Missing EXPO_PUBLIC_BACKEND_URL");
       const path = `/api/submissions/${sub.id}/reconditioning.pdf`;
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
       const filename = `reconditioning_${sub.reference || sub.id}.pdf`;
 
       if (Platform.OS === "web") {
         const res = await fetch(`${backend}${path}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          ...session,
         });
         if (!res.ok) {
           const errText = await res.text().catch(() => "");
@@ -214,14 +212,14 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       console.error("[recon-pdf] preview failed:", e);
       try {
         const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
-        const token = await storage.secureGet<string>(TOKEN_KEY, "");
+        const session = await withSession();
         const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
         if (cacheDir && sub) {
           const target = `${cacheDir}reconditioning_${sub.reference || sub.id}.pdf`;
           const dl = await FileSystem.downloadAsync(
             `${backend}/api/submissions/${sub.id}/reconditioning.pdf`,
             target,
-            { headers: token ? { Authorization: `Bearer ${token}` } : undefined }
+            { headers: session.headers as Record<string, string> }
           );
           if (dl.status >= 200 && dl.status < 300) {
             const canShare = await Sharing.isAvailableAsync();
@@ -285,11 +283,11 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
       if (!backend) throw new Error("Missing EXPO_PUBLIC_BACKEND_URL");
       const path = `/api/submissions/${sub.id}/reports/${reportType}.pdf`;
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
 
       if (Platform.OS === "web") {
         const res = await fetch(`${backend}${path}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          ...session,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();

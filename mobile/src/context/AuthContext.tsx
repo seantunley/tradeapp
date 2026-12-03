@@ -3,7 +3,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
-import { apiFetch, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
 import { getPasskey } from "@/src/utils/webauthn";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
@@ -113,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
     await releasePendingPush();
     const token = await storage.secureGet<string>(TOKEN_KEY, "");
-    if (!token) return {};
+    if (!token && !COOKIE_SESSION) return {};  // cookie mode: the page can't see the cookie, so ask the server
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
@@ -122,8 +122,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { user: data.user };
       } catch (e: any) {
         if (e?.status === 401) {
-          await storage.secureRemove(TOKEN_KEY);
-          return { notice: e?.message || null };
+          await endSession();
+          // Cookie mode: a first visit has no session either, so that is not news to report.
+          return { notice: token ? e?.message || null : null };
         }
       }
     }
@@ -138,15 +139,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
     setUnauthorizedHandler((reason) => {
-      storage.secureRemove(TOKEN_KEY);
+      void endSession();
       setNotice(reason || null);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const finishSignIn = async (data: { token: string; user: User }) => {
-    await storage.secureSet(TOKEN_KEY, data.token);
+  const finishSignIn = async (data: { token: string | null; user: User }) => {
+    await keepSession(data.token);
     setNotice(null);
     setUser(data.user);
     registerForPush();
@@ -176,7 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    await storage.secureSet(TOKEN_KEY, data.token);
+    await keepSession(data.token);
     setUser(data.user);
     registerForPush();
   };
@@ -198,7 +199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await storage.secureRemove(PUSH_DEVICE_KEY);
     await storage.secureRemove(PUSH_SECRET_KEY);
     if (Platform.OS === "web") await unsubscribeWebPush();
-    await storage.secureRemove(TOKEN_KEY);
+    await endSession();
     setUser(null);
   };
 
