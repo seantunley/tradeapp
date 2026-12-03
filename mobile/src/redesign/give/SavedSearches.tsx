@@ -8,7 +8,7 @@ import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Field, Label } from "../ui";
 import { Chip } from "./FilterSidebar";
-import { NO_FILTERS, yearOf, type GiveCar } from "./filters";
+import { NO_FILTERS, savedMessage, yearOf, type GiveCar } from "./filters";
 import type { Give } from "./useGiveCover";
 import { autoName, type Channel, type Saved } from "./useSaved";
 
@@ -45,7 +45,7 @@ export function SavedSearches({ g, onPing }: { g: Give; onPing: (p: Ping) => voi
             <Field value={form.name} onChangeText={(name) => setForm({ ...form, name })} style={{ borderRadius: 8 }} testID="saved-name" />
           </View>
           <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: t.muted }]}>
-            {`${g.res.length} car${g.res.length === 1 ? "" : "s"} match today. We'll ping you when a new one arrives.`}
+            {`${g.res.length} car${g.res.length === 1 ? "" : "s"} match today. ${form.channels.length ? "We'll ping you when a new one arrives." : "No alerts: pick how to be pinged, or save it without."}`}
           </Text>
           <View>
             <Text style={[body(400), { fontSize: 12, marginBottom: 5, color: t.text70 }]}>Ping me by</Text>
@@ -60,10 +60,10 @@ export function SavedSearches({ g, onPing }: { g: Give; onPing: (p: Ping) => voi
             <Btn label="Cancel" onPress={() => setForm(null)} style={{ flex: 1 }} />
             <Btn kind="primary" label="Save" testID="saved-save" style={{ flex: 1 }}
               onPress={async () => {
-                const channels = form.channels.length ? form.channels : (["Push"] as Channel[]);
-                if (await sv.save(form.name.trim() || autoName(g.f), channels)) {
+                // As chosen: no channel means a search saved without alerts, never a quiet fallback to Push (#235).
+                if (await sv.save(form.name.trim() || autoName(g.f), form.channels)) {
                   setForm(null);
-                  g.flash(`Search saved. We'll ping you by ${channels.join(" and ")} when a matching car arrives.`);
+                  g.flash(savedMessage(form.channels));
                 }
               }} />
           </View>

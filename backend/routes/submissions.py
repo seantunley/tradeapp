@@ -73,35 +73,22 @@ async def create_submission(
     )
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
+    import docstore
+    from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
+    await docstore.prepare(db, [notify_outbox.COLL])
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
+            # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
+            await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
     except DuplicateKeyError:
         if not idempotency_key:
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
     doc.pop("_id", None)
-    _alert_saved_searches(doc)
+    notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
-
-
-_ALERTS: set = set()
-
-
-def _alert_saved_searches(doc: dict) -> None:
-    """A new car: tell the cover agents whose saved search it matches (#211 step 4c), in the background."""
-    import asyncio
-    from core.saved_searches import alert_new_car
-
-    async def run():
-        try:
-            await alert_new_car(doc)
-        except Exception:
-            logger.warning("Saved search alerts failed (non-blocking)", exc_info=True)
-    task = asyncio.create_task(run())
-    _ALERTS.add(task)
-    task.add_done_callback(_ALERTS.discard)
 
 
 # ---------------------------------------------------------------------------
@@ -187,10 +174,15 @@ async def resubmit_submission(
         raise HTTPException(500, "Original submission missing reference")
     # Claim the original first (CORE-6): only the request that flips `retracted` goes on, so a double tap
     # can't create two -vN versions. Released again if anything below fails.
-    claim = await db.submissions.update_one(
-        {"id": original["id"], "retracted": {"$ne": True}},
-        {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
-    )
+    # Under the car's cover lock, so a cover placed or an outcome recorded at the same moment is ordered with it (#231).
+    import docstore
+    from routes.submission_edits import cover_state_lock
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(original["id"]))
+        claim = await db.submissions.update_one(
+            {"id": original["id"], "retracted": {"$ne": True}},
+            {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
+        )
     if claim.matched_count == 0:
         raise HTTPException(409, "This submission is already being re-submitted.")
     try:
@@ -278,6 +270,10 @@ def _warn_if_capped(rows: list, cap: int, what: str) -> None:
         logger.warning("%s hit its %s-record cap; older records were not returned (add paging)", what, cap)
 
 
+# My submissions reads at most this many newest records and says `truncated` when there were more.
+MY_CAP = 1000
+
+
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
     # Fetch full docs so we can pluck just the front photo for the list card,
@@ -294,8 +290,10 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(1000)
-    _warn_if_capped(subs, 1000, "My Evaluations")
+    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(MY_CAP + 1)
+    truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
+    subs = subs[:MY_CAP]
+    _warn_if_capped(subs, MY_CAP, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
     # Evaluations list. Retracted ones are the originals of an Edit &
     # Re-submit chain — they still exist for audit trail in /history but
@@ -335,7 +333,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     await _enrich_submissions_with_covers(visible)
-    return {"submissions": visible}
+    return {"submissions": visible, "truncated": truncated, "limit": MY_CAP}
 
 
 def _match_search(sub: dict, q: str) -> bool:
