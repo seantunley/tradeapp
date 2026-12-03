@@ -16,7 +16,8 @@ describe("redesign navigation", () => {
     expect(activeKey("/vehicle/abc")).toBe("submissions");
     expect(activeKey("/vin-reports/new")).toBe("vinReports");
     expect(activeKey("/support")).toBe("");
-    expect(activeKey("/covers")).toBe("");
+    expect(activeKey("/coverage")).toBe("");
+    expect(activeKey("/covers/abc")).toBe("getCover");
   });
 
   it("puts sections without a tab under More on the phone", () => {
