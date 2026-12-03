@@ -23,7 +23,8 @@ export type User = {
   dealership_id?: string | null;
   referral_code?: string | null;
   referred_by?: string | null;
-  dealership?: { id: string; name: string; address?: string; active?: boolean } | null;
+  /** `province` is set by admin; the dealership's cars show it (#211). */
+  dealership?: { id: string; name: string; address?: string; active?: boolean; province?: string | null } | null;
   // Dealer groups: a group manager's dealerships (home first), and the group for the switcher.
   dealership_ids?: string[];
   dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string }[] } | null;

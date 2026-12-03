@@ -38,6 +38,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setAccidentDamage,
     setAccidentTypes,
     setReconItems,
+    setBodyType,
+    setOverallCondition,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -109,10 +111,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
               category,
               amount: r?.amount != null ? formatMoneyInput(String(r.amount)) : "",
               photos,
+              area: typeof r?.area === "string" ? r.area : "",
             };
           })
         : [],
     );
+    setBodyType(d.body_type ?? null);
+    setOverallCondition(d.overall_condition ?? null);
     // Warranty / Maintenance Plan (optional on legacy drafts)
     setFactoryWarrantyStatus(
       d.factory_warranty_status === "active" || d.factory_warranty_status === "expired"
@@ -178,6 +183,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
             ? sub.reconditioning_items.map((r: any) => ({
                 category: r?.category ?? r?.label ?? null,
                 amount: r?.amount_zar != null ? String(r.amount_zar) : "",
+                area: r?.area ?? "",
                 photos: Array.isArray(r?.photos)
                   ? r.photos.filter((p: any) => typeof p === "string" && p)
                   : (r?.photo ? [r.photo] : []),

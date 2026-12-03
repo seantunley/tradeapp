@@ -38,6 +38,8 @@ def _trans(v: str) -> str:
 
 
 def _condition(sub: dict) -> Optional[str]:
+    if sub.get("overall_condition"):  # the dealer's own word from Submit (#211)
+        return sub["overall_condition"]
     scores = [sub.get(k) for k in ("mechanical_condition", "cosmetic_condition", "interior_condition", "history_condition")]
     scores = [s for s in scores if isinstance(s, (int, float))]
     if not scores:

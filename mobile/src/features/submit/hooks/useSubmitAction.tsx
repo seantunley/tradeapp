@@ -4,6 +4,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
+import { REDESIGN } from "@/src/redesign/tokens";
 import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, ratingColor } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
@@ -47,6 +48,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     accidentDamage,
     accidentTypes,
     reconItems,
+    bodyType,
+    overallCondition,
     factoryWarrantyStatus,
     maintenancePlanStatus,
     servicePlanStatus,
@@ -166,6 +169,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
                   // set for backwards compat with existing PDF/admin views.
                   category: r.category,
                   label: r.category as string,
+                  area: r.area?.trim() || null,
                   amount_zar: parseFloat((r.amount || "").replace(/,/g, "")),
                   photos: (r.photos || []).slice(0, MAX_RECON_PHOTOS),
                 })),
@@ -174,12 +178,16 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           factory_warranty_status: unseen ? null : factoryWarrantyStatus,
           maintenance_plan_status: unseen ? null : maintenancePlanStatus,
           service_plan_status: unseen ? null : servicePlanStatus,
+          // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
+          body_type: bodyType,
+          overall_condition: unseen ? null : overallCondition,
           // Live Submissions Ticker — persisted iff the dealer entered
           // via a "Get Cover" entry point (home hero / quick-action
           // tile). Reads /(app)/submit?intent=cover from the route.
           // Any other entry point (tab bar, "Submit similar", resubmit,
           // draft resume) defaults to false → labelled "for Trade".
-          seeking_cover: params.intent === "cover",
+          // In the redesigned portal every car comes in through Get cover (#211).
+          seeking_cover: REDESIGN || params.intent === "cover",
         }),
       });
       // If this submission originated from a saved draft, delete the draft now

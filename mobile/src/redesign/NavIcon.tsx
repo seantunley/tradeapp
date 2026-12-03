@@ -28,6 +28,9 @@ const ICONS = {
   bookmark: [["p", "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"]],
   up: [["p", "M12 19V5M5 12l7-7 7 7"]],
   downArrow: [["p", "M12 5v14M19 12l-7 7-7-7"]],
+  check: [["p", "M20 6 9 17l-5-5"]],
+  plus: [["p", "M5 12h14"], ["p", "M12 5v14"]],
+  camera: [["p", "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"], ["c", 12, 13, 3]],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICONS;

@@ -80,7 +80,12 @@ export function useSubmitFields() {
     category: ReconCategory | null;
     amount: string;
     photos: string[];
+    /** The part of the car ("Rear bumper"), from the redesigned Submit (#211). */
+    area?: string;
   }[]>([]);
+  // Dealer portal redesign (#211): body type (Give cover filters by it) and the dealer's one-word overall condition.
+  const [bodyType, setBodyType] = useState<string | null>(null);
+  const [overallCondition, setOverallCondition] = useState<string | null>(null);
   const [factoryWarrantyStatus, setFactoryWarrantyStatus] = useState<WarrantyStatus>(null);
   const [maintenancePlanStatus, setMaintenancePlanStatus] = useState<WarrantyStatus>(null);
   const [servicePlanStatus, setServicePlanStatus] = useState<WarrantyStatus>(null);
@@ -169,6 +174,8 @@ export function useSubmitFields() {
     setAccidentDamage(false);
     setAccidentTypes([]);
     setReconItems([]);
+    setBodyType(null);
+    setOverallCondition(null);
     setFactoryWarrantyStatus(null);
     setMaintenancePlanStatus(null);
     setError(null);
@@ -204,7 +211,9 @@ export function useSubmitFields() {
     factory_warranty_status: factoryWarrantyStatus,
     maintenance_plan_status: maintenancePlanStatus,
     service_plan_status: servicePlanStatus,
-  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus]);
+    body_type: bodyType,
+    overall_condition: overallCondition,
+  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition]);
 
   return {
     colors,
@@ -273,6 +282,10 @@ export function useSubmitFields() {
     setAccidentTypes,
     reconItems,
     setReconItems,
+    bodyType,
+    setBodyType,
+    overallCondition,
+    setOverallCondition,
     factoryWarrantyStatus,
     setFactoryWarrantyStatus,
     maintenancePlanStatus,

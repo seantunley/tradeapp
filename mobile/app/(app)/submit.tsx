@@ -13,8 +13,15 @@ import { SubmitVehicleDetails } from "@/src/features/submit/sections/SubmitVehic
 import { SubmitVehicleIdentity } from "@/src/features/submit/sections/SubmitVehicleIdentity";
 import { SubmitModals } from "@/src/features/submit/sections/SubmitModals";
 import { SubmitDealershipPicker } from "@/src/features/groups/DealershipSwitcher";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
 
-export default function SubmitVehicle() {
+/** Dealer portal redesign (#211): the four-step Submit while the flag is on; today's form otherwise. */
+export default function SubmitEntry() {
+  return REDESIGN ? <SubmitRedesign /> : <SubmitVehicle />;
+}
+
+function SubmitVehicle() {
   const view = useSubmitVehicle();
   const {
     styles,

@@ -105,7 +105,7 @@ _LIST_FIELDS = {
     "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1, "derivative_name": 1, "year_of_production": 1,
     "year_registered": 1, "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1, "fuel_type": 1,
     "transmission": 1, "created_at": 1, "priced_at": 1, "body_type": 1, "dealership_id": 1, "mechanical_condition": 1,
-    "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1,
+    "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1, "overall_condition": 1,
 }
 
 
