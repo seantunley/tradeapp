@@ -22,6 +22,13 @@ def open_until(sub: dict) -> Optional[str]:
     return (made + timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat()
 
 
+def open_for_cover(sub: dict) -> bool:
+    """A car still taking covers: awaiting or holding a valuation, not withdrawn for an edit, not past its window, and
+    no outcome recorded (#231). Read it under the car's cover lock before writing a cover."""
+    return ((sub.get("status") or "pending") in ("pending", "priced") and compute_bucket(sub) not in ("archived", "retracted")
+            and (sub.get("deal") or {}).get("done") is None)
+
+
 def compute_bucket(sub: dict) -> str:
     """Return 'incoming', 'priced', 'archived' or 'retracted' based on
     status + created_at age.
