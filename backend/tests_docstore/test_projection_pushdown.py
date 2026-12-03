@@ -77,6 +77,45 @@ def test_projection_in_sql_matches_python(monkeypatch):
     assert asyncio.run(go()) == []
 
 
+@db_only
+def test_a_real_photo_never_leaves_the_database(monkeypatch):
+    """#177 review: the exponent check once matched ordinary base64 ("<digit>e<digit>" hundreds of times in one
+    photo), so photo rows were read whole. A real, noisy 1200x800 JPEG must stay in Postgres under {"photos": 0},
+    and a row with a genuine exponent number is still read whole, keeping its float."""
+    import docstore
+    from docstore import AsyncIOMotorClient
+    from PIL import Image
+    out = io.BytesIO()
+    Image.frombytes("RGB", (1200, 800), os.urandom(1200 * 800 * 3)).save(out, "JPEG", quality=90)
+    photo = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+    assert len(photo) > 500_000
+    loaded: list[str] = []
+    real_load = docstore._load
+    monkeypatch.setattr(docstore, "_load", lambda raw: (loaded.append(raw), real_load(raw))[1])
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        try:
+            await db.subs.insert_many([{"id": "p", "price": 1.5, "photos": {"front": photo}},
+                                       {"id": "x", "big": 1e20, "photos": {"front": photo}}])
+            loaded.clear()
+            plain = await db.subs.find_one({"id": "p"}, {"_id": 0, "photos": 0})
+            plain_raws = list(loaded)
+            odd = await db.subs.find_one({"id": "x"}, {"_id": 0, "photos": 0})
+            return plain, plain_raws, odd
+        finally:
+            pool = await client._pool.get()
+            async with pool.acquire() as c:
+                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+
+    plain, plain_raws, odd = asyncio.run(go())
+    assert plain == {"id": "p", "price": 1.5}
+    assert plain_raws and not any(photo[100:200] in raw for raw in plain_raws)  # the photo stayed in Postgres
+    assert odd == {"id": "x", "big": 1e20} and isinstance(odd["big"], float)    # exponent: read whole, still exact
+
+
 def _jpeg(w, h) -> str:
     from PIL import Image
     out = io.BytesIO()

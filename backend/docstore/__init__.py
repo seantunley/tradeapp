@@ -248,8 +248,11 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
 # ----------------------------------------------------------------------------- projection push-down
 
 # Rows read whole even under a projection: a NUL (jsonb dropped it) or a number in exponent form (jsonb would print
-# 1e+20 as an integer). Both are rare; for every other row `doc` holds exactly the values `raw` does.
-_RAW_ONLY = f"{NUL_ROWS} OR raw ~ '[0-9][eE][-+]?[0-9]'"
+# 1e+20 as an integer). Both are rare; for every other row `doc` holds exactly the values `raw` does. A JSON number
+# always follows ':', ',' or '[' (json_util writes a space after the first two), and base64 never holds any of them,
+# so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review). Text in
+# another string that happens to look like ": 1e5" only costs a whole-row read, never a wrong value.
+_RAW_ONLY = rf"{NUL_ROWS} OR raw ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
 
 
 def _filter_roots(flt) -> set:
