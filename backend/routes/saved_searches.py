@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+import docstore
 from core.db import db
 from core.saved_searches import MAX_PER_USER
 from core.util import now_utc
@@ -50,12 +51,16 @@ async def list_saved(current: dict = Depends(require_pricing_agent)):
 
 @router.post("/cover/saved-searches")
 async def save(payload: SavedIn, current: dict = Depends(require_pricing_agent)):
-    if await db.saved_searches.count_documents({"user_id": current["id"]}) >= MAX_PER_USER:
-        raise HTTPException(400, f"You can keep up to {MAX_PER_USER} saved searches. Delete one first.")
     row = {"id": str(uuid.uuid4()), "user_id": current["id"], "name": payload.name.strip(),
            "filters": payload.filters.model_dump(), "channels": list(dict.fromkeys(payload.channels or ["Push"])),
            "alerts": True, "created_at": now_utc()}
-    await db.saved_searches.insert_one(row)
+    # The count and the insert under one per-dealer lock, so saves at the same moment can't pass the cap (#235).
+    await docstore.prepare(db, ["saved_searches"])
+    async with docstore.transaction(db):
+        await docstore.lock(f"saved-searches:{current['id']}")
+        if await db.saved_searches.count_documents({"user_id": current["id"]}) >= MAX_PER_USER:
+            raise HTTPException(400, f"You can keep up to {MAX_PER_USER} saved searches. Delete one first.")
+        await db.saved_searches.insert_one(row)
     row.pop("_id", None)
     row.pop("user_id", None)
     return {"saved_search": row}

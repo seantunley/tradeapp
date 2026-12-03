@@ -76,17 +76,18 @@ def matches(sub: dict, f: dict, province: Optional[str]) -> bool:
             and (f.get("y1") is None or (year is not None and year <= f["y1"])))
 
 
-async def _whatsapp(phone: str, name: str, car: str) -> None:
+async def _whatsapp(phone: str, name: str, car: str) -> bool:
+    """True once sent, or when there is nothing to send to (WhatsApp not set up, no usable number); False to retry."""
     token, phone_id = os.environ.get("WHATSAPP_TOKEN"), os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
     template = os.environ.get("WHATSAPP_TEMPLATE", "new_match")
     if not (token and phone_id):
         logger.info("WhatsApp alert skipped: WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID not set")
-        return
+        return True
     digits = re.sub(r"\D", "", phone or "")
     if digits.startswith("0"):
         digits = "27" + digits[1:]
     if len(digits) < 10:
-        return
+        return True
     import httpx
     async with httpx.AsyncClient(timeout=10) as client:
         r = await client.post(
@@ -96,36 +97,96 @@ async def _whatsapp(phone: str, name: str, car: str) -> None:
                   "template": {"name": template, "language": {"code": "en"},
                                "components": [{"type": "body", "parameters": [{"type": "text", "text": name},
                                                                               {"type": "text", "text": car}]}]}})
-        if r.status_code >= 300:
-            logger.warning("WhatsApp alert failed: HTTP %s", r.status_code)
+    if r.status_code >= 300:
+        logger.warning("WhatsApp alert failed: HTTP %s", r.status_code)
+        return r.status_code < 500 and r.status_code != 429  # a refused message won't succeed on retry
+    return True
 
 
-async def alert_new_car(sub: dict) -> int:
-    """Tell everyone whose saved search (alerts on) matches this new car. Never the car's own dealership or group.
-    Returns how many people were told."""
-    from core.notifications import send_push
-    from core.tenancy import dealership_scope
-    from core.util import send_email
+# ─── Alerts, through core/notify_outbox (review of #220, #235) ──
+# A new car queues one "saved_search_scan" row in the transaction that inserts it (routes/submissions.py). The worker
+# runs the scan, which queues one row per dealer per channel (keyed car:dealer:channel, so several matching searches
+# send one alert). Each of those re-checks, just before it is sent, that the dealer may still see the car: a live,
+# unlocked cover agent at a live dealership, outside the car's own dealership or group, who hasn't turned these
+# alerts off. A failure on one channel never holds up another.
+PREF = "cover_wanted"  # "Vehicles waiting for my cover" in Profile; on unless the dealer turns it off
+
+
+def _car_title(sub: dict) -> str:
+    return " ".join(str(sub[k]) for k in ("year_registered", "make_name", "model_name", "derivative_name") if sub.get(k)) \
+        or sub.get("reference") or "A vehicle"
+
+
+async def may_receive(user: Optional[dict], sub: dict) -> bool:
+    """May this dealer be told about this car right now?"""
+    from core.auth import is_cover_agent
+    from core.notifications import filter_recipients_by_pref
+    from core.tenancy import attach_group, dealership_scope, live
+    if not user or user.get("role") != "dealer" or not live(user) or user.get("security_locked_at"):
+        return False
+    if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat() or not is_cover_agent(user):
+        return False
+    if not live(await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0})):
+        return False
+    if user.get("dealer_group_id"):
+        await attach_group(user, None)  # the group's live dealerships, as for a request
+    if sub.get("dealership_id") in set(await dealership_scope(user) or []):
+        return False
+    return bool(await filter_recipients_by_pref([user["id"]], PREF))
+
+
+async def queue_alerts(sub_id: str) -> int:
+    """The scan: queue an alert for each dealer whose saved search (alerts on) matches this car. Returns how many."""
+    from core import notify_outbox
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+    if not sub:
+        return 0
     dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
-    car = " ".join(str(sub[k]) for k in ("year_registered", "make_name", "model_name", "derivative_name") if sub.get(k))
-    told = 0
+    queued = 0
     async for s in db.saved_searches.find({"alerts": True}, {"_id": 0}):
         if not matches(sub, s.get("filters") or {}, dship.get("province")):
             continue
-        user = await db.users.find_one({"id": s["user_id"], "active": {"$ne": False}}, {"_id": 0})
-        if not user or sub.get("dealership_id") in set(await dealership_scope(user) or []):
+        user = await db.users.find_one({"id": s["user_id"]}, {"_id": 0})
+        if not await may_receive(user, sub):
             continue
-        channels = s.get("channels") or ["Push"]
-        try:
-            if "Push" in channels:
-                await send_push([user["id"]], {"title": f"New match · {s['name']}", "message": car, "action_url": "/cover"})
-            if "Email" in channels and user.get("email"):
-                await send_email(to=user["email"], subject=f"New match · {s['name']}",
-                                 html=f"<p>A car matching your saved search <b>{s['name']}</b> is waiting for your cover:</p>"
-                                      f"<p><b>{car}</b></p><p>Open Give cover in TradeAPP to place your cover.</p>")
-            if "WhatsApp" in channels:
-                await _whatsapp((user.get("dealer_info") or {}).get("phone", ""), s["name"], car)
-            told += 1
-        except Exception:
-            logger.warning("Saved search alert failed (non-blocking)", exc_info=True)
-    return told
+        for channel in dict.fromkeys(s.get("channels") or ["Push"]):
+            if channel in CHANNELS and await notify_outbox.enqueue(
+                    f"saved-search:{sub_id}:{user['id']}:{channel}", f"search_{channel.lower()}", user["id"],
+                    {"sub_id": sub_id, "search": s["name"]}):
+                queued += 1
+    return queued
+
+
+async def _deliver(channel: str, user_id, payload: dict) -> bool:
+    import html
+    sub = await db.submissions.find_one({"id": payload["sub_id"]}, {"_id": 0, "photos": 0})
+    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not sub or not await may_receive(user, sub):
+        return True  # no longer theirs to hear about: nothing to send, nothing to retry
+    car, name = _car_title(sub), payload["search"]
+    if channel == "push":
+        import push_direct
+        await push_direct.send(db, [user["id"]], {"title": f"New match · {name}", "message": car, "action_url": "/cover"})
+        return True
+    if channel == "email":
+        if not user.get("email"):
+            return True
+        from core.util import send_email
+        return await send_email(to=user["email"], subject=f"New match · {name}"[:120],
+                                html=f"<p>A car matching your saved search <b>{html.escape(name)}</b> is waiting for your cover:</p>"
+                                     f"<p><b>{html.escape(car)}</b></p><p>Open Give cover in TradeAPP to place your cover.</p>")
+    return await _whatsapp((user.get("dealer_info") or {}).get("phone", ""), name, car)
+
+
+def _register() -> None:
+    from core import notify_outbox
+
+    async def scan(to, _payload):
+        await queue_alerts(str(to))
+        return True
+    notify_outbox.SENDERS["saved_search_scan"] = scan
+    for ch in ("push", "email", "whatsapp"):
+        notify_outbox.SENDERS[f"search_{ch}"] = (lambda c: lambda to, p: _deliver(c, to, p))(ch)
+
+
+_register()
