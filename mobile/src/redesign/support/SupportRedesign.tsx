@@ -2,7 +2,7 @@
  * Support (15, prototype #3b): FAQ with search, Talk to us (WhatsApp, call, email), Send feedback (signed-in dealers,
  * emailed to support) and links to Privacy and Why TradeApp. Public: App Store reviewers open it signed out.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,14 +19,18 @@ import { PublicBar } from "./PublicBar";
 function useFeedback() {
   const [text, setText] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | string>("idle");
+  const inFlight = useRef(false); // single-flight: a second press before the first render can't send twice (#242)
   const send = async () => {
-    if (text.trim().length < 3) return;
+    if (inFlight.current || text.trim().length < 3) return;
+    inFlight.current = true;
     setState("sending");
     try {
       await apiFetch("/api/support/feedback", { method: "POST", body: JSON.stringify({ message: text.trim(), page: "/support" }) });
       setText(""); setState("sent");
     } catch (e: any) {
       setState(e?.message || "Couldn't send. Please try again.");
+    } finally {
+      inFlight.current = false;
     }
   };
   return { text, setText: (v: string) => { setText(v); setState("idle"); }, state, send };
