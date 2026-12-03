@@ -1,0 +1,161 @@
+"""Durable notices to dealers (#231, review of #213): a notice is written to `notify_outbox` in the same transaction as
+the change it reports, then delivered by a worker, so a crash between the two can't lose it.
+
+- **One row per event:** the row id is the event's own key ("cover-accepted:<cover>:<deal version>"). Enqueueing the
+  same key again is a no-op, through a savepoint, so the caller's transaction carries on.
+- **At least once:** the worker claims a due row with a lease (compare-and-set on its token, the lease timed from the
+  claim itself), sends it with no transaction open and within SEND_TIMEOUT_S (well inside the lease, so a slow send
+  can't overlap a second worker's), and marks it sent under the same token. A failure backs off (30 s doubling, at
+  most an hour); after MAX_ATTEMPTS the row is marked dead and kept for the operations console, never dropped.
+  Delivery is at least once, not exactly once: a worker that dies after a provider accepted a message but before
+  marking the row sent sends it again when the lease runs out, and a send that times out may already have reached
+  the provider and is still retried (push providers take no idempotency key). A provider that refuses a notice for
+  good (Failed) marks the row `failed`: kept for the console, not retried, never counted as delivered.
+- **Channels** are registered by name (push and email here; the saved-search channels in core.saved_searches), each
+  `async (to, payload) -> bool`. A sender returns False or raises to retry, or raises Retry to retry with a narrower
+  payload (push: only the devices that failed, so the others aren't told twice). Nothing to send to (no device, the
+  provider not configured) counts as done.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Awaitable, Callable, Optional
+
+from pymongo.errors import DuplicateKeyError
+
+import docstore
+from core.db import db
+
+logger = logging.getLogger(__name__)
+COLL = "notify_outbox"
+BATCH, LEASE_S, SEND_TIMEOUT_S, MAX_ATTEMPTS, EVERY_S = 20, 120, 30, 10, 15
+Sender = Callable[[object, dict], Awaitable[bool]]
+SENDERS: dict[str, Sender] = {}
+_BACKGROUND: set = set()
+
+
+class Retry(Exception):
+    """Try again later, optionally with this payload instead (e.g. only the devices that failed)."""
+    def __init__(self, reason: str, payload: Optional[dict] = None):
+        super().__init__(reason)
+        self.payload = payload
+
+
+class Failed(Exception):
+    """The provider refused the notice for good: record it, don't retry it."""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
+    """Queue one notice. Call inside the transaction that makes the change. False if `key` was already queued."""
+    doc = {"id": key, "channel": channel, "to": to, "payload": payload, "status": "pending", "attempts": 0,
+           "next_at": _now().isoformat(), "lease_token": None, "lease_until": None, "created_at": _now().isoformat()}
+    try:
+        async with docstore.transaction(db):  # a savepoint inside the caller's transaction
+            await db[COLL].insert_one(doc)
+        return True
+    except DuplicateKeyError:
+        return False
+
+
+async def _push(to, payload: dict) -> bool:
+    import push_direct
+    from core.notifications import filter_recipients_by_pref
+    users = list(to or [])
+    if payload.get("pref"):
+        users = await filter_recipients_by_pref(users, payload["pref"])
+    if not users:
+        return True
+    data = {k: v for k, v in payload.items() if k not in ("pref", "tokens")}
+    result = await push_direct.send(db, users, data, tokens=payload.get("tokens"))
+    if result and result.get("retry"):
+        raise Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})
+    if result and result.get("refused") and not result.get("delivered"):
+        raise Failed(f"refused by the provider on {result['refused']} device(s)")
+    return True
+
+
+async def _email(to, payload: dict) -> bool:
+    from core.util import send_email
+    return await send_email(to=str(to), subject=payload["subject"], html=payload["html"])
+
+
+SENDERS.update(push=_push, email=_email)
+
+
+async def _deliver(row: dict, token: str) -> bool:
+    """Send one claimed row and record the result under its lease token. True if it was sent."""
+    ok, error, payload, refused = False, None, None, False
+    try:
+        sender = SENDERS.get(row["channel"])
+        if sender is None:
+            raise RuntimeError(f"no sender for channel {row['channel']!r}")
+        ok = bool(await asyncio.wait_for(sender(row["to"], row["payload"]), SEND_TIMEOUT_S))
+    except Retry as r:
+        error, payload = str(r), r.payload
+    except Failed as f:
+        error, refused = str(f), True
+    except Exception as e:  # noqa: BLE001 - any failure (a timeout too) is retried
+        error = f"{type(e).__name__}: {e}"[:300]
+    attempts = int(row.get("attempts") or 0) + 1
+    if ok:
+        update = {"status": "sent", "sent_at": _now().isoformat(), "lease_until": None}
+    elif refused:
+        update = {"status": "failed", "failed_at": _now().isoformat(), "lease_until": None, "last_error": error}
+        logger.error("notify_outbox: %s refused: %s", row["id"], error)
+    elif attempts >= MAX_ATTEMPTS:
+        update = {"status": "dead", "dead_at": _now().isoformat(), "lease_until": None, "last_error": error or "sender said no"}
+        logger.error("notify_outbox: %s dead after %d attempts: %s", row["id"], attempts, error)
+    else:
+        wait = min(30 * 2 ** (attempts - 1), 3600)
+        update = {"next_at": (_now() + timedelta(seconds=wait)).isoformat(), "lease_until": None,
+                  "last_error": error or "sender said no"}
+        if payload is not None:
+            update["payload"] = payload
+    await db[COLL].update_one({"id": row["id"], "lease_token": token}, {"$set": update})
+    return ok
+
+
+async def drain(limit: int = BATCH) -> int:
+    """Send what is due; returns how many were sent."""
+    now = _now().isoformat()
+    due = await db[COLL].find(
+        {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
+        {"_id": 0},
+    ).sort("next_at", 1).to_list(limit)
+    sent = 0
+    for row in due:
+        token = uuid.uuid4().hex
+        claim = await db[COLL].update_one(  # the lease runs from this claim, not from when the batch was read
+            {"id": row["id"], "status": "pending", "lease_token": row.get("lease_token")},
+            {"$set": {"lease_token": token, "lease_until": (_now() + timedelta(seconds=LEASE_S)).isoformat()},
+             "$inc": {"attempts": 1}})
+        if claim.modified_count and await _deliver(row, token):
+            sent += 1
+    return sent
+
+
+def kick() -> None:
+    """Deliver soon after a commit, without waiting for the next sweep (best effort; the sweep is the guarantee)."""
+    try:
+        task = asyncio.get_running_loop().create_task(drain())
+    except RuntimeError:
+        return
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+async def run_forever() -> None:
+    """The worker, started once at server start (server.py)."""
+    while True:
+        try:
+            await drain()
+        except Exception:  # noqa: BLE001 - keep the worker alive
+            logger.warning("notify_outbox drain failed", exc_info=True)
+        await asyncio.sleep(EVERY_S)
