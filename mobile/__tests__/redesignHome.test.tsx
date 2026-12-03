@@ -33,12 +33,12 @@ jest.mock("expo-router", () => {
 
 const decide = (id: string) => ({ id, status: "priced" });
 /** Answer every request in flight: `mine` cars needing an outcome and `queue` cars waiting for cover. */
-async function answer(mine: number, queue: number, cut = false) {
+async function answer(mine: number, queue: number, cut = false, mineCut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
     batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
-      ? { submissions: Array.from({ length: mine }, (_, i) => decide(`s${i}`)) }
-      : { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut, limit: queue }));
+      ? { submissions: Array.from({ length: mine }, (_, i) => decide(`s${i}`)), truncated: mineCut, limit: 1000 }
+      : { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut, limit: 500 }));
   });
 }
 
@@ -102,6 +102,22 @@ describe("Home counters", () => {
     expect(screen.getByText("500+ cars waiting for your cover")).toBeTruthy();
     expect(screen.getByText("500+")).toBeTruthy();
     expect(screen.queryByText("500 cars waiting for your cover")).toBeNull();
+  });
+
+  it("calls a cut, empty answer incomplete, never none", async () => {
+    await render(<HomeRedesign />);
+    await answer(0, 0, true, true);
+    expect(screen.getByText("Queue incomplete — open to check")).toBeTruthy();
+    expect(screen.getByText("Outcomes incomplete — open to check")).toBeTruthy();
+    expect(screen.queryByText("No cars waiting for cover")).toBeNull();
+    expect(screen.queryByText("No outcomes outstanding")).toBeNull();
+  });
+
+  it("shows a cut outcome count as at least that many", async () => {
+    await render(<HomeRedesign />);
+    await answer(1, 2, false, true);
+    expect(screen.getByText("1+ cars need an outcome")).toBeTruthy();
+    expect(screen.getByText("2 cars waiting for your cover")).toBeTruthy(); // not cut: exact
   });
 
   it("names the acting dealership for a group manager, or the group when viewing all", async () => {

@@ -15,8 +15,6 @@ import { Btn, Label } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
 
-const plural = (n: number) => (n > 1 ? "s" : "");
-
 /** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
 export const NO_AGENT = "Giving cover needs cover-agent access. Ask a TradeAPP admin to turn it on for your account.";
 
@@ -46,18 +44,26 @@ export function useCounts() {
     ]);
     const need = (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && stageOf(s) === "decide").length;
     // The queue is cut at the server's limit (#218): then the count is "at least", shown as N+.
-    return { need, waiting: agent ? ((queue?.submissions ?? []).length as number) : null, cut: !!queue?.truncated };
+    return { need, waiting: agent ? ((queue?.submissions ?? []).length as number) : null, cut: !!queue?.truncated,
+      needCut: !!mine?.truncated };
   });
   const acting = useActingDealership();
   const n = data?.need ?? null, w = data?.waiting ?? null;
-  const ws = w == null ? null : `${w}${data?.cut ? "+" : ""}`;
+  // A list cut at the server's limit gives "at least": N+, and an empty cut list is incomplete, never "none".
+  const cut = !!data?.cut, needCut = !!data?.needCut;
+  const ws = w == null ? null : `${w}${cut ? "+" : ""}`, ns = n == null ? null : `${n}${needCut ? "+" : ""}`;
+  const cars = (k: number, more: boolean) => `car${k > 1 || more ? "s" : ""}`;
   // A failed or unfinished load is never shown as a reassuring zero.
   const unknown = error ? "Couldn't check" : "Checking…";
   return {
     dealership: dealershipLabel(user, acting),
-    need: n, waiting: ws, agent, loading, error, reload,
-    decideLine: n == null ? `${unknown} outcomes` : n ? `${n} car${plural(n)} need${n > 1 ? "" : "s"} an outcome` : "No outcomes outstanding",
-    giveLine: !agent ? NO_AGENT : w == null ? `${unknown} the cover queue` : w ? `${ws} car${plural(w)} waiting for your cover` : "No cars waiting for cover",
+    need: ns, waiting: ws, agent, loading, error, reload,
+    decideLine: n == null ? `${unknown} outcomes`
+      : n ? `${ns} ${cars(n, needCut)} need${n > 1 || needCut ? "" : "s"} an outcome`
+      : needCut ? "Outcomes incomplete — open to check" : "No outcomes outstanding",
+    giveLine: !agent ? NO_AGENT : w == null ? `${unknown} the cover queue`
+      : w ? `${ws} ${cars(w, cut)} waiting for your cover`
+      : cut ? "Queue incomplete — open to check" : "No cars waiting for cover",
   };
 }
 

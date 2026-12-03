@@ -270,6 +270,10 @@ def _warn_if_capped(rows: list, cap: int, what: str) -> None:
         logger.warning("%s hit its %s-record cap; older records were not returned (add paging)", what, cap)
 
 
+# My submissions reads at most this many newest records and says `truncated` when there were more.
+MY_CAP = 1000
+
+
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
     # Fetch full docs so we can pluck just the front photo for the list card,
@@ -286,8 +290,10 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(1000)
-    _warn_if_capped(subs, 1000, "My Evaluations")
+    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(MY_CAP + 1)
+    truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
+    subs = subs[:MY_CAP]
+    _warn_if_capped(subs, MY_CAP, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
     # Evaluations list. Retracted ones are the originals of an Edit &
     # Re-submit chain — they still exist for audit trail in /history but
@@ -327,7 +333,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     await _enrich_submissions_with_covers(visible)
-    return {"submissions": visible}
+    return {"submissions": visible, "truncated": truncated, "limit": MY_CAP}
 
 
 def _match_search(sub: dict, q: str) -> bool:
