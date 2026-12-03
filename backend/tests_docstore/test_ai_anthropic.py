@@ -60,15 +60,16 @@ def test_key_is_admin_only_checked_encrypted_and_never_returned(monkeypatch, cla
         refused = [await api.put("/api/admin/ai/anthropic/key", json={"key": GOOD}, headers=dealer),
                    await api.post("/api/admin/ai/anthropic/remove", headers=dealer)]
         malformed = await api.put("/api/admin/ai/anthropic/key", json={"key": "not-a-key"}, headers=admin)
+        asked = len(claude.calls)  # by now: the refusals and the malformed key
         rejected = await api.put("/api/admin/ai/anthropic/key", json={"key": BAD}, headers=admin)
         before = (await api.get("/api/admin/ai", headers=admin)).json()
         loaded = await api.put("/api/admin/ai/anthropic/key", json={"key": f"  {GOOD}\n"}, headers=admin)
         stored = await raw_rows(db, "ai_settings")
-        return refused, malformed, rejected, before, loaded, stored, await audited(db)
+        return refused, malformed, asked, rejected, before, loaded, stored, await audited(db)
 
-    refused, malformed, rejected, before, loaded, stored, trail = run(monkeypatch, scenario)
+    refused, malformed, asked, rejected, before, loaded, stored, trail = run(monkeypatch, scenario)
     assert [r.status_code for r in refused] == [403, 403]
-    assert malformed.status_code == 422 and not claude.calls  # refused before Anthropic is asked
+    assert malformed.status_code == 422 and asked == 0  # refused, and malformed, before Anthropic is asked
     assert rejected.status_code == 400 and BAD not in rejected.text and "did not accept" in rejected.text
     assert before["anthropic_api"] == {"configured": False, "source": None, "unreadable": False}
     assert loaded.status_code == 200, loaded.text
