@@ -42,6 +42,7 @@ from core.auth import is_manager, is_cover_agent, get_current_user, require_admi
 from core.config import logger
 from core.db import db
 from core.cover_expiry import cover_expires_at
+from core.deals import open_for_cover
 from core import cover_view
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
@@ -107,7 +108,25 @@ _LIST_FIELDS = {
     "year_registered": 1, "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1, "fuel_type": 1,
     "transmission": 1, "created_at": 1, "priced_at": 1, "body_type": 1, "dealership_id": 1, "mechanical_condition": 1,
     "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1,
+    # read for core.deals.open_for_cover only; list_card keeps none of them
+    "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "submitted_at": 1,
 }
+
+
+def _open_for_cover_query(not_dealerships: list) -> dict:
+    """core.deals.open_for_cover as a query (review #233), so discovery lists only cars that take a cover and a closed
+    car never uses up a row of the cap: pending or priced, not retracted, no re-submit under way, no outcome recorded,
+    and a priced car inside its ARCHIVE_AFTER_DAYS window. Rows read are checked with open_for_cover as well."""
+    from core.config import ARCHIVE_AFTER_DAYS
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat()
+    return {
+        "status": {"$in": ["pending", "priced"]},
+        "dealership_id": {"$nin": not_dealerships},
+        "retracted": {"$ne": True},
+        "resubmit_in_progress": {"$in": [None, ""]},
+        "deal.done": {"$nin": [True, False]},
+        "$or": [{"status": "pending"}, {"created_at": {"$gte": cutoff}}, {"created_at": None}],
+    }
 
 
 # Each Give cover list reads at most this many rows (newest first) and says `truncated` when there were more, with
@@ -195,13 +214,10 @@ async def list_declined_cover_submissions(
     declined_at_by_id = {d["submission_id"]: d.get("declined_at") for d in declines}
 
     subs = await db.submissions.find(
-        {
-            "id": {"$in": sub_ids},
-            "status": {"$in": ["pending", "priced"]},
-            "dealership_id": {"$nin": my_dealerships},
-        },
+        {"id": {"$in": sub_ids}, **_open_for_cover_query(my_dealerships)},
         _LIST_FIELDS,
     ).to_list(2000)
+    subs = [s for s in subs if open_for_cover(s)]
     cards = await _list_cards(subs)
 
     # Exclude subs the agent has now covered (edge case — the auto-clear
@@ -240,15 +256,12 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     """
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     cursor = db.submissions.find(
-        {
-            "status": {"$in": ["pending", "priced"]},
-            "dealership_id": {"$nin": my_dealerships},
-        },
+        _open_for_cover_query(my_dealerships),
         _LIST_FIELDS,
     ).sort("created_at", -1)
     subs = await cursor.to_list(WAITING_CAP + 1)
     truncated = len(subs) > WAITING_CAP  # more live cars than the newest WAITING_CAP read: the client says so
-    subs = subs[:WAITING_CAP]
+    subs = [s for s in subs[:WAITING_CAP] if open_for_cover(s)]  # the query is this rule; this is its last word
     ids = [s["id"] for s in subs]
     cards = await _list_cards(subs)
     # This agent's declines and covers on these cars only, so no separate cap can hide one.

@@ -36,6 +36,41 @@ def test_visit_baseline_reads_naive_legacy_times_and_two_clients_agree(monkeypat
     assert after["cover_visit_prev"] == expected
 
 
+def test_lists_hold_only_cars_open_for_cover_and_closed_ones_use_no_cap(monkeypatch):
+    """Review #233: Waiting and Declined use core.deals.open_for_cover, before the cap. A closed (deal done),
+    retracted, archived (priced over 30 days ago) or re-submitting car is not listed and takes no row of the cap."""
+    import routes.cover as cover
+    monkeypatch.setattr(cover, "WAITING_CAP", 1)
+    now = datetime.now(timezone.utc)
+    recent, old = (now - timedelta(hours=1)).isoformat(), (now - timedelta(days=40)).isoformat()
+    base = {"dealership_id": "DB", "dealer_id": "ub", "make_name": "VW", "model_name": "Polo", "created_at": recent}
+    closed = [
+        {**base, "id": "done", "status": "priced", "deal": {"done": True}},
+        {**base, "id": "nodeal", "status": "priced", "deal": {"done": False}},
+        {**base, "id": "retracted", "status": "pending", "retracted": True},
+        {**base, "id": "aged", "status": "priced", "created_at": old},
+        {**base, "id": "resubmit", "status": "pending", "resubmit_in_progress": "sub-new"},
+    ]
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.insert_many([dict(c) for c in closed] + [{**base, "id": "open-priced", "status": "priced",
+                                                                        "created_at": (now - timedelta(days=2)).isoformat()}])
+        h = auth(tokens["a"])
+        waiting = (await api.get("/api/cover/submissions", headers=h)).json()
+        await db.cover_declines.insert_many([{"agent_user_id": "ua", "submission_id": c["id"], "declined_at": recent}
+                                             for c in closed] + [{"agent_user_id": "ua", "submission_id": "sub-b",
+                                                                  "declined_at": recent}])
+        declined = (await api.get("/api/cover/declined-submissions", headers=h)).json()
+        return waiting, declined
+
+    waiting, declined = run(monkeypatch, scenario)
+    # Five newer closed cars, cap 1: the newest open car is still listed.
+    assert [s["id"] for s in waiting["submissions"]] == ["open-priced"]
+    assert waiting["truncated"] is True  # open-priced and sub-b are both open: the cap of 1 cuts the list
+    assert [s["id"] for s in declined["submissions"]] == ["sub-b"]
+
+
 def test_lists_say_when_they_are_cut(monkeypatch):
     import routes.cover as cover
     monkeypatch.setattr(cover, "WAITING_CAP", 1)
