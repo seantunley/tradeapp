@@ -15,7 +15,7 @@
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Modal } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -41,7 +41,11 @@ type ReportEntry = {
   blurb: string;
 };
 
-export default function VinReportsNewScreen() {
+/**
+ * `embedded` (the redesigned VIN reports page, #193): the order form inside that page's right column, without the
+ * back button or title; `onOrdered` then replaces the jump to the new order, so the page's list shows it instead.
+ */
+export default function VinReportsNewScreen({ embedded, onOrdered }: { embedded?: boolean; onOrdered?: () => void } = {}) {
   const colors = useThemeColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ orderId?: string }>();
@@ -299,7 +303,9 @@ export default function VinReportsNewScreen() {
       setCtPlate("");
       setCtMileage("");
       toast.success(isPending ? "Order placed" : "Report ready", notice);
-      if (orderId) {
+      if (onOrdered) {
+        onOrdered();
+      } else if (orderId) {
         router.replace({ pathname: "/(app)/vin-reports/new", params: { orderId } } as any);
       } else {
         router.replace("/(app)/vin-reports" as any);
@@ -439,11 +445,11 @@ export default function VinReportsNewScreen() {
   // -------------------------------------------------------------------
   // NEW ORDER form.
   // -------------------------------------------------------------------
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top"]}>
-      <ScreenBackButton />
-      <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
-        <Text style={styles.title}>New VIN Report</Text>
+  const form = (
+    <>
+      {embedded ? null : <ScreenBackButton />}
+      <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: embedded ? spacing.md : 96 }}>
+        {embedded ? null : <Text style={styles.title}>New VIN Report</Text>}
         <Text style={styles.subtitle}>
           Pick a make, scan or type the VIN, then choose the report you want to order. You&apos;ll be billed the shown fee only if the vendor returns data.
         </Text>
@@ -638,8 +644,11 @@ export default function VinReportsNewScreen() {
           </ScrollView>
         </View>
       </PopupModal>
-    </SafeAreaView>
+    </>
   );
+  return embedded
+    ? <View style={{ flex: 1 }}>{form}</View>
+    : <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top"]}>{form}</SafeAreaView>;
 }
 
 // ---------------------------------------------------------------------------

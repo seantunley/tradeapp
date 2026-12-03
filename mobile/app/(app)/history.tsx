@@ -12,6 +12,8 @@ import { useAuth } from "@/src/context/AuthContext";
 import { formatZAR } from "@/src/utils/format";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import BrandLogo from "@/src/components/BrandLogo";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeHistory } from "@/src/features/history/TradeHistory";
 
 /**
  * History screen — dedicated "past valuations" search.
@@ -92,7 +94,13 @@ const STATUS_OPTIONS = [
 ] as const;
 type StatusKey = (typeof STATUS_OPTIONS)[number]["key"];
 
-export default function HistoryScreen() {
+/** Dealers get the redesigned History (2a) when the trade-flow flag is on (#193); admins keep today's. */
+export default function History() {
+  const { user } = useAuth();
+  return TRADE_FLOW_REDESIGN && user?.role !== "admin" ? <TradeHistory /> : <HistoryScreen />;
+}
+
+function HistoryScreen() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();

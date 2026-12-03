@@ -10,7 +10,7 @@
  * state). Tapping "New Report" routes into the make → VIN → picker
  * flow at `/vin-reports/new`.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -21,6 +21,8 @@ import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeVinReports } from "@/src/features/vinreports/TradeVinReports";
 
 type VinReportOrder = {
   id: string;
@@ -52,7 +54,12 @@ const REPORT_TYPE_TINT: Record<string, string> = {
   outvin: "#22C55E",
 };
 
-export default function VinReportsScreen() {
+/** The redesigned VIN reports page (2b) when the trade-flow flag is on (#193); today's list otherwise. */
+export default function VinReports() {
+  return TRADE_FLOW_REDESIGN ? <TradeVinReports /> : <VinReportsScreen />;
+}
+
+function VinReportsScreen() {
   const colors = useThemeColors();
   const router = useRouter();
   const styles = makeStyles(colors);
