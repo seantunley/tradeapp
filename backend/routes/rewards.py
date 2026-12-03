@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import uuid
 from typing import Annotated, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, EmailStr
@@ -38,6 +39,7 @@ from core.db import db
 from core.notifications import send_push
 from core.rewards import get_user_reward_balance, spend_points, refund_points
 from core.util import now_utc
+from routes.scan_links import base_url
 
 
 router = APIRouter()
@@ -154,6 +156,9 @@ async def rewards_me(current: dict = Depends(get_current_user)):
         "ledger": ledger,
         "redemptions": redemptions,
         "referral_code": current.get("referral_code"),
+        # The link to share: on the configured public web address (APP_BASE_URL), never a host guessed by the app;
+        # without one the app shares the code alone (#243).
+        "referral_url": f"{base}/register?ref={quote(code)}" if (base := base_url()) and (code := current.get("referral_code")) else None,
         "referred_dealers": referred_dealers,
     }
 

@@ -126,6 +126,18 @@ def test_same_idempotency_key_redeems_once(monkeypatch):
     assert unique and redemptions == 1 and spends == 1
 
 
+def test_referral_link_uses_the_configured_address(monkeypatch):
+    """#243: the referral link is built on APP_BASE_URL; without it there is no link, never a guessed host."""
+    async def scenario(rewards, db):
+        me = {**DEALER, "referral_code": "AB12"}
+        monkeypatch.setenv("APP_BASE_URL", "https://app.example/")
+        configured = (await rewards.rewards_me(current=me))["referral_url"]
+        monkeypatch.delenv("APP_BASE_URL")
+        return configured, (await rewards.rewards_me(current=me))["referral_url"]
+
+    assert run(monkeypatch, scenario) == ("https://app.example/register?ref=AB12", None)
+
+
 def test_fulfil_and_reject_cannot_both_apply(monkeypatch):
     async def scenario(rewards, db):
         red = (await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER))["redemption"]
