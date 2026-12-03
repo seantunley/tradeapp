@@ -1,0 +1,55 @@
+/** Dealer portal redesign (#211), History and VIN reports: statuses, timeframes, the summary, the CSV and the order checks. */
+import { describe, expect, it } from "@jest/globals";
+
+import { range, statusOf, toCsv, view } from "@/src/redesign/history/model";
+import { missing } from "@/src/redesign/vin/model";
+
+const NOW = new Date(2026, 11, 3); // 3 December 2026
+const M = 2026 * 12 + 11;
+const at = (y: number, m: number, d: number) => new Date(y, m, d, 12).toISOString();
+const ROWS = [
+  { id: "a", reference: "TA-1", status: "pending", created_at: at(2026, 11, 3), make_name: "Suzuki", model_name: "Swift" },
+  { id: "b", reference: "TA-2", status: "priced", price: 712000, created_at: at(2026, 11, 1), make_name: "BMW", model_name: "X3" },
+  { id: "c", reference: "TA-3", status: "priced", deal: { done: true }, created_at: at(2026, 10, 20), make_name: "Toyota" },
+  { id: "d", reference: "TA-4", status: "declined", created_at: at(2026, 9, 2), make_name: "Kia" },
+  { id: "e", reference: "TA-5", status: "priced", deal: { done: false }, created_at: at(2025, 10, 2), make_name: "Ford" },
+  { id: "f", reference: "TA-6", status: "priced", retracted: true, created_at: at(2026, 11, 2), make_name: "VW" },
+];
+
+describe("history", () => {
+  it("maps statuses onto the design's", () => {
+    expect(ROWS.map(statusOf)).toEqual(["Pending", "Valued", "Deal done", "No valuation", "No deal", "Valued"]);
+  });
+  it("names the timeframes", () => {
+    expect(range("this", NOW, [M, M]).label).toBe("December 2026");
+    expect(range("last", NOW, [M, M]).label).toBe("November 2026");
+    expect(range("3m", NOW, [M, M]).label).toBe("Oct – Dec 2026");
+    expect(range("custom", NOW, [M, M - 13]).label).toBe("Nov 2025 – Dec 2026");
+  });
+  it("counts this month, newest first, without retracted cars", () => {
+    const v = view(ROWS, "this", "All", "", NOW, [M, M]);
+    expect(v.shown.map((r) => r.raw.id)).toEqual(["a", "b"]);
+    expect(v.summary).toBe("December 2026 · 2 vehicles submitted · 0 deals done");
+  });
+  it("chips, counts and search over all time", () => {
+    const v = view(ROWS, "all", "Closed", "", NOW, [M, M]);
+    expect(v.counts).toEqual({ All: 5, Pending: 1, Valued: 1, Closed: 2, "No valuation": 1 });
+    expect(v.shown.map((r) => r.raw.id)).toEqual(["c", "e"]);
+    expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
+    expect(view(ROWS, "all", "All", "bmw", NOW, [M, M]).shown.map((r) => r.raw.id)).toEqual(["b"]);
+  });
+  it("exports plain values and quotes commas", () => {
+    const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW, [M, M]).shown).split("\n");
+    expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,Valued`);
+  });
+});
+
+describe("VIN report order checks", () => {
+  const ok = { vin: "AHTKB3CD702614573", make: "Toyota", pick: "vin_history", plate: "", km: "" };
+  it("needs a VIN, make and report; the ownership report also a plate and mileage", () => {
+    expect(missing(ok)).toBeNull();
+    expect(missing({ ...ok, vin: "123" })?.[0]).toBe("VIN required");
+    expect(missing({ ...ok, pick: "kredo_cartrust" })?.[0]).toBe("Registration required");
+    expect(missing({ ...ok, pick: "kredo_cartrust", plate: "ML37YVGP", km: "45 000" })).toBeNull();
+  });
+});

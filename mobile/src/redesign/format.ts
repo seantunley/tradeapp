@@ -18,6 +18,12 @@ export const dayMonth = (iso?: string | null) => {
   return d && !Number.isNaN(d.getTime()) ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : "—";
 };
 
+/** "3 Dec 2026" */
+export const dayMonthYear = (iso?: string | null) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? `${dayMonth(iso)} ${d.getFullYear()}` : "—";
+};
+
 /** "28 Nov · 11:02" */
 export const dayMonthTime = (iso?: string | null) => {
   const d = iso ? new Date(iso) : null;

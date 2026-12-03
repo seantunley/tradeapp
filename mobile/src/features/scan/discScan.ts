@@ -50,6 +50,23 @@ export async function clearScan() {
   await storage.removeItem(SCAN_PHOTO_KEY);
 }
 
+/**
+ * A scan left for a VIN report: the VIN, make and printed plate (the licence number, never the eNaTIS register
+ * number), then the scan is cleared. Null when nothing was left.
+ */
+export async function takeScannedDisc(): Promise<{ vin: string; make: string; plate: string } | null> {
+  const parsedRaw = await storage.getItem<string>(SCAN_PARSED_KEY, "");
+  const buf = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
+  if (!parsedRaw && !buf) return null;
+  let p: any = null;
+  try { p = parsedRaw ? JSON.parse(parsedRaw) : null; } catch { p = null; }
+  if (!p && buf) { try { p = decodeLicenseDisk(buf); } catch { p = null; } }
+  await clearScan();
+  // A short string with no disc separators is a bare VIN.
+  const vin = p?.vin || (buf && buf.length >= 6 && buf.length <= 25 && !buf.includes("%") ? buf : "");
+  return { vin: String(vin).toUpperCase(), make: String(p?.make || "").trim(), plate: String(p?.licenseNumber || p?.licenceNo || p?.registration || "").toUpperCase() };
+}
+
 /** Where a finished scan goes back to: attaching a disc to a car, Submit, or a new VIN report (null: just go back). */
 export function scanReturnTarget(params: { returnPath?: string; submissionId?: string }): any {
   if (params?.returnPath === "attachDisk" && params?.submissionId) {
