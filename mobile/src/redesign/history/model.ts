@@ -71,9 +71,14 @@ export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Dat
   return { shown, counts, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
 }
 
-const cell = (v: unknown) => {
-  const s = v == null ? "" : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+/**
+ * One CSV cell. Text that a spreadsheet would run as a formula (starting with = + - @, a tab or a CR, also after
+ * leading spaces) gets a leading apostrophe; numbers stay numbers. Quotes, commas, CR and LF are quoted.
+ */
+export const cell = (v: unknown) => {
+  let s = v == null ? "" : String(v);
+  if (typeof v !== "number" && /^\s*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 /** The rows on screen as CSV: plain numbers and ISO dates so a spreadsheet reads them. */

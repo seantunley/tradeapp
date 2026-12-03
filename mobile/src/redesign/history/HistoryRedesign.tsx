@@ -10,6 +10,7 @@ import { Hatch } from "../Hatch";
 import { Select } from "../submit/controls";
 import { COLUMN, useTokens, type Tokens } from "../tokens";
 import { Btn } from "../ui";
+import { useScopeKey } from "../useScopeKey";
 import { titleOf } from "../vehicle/model";
 import { CHIPS, TIMEFRAMES, type Status } from "./model";
 import { useHistory, type History } from "./useHistory";
@@ -136,6 +137,14 @@ function Table({ h }: { h: History }) {
 
 function Empty({ h }: { h: History }) {
   const t = useTokens();
+  if (h.error) {
+    return (
+      <View style={{ padding: 24, alignItems: "center", gap: 10 }}>
+        <Text style={[body(400), { textAlign: "center", fontSize: 15, color: t.muted }]}>{"Couldn't load your history."}</Text>
+        <Btn label="Retry" onPress={h.reload} testID="history-retry" />
+      </View>
+    );
+  }
   return h.loading || h.shown.length ? null : (
     <Text style={[body(400), { padding: 24, textAlign: "center", fontSize: 15, color: t.muted }]}>No vehicles in this timeframe match.</Text>
   );
@@ -147,7 +156,7 @@ function Desktop({ h }: { h: History }) {
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.page}>
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 16 }}>
         <Text style={[heading(600), s.h1, { flex: 1, color: t.text }]}>History</Text>
-        <Btn label="Export CSV" onPress={h.exportCsv} testID="history-export" />
+        <Btn label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" />
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <Text style={[body(600), s.kicker, { color: t.muted }]}>Timeframe</Text>
@@ -168,7 +177,7 @@ function Mobile({ h }: { h: History }) {
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <Text style={[heading(600), s.h2, { flex: 1, color: t.text }]}>History</Text>
-          <Btn label="Export CSV" onPress={h.exportCsv} style={{ minHeight: 44 }} testID="history-export" />
+          <Btn label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} style={{ minHeight: 44 }} testID="history-export" />
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: "center" }}>
           <Timeframe h={h} />
@@ -203,10 +212,15 @@ function Mobile({ h }: { h: History }) {
   );
 }
 
-export function HistoryRedesign() {
+function Screen() {
   const h = useHistory();
   const { width } = useWindowDimensions();
   return Platform.OS === "web" && width >= COLUMN.wideFrom ? <Desktop h={h} /> : <Mobile h={h} />;
+}
+
+/** Keyed by user and acting dealership: a change starts the screen afresh (filters, search, the old rows). */
+export function HistoryRedesign() {
+  return <Screen key={useScopeKey()} />;
 }
 
 const s = StyleSheet.create({

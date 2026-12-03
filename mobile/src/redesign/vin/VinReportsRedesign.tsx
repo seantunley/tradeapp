@@ -8,6 +8,7 @@ import { dayMonthYear } from "../format";
 import { Box, Select } from "../submit/controls";
 import { COLUMN, useTokens } from "../tokens";
 import { Btn, Field } from "../ui";
+import { useScopeKey } from "../useScopeKey";
 import { useVinReports, type Order, type VinReports } from "./useVinReports";
 
 const STATUS: Record<string, string> = { completed: "Ready", pending: "Processing", failed: "Failed", expired: "Expired" };
@@ -52,7 +53,12 @@ function List({ v, phone }: { v: VinReports; phone: boolean }) {
         {"Accident & claim history, ownership and spec reports, linked to the VIN."}
       </Text>
       {v.orders.map((o) => <Row key={o.id} o={o} v={v} phone={phone} />)}
-      {!v.loading && !v.orders.length ? (
+      {v.error ? (
+        <View style={{ paddingVertical: 24, alignItems: "center", gap: 10 }}>
+          <Text style={[body(400), { fontSize: 14, color: t.muted }]}>{"Couldn't load your VIN reports."}</Text>
+          <Btn label="Retry" onPress={v.reload} testID="vin-list-retry" />
+        </View>
+      ) : !v.loading && !v.orders.length ? (
         <Text style={[body(400), { paddingVertical: 24, textAlign: "center", fontSize: 14, color: t.muted }]}>No reports yet. Order your first one with New VIN report.</Text>
       ) : null}
     </View>
@@ -103,10 +109,23 @@ function Form({ v, phone }: { v: VinReports; phone: boolean }) {
                   </Pressable>
                 );
               })}
-              {!v.reports.length ? <Text style={[body(400), { fontSize: 13, color: t.muted }]}>Choose a make to see the reports for it.</Text> : null}
+              {v.reportsFailed ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <Text style={[body(400), { flex: 1, fontSize: 13, color: t.muted }]}>{"Couldn't load the reports for this make."}</Text>
+                  <Btn label="Retry" onPress={v.retryReports} testID="vin-reports-retry" />
+                </View>
+              ) : !v.reports.length ? (
+                <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{v.reportsLoading ? "Loading the reports for this make…" : "Choose a make to see the reports for it."}</Text>
+              ) : null}
             </View>
           </Box>
-          <Btn kind="primary" label={v.busy ? "Ordering…" : "Order report"} disabled={v.busy} onPress={v.order} size={17}
+          {v.checkNote ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Text style={[body(400), { flex: 1, fontSize: 13, lineHeight: 19, color: t.text }]} testID="vin-check">{v.checkNote}</Text>
+              {v.checkFailed ? <Btn label="Retry" onPress={v.reload} testID="vin-check-retry" /> : null}
+            </View>
+          ) : null}
+          <Btn kind="primary" label={v.busy ? "Ordering…" : "Order report"} disabled={!v.canOrder} onPress={v.order} size={17}
             style={{ minHeight: 48, marginTop: 2 }} testID="vin-order" />
         </>
       )}
@@ -114,7 +133,12 @@ function Form({ v, phone }: { v: VinReports; phone: boolean }) {
   );
 }
 
+/** Keyed by user and acting dealership: a change starts afresh (form, pending order, the old list). */
 export function VinReportsRedesign() {
+  return <Screen key={useScopeKey()} />;
+}
+
+function Screen() {
   const v = useVinReports();
   const t = useTokens();
   const { width } = useWindowDimensions();
