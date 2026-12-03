@@ -82,7 +82,7 @@ export default function AppLayout() {
   // Kredo, Give Cover, Advertising) is surfaced as flip-tiles on the home
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
       <DealershipSwitcher />
       {redesign && isWebDealerWide ? <TopBar /> : null}
       {!redesign && isWebDealerWide ? (

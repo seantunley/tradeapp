@@ -70,7 +70,8 @@ export function useTokens(): Tokens {
 export const radius = { button: 10, input: 8, card: 12, pill: 999 } as const;
 
 /**
- * Desktop layout: the bar and every page sit in one centred 1280 column. The bar's side padding is the 1180 frames'
- * 28; each page keeps its own desktop padding from its frame (owner's decision, 3 December 2026).
+ * Desktop layout: the bar and every page sit in one centred column, 1440 wide (the design's 1280, widened at the
+ * owner's request on 3 December 2026: "margins a little smaller on each side"). The bar's side padding is the 1180
+ * frames' 28; each page keeps its own desktop padding from its frame (owner's decision, 3 December 2026).
  */
-export const COLUMN = { maxWidth: 1280, barPadX: 28, wideFrom: 1024 } as const;
+export const COLUMN = { maxWidth: 1440, barPadX: 28, wideFrom: 1024 } as const;
