@@ -552,7 +552,7 @@ def test_outbox_retries_only_failed_devices(monkeypatch):
             calls.append(tokens)
             return {"devices": 2, "delivered": 1 if tokens is None else 1, "retry": ["t2"] if tokens is None else [], "skipped": []}
         monkeypatch.setattr(push_direct, "send", flaky)
-        await notify_outbox.enqueue("n1", "push", ["ua"], {"title": "T", "message": "M"})
+        queued = [await notify_outbox.enqueue("n1", "push", ["ua"], {"title": "T", "message": "M"}) for _ in range(2)]
         first = await notify_outbox.drain()
         row = await db.notify_outbox.find_one({"id": "n1"})
         await db.notify_outbox.update_one({"id": "n1"}, {"$set": {"next_at": datetime.now(timezone.utc).isoformat()}})
@@ -569,9 +569,10 @@ def test_outbox_retries_only_failed_devices(monkeypatch):
         monkeypatch.setattr(push_direct, "send", refusing)
         await notify_outbox.enqueue("n3", "push", ["ub"], {"title": "T", "message": "M"})
         refused = (await notify_outbox.drain(), (await db.notify_outbox.find_one({"id": "n3"}))["status"])
-        return first, row["status"], row["payload"].get("tokens"), second, calls, none, refused
+        return queued, first, row["status"], row["payload"].get("tokens"), second, calls, none, refused
 
-    first, status, tokens_kept, second, calls, none, refused = run(monkeypatch, scenario)
+    queued, first, status, tokens_kept, second, calls, none, refused = run(monkeypatch, scenario)
+    assert queued == [True, False]  # the same key queues once
     assert (first, status, tokens_kept) == (0, "pending", ["t2"])
     assert second == 1 and calls == [None, ["t2"]]
     assert none == 1

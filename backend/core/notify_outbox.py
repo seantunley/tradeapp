@@ -54,7 +54,8 @@ def _now() -> datetime:
 
 async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
     """Queue one notice. Call inside the transaction that makes the change. False if `key` was already queued."""
-    doc = {"id": key, "channel": channel, "to": to, "payload": payload, "status": "pending", "attempts": 0,
+    # The key is the row's primary key too: only _id is unique in the store, so that is what refuses a second copy.
+    doc = {"_id": key, "id": key, "channel": channel, "to": to, "payload": payload, "status": "pending", "attempts": 0,
            "next_at": _now().isoformat(), "lease_token": None, "lease_until": None, "created_at": _now().isoformat()}
     try:
         async with docstore.transaction(db):  # a savepoint inside the caller's transaction
