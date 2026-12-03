@@ -157,19 +157,22 @@ async def consume_link(link_id: str, current: dict = Depends(get_current_user)):
 @router.post("/scan-links/{link_id}/disc")
 async def post_disc(link_id: str, disc: DiscIn, current: dict = Depends(get_current_user)):
     fields = disc.model_dump(exclude_none=True)
-    if not (fields.get("vin", "").strip() or fields.get("license_number", "").strip()):
-        raise HTTPException(422, "Nothing usable was read from the disc (no VIN or registration). Scan it again.")
+    usable = bool(fields.get("vin", "").strip() or fields.get("license_number", "").strip())
     await _ttl()
     # The phone may act for another of a group manager's dealerships: it must still be one of theirs.
     scope = await dealership_scope(current)
     now = _now().isoformat()
-    done = await db.scan_links.update_one(
-        {"id": link_id, "user_id": current["id"], "dealership_id": {"$in": sorted(scope or [])},
-         "status": "waiting", "expires_at": {"$gt": now}},
-        {"$set": {"status": "scanned", "disc": fields, "scanned_at": now}})
-    if done.matched_count == 0:
-        link = await db.scan_links.find_one({"id": link_id, "user_id": current["id"]}, {"_id": 0, "dealership_id": 1})
-        if not link or link.get("dealership_id") not in (scope or ()):
-            raise HTTPException(404, "Scan link not found")
-        raise HTTPException(410, GONE)  # expired, or a disc is already on it
-    return {"ok": True}
+    if usable:
+        done = await db.scan_links.update_one(
+            {"id": link_id, "user_id": current["id"], "dealership_id": {"$in": sorted(scope or [])},
+             "status": "waiting", "expires_at": {"$gt": now}},
+            {"$set": {"status": "scanned", "disc": fields, "scanned_at": now}})
+        if done.matched_count:
+            return {"ok": True}
+    # Not taken: say why, the owner check first (someone else's link is "not found", whatever the body).
+    link = await db.scan_links.find_one({"id": link_id, "user_id": current["id"]}, {"_id": 0, "dealership_id": 1})
+    if not link or link.get("dealership_id") not in (scope or ()):
+        raise HTTPException(404, "Scan link not found")
+    if not usable:
+        raise HTTPException(422, "Nothing usable was read from the disc (no VIN or registration). Scan it again.")
+    raise HTTPException(410, GONE)  # expired, or a disc is already on it
