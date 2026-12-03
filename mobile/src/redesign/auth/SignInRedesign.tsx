@@ -2,7 +2,7 @@
  * Sign in (10, prototype #1a desktop / #1c phone): email and password, a passkey, Forgot password and Request dealer
  * access. The second step (authenticator code, required in production) is today's SecondStepForm.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -25,27 +25,36 @@ function useSignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [second, setSecond] = useState<SecondStep | null>(null);
-  const home = () => router.replace("/(app)");
-  const signIn = async () => {
-    if (!email.trim() || !password) return setError("Enter your email and password.");
+  // One sign-in at a time, password or passkey: a ref, not `busy`, so a second press or Enter before the re-render
+  // (or Enter in the password field, which the disabled button doesn't cover) can't start another (#241).
+  const inFlight = useRef(false);
+  const once = async (work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true); setError(null);
-    try {
-      const next = await login(email.trim(), password);
-      if (next) setSecond(next); else home();
-    } catch (e: any) {
-      setError(e?.message || "Sign-in failed. Please try again.");
-    } finally {
+    try { await work(); } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
-  const passkey = async () => {
-    setBusy(true); setError(null);
+  const home = () => router.replace("/(app)");
+  const signIn = () => {
+    if (inFlight.current) return;
+    if (!email.trim() || !password) return setError("Enter your email and password.");
+    return once(async () => {
+      try {
+        const next = await login(email.trim(), password);
+        if (next) setSecond(next); else home();
+      } catch (e: any) {
+        setError(e?.message || "Sign-in failed. Please try again.");
+      }
+    });
+  };
+  const passkey = () => once(async () => {
     try { await passkeyLogin(); home(); } catch (e: any) {
       if (!passkeyCancelled(e)) setError(e?.message || "Passkey sign-in failed. Please try again.");
-    } finally {
-      setBusy(false);
     }
-  };
+  });
   return { email, setEmail, password, setPassword, busy, error: error || notice, second, setSecond, signIn, passkey, home, router };
 }
 
