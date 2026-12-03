@@ -6,10 +6,16 @@ import { useRef, useState } from "react";
 
 const mockFetch = jest.fn<(path: string) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockFetch(path) }));
+let mockParams: Record<string, string | undefined> = {};
+jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams }));
+const mockWarn = jest.fn();
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { warning: (...a: unknown[]) => mockWarn(...a), error: jest.fn() } }));
 // eslint-disable-next-line import/first
 import { grouped, monthYear, PILL_SCORE, pillOf, PRESET, provinceFor } from "@/src/redesign/submit/model";
 // eslint-disable-next-line import/first
 import { settle, useCatalogue } from "@/src/redesign/submit/useCatalogue";
+// eslint-disable-next-line import/first
+import { useScanLink } from "@/src/redesign/submit/useScanLink";
 
 const empty = { year_of_production: null, make: null, model: null, derivative: null, fuel_type: null, transmission: null };
 
@@ -150,6 +156,72 @@ describe("check before submit", () => {
     const typed = await renderHook(() => useCatalogue(useVm(start, true)));
     await act(async () => { said = await typed.result.current.check(); });
     expect(said).toBeNull();
+  });
+  it("stops when it filled a field in: the car is never sent with values the dealer hasn't seen", async () => {
+    mockFetch.mockImplementation(() => Promise.resolve({ years: [2021], makes: ["Ford"], models: ["Ranger"], derivatives: ["2.0 XLT"], fuel_types: ["Diesel"], transmissions: ["Auto"] }));
+    const start = { ...empty, year_of_production: 2021, make: "Ford", model: "Ranger", derivative: "2.0 XLT" };
+    const { result } = await renderHook(() => useCatalogue(useVm(start, false)));
+    let said: string | null = null;
+    await act(async () => { said = await result.current.check(); });
+    expect(said).toMatch(/Fuel type was filled in/);
+    expect(result.current.values).toMatchObject({ fuel_type: "Diesel", transmission: "Auto" });
+    await act(async () => { said = await result.current.check(); });
+    expect(said).toBeNull(); // pressed again, it goes
+  });
+});
+
+describe("scan link dealership (#239 re-review)", () => {
+  /** The parts of the Submit view model useScanLink reads; `sent` stands for the success screen. */
+  function useLinkVm() {
+    const [sent, setSent] = useState(false);
+    const formEpoch = useRef(0);
+    const [linked, setLinked] = useState<string | null>(null);
+    const [fns] = useState(() => ({ applyLicenseDiskParsed: jest.fn(), setLicenseDisk: jest.fn(), setManualLicenseNumber: jest.fn(), setVin: jest.fn() }));
+    const vm = { ...fns, formEpoch, submittedModalOpen: sent } as any;
+    useScanLink(vm, setLinked);
+    return { linked, setSent, formEpoch, vm };
+  }
+  const taken = (dealership: string) => ({ disc: { license_number: "CA1", vin: "V1" }, dealership_id: dealership });
+
+  it("binds the car the link was for, and the next car goes where the picker says", async () => {
+    mockParams = { link: "L1" };
+    mockFetch.mockImplementation(() => Promise.resolve(taken("DA")));
+    const { result } = await renderHook(() => useLinkVm());
+    await act(async () => {}); // the take's answer
+    expect(result.current.linked).toBe("DA");
+    expect(result.current.vm.applyLicenseDiskParsed).toHaveBeenCalledTimes(1);
+    await act(async () => { result.current.setSent(true); }); // sent: the success screen
+    // Submit another (or the cached tab) has no binding, so the submit hook takes the picker's dealership.
+    expect(result.current.linked).toBeNull();
+  });
+
+  it("a draft opened or a car typed in from Get cover ends the binding", async () => {
+    mockParams = { link: "L2" };
+    mockFetch.mockImplementation(() => Promise.resolve(taken("DB")));
+    const { result, rerender } = await renderHook(() => useLinkVm());
+    await act(async () => {});
+    expect(result.current.linked).toBe("DB");
+    mockParams = { link: "L2", draft: "D1" };
+    await rerender({});
+    expect(result.current.linked).toBeNull();
+    await act(async () => {});
+    mockParams = { link: "L2", draft: "D1", reg: "GP 1" }; // bound again would need a new link; a typed car never binds
+    await rerender({});
+    expect(result.current.linked).toBeNull();
+    expect(result.current.vm.setManualLicenseNumber).toHaveBeenCalledWith("GP 1");
+  });
+
+  it("a disc that arrives after the form was replaced is not filled in or bound", async () => {
+    let answer!: (r: any) => void;
+    mockParams = { link: "L3" };
+    mockFetch.mockImplementation(() => new Promise((r) => { answer = r; }));
+    mockWarn.mockClear();
+    const { result } = await renderHook(() => useLinkVm());
+    result.current.formEpoch.current += 1; // Reset or a draft while the take is on its way
+    await act(async () => { answer(taken("DA")); });
+    expect(result.current.vm.applyLicenseDiskParsed).not.toHaveBeenCalled();
+    expect(result.current.linked).toBeNull();
+    expect(mockWarn).toHaveBeenCalled();
   });
 });
 
