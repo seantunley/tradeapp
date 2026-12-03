@@ -37,9 +37,12 @@ const FONTS = {
   BarlowCondensed_600SemiBold,
 };
 
-/** Loads the fonts and, on the web, hides scrollbars (README §4: none visible anywhere; scrolling still works). */
+/**
+ * Loads the fonts and, on the web, hides scrollbars (README §4: none visible anywhere; scrolling still works).
+ * True once the fonts are ready (or failed to load).
+ */
 export function useRedesignAssets(enabled: boolean): boolean {
-  const [loaded] = useFonts(REDESIGN && enabled ? FONTS : {});
+  const [loaded, error] = useFonts(REDESIGN && enabled ? FONTS : {});
   useEffect(() => {
     if (!REDESIGN || !enabled || Platform.OS !== "web" || typeof document === "undefined") return;
     const style = document.createElement("style");
@@ -47,5 +50,5 @@ export function useRedesignAssets(enabled: boolean): boolean {
     document.head.appendChild(style);
     return () => style.remove();
   }, [enabled]);
-  return loaded;
+  return loaded || !!error; // a failed load falls back to the system font rather than a blank screen
 }

@@ -35,7 +35,7 @@ export default function AppLayout() {
   // desktop, its five-tab bar on the phone. Admin screens are unchanged.
   const redesign = REDESIGN && isDealer;
   const t = useTokens();
-  useRedesignAssets(redesign);
+  const fontsReady = useRedesignAssets(redesign);
 
   // Active-pill resolution: Expo Router's usePathname() returns paths
   // WITHOUT the (app) group prefix, so we match on the simple suffix.
@@ -73,6 +73,9 @@ export default function AppLayout() {
       </View>
     );
   }
+
+  // Barlow is bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
+  if (redesign && !fontsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
   // and thumb-friendly. Everything else (History, Rewards, Dealers,
