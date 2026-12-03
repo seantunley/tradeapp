@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { storage } from "@/src/utils/storage";
-import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY } from "@/app/(app)/scan";
+import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY } from "@/src/features/scan/discScan";
 import * as ImagePicker from "expo-image-picker";
 import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk, LicenseDiskInfo } from "@/src/utils/licenseDisk";

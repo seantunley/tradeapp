@@ -1,0 +1,185 @@
+/**
+ * Scan licence disc (03, prototype #5b): the camera with a circular cut-out, Capture and "Enter details manually", then the
+ * "Disc decoded" sheet. The camera reads the barcode by itself; Capture sends a still (on the web, a photo) to the server.
+ * Opened from Get cover's text message (?link=ID), Continue sends the disc to the dealer's computer instead.
+ */
+import React, { useEffect, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { CameraView, useCameraPermissions } from "expo-camera";
+import * as ImagePicker from "expo-image-picker";
+import Svg, { Circle, Path } from "react-native-svg";
+
+import { apiFetch } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
+import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, stashScan } from "@/src/features/scan/discScan";
+import { body, heading, mono } from "../fonts";
+import { Hatch } from "../Hatch";
+import { NavIcon } from "../NavIcon";
+import { useTokens } from "../tokens";
+import { Btn, Tag } from "../ui";
+
+const INK = "#F4F4F2";
+const EDGE = "rgba(255,255,255,0.25)";
+const SETTLE_MS = 900; // ignore a barcode the camera still holds from the last visit
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthYear = (iso?: string) => { const m = /^(\d{4})-(\d{2})/.exec(iso ?? ""); return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "—"; };
+const titleCase = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+function CameraArea({ onBarcode, cameraRef, live }: { onBarcode?: (raw: string) => void; cameraRef: React.MutableRefObject<any>; live: boolean }) {
+  const t = useTokens();
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const cx = box.w / 2, cy = box.h * 0.42, r = 125;
+  return (
+    <View style={{ flex: 1 }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+      {live ? (
+        <CameraView ref={(c) => { cameraRef.current = c; }} style={StyleSheet.absoluteFill} facing="back"
+          barcodeScannerSettings={{ barcodeTypes: ["pdf417"] }} onBarcodeScanned={onBarcode ? ({ data }) => onBarcode(data) : undefined} />
+      ) : (
+        <Hatch color="rgba(255,255,255,0.05)" size={14.14} />
+      )}
+      {box.w ? (
+        <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Path fillRule="evenodd" fill="rgba(0,0,0,0.55)"
+            d={`M0 0H${box.w}V${box.h}H0Z M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`} />
+          <Circle cx={cx} cy={cy} r={r - 1} stroke={t.accent} strokeWidth={2} fill="none" />
+        </Svg>
+      ) : null}
+      <Text style={[body(400), s.hint, { top: cy + 150 }]}>Fit the disc inside the circle</Text>
+    </View>
+  );
+}
+
+export function ScanRedesign() {
+  const t = useTokens();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ link?: string; returnPath?: string; submissionId?: string }>();
+  const [permission, requestPermission] = useCameraPermissions();
+  const [busy, setBusy] = useState(false);
+  const [disc, setDisc] = useState<DiscScan | null>(null);
+  const [sent, setSent] = useState(false);
+  const cameraRef = useRef<any>(null);
+  const openedAt = useRef(0);
+  const live = Platform.OS !== "web" && !!permission?.granted;
+
+  useEffect(() => { clearScan(); openedAt.current = Date.now(); }, []);
+  useEffect(() => {
+    if (Platform.OS !== "web" && permission && !permission.granted && permission.canAskAgain) requestPermission();
+  }, [permission, requestPermission]);
+
+  const read = async (work: () => Promise<DiscScan | null>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const d = await work();
+      if (d) setDisc(d);
+    } catch (e: any) {
+      toast.error("Couldn't read the disc", e, "Try again closer to the disc, or enter the details yourself.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onBarcode = (raw: string) => {
+    if (disc || busy || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
+    read(async () => {
+      const shot = await cameraRef.current?.takePictureAsync?.({ base64: true, quality: 0.7, skipProcessing: true }).catch(() => null);
+      return decodeRaw(raw, shot?.base64 ? `data:image/jpeg;base64,${shot.base64}` : null);
+    });
+  };
+  const capture = () => read(async () => {
+    if (live) {
+      const shot = await cameraRef.current?.takePictureAsync?.({ base64: true, quality: 0.8 });
+      return shot?.base64 ? decodePhoto(`data:image/jpeg;base64,${shot.base64}`) : null;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 });
+    return !res.canceled && res.assets?.[0]?.base64 ? decodePhoto(`data:image/jpeg;base64,${res.assets[0].base64}`) : null;
+  });
+  const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
+  const carryOn = async () => {
+    if (!disc) return;
+    const p: any = disc.parsed ?? {};
+    if (params.link) {
+      setBusy(true);
+      try {
+        await apiFetch(`/api/scan-links/${params.link}/disc`, { method: "POST", body: JSON.stringify({
+          license_number: p.licenseNumber || p.licenceNo, vin: p.vin, engine_number: p.engineNo,
+          register_number: p.registerNumber || p.vehicleRegisterNo || p.registration, disc_expiry: p.expiryDate,
+          make: p.make, model: p.model, colour: p.colour, license_disk_data: disc.raw?.slice(0, 4000) || undefined,
+        }) });
+        setSent(true);
+      } catch (e: any) {
+        toast.error("Couldn't send the disc", e, "The link may have expired. Send a new one from your computer.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    await stashScan(disc);
+    router.replace((scanReturnTarget(params) ?? "/submit") as never);
+  };
+
+  const p: any = disc?.parsed ?? {};
+  const kv = (k: string, v?: string, isMono?: boolean) => (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={[body(600), s.k, { color: t.mode === "dark" ? "rgba(244,244,242,0.55)" : "rgba(12,12,12,0.55)" }]}>{k}</Text>
+      <Text style={[isMono ? mono : body(400), { fontSize: 13, color: t.text }]}>{v || "—"}</Text>
+    </View>
+  );
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: "#050505" }}>
+      <View style={s.head}>
+        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" testID="scan-close" style={s.x}>
+          <NavIcon name="x" size={18} color={INK} />
+        </Pressable>
+        <Text style={[heading(600), { flex: 1, fontSize: 20, color: INK }]}>Scan licence disc</Text>
+      </View>
+      <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} />
+      <View style={s.actions}>
+        <Btn kind="primary" size={17} label={busy && !disc ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
+        <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
+          textStyle={{ color: INK }} testID="scan-manual" />
+      </View>
+      {disc ? (
+        <View style={[s.sheet, { backgroundColor: t.bg, borderTopColor: t.divider }]} testID="disc-sheet">
+          <View style={[s.handle, { backgroundColor: t.divider }]} />
+          {sent ? (
+            <>
+              <Tag label="Sent" />
+              <Text style={[heading(600), s.title, { color: t.text }]}>The details are on your computer</Text>
+              <Text style={[body(400), { fontSize: 14, color: t.text70 }]}>Carry on with the car there.</Text>
+              <Btn kind="primary" size={17} label="Done" onPress={() => router.replace("/" as never)} style={{ minHeight: 52 }} testID="scan-done" />
+            </>
+          ) : (
+            <>
+              <Tag label="Disc decoded" />
+              <Text style={[heading(600), s.title, { color: t.text }]}>{titleCase([p.make, p.model].filter(Boolean).join(" ")) || "Licence disc"}</Text>
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  {kv("Registration", p.licenseNumber || p.licenceNo, true)}
+                  {kv("Disc expiry", monthYear(p.expiryDate))}
+                </View>
+                {kv("VIN", p.vin, true)}
+              </View>
+              <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : "Continue · step 1 of 4"} onPress={carryOn} disabled={busy}
+                style={{ minHeight: 52 }} testID="scan-continue" />
+              <Btn label="Re-scan" onPress={() => { setDisc(null); openedAt.current = Date.now(); }} style={{ minHeight: 44 }} testID="scan-rescan" />
+            </>
+          )}
+        </View>
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  head: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6, paddingHorizontal: 14, paddingBottom: 10 },
+  x: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: EDGE, alignItems: "center", justifyContent: "center" },
+  hint: { position: "absolute", left: 0, right: 0, textAlign: "center", fontSize: 14, lineHeight: 21.7, color: "rgba(244,244,242,0.85)" },
+  actions: { paddingTop: 16, paddingHorizontal: 16, paddingBottom: 30, gap: 10 },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 18, paddingHorizontal: 16, paddingBottom: 28, gap: 10,
+    borderTopLeftRadius: 16, borderTopRightRadius: 16, borderTopWidth: 1 },
+  handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center" },
+  title: { fontSize: 24, lineHeight: 26.4 },
+  k: { fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
+});

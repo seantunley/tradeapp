@@ -12,12 +12,16 @@ import { storage } from "@/src/utils/storage";
 import { decodeLicenseDisk, summariseLicenseDisk } from "@/src/utils/licenseDisk";
 import { apiFetch } from "@/src/api";
 
-export const SCAN_BUFFER_KEY = "app.scan.buffer";
-export const SCAN_PARSED_KEY = "app.scan.parsed";
-// Base64 image (data-URL) of the licence disc so the submit screen can
-// upload it alongside the decoded data — one persisted photo, whether
-// the user scanned via the camera or picked from their library.
-export const SCAN_PHOTO_KEY = "app.scan.photo";
+import { clearScan, SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY, scanReturnTarget } from "@/src/features/scan/discScan";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
+
+export { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY };
+
+/** Dealer portal redesign (#211): the circle scan (#5b) while the flag is on. */
+export default function ScanEntry() {
+  return REDESIGN ? <ScanRedesign /> : <ScanScreen />;
+}
 
 // Ignore any barcode detection fired within this window after mount —
 // avoids the CameraView firing an immediate "phantom" scan on re-entry
@@ -36,7 +40,7 @@ const MOUNT_SETTLE_MS = 900;
  *      zxing-cpp on the image and returns the decoded raw + parsed
  *      structured fields.
  */
-export default function ScanScreen() {
+function ScanScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ returnPath?: string; submissionId?: string }>();
   const [permission, requestPermission] = useCameraPermissions();
@@ -51,11 +55,7 @@ export default function ScanScreen() {
     // user hits after a "Reset" on the submit form: without the wipe,
     // the old barcode/parsed/photo would still be sitting in storage
     // and could confuse downstream screens.
-    (async () => {
-      await storage.removeItem(SCAN_BUFFER_KEY);
-      await storage.removeItem(SCAN_PARSED_KEY);
-      await storage.removeItem(SCAN_PHOTO_KEY);
-    })();
+    clearScan();
     mountedAtRef.current = Date.now();
   }, []);
 
@@ -70,17 +70,7 @@ export default function ScanScreen() {
     // to non-billably attach a licence disc to an existing sub. We route
     // back with `?attach=1` so the vehicle screen knows to consume the
     // stashed scan payload and PATCH /license-disk.
-    if (params?.returnPath === "attachDisk" && params?.submissionId) {
-      router.replace({
-        pathname: "/(app)/vehicle/[id]",
-        params: { id: String(params.submissionId), attach: "1" },
-      } as any);
-      return;
-    }
-    const target =
-      params?.returnPath === "submit" ? "/(app)/submit" :
-      params?.returnPath === "vinReports" ? "/(app)/vin-reports/new" :
-      null;
+    const target = scanReturnTarget(params);
     if (target) {
       router.replace(target as any);
     } else {
