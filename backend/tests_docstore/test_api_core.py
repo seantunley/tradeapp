@@ -192,6 +192,7 @@ def test_saved_search_alerts(monkeypatch):
     async def scenario(api, tokens, db):
         import push_direct
         from core import notify_outbox, saved_searches, util
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
         sent = []
 
         async def fake_push(_db, users, data):
@@ -244,6 +245,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
         import asyncio
         import push_direct
         from core import notify_outbox, saved_searches, util
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
         sent = []
 
         async def fake_push(_db, users, data):
