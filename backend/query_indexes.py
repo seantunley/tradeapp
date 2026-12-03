@@ -39,6 +39,8 @@ QUERY_INDEXES = {
     "partner_api_calls": ["started_at"],
     "password_resets": ["created_at"],
     "push_tokens": ["updated_at"],
+    "dealer_rating_events": ["at"],  # the scoring job reads a date window
+    "cover_outcomes": ["created_at"],
 }
 
 

@@ -19,6 +19,7 @@ UNIQUE_FIELDS = [
         "users", "dealerships", "submissions", "stock_items", "dealer_invoices", "dealer_payments",
         "deposit_refunds", "vin_report_orders", "report_orders", "reward_redemptions", "reward_ledger",
         "cover_offers", "suppliers", "partner_api_clients", "public_submissions",
+        "cover_outcomes", "dealer_rating_events", "dealer_scores",
     )),
     ("users", "email"),
     ("submissions", "reference"),
@@ -30,6 +31,11 @@ UNIQUE_FIELDS = [
     ("deposit_refunds", "idempotency_key"),  # one refund per recording attempt (#37 RR-10)
     ("invoice_allocations", "charge_key"),  # each charge billed on at most one invoice, ever (#37 RR-2)
     ("push_tokens", "device_token"),  # one binding per device: concurrent first registrations can't duplicate (#37 RR-21)
+    # Dealer rating (core/dealer_rating.py): a cover is taken once, a scored fact is stored once (so recording
+    # it may be retried), and a dealership has one score snapshot.
+    ("cover_outcomes", "cover_offer_id"),
+    ("dealer_rating_events", "event_key"),
+    ("dealer_scores", "dealership_id"),
 ]
 
 
