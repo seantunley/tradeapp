@@ -3,11 +3,14 @@ address, and an admin still creates the account as today.
 
 The endpoint is public, so every field is one short line of plain text, the email is escaped, and requests are limited
 per caller address, per email address and in total each day. The limits are checked and the request stored in one
-transaction, under a lock on the address and on the email, so requests sent at the same moment can't pass them (#241).
+transaction, under a lock on all requests, then the address, then the email (always in that order), so requests sent at
+the same moment can't pass any of them (#241).
 
 The support email is queued in notify_outbox in that same transaction ("access-request:<id>", also kept on the request
-as `email_outbox_id`): it is sent and retried by the outbox worker, and one that never goes stays there as a dead
-letter. A request and its email are deleted RETENTION_DAYS after it was made (purge_at; purge_loop below).
+as `email_outbox_id`): it is sent and retried by the outbox worker; one that never goes is kept there as a dead letter
+and support is emailed that it failed (core.notify_outbox). RETENTION_DAYS after a request was made (purge_at) the daily
+purge_loop deletes it, its email, and the audit trail's copies of both, so no copy of the contact details or address
+outlives it.
 """
 from __future__ import annotations
 
@@ -69,9 +72,9 @@ async def request_access(body: AccessRequestIn, request: Request):
             ("Mobile", body.mobile), ("Province", body.province), ("Role", body.role), ("Referral code", doc["referral_code"] or "—")]
     table = "".join(f"<tr><td><b>{html.escape(k)}</b></td><td>{html.escape(str(v))}</td></tr>" for k, v in rows)
     async with docstore.transaction(db):
-        # Address lock before email lock, always, so two requests can't wait on each other.
-        # ponytail: the total is counted under these two locks only, so requests from different addresses and emails at
-        # the same moment can pass ALL_PER_DAY by at most the number running at once; a global lock makes it exact.
+        # All requests, then address, then email, always in this order, so two requests can't wait on each other. The
+        # first lock serialises every request (a short transaction on a low-volume form), which makes the total exact.
+        await docstore.lock("access-requests:all")
         await docstore.lock("access-request-ip:" + ip)
         await docstore.lock("access-request-email:" + email)
         if await db.access_requests.count_documents({"ip": ip, "created_at": {"$gte": since}}) >= PER_ADDRESS_PER_DAY \
@@ -89,14 +92,26 @@ async def request_access(body: AccessRequestIn, request: Request):
     return {"ok": True}
 
 
-async def purge_expired() -> None:
-    """Delete requests past their purge date, and their support emails (which carry the same details)."""
+async def purge_expired() -> int:
+    """Delete requests past their purge date and every copy of their details: the support email (notify_outbox), the
+    audit trail's entries for both (insert, status changes, and the deletes just made, which hold whole documents),
+    and the audit trail's request entries for this endpoint (which hold the caller's address). Returns how many."""
     import governance
     now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=RETENTION_DAYS)).isoformat()
+    gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}}, {"_id": 0, "id": 1}).to_list(None)
+    ids = [r["id"] for r in gone]
+    keys = [OUTBOX_PREFIX + i for i in ids]
     with governance.system_actor("access-request-retention"):
-        await db.access_requests.delete_many({"purge_at": {"$lt": now.isoformat()}})
-        await db.notify_outbox.delete_many({"id": {"$regex": "^" + OUTBOX_PREFIX},
-                                            "created_at": {"$lt": (now - timedelta(days=RETENTION_DAYS)).isoformat()}})
+        if ids:
+            await db.access_requests.delete_many({"id": {"$in": ids}})
+            await db.notify_outbox.delete_many({"id": {"$in": keys}})
+        await db[governance.AUDIT_COLLECTION].delete_many({"$or": [
+            {"entity_id": {"$in": ids + keys}},
+            {"path": "/api/access-requests", "at": {"$lt": cutoff}}]})
+        if ids:
+            await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")
+    return len(ids)
 
 
 async def purge_loop() -> None:
