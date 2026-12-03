@@ -1,5 +1,5 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
-import { dayMonth, daysLeft, km, rand, randK } from "../format";
+import { dayMonth, daysLeft, expiry, km, rand, randK } from "../format";
 
 export type Cover = {
   id: string;
@@ -92,8 +92,26 @@ export function versus(price: number, valuation: number | null, short = false) {
 
 export const coverPlace = (c: Cover) => [c.agent_dealership_name, c.agent_dealership_province].filter(Boolean).join(" · ");
 
-/** Covers that still count: highest first. */
+/** Every cover on the car, highest first. */
 export const liveCovers = (covers: Cover[]) => [...covers].sort((a, b) => b.price_zar - a.price_zar);
+
+/** Covers still open (not expired, closed or accepted): highest first. These can be accepted. */
+export const openCovers = (covers: Cover[]) => liveCovers(covers).filter((c) => !c.status || c.status === "active");
+
+/** Covers received banner (README §5): the soonest-expiring cover, and when the highest one expires. */
+export function expiryBanner(covers: Cover[], now = Date.now()) {
+  const open = openCovers(covers);
+  if (!open.length) return null;
+  const left = (c: Cover) => (c.expires_at ? Date.parse(c.expires_at) : Infinity);
+  const soonest = [...open].sort((a, b) => left(a) - left(b))[0];
+  const best = open[0];
+  const fmt = (c: Cover) => expiry(c.expires_at, now).text.replace(/^Expires in /, "");
+  const soonText = expiry(soonest.expires_at, now);
+  return {
+    title: soonText.expired ? `${soonest.agent_name}'s cover has expired` : `${soonest.agent_name}'s cover expires in ${fmt(soonest)}`,
+    sub: `Highest cover (${best.agent_name}, ${rand(best.price_zar)}) expires in ${fmt(best)}. Covers stay open 14 days.`,
+  };
+}
 
 // ---- Recording an outcome (README §5) ----
 
@@ -104,7 +122,7 @@ export type BuyerOption = { key: string; name: string; sub: string; price: numbe
 
 export function buyerOptions(covers: Cover[]): BuyerOption[] {
   return [
-    ...liveCovers(covers).map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c), price: c.price_zar })),
+    ...liveCovers(covers).filter((c) => c.status !== "expired").map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c), price: c.price_zar })),
     { key: "outside", name: "A dealer outside TradeAPP", sub: "Sold dealer-to-dealer, off platform", price: null },
     { key: "stock", name: "Kept for my stock", sub: "Not traded", price: null },
   ];

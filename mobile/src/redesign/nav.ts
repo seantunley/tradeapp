@@ -30,6 +30,7 @@ export const MORE_LIST = [
 const SECTIONS: [string, NavKey][] = [
   ["/submit", "getCover"],
   ["/scan", "getCover"],
+  ["/covers", "getCover"],
   ["/cover", "giveCover"],
   ["/submissions", "submissions"],
   ["/deal-outcomes", "submissions"],
@@ -53,7 +54,7 @@ export function activeKey(pathname: string): NavKey | "" {
 /** Full-screen phone pages with their own back button and no tab bar (vehicle detail #1d, car detail, scan). */
 export function hidesTabBar(pathname: string): boolean {
   const path = pathname.replace(/^\/\(app\)/, "") || "/";
-  return /^\/(vehicle|cover)\/[^/]+/.test(path) || under(path, "/scan");
+  return /^\/(vehicle|cover|covers)\/[^/]+/.test(path) || under(path, "/scan");
 }
 
 /** The phone tab for a path: sections without a tab of their own sit under More. */

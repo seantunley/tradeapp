@@ -2,7 +2,9 @@
 import { describe, expect, it } from "@jest/globals";
 import { expiry, rand, randK, signed } from "@/src/redesign/format";
 import { hidesTabBar } from "@/src/redesign/nav";
-import { buyerOptions, conditionLabel, outcomeBody, recordedOutcome, resolveDraft, stageOf, versus } from "@/src/redesign/vehicle/model";
+import {
+  buyerOptions, conditionLabel, expiryBanner, openCovers, outcomeBody, recordedOutcome, resolveDraft, stageOf, versus,
+} from "@/src/redesign/vehicle/model";
 
 const covers = [
   { id: "c2", price_zar: 331500, agent_name: "Annelie van Wyk" },
@@ -68,6 +70,27 @@ describe("recording an outcome", () => {
     expect(recordedOutcome({ deal: { done: true, sale_price_zar: 338000, buyer: { kind: "cover", cover_id: "c1" } } }, covers as any))
       .toEqual({ title: "Deal done · R 338 000", sub: "Sold to Sipho Ndlovu" });
     expect(recordedOutcome({ deal: { done: false, no_deal_reason: "Other" } }, [])).toEqual({ title: "No deal", sub: "Other" });
+  });
+});
+
+describe("covers received", () => {
+  const now = Date.parse("2026-12-03T10:00:00Z");
+  const list = [
+    { id: "a", price_zar: 338000, agent_name: "Sipho", status: "active", expires_at: "2026-12-17T00:00:00Z" },
+    { id: "b", price_zar: 322000, agent_name: "Kagiso", status: "active", expires_at: "2026-12-05T02:00:00Z" },
+    { id: "c", price_zar: 400000, agent_name: "Old", status: "expired", expires_at: "2026-12-01T00:00:00Z" },
+  ];
+
+  it("lists only open covers, and never offers an expired one as a buyer", () => {
+    expect(openCovers(list as any).map((c) => c.id)).toEqual(["a", "b"]);
+    expect(buyerOptions(list as any).map((o) => o.key)).toEqual(["a", "b", "outside", "stock"]);
+  });
+
+  it("names the soonest-expiring cover and when the highest expires", () => {
+    expect(expiryBanner(list as any, now)).toEqual({
+      title: "Kagiso's cover expires in 1d 16h",
+      sub: "Highest cover (Sipho, R 338 000) expires in 13d 14h. Covers stay open 14 days.",
+    });
   });
 });
 

@@ -34,6 +34,8 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     options,
     ...resolved,
     saving,
+    /** Record a ready-made draft at once (Covers received: Accept and Decline all). */
+    record: (d: Draft) => patch(outcomeBody(d, options), () => setDraftState(EMPTY_DRAFT)),
     save: () => patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)),
     reopen: () => patch({ done: null }, () => setDraftState(EMPTY_DRAFT)),
     saveBuyIn: (n: number | null) => patch({ purchase_price_zar: n }),

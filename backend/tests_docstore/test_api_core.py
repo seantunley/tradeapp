@@ -185,6 +185,36 @@ def test_recording_an_outcome(monkeypatch):
     assert reopened == {"c1": "active", "c2": "active"}
 
 
+def test_covers_expire_after_14_days(monkeypatch):
+    """#211: a cover closes 14 days after it was last placed; the submitter and the cover's dealer are told once.
+    A cover on a car whose outcome is recorded closes without a word."""
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario(api, tokens, db):
+        from core import cover_expiry, notifications
+        sent = []
+
+        async def fake_push(users, data):
+            sent.append((tuple(users), data["title"]))
+        monkeypatch.setattr(notifications, "send_push", fake_push)
+        now = datetime.now(timezone.utc)
+        old, fresh = (now - timedelta(days=15)).isoformat(), (now - timedelta(days=1)).isoformat()
+        await db.submissions.insert_one({"id": "sub-done", "dealer_id": "ub", "deal": {"done": False}})
+        await db.cover_offers.insert_many([
+            {"id": "old", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": old},
+            {"id": "new", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": fresh},
+            {"id": "moot", "submission_id": "sub-done", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": old}])
+        first = await cover_expiry.expire_covers()
+        again = await cover_expiry.expire_covers()
+        statuses = {c["id"]: c["status"] for c in await db.cover_offers.find({}, {"_id": 0}).to_list(None)}
+        return first, again, statuses, sent
+
+    first, again, statuses, sent = run(monkeypatch, scenario)
+    assert (first, again) == (2, 0)
+    assert statuses == {"old": "expired", "new": "active", "moot": "expired"}
+    assert sorted(sent) == [(("ua",), "Your cover expired"), (("ub",), "A cover expired")]
+
+
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
     monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
