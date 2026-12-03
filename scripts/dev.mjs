@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import EmbeddedPostgres from "embedded-postgres";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const mode = process.argv[2] || "dev";
+const mode = process.argv.slice(2).find((a) => !a.startsWith("--")) || "dev"; // flags such as --lan are not modes
 const isWin = process.platform === "win32";
 const python = join(root, "backend", ".venv", isWin ? "Scripts/python.exe" : "bin/python");
 
