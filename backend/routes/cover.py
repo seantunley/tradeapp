@@ -34,7 +34,7 @@ from typing import Any, Optional
 
 import docstore
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
@@ -299,10 +299,22 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     }
 
 
+COVER_MIN_ZAR = 1_000          # below this is a typing slip, not an offer on a car
+COVER_MAX_ZAR = 100_000_000    # above this is one too
+COVER_NOTE_MAX = 1_000
+
+
+class CoverOfferIn(BaseModel):
+    """A cover: whole rand within sane bounds (#161). Strict: 99.9, true and "50000" are refused, not rounded."""
+    model_config = ConfigDict(extra="ignore")
+    price_zar: StrictInt
+    note: Optional[str] = Field(default=None, max_length=COVER_NOTE_MAX)
+
+
 @router.post("/submissions/{sub_id}/covers")
 async def place_cover_offer(
     sub_id: str,
-    payload: dict,
+    payload: CoverOfferIn,
     current: dict = Depends(require_pricing_agent),
 ):
     """Place OR update a binding cover offer.
@@ -311,12 +323,7 @@ async def place_cover_offer(
     wallet and listed on the monthly invoice. Updating an existing cover is free. Previous prices are
     pushed onto the offer's `history[]` for full auditability.
     """
-    try:
-        price = int(payload.get("price_zar") or 0)
-    except (TypeError, ValueError):
-        raise HTTPException(400, "Invalid price_zar")
-    if price <= 0:
-        raise HTTPException(400, "price_zar must be a positive integer")
+    price = payload.price_zar
     # Defense in depth — a suspended agent cannot place / update covers.
     # The Home dashboard already intercepts the Give Cover tile on the
     # frontend and pops a WhatsApp-admin alert; this guards the API path
@@ -338,11 +345,18 @@ async def place_cover_offer(
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
+    if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
+        raise HTTPException(400, f"Enter a cover between R{COVER_MIN_ZAR:,} and R{COVER_MAX_ZAR:,}.")
+    # A cover is an offer on a car still on offer (#161): not one withdrawn for an edit, nor one past its
+    # window. Before this, such a cover was accepted and its R10 charged.
+    from core.deals import compute_bucket
+    if compute_bucket(sub) in ("archived", "retracted"):
+        raise HTTPException(409, "This vehicle is no longer open for cover.")
     if current.get("dealership_id"):
         await _assert_active_billing(current["dealership_id"], feature="Give Cover")
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
-    note = (payload.get("note") or "").strip() or None
+    note = (payload.note or "").strip() or None
     existing = await db.cover_offers.find_one(
         {"submission_id": sub_id, "agent_user_id": current["id"]}
     )
@@ -366,6 +380,16 @@ async def place_cover_offer(
             }},
         )
         cover_id = existing["id"]
+        # A binding cover that drops is news to the owner (#161): they may be relying on the higher figure.
+        was = existing.get("price_zar")
+        if isinstance(was, int) and price < was and sub.get("dealer_id"):
+            try:
+                await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
+                    "title": "Cover reduced",
+                    "message": f"A cover on {sub.get('reference') or 'your submission'} was reduced from R{was:,} to R{price:,}",
+                    "action_url": f"/vehicle/{sub_id}"})
+            except Exception:
+                logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
         # No R10 bill for updates — return early with the fresh cover doc.
         fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
         return {"ok": True, "cover": fresh, "billed_zar": 0}

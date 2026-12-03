@@ -12,8 +12,16 @@ import reportlab.platypus as _platypus
 from reportlab.platypus.paragraph import Paragraph as _RLParagraph
 
 
+# Tags that make ReportLab open a file or an address, or link out of the document. No builder uses them inside a
+# paragraph (photos are Image flowables), so they are dropped wherever they appear (#162): typed into a car's
+# colour, such a tag failed the whole PDF for everyone who opened it.
+_ACTIVE_TAGS = re.compile(r"</?\s*(?:img|a|link|anchor|onDraw|index|seq|seqreset|seqdefault|seqformat)\b[^>]*>", re.I)
+
+
 class SafeParagraph(_RLParagraph):
     def __init__(self, text, *args, **kwargs):
+        if isinstance(text, str) and "<" in text:
+            text = _ACTIVE_TAGS.sub("", text)
         try:
             super().__init__(text, *args, **kwargs)
         except ValueError:  # ReportLab's markup parser rejected it: show the characters as they are

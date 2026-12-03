@@ -207,6 +207,20 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
     return {"status": "pending", "report": record}
 
 
+CARTRUST_MAX_AGE_SECONDS = int(os.environ.get("KREDO_CARTRUST_MAX_AGE_SECONDS", "900"))
+
+
+def _callback_age_seconds(timestamp: str) -> Optional[float]:
+    """Seconds since the callback was signed (epoch seconds, or milliseconds), or None when it can't be read."""
+    try:
+        sent = float(timestamp)
+    except (TypeError, ValueError):
+        return None
+    if sent > 1e12:  # milliseconds
+        sent /= 1000
+    return datetime.now(timezone.utc).timestamp() - sent
+
+
 def _verify_cartrust_signature(
     body: bytes,
     provided_signature: str,
@@ -250,6 +264,12 @@ def _verify_cartrust_signature(
         mac_ts = _hmac.new(secret, ts_body, _hashlib.sha256)
         wz_b64 = _base64.b64encode(mac_ts.digest()).decode("ascii")
         if _hmac.compare_digest(provided, wz_b64):
+            # Signed, but when? A captured callback replayed later carries an old timestamp (#162). Only a
+            # timestamp we can read is judged, so a change of format on their side can't lock real callbacks out.
+            age = _callback_age_seconds(timestamp)
+            if age is not None and abs(age) > CARTRUST_MAX_AGE_SECONDS:
+                logger.warning("cartrust_callback: signature valid but timestamp is %d s old; refused", int(age))
+                return False
             return True
 
     # Legacy schemes we've seen Kredo use on the pre-WZ callback: raw

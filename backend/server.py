@@ -365,6 +365,36 @@ async def _no_cache_for_authed_api(request, call_next):
     return response
 
 
+MAX_REQUEST_BYTES = int(os.environ.get("MAX_REQUEST_BYTES", str(48 * 1024 * 1024)))  # a submission's photos fit well inside
+
+
+class _BodyLimit:
+    """Refuse a request body over MAX_REQUEST_BYTES before any of it is read (#162). The declared length decides:
+    the HTTP server holds a sender to it, and a body sent without one (chunked) is refused, since nothing would
+    bound it. Outermost, so nothing inside ever buffers an oversized body. A 413 the app shows as it is."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope.get("headers") or [])
+            declared = headers.get(b"content-length", b"")
+            if declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
+                return await self._refuse(send, 413, b"That request is too large. Please use smaller photos.")
+            if not declared.isdigit() and b"chunked" in headers.get(b"transfer-encoding", b"").lower():
+                return await self._refuse(send, 411, b"Send the request with a Content-Length.")
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _refuse(send, status: int, detail: bytes):
+        body = b'{"detail":"' + detail + b'"}'
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                                (b"connection", b"close")]})
+        await send({"type": "http.response.body", "body": body})
+
+
 _ADMISSION: dict = {}  # per event loop: the semaphore below
 MAX_CONCURRENT_REQUESTS = int(os.environ.get("MAX_CONCURRENT_REQUESTS", "200"))
 ADMISSION_WAIT = 5  # seconds
@@ -415,6 +445,9 @@ async def _operations_metrics(request, call_next):
 # ============ Startup seed ============
 # Background tasks started at boot. Held here so they aren't garbage-collected mid-run, and cancelled on shutdown.
 _BACKGROUND_TASKS: set = set()
+
+
+app.add_middleware(_BodyLimit)  # added last: outermost, ahead of every other middleware
 
 
 @app.on_event("startup")

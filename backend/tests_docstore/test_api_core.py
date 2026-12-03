@@ -182,7 +182,8 @@ def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     async def scenario(api, tokens, db):
         from routes import cartrust as kredo
         body = json.dumps({"vin": "WVWZZZ1KZAW000001", "client_guid": "nope", "status": "completed"}).encode()
-        ts = "1764460800"
+        import time
+        ts = str(int(time.time()))  # a callback is accepted only while fresh (#162)
         good = base64.b64encode(hmac.new(b"test-shared-secret", f"{ts}.".encode() + body, hashlib.sha256).digest()).decode()
         h = {kredo.CARTRUST_TIMESTAMP_HEADER: ts}
         unsigned = await api.post("/api/kredo/cartrust/callback", content=body)
