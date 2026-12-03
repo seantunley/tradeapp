@@ -40,7 +40,7 @@ function CameraArea({ onBarcode, cameraRef, live }: { onBarcode?: (raw: string) 
         <Hatch color="rgba(255,255,255,0.05)" size={14.14} />
       )}
       {box.w ? (
-        <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width={box.w} height={box.h} style={StyleSheet.absoluteFill} pointerEvents="none">
           <Path fillRule="evenodd" fill="rgba(0,0,0,0.55)"
             d={`M0 0H${box.w}V${box.h}H0Z M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`} />
           <Circle cx={cx} cy={cy} r={r - 1} stroke={t.accent} strokeWidth={2} fill="none" />
@@ -135,11 +135,13 @@ export function ScanRedesign() {
         <Text style={[heading(600), { flex: 1, fontSize: 20, color: INK }]}>Scan licence disc</Text>
       </View>
       <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} />
-      <View style={s.actions}>
-        <Btn kind="primary" size={17} label={busy && !disc ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
-        <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
-          textStyle={{ color: INK }} testID="scan-manual" />
-      </View>
+      {disc ? null : (
+        <View style={s.actions}>
+          <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
+          <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
+            textStyle={{ color: INK }} testID="scan-manual" />
+        </View>
+      )}
       {disc ? (
         <View style={[s.sheet, { backgroundColor: t.bg, borderTopColor: t.divider }]} testID="disc-sheet">
           <View style={[s.handle, { backgroundColor: t.divider }]} />
