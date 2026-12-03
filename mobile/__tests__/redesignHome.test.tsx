@@ -33,12 +33,12 @@ jest.mock("expo-router", () => {
 
 const decide = (id: string) => ({ id, status: "priced" });
 /** Answer every request in flight: `mine` cars needing an outcome and `queue` cars waiting for cover. */
-async function answer(mine: number, queue: number) {
+async function answer(mine: number, queue: number, cut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
     batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
       ? { submissions: Array.from({ length: mine }, (_, i) => decide(`s${i}`)) }
-      : { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })) }));
+      : { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut, limit: queue }));
   });
 }
 
@@ -94,5 +94,25 @@ describe("Home counters", () => {
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual(["/api/submissions/my"]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
+  });
+
+  it("shows a cover queue cut at the server's limit as at least that many", async () => {
+    await render(<HomeRedesign />);
+    await answer(0, 500, true);
+    expect(screen.getByText("500+ cars waiting for your cover")).toBeTruthy();
+    expect(screen.getByText("500+")).toBeTruthy();
+    expect(screen.queryByText("500 cars waiting for your cover")).toBeNull();
+  });
+
+  it("names the acting dealership for a group manager, or the group when viewing all", async () => {
+    mockUser = { id: "g1", role: "dealer", is_cover_agent: true, dealership: { name: "Metro Head Office" },
+      dealer_group: { id: "G", name: "Metro Group", dealerships: [{ id: "D1", name: "Metro Sandton" }, { id: "D2", name: "Metro Pretoria" }] } };
+    mockActing = "D2";
+    const view = await render(<HomeRedesign />);
+    expect(screen.getByText("Metro Pretoria")).toBeTruthy();
+    expect(screen.queryByText("Metro Head Office")).toBeNull();
+    mockActing = "all";
+    await view.rerender(<HomeRedesign />);
+    expect(screen.getByText("Metro Group · All dealerships")).toBeTruthy();
   });
 });

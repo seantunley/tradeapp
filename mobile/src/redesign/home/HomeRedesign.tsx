@@ -5,7 +5,8 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
-import { useAuth } from "@/src/context/AuthContext";
+import { useAuth, type User } from "@/src/context/AuthContext";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { HeaderActions, Logo } from "../TopBar";
@@ -18,6 +19,17 @@ const plural = (n: number) => (n > 1 ? "s" : "");
 
 /** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
 export const NO_AGENT = "Giving cover needs cover-agent access. Ask a TradeAPP admin to turn it on for your account.";
+
+/** Whose Home this is: the acting dealership for a group manager (or the group, viewing all of it), else the user's. */
+export function dealershipLabel(user: User | null, acting: string | null) {
+  const group = user?.dealer_group;
+  if (group) {
+    const one = group.dealerships.find((d) => d.id === acting);
+    if (one) return one.name;
+    return group.name ? `${group.name} · All dealerships` : "All dealerships";
+  }
+  return user?.dealership?.name || user?.company_info?.company_name || "";
+}
 
 /**
  * The two counters (review #237). Refreshed on focus, on the foreground and per user and acting dealership
@@ -33,16 +45,19 @@ export function useCounts() {
       agent ? apiFetch("/api/cover/submissions", { signal }) : null,
     ]);
     const need = (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && stageOf(s) === "decide").length;
-    return { need, waiting: agent ? ((queue?.submissions ?? []).length as number) : null };
+    // The queue is cut at the server's limit (#218): then the count is "at least", shown as N+.
+    return { need, waiting: agent ? ((queue?.submissions ?? []).length as number) : null, cut: !!queue?.truncated };
   });
+  const acting = useActingDealership();
   const n = data?.need ?? null, w = data?.waiting ?? null;
+  const ws = w == null ? null : `${w}${data?.cut ? "+" : ""}`;
   // A failed or unfinished load is never shown as a reassuring zero.
   const unknown = error ? "Couldn't check" : "Checking…";
   return {
-    dealership: user?.dealership?.name || user?.company_info?.company_name || "",
-    need: n, waiting: w, agent, loading, error, reload,
+    dealership: dealershipLabel(user, acting),
+    need: n, waiting: ws, agent, loading, error, reload,
     decideLine: n == null ? `${unknown} outcomes` : n ? `${n} car${plural(n)} need${n > 1 ? "" : "s"} an outcome` : "No outcomes outstanding",
-    giveLine: !agent ? NO_AGENT : w == null ? `${unknown} the cover queue` : w ? `${w} car${plural(w)} waiting for your cover` : "No cars waiting for cover",
+    giveLine: !agent ? NO_AGENT : w == null ? `${unknown} the cover queue` : w ? `${ws} car${plural(w)} waiting for your cover` : "No cars waiting for cover",
   };
 }
 
@@ -71,7 +86,7 @@ function Desktop() {
       <View style={{ marginTop: "auto" }}>{action}</View>
     </Pressable>
   );
-  const counter = (n: number | null, line: string, to: string, last?: boolean) => (
+  const counter = (n: number | string | null, line: string, to: string, last?: boolean) => (
     <Pressable onPress={() => router.push(to as never)} style={[s.counter, !last && { borderRightWidth: 1, borderRightColor: t.divider }]}>
       <Text style={[heading(600), { fontSize: 36, lineHeight: 36, minWidth: 36, color: t.text }]}>{n ?? "–"}</Text>
       <Text style={[body(400), { flex: 1, fontSize: 15, color: t.text }]}>{line}</Text>
@@ -114,7 +129,7 @@ function Mobile() {
       {right}
     </Pressable>
   );
-  const n = (v: number | null) => <Text style={[heading(600), { fontSize: 32, color: t.text }]}>{v ?? "–"}</Text>;
+  const n = (v: number | string | null) => <Text style={[heading(600), { fontSize: 32, color: t.text }]}>{v ?? "–"}</Text>;
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={s.mhead}><Logo height={22} /><HeaderActions /></View>
