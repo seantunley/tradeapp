@@ -12,17 +12,17 @@ import { NavIcon } from "./NavIcon";
 import { COLUMN, useTokens } from "./tokens";
 
 /**
- * The logo with DEALER PORTAL centred under it: 26 high on the desktop, 22 on the phone. Drawn from the brand kit's
- * vector master; the box keeps the handoff PNG's framing (a 440×76 image with the mark 420×58 inside it).
+ * The logo with DEALER PORTAL centred under it, drawn from the brand kit's vector master. Larger than the mockup at
+ * the owner's request (3 December 2026, "still too small"): the mark is 30 high on the desktop and 24 on the phone
+ * (the design had about 20 and 17).
  */
 export function Logo({ height }: { height: 26 | 22 }) {
   const t = useTokens();
-  const size = height === 26 ? 9.5 : 8.5;
+  const desktop = height === 26;
+  const size = desktop ? 11 : 9.5;
   return (
     <View style={s.logo}>
-      <View style={{ height, width: (height * 440) / 76, alignItems: "center", justifyContent: "center" }}>
-        <Wordmark height={(height * 58) / 76} tone={t.mode === "dark" ? "onDark" : "onLight"} />
-      </View>
+      <Wordmark height={desktop ? 30 : 24} tone={t.mode === "dark" ? "onDark" : "onLight"} />
       <Text style={[s.portal, { fontSize: size, lineHeight: size, letterSpacing: size * 0.22, color: t.text70 }]}>DEALER PORTAL</Text>
     </View>
   );
@@ -93,7 +93,7 @@ const s = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: COLUMN.barPadX,
   },
-  logo: { alignItems: "center", gap: 4 },
+  logo: { alignItems: "center", gap: 5 },
   portal: body(600),
   menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 15, marginLeft: 6 },
   item: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, borderBottomWidth: 2 },

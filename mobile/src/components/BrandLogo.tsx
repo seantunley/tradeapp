@@ -40,8 +40,8 @@ const HEIGHTS: Record<NonNullable<Props["size"]>, number> = {
   xl: 96,
 };
 
-// Brand kit wordmark (docs/design/TradeApp-Brand-Kit): the letters and emblem fill 55% of the slot's height.
-const MARK_SHARE = 0.55;
+// Brand kit wordmark (docs/design/TradeApp-Brand-Kit): the letters and emblem fill 70% of the slot's height.
+const MARK_SHARE = 0.7;
 
 // Single source of truth for rendering the TradeAPP wordmark. Keep every logo
 // insertion in the app routed through this component so a future rebrand is
