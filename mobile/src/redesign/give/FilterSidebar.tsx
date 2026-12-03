@@ -15,11 +15,11 @@ const LABELS: Record<Section, string> = {
   prov: "Province", cond: "Condition",
 };
 
-export function Chip({ label, on, onPress, dot }: { label: string; on: boolean; onPress: () => void; dot?: string }) {
+export function Chip({ label, on, onPress, dot, big }: { label: string; on: boolean; onPress: () => void; dot?: string; big?: boolean }) {
   const t = useTokens();
   return (
     <Pressable onPress={onPress} testID={`chip-${label}`}
-      style={[s.chip, { borderColor: on ? t.text : t.divider, backgroundColor: on ? t.text : "transparent" }]}>
+      style={[s.chip, big && { paddingVertical: 8, paddingHorizontal: 12 }, { borderColor: on ? t.text : t.divider, backgroundColor: on ? t.text : "transparent" }]}>
       {dot ? <View style={[s.dot, { backgroundColor: dot }]} /> : null}
       <Text style={[body(500), { fontSize: 13, color: on ? t.bg : t.text }]}>{label}</Text>
     </Pressable>

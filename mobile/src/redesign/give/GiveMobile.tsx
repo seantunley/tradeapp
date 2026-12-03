@@ -43,8 +43,8 @@ export function GiveMobile({ g, open }: GiveScreenProps) {
           <Pressable onPress={() => g.setSort(g.sort === "km" ? "new" : "km")} style={[s.chip, { borderColor: t.text }]}>
             <Text style={[body(600), { fontSize: 13, color: t.text }]}>{g.sort === "km" ? "Sort: Lowest mileage" : "Sort: Newest"}</Text>
           </Pressable>
-          <Chip label="New only" on={g.f.newOnly} onPress={() => g.set({ newOnly: !g.f.newOnly })} />
-          {BODY_TYPES.map((b) => <Chip key={b} label={b} on={g.f.body === b} onPress={() => g.set({ body: g.f.body === b ? null : b })} />)}
+          <Chip big label="New only" on={g.f.newOnly} onPress={() => g.set({ newOnly: !g.f.newOnly })} />
+          {BODY_TYPES.map((b) => <Chip big key={b} label={b} on={g.f.body === b} onPress={() => g.set({ body: g.f.body === b ? null : b })} />)}
         </View>
       </View>
       <ScrollView contentContainerStyle={s.list}>
