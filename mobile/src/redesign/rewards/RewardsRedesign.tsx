@@ -18,7 +18,8 @@ import { activityLine, dayMonthYear, group, redeemLabel, redemptionLine, type Re
 
 function useRewards(email: string) {
   const [data, setData] = useState<Rewards | null>(null);
-  const [to, setTo] = useState(email);
+  const [typed, setTo] = useState<string | null>(null);
+  const to = typed ?? email; // the sign-in email until the dealer types another
   const [chosen, setChosen] = useState(false);
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,6 +38,9 @@ function useRewards(email: string) {
   };
   return { data, to, setTo, chosen, choose: () => { setChosen(true); setSent(false); }, sent, busy, redeem };
 }
+
+/** The prototype leaves the voucher tile's points line in its button's own font (the browser's Arial). */
+const ARIAL = Platform.OS === "web" ? { fontFamily: "Arial, sans-serif" } : body(400);
 
 async function shareCode(code: string) {
   const base = Platform.OS === "web" && typeof window !== "undefined" ? window.location.origin : "https://www.tradeapp.co.za";
@@ -109,7 +113,7 @@ function RewardsPage() {
           <Pressable onPress={r.choose} testID="voucher-0" accessibilityRole="button" accessibilityState={{ selected: r.chosen }}
             style={[s.voucher, { borderColor: r.chosen ? t.text : t.divider, backgroundColor: r.chosen ? t.selected : "transparent" }]}>
             <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{voucherName(d.voucher_provider, d.voucher_value_zar)}</Text>
-            <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{`${group(cost)} pts`}</Text>
+            <Text style={[ARIAL, { fontSize: 13, color: t.muted }]}>{`${group(cost)} pts`}</Text>
           </Pressable>
         </Grid>
         <View style={{ flexDirection: "row", gap: 10 }}>
@@ -123,7 +127,7 @@ function RewardsPage() {
         ) : null}
       </View>
       <View style={{ flexDirection: wide ? "row" : "column", gap: 20 }}>
-        {list("Points activity", d.ledger.slice(0, 30).map((e) => ({ key: e.id, text: activityLine(e), date: dayMonthYear(e.at), pts: signedPts(e.delta) })), "No points yet.")}
+        {list("Points activity", d.ledger.filter((e) => e.type !== "spend").slice(0, 30).map((e) => ({ key: e.id, text: activityLine(e), date: dayMonthYear(e.at), pts: signedPts(e.delta) })), "No points yet.")}
         {list("Redemptions", d.redemptions.map((x) => ({ key: x.id, text: redemptionLine(x, d), date: dayMonthYear(x.requested_at), pts: signedPts(-x.points_cost) })), "No vouchers yet.")}
       </View>
     </ScrollView>
