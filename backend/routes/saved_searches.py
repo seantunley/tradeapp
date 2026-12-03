@@ -52,7 +52,7 @@ async def list_saved(current: dict = Depends(require_pricing_agent)):
 @router.post("/cover/saved-searches")
 async def save(payload: SavedIn, current: dict = Depends(require_pricing_agent)):
     row = {"id": str(uuid.uuid4()), "user_id": current["id"], "name": payload.name.strip(),
-           "filters": payload.filters.model_dump(), "channels": list(dict.fromkeys(payload.channels or ["Push"])),
+           "filters": payload.filters.model_dump(), "channels": list(dict.fromkeys(payload.channels)),  # [] chosen: no alerts (#235)
            "alerts": True, "created_at": now_utc()}
     # The count and the insert under one per-dealer lock, so saves at the same moment can't pass the cap (#235).
     await docstore.prepare(db, ["saved_searches"])

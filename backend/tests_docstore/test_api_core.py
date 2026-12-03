@@ -210,6 +210,7 @@ def test_saved_search_alerts(monkeypatch):
         bad = await api.post("/api/cover/saved-searches", headers=h, json={"name": "x", "filters": {"body": "Tank"}})
         twin = await api.post("/api/cover/saved-searches", headers=h, json={"name": "Kias", "filters": {"q": "kia"}, "channels": ["Push"]})
         listed = (await api.get("/api/cover/saved-searches", headers=h)).json()["saved_searches"]
+        quiet = (await api.post("/api/cover/saved-searches", headers=h, json={"name": "Quiet", "filters": {"q": "kia"}, "channels": []})).json()
         suv = {"id": "n1", "dealership_id": "DB", "make_name": "Kia", "model_name": "Seltos", "body_type": "SUV",
                "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000}
         await db.submissions.insert_many([suv, {**suv, "id": "n2", "body_type": "Sedan", "make_name": "Audi"},
@@ -222,9 +223,10 @@ def test_saved_search_alerts(monkeypatch):
         await db.submissions.insert_one({**{k: v for k, v in suv.items() if k != "_id"}, "id": "n4"})
         out["alerts off"] = await saved_searches.queue_alerts("n4")
         other = await api.delete(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=auth(tokens["b"]))
-        return made.status_code, bad.status_code, twin.status_code, len(listed), out, off.status_code, other.status_code, sent
+        return made.status_code, bad.status_code, twin.status_code, len(listed), out, off.status_code, other.status_code, sent, quiet
 
-    made, bad, twin, n, out, off, other, sent = run(monkeypatch, scenario)
+    made, bad, twin, n, out, off, other, sent, quiet = run(monkeypatch, scenario)
+    assert quiet["saved_search"]["channels"] == []  # chosen at creation: kept, and the matching Kia below alerts no one through it
     assert (made, bad, twin, n, off) == (200, 422, 200, 2, 200)
     # two searches match n1, but the dealer gets one push and one email; a second scan queues nothing new
     assert out == {"match": 2, "again": 0, "no match": 0, "own dealership": 0, "alerts off": 0}
