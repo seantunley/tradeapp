@@ -70,8 +70,8 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
             {x.canEdit ? (
               <View style={s.actions}>
                 <Btn kind="primary" size={18} label={["Accept cover ·", rand(x.pick?.price_zar)]} onPress={() => setConfirm(true)}
-                  style={[s.big, { flex: 2 }]} testID="accept-cover" />
-                <Btn size={18} label="Decline all" onPress={x.declineAll} disabled={x.saving} style={[s.big, { flex: 1 }]} testID="decline-all" />
+                  style={[s.big, { flex: 2, flexBasis: 0 }]} testID="accept-cover" />
+                <Btn size={18} label="Decline all" onPress={x.declineAll} disabled={x.saving} style={[s.big, { flex: 1, flexBasis: 0 }]} testID="decline-all" />
               </View>
             ) : null}
             <Text style={[s.text13, { color: t.muted }]}>{"Dealers never see each other's numbers. Accepting confirms the cover with that dealer and closes the others."}</Text>
