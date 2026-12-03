@@ -363,13 +363,32 @@ def test_no_cover_once_the_outcome_is_recorded(monkeypatch):
         later = (await give("sub-b", 106000)).status_code
         await db.submissions.insert_one({"id": "sub-r", "dealership_id": "DB", "dealer_id": "ub", "status": "pending",
                                          "retracted": True, "created_at": now})
-        return sold.status_code, placed.status_code, covers, later, (await give("sub-r", 105000)).status_code
+        retracted = (await give("sub-r", 105000)).status_code
+        # A re-submit under way: its covers can be neither placed nor accepted.
+        await db.submissions.insert_one({"id": "sub-q", "dealership_id": "DB", "dealer_id": "ub", "status": "pending",
+                                         "resubmit_in_progress": "new-id", "created_at": now})
+        await db.cover_offers.insert_one({"id": "cq", "submission_id": "sub-q", "agent_user_id": "uz", "price_zar": 90000,
+                                          "status": "active", "updated_at": now})
+        accept = (await api.patch("/api/submissions/sub-q/deal", headers=auth(tokens["b"]), json={
+            "done": True, "sold": True, "sale_price_zar": 90000,
+            "buyer": {"kind": "cover", "cover_id": "cq", "expected_price_zar": 90000, "expected_version": now}})).status_code
+        return sold.status_code, placed.status_code, covers, later, retracted, (await give("sub-q", 95000)).status_code, accept
 
-    sold, placed, covers, later, retracted = run(monkeypatch, scenario)
+    sold, placed, covers, later, retracted, resubmitting, accept = run(monkeypatch, scenario)
     assert sold == 200 and placed in (200, 409)
     assert covers["uz"] == "accepted" and covers.get("ua") in (None, "closed")  # never an open cover after the sale
     assert (placed == 200) == ("ua" in covers)
-    assert later == 409 and retracted == 409
+    assert later == 409 and retracted == 409 and resubmitting == 409 and accept == 409
+
+
+def test_open_for_cover():
+    """#231 re-review: a car that isn't there (deleted before the locked re-read) is not open for cover."""
+    from core.deals import open_for_cover
+    car = {"id": "s", "status": "pending", "created_at": "2099-01-01T00:00:00+00:00"}
+    assert open_for_cover(car) is True
+    assert open_for_cover(None) is False and open_for_cover({}) is False
+    assert open_for_cover({**car, "resubmit_in_progress": "n"}) is False
+    assert open_for_cover({**car, "deal": {"done": False}}) is False and open_for_cover({**car, "status": "declined"}) is False
 
 
 def test_outbox_retries_only_failed_devices(monkeypatch):
@@ -395,12 +414,20 @@ def test_outbox_retries_only_failed_devices(monkeypatch):
             return {"devices": 0, "delivered": 0, "retry": [], "skipped": []}
         monkeypatch.setattr(push_direct, "send", nobody)
         await notify_outbox.enqueue("n2", "push", ["ub"], {"title": "T", "message": "M"})
-        return first, row["status"], row["payload"].get("tokens"), second, calls, await notify_outbox.drain()
+        none = await notify_outbox.drain()
 
-    first, status, tokens_kept, second, calls, none = run(monkeypatch, scenario)
+        async def refusing(_db, users, data, tokens=None):
+            return {"devices": 1, "delivered": 0, "refused": 1, "retry": [], "skipped": []}
+        monkeypatch.setattr(push_direct, "send", refusing)
+        await notify_outbox.enqueue("n3", "push", ["ub"], {"title": "T", "message": "M"})
+        refused = (await notify_outbox.drain(), (await db.notify_outbox.find_one({"id": "n3"}))["status"])
+        return first, row["status"], row["payload"].get("tokens"), second, calls, none, refused
+
+    first, status, tokens_kept, second, calls, none, refused = run(monkeypatch, scenario)
     assert (first, status, tokens_kept) == (0, "pending", ["t2"])
     assert second == 1 and calls == [None, ["t2"]]
     assert none == 1
+    assert refused == (0, "failed")  # refused for good: recorded, not retried, not counted as sent
 
 
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
