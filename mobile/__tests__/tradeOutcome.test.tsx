@@ -84,7 +84,7 @@ describe("desktop rail (1a)", () => {
 describe("phone sheet (1d)", () => {
   test("Deal done → who bought it → agreed price → save", async () => {
     await render(<Sheet v={view()} />);
-    await fireEvent.press(screen.getByTestId("trade-sheet-done"));
+    await fireEvent.press(await screen.findByTestId("trade-sheet-done"));   // the sheet opens after the first render
     await fireEvent.press(screen.getByTestId("trade-sheet-buyer-other"));   // a dealer outside TradeAPP: no price yet
     expect(screen.getByTestId("trade-sheet-save").props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.changeText(screen.getByTestId("trade-sheet-price"), "R 300 000");
@@ -94,7 +94,7 @@ describe("phone sheet (1d)", () => {
 
   test("No deal → what happened → save", async () => {
     await render(<Sheet v={view()} />);
-    await fireEvent.press(screen.getByTestId("trade-sheet-nodeal"));
+    await fireEvent.press(await screen.findByTestId("trade-sheet-nodeal"));
     await fireEvent.press(screen.getByTestId("trade-sheet-reason-Kept it for stock"));
     await fireEvent.press(screen.getByTestId("trade-sheet-save"));
     await waitFor(() => expect(mockCalls[0]?.body).toEqual({ done: false, no_deal_reason: "Kept it for stock" }));
