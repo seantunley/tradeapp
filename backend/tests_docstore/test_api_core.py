@@ -190,38 +190,113 @@ def test_saved_search_alerts(monkeypatch):
     """#211 step 4c: an agent saves a search; a new matching car from another dealership alerts by the chosen channels;
     a car that doesn't match, or comes from the agent's own dealership, does not."""
     async def scenario(api, tokens, db):
-        from core import notifications, saved_searches, util
+        import push_direct
+        from core import notify_outbox, saved_searches, util
         sent = []
 
-        async def fake_push(users, data):
+        async def fake_push(_db, users, data):
             sent.append(("push", tuple(users)))
 
         async def fake_email(**kw):
-            sent.append(("email", kw["to"]))
+            sent.append(("email", kw["to"], kw["html"]))
             return True
-        monkeypatch.setattr(notifications, "send_push", fake_push)
+        monkeypatch.setattr(push_direct, "send", fake_push)
         monkeypatch.setattr(util, "send_email", fake_email)
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         h = auth(tokens["a"])
         made = await api.post("/api/cover/saved-searches", headers=h, json={
-            "name": "SUVs", "filters": {"body": "SUV", "trans": "Automatic"}, "channels": ["Push", "Email"]})
+            "name": "SUVs <b>", "filters": {"body": "SUV", "trans": "Automatic"}, "channels": ["Push", "Email"]})
         bad = await api.post("/api/cover/saved-searches", headers=h, json={"name": "x", "filters": {"body": "Tank"}})
+        twin = await api.post("/api/cover/saved-searches", headers=h, json={"name": "Kias", "filters": {"q": "kia"}, "channels": ["Push"]})
         listed = (await api.get("/api/cover/saved-searches", headers=h)).json()["saved_searches"]
         suv = {"id": "n1", "dealership_id": "DB", "make_name": "Kia", "model_name": "Seltos", "body_type": "SUV",
                "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000}
-        out = {"match": await saved_searches.alert_new_car(suv),
-               "no match": await saved_searches.alert_new_car({**suv, "body_type": "Sedan"}),
-               "own dealership": await saved_searches.alert_new_car({**suv, "dealership_id": "DA"})}
+        await db.submissions.insert_many([suv, {**suv, "id": "n2", "body_type": "Sedan", "make_name": "Audi"},
+                                          {**suv, "id": "n3", "dealership_id": "DA"}])
+        out = {"match": await saved_searches.queue_alerts("n1"), "again": await saved_searches.queue_alerts("n1"),
+               "no match": await saved_searches.queue_alerts("n2"), "own dealership": await saved_searches.queue_alerts("n3")}
+        await notify_outbox.drain()
         off = await api.patch(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=h, json={"alerts": False})
-        out["alerts off"] = await saved_searches.alert_new_car(suv)
+        await db.saved_searches.delete_many({"name": "Kias"})
+        await db.submissions.insert_one({**suv, "id": "n4"})
+        out["alerts off"] = await saved_searches.queue_alerts("n4")
         other = await api.delete(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=auth(tokens["b"]))
-        return made.status_code, bad.status_code, len(listed), out, off.status_code, other.status_code, sent
+        return made.status_code, bad.status_code, twin.status_code, len(listed), out, off.status_code, other.status_code, sent
 
-    made, bad, n, out, off, other, sent = run(monkeypatch, scenario)
-    assert (made, bad, n, off) == (200, 422, 1, 200)
-    assert out == {"match": 1, "no match": 0, "own dealership": 0, "alerts off": 0}
-    assert sent == [("push", ("ua",)), ("email", "a@example.com")]
+    made, bad, twin, n, out, off, other, sent = run(monkeypatch, scenario)
+    assert (made, bad, twin, n, off) == (200, 422, 200, 2, 200)
+    # two searches match n1, but the dealer gets one push and one email; a second scan queues nothing new
+    assert out == {"match": 2, "again": 0, "no match": 0, "own dealership": 0, "alerts off": 0}
+    assert sorted(s[:2] for s in sent) == [("email", "a@example.com"), ("push", ("ua",))]
+    assert "SUVs &lt;b&gt;" in [s for s in sent if s[0] == "email"][0][2]  # the dealer's own words are escaped
     assert other in (403, 404)  # another dealer can neither see nor delete it
+
+
+def test_saved_search_alerts_respect_rights(monkeypatch):
+    """#235: a new car's alerts are queued with the car; a dealer whose cover rights are revoked before sending gets
+    nothing; a car from the dealer's own group is never alerted; a failing channel doesn't hold up another; saves at
+    the same moment can't pass the cap."""
+    CAR = {"make": "VW", "fuel_type": "Petrol", "year_of_production": 2020, "transmission": "Manual", "model": "Polo",
+           "derivative": "1.0 TSI", "year_registered": 2020, "manual_entry": True, "colour": "White", "photos": {},
+           "mileage": 50000, "unseen": True}
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        import push_direct
+        from core import notify_outbox, saved_searches, util
+        sent = []
+
+        async def fake_push(_db, users, data):
+            sent.append("push")
+
+        async def failing_email(**kw):
+            return False
+        monkeypatch.setattr(push_direct, "send", fake_push)
+        monkeypatch.setattr(util, "send_email", failing_email)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"dealer_info": {"first_name": "B", "last_name": "B", "phone": "0820000001"},
+                                                         "company_info": {"company_name": "B Motors"}}})
+        await db.saved_searches.insert_one({"id": "s1", "user_id": "ua", "name": "Polos", "filters": {"q": "polo"},
+                                            "channels": ["Push", "Email"], "alerts": True})
+        r = {}
+        new = (await api.post("/api/submissions", headers=auth(tokens["b"]), json=CAR)).json()["id"]
+        r["scan queued"] = (await db.notify_outbox.find_one({"id": f"saved-search-scan:{new}"}))["status"]
+        await notify_outbox.drain()  # the scan queues push + email
+        await notify_outbox.drain()  # they go out: push sent, email failing stays due
+        rows = {d["channel"]: d["status"] for d in await db.notify_outbox.find({"id": {"$regex": f"^saved-search:{new}"}}).to_list(None)}
+        r["channels"] = (rows, list(sent))
+
+        await db.submissions.insert_one({"id": "p2", "dealership_id": "DB", "model_name": "Polo"})
+        await saved_searches.queue_alerts("p2")
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": False}})
+        before = len(sent)
+        await notify_outbox.drain()
+        r["revoked"] = len(sent) - before
+
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_group_id": "g1"}})
+        await db.dealer_groups.insert_one({"id": "g1", "name": "AB group", "dealership_ids": ["DA", "DB"]})
+        await db.submissions.insert_one({"id": "p3", "dealership_id": "DB", "model_name": "Polo"})
+        r["own group"] = await saved_searches.queue_alerts("p3")
+
+        await db.dealer_groups.delete_many({})
+        await db.users.update_one({"id": "ua"}, {"$unset": {"dealer_group_id": ""}})
+        await db.saved_searches.insert_many([{"id": f"f{i}", "user_id": "ua", "name": f"f{i}", "filters": {}, "alerts": False}
+                                             for i in range(saved_searches.MAX_PER_USER - 2)])
+        posts = await asyncio.gather(*(api.post("/api/cover/saved-searches", headers=auth(tokens["a"]),
+                                                json={"name": f"x{i}", "filters": {}}) for i in range(3)))
+        r["cap"] = (sorted(p.status_code for p in posts), await db.saved_searches.count_documents({"user_id": "ua"}))
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["scan queued"] == "pending"
+    assert r["channels"] == ({"search_push": "sent", "search_email": "pending"}, ["push"])
+    assert r["revoked"] == 0 and r["own group"] == 0
+    assert r["cap"] == ([200, 400, 400], saved_searches_max())
+
+
+def saved_searches_max():
+    from core.saved_searches import MAX_PER_USER
+    return MAX_PER_USER
 
 
 def test_covers_expire_after_14_days(monkeypatch):
