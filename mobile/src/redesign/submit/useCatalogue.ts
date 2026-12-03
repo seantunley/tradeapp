@@ -22,6 +22,24 @@ function load(q: string): Promise<Lists> {
   return cache.get(q)!;
 }
 
+/** After field `i` is picked: the later fields to change, given the catalogue filtered up to `i`. A field the pick
+ * rules out is cleared with everything after it; a field left with a single answer is filled. */
+export function settleAfter(i: number, vals: Record<CatalogueKey, Value>, r: Lists): Partial<Record<CatalogueKey, Value>> {
+  const out: Partial<Record<CatalogueKey, Value>> = {};
+  let ruledOut = false;
+  for (const f of CATALOGUE.slice(i + 1)) {
+    const opts = r[f.list] ?? [];
+    const cur = vals[f.key];
+    if (ruledOut || (cur != null && !opts.some((x) => String(x) === String(cur)))) {
+      ruledOut = true;
+      if (cur != null) out[f.key] = null;
+    } else if (cur == null && opts.length === 1) {
+      out[f.key] = opts[0];
+    }
+  }
+  return out;
+}
+
 const queryFor = (i: number, vals: Record<CatalogueKey, Value>) => {
   const p = new URLSearchParams();
   for (const f of CATALOGUE.slice(0, i)) if (vals[f.key] != null && vals[f.key] !== "") p.set(f.key, String(vals[f.key]));
@@ -61,17 +79,7 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     setters[CATALOGUE[i].key](v);
     let r: Lists;
     try { r = await load(queryFor(i + 1, vals)); } catch { return; }
-    let ruledOut = false;
-    for (const f of CATALOGUE.slice(i + 1)) {
-      const opts = r[f.list] ?? [];
-      const cur = vals[f.key];
-      if (ruledOut || (cur != null && !opts.some((x) => String(x) === String(cur)))) {
-        ruledOut = true;
-        setters[f.key](null);
-      } else if (cur == null && opts.length === 1) {
-        setters[f.key](opts[0]);
-      }
-    }
+    for (const [k, v] of Object.entries(settleAfter(i, vals, r))) setters[k as CatalogueKey](v);
   };
 
   /** The chosen derivative's M&M code, from the list that offered it. */

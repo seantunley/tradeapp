@@ -67,7 +67,8 @@ export function SubmitRedesign() {
   const [step, setStep] = useState<Step>(1);
   const [sentModel, setSentModel] = useState<string | null>(null);
 
-  const go = (n: Step) => { vm.setError(null); setStep(n); };
+  const scroller = useRef<ScrollView>(null);
+  const go = (n: Step) => { vm.setError(null); setStep(n); scroller.current?.scrollTo({ y: 0, animated: false }); };
   const stepError = (n: Step) => vm.validateStep(n)
     ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
     ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
@@ -75,7 +76,7 @@ export function SubmitRedesign() {
   const submit = () => {
     for (const n of [1, 2, 3, 4] as Step[]) {
       const e = stepError(n);
-      if (e) { setStep(n); vm.setError(e); return; }
+      if (e) { go(n); vm.setError(e); return; }
     }
     setSentModel(vm.model);
     vm.handleSubmit();
@@ -121,7 +122,7 @@ export function SubmitRedesign() {
   }
   if (wide) {
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ flexGrow: 1 }}>
+      <ScrollView ref={scroller} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ flexGrow: 1 }}>
         <View style={s.wide}>
           <Rail step={step} go={go} back={() => router.push("/get-cover" as never)} onSave={save} onReset={reset} saving={vm.savingDraft} />
           <View style={s.centre}>{form}</View>
@@ -137,7 +138,7 @@ export function SubmitRedesign() {
         <Label style={{ flex: 1, letterSpacing: 1.32 }}>Submit vehicle</Label>
         <Strip step={step} go={go} />
       </View>
-      <ScrollView contentContainerStyle={s.phone} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} contentContainerStyle={s.phone} keyboardShouldPersistTaps="handled">
         {form}
         <View style={{ flexDirection: "row", gap: 10, justifyContent: "center" }}>
           <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft} testID="save-draft" />

@@ -77,7 +77,7 @@ export function ReconTab({ items, condition }: { items: any[]; condition: string
       {items.map((r, i) => (
         <View key={i} style={s.tr}>
           <Text style={[...td, s.c1]}>{r?.category || "Reconditioning"}</Text>
-          <Text style={[...td, s.c2]}>{r?.label || r?.description || ""}</Text>
+          <Text style={[...td, s.c2]}>{r?.area || (r?.label !== r?.category && r?.label) || r?.description || ""}</Text>
           <Text style={[...td, s.c3, { fontVariant: ["tabular-nums"] }]}>{rand(Number(r?.amount_zar) || 0)}</Text>
         </View>
       ))}
