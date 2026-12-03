@@ -1,8 +1,8 @@
 """Scan with your phone (Get cover, #211 step 7): a short-lived link sent by SMS through BulkSMS (owner's decision).
 
 The desktop asks for a link; the dealer opens it on their phone (signed in as themselves), scans the licence disc,
-and the phone posts the decoded disc to the link; the desktop, polling, sees it scanned, reads the disc into the
-Submit form and consumes the link. Until BULKSMS_TOKEN_ID and BULKSMS_TOKEN_SECRET are set (the owner's BulkSMS
+and the phone posts the decoded disc to the link; the desktop polls the link's status (never the disc) and, once it
+is scanned, takes the disc into the Submit form: one atomic step that hands the disc to exactly one request. Until BULKSMS_TOKEN_ID and BULKSMS_TOKEN_SECRET are set (the owner's BulkSMS
 account), or when APP_BASE_URL is not an absolute http(s) address, no SMS is sent and the link is returned for the
 screen to show instead.
 
@@ -11,14 +11,18 @@ Rules (#238):
   bound to that dealership, and is refused once they no longer act for it.
 - One disc per link: waiting -> scanned is a single atomic update whose predicate holds the owner, the dealership,
   the status and the expiry, so parallel or repeated posts can't overwrite a scanned link.
-- Retention: a link lasts LINK_MINUTES. Consuming it (the desktop has filled the form) clears the disc at once; an
-  expired link is deleted by the TTL index on expires_at, disc and all. The disc is redacted from the audit trail
-  (governance.SENSITIVE_KEY) and never logged.
+- One take per disc: scanned -> consumed is a single atomic update (owner, dealership, status and expiry in the
+  predicate) that returns the disc to the request that made it and clears it in the row; a second tab gets 410.
+- Retention: a link lasts LINK_MINUTES. Taking it clears the disc at once. An expired link is deleted, disc and all,
+  by purge(): every PURGE_EVERY_SECONDS from start-up (start()), whatever the scan traffic, and by the docstore TTL
+  index on purge_at, a real datetime (the TTL only reads dates; expires_at stays an ISO string for the API and the
+  indexed range queries). The disc is redacted from the audit trail (governance.SENSITIVE_KEY) and never logged.
 - Each link may cost an SMS: one per user per COOLDOWN_SECONDS, and at most USER_QUOTA live links per user and
   DEALERSHIP_QUOTA per dealership (a link is live for LINK_MINUTES, so these are rolling 30-minute quotas).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -42,7 +46,10 @@ COOLDOWN_SECONDS = 60
 USER_QUOTA = 5
 DEALERSHIP_QUOTA = 20
 SMS_TIMEOUT_SECONDS = 8
+PURGE_EVERY_SECONDS = 300
 GONE = "This scan link has expired or was already used. Send a new one from Get cover."
+EXPIRED = "This scan link has expired. Send a new one from Get cover."
+USED = "These disc details were already taken (in another tab or window). Send a new link from Get cover."
 
 
 class DiscIn(BaseModel):
@@ -94,7 +101,29 @@ async def _sms(phone: str, text: str) -> bool:
 
 
 async def _ttl() -> None:
-    await db.scan_links.create_index("expires_at", expireAfterSeconds=0)  # in-process registration; no DB work
+    await db.scan_links.create_index("purge_at", expireAfterSeconds=0)  # in-process registration; no DB work
+
+
+async def purge() -> int:
+    """Delete every expired link, disc and all. Returns how many."""
+    await _ttl()
+    return (await db.scan_links.delete_many({"purge_at": {"$lte": _now()}})).deleted_count
+
+
+def start(background: set) -> None:
+    """At start-up: register the TTL and purge expired links now and every PURGE_EVERY_SECONDS."""
+    async def run():
+        while True:
+            try:
+                gone = await purge()
+                if gone:
+                    logger.info("Scan links purged: %d", gone)
+            except Exception:
+                logger.exception("Scan link purge failed; it runs again shortly")
+            await asyncio.sleep(PURGE_EVERY_SECONDS)
+    task = asyncio.create_task(run(), name="scan-link-purge")
+    background.add(task)
+    task.add_done_callback(background.discard)
 
 
 def _now() -> datetime:
@@ -120,8 +149,9 @@ async def create_link(current: dict = Depends(get_current_user)):
     await _ttl()
     dealership_id = await _get_user_dealership_id(current)  # a group manager names the dealership ("all" is refused)
     now = _now()
+    ends = now + timedelta(minutes=LINK_MINUTES)
     link = {"id": uuid.uuid4().hex, "user_id": current["id"], "dealership_id": dealership_id, "status": "waiting",
-            "disc": None, "created_at": now.isoformat(), "expires_at": (now + timedelta(minutes=LINK_MINUTES)).isoformat()}
+            "disc": None, "created_at": now.isoformat(), "expires_at": ends.isoformat(), "purge_at": ends}
     async with docstore.transaction(db):
         # Same order everywhere (user, then dealership), so two requests never wait on each other's second lock.
         await docstore.lock("scan-links-user:" + current["id"])
@@ -142,16 +172,32 @@ async def create_link(current: dict = Depends(get_current_user)):
 
 @router.get("/scan-links/{link_id}")
 async def get_link(link_id: str, current: dict = Depends(get_current_user)):
+    """For polling: the status only. The disc is handed out by take, once."""
     link = await _mine(link_id, current)
-    return {"status": link["status"], "disc": link.get("disc")}
+    return {"status": link["status"], "expires_at": link["expires_at"]}
 
 
-@router.delete("/scan-links/{link_id}")
-async def consume_link(link_id: str, current: dict = Depends(get_current_user)):
-    """The desktop has read the disc into the form: clear it now rather than at expiry. Idempotent."""
-    await _mine(link_id, current)
-    await db.scan_links.update_one({"id": link_id, "user_id": current["id"]}, {"$set": {"status": "consumed", "disc": None}})
-    return {"ok": True}
+@router.post("/scan-links/{link_id}/take")
+async def take_link(link_id: str, current: dict = Depends(get_current_user)):
+    """The disc, to exactly one request: scanned -> consumed in one atomic update that clears it in the row. Also
+    names the dealership the link is for, so the Submit it fills goes to that dealership."""
+    await _ttl()
+    dealership_id = await _get_user_dealership_id(current)
+    now = _now().isoformat()
+    before = await db.scan_links.find_one_and_update(
+        {"id": link_id, "user_id": current["id"], "dealership_id": dealership_id, "status": "scanned", "expires_at": {"$gt": now}},
+        {"$set": {"status": "consumed", "disc": None, "consumed_at": now}})
+    if before:
+        return {"disc": before.get("disc") or {}, "dealership_id": dealership_id}
+    link = await db.scan_links.find_one({"id": link_id, "user_id": current["id"], "dealership_id": dealership_id},
+                                        {"_id": 0, "status": 1, "expires_at": 1})
+    if not link:
+        raise HTTPException(404, "Scan link not found")
+    if link["expires_at"] <= now:
+        raise HTTPException(410, EXPIRED)
+    if link["status"] == "consumed":
+        raise HTTPException(410, USED)
+    raise HTTPException(409, "The disc hasn't been scanned yet.")
 
 
 @router.post("/scan-links/{link_id}/disc")

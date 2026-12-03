@@ -1,6 +1,6 @@
 """#211 step 7 / #238: Get cover's scan link. One disc per link (atomic waiting -> scanned, owner, dealership and
-expiry in the predicate), bound to the dealership it was asked for, consumed after the desktop reads it, deleted at
-expiry, redacted from the audit trail; SMS rate-limited, and a failed SMS never turns into a 500."""
+expiry in the predicate), bound to the dealership it was asked for, handed to exactly one taker (polling sees the
+status only), physically deleted once expired, redacted from the audit trail; SMS rate-limited, and a failed SMS never turns into a 500."""
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -33,25 +33,80 @@ def test_scan_link_flow_and_consume(monkeypatch):
         before = (await api.get(url, headers=a)).json()
         other = [(await api.get(url, headers=auth(tokens["b"]))).status_code,
                  (await api.post(url + "/disc", headers=auth(tokens["b"]), json={"vin": VIN})).status_code,
-                 (await api.delete(url, headers=auth(tokens["b"]))).status_code]
+                 (await api.post(url + "/take", headers=auth(tokens["b"]))).status_code]
+        early = (await api.post(url + "/take", headers=a)).status_code
         empty = (await api.post(url + "/disc", headers=a, json={"make": "VW"})).status_code
         posted = (await api.post(url + "/disc", headers=a, json={"vin": VIN, "license_number": "CA 482-913", "evil": "x"})).status_code
-        after = (await api.get(url, headers=a)).json()
-        consumed = (await api.delete(url, headers=a)).status_code
+        polled = (await api.get(url, headers=a)).json()
+        took = (await api.post(url + "/take", headers=a)).json()
+        twice = (await api.post(url + "/take", headers=a))
         gone = (await api.get(url, headers=a)).json()
         again = (await api.post(url + "/disc", headers=a, json={"vin": VIN})).status_code
         row = await db.scan_links.find_one({"id": made["id"]}, {"_id": 0})
-        return made, before, other, empty, posted, after, consumed, gone, again, row
+        return made, before, other, early, empty, posted, polled, took, twice, gone, again, row
 
-    made, before, other, empty, posted, after, consumed, gone, again, row = run(monkeypatch, scenario)
+    made, before, other, early, empty, posted, polled, took, twice, gone, again, row = run(monkeypatch, scenario)
     assert made["sent"] is False and made["to"] == "082 ••• 0142" and made["url"] == f"/scan?link={made['id']}"
-    assert before == {"status": "waiting", "disc": None}
+    assert before["status"] == "waiting" and "disc" not in before  # polling: status only, never the disc
     assert other == [404, 404, 404]
+    assert early == 409  # nothing scanned yet
     assert empty == 422  # no VIN and no registration: nothing usable, the phone scans again
     assert posted == 200
-    assert after == {"status": "scanned", "disc": {"vin": VIN, "license_number": "CA 482-913"}}
-    assert consumed == 200 and gone == {"status": "consumed", "disc": None} and row["disc"] is None
+    assert polled["status"] == "scanned" and "disc" not in polled
+    assert took == {"disc": {"vin": VIN, "license_number": "CA 482-913"}, "dealership_id": "DA"}
+    assert twice.status_code == 410 and "already taken" in twice.json()["detail"]
+    assert gone["status"] == "consumed" and row["disc"] is None
     assert again == 410  # single use: a consumed link takes no further disc
+
+
+def test_two_tabs_racing_to_take_get_one_disc(monkeypatch):
+    monkeypatch.delenv("BULKSMS_TOKEN_ID", raising=False)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        lid = (await api.post("/api/scan-links", headers=a)).json()["id"]
+        await api.post(f"/api/scan-links/{lid}/disc", headers=a, json={"vin": VIN})
+        rs = await asyncio.gather(*[api.post(f"/api/scan-links/{lid}/take", headers=a) for _ in range(5)])
+        return [(r.status_code, r.json()) for r in rs]
+
+    out = run(monkeypatch, scenario)
+    won = [body for code, body in out if code == 200]
+    assert len(won) == 1 and won[0]["disc"] == {"vin": VIN}
+    assert sorted(code for code, _ in out) == [200, 410, 410, 410, 410]
+    assert all("disc" not in body for code, body in out if code != 200)
+
+
+def test_expired_links_are_deleted_with_their_disc(monkeypatch):
+    """Not only refused: gone from the table, by the periodic purge and by the TTL alike, whatever the traffic."""
+    monkeypatch.delenv("BULKSMS_TOKEN_ID", raising=False)
+    from routes import scan_links as sl
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+
+        async def scanned_then_expired():
+            await db.scan_links.update_many({}, {"$set": {"created_at": _past(minutes=5)}})  # past the cooldown
+            lid = (await api.post("/api/scan-links", headers=a)).json()["id"]
+            await api.post(f"/api/scan-links/{lid}/disc", headers=a, json={"vin": VIN})
+            then = datetime.now(timezone.utc) - timedelta(seconds=1)
+            await db.scan_links.update_one({"id": lid}, {"$set": {"expires_at": then.isoformat(), "purge_at": then}})
+            return lid
+
+        live = (await api.post("/api/scan-links", headers=auth(tokens["b"]))).json()["id"]  # not expired: kept
+        first = await scanned_then_expired()
+        purged = await sl.purge()
+        after_purge = await db.scan_links.find_one({"id": first})
+        second = await scanned_then_expired()
+        db.scan_links._last_purge = float("-inf")  # the TTL sweep's once-a-minute timer, as on a fresh process
+        after_ttl = await db.scan_links.find_one({"id": second})
+        kept = await db.scan_links.find_one({"id": live})
+        stored = (await db.scan_links.find_one({"id": live}))["purge_at"]
+        return purged, after_purge, after_ttl, kept, stored
+
+    purged, after_purge, after_ttl, kept, stored = run(monkeypatch, scenario)
+    assert purged == 1 and after_purge is None
+    assert after_ttl is None
+    assert kept is not None and isinstance(stored, datetime)  # a real date, which is what the TTL reads
 
 
 def test_parallel_posts_one_wins_and_expiry(monkeypatch):
@@ -62,7 +117,7 @@ def test_parallel_posts_one_wins_and_expiry(monkeypatch):
         lid = (await api.post("/api/scan-links", headers=a)).json()["id"]
         codes = [r.status_code for r in await asyncio.gather(*[
             api.post(f"/api/scan-links/{lid}/disc", headers=a, json={"vin": f"VIN{i:014d}"}) for i in range(6)])]
-        kept = (await api.get(f"/api/scan-links/{lid}", headers=a)).json()["disc"]["vin"]
+        kept = (await api.post(f"/api/scan-links/{lid}/take", headers=a)).json()["disc"]["vin"]
         # A second link (after the cooldown) left to expire: refused on read and on post, and purged by the TTL.
         await db.scan_links.update_many({}, {"$set": {"created_at": _past(minutes=5)}})
         old = (await api.post("/api/scan-links", headers=a)).json()["id"]
