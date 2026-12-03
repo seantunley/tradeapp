@@ -102,7 +102,7 @@
       "^lucide-react-native$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js"
     },
     "testMatch": [
-      "<rootDir>/__tests__/**/*.test.tsx"
+      "<rootDir>/__tests__/**/*.test.ts?(x)"
     ]
   }
 }
