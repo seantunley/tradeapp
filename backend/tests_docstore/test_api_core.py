@@ -282,8 +282,31 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
 
         await db.dealer_groups.delete_many({})
         await db.users.update_one({"id": "ua"}, {"$unset": {"dealer_group_id": ""}})
+
+        # Queued, then the dealer drops Email, deletes the search, or the car is withdrawn: checked again at sending.
+        async def queued_then(car_id, change):
+            await db.submissions.insert_one({"id": car_id, "dealership_id": "DB", "model_name": "Polo"})
+            await saved_searches.queue_alerts(car_id)
+            await change()
+            emails.clear()
+            before = len(sent)
+            await notify_outbox.drain()
+            return len(sent) - before, len(emails)
+        emails = []
+
+        async def counting_email(**kw):
+            emails.append(kw["to"])
+            return True
+        monkeypatch.setattr(util, "send_email", counting_email)
+        r["email dropped"] = await queued_then("p4", lambda: db.saved_searches.update_one({"id": "s1"}, {"$set": {"channels": ["Push"]}}))
+        r["search deleted"] = await queued_then("p5", lambda: db.saved_searches.delete_many({"id": "s1"}))
+        await db.saved_searches.insert_one({"id": "s2", "user_id": "ua", "name": "Polos", "filters": {"q": "polo"},
+                                            "channels": ["Push", "Email"], "alerts": True})
+        r["car withdrawn"] = await queued_then("p6", lambda: db.submissions.update_one({"id": "p6"}, {"$set": {"retracted": True}}))
+        r["alerts off"] = await queued_then("p7", lambda: db.saved_searches.update_one({"id": "s2"}, {"$set": {"alerts": False}}))
+        await db.saved_searches.delete_many({"id": "s2"})
         await db.saved_searches.insert_many([{"id": f"f{i}", "user_id": "ua", "name": f"f{i}", "filters": {}, "alerts": False}
-                                             for i in range(saved_searches.MAX_PER_USER - 2)])
+                                             for i in range(saved_searches.MAX_PER_USER - 1)])
         posts = await asyncio.gather(*(api.post("/api/cover/saved-searches", headers=auth(tokens["a"]),
                                                 json={"name": f"x{i}", "filters": {}}) for i in range(3)))
         r["cap"] = (sorted(p.status_code for p in posts), await db.saved_searches.count_documents({"user_id": "ua"}))
@@ -293,6 +316,8 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
     assert r["scan queued"] == "pending"
     assert r["channels"] == ({"search_push": "sent", "search_email": "pending"}, ["push"])
     assert r["revoked"] == 0 and r["own group"] == 0
+    assert r["email dropped"] == (1, 0)  # the push still goes; the email no longer does
+    assert r["search deleted"] == (0, 0) and r["car withdrawn"] == (0, 0) and r["alerts off"] == (0, 0)
     assert r["cap"] == ([200, 400, 400], saved_searches_max())
 
 
