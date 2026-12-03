@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { browse, countLine, filtersOn, makeCounts, NO_FILTERS, type Filters, type GiveCar } from "./filters";
+import { useSaved } from "./useSaved";
 
 export type Tab = "waiting" | "given" | "declined";
 
@@ -34,8 +35,12 @@ export function useGiveCover() {
   const cars = useMemo(() => lists?.[tab] ?? [], [lists, tab]);
   const view = useMemo(() => browse(cars, f, sort, lastVisit), [cars, f, sort, lastVisit]);
   const on = filtersOn(f);
+  const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
+  const [flashText, setFlashText] = useState<string | null>(null);
   return {
-    loading: !lists, error, tab, setTab, sort, setSort, f, lastVisit, sideShut, setSideShut,
+    loading: !lists, error, tab, setTab, sort, setSort, f, lastVisit, sideShut, setSideShut, saved,
+    flashText, flash: setFlashText, unflash: () => setFlashText(null),
+    setAll: (x: Filters) => setF(x),
     set: (p: Partial<Filters>) => setF((x) => ({ ...x, ...p })),
     toggleIn: (k: "make" | "mil", v: any) => setF((x) => ({ ...x, [k]: (x[k] as any[]).includes(v) ? (x[k] as any[]).filter((y) => y !== v) : [...x[k], v] })),
     clear: () => setF(NO_FILTERS),

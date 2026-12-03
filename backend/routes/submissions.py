@@ -82,7 +82,26 @@ async def create_submission(
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
     doc.pop("_id", None)
+    _alert_saved_searches(doc)
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
+
+
+_ALERTS: set = set()
+
+
+def _alert_saved_searches(doc: dict) -> None:
+    """A new car: tell the cover agents whose saved search it matches (#211 step 4c), in the background."""
+    import asyncio
+    from core.saved_searches import alert_new_car
+
+    async def run():
+        try:
+            await alert_new_car(doc)
+        except Exception:
+            logger.warning("Saved search alerts failed (non-blocking)", exc_info=True)
+    task = asyncio.create_task(run())
+    _ALERTS.add(task)
+    task.add_done_callback(_ALERTS.discard)
 
 
 # ---------------------------------------------------------------------------

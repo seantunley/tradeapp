@@ -185,6 +185,44 @@ def test_recording_an_outcome(monkeypatch):
     assert reopened == {"c1": "active", "c2": "active"}
 
 
+def test_saved_search_alerts(monkeypatch):
+    """#211 step 4c: an agent saves a search; a new matching car from another dealership alerts by the chosen channels;
+    a car that doesn't match, or comes from the agent's own dealership, does not."""
+    async def scenario(api, tokens, db):
+        from core import notifications, saved_searches, util
+        sent = []
+
+        async def fake_push(users, data):
+            sent.append(("push", tuple(users)))
+
+        async def fake_email(**kw):
+            sent.append(("email", kw["to"]))
+            return True
+        monkeypatch.setattr(notifications, "send_push", fake_push)
+        monkeypatch.setattr(util, "send_email", fake_email)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        h = auth(tokens["a"])
+        made = await api.post("/api/cover/saved-searches", headers=h, json={
+            "name": "SUVs", "filters": {"body": "SUV", "trans": "Automatic"}, "channels": ["Push", "Email"]})
+        bad = await api.post("/api/cover/saved-searches", headers=h, json={"name": "x", "filters": {"body": "Tank"}})
+        listed = (await api.get("/api/cover/saved-searches", headers=h)).json()["saved_searches"]
+        suv = {"id": "n1", "dealership_id": "DB", "make_name": "Kia", "model_name": "Seltos", "body_type": "SUV",
+               "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000}
+        out = {"match": await saved_searches.alert_new_car(suv),
+               "no match": await saved_searches.alert_new_car({**suv, "body_type": "Sedan"}),
+               "own dealership": await saved_searches.alert_new_car({**suv, "dealership_id": "DA"})}
+        off = await api.patch(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=h, json={"alerts": False})
+        out["alerts off"] = await saved_searches.alert_new_car(suv)
+        other = await api.delete(f"/api/cover/saved-searches/{made.json()['saved_search']['id']}", headers=auth(tokens["b"]))
+        return made.status_code, bad.status_code, len(listed), out, off.status_code, other.status_code, sent
+
+    made, bad, n, out, off, other, sent = run(monkeypatch, scenario)
+    assert (made, bad, n, off) == (200, 422, 1, 200)
+    assert out == {"match": 1, "no match": 0, "own dealership": 0, "alerts off": 0}
+    assert sent == [("push", ("ua",)), ("email", "a@example.com")]
+    assert other in (403, 404)  # another dealer can neither see nor delete it
+
+
 def test_covers_expire_after_14_days(monkeypatch):
     """#211: a cover closes 14 days after it was last placed; the submitter and the cover's dealer are told once.
     A cover on a car whose outcome is recorded closes without a word."""

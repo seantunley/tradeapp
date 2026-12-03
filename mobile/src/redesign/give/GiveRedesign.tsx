@@ -6,6 +6,7 @@ import { COLUMN } from "../tokens";
 import { CarDetailView } from "./CarDetailView";
 import { GiveDesktop } from "./GiveDesktop";
 import { GiveMobile } from "./GiveMobile";
+import { PingCard, type Ping } from "./SavedSearches";
 import { useGiveCover } from "./useGiveCover";
 
 export function GiveRedesign() {
@@ -13,12 +14,16 @@ export function GiveRedesign() {
   const { width } = useWindowDimensions();
   const wide = Platform.OS === "web" && width >= COLUMN.wideFrom;
   const [index, setIndex] = useState<number | null>(null);
-  const [flash, setFlash] = useState<string | null>(null);
-  const open = (c: { id: string }) => setIndex(g.res.findIndex((x) => x.id === c.id));
+  const [ping, setPing] = useState<Ping>(null);
+  const open = (c: { id: string }) => {
+    const i = g.res.findIndex((x) => x.id === c.id);
+    if (i >= 0) setIndex(i);
+  };
   const Screen = wide ? GiveDesktop : GiveMobile;
   return (
     <>
-      <Screen g={g} open={open} flash={flash} onFlashX={() => setFlash(null)} />
+      <Screen g={g} open={open} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} />
+      <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => { setPing(null); open(c); }} />
       <CarDetailView
         cars={g.res}
         index={index}
@@ -26,7 +31,7 @@ export function GiveRedesign() {
         wide={wide}
         onIndex={setIndex}
         onClose={() => { setIndex(null); g.reload(); }}
-        onDone={setFlash}
+        onDone={g.flash}
       />
     </>
   );
