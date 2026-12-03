@@ -1,6 +1,8 @@
 /** Desktop top bar (README §3, the 1180 frames): logo block, seven menu items, Help pill and avatar, in the 1280 column. */
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { Wordmark } from "@/src/components/brand/Wordmark";
 import { Link, usePathname } from "expo-router";
 
 import { useAuth, type User } from "@/src/context/AuthContext";
@@ -9,16 +11,18 @@ import { MENU, activeKey } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { COLUMN, useTokens } from "./tokens";
 
-const LOGO = { dark: require("../../assets/images/tradeapp-logo-dark.png"), light: require("../../assets/images/tradeapp-logo-light.png") };
-const LOGO_RATIO = 440 / 76;
-
-/** The logo with DEALER PORTAL centred under it: 26 high on the desktop, 22 on the phone. */
+/**
+ * The logo with DEALER PORTAL centred under it: 26 high on the desktop, 22 on the phone. Drawn from the brand kit's
+ * vector master; the box keeps the handoff PNG's framing (a 440×76 image with the mark 420×58 inside it).
+ */
 export function Logo({ height }: { height: 26 | 22 }) {
   const t = useTokens();
   const size = height === 26 ? 9.5 : 8.5;
   return (
     <View style={s.logo}>
-      <Image source={LOGO[t.mode]} style={{ height, width: height * LOGO_RATIO }} accessibilityLabel="TradeApp" />
+      <View style={{ height, width: (height * 440) / 76, alignItems: "center", justifyContent: "center" }}>
+        <Wordmark height={(height * 58) / 76} tone={t.mode === "dark" ? "onDark" : "onLight"} />
+      </View>
       <Text style={[s.portal, { fontSize: size, lineHeight: size, letterSpacing: size * 0.22, color: t.text70 }]}>DEALER PORTAL</Text>
     </View>
   );
