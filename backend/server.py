@@ -467,6 +467,11 @@ async def seed_data():
         except Exception:
             logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
+    # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
+    from core import notify_outbox
+    outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
+    _BACKGROUND_TASKS.add(outbox_task)
+    register_job("notify_outbox", outbox_task)
 
     _report_configuration()
 

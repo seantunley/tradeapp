@@ -167,7 +167,8 @@ def test_recording_an_outcome(monkeypatch):
         patch = lambda body: api.patch("/api/submissions/sub-b/deal", headers=h, json=body)  # noqa: E731
         out = {"buy-in alone": (await patch({"purchase_price_zar": 100000})).status_code}
         out["other car's cover"] = (await patch({"done": True, "buyer": {"kind": "cover", "cover_id": "cx"}})).status_code
-        done = await patch({"done": True, "sold": True, "sale_price_zar": 118000, "buyer": {"kind": "cover", "cover_id": "c1"}})
+        done = await patch({"done": True, "sold": True, "sale_price_zar": 118000,
+                            "buyer": {"kind": "cover", "cover_id": "c1", "expected_price_zar": 120000}})
         out["done"] = done.status_code
         statuses = lambda: db.cover_offers.find({"submission_id": "sub-b"}, {"_id": 0}).to_list(None)  # noqa: E731
         covers = {c["id"]: c["status"] for c in await statuses()}
@@ -229,12 +230,13 @@ def test_covers_expire_after_14_days(monkeypatch):
     from datetime import datetime, timedelta, timezone
 
     async def scenario(api, tokens, db):
-        from core import cover_expiry, notifications
+        import push_direct
+        from core import cover_expiry, notify_outbox
         sent = []
 
-        async def fake_push(users, data):
+        async def fake_send(_db, users, data):
             sent.append((tuple(users), data["title"]))
-        monkeypatch.setattr(notifications, "send_push", fake_push)
+        monkeypatch.setattr(push_direct, "send", fake_send)
         now = datetime.now(timezone.utc)
         old, fresh = (now - timedelta(days=15)).isoformat(), (now - timedelta(days=1)).isoformat()
         await db.submissions.insert_one({"id": "sub-done", "dealer_id": "ub", "deal": {"done": False}})
@@ -244,6 +246,7 @@ def test_covers_expire_after_14_days(monkeypatch):
             {"id": "moot", "submission_id": "sub-done", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": old}])
         first = await cover_expiry.expire_covers()
         again = await cover_expiry.expire_covers()
+        await notify_outbox.drain()
         statuses = {c["id"]: c["status"] for c in await db.cover_offers.find({}, {"_id": 0}).to_list(None)}
         return first, again, statuses, sent
 
@@ -251,6 +254,121 @@ def test_covers_expire_after_14_days(monkeypatch):
     assert (first, again) == (2, 0)
     assert statuses == {"old": "expired", "new": "active", "moot": "expired"}
     assert sorted(sent) == [(("ua",), "Your cover expired"), (("ub",), "A cover expired")]
+
+
+def test_cover_expiry_against_renewals(monkeypatch):
+    """#232: a renewal made while the sweep runs wins (the cover ends active either way); renewing reopens an expired
+    cover; a cover the outcome accepted or closed can't be renewed; each recipient's notice is sent and retried on
+    its own, and a notice still due after a failure is sent by a later run (as after a restart)."""
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        import push_direct
+        from core import cover_expiry, notify_outbox
+        now = datetime.now(timezone.utc)
+        old = (now - timedelta(days=15)).isoformat()
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.cover_offers.insert_one({"id": "k1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 90000,
+                                          "status": "active", "updated_at": old})
+        a = auth(tokens["a"])
+        give = lambda p: api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": p})  # noqa: E731
+        r = {}
+        swept, renewed = await asyncio.gather(cover_expiry.expire_covers(), give(91000))
+        r["race"] = (renewed.status_code, (await db.cover_offers.find_one({"id": "k1"}))["status"])
+        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "expired", "updated_at": old}})
+        r["reopen"] = ((await give(92000)).status_code, (await db.cover_offers.find_one({"id": "k1"}))["status"])
+        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "closed"}})
+        r["closed"] = ((await give(93000)).status_code, (await db.cover_offers.find_one({"id": "k1"}))["price_zar"])
+
+        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "active", "updated_at": old}})
+        await db.notify_outbox.delete_many({})
+        sent = []
+
+        async def flaky(_db, users, data):
+            if "ua" in users:
+                raise RuntimeError("agent's phone unreachable")
+            sent.append(tuple(users))
+        monkeypatch.setattr(push_direct, "send", flaky)
+        await cover_expiry.expire_covers()
+        await notify_outbox.drain()
+        rows = {d["id"].rsplit(":", 1)[1]: d for d in await db.notify_outbox.find({}, {"_id": 0}).to_list(None)}
+        r["isolated"] = (sent, rows["owner"]["status"], rows["agent"]["status"], rows["agent"]["attempts"])
+
+        async def ok(_db, users, data):
+            sent.append(tuple(users))
+        monkeypatch.setattr(push_direct, "send", ok)
+        await db.notify_outbox.update_many({"status": "pending"}, {"$set": {"next_at": now.isoformat()}})
+        r["later"] = (await notify_outbox.drain(), sent)
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["race"] == (200, "active")
+    assert r["reopen"] == (200, "active")
+    assert r["closed"] == (409, 92000)
+    assert r["isolated"] == ([("ub",)], "sent", "pending", 1)
+    assert r["later"] == (1, [("ub",), ("ua",)])
+
+
+def test_outcome_and_covers_change_together(monkeypatch):
+    """#231: a cover is chosen only while open, in date and at the price the dealer saw; two outcomes at once leave
+    one winner; a failure mid-change rolls the deal and the covers back; the winner's push is queued with the change
+    and sent once."""
+    from datetime import datetime, timedelta, timezone
+    old = (datetime.now(timezone.utc) - timedelta(days=20)).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        from fastapi import HTTPException
+        import push_direct
+        from core import notify_outbox
+        sent = []
+
+        async def fake_send(_db, users, data):
+            sent.append((tuple(users), data["title"]))
+        monkeypatch.setattr(push_direct, "send", fake_send)
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        await db.cover_offers.insert_many([
+            {"id": "c1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 120000, "status": "active", "updated_at": now},
+            {"id": "c2", "submission_id": "sub-b", "agent_user_id": "uz", "price_zar": 110000, "status": "active", "updated_at": now},
+            {"id": "c3", "submission_id": "sub-b", "agent_user_id": "uy", "price_zar": 130000, "status": "active", "updated_at": old},
+            {"id": "c4", "submission_id": "sub-b", "agent_user_id": "uw", "price_zar": 90000, "status": "closed", "updated_at": now}])
+        h = auth(tokens["b"])
+
+        def sell(cover, expected):
+            return api.patch("/api/submissions/sub-b/deal", headers=h, json={
+                "done": True, "sold": True, "sale_price_zar": expected,
+                "buyer": {"kind": "cover", "cover_id": cover, "expected_price_zar": expected}})
+        r = {"changed": (await sell("c1", 119000)).status_code, "expired": (await sell("c3", 130000)).status_code,
+             "closed": (await sell("c4", 90000)).status_code, "no price": (await api.patch(
+                 "/api/submissions/sub-b/deal", headers=h, json={"done": True, "buyer": {"kind": "cover", "cover_id": "c1"}})).status_code}
+
+        real = notify_outbox.enqueue
+
+        async def boom(*a, **k):
+            raise HTTPException(503, "injected")
+        monkeypatch.setattr(notify_outbox, "enqueue", boom)
+        r["failed"] = (await sell("c1", 120000)).status_code
+        r["after failure"] = ((await db.submissions.find_one({"id": "sub-b"})).get("deal") or {}).get("done"), \
+            {c["id"]: c["status"] for c in await db.cover_offers.find({"submission_id": "sub-b"}).to_list(None)}
+        monkeypatch.setattr(notify_outbox, "enqueue", real)
+
+        both = await asyncio.gather(sell("c1", 120000), sell("c2", 110000))
+        r["race"] = sorted(x.status_code for x in both)
+        r["covers"] = {c["id"]: c["status"] for c in await db.cover_offers.find({"submission_id": "sub-b"}).to_list(None)}
+        r["queued"] = await db.notify_outbox.count_documents({"channel": "push"})
+        r["drain"] = (await notify_outbox.drain(), await notify_outbox.drain())
+        r["sent"] = sent
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["changed"] == 409 and r["expired"] == 409 and r["closed"] == 409 and r["no price"] == 409
+    assert r["failed"] == 503 and r["after failure"] == (None, {"c1": "active", "c2": "active", "c3": "active", "c4": "closed"})
+    assert r["race"] == [200, 409]
+    winner = [k for k, v in r["covers"].items() if v == "accepted"]
+    assert len(winner) == 1 and sorted(v for k, v in r["covers"].items() if k != winner[0]) == ["closed", "closed", "closed"]
+    assert r["queued"] == 1 and r["drain"] == (1, 0) and len(r["sent"]) == 1 and r["sent"][0][1] == "Your cover was accepted"
 
 
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
