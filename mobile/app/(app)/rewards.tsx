@@ -1,6 +1,6 @@
 import { useCallback, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, Modal, TextInput, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, RefreshControl } from "react-native";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -15,6 +15,8 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { TakealotVoucherCard } from "@/src/components/TakealotVoucherCard";
 import BrandLogo from "@/src/components/BrandLogo";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeRewards } from "@/src/features/rewards/TradeRewards";
 
 type Redemption = {
   id: string;
@@ -63,7 +65,12 @@ type RewardsSummary = {
   referred_dealers?: ReferredDealer[];
 };
 
-export default function RewardsScreen() {
+/** The redesigned Rewards (2d) when the trade-flow flag is on (#193); today's otherwise. */
+export default function Rewards() {
+  return TRADE_FLOW_REDESIGN ? <TradeRewards /> : <RewardsScreen />;
+}
+
+function RewardsScreen() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { user } = useAuth();

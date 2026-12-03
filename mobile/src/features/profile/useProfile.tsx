@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Share, Platform, useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
@@ -10,6 +10,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { useThemeColors, useTheme } from "@/src/theme/ThemeContext";
 import { useRouter } from "expo-router";
 import { makeStyles } from "@/src/features/profile/styles";
+import { referralUrl, shareReferral } from "@/src/features/profile/shareReferral";
 
 export type DealershipInvoiceFields = {
     id?: string;
@@ -181,51 +182,11 @@ export function useProfile() {
     | { name: string; dealership?: string | null; code?: string | null }
     | null
     | undefined;
-  const buildShareUrl = (code: string): string => {
-    // In dev this comes from the packager proxy URL; in production it
-    // is the deployed domain (set at build time).
-    // We deliberately have NO hardcoded fallback here — falling back
-    // to a specific preview URL would send referral links to the wrong
-    // domain post-deploy, so if the env var is missing we return an
-    // empty string and the Share sheet will surface the code alone.
-    // The website, not the API: EXPO_PUBLIC_APP_URL when set (API and site may live on different hosts), else
-    // this page's own origin on web, else the API host (same-origin deployments). Plain `process.env.X` so
-    // Expo inlines it at build time (APP-13).
-    const base =
-      process.env.EXPO_PUBLIC_APP_URL ||
-      (Platform.OS === "web" && typeof window !== "undefined" ? window.location.origin : "") ||
-      process.env.EXPO_PUBLIC_BACKEND_URL;
-    if (!base) return "";
-    return `${base.replace(/\/$/, "")}/register?ref=${encodeURIComponent(code)}`;
-  };
   const handleShare = async () => {
     if (!referralCode || sharing) return;
     setSharing(true);
     try {
-      const url = buildShareUrl(referralCode);
-      const message =
-        `Join TradeAPP — the vehicle valuation app for dealers.\n\n` +
-        `Use my referral code when you sign up:  ${referralCode}\n\n` +
-        `${url}`;
-      // React Native's cross-platform Share API — falls back to the OS
-      // share sheet on native and copy-to-clipboard on web (Share is a
-      // no-op there, so we also copy manually).
-      if (Platform.OS === "web") {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const nav: any = globalThis.navigator;
-          if (nav?.share) {
-            await nav.share({ title: "TradeAPP", text: message, url });
-          } else if (nav?.clipboard?.writeText) {
-            await nav.clipboard.writeText(message);
-            toast.success("Copied", "Referral message copied to the clipboard.");
-          }
-        } catch {
-          /* user cancelled — no-op */
-        }
-      } else {
-        await Share.share({ message, url, title: "TradeAPP" });
-      }
+      await shareReferral(referralCode);
     } finally {
       setSharing(false);
     }
@@ -267,7 +228,7 @@ export function useProfile() {
     downloadInvoicePdf,
     referralCode,
     referredBy,
-    buildShareUrl,
+    buildShareUrl: referralUrl,
     handleShare,
     handleLogout,
   };
