@@ -141,7 +141,7 @@ async def list_declined_cover_submissions(
         {
             "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
             "derivative_name": 1, "year_of_production": 1, "year_registered": 1,
-            "mileage": 1, "status": 1, "photos": 1, "vin": 1, "colour": 1,
+            "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1,
             "fuel_type": 1, "transmission": 1, "created_at": 1,
         },
     ).to_list(2000)
@@ -195,7 +195,7 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
         {
             "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
             "derivative_name": 1, "year_of_production": 1, "year_registered": 1,
-            "mileage": 1, "status": 1, "photos": 1, "vin": 1, "colour": 1,
+            "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1,
             "fuel_type": 1, "transmission": 1, "created_at": 1,
         },
     ).sort("created_at", -1)
@@ -230,7 +230,7 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
         # hidden from "available".
         if sid in declined_ids:
             continue
-        # Allowlisted fields, and the first photo slot holding an allowed image as the list card's thumbnail.
+        # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cover_view.list_card(s), "my_cover": None})
     return {"submissions": filtered}
 
@@ -494,7 +494,7 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
         {
             "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
             "derivative_name": 1, "year_of_production": 1, "year_registered": 1,
-            "mileage": 1, "status": 1, "photos": 1, "vin": 1, "colour": 1,
+            "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1,
             "fuel_type": 1, "transmission": 1, "created_at": 1, "priced_at": 1,
         },
     ).to_list(2000)

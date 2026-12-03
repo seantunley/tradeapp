@@ -155,6 +155,8 @@ async def seed_b(db):
                                                 "passenger_side": "data:text/html;base64,PHNjcmlwdD4=",
                                                 "interior": jpeg_with_exif(MARK),
                                                 "selfie_of_owner": f"{CLOUD}/me.jpg"},
+                                     # what core.storage.thumbnail keeps for a link (#160); list cards re-check it
+                                     "thumbnail": f"{CLOUD}/front.jpg?_a=owner-{MARK}#{MARK}",
                                      "market_values": {"status": "error", "error": f"{MARK} upstream says no"},
                                      "reconditioning_items": [
                                          {"category": "Tyres", "label": "Tyres", "amount_zar": 4000,
