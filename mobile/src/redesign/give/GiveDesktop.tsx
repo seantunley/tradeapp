@@ -1,5 +1,5 @@
 /** Give cover browse, desktop (#6a): filters on the left; tabs, search, sort, "new since your last visit" and earlier. */
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { body, heading } from "../fonts";
@@ -15,7 +15,9 @@ import { lastOpened, TABS, type GiveScreenProps } from "./shared";
 export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProps) {
   const t = useTokens();
   const now = useNow();
-  const cols = g.sideShut ? 4 : 3;
+  // As many ~270px cards as fit (3 at the mockup's 1180, 4 on a wide screen), at least 3, and 4 with the filters folded.
+  const [mainW, setMainW] = useState(0);
+  const cols = Math.max(g.sideShut ? 4 : 3, Math.floor((mainW - 56 + 14) / (270 + 14)));
   const grid = (cars: GiveCar[]) => (
     <View style={s.grid}>
       {cars.map((c) => (
@@ -28,7 +30,7 @@ export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProp
   return (
     <View style={[s.page, { backgroundColor: t.bg }]}>
       <FilterSidebar g={g} onPing={onPing} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={s.main}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={s.main} onLayout={(e) => setMainW(e.nativeEvent.layout.width)}>
         <View style={s.headRow}>
           <View style={{ flex: 1, minWidth: 240 }}>
             <Text style={[heading(600), s.h2, { color: t.text }]}>Give cover</Text>
