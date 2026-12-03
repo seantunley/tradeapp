@@ -1,6 +1,6 @@
 /** Dealer portal redesign (#211), Rewards: the wording of points, activity, redemptions and the redeem button. */
 import { describe, expect, it, jest } from "@jest/globals";
-import { activityLine, dayMonthYear, makeRedeemer, redeemLabel, redemptionLine, referralMessage, signedPts, voucherName } from "@/src/redesign/rewards/model";
+import { activityLine, attemptStore, dayMonthYear, makeRedeemer, redeemLabel, redemptionLine, referralMessage, signedPts, voucherName } from "@/src/redesign/rewards/model";
 
 const base: any = { voucher_provider: "Takealot", voucher_value_zar: 500 };
 
@@ -17,11 +17,12 @@ describe("rewards wording", () => {
     expect(redemptionLine({ id: "r", status: "fulfilled", voucher_code: "TK-88A1", requested_at: "", points_cost: 1000 }, base)).toBe("Takealot R500 · TK-88A1");
     expect(redemptionLine({ id: "r", status: "pending", requested_at: "", points_cost: 1000 }, base)).toBe("Takealot R500 · Pending");
   });
-  it("labels the redeem button by step: received while pending, sent only once fulfilled (#243)", () => {
+  it("labels the redeem button by step: received while pending, issued once fulfilled (#243)", () => {
     expect(redeemLabel(false, null, 1000)).toBe("Choose a voucher");
     expect(redeemLabel(true, null, 1000)).toBe("Redeem · 1 000 pts");
     expect(redeemLabel(true, "pending", 1000)).toBe("Request received");
-    expect(redeemLabel(true, "fulfilled", 1000)).toBe("Sent to your email");
+    expect(redeemLabel(true, "fulfilled", 1000)).toBe("Voucher issued"); // issued is not delivered
+    expect(redeemLabel(false, null, 1000, true)).toBe("Try again");
     expect(redeemLabel(true, "rejected", 1000)).toBe("Redeem · 1 000 pts");
   });
   it("shares the configured link, else the code alone (#243)", () => {
@@ -35,33 +36,66 @@ describe("rewards wording", () => {
 describe("redeem (#243)", () => {
   const made: any = { id: "r1", status: "pending" };
   const keys = () => { let n = 0; return () => `k${++n}`; };
+  const A = { desired_email: "a@example.com" };
+  const B = { desired_email: "b@example.com" };
+  const uncertain = (status?: number) => Object.assign(new Error(status ? `HTTP ${status}` : "Aborted"), status ? { status } : {});
+  let n = 0;
+  const store = () => attemptStore(`user${++n}|DA`); // a fresh scope per test
 
   it("sends one request for a double tap", async () => {
     const post = jest.fn(async () => made);
-    const redeem = makeRedeemer(post, async () => null, keys());
-    const first = redeem();
-    expect(redeem()).toBeNull(); // ignored synchronously while the first is in flight
+    const r = makeRedeemer(post, async () => null, store(), keys());
+    const first = r.redeem(A);
+    expect(r.redeem(A)).toBeNull(); // ignored synchronously while the first is in flight
     await expect(first).resolves.toBe(made);
     expect(post).toHaveBeenCalledTimes(1);
   });
 
   it("after a timeout finds the request it made instead of making another", async () => {
-    const post = jest.fn(async () => { throw new Error("Aborted"); }); // no status: no definite answer
+    const post = jest.fn(async () => { throw uncertain(); });
     const lookup = jest.fn(async (k: string) => (k === "k1" ? made : null));
-    await expect(makeRedeemer(post, lookup, keys())()).resolves.toBe(made);
+    await expect(makeRedeemer(post, lookup, store(), keys()).redeem(A)).resolves.toBe(made);
     expect(lookup).toHaveBeenCalledWith("k1");
   });
 
-  it("retries with the same key until a definite answer, then starts a new attempt", async () => {
-    const sent: string[] = [];
-    let fail: any = Object.assign(new Error("Bad gateway"), { status: 502 });
-    const post = jest.fn(async (k: string) => { sent.push(k); if (fail) throw fail; return made; });
-    const redeem = makeRedeemer(post, async () => null, keys());
-    await expect(redeem()).rejects.toThrow("Bad gateway");
+  it("retries with the same key and body until a definite answer, then starts a new attempt; a 408 is uncertain", async () => {
+    const sent: [string, string][] = [];
+    let fail: any = uncertain(502);
+    const post = jest.fn(async (k: string, body: any) => { sent.push([k, body.desired_email]); if (fail) throw fail; return made; });
+    const r = makeRedeemer(post, async () => null, store(), keys());
+    await expect(r.redeem(A)).rejects.toThrow("HTTP 502");
+    fail = uncertain(408);
+    await expect(r.redeem(B)).rejects.toThrow("HTTP 408"); // the email was edited meanwhile: the stored body is sent
     fail = Object.assign(new Error("Not enough points"), { status: 400 });
-    await expect(redeem()).rejects.toThrow("Not enough points");
+    await expect(r.redeem(B)).rejects.toThrow("Not enough points");
     fail = null;
-    await expect(redeem()).resolves.toBe(made);
-    expect(sent).toEqual(["k1", "k1", "k2"]);
+    await expect(r.redeem(B)).resolves.toBe(made);
+    expect(sent).toEqual([["k1", "a@example.com"], ["k1", "a@example.com"], ["k1", "a@example.com"], ["k2", "b@example.com"]]);
+  });
+
+  it("keeps an unanswered attempt across a restart and a change of session", async () => {
+    const mine = store();
+    const sent: [string, string][] = [];
+    const post = jest.fn(async (k: string, body: any) => { sent.push([k, body.desired_email]); throw uncertain(); });
+    await expect(makeRedeemer(post, async () => null, mine, keys()).redeem(A)).rejects.toThrow("Aborted");
+
+    // Another user or dealership: nothing of it shows, and its own attempt has its own key.
+    const other = makeRedeemer(async () => made, async () => null, store(), () => "other-key");
+    expect((await other.resume()).pending).toBeNull();
+
+    // The app restarts (a new redeemer over the same device storage): the attempt is still there, sent as it was.
+    const after = makeRedeemer(async (k, body) => { sent.push([k, body.desired_email]); return made; }, async () => null, mine, () => "new-key");
+    expect((await after.resume()).pending).toEqual({ key: "k1", body: A });
+    await expect(after.redeem(B)).resolves.toBe(made);
+    expect(sent).toEqual([["k1", "a@example.com"], ["k1", "a@example.com"]]);
+    expect(await after.pending()).toBeNull(); // answered: cleared
+  });
+
+  it("on opening, finds a request an unanswered attempt made before the restart", async () => {
+    const mine = store();
+    await expect(makeRedeemer(async () => { throw uncertain(); }, async () => null, mine, keys()).redeem(A)).rejects.toThrow();
+    const after = makeRedeemer(async () => made, async (k) => (k === "k1" ? made : null), mine, keys());
+    expect(await after.resume()).toEqual({ made, pending: null });
+    expect(await after.pending()).toBeNull();
   });
 });

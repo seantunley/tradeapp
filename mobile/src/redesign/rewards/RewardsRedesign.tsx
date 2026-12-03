@@ -15,52 +15,66 @@ import { Grid } from "../submit/controls";
 import { COLUMN, useTokens } from "../tokens";
 import { Btn, Field } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
-import { activityLine, dayMonthYear, group, makeRedeemer, redeemLabel, type Redemption, redemptionLine, referralMessage, type Rewards,
-  signedPts, voucherName } from "./model";
+import type { MoneyAttempt } from "@/src/utils/moneyAttempt";
+import { activityLine, attemptStore, dayMonthYear, group, makeRedeemer, type RedeemBody, redeemLabel, type Redemption, redemptionLine,
+  referralMessage, type Rewards, signedPts, voucherName } from "./model";
 
 const REDEEM_TIMEOUT_MS = 20000; // then the request counts as unanswered: look for it before a retry
 
 const loadRewards = (signal: AbortSignal) => apiFetch("/api/rewards/me", { signal }) as Promise<Rewards>;
 
-/** Everything here belongs to one user and dealership: the page is remounted on a switch (RewardsRedesign), so the
- * typed email, the attempt and any answer still on its way stay with the session that made them (#243). */
-function useRewards(email: string) {
+/** Everything here belongs to one user and dealership (`scope`): the page is remounted on a switch (RewardsRedesign),
+ * so the typed email and any answer still on its way stay with the session that made them. An attempt without a
+ * definite answer is kept on the device for that scope, and comes back after a switch or a restart (#243). */
+function useRewards(email: string, scope: string) {
   const { data, error, reload } = useScopedLoad(loadRewards);
   const [typed, setTo] = useState<string | null>(null);
   const to = typed ?? email; // the sign-in email until the dealer types another
-  const toRef = useRef(to);
-  useEffect(() => { toRef.current = to; });
   const [chosen, setChosen] = useState(false);
   const [made, setMade] = useState<Redemption | null>(null);
+  const [unanswered, setUnanswered] = useState<MoneyAttempt<RedeemBody> | null>(null);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const [redeemer] = useState(() => makeRedeemer(
-    async (key) => {
+    async (key, body) => {
       const c = new AbortController();
       const timer = setTimeout(() => c.abort(), REDEEM_TIMEOUT_MS);
       try {
         const res = await apiFetch("/api/rewards/redeem", { method: "POST", signal: c.signal, headers: { "Idempotency-Key": key },
-          body: JSON.stringify({ desired_email: toRef.current.trim().toLowerCase() }) });
+          body: JSON.stringify(body) });
         return res.redemption as Redemption;
       } finally {
         clearTimeout(timer);
       }
     },
     async (key) => (await loadRewards(new AbortController().signal)).redemptions.find((x) => x.idempotency_key === key) ?? null,
+    attemptStore(scope),
   ));
+  useEffect(() => {
+    redeemer.resume().then(({ made: m, pending }) => {
+      if (!alive.current) return;
+      if (m) setMade(m);
+      setUnanswered(pending);
+    });
+  }, [redeemer]);
   const redeem = () => {
-    const flight = redeemer();
+    const flight = redeemer.redeem({ desired_email: to.trim().toLowerCase() });
     if (!flight) return; // already on its way
     setBusy(true);
     flight.then(
-      (r) => { if (alive.current) setMade(r); },
-      (e) => { if (alive.current) toast.error("Couldn't redeem", e); },
+      (r) => { if (alive.current) { setMade(r); setUnanswered(null); } },
+      async (e) => {
+        const pending = await redeemer.pending();
+        if (!alive.current) return;
+        setUnanswered(pending);
+        toast.error("Couldn't redeem", e);
+      },
     ).finally(() => { if (alive.current) { setBusy(false); reload(); } });
   };
   // The request as the server has it now: pending until an admin issues the voucher.
   const request = made ? data?.redemptions.find((x) => x.id === made.id) ?? made : null;
-  return { data, error, reload, to, setTo, chosen, choose: () => { setChosen(true); setMade(null); }, request, busy, redeem };
+  return { data, error, reload, to, setTo, chosen, choose: () => { setChosen(true); setMade(null); }, request, unanswered, busy, redeem };
 }
 
 /** The prototype leaves the voucher tile's points line in its button's own font (the browser's Arial). */
@@ -74,12 +88,12 @@ async function shareCode(code: string, url?: string | null) {
   } catch { /* cancelled */ }
 }
 
-function RewardsPage() {
+function RewardsPage({ scope }: { scope: string }) {
   const t = useTokens();
   const { user } = useAuth();
   const { width } = useWindowDimensions();
   const wide = Platform.OS === "web" && width >= COLUMN.wideFrom;
-  const r = useRewards(user?.email ?? "");
+  const r = useRewards(user?.email ?? "", scope);
   const d = r.data;
   const box = [s.box, { borderColor: t.divider }];
   const small = [body(600), s.small, { color: t.muted }];
@@ -91,6 +105,7 @@ function RewardsPage() {
   ) : null;
   if (!d) return <View style={[{ flex: 1, backgroundColor: t.bg }, wide ? s.page : s.phone]}>{loadError}</View>;
   const status = r.request?.status;
+  const retry = status ? null : r.unanswered; // an earlier attempt still without an answer: resent as it was
   const cost = d.points_per_voucher;
   const list = (title: string, rows: { key: string; text: string; date: string; pts: string }[], empty: string) => (
     <View style={[s.list, { borderColor: t.divider }, wide && { flex: 1, flexBasis: 0, minWidth: 0 }]}>
@@ -150,13 +165,17 @@ function RewardsPage() {
         <View style={{ flexDirection: wide ? "row" : "column", gap: 10 }}>
           <Field value={r.to} onChangeText={r.setTo} placeholder="Delivery email" autoCapitalize="none" keyboardType="email-address"
             style={[{ minWidth: 0, borderRadius: 8 }, wide && { flex: 1 }]} testID="voucher-email" />
-          <Btn kind="primary" label={r.busy ? "Requesting…" : redeemLabel(r.chosen, status, cost)} onPress={r.redeem} testID="voucher-redeem"
-            disabled={!r.chosen || status === "pending" || status === "fulfilled" || r.busy || d.balance < cost || !r.to.trim()}
+          <Btn kind="primary" label={r.busy ? "Requesting…" : redeemLabel(r.chosen, status, cost, !!retry)} onPress={r.redeem} testID="voucher-redeem"
+            disabled={status === "pending" || status === "fulfilled" || r.busy
+              || (!retry && (!r.chosen || d.balance < cost || !r.to.trim()))}
             style={{ paddingVertical: 10, paddingHorizontal: 24 }} />
         </View>
         {status === "pending" ? (
           <Text style={[body(400), { fontSize: 13, color: t.muted }]} testID="voucher-pending">
-            {`Request received. We'll email the voucher to ${r.request?.requested_email || r.to.trim()} once it's issued.`}</Text>
+            {`Request received for ${r.request?.requested_email || r.to.trim()}. The voucher shows here once it's issued.`}</Text>
+        ) : retry ? (
+          <Text style={[body(400), { fontSize: 13, color: t.muted }]} testID="voucher-unanswered">
+            {`Your request for ${retry.body.desired_email} got no answer. Try again sends the same request; it can't be made twice.`}</Text>
         ) : r.chosen && d.balance < cost && !status ? (
           <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{`${group(cost - d.balance)} more points to go.`}</Text>
         ) : null}
@@ -172,7 +191,8 @@ function RewardsPage() {
 export function RewardsRedesign() {
   const { user } = useAuth();
   const acting = useActingDealership();
-  return <RewardsPage key={`${user?.id ?? ""}|${acting ?? ""}`} />; // a new session starts with nothing of the last one's
+  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
+  return <RewardsPage key={scope} scope={scope} />; // a new session starts with nothing of the last one's
 }
 
 const s = StyleSheet.create({

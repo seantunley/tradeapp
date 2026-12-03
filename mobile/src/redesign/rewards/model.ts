@@ -1,5 +1,5 @@
 /** Rewards (13, prototype #2d) on today's rules: one voucher, points from the ledger (owner's decision). */
-import { isUnconfirmed, newAttemptKey } from "@/src/utils/moneyAttempt";
+import { clearUnconfirmed, isUnconfirmed, keepUnconfirmed, loadUnconfirmed, type MoneyAttempt, newAttemptKey } from "@/src/utils/moneyAttempt";
 
 export type Ledger = { id: string; type: string; delta: number; note?: string; at: string; referral_of_reference?: string | null };
 export type Redemption = { id: string; status: string; voucher_code?: string | null; requested_at: string; points_cost: number;
@@ -35,40 +35,66 @@ export const referralMessage = (code: string, url?: string | null) => url
   : `Join me on TradeApp, the dealer-to-dealer trade platform. Use my referral code ${code} when you register.`;
 
 /** The redeem button: pick the voucher first, then redeem it if the balance covers it. A request stays pending until an
- * admin issues the voucher, so delivery is confirmed only once it is fulfilled (#243). */
-export function redeemLabel(chosen: boolean, status: string | null | undefined, points: number) {
-  if (status === "fulfilled") return "Sent to your email";
+ * admin issues the voucher. Issued is not delivered: nothing confirms an email arrived, so none is claimed (#243). */
+export function redeemLabel(chosen: boolean, status: string | null | undefined, points: number, retry = false) {
+  if (status === "fulfilled") return "Voucher issued";
   if (status === "pending") return "Request received";
+  if (retry) return "Try again";
   return chosen ? `Redeem · ${group(points)} pts` : "Choose a voucher";
 }
 
+export type RedeemBody = { desired_email: string };
+
+/** Where an attempt without a definite answer is kept on the device: one per user and acting dealership. */
+export const attemptStore = (scope: string) => `rewards-redeem-attempt:${scope}`;
+
 /**
  * Redeem, one request at a time (#243). A second tap while one is in flight is ignored synchronously (returns null).
- * Each attempt has one Idempotency-Key, kept until the server answers definitely, so a retry can't make a second
- * request. With no definite answer (timeout, network, 5xx) it looks for the attempt's request before allowing a retry.
+ * Each attempt has one Idempotency-Key and one body, stored on the device before it is sent and cleared on a definite
+ * answer, so a retry after a remount, a change of session or an app restart sends the same key with the same body
+ * (never the email as edited since). With no definite answer (timeout, network, 408, 5xx) it looks for the attempt's
+ * request before allowing a retry.
  */
-export function makeRedeemer(post: (key: string) => Promise<Redemption>, lookup: (key: string) => Promise<Redemption | null>,
-  newKey: () => string = newAttemptKey) {
+export function makeRedeemer(post: (key: string, body: RedeemBody) => Promise<Redemption>,
+  lookup: (key: string) => Promise<Redemption | null>, store: string, newKey: () => string = newAttemptKey) {
   let flying = false;
-  let key: string | null = null;
-  const attempt = async (k: string) => {
+  const run = async (body: RedeemBody) => {
     try {
-      const made = await post(k);
-      key = null;
-      return made;
-    } catch (e) {
-      if (!isUnconfirmed(e)) { key = null; throw e; }
-      const found = await lookup(k).catch(() => null);
-      if (found) { key = null; return found; }
-      throw e; // the retry sends the same key
+      let a = await loadUnconfirmed<RedeemBody>(store);
+      if (!a) {
+        a = { key: newKey(), body };
+        await keepUnconfirmed(store, a);
+      }
+      try {
+        const made = await post(a.key, a.body);
+        await clearUnconfirmed(store);
+        return made;
+      } catch (e) {
+        if (!isUnconfirmed(e)) { await clearUnconfirmed(store); throw e; }
+        const found = await lookup(a.key).catch(() => null);
+        if (found) { await clearUnconfirmed(store); return found; }
+        throw e; // kept: the retry sends the same key and body
+      }
     } finally {
       flying = false;
     }
   };
-  return (): Promise<Redemption> | null => {
-    if (flying) return null;
-    flying = true;
-    key ??= newKey();
-    return attempt(key);
+  return {
+    redeem: (body: RedeemBody): Promise<Redemption> | null => {
+      if (flying) return null;
+      flying = true;
+      return run(body);
+    },
+    /** The attempt still without an answer, if any. */
+    pending: () => loadUnconfirmed<RedeemBody>(store),
+    /** On opening: an attempt left without an answer (even before a restart) is looked up; found, it is done. */
+    resume: async (): Promise<{ made: Redemption | null; pending: MoneyAttempt<RedeemBody> | null }> => {
+      const a = await loadUnconfirmed<RedeemBody>(store);
+      if (!a) return { made: null, pending: null };
+      const found = await lookup(a.key).catch(() => null);
+      if (!found) return { made: null, pending: a };
+      await clearUnconfirmed(store);
+      return { made: found, pending: null };
+    },
   };
 }
