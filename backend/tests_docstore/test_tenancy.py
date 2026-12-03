@@ -3,6 +3,7 @@ endpoint is covered without anyone remembering to add it. Dealer A (plain, and a
 route with dealership B's record ids, and every list route; nothing of B's may come back, and nothing of B's may
 change. Exceptions are listed with the business reason."""
 import json
+from datetime import datetime, timedelta, timezone
 import os
 import re
 
@@ -16,6 +17,8 @@ B_IDS = {  # the path prefix decides which of B's records an id parameter points
     "/api/push/events/": "push-b",
 }
 SUB_B = "sub-zb"
+# Inside the 30-day window, so the car is still open for cover (core.deals.open_for_cover) whatever the date.
+RECENT = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
 CLOUD = f"https://res.cloudinary.com/tradeapp/image/upload/v1733000000/fourbuy/submissions/{SUB_B}"
 OFFER_TEXT = "our offer is R250 000, ask Bea Smith at 12 Oak Street, Sandton"   # free text that must not travel
 
@@ -127,7 +130,7 @@ def fill(path):
 async def seed_b(db):
     b = {"dealership_id": "DB", "dealer_id": "ub"}
     await db.submissions.insert_one({"id": SUB_B, "reference": "TA-99", **b, "status": "priced", "vin": "WVWZZZ1KZAW000002",
-                                     "year": 2020, "make_name": "VW", "model_name": "Polo", "created_at": "2026-11-01T00:00:00+00:00",
+                                     "year": 2020, "make_name": "VW", "model_name": "Polo", "created_at": RECENT,
                                      # the owner's private data: never shown to another dealer, cover agents included
                                      "price": 777777, "price_notes": MARK, "dealer_offer": {"note": MARK},
                                      "deal": {"note": MARK}, "dealer_email": f"{MARK}@b.example", "dealer_phone": MARK,
