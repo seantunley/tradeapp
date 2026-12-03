@@ -79,13 +79,13 @@ export function CarDetailView({ cars, car, tab, wide, onPick, onClose, onProcess
   const close = () => { if (!locked) onClose(); };
   const canStep = (dir: -1 | 1) => !locked && index >= 0 && !!cars[index + dir];
   const step = (dir: -1 | 1) => { if (canStep(dir)) onPick(cars[index + dir]); };
-  const give = async () => {
+  const give = () => {
     const id = car?.id, message = `Cover given · ${title} · ${rand(d.val)}`;
-    if (id && await d.give()) onProcessed(id, message);
+    if (id) d.give().then((ok) => { if (ok) onProcessed(id, message); });
   };
-  const decline = async () => {
+  const decline = () => {
     const id = car?.id, message = `Declined · ${title}`;
-    if (id && await d.decline()) onProcessed(id, message);
+    if (id) d.decline().then((ok) => { if (ok) onProcessed(id, message); });
   };
   const pos = index >= 0 ? `${index + 1} of ${cars.length}` : "";
   const sub = d.sub;

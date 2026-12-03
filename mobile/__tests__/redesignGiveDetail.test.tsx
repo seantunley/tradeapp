@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
-import { Pressable, Text } from "react-native";
 
 import { GiveRedesign } from "@/src/redesign/give/GiveRedesign";
 
@@ -23,10 +22,14 @@ jest.mock("@/src/redesign/give/DetailSections", () => {
     Reports: none, TuValues: none, facts: () => [] };
 });
 jest.mock("@/src/redesign/give/useGiveCover", () => ({ useGiveCover: () => mockG }));
-jest.mock("@/src/redesign/give/GiveMobile", () => ({
-  GiveMobile: ({ g, open }: { g: typeof mockG; open: (c: unknown) => void }) =>
-    g.res.map((c) => <Pressable key={c.id} testID={`open-${c.id}`} onPress={() => open(c)}><Text>{c.id}</Text></Pressable>),
-}));
+jest.mock("@/src/redesign/give/GiveMobile", () => {
+  const { createElement } = jest.requireActual<typeof import("react")>("react");
+  const { Pressable, Text } = jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    GiveMobile: ({ g, open }: { g: { res: { id: string }[] }; open: (c: unknown) => void }) =>
+      g.res.map((c) => createElement(Pressable, { key: c.id, testID: `open-${c.id}`, onPress: () => open(c) }, createElement(Text, null, c.id))),
+  };
+});
 
 /** Answer the oldest request for `path` (and method). */
 async function answer(path: string, body: unknown = {}, method = "GET") {
@@ -38,8 +41,8 @@ async function answer(path: string, body: unknown = {}, method = "GET") {
 const detail = (id: string) => ({ submission: { id, make_name: "VW", model_name: id, tu_values_trade: 100000 }, my_cover: null });
 const shown = () => screen.getByText(/\d+ of \d+/).props.children;
 const pressGive = async () => {
-  fireEvent.changeText(screen.getByTestId("cover-value"), "R 90 000");
-  await act(async () => { fireEvent.press(screen.getByTestId("cover-give")); });
+  await fireEvent.changeText(screen.getByTestId("cover-value"), "R 90 000");
+  await fireEvent.press(screen.getByTestId("cover-give"));
 };
 
 beforeEach(() => {
@@ -51,13 +54,13 @@ beforeEach(() => {
 describe("Give cover car detail", () => {
   it("shows a failed load with Retry instead of loading forever", async () => {
     await render(<GiveRedesign />);
-    fireEvent.press(screen.getByTestId("open-b"));
+    await fireEvent.press(screen.getByTestId("open-b"));
     expect(screen.getByTestId("detail-loading")).toBeTruthy();
     const [p] = mockPending.splice(0, 1);
     await act(async () => { p.reject(new Error("Server error")); });
     expect(screen.queryByTestId("detail-loading")).toBeNull();
     expect(screen.getByText("Couldn't open this car (Server error).")).toBeTruthy();
-    fireEvent.press(screen.getByTestId("detail-retry"));
+    await fireEvent.press(screen.getByTestId("detail-retry"));
     await answer("/api/cover/submissions/b", detail("b"));
     expect(screen.queryByTestId("detail-error")).toBeNull();
     expect(screen.getByTestId("cover-give")).toBeTruthy();
@@ -65,14 +68,14 @@ describe("Give cover car detail", () => {
 
   it("locks Previous, Next and close while a cover is being given, then moves on from that car", async () => {
     const view = await render(<GiveRedesign />);
-    fireEvent.press(screen.getByTestId("open-b"));
+    await fireEvent.press(screen.getByTestId("open-b"));
     await answer("/api/cover/submissions/b", detail("b"));
     expect(shown()).toBe("2 of 4");
     await pressGive();
     // Rapid taps while the write is in flight change nothing.
-    fireEvent.press(screen.getByTestId("detail-next"));
-    fireEvent.press(screen.getByTestId("detail-next"));
-    fireEvent.press(screen.getByTestId("detail-prev"));
+    await fireEvent.press(screen.getByTestId("detail-next"));
+    await fireEvent.press(screen.getByTestId("detail-next"));
+    await fireEvent.press(screen.getByTestId("detail-prev"));
     expect(shown()).toBe("2 of 4");
     expect(mockApiFetch.mock.calls.filter(([path]) => path.startsWith("/api/cover/submissions/")).length).toBe(1);
     // The list reloads behind the detail and reorders before the write answers: the selection stays on b.
@@ -87,7 +90,7 @@ describe("Give cover car detail", () => {
 
   it("gives successive covers without revisiting a car already done", async () => {
     await render(<GiveRedesign />);
-    fireEvent.press(screen.getByTestId("open-a"));
+    await fireEvent.press(screen.getByTestId("open-a"));
     await answer("/api/cover/submissions/a", detail("a"));
     await pressGive();
     await answer("/api/submissions/a/covers", {}, "POST");
@@ -98,7 +101,7 @@ describe("Give cover car detail", () => {
     expect(shown()).toBe("1 of 2"); // c, of c d
     expect(screen.getByTestId("detail-prev")).toBeDisabled();
     await answer("/api/cover/submissions/c", detail("c"));
-    await act(async () => { fireEvent.press(screen.getByTestId("cover-decline")); });
+    await fireEvent.press(screen.getByTestId("cover-decline"));
     await answer("/api/cover/submissions/c/decline", {}, "POST");
     expect(shown()).toBe("1 of 1"); // d
     await answer("/api/cover/submissions/d", detail("d"));
