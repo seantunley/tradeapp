@@ -1,5 +1,5 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, its terms, give or decline. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -15,59 +15,71 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
   return trade ? "Close to the trade value" : "";
 }
 
-export function useCarDetail(id: string | null) {
-  const [data, setData] = useState<{ id: string; sub: any; reports: any[]; mine: any } | null>(null);
+/**
+ * One car's detail, for one opening of it (review #234). `session` names that opening: the signed-in user, the acting
+ * dealership and a counter bumped on every open. Data, errors and write results belong to the session they started
+ * in; a reopen of the same car loads again, and its failure shows as an error, never as the last opening's data.
+ * A write needs this session's detail loaded. One write at a time, guarded by a ref so a second tap in the same
+ * frame (before `busy` renders) is refused; Previous / Next ask `pending()` too.
+ */
+export function useCarDetail(id: string | null, session = "") {
+  const key = id ? `${session}#${id}` : null;
+  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any } | null>(null);
   const [val, setVal] = useState<number | null>(null);
   const [terms, setTerms] = useState<Terms>("subject_to_view");
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const inflight = useRef(false);
+  const liveKey = useRef(key);
+  useEffect(() => { liveKey.current = key; });
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !key) return;
     let live = true;
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
         if (!live) return;
-        setData({ id, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null });
+        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null });
         setVal(r?.my_cover?.price_zar ?? null);
         setTerms(r?.my_cover?.terms ?? "subject_to_view");
       })
-      .catch((e: any) => live && toast.error("Couldn't open this car", e));
+      .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car" }); });
     return () => { live = false; };
-  }, [id]);
+  }, [id, key, attempt]);
 
-  const current = data && data.id === id ? data : null;
+  const error = failed && failed.key === key ? failed.message : null;
+  const current = !error && data && data.key === key ? data : null;
   const sub = current?.sub ?? null;
+
+  /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */
+  const write = async (path: string, body: object | undefined, failText: string) => {
+    if (!id || !current || inflight.current) return false;
+    inflight.current = true;
+    const started = key;
+    setBusy(true);
+    try {
+      await apiFetch(path, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) });
+      return liveKey.current === started;
+    } catch (e: any) {
+      if (liveKey.current === started) toast.error(failText, e);
+      return false;
+    } finally {
+      inflight.current = false;
+      setBusy(false);
+    }
+  };
+
   return {
-    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, loading: !!id && !current,
+    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, loading: !!id && !current && !error, error,
+    retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? sub?.tu_values_trade ?? 0) + n)),
     terms, setTerms, busy,
+    /** A write is in flight (read synchronously, before `busy` has rendered). */
+    pending: () => inflight.current,
     hint: coverHint(val, sub?.tu_values_trade ?? null, sub?.tu_values_retail ?? null),
-    give: async () => {
-      if (!id || !val) return false;
-      setBusy(true);
-      try {
-        await apiFetch(`/api/submissions/${id}/covers`, { method: "POST", body: JSON.stringify({ price_zar: Math.round(val), terms }) });
-        return true;
-      } catch (e: any) {
-        toast.error("Couldn't give the cover", e);
-        return false;
-      } finally {
-        setBusy(false);
-      }
-    },
-    decline: async () => {
-      if (!id) return false;
-      setBusy(true);
-      try {
-        await apiFetch(`/api/cover/submissions/${id}/decline`, { method: "POST" });
-        return true;
-      } catch (e: any) {
-        toast.error("Couldn't decline", e);
-        return false;
-      } finally {
-        setBusy(false);
-      }
-    },
+    give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val), terms }, "Couldn't give the cover") : Promise.resolve(false)),
+    decline: () => write(`/api/cover/submissions/${id}/decline`, undefined, "Couldn't decline"),
   };
 }
 

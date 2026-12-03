@@ -22,6 +22,16 @@ def open_until(sub: dict) -> Optional[str]:
     return (made + timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat()
 
 
+def open_for_cover(sub: dict) -> bool:
+    """A car still taking covers: awaiting or holding a valuation, not withdrawn for an edit, not past its window, and
+    no outcome recorded, no re-submit under way (#231). Read it under the car's cover lock before writing a cover. A car
+    that isn't there (None, or a read that found nothing) is not open."""
+    if not sub or not sub.get("id") or sub.get("resubmit_in_progress"):
+        return False
+    return ((sub.get("status") or "pending") in ("pending", "priced") and compute_bucket(sub) not in ("archived", "retracted")
+            and (sub.get("deal") or {}).get("done") is None)
+
+
 def compute_bucket(sub: dict) -> str:
     """Return 'incoming', 'priced', 'archived' or 'retracted' based on
     status + created_at age.
@@ -159,63 +169,50 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
     ids = [s.get("id") for s in subs if s.get("id")]
     if not ids:
         return
-    pipeline = [
-        {"$match": {"submission_id": {"$in": ids}}},
-        {
-            "$group": {
-                "_id": "$submission_id",
-                "max_price": {"$max": "$price_zar"},
-                "count": {"$sum": 1},
-            }
-        },
-    ]
-    agg_map: dict[str, dict] = {}
-    async for row in db.cover_offers.aggregate(pipeline):
-        agg_map[row["_id"]] = {
-            "highest_cover_zar": row.get("max_price"),
-            "cover_count": int(row.get("count") or 0),
-        }
-    # Who placed the highest cover, for the redesign's "Top cover: <name>" (#211 step 5): one query each for the
-    # top covers and their agents.
-    # Get cover's "Current covers" (#211 step 7) also shows the last cover placed and when the next open one expires.
-    from core.cover_expiry import cover_expires_at
-    top_by_sub: dict[str, dict] = {}
-    last_by_sub: dict[str, dict] = {}
-    next_exp: dict[str, str] = {}
-    for c in await db.cover_offers.find({"submission_id": {"$in": ids}},
-                                        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1,
-                                         "status": 1, "created_at": 1, "updated_at": 1}).to_list(5000):
-        sid = c["submission_id"]
-        cur = top_by_sub.get(sid)
-        if cur is None or (c.get("price_zar") or 0) > (cur.get("price_zar") or 0):
-            top_by_sub[sid] = c
-        placed = c.get("updated_at") or c.get("created_at") or ""
-        if placed > ((last_by_sub.get(sid) or {}).get("_placed") or ""):
-            last_by_sub[sid] = {**c, "_placed": placed}
-        exp = cover_expires_at(c) if c.get("status", "active") == "active" else None
-        if exp and (sid not in next_exp or exp < next_exp[sid]):
-            next_exp[sid] = exp
-    agent_ids = list({c.get("agent_user_id") for c in [*top_by_sub.values(), *last_by_sub.values()] if c.get("agent_user_id")})
+    # One read of every cover on these cars (no cap), so every figure below comes from the same rows (#236):
+    #   highest_cover_zar / cover_count / highest_cover_id / highest_cover_by: all covers, as the lists always showed;
+    #   top_cover_*: the cover a sale can go to now, active and in date, highest price first, then the earliest
+    #     placed, then id, so the pick is stable; open_cover_count counts those;
+    #   deal_buyer_name: who a recorded sale went to;
+    #   last_cover_* / next_cover_expires_at: Get cover's "Current covers" (#211 step 7), the last cover placed
+    #     and when the next open one expires.
+    from core.cover_expiry import cover_expires_at, is_expired
+    now = datetime.now(timezone.utc)
+    rows = await db.cover_offers.find(
+        {"submission_id": {"$in": ids}},
+        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1, "status": 1, "updated_at": 1, "created_at": 1},
+    ).to_list(None)
+    order = lambda c: (-(c.get("price_zar") or 0), c.get("updated_at") or c.get("created_at") or "", c.get("id") or "")  # noqa: E731
+    by_sub: dict[str, list] = {}
+    for c in rows:
+        by_sub.setdefault(c["submission_id"], []).append(c)
+    agent_ids = list({c.get("agent_user_id") for c in rows if c.get("agent_user_id")})
     names = {}
     for u in await db.users.find({"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1}).to_list(len(agent_ids) or 1):
         info = u.get("dealer_info") or {}
         names[u["id"]] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None
     for s in subs:
-        info = agg_map.get(s.get("id"))
-        if info:
-            s["highest_cover_zar"] = info["highest_cover_zar"]
-            s["cover_count"] = info["cover_count"]
-        else:
-            s["highest_cover_zar"] = None
-            s["cover_count"] = 0
-        top = top_by_sub.get(s.get("id"))
-        s["highest_cover_id"] = top.get("id") if top else None
-        s["highest_cover_by"] = names.get(top.get("agent_user_id")) if top else None
-        last = last_by_sub.get(s.get("id"))
-        s["last_cover_at"] = last.get("_placed") if last else None
+        covers = sorted(by_sub.get(s.get("id"), []), key=order)
+        open_ = [c for c in covers if (c.get("status") or "active") == "active" and not is_expired(c, now)]
+        high, top = (covers or [None])[0], (open_ or [None])[0]
+        s["cover_count"] = len(covers)
+        s["highest_cover_zar"] = high.get("price_zar") if high else None
+        s["highest_cover_id"] = high.get("id") if high else None
+        s["highest_cover_by"] = names.get(high.get("agent_user_id")) if high else None
+        s["open_cover_count"] = len(open_)
+        s["top_cover_id"] = top.get("id") if top else None
+        s["top_cover_zar"] = top.get("price_zar") if top else None
+        s["top_cover_by"] = names.get(top.get("agent_user_id")) if top else None
+        s["top_cover_version"] = (top.get("updated_at") or top.get("created_at")) if top else None  # confirmed at sale (#231)
+        bought = ((s.get("deal") or {}).get("buyer") or {}).get("cover_id")
+        won = next((c for c in covers if c.get("id") == bought), None) if bought else None
+        s["deal_buyer_name"] = names.get(won.get("agent_user_id")) if won else None
+        last = max(covers, key=lambda c: c.get("updated_at") or c.get("created_at") or "", default=None)
+        s["last_cover_at"] = (last.get("updated_at") or last.get("created_at")) if last else None
         s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None
         s["last_cover_zar"] = last.get("price_zar") if last else None
-        s["next_cover_expires_at"] = next_exp.get(s.get("id"))
+        exps = [e for e in (cover_expires_at(c) for c in covers if (c.get("status") or "active") == "active") if e]
+        s["next_cover_expires_at"] = min(exps) if exps else None
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal
