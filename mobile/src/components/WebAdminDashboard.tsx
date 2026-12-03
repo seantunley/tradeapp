@@ -35,7 +35,7 @@ import { SubmissionConditionAndPhotos } from "@/src/features/admin-dashboard/sec
 import { SubmissionOverview } from "@/src/features/admin-dashboard/sections/SubmissionOverview";
 import { SubmissionDetail } from "@/src/features/admin-dashboard/sections/SubmissionDetail";
 import { EmptyState } from "@/src/features/admin-shell/ui";
-import { Car } from "lucide-react-native";
+import Car from "lucide-react-native/icons/car";
 import { SubmissionsListPane } from "@/src/features/admin-dashboard/sections/SubmissionsListPane";
 import { Overview } from "@/src/features/admin-overview/Overview";
 import type { CockpitNav } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";

@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react-native";
+import LogOut from "lucide-react-native/icons/log-out";
+import Moon from "lucide-react-native/icons/moon";
+import PanelLeftClose from "lucide-react-native/icons/panel-left-close";
+import PanelLeftOpen from "lucide-react-native/icons/panel-left-open";
+import Sun from "lucide-react-native/icons/sun";
 import { BRAND, type Palette } from "@/src/theme";
 import { useTheme } from "@/src/theme/ThemeContext";
 import { useCockpitColors } from "@/src/theme/cockpit";

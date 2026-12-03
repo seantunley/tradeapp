@@ -29,7 +29,13 @@ import { apiFetch, openAuthedPdf } from "@/src/api";
 import { clearUnconfirmed, isUnconfirmed, keepUnconfirmed, loadUnconfirmed, newAttemptKey, type MoneyAttempt } from "@/src/utils/moneyAttempt";
 import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
-import { Banknote, Building, FileText, Printer, RefreshCw, Undo2, Wallet as Wallet2 } from "lucide-react-native";
+import Banknote from "lucide-react-native/icons/banknote";
+import Building from "lucide-react-native/icons/building";
+import FileText from "lucide-react-native/icons/file-text";
+import Printer from "lucide-react-native/icons/printer";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Undo2 from "lucide-react-native/icons/undo-2";
+import Wallet2 from "lucide-react-native/icons/wallet";
 import { Badge, Button, Card, EmptyState, PageHeader, Table, Tabs, sortRows, type Column, type Sort } from "@/src/features/admin-shell/ui";
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };

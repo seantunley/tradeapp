@@ -4,7 +4,11 @@
  */
 import React, { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
-import { Bot, LogIn, RefreshCw, Unplug, X } from "lucide-react-native";
+import Bot from "lucide-react-native/icons/bot";
+import LogIn from "lucide-react-native/icons/log-in";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Unplug from "lucide-react-native/icons/unplug";
+import X from "lucide-react-native/icons/x";
 import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { fetchModels, PROVIDER_LABEL, useAiSettings, type AiModel, type AiProvider, type AiStatus } from "./useAiSettings";
