@@ -170,7 +170,7 @@ def test_request_size_limit(monkeypatch):
 
 def test_pdf_text_is_not_markup_and_errors_say_nothing(monkeypatch):
     async def scenario(api, tokens, db):
-        from pypdf import PdfReader
+        import pypdfium2 as pdfium  # already a runtime dependency (PDF rendering)
         a = auth(tokens["a"])
         await _ready(db)
         made = await api.post("/api/submissions", headers=a, json={
@@ -181,7 +181,8 @@ def test_pdf_text_is_not_markup_and_errors_say_nothing(monkeypatch):
         # A record written before the check: an image tag in a field no longer fails the document.
         await db.submissions.update_one({"id": sid}, {"$set": {"colour": 'Blue<img src="http://127.0.0.1:9/x" width="5" height="5"/>'}})
         legacy = await api.get(f"/api/submissions/{sid}/valuation.pdf", headers=a)
-        text = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(typed.content)).pages)
+        pdf = pdfium.PdfDocument(typed.content)
+        text = " ".join(pdf[i].get_textpage().get_text_range() for i in range(len(pdf)))
 
         async def boom(*a, **k):
             raise RuntimeError("<para>secret internals</para>")
