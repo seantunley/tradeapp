@@ -22,11 +22,14 @@ export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere
 
 export const TERMS_LABEL = { subject_to_view: "Subject to view", firm: "Firm" } as const;
 
-/** README §5 stages: awaiting valuation until a valuation or a cover is in; then your call until an outcome. */
-export function stageOf(sub: any, coverCount: number): Stage {
+/**
+ * Stages as the prototype draws them (#1e: a car still being valued stays under Awaiting valuation even with a
+ * cover in): awaiting while TradeAPP values it, your call once valued or declined, then the outcome.
+ */
+export function stageOf(sub: any, _coverCount?: number): Stage {
   if (sub?.deal?.done === true) return "done";
   if (sub?.deal?.done === false) return "nodeal";
-  return sub?.status === "priced" || coverCount > 0 ? "decide" : "await";
+  return sub?.status === "pending" ? "await" : "decide";
 }
 
 export const titleOf = (sub: any) =>

@@ -29,9 +29,10 @@ describe("formats", () => {
 });
 
 describe("stage and condition", () => {
-  it("is your call once a valuation or a cover is in, until an outcome", () => {
+  it("awaits while being valued, then is your call until an outcome", () => {
     expect(stageOf({ status: "pending" }, 0)).toBe("await");
-    expect(stageOf({ status: "pending" }, 1)).toBe("decide");
+    expect(stageOf({ status: "pending" }, 1)).toBe("await"); // still being valued, even with a cover in (#1e)
+    expect(stageOf({ status: "declined" }, 0)).toBe("decide");
     expect(stageOf({ status: "priced", deal: { done: true } }, 0)).toBe("done");
     expect(stageOf({ status: "priced", deal: { done: false } }, 3)).toBe("nodeal");
   });
