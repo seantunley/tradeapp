@@ -11,6 +11,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import docstore
 from core.db import db
 
 COVER_OPEN_DAYS = 14
@@ -35,44 +36,63 @@ def _title(sub: dict) -> str:
     return " ".join(str(sub[k]) for k in ("year", "make_name", "model_name") if sub.get(k)) or sub.get("reference") or "a vehicle"
 
 
+def is_expired(cover: dict, now: datetime) -> bool:
+    placed = _placed(cover)
+    return bool(placed and placed + timedelta(days=COVER_OPEN_DAYS) <= now)
+
+
+async def _expire_one(cover_id: str, sub_id: str, now: datetime) -> bool:
+    """One cover, under its car's lock (the lock outcomes and cover placement take), in one transaction with its
+    notices: it closes only if it is still active and still the version that is past its 14 days, so a renewal made
+    meanwhile wins (#232). Each recipient's notice is its own outbox row, sent and retried on its own."""
+    from core import notify_outbox
+    from routes.submission_edits import cover_state_lock
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(sub_id))
+        c = await db.cover_offers.find_one({"id": cover_id, "status": "active"}, {"_id": 0})
+        if not c or not is_expired(c, now):
+            return False
+        res = await db.cover_offers.update_one(
+            {"id": cover_id, "status": "active", "updated_at": c.get("updated_at")},
+            {"$set": {"status": "expired", "expired_at": now.isoformat()}})
+        if not res.modified_count:
+            return False
+        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0}) or {}
+        if (sub.get("deal") or {}).get("done") is not None or sub.get("retracted"):
+            return True  # the car's outcome is recorded: it closes quietly
+        price = f"R{int(c.get('price_zar') or 0):,}"
+        agent = await db.users.find_one({"id": c.get("agent_user_id")}, {"_id": 0, "dealer_info": 1}) or {}
+        name = ((agent.get("dealer_info") or {}).get("first_name") or "A dealer").strip()
+        version = f"{cover_id}:{c.get('updated_at') or c.get('created_at')}"
+        if sub.get("dealer_id"):
+            await notify_outbox.enqueue(f"cover-expired:{version}:owner", "push", [sub["dealer_id"]], {
+                "title": "A cover expired", "message": f"{name}'s cover of {price} on {_title(sub)} closed after 14 days.",
+                "action_url": f"/covers/{sub_id}"})
+        if c.get("agent_user_id"):
+            await notify_outbox.enqueue(f"cover-expired:{version}:agent", "push", [c["agent_user_id"]], {
+                "title": "Your cover expired",
+                "message": f"Your cover of {price} on {_title(sub)} closed after 14 days. Give cover again to reopen it.",
+                "action_url": "/cover"})
+        return True
+
+
 async def expire_covers(now: Optional[datetime] = None) -> int:
     """Close every active cover past its 14 days and announce each once. Returns how many closed."""
-    from core.notifications import send_push
+    from core import notify_outbox
     now = now or datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=COVER_OPEN_DAYS)).isoformat()
     due = await db.cover_offers.find(
         {"status": "active", "$or": [{"updated_at": {"$lt": cutoff}}, {"updated_at": None, "created_at": {"$lt": cutoff}}]},
-        {"_id": 0, "id": 1, "submission_id": 1, "agent_user_id": 1, "price_zar": 1, "updated_at": 1, "created_at": 1},
+        {"_id": 0, "id": 1, "submission_id": 1, "updated_at": 1, "created_at": 1},
     ).to_list(1000)
+    await docstore.prepare(db, ["cover_offers", "submissions", "users", notify_outbox.COLL])
     closed = 0
     for c in due:
-        placed = _placed(c)
-        if placed and placed + timedelta(days=COVER_OPEN_DAYS) > now:
-            continue
-        res = await db.cover_offers.update_one({"id": c["id"], "status": "active"},
-                                               {"$set": {"status": "expired", "expired_at": now.isoformat()}})
-        if not getattr(res, "modified_count", 0):
-            continue  # another server closed it first
-        closed += 1
-        sub = await db.submissions.find_one({"id": c["submission_id"]}, {"_id": 0}) or {}
-        if (sub.get("deal") or {}).get("done") is not None or sub.get("retracted"):
-            continue  # the car's outcome is recorded: nothing to act on
-        price = f"R{int(c.get('price_zar') or 0):,}"
-        agent = await db.users.find_one({"id": c.get("agent_user_id")}, {"_id": 0, "dealer_info": 1}) or {}
-        name = ((agent.get("dealer_info") or {}).get("first_name") or "A dealer").strip()
-        try:
-            if sub.get("dealer_id"):
-                await send_push([sub["dealer_id"]], {"title": "A cover expired",
-                    "message": f"{name}'s cover of {price} on {_title(sub)} closed after 14 days.",
-                    "action_url": f"/covers/{c['submission_id']}"})
-            if c.get("agent_user_id"):
-                await send_push([c["agent_user_id"]], {"title": "Your cover expired",
-                    "message": f"Your cover of {price} on {_title(sub)} closed after 14 days. Give cover again to reopen it.",
-                    "action_url": "/cover"})
-        except Exception:
-            logger.warning("Cover expiry push failed (non-blocking)", exc_info=True)
+        if is_expired(c, now) and await _expire_one(c["id"], c["submission_id"], now):
+            closed += 1
     if closed:
         logger.info("Covers expired: %d", closed)
+        notify_outbox.kick()
     return closed
 
 
