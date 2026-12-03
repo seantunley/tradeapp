@@ -1,0 +1,88 @@
+/**
+ * Web push (#178): notifications to this browser or installed web app, for the user signed in here. Same rules as
+ * the phone apps: the notification carries only a generic message and an event id, and the details come from the
+ * server for the signed-in recipient only (/api/push/events/{id}).
+ *
+ * - Turning it on needs a tap (browsers refuse permission prompts that aren't): enableWebPush() from a button.
+ * - At sign-in, a browser that already allowed notifications is re-registered silently, so it moves to the user
+ *   now signed in (syncWebPush). At sign-out it is released and unsubscribed (AuthContext.logout).
+ * - iPhone and iPad: only once the app is added to the Home Screen (iOS 16.4+); elsewhere it is unsupported.
+ * - Needs the service worker, which registers in production web builds only; in development it says unavailable.
+ */
+import { Platform } from "react-native";
+import { apiFetch } from "@/src/api";
+import { storage } from "@/src/utils/storage";
+
+// Shared with AuthContext, which releases the device at sign-out (phones and browsers alike).
+export const PUSH_DEVICE_KEY = "app.push.device_token";
+export const PUSH_SECRET_KEY = "app.push.device_secret";
+
+export type WebPushState = "unsupported" | "off-on-server" | "default" | "denied" | "on";
+
+const isWeb = Platform.OS === "web" && typeof window !== "undefined";
+
+export function webPushSupported(): boolean {
+  return isWeb && window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window
+    && "Notification" in window;
+}
+
+let serverKey: Promise<string | null> | null = null;
+function publicKey(): Promise<string | null> {  // asked once per page load; null when web push is off on the server
+  serverKey ??= apiFetch("/api/push/web-key").then((r) => r?.public_key || null).catch(() => { serverKey = null; return null; });
+  return serverKey;
+}
+
+async function registration(): Promise<ServiceWorkerRegistration | null> {
+  try { return (await navigator.serviceWorker.getRegistration("/")) ?? null; } catch { return null; }
+}
+
+/** What the Profile screen and the banner show. */
+export async function webPushState(): Promise<WebPushState> {
+  if (!webPushSupported() || !(await registration())) return "unsupported";
+  if (!(await publicKey())) return "off-on-server";
+  if (Notification.permission === "denied") return "denied";
+  if (Notification.permission !== "granted") return "default";
+  return (await storage.secureGet<string>(PUSH_DEVICE_KEY, "")) ? "on" : "default";
+}
+
+function keyBytes(b64url: string): Uint8Array {
+  const raw = atob(b64url.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (b64url.length % 4)) % 4));
+  return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+}
+
+/** Subscribe this browser and bind it to the signed-in user. Needs permission already granted. */
+async function subscribeAndRegister(): Promise<boolean> {
+  const [reg, key] = await Promise.all([registration(), publicKey()]);
+  if (!reg || !key) return false;
+  // ponytail: an existing subscription is reused; if the server's VAPID key is ever rotated, sign-out (which
+  // unsubscribes) and turning it on again picks up the new key.
+  const sub = (await reg.pushManager.getSubscription())
+    ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource });
+  const res = await apiFetch("/api/register-push", {
+    method: "POST",
+    body: JSON.stringify({ platform: "web", device_token: JSON.stringify(sub.toJSON()) }),
+  });
+  await storage.secureSet(PUSH_DEVICE_KEY, res?.device_token || "");
+  if (res?.device_secret) await storage.secureSet(PUSH_SECRET_KEY, res.device_secret);
+  return true;
+}
+
+/** From a tap: ask the browser, then subscribe. */
+export async function enableWebPush(): Promise<WebPushState> {
+  const state = await webPushState();
+  if (state !== "default") return state;
+  if ((await Notification.requestPermission()) !== "granted") return Notification.permission === "denied" ? "denied" : "default";
+  return (await subscribeAndRegister()) ? "on" : "unsupported";
+}
+
+/** At sign-in or start-up: re-register silently if this browser already allowed notifications. Never prompts. */
+export async function syncWebPush(): Promise<void> {
+  if (!webPushSupported() || Notification.permission !== "granted") return;
+  try { await subscribeAndRegister(); } catch { /* not this time; the next sign-in tries again */ }
+}
+
+/** At sign-out, after the server release: drop the browser's subscription so nothing more arrives here. */
+export async function unsubscribeWebPush(): Promise<void> {
+  if (!webPushSupported()) return;
+  try { await (await (await registration())?.pushManager.getSubscription())?.unsubscribe(); } catch { /* best effort */ }
+}

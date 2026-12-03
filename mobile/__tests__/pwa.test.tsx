@@ -9,7 +9,7 @@ import path from "path";
 
 const pub = (f: string) => path.join(__dirname, "..", "public", f);
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { strategyFor, storable } = require("../public/sw.js");
+const { strategyFor, storable, pushNotice } = require("../public/sw.js");
 const ORIGIN = "https://tradeapp-dev.vercel.app";
 const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
 
@@ -75,5 +75,26 @@ describe("installable", () => {
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+  });
+});
+
+describe("web push notifications (#178)", () => {
+  test("shows the server's generic message with its event id", () => {
+    const n = pushNotice({ title: "TradeAPP", body: "You have a new update. Open TradeAPP to see it.", event_id: "aB3_-x9" });
+    expect(n.title).toBe("TradeAPP");
+    expect(n.options.body).toBe("You have a new update. Open TradeAPP to see it.");
+    expect(n.options.data).toEqual({ event_id: "aB3_-x9" });
+    expect(n.options.tag).toBe("aB3_-x9");
+  });
+
+  test("anything odd falls back to the generic message and drops a malformed id", () => {
+    for (const bad of [null, "text", 42, {}, { event_id: "../../admin" }, { event_id: "<script>" }, { title: 7, body: [] }]) {
+      const n = pushNotice(bad);
+      expect(n.title).toBe("TradeAPP");
+      expect(n.options.body).toMatch(/new update/);
+      expect(n.options.data.event_id).toMatch(/^[\w-]*$/);
+    }
+    expect(pushNotice({ event_id: "../../admin" }).options.data.event_id).toBe("");
+    expect(pushNotice({ body: "x".repeat(500) }).options.body).toHaveLength(200);
   });
 });
