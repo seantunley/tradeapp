@@ -66,7 +66,7 @@ describe("Home counters", () => {
     expect(screen.getByText("Couldn't check outcomes")).toBeTruthy();
     expect(screen.queryByText("No outcomes outstanding")).toBeNull();
     expect(screen.getByText("Couldn't load your counts (Server error).")).toBeTruthy();
-    fireEvent.press(screen.getByTestId("home-counts-retry"));
+    await fireEvent.press(screen.getByTestId("home-counts-retry"));
     await answer(0, 3);
     expect(screen.queryByTestId("home-counts-error")).toBeNull();
     expect(screen.getByText("No outcomes outstanding")).toBeTruthy();
