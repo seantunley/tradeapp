@@ -204,7 +204,7 @@ export function ScanRedesign() {
                 </View>
                 {kv("VIN", p.vin, true)}
               </View>
-              <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : "Continue · step 1 of 4"} onPress={carryOn} disabled={busy}
+              <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : "Continue · step 1 of 4"} onPress={() => { void carryOn(); }} disabled={busy}
                 style={{ minHeight: 52 }} testID="scan-continue" />
               <Btn label="Re-scan" onPress={rescan} style={{ minHeight: 44 }} testID="scan-rescan" />
             </>
