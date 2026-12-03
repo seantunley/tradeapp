@@ -36,13 +36,13 @@ export function HeaderActions() {
   return (
     <View style={s.actions}>
       <Link href="/support" asChild>
-        <Pressable style={[s.help, { borderColor: t.divider }]} accessibilityLabel="Help and FAQs">
+        <Pressable style={StyleSheet.flatten([s.help, { borderColor: t.divider }])} accessibilityLabel="Help and FAQs">
           <NavIcon name="help" color={t.text} />
           <Text style={[body(600), s.helpText, { color: t.text }]}>Help</Text>
         </Pressable>
       </Link>
       <Link href="/profile" asChild>
-        <Pressable style={[s.avatar, { borderColor: t.divider }]} accessibilityLabel="Profile">
+        <Pressable style={StyleSheet.flatten([s.avatar, { borderColor: t.divider }])} accessibilityLabel="Profile">
           <Text style={[heading(600), s.avatarText, { color: t.text }]}>{initials(user)}</Text>
         </Pressable>
       </Link>
@@ -63,7 +63,7 @@ export function TopBar() {
             const color = on ? t.text : t.muted;
             return (
               <Link key={i.key} href={i.to as never} asChild>
-                <Pressable testID={`web-nav-${i.key}`} style={[s.item, { borderBottomColor: on ? t.accent : "transparent" }]}>
+                <Pressable testID={`web-nav-${i.key}`} style={StyleSheet.flatten([s.item, { borderBottomColor: on ? t.accent : "transparent" }])}>
                   <NavIcon name={i.icon} color={color} />
                   <Text style={[body(600), s.itemText, { color }]}>{i.label}</Text>
                 </Pressable>

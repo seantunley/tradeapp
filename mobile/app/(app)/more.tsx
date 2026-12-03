@@ -17,7 +17,7 @@ export default function MoreScreen() {
   const t = useTokens();
   const { logout } = useAuth();
   const router = useRouter();
-  const row = [s.row, { borderBottomColor: t.divider }];
+  const row = StyleSheet.flatten([s.row, { borderBottomColor: t.divider }]);
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <Text style={[s.title, { color: t.text }]}>More</Text>
