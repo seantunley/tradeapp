@@ -31,6 +31,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { spacing, radius, fonts } from "@/src/theme";
 import { type CoverSub, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
 import { styles } from "@/src/features/cover/styles";
+import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 
 export default function GiveCoverScreen() {
   const router = useRouter();
@@ -133,10 +134,14 @@ export default function GiveCoverScreen() {
     useCallback(() => {
       load({ silent: true });
       if (process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true") return;
+      // No requests while the app is in the background or the browser tab is hidden; catch up at once when it
+      // comes back.
       pollRef.current = setInterval(() => {
-        load({ silent: true });
+        if (isAppVisible()) load({ silent: true });
       }, 30_000);
+      const stopListening = onAppVisible(() => load({ silent: true }));
       return () => {
+        stopListening();
         if (pollRef.current) {
           clearInterval(pollRef.current);
           pollRef.current = null;
