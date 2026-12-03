@@ -88,9 +88,10 @@ function Card({ s: sub, b, phone }: { s: BoardSub; b: Board; phone?: boolean }) 
   const { user } = useAuth();
   const canRecord = !!(user?.is_manager ?? user?.is_pricing_agent);
   const decide = boardStage(sub) === "decide";
+  // The card opens the vehicle; its action buttons sit beside that link, not inside it (no button inside a button on web).
   return (
-    <Pressable onPress={() => router.push(`/vehicle/${sub.id}` as never)} accessibilityRole="button" testID={`board-card-${sub.id}`}
-      style={[styles.card, { borderColor: c.border, backgroundColor: c.card }]}>
+    <View style={[styles.card, { borderColor: c.border, backgroundColor: c.card }]}>
+      <Pressable onPress={() => router.push(`/vehicle/${sub.id}` as never)} accessibilityRole="link" testID={`board-card-${sub.id}`} style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", gap: 10 }}>
         {sub.front_photo ? <Image source={{ uri: sub.front_photo }} style={styles.thumb} /> : <View style={[styles.thumb, { backgroundColor: c.cardElev }]} />}
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -114,6 +115,7 @@ function Card({ s: sub, b, phone }: { s: BoardSub; b: Board; phone?: boolean }) 
         </View>
       )}
       <Text style={[s.muted, { fontSize: 12 }]} numberOfLines={2}>{contextLine(sub)}</Text>
+      </Pressable>
       {decide && canRecord ? (
         <View style={{ flexDirection: "row", gap: 8 }}>
           <PrimaryButton label="Deal done" onPress={() => b.quickDone(sub)} disabled={!sub.top_cover_id || b.busyId === sub.id}
@@ -122,7 +124,7 @@ function Card({ s: sub, b, phone }: { s: BoardSub; b: Board; phone?: boolean }) 
           <SecondaryButton label="No deal" onPress={() => b.quickNo(sub)} disabled={b.busyId === sub.id} style={{ flex: 1, minHeight: 40 }} testID={`board-nodeal-${sub.id}`} />
         </View>
       ) : null}
-    </Pressable>
+    </View>
   );
 }
 
