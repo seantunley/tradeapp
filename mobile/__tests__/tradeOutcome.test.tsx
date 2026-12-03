@@ -6,6 +6,7 @@
 import React from "react";
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Text } from "react-native";
 import { useTradeOutcome } from "@/src/features/vehicle/trade/useTradeOutcome";
 import { OutcomeRail } from "@/src/features/vehicle/trade/OutcomeRail";
 import { OutcomeSheet } from "@/src/features/vehicle/trade/OutcomeSheet";
@@ -37,10 +38,21 @@ function Rail({ v }: { v: any }) {
   return <OutcomeRail view={v} outcome={o} />;
 }
 
+// The screen opens the sheet from a button; a press is applied before the next query, where opening it from an
+// effect raced the slower CI runner.
 function Sheet({ v }: { v: any }) {
   const o = useTradeOutcome(v);
-  React.useEffect(() => { o.sheet.show(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <OutcomeSheet outcome={o} />;
+  return (
+    <>
+      <Text testID="open-sheet" onPress={o.sheet.show}>Record outcome</Text>
+      <OutcomeSheet outcome={o} />
+    </>
+  );
+}
+
+async function openSheet(v: any) {
+  await render(<Sheet v={v} />);
+  await fireEvent.press(screen.getByTestId("open-sheet"));
 }
 
 beforeEach(() => { mockCalls.length = 0; });
@@ -69,12 +81,14 @@ describe("desktop rail (1a)", () => {
     await waitFor(() => expect(mockCalls[0]?.body).toEqual({ done: false, no_deal_reason: "Covers too low" }));
   });
 
-  test("a saved outcome shows with Change outcome; a dealer who isn't a manager only reads it", async () => {
+  test("a saved outcome shows with Change outcome", async () => {
     const deal = { final_price_zar: 335000, buyer: { kind: "cover", name: "Sipho Ndlovu", dealership: "McCarthy Toyota" } };
     await render(<Rail v={view({ effectiveDealDone: true, sub: { ...view().sub, deal } })} />);
     expect(screen.getByText("Sold to Sipho Ndlovu · McCarthy Toyota")).toBeTruthy();
     expect(screen.getByTestId("trade-outcome-change")).toBeTruthy();
-    screen.unmount();
+  });
+
+  test("a dealer who isn't a manager only reads the outcome", async () => {
     await render(<Rail v={view({ canEditDealerOffer: false })} />);
     expect(screen.queryByTestId("trade-outcome-save")).toBeNull();
     expect(screen.getByText(/A manager on your dealership records the outcome/)).toBeTruthy();
@@ -83,8 +97,8 @@ describe("desktop rail (1a)", () => {
 
 describe("phone sheet (1d)", () => {
   test("Deal done → who bought it → agreed price → save", async () => {
-    await render(<Sheet v={view()} />);
-    await fireEvent.press(await screen.findByTestId("trade-sheet-done"));   // the sheet opens after the first render
+    await openSheet(view());
+    await fireEvent.press(screen.getByTestId("trade-sheet-done"));
     await fireEvent.press(screen.getByTestId("trade-sheet-buyer-other"));   // a dealer outside TradeAPP: no price yet
     expect(screen.getByTestId("trade-sheet-save").props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.changeText(screen.getByTestId("trade-sheet-price"), "R 300 000");
@@ -93,8 +107,8 @@ describe("phone sheet (1d)", () => {
   });
 
   test("No deal → what happened → save", async () => {
-    await render(<Sheet v={view()} />);
-    await fireEvent.press(await screen.findByTestId("trade-sheet-nodeal"));
+    await openSheet(view());
+    await fireEvent.press(screen.getByTestId("trade-sheet-nodeal"));
     await fireEvent.press(screen.getByTestId("trade-sheet-reason-Kept it for stock"));
     await fireEvent.press(screen.getByTestId("trade-sheet-save"));
     await waitFor(() => expect(mockCalls[0]?.body).toEqual({ done: false, no_deal_reason: "Kept it for stock" }));
