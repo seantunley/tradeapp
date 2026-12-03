@@ -1,0 +1,38 @@
+/** Above the cars: loading, a failed load with Retry, a list cut at the server's limit, and economy mode's Refresh. */
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+
+import { manualMonitoring } from "@/src/features/operations/economy";
+import { body } from "../fonts";
+import { useTokens } from "../tokens";
+import { Btn } from "../ui";
+import type { Give } from "./useGiveCover";
+
+export function ListStatus({ g }: { g: Give }) {
+  const t = useTokens();
+  const line = (text: string, testID: string, color = t.muted) => <Text testID={testID} style={[body(400), s.l13, { color }]}>{text}</Text>;
+  return (
+    <>
+      {g.loading ? line("Loading cars…", "give-loading") : null}
+      {g.error ? (
+        <View testID="give-error" style={[s.box, { borderColor: t.danger }]}>
+          {line(g.hasData ? `Couldn't refresh the cars (${g.error}). Showing the last ones loaded.` : `Couldn't load the cars (${g.error}).`, "give-error-text", t.text)}
+          <Btn label="Retry" size={13} onPress={g.reload} testID="give-retry" />
+        </View>
+      ) : null}
+      {g.cut ? line(`Showing the newest ${g.cut} only. There are more than the list can hold.`, "give-cut") : null}
+      {manualMonitoring() && !g.error ? (
+        <View style={s.row}>
+          {line("Automatic refresh is off (economy mode).", "give-economy")}
+          <Btn label="Refresh now" kind="ghost" size={13} onPress={g.reload} testID="give-refresh" />
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+const s = StyleSheet.create({
+  l13: { fontSize: 13, lineHeight: 20.15, flexShrink: 1 },
+  box: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+});

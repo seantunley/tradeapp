@@ -10,6 +10,7 @@ import { useTokens } from "../tokens";
 import { Tag } from "../ui";
 import { CarRow } from "./CarCard";
 import { Chip } from "./FilterSidebar";
+import { ListStatus } from "./ListStatus";
 import { BODY_TYPES, isNew, type GiveCar } from "./filters";
 import { TABS, type GiveScreenProps } from "./shared";
 
@@ -48,6 +49,7 @@ export function GiveMobile({ g, open }: GiveScreenProps) {
         </View>
       </View>
       <ScrollView contentContainerStyle={s.list}>
+        <ListStatus g={g} />
         {g.fresh.length ? (
           <>
             <View style={s.freshHead}>
@@ -59,7 +61,7 @@ export function GiveMobile({ g, open }: GiveScreenProps) {
         ) : null}
         {g.older.length ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{g.fresh.length ? "Earlier" : "All cars"}</Text> : null}
         {rows(g.older)}
-        {!g.loading && !g.res.length ? (
+        {!g.loading && !g.error && !g.res.length ? (
           <View style={[s.empty, { borderColor: t.divider }]}>
             <Text style={[body(400), { fontSize: 14, color: t.text }]}>No cars match.</Text>
             <Pressable onPress={g.clear}><Text style={[heading(600), { fontSize: 14, color: t.text, textDecorationLine: "underline", textDecorationColor: t.accent }]}>Clear</Text></Pressable>

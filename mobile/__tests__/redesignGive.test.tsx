@@ -1,6 +1,6 @@
 /** Dealer portal redesign (#211), Give cover browse: bands, filters, counts and "new since your last visit". */
 import { describe, expect, it } from "@jest/globals";
-import { bandOf, browse, countLine, filtersOn, fuelOf, makeCounts, NO_FILTERS, timeLeft, transOf } from "@/src/redesign/give/filters";
+import { alertsLabel, bandOf, browse, countLine, filtersOn, fuelOf, makeCounts, NO_FILTERS, savedMessage, timeLeft, transOf } from "@/src/redesign/give/filters";
 
 const NOW = new Date("2026-12-03T10:00:00Z");
 const cars = [
@@ -44,5 +44,15 @@ describe("Give cover browse", () => {
   it("says how long a car stays open", () => {
     expect(timeLeft({ id: "x", open_until: "2026-12-17T10:00:00Z" }, NOW.getTime())).toBe("14d 0h left");
     expect(timeLeft({ id: "x", open_until: "2026-12-04T04:00:00Z" }, NOW.getTime())).toBe("18h left");
+  });
+});
+
+describe("saved search alerts (#235)", () => {
+  it("treats no channel chosen as no alerts, never as Push", () => {
+    expect(alertsLabel(true, ["Push", "Email"])).toBe("Alerts: Push, Email");
+    expect(alertsLabel(true, [])).toBe("Alerts off");
+    expect(alertsLabel(false, ["Push"])).toBe("Alerts off");
+    expect(savedMessage(["Push"])).toBe("Search saved. We'll ping you by Push when a matching car arrives.");
+    expect(savedMessage([])).toBe("Search saved without alerts.");
   });
 });
