@@ -12,6 +12,7 @@
  * flip the outcome).
  */
 
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   View,
@@ -23,7 +24,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Redirect, useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -83,7 +84,7 @@ type Report = {
 
 type Bucket = "pending" | "deal_done" | "no_deal";
 
-export default function DealOutcomesScreen() {
+function DealOutcomesScreen() {
   const colors = useThemeColors();
   const router = useRouter();
   const styles = makeStyles(colors);
@@ -418,3 +419,8 @@ const makeStyles = (colors: any) =>
       letterSpacing: 0.2,
     },
   });
+
+/** Trade-flow redesign (#193): Deal outcomes is retired into the submissions board behind the flag. */
+export default function DealOutcomes() {
+  return TRADE_FLOW_REDESIGN ? <Redirect href={"/(app)/submissions" as never} /> : <DealOutcomesScreen />;
+}

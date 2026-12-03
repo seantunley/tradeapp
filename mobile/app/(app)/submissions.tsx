@@ -1,3 +1,6 @@
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { SubmissionsBoard } from "@/src/features/board/SubmissionsBoard";
+import { useAuth } from "@/src/context/AuthContext";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, FlatList, RefreshControl, ActivityIndicator, Image, Platform, ScrollView } from "react-native";
@@ -22,7 +25,7 @@ import { DeskColumnHeaders } from "@/src/features/submissions/sections/DeskColum
 import { DeskFilters } from "@/src/features/submissions/sections/DeskFilters";
 import { SubmissionsDesk } from "@/src/features/submissions/sections/SubmissionsDesk";
 
-export default function DashboardScreen() {
+function DashboardScreen() {
   const view = useDashboardScreen();
   const {
     width,
@@ -114,3 +117,9 @@ export default function DashboardScreen() {
   );
 }
 
+
+/** Trade-flow redesign (#193): dealers get the pipeline board behind its flag; admins keep this list. */
+export default function Submissions() {
+  const { user } = useAuth();
+  return TRADE_FLOW_REDESIGN && user?.role !== "admin" ? <SubmissionsBoard /> : <DashboardScreen />;
+}

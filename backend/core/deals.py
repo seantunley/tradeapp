@@ -149,30 +149,29 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
     ids = [s.get("id") for s in subs if s.get("id")]
     if not ids:
         return
-    pipeline = [
-        {"$match": {"submission_id": {"$in": ids}}},
-        {
-            "$group": {
-                "_id": "$submission_id",
-                "max_price": {"$max": "$price_zar"},
-                "count": {"$sum": 1},
-            }
-        },
-    ]
+    # One read of the covers (price and who placed them), then the top cover's dealer name in one more: the
+    # submissions board (#193) shows "Top cover: {name}" and its quick Deal done accepts that cover by id.
+    covers = await db.cover_offers.find({"submission_id": {"$in": ids}},
+                                        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1}).to_list(None)
     agg_map: dict[str, dict] = {}
-    async for row in db.cover_offers.aggregate(pipeline):
-        agg_map[row["_id"]] = {
-            "highest_cover_zar": row.get("max_price"),
-            "cover_count": int(row.get("count") or 0),
-        }
+    for c in covers:
+        info = agg_map.setdefault(c["submission_id"], {"cover_count": 0, "top": None})
+        info["cover_count"] += 1
+        if isinstance(c.get("price_zar"), (int, float)) and (info["top"] is None or c["price_zar"] > info["top"]["price_zar"]):
+            info["top"] = c
+    agent_ids = list({i["top"]["agent_user_id"] for i in agg_map.values() if i["top"] and i["top"].get("agent_user_id")})
+    names: dict[str, str] = {}
+    if agent_ids:
+        async for u in db.users.find({"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1}):
+            d = u.get("dealer_info") or {}
+            names[u["id"]] = f"{d.get('first_name') or ''} {d.get('last_name') or ''}".strip()
     for s in subs:
         info = agg_map.get(s.get("id"))
-        if info:
-            s["highest_cover_zar"] = info["highest_cover_zar"]
-            s["cover_count"] = info["cover_count"]
-        else:
-            s["highest_cover_zar"] = None
-            s["cover_count"] = 0
+        top = info["top"] if info else None
+        s["highest_cover_zar"] = top["price_zar"] if top else None
+        s["cover_count"] = info["cover_count"] if info else 0
+        s["top_cover_id"] = top["id"] if top else None
+        s["top_cover_name"] = (names.get(top.get("agent_user_id")) or None) if top else None
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal

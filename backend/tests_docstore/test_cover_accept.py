@@ -4,6 +4,22 @@ are told without anyone else's price."""
 from test_api_core import URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 
+def test_owner_list_names_the_top_cover(monkeypatch):
+    """The submissions board (#193): each car carries its cover count, highest cover, and that cover's id and dealer."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Sipho", "last_name": "Ndlovu"}}})
+        await db.cover_offers.insert_many([
+            {"id": "low", "submission_id": "sub-b", "agent_user_id": "uz", "price_zar": 300000},
+            {"id": "top", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 338000}])
+        r = await api.get("/api/submissions/my", headers=auth(tokens["b"]))
+        return [s for s in r.json()["submissions"] if s["id"] == "sub-b"]
+
+    rows = run(monkeypatch, scenario)  # sub-b is pending, so always listed (never archived)
+    assert len(rows) == 1
+    s = rows[0]
+    assert (s["cover_count"], s["highest_cover_zar"], s["top_cover_id"], s["top_cover_name"]) == (2, 338000, "top", "Sipho Ndlovu")
+
+
 def test_accept_decline_and_undo(monkeypatch):
     async def scenario(api, tokens, db):
         from routes import cover_accept
