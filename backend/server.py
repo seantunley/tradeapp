@@ -201,6 +201,7 @@ from routes.vehicle_reports import router as vehicle_reports_router
 from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.submission_edits import router as submission_edits_router
+from routes.cover_accept import router as cover_accept_router
 from routes.drafts import router as drafts_router
 from routes.submissions import router as submissions_router
 from routes.account import router as account_router
@@ -242,6 +243,7 @@ api_router.include_router(vehicle_reports_router)
 api_router.include_router(submission_pdfs_router)
 api_router.include_router(submission_ai_router)
 api_router.include_router(submission_edits_router)
+api_router.include_router(cover_accept_router)
 api_router.include_router(drafts_router)
 api_router.include_router(submissions_router)
 api_router.include_router(account_router)

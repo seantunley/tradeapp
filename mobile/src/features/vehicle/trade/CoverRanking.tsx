@@ -65,6 +65,10 @@ export function CoverRanking({ view, outcome }: { view: VehicleDetailView; outco
           </View>
         );
       })}
+      {n && !outcome.committed && outcome.canRecord ? (
+        <SecondaryButton label="Accept a cover" onPress={() => view.router.push(`/get-cover/${sub.id}` as never)}
+          testID="trade-open-accept" style={{ alignSelf: "flex-start" }} />
+      ) : null}
       <BuyIn view={view} />
     </View>
   );

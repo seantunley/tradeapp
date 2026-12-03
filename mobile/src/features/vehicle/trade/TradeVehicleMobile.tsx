@@ -96,6 +96,9 @@ export function TradeVehicleMobile({ view }: { view: VehicleDetailView }) {
             </View>
           ))}
         </View>
+        {covers.length && !outcome.committed && outcome.canRecord ? (
+          <SecondaryButton label="Accept a cover" onPress={() => router.push(`/get-cover/${sub.id}` as never)} testID="trade-open-accept" />
+        ) : null}
         <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border }}>
           {modules.map(([k, label, value]) => (
             <View key={k}>

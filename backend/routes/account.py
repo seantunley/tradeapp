@@ -35,6 +35,11 @@ NOTIFICATION_PREF_KEYS = {
         "description": "When a pricing agent places a binding cover on your vehicle.",
         "roles": ["dealer"],
     },
+    "cover_outcome": {
+        "label": "Your cover's outcome",
+        "description": "When a dealer accepts your cover, or the vehicle you covered goes to someone else.",
+        "roles": ["dealer"],
+    },
 }
 
 
