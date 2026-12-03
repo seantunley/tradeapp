@@ -190,7 +190,7 @@ def _start_thumbnail_backfill() -> None:
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
     "ai_usage", "audit_events", "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices", "migrations", "operations_settings", "passkeys", "report_orders",
-    "security_approvals", "security_events", "submissions", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+    "scan_links", "security_approvals", "security_events", "submissions", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
 ]
 
 
@@ -224,6 +224,8 @@ async def _seed_and_migrate():
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
     from core import cover_expiry
     cover_expiry.start(_BACKGROUND)  # #211: covers close after 14 days, and both dealers are told
+    from routes import scan_links
+    scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

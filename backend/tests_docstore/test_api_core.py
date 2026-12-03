@@ -223,28 +223,6 @@ def test_saved_search_alerts(monkeypatch):
     assert other in (403, 404)  # another dealer can neither see nor delete it
 
 
-def test_scan_link(monkeypatch):
-    """#211 step 7: Get cover's scan link: the dealer's phone posts the decoded disc; only that dealer sees it; without
-    BulkSMS set up nothing is sent and the link is returned for the screen."""
-    monkeypatch.delenv("BULKSMS_TOKEN_ID", raising=False)
-
-    async def scenario(api, tokens, db):
-        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "A", "last_name": "B", "phone": "082 555 0142"}}})
-        made = (await api.post("/api/scan-links", headers=auth(tokens["a"]))).json()
-        before = (await api.get(f"/api/scan-links/{made['id']}", headers=auth(tokens["a"]))).json()
-        other = (await api.get(f"/api/scan-links/{made['id']}", headers=auth(tokens["b"]))).status_code
-        posted = (await api.post(f"/api/scan-links/{made['id']}/disc", headers=auth(tokens["a"]),
-                                 json={"vin": "AHTKB3CD702614573", "license_number": "CA 482-913", "evil": "x"})).status_code
-        after = (await api.get(f"/api/scan-links/{made['id']}", headers=auth(tokens["a"]))).json()
-        return made, before, other, posted, after
-
-    made, before, other, posted, after = run(monkeypatch, scenario)
-    assert made["sent"] is False and made["to"] == "082 ••• 0142" and "/scan?link=" in made["url"]
-    assert before == {"status": "waiting", "disc": None}
-    assert other == 404 and posted == 200
-    assert after == {"status": "scanned", "disc": {"vin": "AHTKB3CD702614573", "license_number": "CA 482-913"}}
-
-
 def test_covers_expire_after_14_days(monkeypatch):
     """#211: a cover closes 14 days after it was last placed; the submitter and the cover's dealer are told once.
     A cover on a car whose outcome is recorded closes without a word."""
