@@ -73,6 +73,35 @@ def test_overall_condition_and_recon_area(monkeypatch):
     assert long == 422 and unseen["overall_condition"] is None
 
 
+def test_request_dealer_access(monkeypatch):
+    """#211 step 8: a dealer access request is stored and emailed to support, escaped; fields are plain one-liners;
+    the same email can't flood the team."""
+    sent = []
+
+    async def fake_send(**kw):
+        sent.append(kw)
+        return True
+    form = {"first_name": "Dave", "surname": "Naidoo", "dealership": "Northcliff Motors & Co", "email": "Dave@North.co.za",
+            "mobile": "082 555 0142", "province": "Gauteng", "role": "Used car manager", "referral_code": "north-4471"}
+
+    async def scenario(api, tokens, db):
+        from core import util
+        monkeypatch.setattr(util, "send_email", fake_send)
+        r = {"ok": (await api.post("/api/access-requests", json=form)).status_code}
+        r["markup"] = (await api.post("/api/access-requests", json={**form, "first_name": "<b>x</b>"})).status_code
+        r["role"] = (await api.post("/api/access-requests", json={**form, "role": "Owner"})).status_code
+        r["second"] = (await api.post("/api/access-requests", json=form)).status_code
+        r["third"] = (await api.post("/api/access-requests", json=form)).status_code
+        r["stored"] = await db.access_requests.find_one({"email": "dave@north.co.za"})
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["ok"] == 201 and r["second"] == 201 and r["third"] == 429
+    assert r["markup"] == 422 and r["role"] == 422
+    assert r["stored"]["referral_code"] == "NORTH-4471" and r["stored"]["status"] == "new"
+    assert sent and sent[0]["subject"] == "Dealer access request: Northcliff Motors & Co" and "Northcliff Motors &amp; Co" in sent[0]["html"]
+
+
 def test_cover_offer_gating(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
