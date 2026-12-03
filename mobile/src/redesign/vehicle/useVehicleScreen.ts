@@ -28,6 +28,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
   const [tab, setTab] = useState<TabKey>("market");
   const market = useMarket(sub, tab === "market");
   const [buyIn, setBuyIn] = useState<string | null>(null);
+  const [flash, setFlash] = useState(false);
   const savedBuyIn = sub?.deal?.purchase_price_zar ?? null;
 
   const reportRows: ReportRow[] = useMemo(() => {
@@ -85,7 +86,16 @@ export function useVehicleScreen(view: VehicleDetailView) {
       text: buyIn ?? (savedBuyIn != null ? rand(savedBuyIn) : ""),
       onChange: (s: string) => setBuyIn(s),
       dirty: buyIn != null && parseRand(buyIn) !== savedBuyIn,
-      save: async () => { if (await outcome.saveBuyIn(parseRand(buyIn ?? ""))) setBuyIn(null); },
+      // As in the prototype: Save reads "Saved" for a moment after saving.
+      flash,
+      save: async () => {
+        if (buyIn == null) return;
+        if (await outcome.saveBuyIn(parseRand(buyIn))) {
+          setBuyIn(null);
+          setFlash(true);
+          setTimeout(() => setFlash(false), 1400);
+        }
+      },
       saved: savedBuyIn,
     },
     openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },

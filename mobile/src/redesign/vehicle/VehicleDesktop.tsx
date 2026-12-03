@@ -53,7 +53,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
               </View>
               <Field testID="buy-in" value={x.buyIn.text} onChangeText={x.buyIn.onChange} placeholder="R 0" keyboardType="number-pad"
                 style={{ width: 160, fontVariant: ["tabular-nums"] }} editable={x.canEdit} />
-              <Btn label="Save" onPress={x.buyIn.save} disabled={!x.canEdit || !x.buyIn.dirty || o.saving} testID="save-buy-in" />
+              <Btn label={x.buyIn.flash ? "Saved" : "Save"} onPress={x.buyIn.save} disabled={!x.canEdit || o.saving} testID="save-buy-in" />
             </View>
             <TabStrip value={x.tab} onChange={x.setTab} />
             {x.tab === "market" ? (
