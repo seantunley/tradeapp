@@ -57,6 +57,8 @@ def test_overall_condition_and_recon_area(monkeypatch):
 
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
         sid = (await api.post("/api/submissions", headers=a, json=seen)).json()["id"]
         long = (await api.post("/api/submissions", headers=a, json={**seen, "reconditioning_items": [
             {"category": "Tyres", "area": "x" * 61, "amount_zar": 1}]})).status_code
