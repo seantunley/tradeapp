@@ -13,6 +13,9 @@ import BrandLogo from "@/src/components/BrandLogo";
 import { useVehicleDetail, deriveVehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { VehicleDetailDesktop } from "@/src/features/vehicle/VehicleDetailDesktop";
 import { VehicleDetailMobile } from "@/src/features/vehicle/VehicleDetailMobile";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeVehicleDesktop } from "@/src/features/vehicle/trade/TradeVehicleDesktop";
+import { TradeVehicleMobile } from "@/src/features/vehicle/trade/TradeVehicleMobile";
 
 
 // LayoutAnimation is opt-in on Android — enable it once at module load
@@ -209,6 +212,10 @@ export default function VehicleDetail() {
   }
 
   const view = deriveVehicleDetailView({ ...vm, sub });
+  // Trade-flow redesign (#193), behind its flag: the owning dealer's view only. Cover mode and admins keep today's.
+  if (TRADE_FLOW_REDESIGN && view.isOwningDealer && !view.isCoverMode && !view.isAdmin) {
+    return Platform.OS === "web" && _winWidth >= 1024 ? <TradeVehicleDesktop view={view} /> : <TradeVehicleMobile view={view} />;
+  }
   if (Platform.OS === "web" && _winWidth >= 1024) return <VehicleDetailDesktop view={view} />;
   return <VehicleDetailMobile view={view} />;
 }

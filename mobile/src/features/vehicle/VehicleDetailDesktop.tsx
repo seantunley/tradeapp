@@ -6,7 +6,6 @@ import { fonts } from "@/src/theme";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import VehicleHeroWeb from "@/src/components/vehicle/VehicleHeroWeb";
 import MarketAnalysisCard from "@/src/components/vehicle/MarketAnalysisCard";
-import TuValuesCard from "@/src/components/vehicle/TuValuesCard";
 import VinLinkedReportsCard from "@/src/components/vehicle/VinLinkedReportsCard";
 import { DealOutcomeCard } from "@/src/components/vehicle/DealOutcomeCard";
 import ConditionSection from "@/src/components/vehicle/ConditionSection";
@@ -36,6 +35,7 @@ import { DesktopReconAndHistory } from "@/src/features/vehicle/desktop/DesktopRe
 import { DesktopLicenceDisc } from "@/src/features/vehicle/desktop/DesktopLicenceDisc";
 import { DesktopVehicleDetails } from "@/src/features/vehicle/desktop/DesktopVehicleDetails";
 import { DesktopPhotos } from "@/src/features/vehicle/desktop/DesktopPhotos";
+import { DesktopTuValues } from "@/src/features/vehicle/desktop/DesktopTuValues";
 
 /** Desktop web layout (1024 px and wider). */
 export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
@@ -49,8 +49,6 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
     setCarouselIdx,
     setConditionInfoOpen,
     styles,
-    fetchTuValues,
-    tuValues,
     setLiveListingsBrand,
     setLiveListingsOpen,
     setAssignSuppliersOpen,
@@ -223,51 +221,7 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
                 (`state === "ok" && vin && plate`) is enforced inside
                 the component so neither platform can accidentally
                 bypass it. Backend endpoints untouched. */}
-            <TuValuesCard
-              testIdPrefix="web-market-values"
-              vin={sub?.vin}
-              licenseNumber={sub?.license_number}
-              onRefresh={() => fetchTuValues()}
-              state={tuValues.kind as any}
-              error={tuValues.kind === "error" ? tuValues.message : null}
-              snapshot={{
-                mmCode:
-                  tuValues.kind === "ok"
-                    ? tuValues.mmCode ?? null
-                    : tuValues.kind === "catalogued_no_values"
-                    ? tuValues.mmCode
-                    : (sub?.tu_values_mm_code ?? null) ||
-                      (sub?.mm_code && String(sub.mm_code).toUpperCase() !== "FREETEXT"
-                        ? String(sub.mm_code)
-                        : null),
-                newListPriceZar:
-                  tuValues.kind === "catalogued_no_values"
-                    ? tuValues.listPrice
-                    : typeof sub?.tu_values_list_price === "number"
-                    ? sub.tu_values_list_price
-                    : null,
-                tradeZar:
-                  tuValues.kind === "ok"
-                    ? tuValues.trade
-                    : typeof sub?.tu_values_trade === "number"
-                    ? sub.tu_values_trade
-                    : null,
-                retailZar:
-                  tuValues.kind === "ok"
-                    ? tuValues.retail
-                    : typeof sub?.tu_values_retail === "number"
-                    ? sub.tu_values_retail
-                    : null,
-                fetchedAt:
-                  tuValues.kind === "ok" ||
-                  tuValues.kind === "not_in_catalogue" ||
-                  tuValues.kind === "catalogued_no_values"
-                    ? tuValues.fetchedAt
-                    : sub?.tu_values_fetched_at ?? null,
-                resultCode:
-                  tuValues.kind === "not_in_catalogue" ? tuValues.resultCode : null,
-              }}
-            />
+            <DesktopTuValues view={view} />
 
             {/* My Offer OR Cover Price (role switch via isCoverMode). */}
             <DesktopCoverPanel view={view} />

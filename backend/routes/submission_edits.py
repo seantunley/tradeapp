@@ -15,6 +15,30 @@ from core.deals import _compute_deal_profit, _sanitise_deal_int
 
 router = APIRouter()
 
+# The trade outcome (#193, docs/design/README.md): who bought the car, at what price, or why it didn't trade.
+NO_DEAL_REASONS = ("Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other")
+BUYER_KINDS = ("cover", "other", "stock")  # a cover dealer on this car, a dealer outside TradeAPP, kept for stock
+
+
+async def _buyer(sub_id: str, raw) -> Optional[dict]:
+    """The buyer as stored: the kind, and for a cover the cover, its dealer and price at the time (a snapshot, so the
+    record still reads right if the cover changes later). Only a cover on THIS car can be the buyer."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.get("kind") not in BUYER_KINDS:
+        raise HTTPException(400, "buyer.kind must be cover, other or stock")
+    if raw["kind"] != "cover":
+        return {"kind": raw["kind"]}
+    cover = await db.cover_offers.find_one({"id": str(raw.get("cover_id") or ""), "submission_id": sub_id}, {"_id": 0})
+    if not cover:
+        raise HTTPException(400, "That cover isn't on this vehicle.")
+    agent = await db.users.find_one({"id": cover.get("agent_user_id")}, {"_id": 0, "dealer_info": 1}) or {}
+    info = agent.get("dealer_info") or {}
+    dealership = await db.dealerships.find_one({"id": cover.get("agent_dealership_id")}, {"_id": 0, "name": 1}) or {}
+    return {"kind": "cover", "cover_id": cover["id"], "cover_price_zar": cover.get("price_zar"),
+            "name": f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None,
+            "dealership": dealership.get("name")}
+
 
 @router.patch("/submissions/{sub_id}/deal")
 async def update_submission_deal(
@@ -28,7 +52,10 @@ async def update_submission_deal(
         "purchase_price_zar": int,     # required when done=True
         "sold": bool|null,             # Stage 2 answer
         "recon_cost_zar": int,         # required when sold=True (can be 0)
-        "sale_price_zar": int }        # required when sold=True
+        "sale_price_zar": int,         # required when sold=True
+        "buyer": {"kind": "cover", "cover_id": str} | {"kind": "other"} | {"kind": "stock"} | null,
+        "final_price_zar": int,        # the agreed price; buyer and price only with done=True
+        "no_deal_reason": str }        # one of NO_DEAL_REASONS; only with done=False
 
     Access rules:
       • Caller must be a `dealer` on the submission's dealership.
@@ -154,6 +181,26 @@ async def update_submission_deal(
         deal["purchase_price_zar"] = None
     if deal.get("sold") is not True and any(k in payload and payload.get(k) is not None for k in ("recon_cost_zar", "sale_price_zar")):
         raise HTTPException(400, "Mark the vehicle as sold before recording recon cost or sale price.")
+
+    # Trade outcome: a buyer and agreed price belong to a done deal, a reason to a no deal. Changing the outcome
+    # clears what belonged to the other one.
+    if "buyer" in payload:
+        deal["buyer"] = await _buyer(sub_id, payload.get("buyer"))
+    if "final_price_zar" in payload:
+        deal["final_price_zar"] = _sanitise_deal_int(payload.get("final_price_zar"), "final_price_zar")
+    if "no_deal_reason" in payload:
+        reason = payload.get("no_deal_reason")
+        if reason is not None and reason not in NO_DEAL_REASONS:
+            raise HTTPException(400, "no_deal_reason must be one of: " + ", ".join(NO_DEAL_REASONS))
+        deal["no_deal_reason"] = reason
+    if deal.get("done") is not True:
+        if any(payload.get(k) is not None for k in ("buyer", "final_price_zar")):
+            raise HTTPException(400, "Record the deal as done before naming a buyer or price.")
+        deal["buyer"], deal["final_price_zar"] = None, None
+    if deal.get("done") is not False:
+        if payload.get("no_deal_reason") is not None:
+            raise HTTPException(400, "Record no deal before giving a reason.")
+        deal["no_deal_reason"] = None
 
     deal["updated_at"] = now_iso
     deal["updated_by_user_id"] = current.get("id")

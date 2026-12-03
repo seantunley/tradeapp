@@ -11,7 +11,8 @@ import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail"
 import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 
 /** Market analysis, live listings, covers received, market values and VIN reports (phone). */
-export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
+/** `part`: only the market cards (analysis, AI, listings, TransUnion) or only VIN reports; unset renders it all. */
+export function MobileMarketAndReports({ view, part }: { view: VehicleDetailView; part?: "market" | "reports" }) {
   const {
     styles,
     isCoverMode,
@@ -69,6 +70,7 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
   } = view;
   return (
     <>
+      {part !== "reports" ? (<>
       <MarketAnalysisCard
           analysis={sub.market_analysis}
           open={isOpen("ai")}
@@ -141,7 +143,9 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
           }}
           colors={colors}
         />
+      </>) : null}
 
+        {!part ? (<>
         {/* ---------- 1. My Offer ---------- */}
         {!isCoverMode && (isAdmin || isOwningDealer) ? (
           (() => {
@@ -185,7 +189,9 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
           colors={colors}
           styles={styles}
         />
+        </>) : null}
 
+        {part !== "reports" ? (<>
         {/* ---------- 2. Market Values ----------
             Kredo Vehicle Values — TU 4-row unified card (Feb 2026).
             Native path reads from `sub.market_values` (via the lock-
@@ -228,7 +234,9 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
             fetchedAt: marketValues?.fetched_at ?? null,
           }}
         />
+        </>) : null}
 
+        {part !== "market" ? (<>
         {/* ---------- 3. VIN-Linked Reports ---------- */}
         <VinLinkedReportsCard
           sub={sub}
@@ -271,6 +279,7 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
           colors={colors}
           styles={styles}
         />
+        </>) : null}
     </>
   );
 }

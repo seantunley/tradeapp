@@ -45,6 +45,11 @@ export type DealInfo = {
   dealer_offer_at?: string | null;
   updated_at?: string | null;
   updated_by_name?: string | null;
+  /** The trade outcome (#193): who bought it (a snapshot of the cover dealer), the agreed price, or why not. */
+  buyer?: { kind: "cover" | "other" | "stock"; cover_id?: string; cover_price_zar?: number | null; name?: string | null;
+    dealership?: string | null } | null;
+  final_price_zar?: number | null;
+  no_deal_reason?: string | null;
 };
 
 export type DealProfit = {
