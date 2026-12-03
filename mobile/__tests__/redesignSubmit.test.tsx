@@ -158,8 +158,9 @@ describe("check before submit", () => {
     expect(said).toBeNull();
   });
   it("stops when it filled a field in: the car is never sent with values the dealer hasn't seen", async () => {
-    mockFetch.mockImplementation(() => Promise.resolve({ years: [2021], makes: ["Ford"], models: ["Ranger"], derivatives: ["2.0 XLT"], fuel_types: ["Diesel"], transmissions: ["Auto"] }));
-    const start = { ...empty, year_of_production: 2021, make: "Ford", model: "Ranger", derivative: "2.0 XLT" };
+    // The year, make and model lists come from the cache the test above filled; the derivative's list is new.
+    mockFetch.mockImplementation(() => Promise.resolve({ fuel_types: ["Diesel"], transmissions: ["Auto"] }));
+    const start = { ...empty, year_of_production: 2020, make: "VW", model: "Polo", derivative: "1.0 TSI" };
     const { result } = await renderHook(() => useCatalogue(useVm(start, false)));
     let said: string | null = null;
     await act(async () => { said = await result.current.check(); });
