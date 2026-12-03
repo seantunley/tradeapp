@@ -94,6 +94,8 @@ export function GetCoverDesktop() {
             ))}
           </View>
           <View style={{ flexDirection: "row", gap: 16 }}>
+            {/* Padding-free half, so the two halves split evenly as the prototype's 1fr 1fr grid does. */}
+            <View style={{ flex: 1, flexBasis: 0, minWidth: 0 }}>
             <View style={[s.scan, { borderColor: t.divider }]}>
               <NavIcon name="getCover" size={40} color={t.text} />
               <Text style={[heading(600), { fontSize: 20, color: t.text }]}>Scan with your phone</Text>
@@ -114,7 +116,8 @@ export function GetCoverDesktop() {
               <Btn kind="primary" size={16} label={link ? "Send again" : "Send scan link"} onPress={send} style={{ paddingVertical: 11, paddingHorizontal: 20 }} testID="send-scan-link" />
               <Btn kind="ghost" size={13} label="or upload a photo of the disc" onPress={() => router.push("/scan" as never)} />
             </View>
-            <View style={{ flex: 1, gap: 12, paddingVertical: 4 }}>
+            </View>
+            <View style={{ flex: 1, flexBasis: 0, minWidth: 0, gap: 12, paddingVertical: 4 }}>
               <Text style={[heading(600), { fontSize: 20, color: t.text }]}>Enter it yourself</Text>
               <View>{label("Registration")}<Field value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" style={{ borderRadius: 8 }} /></View>
               <View>{label("VIN")}<Field value={vin} onChangeText={(v) => setVin(v.toUpperCase())} placeholder="17 characters" style={[mono, { borderRadius: 8 }]} /></View>
