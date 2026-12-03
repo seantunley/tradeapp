@@ -53,7 +53,9 @@ function RequestAccess() {
   const field = (k: keyof typeof f, label: string, extra: object = {}) => (
     <Labelled label={label}><Field value={f[k]} onChangeText={set(k)} style={R8} testID={`ra-${k}`} {...extra} /></Labelled>
   );
-  const pair = (a: React.ReactNode, b: React.ReactNode) => <View style={s.pair}>{a}{b}</View>;
+  const pair = (a: React.ReactNode, b: React.ReactNode) => (
+    <View style={s.pair}><View style={s.half}>{a}</View><View style={s.half}>{b}</View></View>
+  );
 
   const info = (
     <View style={{ flex: 1, minWidth: 0, gap: 16 }}>
@@ -131,6 +133,7 @@ const s = StyleSheet.create({
   phone: { padding: 20, paddingBottom: 32, gap: 28 },
   card: { padding: 28, borderWidth: 1, borderRadius: 14, gap: 14 },
   pair: { flexDirection: "row", gap: 12 },
+  half: { flex: 1, flexBasis: 0, minWidth: 0 },
   step: { flexDirection: "row", gap: 14, paddingVertical: 14, borderBottomWidth: 1 },
   num: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   tick: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center" },

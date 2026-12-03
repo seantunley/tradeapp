@@ -28,7 +28,7 @@ export function BrandMark({ height }: { height: number }) {
 export function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
   const t = useTokens();
   return (
-    <View style={{ gap: 5, flex: 1, minWidth: 0 }}>
+    <View style={{ gap: 5, minWidth: 0 }}>
       <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: t.text70 }]}>{label}</Text>
       {children}
     </View>
