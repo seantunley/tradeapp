@@ -8,7 +8,7 @@ const item = (key: NavKey, label: string, to: string): NavItem => ({ key, label,
 
 export const MENU: NavItem[] = [
   item("home", "Home", "/"),
-  item("getCover", "Get cover", "/submit"),
+  item("getCover", "Get cover", "/get-cover"),
   item("giveCover", "Give cover", "/cover"),
   item("submissions", "Submissions", "/submissions"),
   item("history", "History", "/history"),
@@ -20,7 +20,7 @@ export const TABS: NavItem[] = [MENU[0], MENU[3], MENU[2], MENU[4], item("more",
 
 /** The phone's "More" list (owner's decision); Sign out is added by the screen. */
 export const MORE_LIST = [
-  { label: "Get cover", to: "/submit" },
+  { label: "Get cover", to: "/get-cover" },
   { label: "VIN reports", to: "/vin-reports" },
   { label: "Rewards", to: "/rewards" },
   { label: "Profile", to: "/profile" },
@@ -28,6 +28,7 @@ export const MORE_LIST = [
 ] as const;
 
 const SECTIONS: [string, NavKey][] = [
+  ["/get-cover", "getCover"],
   ["/submit", "getCover"],
   ["/scan", "getCover"],
   ["/covers", "getCover"],

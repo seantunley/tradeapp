@@ -177,13 +177,25 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         }
     # Who placed the highest cover, for the redesign's "Top cover: <name>" (#211 step 5): one query each for the
     # top covers and their agents.
+    # Get cover's "Current covers" (#211 step 7) also shows the last cover placed and when the next open one expires.
+    from core.cover_expiry import cover_expires_at
     top_by_sub: dict[str, dict] = {}
+    last_by_sub: dict[str, dict] = {}
+    next_exp: dict[str, str] = {}
     for c in await db.cover_offers.find({"submission_id": {"$in": ids}},
-                                        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1}).to_list(5000):
-        cur = top_by_sub.get(c["submission_id"])
+                                        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1,
+                                         "status": 1, "created_at": 1, "updated_at": 1}).to_list(5000):
+        sid = c["submission_id"]
+        cur = top_by_sub.get(sid)
         if cur is None or (c.get("price_zar") or 0) > (cur.get("price_zar") or 0):
-            top_by_sub[c["submission_id"]] = c
-    agent_ids = list({c.get("agent_user_id") for c in top_by_sub.values() if c.get("agent_user_id")})
+            top_by_sub[sid] = c
+        placed = c.get("updated_at") or c.get("created_at") or ""
+        if placed > ((last_by_sub.get(sid) or {}).get("_placed") or ""):
+            last_by_sub[sid] = {**c, "_placed": placed}
+        exp = cover_expires_at(c) if c.get("status", "active") == "active" else None
+        if exp and (sid not in next_exp or exp < next_exp[sid]):
+            next_exp[sid] = exp
+    agent_ids = list({c.get("agent_user_id") for c in [*top_by_sub.values(), *last_by_sub.values()] if c.get("agent_user_id")})
     names = {}
     for u in await db.users.find({"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1}).to_list(len(agent_ids) or 1):
         info = u.get("dealer_info") or {}
@@ -199,6 +211,11 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         top = top_by_sub.get(s.get("id"))
         s["highest_cover_id"] = top.get("id") if top else None
         s["highest_cover_by"] = names.get(top.get("agent_user_id")) if top else None
+        last = last_by_sub.get(s.get("id"))
+        s["last_cover_at"] = last.get("_placed") if last else None
+        s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None
+        s["last_cover_zar"] = last.get("price_zar") if last else None
+        s["next_cover_expires_at"] = next_exp.get(s.get("id"))
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal
