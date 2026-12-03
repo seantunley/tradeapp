@@ -73,35 +73,22 @@ async def create_submission(
     )
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
+    import docstore
+    from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
+    await docstore.prepare(db, [notify_outbox.COLL])
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
+            # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
+            await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
     except DuplicateKeyError:
         if not idempotency_key:
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
     doc.pop("_id", None)
-    _alert_saved_searches(doc)
+    notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
-
-
-_ALERTS: set = set()
-
-
-def _alert_saved_searches(doc: dict) -> None:
-    """A new car: tell the cover agents whose saved search it matches (#211 step 4c), in the background."""
-    import asyncio
-    from core.saved_searches import alert_new_car
-
-    async def run():
-        try:
-            await alert_new_car(doc)
-        except Exception:
-            logger.warning("Saved search alerts failed (non-blocking)", exc_info=True)
-    task = asyncio.create_task(run())
-    _ALERTS.add(task)
-    task.add_done_callback(_ALERTS.discard)
 
 
 # ---------------------------------------------------------------------------
@@ -187,10 +174,15 @@ async def resubmit_submission(
         raise HTTPException(500, "Original submission missing reference")
     # Claim the original first (CORE-6): only the request that flips `retracted` goes on, so a double tap
     # can't create two -vN versions. Released again if anything below fails.
-    claim = await db.submissions.update_one(
-        {"id": original["id"], "retracted": {"$ne": True}},
-        {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
-    )
+    # Under the car's cover lock, so a cover placed or an outcome recorded at the same moment is ordered with it (#231).
+    import docstore
+    from routes.submission_edits import cover_state_lock
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(original["id"]))
+        claim = await db.submissions.update_one(
+            {"id": original["id"], "retracted": {"$ne": True}},
+            {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
+        )
     if claim.matched_count == 0:
         raise HTTPException(409, "This submission is already being re-submitted.")
     try:
