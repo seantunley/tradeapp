@@ -104,7 +104,7 @@ export function GetCoverDesktop() {
                   <Text style={[body(400), s.l13, { textAlign: "center", color: t.text65 }]}>{`Sent to ${link.to}. Open it on your phone and scan the disc; the details land here.`}</Text>
                 ) : (
                   <View style={{ gap: 6, alignItems: "center" }}>
-                    <Text style={[body(400), s.l13, { textAlign: "center", color: t.text65 }]}>{"SMS isn't set up yet. Open this link on your phone, signed in:"}</Text>
+                    <Text style={[body(400), s.l13, { textAlign: "center", color: t.text65 }]}>{"No SMS was sent. Open this link on your phone, signed in:"}</Text>
                     <Text selectable style={[mono, { fontSize: 12, textAlign: "center", color: t.text }]}>{link.url}</Text>
                   </View>
                 )
