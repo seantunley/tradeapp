@@ -8,15 +8,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { colors, spacing, radius } from "@/src/theme";
-import { storage } from "@/src/utils/storage";
-import { decodeLicenseDisk, summariseLicenseDisk } from "@/src/utils/licenseDisk";
+import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { apiFetch } from "@/src/api";
 
-import { clearScan, SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY, scanReturnTarget } from "@/src/features/scan/discScan";
+import { useAuth } from "@/src/context/AuthContext";
+import { clearScan, scanReturnTarget, scanTarget, stashScan } from "@/src/features/scan/discScan";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
-
-export { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY };
 
 /** Dealer portal redesign (#211): the circle scan (#5b) while the flag is on. */
 export default function ScanEntry() {
@@ -42,6 +40,7 @@ const MOUNT_SETTLE_MS = 900;
  */
 function ScanScreen() {
   const router = useRouter();
+  const owner = useAuth().user?.id;
   const params = useLocalSearchParams<{ returnPath?: string; submissionId?: string }>();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState<string | null>(null);
@@ -83,30 +82,24 @@ function ScanScreen() {
     imageDataUrl?: string | null,
     parsedOverride?: any,
   ) => {
-    await storage.setItem(SCAN_BUFFER_KEY, raw);
+    let parsed: any = null;
     // Prefer a parsed object supplied by the caller (used when the backend
     // OCR-decoded the disc and gave us structured fields directly). Falls
     // back to the client-side PDF-417 string parser for the live-camera
     // scan path.
     try {
-      const parsed = parsedOverride && Object.keys(parsedOverride).length
+      parsed = parsedOverride && Object.keys(parsedOverride).length
         ? parsedOverride
         : decodeLicenseDisk(raw);
-      // --- DIAG (temporary): confirm what we are about to persist. Remove
-      //     once the native licence-disc "License Number" bug is pinned.
-      try {
-        console.log("[DIAG scan parsed-before-store keys]", Object.keys(parsed ?? {}));
-        console.log("[DIAG scan parsed-before-store]", JSON.stringify(parsed));
-      } catch (diagErr) {
-        console.log("[DIAG scan parsed-before-store] stringify-failed", diagErr);
-      }
-      await storage.setItem(SCAN_PARSED_KEY, JSON.stringify(parsed));
-      console.log("License disk parsed:", summariseLicenseDisk(parsed));
-    } catch (e) {
-      console.log("decodeLicenseDisk failed", e);
+    } catch {
+      parsed = null; // the disc's details are never logged (#240)
     }
-    if (imageDataUrl) {
-      await storage.setItem(SCAN_PHOTO_KEY, imageDataUrl);
+    // One hand-over entry for this user and the screen that asked (#240), read once there.
+    try {
+      await stashScan({ raw, parsed, photo: imageDataUrl || null }, { owner, target: scanTarget(params) });
+    } catch (e: any) {
+      toast.error("Couldn't keep the scan", e, "Scan the disc again.");
+      return;
     }
     setTimeout(returnToCaller, 500);
   };

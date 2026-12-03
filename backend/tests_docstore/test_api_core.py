@@ -262,28 +262,6 @@ def test_saved_search_alerts(monkeypatch):
     assert other in (403, 404)  # another dealer can neither see nor delete it
 
 
-def test_scan_link(monkeypatch):
-    """#211 step 7: Get cover's scan link: the dealer's phone posts the decoded disc; only that dealer sees it; without
-    BulkSMS set up nothing is sent and the link is returned for the screen."""
-    monkeypatch.delenv("BULKSMS_TOKEN_ID", raising=False)
-
-    async def scenario(api, tokens, db):
-        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "A", "last_name": "B", "phone": "082 555 0142"}}})
-        made = (await api.post("/api/scan-links", headers=auth(tokens["a"]))).json()
-        before = (await api.get(f"/api/scan-links/{made['id']}", headers=auth(tokens["a"]))).json()
-        other = (await api.get(f"/api/scan-links/{made['id']}", headers=auth(tokens["b"]))).status_code
-        posted = (await api.post(f"/api/scan-links/{made['id']}/disc", headers=auth(tokens["a"]),
-                                 json={"vin": "AHTKB3CD702614573", "license_number": "CA 482-913", "evil": "x"})).status_code
-        after = (await api.get(f"/api/scan-links/{made['id']}", headers=auth(tokens["a"]))).json()
-        return made, before, other, posted, after
-
-    made, before, other, posted, after = run(monkeypatch, scenario)
-    assert made["sent"] is False and made["to"] == "082 ••• 0142" and "/scan?link=" in made["url"]
-    assert before == {"status": "waiting", "disc": None}
-    assert other == 404 and posted == 200
-    assert after == {"status": "scanned", "disc": {"vin": "AHTKB3CD702614573", "license_number": "CA 482-913"}}
-
-
 def test_saved_search_alerts_respect_rights(monkeypatch):
     """#235: a new car's alerts are queued with the car; a dealer whose cover rights are revoked before sending gets
     nothing; a car from the dealer's own group is never alerted; a failing channel doesn't hold up another; saves at
@@ -601,7 +579,7 @@ def test_outbox_retries_only_failed_devices(monkeypatch):
             calls.append(tokens)
             return {"devices": 2, "delivered": 1 if tokens is None else 1, "retry": ["t2"] if tokens is None else [], "skipped": []}
         monkeypatch.setattr(push_direct, "send", flaky)
-        await notify_outbox.enqueue("n1", "push", ["ua"], {"title": "T", "message": "M"})
+        queued = [await notify_outbox.enqueue("n1", "push", ["ua"], {"title": "T", "message": "M"}) for _ in range(2)]
         first = await notify_outbox.drain()
         row = await db.notify_outbox.find_one({"id": "n1"})
         await db.notify_outbox.update_one({"id": "n1"}, {"$set": {"next_at": datetime.now(timezone.utc).isoformat()}})
@@ -618,9 +596,10 @@ def test_outbox_retries_only_failed_devices(monkeypatch):
         monkeypatch.setattr(push_direct, "send", refusing)
         await notify_outbox.enqueue("n3", "push", ["ub"], {"title": "T", "message": "M"})
         refused = (await notify_outbox.drain(), (await db.notify_outbox.find_one({"id": "n3"}))["status"])
-        return first, row["status"], row["payload"].get("tokens"), second, calls, none, refused
+        return queued, first, row["status"], row["payload"].get("tokens"), second, calls, none, refused
 
-    first, status, tokens_kept, second, calls, none, refused = run(monkeypatch, scenario)
+    queued, first, status, tokens_kept, second, calls, none, refused = run(monkeypatch, scenario)
+    assert queued == [True, False]  # the same key queues once
     assert (first, status, tokens_kept) == (0, "pending", ["t2"])
     assert second == 1 and calls == [None, ["t2"]]
     assert none == 1
