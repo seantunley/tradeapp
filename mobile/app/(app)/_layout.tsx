@@ -8,6 +8,8 @@ import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/D
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import AgreementModal from "@/src/components/AgreementModal";
 import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeTopNav } from "@/src/features/shell/TradeTopNav";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -78,7 +80,7 @@ export default function AppLayout() {
     <View style={{ flex: 1 }}>
       <WalletSuspendBanner />
       <DealershipSwitcher />
-      {isWebDealerWide ? (
+      {isWebDealerWide && TRADE_FLOW_REDESIGN ? <TradeTopNav /> : isWebDealerWide ? (
         <View style={webChromeStyles.topNav} testID="web-top-nav">
           <View style={webChromeStyles.topNavInner}>
             {/* Left: brand + portal label */}

@@ -9,6 +9,8 @@ import BrandLogo from "@/src/components/BrandLogo";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { darkPalette, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeRequestAccess } from "@/src/features/auth/TradeRequestAccess";
 
 // WhatsApp business number the invitation requests should route to.
 // Kept as a constant so it can be swapped without touching layout code.
@@ -21,7 +23,12 @@ const WHATSAPP_NUMBER = "27848819073"; // ZA — country code without the "+"
  * gives the prospective dealer a one-tap WhatsApp button that pre-fills the
  * request message with their dealership + contact name.
  */
-export default function RegisterInvitationOnly() {
+/** The redesigned request-access form (1b) when the trade-flow flag is on (#193); today's otherwise. */
+export default function Register() {
+  return TRADE_FLOW_REDESIGN ? <TradeRequestAccess /> : <RegisterInvitationOnly />;
+}
+
+function RegisterInvitationOnly() {
   const colors = darkPalette;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();

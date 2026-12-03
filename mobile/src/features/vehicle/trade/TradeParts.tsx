@@ -3,7 +3,7 @@
  * and markers (text on lime is onLime), uppercase eyebrows, tabular money. Shared by the desktop and phone layouts.
  */
 import React, { useMemo } from "react";
-import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
 import { Pressable } from "@/src/components/HapticButtons";
 import { numberStyle, radius, type as T, useThemeColors, type Palette } from "@/src/theme";
 
@@ -63,6 +63,19 @@ export function SecondaryButton({ label, onPress, disabled, testID, style, acces
       style={({ pressed }) => [s.btn, { borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.cardElev : "transparent", opacity: disabled ? 0.45 : 1 }, style]}>
       <Text style={[s.btnText, { color: c.text }]}>{label}</Text>
     </Pressable>
+  );
+}
+
+/** A labelled text box (44px; 48 on phone forms via `tall`). */
+export function TradeInput({ label, mono, tall, style, ...input }: TextInputProps & { label: string; mono?: boolean; tall?: boolean }) {
+  const s = useTradeStyles();
+  const c = useThemeColors();
+  return (
+    <View style={[{ gap: 6 }, style as StyleProp<ViewStyle>]}>
+      <Text style={s.eyebrow}>{label}</Text>
+      <TextInput placeholderTextColor={c.textDisabled} {...input}
+        style={{ minHeight: tall ? 48 : 44, borderWidth: 1, borderColor: c.border, borderRadius: radius.sm, paddingHorizontal: 12, color: c.text, fontSize: 15, fontFamily: mono ? "monospace" : undefined }} />
+    </View>
   );
 }
 

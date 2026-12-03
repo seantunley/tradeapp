@@ -20,6 +20,8 @@ import { darkPalette, type Palette } from "@/src/theme/ThemeContext";
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import SecondStepForm from "@/src/features/auth/SecondStepForm";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeSignIn } from "@/src/features/auth/TradeSignIn";
 
 // Marketing bullets shown on the hero side of the login screen — they
 // mirror the four pillars of the TradeAPP dealer app so a first-time
@@ -39,7 +41,12 @@ const HERO_BULLETS: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
 // centred reads far better and matches the app's home-screen freeze
 // frame.
 
+/** The redesigned sign-in (1a / 1c) when the trade-flow flag is on (#193); today's otherwise. */
 export default function Login() {
+  return TRADE_FLOW_REDESIGN ? <TradeSignIn /> : <CurrentLogin />;
+}
+
+function CurrentLogin() {
   const colors = darkPalette;
   const { width } = useWindowDimensions();
 
