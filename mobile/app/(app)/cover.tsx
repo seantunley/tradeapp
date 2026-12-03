@@ -1,3 +1,5 @@
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { GiveCoverScreen as RedesignedGiveCover } from "@/src/features/givecover/GiveCoverScreen";
 import { manualMonitoring } from "@/src/features/operations/economy";
 /**
  * Give Cover — pricing-agent workspace.
@@ -32,7 +34,7 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { type CoverSub, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
 import { styles } from "@/src/features/cover/styles";
 
-export default function GiveCoverScreen() {
+function CurrentGiveCover() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
@@ -971,3 +973,8 @@ export default function GiveCoverScreen() {
   );
 }
 
+
+/** Trade-flow redesign (#193): Give cover 1g / 1h behind its flag; otherwise today's screen. */
+export default function GiveCover() {
+  return TRADE_FLOW_REDESIGN ? <RedesignedGiveCover /> : <CurrentGiveCover />;
+}
