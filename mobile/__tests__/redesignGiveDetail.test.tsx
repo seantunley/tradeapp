@@ -11,7 +11,7 @@ let mockPending: Pending[] = [];
 const mockApiFetch = jest.fn((path: string, init?: { method?: string }) =>
   new Promise((resolve, reject) => { mockPending.push({ path, method: init?.method ?? "GET", resolve, reject }); }));
 const car = (id: string) => ({ id, make_name: "VW", model_name: id, reference: `TA-${id}` });
-let mockG: { res: ReturnType<typeof car>[]; tab: string; reload: jest.Mock };
+let mockG: { res: ReturnType<typeof car>[]; tab: string; reload: jest.Mock; flash: jest.Mock };
 let mockActing: string | null = null;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: { method?: string }) => mockApiFetch(path, init) }));
@@ -53,7 +53,7 @@ beforeEach(() => {
   mockPending = [];
   mockApiFetch.mockClear();
   mockActing = null;
-  mockG = { res: ["a", "b", "c", "d"].map(car), tab: "waiting", reload: jest.fn() };
+  mockG = { res: ["a", "b", "c", "d"].map(car), tab: "waiting", reload: jest.fn(), flash: jest.fn() };
 });
 
 describe("Give cover car detail", () => {
