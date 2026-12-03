@@ -5,6 +5,7 @@ Push notifications sent straight to Firebase (Android) and Apple (iOS). Device t
 Android (FCM HTTP v1) — set in backend/.env:
     FCM_SERVICE_ACCOUNT_FILE  path to the Firebase service-account JSON (Firebase console > Project settings >
                               Service accounts > Generate new private key)
+Web (browsers, the PWA): see web_push.py.
 iOS (APNs, token auth) — set in backend/.env:
     APNS_KEY_FILE   path to an APNs auth key .p8 (Apple Developer > Keys, with "Apple Push Notifications service")
     APNS_KEY_ID     the key's 10-character ID
@@ -26,6 +27,8 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import jwt
+
+import web_push
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +160,7 @@ async def send(db, user_ids: list[str], data: dict) -> None:
     async with httpx.AsyncClient(http2=True, timeout=10) as client:
         for row in rows:
             platform = (row.get("platform") or "").lower()
-            sender = _send_apns if platform == "ios" else _send_fcm
+            sender = _send_apns if platform == "ios" else web_push.send if platform == "web" else _send_fcm
             try:
                 ok = await sender(client, row["device_token"], title, body, extra)
             except Exception as e:
@@ -168,4 +171,5 @@ async def send(db, user_ids: list[str], data: dict) -> None:
             elif ok is False:
                 await db.push_tokens.delete_one({"device_token": row["device_token"]})
     if skipped:
-        logger.warning("Push skipped for %s: credentials not configured (see backend/push_direct.py)", ", ".join(sorted(skipped)))
+        logger.warning("Push skipped for %s: credentials not configured (see push_direct.py, web_push.py)",
+                       ", ".join(sorted(skipped)))

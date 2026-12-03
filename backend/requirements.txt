@@ -4,11 +4,15 @@ annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.7.0
     # via pydantic
+anthropic==2.16.0
+    # via -r requirements.in
 anyio==4.14.2
     # via
+    #   anthropic
     #   fastapi
     #   google-genai
     #   httpx
+    #   httpx2
     #   openai
     #   starlette
 asyncpg==0.31.0
@@ -40,6 +44,7 @@ cryptography==50.0.2
     # via
     #   -r requirements.in
     #   google-auth
+    #   http-ece
     #   pdfminer-six
     #   pyopenssl
     #   webauthn
@@ -52,6 +57,8 @@ dnspython==2.9.2
     #   -r requirements.in
     #   email-validator
     #   pymongo
+docstring-parser==0.18.0
+    # via anthropic
 email-validator==2.3.0
     # via -r requirements.in
 et-xmlfile==2.0.0
@@ -67,18 +74,25 @@ greenlet==3.5.4
 h11==0.16.0
     # via
     #   httpcore
+    #   httpcore2
     #   uvicorn
 h2==4.4.1
     # via -r requirements.in
 hpack==4.2.0
     # via h2
+http-ece==1.2.1
+    # via -r requirements.in
 httpcore==1.0.9
     # via httpx
+httpcore2==2.17.0
+    # via httpx2
 httpx==0.28.1
     # via
     #   -r requirements.in
     #   google-genai
     #   openai
+httpx2==2.17.0
+    # via anthropic
 hyperframe==6.1.0
     # via h2
 idna==3.18
@@ -86,15 +100,20 @@ idna==3.18
     #   anyio
     #   email-validator
     #   httpx
+    #   httpx2
     #   requests
 jiter==0.16.0
-    # via openai
+    # via
+    #   anthropic
+    #   openai
 openai==1.99.9
     # via -r requirements.in
 openpyxl==3.1.5
     # via -r requirements.in
 opentelemetry-api==1.45.2
-    # via fastapi
+    # via
+    #   anthropic
+    #   fastapi
 pdfminer-six==20260107
     # via pdfplumber
 pdfplumber==0.11.10
@@ -120,6 +139,7 @@ pycparser==3.0
 pydantic==2.13.4
     # via
     #   -r requirements.in
+    #   anthropic
     #   fastapi
     #   google-genai
     #   openai
@@ -149,6 +169,7 @@ segno==1.6.6
     # via -r requirements.in
 sniffio==1.3.1
     # via
+    #   anthropic
     #   google-genai
     #   openai
 starlette==1.10.0
@@ -159,11 +180,17 @@ tenacity==9.1.4
     # via google-genai
 tqdm==4.68.4
     # via openai
+truststore==0.10.5
+    # via
+    #   httpcore2
+    #   httpx2
 typing-extensions==4.16.0
     # via
+    #   anthropic
     #   anyio
     #   fastapi
     #   google-genai
+    #   httpx2
     #   openai
     #   opentelemetry-api
     #   pydantic

@@ -123,6 +123,11 @@ async def set_security_operator(user_id: str, body: OperatorBody, request: Reque
             raise HTTPException(404, "User not found")
         if body.enabled and target.get("role") != "admin":
             raise HTTPException(409, "Only an admin can be a security operator.")
+        if not body.enabled and target.get("security_operator"):  # never leave the server with none (#152)
+            others = await db.users.find({"role": "admin", "security_operator": True, "id": {"$ne": user_id}},
+                                         {"_id": 0}).to_list(500)
+            if not any(_usable(o) for o in others):
+                raise HTTPException(409, "That is the last security operator. Grant the permission to another admin first.")
         await db.users.update_one({"id": user_id}, {"$set": {
             "security_operator": body.enabled, "security_operator_by": current["id"],
             "security_operator_at": datetime.now(timezone.utc).isoformat()}})

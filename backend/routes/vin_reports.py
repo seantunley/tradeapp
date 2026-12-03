@@ -595,7 +595,7 @@ async def get_order_pdf(
             try:
                 pdf_bytes = _b64.b64decode(pdf_b64)
             except Exception as e:
-                raise HTTPException(500, f"Failed to decode CarTrust PDF: {e}")
+                raise HTTPException(500, "Failed to decode the report PDF.") from None
             fn = f"cartrust_{row.get('vin') or order_id[:8]}.pdf"
             return Response(
                 content=pdf_bytes,
@@ -608,7 +608,7 @@ async def get_order_pdf(
         pdf_bytes = await asyncio.to_thread(_build_vin_report_pdf, row)
     except Exception as e:  # pragma: no cover
         logger.exception("vin_reports: PDF build failed")
-        raise HTTPException(500, f"Failed to build PDF: {e}")
+        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     fn_report = (row.get("report_type") or "report").replace("_", "-")
     fn = f"vin-report_{fn_report}_{row.get('vin') or order_id[:8]}.pdf"
     return Response(

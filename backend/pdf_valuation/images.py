@@ -31,6 +31,9 @@ class PdfImages:
             if uri.startswith("http://") or uri.startswith("https://"):
                 if uri in self._prefetched:
                     return self._prefetched[uri]
+                from core.media_safety import fetchable_image_url
+                if not fetchable_image_url(uri):  # never fetch an address that isn't our image host (#157)
+                    return None
                 r = await _pdf_http().get(uri)
                 r.raise_for_status()
                 return r.content

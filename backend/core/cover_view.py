@@ -357,8 +357,8 @@ def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
 
 
 def list_card(sub: dict) -> dict:
-    """A cover-list row: the same view without photos, plus the first allowed photo as its thumbnail."""
-    card = for_cover_agent({k: v for k, v in sub.items() if k != "photos"})
-    p = sub.get("photos") if isinstance(sub.get("photos"), dict) else {}
-    card["thumbnail"] = next((img for k in PHOTO_SLOTS if (img := _image(p.get(k)))), None)
+    """A cover-list row: the same view without photos, plus the stored thumbnail (core.storage.thumbnail, #160) if
+    it is an allowed image. Lists never read the photos themselves."""
+    card = for_cover_agent({k: v for k, v in sub.items() if k not in ("photos", "thumbnail")})
+    card["thumbnail"] = _image(sub.get("thumbnail"))
     return card

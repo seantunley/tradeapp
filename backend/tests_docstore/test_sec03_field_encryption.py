@@ -26,7 +26,9 @@ def test_bank_account_is_sealed_masked_and_printed_only_for_the_dealer(monkeypat
     import pdfplumber
 
     async def scenario(api, tokens, db):
-        a = auth(tokens["a"])
+        import server
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})  # bank details are a manager's to change (#159)
+        a = auth(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp")))
         saved = (await api.patch("/api/my-dealership", json={"bank_account_no": ACCOUNT}, headers=a)).json()["dealership"]
         stored = await db.dealerships.find_one({"id": "DA"}, {"_id": 0})
         shown = (await api.get("/api/my-dealership", headers=a)).json()["dealership"]

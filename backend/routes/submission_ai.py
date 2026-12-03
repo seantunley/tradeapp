@@ -85,8 +85,8 @@ _AI_FIELDS = ("market_analysis", "market_analysis_at", "tyre_estimate", "tyre_es
 
 # Bookkeeping that changes without any AI input changing (the PDF cache, the list bucket, view counters, the
 # report list attached for display): left out, so downloading a PDF never makes a result look stale.
-_NOT_INPUTS = {"photos", "_id", "report_orders_snapshot", "report_orders", "bucket", "updated_at", "last_viewed_at",
-               "view_count"}
+_NOT_INPUTS = {"photos", "thumbnail", "_id", "report_orders_snapshot", "report_orders", "bucket", "updated_at",
+               "last_viewed_at", "view_count"}
 
 
 def _fingerprint(sub: dict) -> str:

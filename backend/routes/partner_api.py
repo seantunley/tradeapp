@@ -738,7 +738,7 @@ async def partner_api_docs_pdf():
         pdf_bytes = await asyncio.to_thread(_build_partner_api_docs_pdf)
     except Exception as e:  # pragma: no cover
         logger.exception("partner_api docs PDF build failed")
-        raise HTTPException(500, f"Failed to build PDF: {e}")
+        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

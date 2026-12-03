@@ -87,6 +87,31 @@ class VehicleSubmission(BaseModel):
     photos: dict
     mileage: int
 
+    @field_validator("make", "model", "derivative", "colour", "vin", "engine_number", "fuel_type", "transmission", mode="before")
+    @classmethod
+    def _no_markup(cls, value):
+        """PDF paragraphs are markup (pdf_safety.py): angle brackets typed into a car's details would be read as
+        formatting on a TradeAPP document (#162). They become the look-alike quotation marks instead."""
+        return value.replace("<", "\u2039").replace(">", "\u203a") if isinstance(value, str) else value
+
+    @field_validator("photos")
+    @classmethod
+    def _photo_values(cls, photos: dict) -> dict:
+        """Each photo is uploaded image data (or a link to our own image host), never an address to fetch (#157)."""
+        from core.media_safety import MAX_PHOTOS, check_image_value
+        if len(photos or {}) > MAX_PHOTOS:
+            raise ValueError(f"at most {MAX_PHOTOS} photos")
+        for slot, value in (photos or {}).items():
+            check_image_value(value, f"photo '{str(slot)[:40]}'")
+        return photos
+
+    @field_validator("license_disk_photo")
+    @classmethod
+    def _disc_photo(cls, value):
+        from core.media_safety import check_image_value
+        check_image_value(value, "licence disc photo")
+        return value
+
     # Damage / paint — optional when the vehicle is unseen (we can't
     # know paint or accident history without inspecting).
     paint_evidence: Optional[bool] = None
@@ -124,6 +149,12 @@ class VehicleSubmission(BaseModel):
                 raise ValueError(f"reconditioning item {i + 1}: amount must be a number") from None
             if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
                 raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
+            from core.media_safety import MAX_RECON_PHOTOS, check_image_value
+            pics = item.get("photos") if isinstance(item.get("photos"), list) else []
+            if len(pics) > MAX_RECON_PHOTOS:
+                raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")
+            for pic in [*pics, item.get("photo")]:
+                check_image_value(pic, f"reconditioning item {i + 1} photo")
             clean.append({**item, "amount_zar": round(amount, 2)})
         return clean
 

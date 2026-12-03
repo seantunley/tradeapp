@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Dict
+import json
+from typing import Dict, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -10,7 +11,7 @@ from models.registration import DealershipUpdate
 from pydantic import BaseModel, Field
 
 from core import field_crypto
-from core.auth import get_current_user, get_user_flexible
+from core.auth import get_current_user, get_user_flexible, is_manager
 from core.config import BILLING_FEE_ZAR, logger
 from core.db import db
 from core.util import agreement_is_current, now_utc
@@ -38,8 +39,8 @@ NOTIFICATION_PREF_KEYS = {
 
 
 class RegisterPushBody(BaseModel):
-    platform: str
-    device_token: str
+    platform: Literal["ios", "android", "web"]
+    device_token: str = Field(..., min_length=1, max_length=4096)  # web: the browser's PushSubscription as JSON
 
 
 # ============ Billing agreement ============
@@ -68,13 +69,28 @@ async def agreement_accept(current: dict = Depends(get_current_user)):
 # ============ Push registration ============
 @router.post("/register-push", status_code=201)
 async def register_push(body: RegisterPushBody, current: dict = Depends(get_current_user)):
+    token = body.device_token
+    if body.platform == "web":
+        import web_push
+        try:  # only a real browser push service, stored in one canonical form so re-subscribing finds the same row
+            token = json.dumps(web_push.parse_subscription(token), sort_keys=True, separators=(",", ":"))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
     try:
         import push_direct  # device tokens are stored in Postgres
-        secret = await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=body.device_token)
+        secret = await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=token)
     except Exception:
         logger.exception("register-push failed")
         raise HTTPException(503, "Push notifications could not be enabled right now. Please try again later.")
-    return {"status": "registered", "device_secret": secret}
+    # device_token: what to keep for unregister/release (web: the canonical form stored here)
+    return {"status": "registered", "device_secret": secret, "device_token": token}
+
+
+@router.get("/push/web-key")
+async def web_push_key():
+    """The VAPID public key a browser subscribes with (#178); null when web push is switched off."""
+    import web_push
+    return {"public_key": web_push.public_key()}
 
 
 class UnregisterPushBody(BaseModel):
@@ -208,6 +224,17 @@ async def patch_my_dealership(
     updates = {k: v for k, v in incoming.items() if k in editable_fields}
     if not updates:
         raise HTTPException(400, "No editable fields supplied.")
+    # Where money is paid is a manager's decision (#159): managers sign in with a second factor, other users
+    # don't, so a borrowed or stolen staff session can't redirect a refund or a payment. The form sends every
+    # field, so a bank field only counts when its value differs from what is stored.
+    bank = {k for k in updates if k.startswith("bank_")}
+    if bank and not is_manager(current):
+        stored = field_crypto.present(await db.dealerships.find_one({"id": dealership_id}, {"_id": 0}) or {}, "bank_account_no")
+        if any((updates[k] or "") != (stored.get(k) or "") for k in bank):
+            raise HTTPException(403, "Only a manager at your dealership can change the bank details.")
+        updates = {k: v for k, v in updates.items() if k not in bank}
+        if not updates:
+            return {"dealership": stored}
     unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03: sealed, never stored plain
     updates["updated_at"] = now_utc()
 
