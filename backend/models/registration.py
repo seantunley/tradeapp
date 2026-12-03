@@ -6,7 +6,7 @@ shapes with no runtime logic, so moving them is safe as long as
 `server.py` (and any future route modules) re-imports them from here.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr
 
@@ -60,9 +60,15 @@ class AdminInviteUserRequest(BaseModel):
     referred_by_code: Optional[str] = None
 
 
+PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
+             "North West", "Western Cape")
+
+
 class DealershipUpdate(BaseModel):
     name: Optional[str] = None
     address: Optional[str] = None
+    # The dealership's province: its cars and covers show it (dealer portal redesign #211; set by admin).
+    province: Optional[Literal[PROVINCES]] = None  # type: ignore[valid-type]
     company_reg_no: Optional[str] = None
     vat_no: Optional[str] = None
     active: Optional[bool] = None

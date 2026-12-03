@@ -116,9 +116,8 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
             "deal.expired_at": now_iso,
             "deal.updated_at": now_iso,
             "deal.updated_by_name": "System (expired)",
-            # Clear any partial capture fields so the row renders as a
-            # clean "No Deal" and profit math short-circuits to 0.
-            "deal.purchase_price_zar": None,
+            # Clear any partial sale fields so the row renders as a clean
+            # "No Deal". The purchase price is the dealer's buy-in and stays.
             "deal.sold": None,
             "deal.recon_cost_zar": None,
             "deal.sale_price_zar": None,

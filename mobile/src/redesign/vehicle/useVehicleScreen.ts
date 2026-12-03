@@ -1,0 +1,96 @@
+/** Everything the redesigned vehicle screen shows, from the existing vehicle view model (data and actions unchanged). */
+import { useMemo, useState } from "react";
+
+import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsCard";
+import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { km, parseRand, rand } from "../format";
+import {
+  conditionLabel, liveCovers, marketLine, metaLine, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps, titleOf,
+  validLine, valuationOf, type Cover,
+} from "./model";
+import type { ReportRow, TabKey } from "./Tabs";
+import { useMarket } from "./useMarket";
+import { useOutcome } from "./useOutcome";
+
+const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "CT" };
+const SUB: Record<string, string> = {
+  kredo_vin_history: "Accident and claim records for this VIN",
+  kredo_cartrust: "Ownership, finance and microdot",
+};
+
+export function useVehicleScreen(view: VehicleDetailView) {
+  const v = view as any;
+  const sub = v.sub;
+  const covers: Cover[] = useMemo(() => liveCovers(v.coverOffers || []), [v.coverOffers]);
+  const stage = stageOf(sub, covers.length);
+  const valuation = valuationOf(sub);
+  const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
+  const [tab, setTab] = useState<TabKey>("market");
+  const market = useMarket(sub, tab === "market");
+  const [buyIn, setBuyIn] = useState<string | null>(null);
+  const savedBuyIn = sub?.deal?.purchase_price_zar ?? null;
+
+  const reportRows: ReportRow[] = useMemo(() => {
+    const ordered: Set<string> = v.orderedReportTypes;
+    const gate = (f: () => void) => () => (v.canOrderReports ? f() : v.showNoManagerAlert());
+    const rows: ReportRow[] = availableReportTypes(sub, v).map((type) => {
+      const existing = (sub.report_orders || []).find((r: any) => r.type === type);
+      const name = type === "outvin_spec" && v.outvinReportLabel ? v.outvinReportLabel : v.REPORT_CATALOG[type]?.name ?? type;
+      const delivered = existing?.status === "delivered";
+      return {
+        key: type, badge: BADGE[type] ?? "OPT", title: name, sub: SUB[type] ?? "Factory options for this VIN",
+        cta: delivered ? "View" : ordered.has(type) ? "Ordered" : v.orderingReportType === type ? "Ordering…" : "Order",
+        disabled: (ordered.has(type) && !delivered) || v.orderingReportType === type,
+        onPress: delivered ? () => v.setViewingReport(existing) : gate(() => v.setConfirmReport({ type, name })),
+      };
+    });
+    if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") {
+      const ct = v.cartrust;
+      rows.push({
+        key: "kredo_cartrust", badge: "CT", title: "CarTrust ownership report", sub: SUB.kredo_cartrust,
+        cta: ct?.status === "completed" ? "Open" : ct?.status === "pending" ? "Ordered" : "Order",
+        disabled: ct?.status === "pending" || v.cartrustLoading,
+        onPress: ct?.status === "completed" ? gate(v.openCartrust)
+          : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),
+      });
+    }
+    rows.push({ key: "pdf", badge: "PDF", title: "Valuation PDF", sub: "Offer, condition, tyre estimate and purchased reports",
+      cta: v.downloadingPdf ? "Preparing…" : "Download", disabled: !!v.downloadingPdf, onPress: v.handleDownloadPdf });
+    return rows;
+  }, [sub, v]);
+
+  const cond = conditionLabel(sub);
+  return {
+    v, sub, covers, stage, stageLabel: STAGE_LABEL[stage], valuation, outcome, tab, setTab, market, reportRows,
+    title: titleOf(sub),
+    reference: sub?.reference ?? "",
+    meta: metaLine(sub),
+    marketLine: marketLine(sub),
+    track: steps(sub, covers, stage),
+    validLine: validLine(sub),
+    committed: recordedOutcome(sub, covers),
+    canEdit: !!v.canEditDealerOffer,
+    condition: cond,
+    specs: [
+      { k: "Year", v: String(sub?.year_registered ?? sub?.year ?? "—") },
+      { k: "Mileage", v: km(sub?.mileage) },
+      { k: "Transmission", v: sub?.transmission || "—" },
+      { k: "Fuel", v: sub?.fuel_type || "—" },
+      { k: "Colour", v: sub?.colour || "—" },
+      { k: "Condition", v: cond || "—" },
+      { k: "Service history", v: serviceLabel(sub) || "—" },
+      { k: "Province", v: sub?.dealership_province || "—" },
+    ],
+    buyIn: {
+      text: buyIn ?? (savedBuyIn != null ? rand(savedBuyIn) : ""),
+      onChange: (s: string) => setBuyIn(s),
+      dirty: buyIn != null && parseRand(buyIn) !== savedBuyIn,
+      save: async () => { if (await outcome.saveBuyIn(parseRand(buyIn ?? ""))) setBuyIn(null); },
+      saved: savedBuyIn,
+    },
+    openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },
+    openPhoto: (uri: string) => v.setCarouselIdx(Math.max(0, v.carouselPhotos.findIndex((p: any) => p.uri === uri))),
+  };
+}
+
+export type VehicleScreen = ReturnType<typeof useVehicleScreen>;

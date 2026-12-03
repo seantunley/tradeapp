@@ -29,8 +29,8 @@ from __future__ import annotations
 import uuid
 
 from pymongo.errors import DuplicateKeyError
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
@@ -304,6 +304,23 @@ class CoverOfferIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
     price_zar: StrictInt
     note: Optional[str] = Field(default=None, max_length=COVER_NOTE_MAX)
+    # The cover's terms, chosen on Give cover (dealer portal redesign #211). Older covers count as subject to view.
+    terms: Literal["subject_to_view", "firm"] = "subject_to_view"
+
+
+# A cover stays open 14 days from when its dealer last placed it (README §5; #211).
+COVER_OPEN_DAYS = 14
+
+
+def cover_expires_at(cover: dict) -> Optional[str]:
+    placed = cover.get("updated_at") or cover.get("created_at")
+    try:
+        at = datetime.fromisoformat(placed)
+    except (TypeError, ValueError):
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return (at + timedelta(days=COVER_OPEN_DAYS)).isoformat()
 
 
 @router.post("/submissions/{sub_id}/covers")
@@ -360,6 +377,7 @@ async def place_cover_offer(
             {"$set": {
                 "price_zar": price,
                 "note": note,
+                "terms": payload.terms,
                 "updated_at": now_iso,
                 "history": prev_history,
             }},
@@ -387,6 +405,7 @@ async def place_cover_offer(
             "agent_dealership_id": current.get("dealership_id"),
             "price_zar": price,
             "note": note,
+            "terms": payload.terms,
             "status": "active",
             "created_at": now_iso,
             "updated_at": now_iso,
@@ -526,18 +545,22 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             }
     # Attach dealership names in one batch.
     dship_ids = list({a["dealership_id"] for a in agents.values() if a.get("dealership_id")})
-    dship_map: dict[str, str] = {}
+    dship_map: dict[str, dict] = {}
     if dship_ids:
         async for d in db.dealerships.find(
-            {"id": {"$in": dship_ids}}, {"_id": 0, "id": 1, "name": 1},
+            {"id": {"$in": dship_ids}}, {"_id": 0, "id": 1, "name": 1, "province": 1},
         ):
-            dship_map[d["id"]] = d.get("name") or ""
+            dship_map[d["id"]] = d
     for c in covers:
         a = agents.get(c["agent_user_id"], {})
+        d = dship_map.get(a.get("dealership_id") or "") or {}
         c["agent_name"] = a.get("name")
         c["agent_phone"] = a.get("phone")
-        c["agent_dealership_name"] = dship_map.get(a.get("dealership_id") or "")
+        c["agent_dealership_name"] = d.get("name") or ""
+        c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
+        c["terms"] = c.get("terms") or "subject_to_view"
+        c["expires_at"] = cover_expires_at(c)
     return {"covers": covers}
 
 

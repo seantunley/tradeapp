@@ -43,6 +43,23 @@ export type ReportCatalog = Record<
   { name: string }
 >;
 
+export type ReportSupport = Pick<VinLinkedReportsCardProps, "isBimmerSupported" | "isMbSupported" | "isOutvinSupported"
+  | "isLandroverSupported" | "isPorscheSupported" | "isFerrariSupported">;
+
+/** The VIN reports a vehicle can have, by make and VIN. Aug 2026: Lightstone Verification / Repair and CarVertical
+ *  were removed from the catalog (never wired to a real API); historical orders still render via ReportModals.tsx. */
+export function availableReportTypes(sub: Pick<Submission, "vin">, s: ReportSupport): ReportOrder["type"][] {
+  const types: ReportOrder["type"][] = [];
+  if (s.isBimmerSupported) types.push("bmw_options");
+  if (s.isMbSupported) types.push("mb_options");
+  if (s.isOutvinSupported) types.push("outvin_spec");
+  if (s.isLandroverSupported) types.push("landrover_osh");
+  if (s.isPorscheSupported) types.push("porsche_vin");
+  if (s.isFerrariSupported) types.push("ferrari_vin");
+  if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") types.push("kredo_vin_history");
+  return types;
+}
+
 export type VinLinkedReportsCardProps = {
   sub: Submission;
   isAdmin: boolean;
@@ -170,23 +187,9 @@ export function VinLinkedReportsCard({
             </>
           )}
 
-          {((): ReportOrder["type"][] => {
-            // Aug 2026: Lightstone Verification / Repair and CarVertical
-            // removed from the catalog — those integrations were never
-            // wired to a real API. Historical orders keep rendering
-            // via ReportModals.tsx so no data is lost.
-            const baseTypes: ReportOrder["type"][] = [];
-            if (isBimmerSupported) baseTypes.push("bmw_options");
-            if (isMbSupported) baseTypes.push("mb_options");
-            if (isOutvinSupported) baseTypes.push("outvin_spec");
-            if (isLandroverSupported) baseTypes.push("landrover_osh");
-            if (isPorscheSupported) baseTypes.push("porsche_vin");
-            if (isFerrariSupported) baseTypes.push("ferrari_vin");
-            if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") {
-              baseTypes.push("kredo_vin_history");
-            }
-            return baseTypes;
-          })()
+          {availableReportTypes(sub, {
+            isBimmerSupported, isMbSupported, isOutvinSupported, isLandroverSupported, isPorscheSupported, isFerrariSupported,
+          })
             .filter((t) => (!isAdmin && !isCoverMode) || orderedReportTypes.has(t))
             .map((t) => {
               const meta = reportCatalog[t];

@@ -28,8 +28,13 @@ type DealershipStub = {
   address?: string;
   company_reg_no?: string | null;
   vat_no?: string | null;
+  province?: string | null;
   accounts_contact?: Contact;
 };
+
+/** The dealership's province: dealers see it on its cars and covers (dealer portal redesign #211). */
+const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
+  "North West", "Western Cape"];
 
 // ---------------------------------------------------------------------------
 // Batch C2b — Web admin cockpit charcoal palette.
@@ -82,6 +87,7 @@ export default function EditDealershipDetailsModal({
         address: d?.address || "",
         company_reg_no: d?.company_reg_no || "",
         vat_no: d?.vat_no || "",
+        province: d?.province || null,
         accounts_contact_name: c.name || "",
         accounts_contact_phone: c.phone || "",
         accounts_contact_email: c.email || "",
@@ -109,6 +115,7 @@ export default function EditDealershipDetailsModal({
           address: values.address?.trim(),
           company_reg_no: values.company_reg_no?.trim() || null,
           vat_no: values.vat_no?.trim() || null,
+          ...(values.province ? { province: values.province } : {}),
           accounts_contact_name: values.accounts_contact_name?.trim() || null,
           accounts_contact_phone: values.accounts_contact_phone?.trim() || null,
           accounts_contact_email: values.accounts_contact_email?.trim() || null,
@@ -163,6 +170,23 @@ export default function EditDealershipDetailsModal({
             <View style={{ flexDirection: "row", gap: 10 }}>
               <Field label="Company reg no." value={values.company_reg_no} onChangeText={(v: string) => set("company_reg_no", v)} styles={styles} style={{ flex: 1 }} />
               <Field label="VAT no." value={values.vat_no} onChangeText={(v: string) => set("vat_no", v)} styles={styles} style={{ flex: 1 }} />
+            </View>
+            <Text style={styles.formLabel}>Province</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+              {PROVINCES.map((p) => {
+                const on = values.province === p;
+                return (
+                  <TouchableOpacity
+                    key={p}
+                    testID={`edit-dealership-province-${p}`}
+                    onPress={() => set("province", p)}
+                    style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1,
+                      borderColor: on ? colors.text : colors.border, backgroundColor: on ? colors.text : "transparent" }}
+                  >
+                    <Text style={{ fontSize: 12, color: on ? colors.bg : colors.text }}>{p}</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
             <Text style={[styles.formLabel, { marginTop: spacing.md, marginBottom: 6 }]}>Accounts contact</Text>
             <Field label="Full name" value={values.accounts_contact_name} onChangeText={(v: string) => set("accounts_contact_name", v)} styles={styles} placeholder="e.g. Jane Smith" testID="edit-dealership-contact-name" />

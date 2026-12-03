@@ -5,14 +5,16 @@ import { Link, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { body } from "./fonts";
-import { TABS, activeTab } from "./nav";
+import { TABS, activeTab, hidesTabBar } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { useTokens } from "./tokens";
 
 export function TabBar() {
   const t = useTokens();
   const insets = useSafeAreaInsets();
-  const active = activeTab(usePathname() || "/");
+  const path = usePathname() || "/";
+  const active = activeTab(path);
+  if (hidesTabBar(path)) return null;
   return (
     <View style={[s.bar, { backgroundColor: t.bg, borderTopColor: t.divider, paddingBottom: Math.max(insets.bottom, 22) }]}>
       {TABS.map((i) => {

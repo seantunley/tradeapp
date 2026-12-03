@@ -154,6 +154,37 @@ def test_deal_rules_permissions_and_ai_access(monkeypatch):
     assert perms["is_manager"] is True and perms["is_cover_agent"] is True and perms["is_pricing_agent"] is True
 
 
+def test_recording_an_outcome(monkeypatch):
+    """Redesign (#211): buy-in at any time and kept; deal done names a buyer and accepts that cover (the rest close);
+    no deal takes one of the reasons and reopens the covers."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        await db.cover_offers.insert_many([
+            {"id": "c1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 120000, "status": "active"},
+            {"id": "c2", "submission_id": "sub-b", "agent_user_id": "uz", "price_zar": 110000, "status": "active"},
+            {"id": "cx", "submission_id": "other", "agent_user_id": "ua", "price_zar": 1, "status": "active"}])
+        h = auth(tokens["b"])
+        patch = lambda body: api.patch("/api/submissions/sub-b/deal", headers=h, json=body)  # noqa: E731
+        out = {"buy-in alone": (await patch({"purchase_price_zar": 100000})).status_code}
+        out["other car's cover"] = (await patch({"done": True, "buyer": {"kind": "cover", "cover_id": "cx"}})).status_code
+        done = await patch({"done": True, "sold": True, "sale_price_zar": 118000, "buyer": {"kind": "cover", "cover_id": "c1"}})
+        out["done"] = done.status_code
+        statuses = lambda: db.cover_offers.find({"submission_id": "sub-b"}, {"_id": 0}).to_list(None)  # noqa: E731
+        covers = {c["id"]: c["status"] for c in await statuses()}
+        out["bad reason"] = (await patch({"done": False, "no_deal_reason": "Bored"})).status_code
+        no = (await patch({"done": False, "no_deal_reason": "Covers too low"})).json()["deal"]
+        reopened = {c["id"]: c["status"] for c in await statuses()}
+        return out, done.json()["deal"], covers, no, reopened
+
+    out, done, covers, no, reopened = run(monkeypatch, scenario)
+    assert out == {"buy-in alone": 200, "other car's cover": 400, "done": 200, "bad reason": 400}
+    assert done["buyer"] == {"kind": "cover", "cover_id": "c1"} and done["sale_price_zar"] == 118000
+    assert covers == {"c1": "accepted", "c2": "closed"}
+    assert no["done"] is False and no["no_deal_reason"] == "Covers too low" and no["buyer"] is None
+    assert no["purchase_price_zar"] == 100000 and no["sale_price_zar"] is None  # the buy-in stays; the sale goes
+    assert reopened == {"c1": "active", "c2": "active"}
+
+
 def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
     monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
