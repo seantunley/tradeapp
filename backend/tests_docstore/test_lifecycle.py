@@ -73,33 +73,94 @@ def test_overall_condition_and_recon_area(monkeypatch):
     assert long == 422 and unseen["overall_condition"] is None
 
 
+ACCESS_FORM = {"first_name": "Dave", "surname": "Naidoo", "dealership": "Northcliff Motors & Co", "email": "Dave@North.co.za",
+               "mobile": "082 555 0142", "province": "Gauteng", "role": "Used car manager", "referral_code": "north-4471"}
+
+
 def test_request_dealer_access(monkeypatch):
     """#211 step 8: a dealer access request is stored and emailed to support, escaped; fields are plain one-liners;
-    the same email can't flood the team."""
-    sent = []
+    the same email can't flood the team. #241: the email goes through notify_outbox, so a failed send is retried and
+    then kept as a dead letter, never lost; requests and their emails are deleted after the retention period."""
+    sent, ok = [], [True]
 
     async def fake_send(**kw):
         sent.append(kw)
-        return True
-    form = {"first_name": "Dave", "surname": "Naidoo", "dealership": "Northcliff Motors & Co", "email": "Dave@North.co.za",
-            "mobile": "082 555 0142", "province": "Gauteng", "role": "Used car manager", "referral_code": "north-4471"}
+        return ok[0]
+    form = ACCESS_FORM
 
     async def scenario(api, tokens, db):
-        from core import util
+        from datetime import datetime, timedelta, timezone
+        from core import notify_outbox, util
+        from routes import access_requests
         monkeypatch.setattr(util, "send_email", fake_send)
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
         r = {"ok": (await api.post("/api/access-requests", json=form)).status_code}
         r["markup"] = (await api.post("/api/access-requests", json={**form, "first_name": "<b>x</b>"})).status_code
         r["role"] = (await api.post("/api/access-requests", json={**form, "role": "Owner"})).status_code
+        await notify_outbox.drain()
+        ok[0] = False  # the provider refuses the next one
         r["second"] = (await api.post("/api/access-requests", json=form)).status_code
         r["third"] = (await api.post("/api/access-requests", json=form)).status_code
-        r["stored"] = await db.access_requests.find_one({"email": "dave@north.co.za"})
+        await notify_outbox.drain()
+        stored = await db.access_requests.find({"email": "dave@north.co.za"}, {"_id": 0}).sort("created_at", 1).to_list(None)
+        r["stored"] = stored
+        r["outbox"] = [await db.notify_outbox.find_one({"id": s["email_outbox_id"]}) for s in stored]
+        # The failing one keeps being retried, then stays in the outbox as a dead letter.
+        await db.notify_outbox.update_one({"id": stored[1]["email_outbox_id"]},
+                                          {"$set": {"attempts": notify_outbox.MAX_ATTEMPTS - 1, "next_at": "2000-01-01T00:00:00+00:00"}})
+        await notify_outbox.drain()
+        r["dead"] = (await db.notify_outbox.find_one({"id": stored[1]["email_outbox_id"]}))["status"]
+        # Retention: past its purge date, a request and its email are deleted; others are kept.
+        old = (datetime.now(timezone.utc) - timedelta(days=access_requests.RETENTION_DAYS + 1)).isoformat()
+        await db.access_requests.update_one({"id": stored[0]["id"]}, {"$set": {"purge_at": old}})
+        await db.notify_outbox.update_one({"id": stored[0]["email_outbox_id"]}, {"$set": {"created_at": old}})
+        await access_requests.purge_expired()
+        r["kept"] = [s["id"] for s in await db.access_requests.find({}, {"id": 1}).to_list(None)]
+        r["kept outbox"] = [o["id"] for o in await db.notify_outbox.find({}, {"id": 1}).to_list(None)]
         return r
 
     r = run(monkeypatch, scenario)
     assert r["ok"] == 201 and r["second"] == 201 and r["third"] == 429
     assert r["markup"] == 422 and r["role"] == 422
-    assert r["stored"]["referral_code"] == "NORTH-4471" and r["stored"]["status"] == "new"
-    assert sent and sent[0]["subject"] == "Dealer access request: Northcliff Motors & Co" and "Northcliff Motors &amp; Co" in sent[0]["html"]
+    first, second = r["stored"]
+    assert first["referral_code"] == "NORTH-4471" and first["status"] == "new"
+    assert first["purge_at"] > first["created_at"]
+    assert sent[0]["subject"] == "Dealer access request: Northcliff Motors & Co" and "Northcliff Motors &amp; Co" in sent[0]["html"]
+    assert r["outbox"][0]["status"] == "sent"
+    assert r["outbox"][1]["status"] == "pending" and r["outbox"][1]["last_error"] == "sender said no"
+    assert r["dead"] == "dead"
+    assert r["kept"] == [second["id"]] and r["kept outbox"] == [second["email_outbox_id"]]
+
+
+def test_access_request_limits_hold_in_parallel(monkeypatch):
+    """#241: requests sent at the same moment can't pass the per-address or per-email limit, and the daily total is
+    bounded; a refused request stores nothing and queues no email."""
+    def post(api, i, ip, email):
+        return api.post("/api/access-requests", headers={"X-Forwarded-For": ip},
+                        json={**ACCESS_FORM, "email": email, "first_name": f"D{i}"})
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        import docstore
+        from core import notify_outbox
+        from routes import access_requests
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        await docstore.prepare(db, ["access_requests", "notify_outbox"])  # as server start does
+        r = {"one address": [x.status_code for x in await asyncio.gather(
+            *(post(api, i, "10.0.0.1", f"d{i}@a.co.za") for i in range(8)))]}
+        r["one email"] = [x.status_code for x in await asyncio.gather(
+            *(post(api, i, f"10.0.1.{i}", "same@b.co.za") for i in range(6)))]
+        monkeypatch.setattr(access_requests, "ALL_PER_DAY", await db.access_requests.count_documents({}) + 1)
+        r["total"] = [(await post(api, i, f"10.0.2.{i}", f"t{i}@c.co.za")).status_code for i in range(2)]
+        r["stored"] = await db.access_requests.count_documents({})
+        r["emails"] = await db.notify_outbox.count_documents({"id": {"$regex": "^access-request:"}})
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert sorted(r["one address"]) == [201] * 5 + [429] * 3
+    assert sorted(r["one email"]) == [201] * 2 + [429] * 4
+    assert r["total"] == [201, 429]
+    assert r["stored"] == r["emails"] == 5 + 2 + 1
 
 
 def test_cover_offer_gating(monkeypatch):
