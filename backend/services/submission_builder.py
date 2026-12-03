@@ -282,6 +282,7 @@ async def _build_submission_doc(
         "factory_warranty": (payload.factory_warranty_status == "active"),
         # Photos & mileage
         "mileage": payload.mileage,
+        "body_type": payload.body_type,  # #211
         "photos": photos_uploaded,
         "thumbnail": list_thumbnail,
         "status": "pending",

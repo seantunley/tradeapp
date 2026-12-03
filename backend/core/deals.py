@@ -11,6 +11,17 @@ from core.config import ARCHIVE_AFTER_DAYS
 from core.db import db
 
 
+def open_until(sub: dict) -> Optional[str]:
+    """When the car archives: its valuation stops holding and it stops taking covers (ARCHIVE_AFTER_DAYS from
+    submission, as compute_bucket below). Shown as "Valuation valid N more days" and a car's time left (#211)."""
+    try:
+        made = datetime.fromisoformat(sub.get("created_at") or sub.get("submitted_at"))
+    except (TypeError, ValueError):
+        return None
+    made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+    return (made + timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat()
+
+
 def compute_bucket(sub: dict) -> str:
     """Return 'incoming', 'priced', 'archived' or 'retracted' based on
     status + created_at age.

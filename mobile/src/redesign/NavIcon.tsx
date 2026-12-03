@@ -20,6 +20,9 @@ const ICONS = {
   chevron: [["p", "m9 18 6-6-6-6"]],
   back: [["p", "m15 18-6-6 6-6"]],
   clock: [["c", 12, 12, 10], ["p", "M12 6v6l4 2"]],
+  search: [["c", 11, 11, 8], ["p", "m21 21-4.3-4.3"]],
+  down: [["p", "m6 9 6 6 6-6"]],
+  filter: [["p", "M3 6h18"], ["p", "M7 12h10"], ["p", "M10 18h4"]],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICONS;

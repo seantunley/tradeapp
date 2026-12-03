@@ -29,7 +29,7 @@ from __future__ import annotations
 import uuid
 
 from pymongo.errors import DuplicateKeyError
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -100,6 +100,45 @@ async def require_pricing_agent(current: dict = Depends(get_current_user)) -> di
     return current
 
 
+# The fields a Give cover list row reads (redesign #211: body type, condition ratings, province and time left).
+_LIST_FIELDS = {
+    "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1, "derivative_name": 1, "year_of_production": 1,
+    "year_registered": 1, "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1, "fuel_type": 1,
+    "transmission": 1, "created_at": 1, "priced_at": 1, "body_type": 1, "dealership_id": 1, "mechanical_condition": 1,
+    "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1,
+}
+
+
+async def _list_cards(subs: list) -> dict:
+    """List rows by submission id: the allowlisted card plus its dealership's province and when it stops taking covers."""
+    from core.deals import open_until
+    ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
+    province = {d["id"]: d.get("province") for d in await db.dealerships.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
+    return {s["id"]: cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
+                                           "open_until": open_until(s)}) for s in subs}
+
+
+# "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least
+# 30 minutes after the last; reloading within that keeps the same cars marked new.
+VISIT_GAP = timedelta(minutes=30)
+
+
+async def _visit_baseline(user: dict, visiting: bool) -> Optional[str]:
+    prev, last = user.get("cover_visit_prev"), user.get("cover_visit_last")
+    if not visiting:
+        return prev
+    now = datetime.now(timezone.utc)
+    try:
+        recent = last and now - datetime.fromisoformat(last) < VISIT_GAP
+    except ValueError:
+        recent = False
+    if not recent:
+        prev = last
+        await db.users.update_one({"id": user["id"]}, {"$set": {"cover_visit_prev": prev, "cover_visit_last": now.isoformat()}})
+    return prev
+
+
 @router.get("/cover/declined-submissions")
 async def list_declined_cover_submissions(
     current: dict = Depends(require_pricing_agent),
@@ -135,13 +174,9 @@ async def list_declined_cover_submissions(
             "status": {"$in": ["pending", "priced"]},
             "dealership_id": {"$nin": my_dealerships},
         },
-        {
-            "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
-            "derivative_name": 1, "year_of_production": 1, "year_registered": 1,
-            "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1,
-            "fuel_type": 1, "transmission": 1, "created_at": 1,
-        },
+        _LIST_FIELDS,
     ).to_list(2000)
+    cards = await _list_cards(subs)
 
     # Exclude subs the agent has now covered (edge case — the auto-clear
     # in list_cover_submissions would normally have already removed the
@@ -158,7 +193,7 @@ async def list_declined_cover_submissions(
     for s in subs:
         if s["id"] in covered_ids:
             continue
-        card = cover_view.list_card(s)  # allowlisted fields, one checked photo as the thumbnail
+        card = cards[s["id"]]  # allowlisted fields, one checked photo as the thumbnail
         card["declined_at"] = declined_at_by_id.get(s["id"])
         ordered[s["id"]] = card
 
@@ -167,8 +202,9 @@ async def list_declined_cover_submissions(
 
 
 @router.get("/cover/submissions")
-async def list_cover_submissions(current: dict = Depends(require_pricing_agent)):
-    """List submissions available for a pricing agent to price.
+async def list_cover_submissions(visit: bool = False, current: dict = Depends(require_pricing_agent)):
+    """List submissions available for a pricing agent to price. `visit=1` (Give cover opened) records the visit;
+    `last_visit_at` is the one before it, for "New since your last visit" (#211).
 
     Rules: status in {pending, priced}, not a draft, and NOT owned by
     this agent's dealership (they can't cover their own stock). Any
@@ -189,14 +225,10 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
             "status": {"$in": ["pending", "priced"]},
             "dealership_id": {"$nin": my_dealerships},
         },
-        {
-            "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
-            "derivative_name": 1, "year_of_production": 1, "year_registered": 1,
-            "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1,
-            "fuel_type": 1, "transmission": 1, "created_at": 1,
-        },
+        _LIST_FIELDS,
     ).sort("created_at", -1)
     subs = await cursor.to_list(500)
+    cards = await _list_cards(subs)
     # Attach my own cover for each (if any) — so the UI can flip the
     # button to "Cover placed · R<amount>".
     my_covers = await db.cover_offers.find(
@@ -228,8 +260,8 @@ async def list_cover_submissions(current: dict = Depends(require_pricing_agent))
         if sid in declined_ids:
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
-        filtered.append({**cover_view.list_card(s), "my_cover": None})
-    return {"submissions": filtered}
+        filtered.append({**cards[sid], "my_cover": None})
+    return {"submissions": filtered, "last_visit_at": await _visit_baseline(current, visit)}
 
 
 @router.post("/cover/submissions/{sub_id}/decline")
@@ -453,14 +485,10 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
     sub_ids = [c["submission_id"] for c in my_covers if c.get("submission_id")]
     subs = await db.submissions.find(
         {"id": {"$in": sub_ids}},
-        {
-            "_id": 0, "id": 1, "reference": 1, "make_name": 1, "model_name": 1,
-            "derivative_name": 1, "year_of_production": 1, "year_registered": 1,
-            "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1,
-            "fuel_type": 1, "transmission": 1, "created_at": 1, "priced_at": 1,
-        },
+        _LIST_FIELDS,
     ).to_list(2000)
     subs_by_id = {s["id"]: s for s in subs}
+    cards = await _list_cards(subs)
     out: list = []
     for c in my_covers:
         sid = c.get("submission_id")
@@ -468,7 +496,7 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
         if not s:
             # Sub was hard-deleted after the cover was placed. Skip.
             continue
-        out.append({**cover_view.list_card(s), "my_cover": c})  # another dealership's car: allowlisted fields
+        out.append({**cards[sid], "my_cover": c})  # another dealership's car: allowlisted fields
     return {"submissions": out}
 
 

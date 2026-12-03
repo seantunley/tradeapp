@@ -1,3 +1,5 @@
+import { REDESIGN } from "@/src/redesign/tokens";
+import { GiveRedesign } from "@/src/redesign/give/GiveRedesign";
 import { manualMonitoring } from "@/src/features/operations/economy";
 /**
  * Give Cover — pricing-agent workspace.
@@ -32,7 +34,12 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { type CoverSub, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
 import { styles } from "@/src/features/cover/styles";
 
+/** Dealer portal redesign (#211): the new browse when the flag is on; otherwise today's screen. */
 export default function GiveCoverScreen() {
+  return REDESIGN ? <GiveRedesign /> : <LegacyGiveCover />;
+}
+
+function LegacyGiveCover() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
