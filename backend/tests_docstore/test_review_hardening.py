@@ -138,16 +138,17 @@ def test_cover_rules(monkeypatch):
         for name, price in {"R1": 1, "huge": 10**15, "fraction": 99.9, "true": True, "text": "50000"}.items():
             r[name] = (await cover_("s-live", price_zar=price)).status_code
         r["long note"] = (await cover_("s-live", price_zar=200000, note="x" * 1001)).status_code
-        r["charged so far"] = await db.report_orders.count_documents({"type": "cover_offer"})
+        r["covers so far"] = await db.cover_offers.count_documents({"agent_user_id": "ua"})
         r["placed"] = (await cover_("s-live", price_zar=200000, note="ok")).status_code
         r["raised"] = (await cover_("s-live", price_zar=210000)).status_code
         r["lowered"] = (await cover_("s-live", price_zar=150000)).status_code
-        r["charged"] = await db.report_orders.count_documents({"type": "cover_offer"})
+        r["covers"] = await db.cover_offers.count_documents({"agent_user_id": "ua"})
+        r["fee rows"] = await db.report_orders.count_documents({})
         return r
 
     r = run(monkeypatch, scenario)
     assert r == {"archived": 409, "retracted": 409, "R1": 400, "huge": 400, "fraction": 422, "true": 422, "text": 422, "long note": 422,
-                 "charged so far": 0, "placed": 200, "raised": 200, "lowered": 200, "charged": 1}
+                 "covers so far": 0, "placed": 200, "raised": 200, "lowered": 200, "covers": 1, "fee rows": 0}
     assert [title for _, title in pushes] == ["New Cover Offer", "Cover reduced"] and pushes[1][0] == ["ub"]
 
 
