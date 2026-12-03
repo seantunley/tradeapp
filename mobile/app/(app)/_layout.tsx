@@ -270,9 +270,12 @@ export default function AppLayout() {
   );
 }
 
-/** Redesign: every dealer page sits in the top bar's centred 1280 column; the background still fills the window. */
+/**
+ * Redesign: every dealer page sits in the top bar's centred 1280 column (each page sets its own side padding); the
+ * background still fills the window.
+ */
 const layoutStyles = StyleSheet.create({
-  column: { width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center", paddingHorizontal: COLUMN.padX },
+  column: { width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
 });
 
 // =====================================================================

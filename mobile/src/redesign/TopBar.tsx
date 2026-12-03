@@ -1,4 +1,4 @@
-/** Desktop top bar (README §3, prototype #wide): logo block, seven menu items, Help pill and avatar, in the 1280 column. */
+/** Desktop top bar (README §3, the 1180 frames): logo block, seven menu items, Help pill and avatar, in the 1280 column. */
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname } from "expo-router";
@@ -87,7 +87,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 22,
     paddingVertical: 14,
-    paddingHorizontal: COLUMN.padX,
+    paddingHorizontal: COLUMN.barPadX,
   },
   logo: { alignItems: "center", gap: 4 },
   portal: body(600),
