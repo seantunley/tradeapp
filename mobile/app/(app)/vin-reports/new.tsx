@@ -22,8 +22,8 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { storage } from "@/src/utils/storage";
-import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY } from "../scan";
+import { useAuth } from "@/src/context/AuthContext";
+import { takeScan } from "@/src/features/scan/discScan";
 
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
@@ -31,7 +31,6 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
-import { useAuth } from "@/src/context/AuthContext";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 
@@ -52,6 +51,7 @@ export default function VinReportsNewEntry() {
 }
 
 function VinReportsNewScreen() {
+  const owner = useAuth().user?.id;
   const colors = useThemeColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ orderId?: string }>();
@@ -127,12 +127,10 @@ function VinReportsNewScreen() {
         //   • SCAN_BUFFER_KEY  → raw barcode payload (live camera path).
         //     Fed through `decodeLicenseDisk()` client-side. Older callers
         //     with only a VIN string also land here.
-        const parsedRaw = await storage.getItem<string>(SCAN_PARSED_KEY, "");
-        const buf = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
-        let parsed: any = null;
-        if (parsedRaw) {
-          try { parsed = JSON.parse(parsedRaw); } catch { parsed = null; }
-        }
+        // Taken and removed in one step, for this user only (#240).
+        const scan = await takeScan(owner, "vinReports");
+        const buf = scan?.raw ?? "";
+        let parsed: any = scan?.parsed ?? null;
         if (!parsed && buf) {
           try { parsed = decodeLicenseDisk(buf); } catch { parsed = null; }
         }
@@ -170,15 +168,9 @@ function VinReportsNewScreen() {
         if (scannedPlate) {
           setCtPlate((prev) => prev || scannedPlate.toUpperCase());
         }
-        // Only clear the buffers if we actually consumed something so a
-        // deep-linked entry with no scan sitting in storage stays quiet.
-        if (parsed || buf) {
-          await storage.removeItem(SCAN_BUFFER_KEY);
-          await storage.removeItem(SCAN_PARSED_KEY);
-        }
       } catch { /* no-op */ }
     })();
-  }, [makes, selectedMake]));
+  }, [makes, selectedMake, owner]));
 
   const filteredMakes = useMemo(() => {
     if (!makeQuery.trim()) return makes;

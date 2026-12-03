@@ -10,6 +10,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
+import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { useScopedLoad } from "../useScopedLoad";
@@ -19,6 +20,7 @@ export type { Order } from "./model";
 
 export function useVinReports() {
   const router = useRouter();
+  const owner = useAuth().user?.id;
   const orders = useScopedLoad(async () => {
     const r: any = await apiFetch("/api/vin-reports/mine");
     return (Array.isArray(r?.orders) ? r.orders : []) as Order[];
@@ -60,10 +62,10 @@ export function useVinReports() {
     return () => { live = false; };
   }, [make, tries]);
 
-  // A disc scanned for this form (TODO on cascade: takeScan(user.id, "vinReports") from #225).
+  // A disc scanned for this form, left for this user on this screen (takeScan, #225).
   useFocusEffect(useCallback(() => {
     let live = true;
-    takeScannedDisc().then((d) => {
+    takeScannedDisc(owner).then((d) => {
       if (!live || !d) return;
       if (d.vin) setVin(d.vin);
       if (d.plate) setPlate((p) => p || d.plate);
@@ -72,7 +74,7 @@ export function useVinReports() {
       setDone(null);
     }).catch(() => {});
     return () => { live = false; };
-  }, [makes]));
+  }, [makes, owner]));
 
   const ready = !!make && avail?.make === make && !avail.failed;
   const reports = ready ? avail!.list : [];

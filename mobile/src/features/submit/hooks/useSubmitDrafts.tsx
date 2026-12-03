@@ -55,9 +55,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     reloadDrafts,
     resetAll,
     collectDraftPayload,
+    bumpForm,
   } = prev;
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
+    bumpForm();
     setMake(d.make_name ?? null);
     setFuelType(d.fuel_type ?? null);
     setYearOfProduction(d.year_of_production ?? null);
@@ -134,7 +136,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         ? d.service_plan_status
         : null,
     );
-  }, []);
+  }, [bumpForm]);
   // Load draft when navigated to with ?draft=<id>. Runs once on mount / when id changes.
   useEffect(() => {
     const id = params?.draft;
