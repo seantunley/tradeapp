@@ -73,6 +73,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setResubmitFromRef,
     manualEntry,
     setManualEntry,
+    bumpForm,
   } = prev;
   const pickPhoto = async (key: PhotoKey) => {
     const b64 = await promptPickImage();
@@ -238,6 +239,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   // it (previously it would still be filled with the just-submitted
   // vehicle's data — visually looked like a duplicate submission).
   const resetForm = () => {
+    bumpForm();
     setMake(null); setFuelType(null); setYearOfProduction(null); setTransmission(null);
     setModel(null); setDerivative(null); setYearRegistered(null);
     setLicenseDisk(null); setLicenseDiskInfo(null); setLicenseDiskPhoto(null);
