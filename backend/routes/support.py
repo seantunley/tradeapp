@@ -1,19 +1,38 @@
 """Support's "Send feedback" (#211 step 8; owner's decision): emailed to TradeAPP's support address with who sent it and
-from which page. Nothing is stored. Signed-in dealers only, a few a day each."""
+from which page. The message is not stored. Signed-in dealers only, PER_DAY a day each, counted in the database (one
+row per dealer per UTC day, taken under a lock, so restarts and replicas share it; rows older than KEEP_DAYS go)."""
 from __future__ import annotations
 
 import html
-from datetime import date
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.auth import get_current_user
 from core.config import SUPPORT_EMAIL
+from core.db import db
+import docstore
 
 router = APIRouter()
 PER_DAY = 10
-_sent: dict[tuple[str, date], int] = {}  # ponytail: per-process count, resets on restart; store it if abuse shows up
+KEEP_DAYS = 2
+TOO_MANY = "Thanks, we've had a lot from you today. Please try again tomorrow."
+
+
+async def _take_quota(user_id: str) -> None:
+    """Count one send against today's quota, or refuse (429). The lock makes simultaneous sends queue, so the
+    check and the count can't interleave."""
+    today = datetime.now(timezone.utc).date()
+    key = f"{user_id}:{today.isoformat()}"
+    async with docstore.transaction(db):
+        await docstore.lock("support-feedback:" + user_id)
+        row = await db.support_feedback_quota.find_one({"id": key}, {"_id": 0, "count": 1}) or {}
+        if (row.get("count") or 0) >= PER_DAY:
+            raise HTTPException(429, TOO_MANY)
+        await db.support_feedback_quota.update_one(
+            {"id": key}, {"$inc": {"count": 1}, "$set": {"user_id": user_id, "day": today.isoformat()}}, upsert=True)
+    await db.support_feedback_quota.delete_many({"day": {"$lt": (today - timedelta(days=KEEP_DAYS)).isoformat()}})
 
 
 class FeedbackIn(BaseModel):
@@ -24,12 +43,9 @@ class FeedbackIn(BaseModel):
 
 @router.post("/support/feedback")
 async def send_feedback(body: FeedbackIn, current: dict = Depends(get_current_user)):
-    key = (current["id"], date.today())
-    if _sent.get(key, 0) >= PER_DAY:
-        raise HTTPException(429, "Thanks, we've had a lot from you today. Please try again tomorrow.")
-    _sent[key] = _sent.get(key, 0) + 1
-    if len(_sent) > 10_000:
-        _sent.clear()
+    if current.get("role") != "dealer":  # the Support page offers feedback to signed-in dealers only
+        raise HTTPException(403, "Feedback is for signed-in dealers.")
+    await _take_quota(current["id"])
     info = current.get("dealer_info") or {}
     who = " ".join(x for x in (info.get("first_name"), info.get("last_name")) if x) or current.get("name") or current.get("email", "")
     dealership = (current.get("dealership") or {}).get("name") or (current.get("company_info") or {}).get("company_name") or "—"
