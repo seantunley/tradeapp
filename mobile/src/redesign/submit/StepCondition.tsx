@@ -1,6 +1,6 @@
 /** Step 3 Condition & photos (#5a-3): Overall, the four areas, the six photos, paint work and accident damage. */
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ACCIDENT_DAMAGE_OPTIONS, PAINT_QUALITY_OPTIONS, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -9,6 +9,9 @@ import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Box, Grid, Pill, Pills } from "./controls";
 import { AREAS, type Area, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "./model";
+
+/** Text the prototype leaves in its buttons' own font (the browser's Arial): the Overall descriptions and the "+". */
+const ARIAL = Platform.OS === "web" ? { fontFamily: "Arial, sans-serif" } : body(400);
 
 /** The design's photo names ("Driver's side"), keyed as the form stores them. */
 const PHOTO_LABEL: Record<string, string> = {
@@ -41,7 +44,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                   <Pressable key={word} onPress={() => pickOverall(word)} testID={`overall-${word}`} accessibilityRole="button" accessibilityState={{ selected: on }}
                     style={[s.card, { borderColor: on ? t.text : t.divider, backgroundColor: on ? t.text : "transparent" }]}>
                     <Text style={[heading(600), { fontSize: 16, lineHeight: 19.2, color: on ? t.bg : t.text }]}>{word}</Text>
-                    <Text style={[body(400), { fontSize: 12, lineHeight: 14.4, opacity: 0.75, color: on ? t.bg : t.text }]}>{desc}</Text>
+                    <Text style={[ARIAL, { fontSize: 12, lineHeight: 13.8, opacity: 0.75, color: on ? t.bg : t.text }]}>{desc}</Text>
                   </Pressable>
                 );
               })}
@@ -63,7 +66,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
             return (
               <Pressable key={key} onPress={() => vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
                 style={[s.slot, { borderColor: on ? t.text : t.divider }]}>
-                <NavIcon name={on ? "check" : "plus"} size={18} color={t.text} />
+                {on ? <NavIcon name="check" size={18} color={t.text} /> : <Text style={[ARIAL, { fontSize: 18, lineHeight: 20.7, color: t.text }]}>+</Text>}
                 <Text numberOfLines={1} style={[body(600), { fontSize: 11, color: t.text }]}>{PHOTO_LABEL[key]}</Text>
               </Pressable>
             );

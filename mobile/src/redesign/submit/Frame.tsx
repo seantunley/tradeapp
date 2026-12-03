@@ -1,6 +1,6 @@
 /** Submit's frame (#5a): the step rail, the live summary, the phone's step strip and "Submitted for valuation" (#5a-5). */
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -18,7 +18,10 @@ function StepNumber({ n, step, size = 26 }: { n: number; step: Step; size?: numb
   return (
     <View style={[s.num, { width: size, height: size, borderRadius: size / 2, backgroundColor: on ? t.accent : done ? t.text : "transparent",
       borderColor: on ? t.accent : done ? t.text : t.divider }]}>
-      <Text style={[heading(600), { fontSize: 13, color: on || done ? t.bg : t.muted }]}>{done ? "✓" : String(n)}</Text>
+      {/* Barlow has no ✓: the prototype's falls back to system-ui. */}
+      <Text style={[heading(600), { fontSize: 13, color: on || done ? t.bg : t.muted }, done && Platform.OS === "web" ? { fontFamily: "system-ui" } : null]}>
+        {done ? "✓" : String(n)}
+      </Text>
     </View>
   );
 }
@@ -97,7 +100,7 @@ export function Done({ model, onBack, onAnother }: { model: string | null; onBac
   return (
     <View style={s.done}>
       <View style={[s.tick, { backgroundColor: t.accent }]}><NavIcon name="check" size={30} color={t.onAccent} /></View>
-      <Text style={[heading(600), { fontSize: 44, lineHeight: 48.4, textAlign: "center", color: t.text }]}>Submitted for valuation</Text>
+      <Text style={[heading(600), { fontSize: 44, lineHeight: 48.4, letterSpacing: -0.66, textAlign: "center", color: t.text }]}>Submitted for valuation</Text>
       <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, maxWidth: 480, textAlign: "center", color: t.text70 }]}>
         {`TradeAPP is valuing your ${model || "car"} and the network can now place covers. We'll notify you as covers land.`}
       </Text>

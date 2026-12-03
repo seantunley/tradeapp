@@ -74,5 +74,8 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     }
   };
 
-  return { values, setters, options, pick };
+  /** The chosen derivative's M&M code, from the list that offered it. */
+  const mmCode = vm.derivative ? (lists[queries[3]] as any)?.derivative_mm_codes?.[vm.derivative] ?? null : null;
+
+  return { values, setters, options, pick, mmCode: mmCode as string | null };
 }

@@ -66,7 +66,7 @@ export function StepVehicle({ vm, cat, cols }: { vm: SubmitVehicleVM; cat: Retur
         </Box>
         <Box label="Register / control no.">{readOnly(disc?.registerNumber || disc?.vehicleRegisterNo || disc?.registration)}</Box>
         <Box label="Licence disc expiry">{readOnly(monthYear(disc?.expiryDate), false)}</Box>
-        <Box label="M&M code">{readOnly(vm.manualEntry ? "Typed in" : vm.derivativeMmCode)}</Box>
+        <Box label="M&M code">{readOnly(vm.manualEntry ? "Typed in" : vm.derivativeMmCode ?? cat.mmCode)}</Box>
       </Grid>
       <View style={s.specHead}>
         <Label>Specification</Label>
