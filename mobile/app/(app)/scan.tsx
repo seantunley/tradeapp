@@ -11,6 +11,8 @@ import { colors, spacing, radius } from "@/src/theme";
 import { storage } from "@/src/utils/storage";
 import { decodeLicenseDisk, summariseLicenseDisk } from "@/src/utils/licenseDisk";
 import { apiFetch } from "@/src/api";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { DecodedSheet, DiscRing } from "@/src/features/submit/stepper/ScanParts";
 
 export const SCAN_BUFFER_KEY = "app.scan.buffer";
 export const SCAN_PARSED_KEY = "app.scan.parsed";
@@ -42,6 +44,8 @@ export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Redesign (5b): the decoded disc waits in a sheet for Continue / Re-scan instead of returning on its own.
+  const [decoded, setDecoded] = useState<Record<string, any> | null>(null);
   const cameraRef = useRef<any>(null);
   const mountedAtRef = useRef<number>(0); // set by the mount effect below (no clock read during render)
 
@@ -98,8 +102,9 @@ export default function ScanScreen() {
     // OCR-decoded the disc and gave us structured fields directly). Falls
     // back to the client-side PDF-417 string parser for the live-camera
     // scan path.
+    let parsed: any = null;
     try {
-      const parsed = parsedOverride && Object.keys(parsedOverride).length
+      parsed = parsedOverride && Object.keys(parsedOverride).length
         ? parsedOverride
         : decodeLicenseDisk(raw);
       // --- DIAG (temporary): confirm what we are about to persist. Remove
@@ -118,6 +123,7 @@ export default function ScanScreen() {
     if (imageDataUrl) {
       await storage.setItem(SCAN_PHOTO_KEY, imageDataUrl);
     }
+    if (TRADE_FLOW_REDESIGN) { setDecoded(parsed || {}); return; }
     setTimeout(returnToCaller, 500);
   };
 
@@ -244,6 +250,14 @@ export default function ScanScreen() {
   // backend `/api/vehicles/license-disk/decode` endpoint. Native
   // behaviour is unchanged.
   const forceWebFallback = Platform.OS === "web";
+  const decodedSheet = (
+    <DecodedSheet
+      info={decoded}
+      continueLabel={params?.returnPath === "submit" ? "Continue · step 1 of 4" : "Continue"}
+      onContinue={returnToCaller}
+      onRescan={() => { setDecoded(null); retake(); }}
+    />
+  );
 
   if (forceWebFallback || !permission.granted) {
     return (
@@ -298,6 +312,7 @@ export default function ScanScreen() {
             )}
           </TouchableOpacity>
         </View>
+        {decodedSheet}
       </SafeAreaView>
     );
   }
@@ -323,14 +338,18 @@ export default function ScanScreen() {
         </View>
 
         <View style={styles.center}>
+          {TRADE_FLOW_REDESIGN ? <DiscRing /> : (
           <View style={styles.frame}>
             <View style={[styles.corner, styles.tl]} />
             <View style={[styles.corner, styles.tr]} />
             <View style={[styles.corner, styles.bl]} />
             <View style={[styles.corner, styles.br]} />
           </View>
+          )}
           <Text style={styles.hint}>
-            {scanned ? "Scanned! Returning..." : "Align the barcode within the frame"}
+            {TRADE_FLOW_REDESIGN
+              ? (scanned ? "Reading the disc…" : "Fit the disc inside the circle")
+              : (scanned ? "Scanned! Returning..." : "Align the barcode within the frame")}
           </Text>
           {scanned ? (
             <TouchableOpacity
@@ -363,8 +382,14 @@ export default function ScanScreen() {
               </>
             )}
           </TouchableOpacity>
+          {TRADE_FLOW_REDESIGN ? (
+            <TouchableOpacity testID="scan-manual" onPress={returnToCaller} style={{ padding: 10 }}>
+              <Text style={[styles.uploadBtnText, { textDecorationLine: "underline" }]}>Enter details manually</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </SafeAreaView>
+      {decodedSheet}
     </View>
   );
 }

@@ -1,14 +1,12 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ScrollView, TextInput, Image, ActivityIndicator, KeyboardAvoidingView, Platform, Modal } from "react-native";
+import { View, Text, ScrollView, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import WheelPicker from "@/src/components/WheelPicker";
-import MonthYearPicker, { formatIsoMonthYear } from "@/src/components/MonthYearPicker";
-import { formatMoneyInput } from "@/src/utils/format";
-import { type PhotoKey, PHOTO_ORDER, PAINT_QUALITY_OPTIONS, ACCIDENT_DAMAGE_OPTIONS, MAX_RECON_PHOTOS, ratingColor, ratingLabelFor } from "@/src/features/submit/options";
-import { type WheelField, ManualTextField } from "@/src/features/submit/fields";
+import MonthYearPicker from "@/src/components/MonthYearPicker";
+import { type PhotoKey } from "@/src/features/submit/options";
 import { WebDesktopSubmit } from "@/src/features/submit/WebDesktopSubmit";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import { SubmitReconditioning } from "@/src/features/submit/sections/SubmitReconditioning";
@@ -17,6 +15,8 @@ import { SubmitVehicleDetails } from "@/src/features/submit/sections/SubmitVehic
 import { SubmitVehicleIdentity } from "@/src/features/submit/sections/SubmitVehicleIdentity";
 import { SubmitModals } from "@/src/features/submit/sections/SubmitModals";
 import { SubmitDealershipPicker } from "@/src/features/groups/DealershipSwitcher";
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeSubmit } from "@/src/features/submit/stepper/TradeSubmit";
 
 export default function SubmitVehicle() {
   const view = useSubmitVehicle();
@@ -109,7 +109,9 @@ export default function SubmitVehicle() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <SubmitDealershipPicker />
-      {isWebDesktop ? (
+      {TRADE_FLOW_REDESIGN ? (
+        <TradeSubmit view={view} />
+      ) : isWebDesktop ? (
         <WebDesktopSubmit
           state={{
             make, fuelType, yearOfProduction, transmission, model, derivative,

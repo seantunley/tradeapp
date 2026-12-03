@@ -6,8 +6,11 @@ import { PAINT_QUALITY_OPTIONS, ACCIDENT_DAMAGE_OPTIONS, MAX_RECON_PHOTOS } from
 import { type WheelField } from "@/src/features/submit/fields";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 
-/** Reconditioning items with photos and costs (skipped for unseen vehicles). */
-export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
+/**
+ * Reconditioning items with photos and costs (skipped for unseen vehicles). `part` (trade-flow stepper, #193): only
+ * paint and accident damage ("damage"), or the recon lines ("recon"); unset renders it all, with the submit button.
+ */
+export function SubmitReconditioning({ view, part }: { view: SubmitVehicleVM; part?: "damage" | "recon" }) {
   const {
     styles,
     unseen,
@@ -36,6 +39,7 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
     <>
       {!unseen ? (
           <>
+          {!part || part === "damage" ? (<>
           <Text style={styles.sectionTitle}>DAMAGE</Text>
           <TouchableOpacity
             style={styles.checkRow}
@@ -111,7 +115,9 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
               })}
             </View>
           ) : null}
+          </>) : null}
 
+          {!part || part === "recon" ? (<>
           <Text style={styles.sectionTitle}>RECONDITIONING COSTS</Text>
           <Text style={styles.sectionHint}>
             Add a line per area of the vehicle that needs work. Pick a category,
@@ -195,14 +201,18 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
             <Text style={styles.reconAddText}>ADD RECON LINE</Text>
           </TouchableOpacity>
           {reconTotal > 0 ? <Text style={styles.reconTotal}>Total reconditioning: R {reconTotal.toFixed(2)}</Text> : null}
+          </>) : null}
           </>
           ) : null}
           {/* --- end !unseen: DAMAGE + RECONDITIONING --- */}
 
+          {/* The stepper (any `part`) has its own fee checkbox and submit footer. */}
+          {!part ? (<>
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <TouchableOpacity style={[styles.submitBtn, submitting && styles.submitBtnDisabled]} onPress={handleSubmit} disabled={submitting} testID="submit-button">
             {submitting ? <ActivityIndicator color={colors.onPrimary} /> : (<><Ionicons name="paper-plane" size={18} color={colors.onPrimary} /><Text style={styles.submitBtnText}>Submit for Pricing</Text></>)}
           </TouchableOpacity>
+          </>) : null}
     </>
   );
 }

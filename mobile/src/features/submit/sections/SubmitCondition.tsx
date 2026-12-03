@@ -7,7 +7,8 @@ import { PHOTO_ORDER, ratingColor, ratingLabelFor } from "@/src/features/submit/
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 
 /** Condition ratings, service history and warranty (skipped for unseen vehicles). */
-export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
+/** `part` (trade-flow stepper, #193): only the odometer ("vehicle"), service history and plans ("service"), or condition and photos ("condition"); unset renders it all. */
+export function SubmitCondition({ view, part }: { view: SubmitVehicleVM; part?: "vehicle" | "service" | "condition" }) {
   const {
     styles,
     mileage,
@@ -43,6 +44,7 @@ export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
     <>
       {!unseen ? (
           <>
+          {!part || part === "condition" ? (<>
           <Text style={styles.sectionTitle}>CONDITION</Text>
           <Text style={styles.sectionHint}>
             Four pillars — weighted average forms the overall condition score
@@ -89,6 +91,8 @@ export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
           </View>
           <RatingDots value={historyRating} onChange={setHistoryRating} />
 
+          </>) : null}
+          {!part || part === "service" ? (<>
           <Text style={styles.sectionTitle}>SERVICE HISTORY</Text>
           <Field label="Service History" value={serviceHistory} hint="Choose service history" onPress={() => openWheel("service_history")} testID="pick-service" />
           <View style={styles.row2}>
@@ -191,13 +195,17 @@ export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
               })}
             </View>
           </View>
+          </>) : null}
           </>
           ) : null}
           {/* --- end !unseen: CONDITION + SERVICE HISTORY --- */}
 
+          {!part || part === "vehicle" ? (<>
           <Text style={styles.sectionTitle}>ODOMETER</Text>
           <TextInput testID="mileage-input" style={styles.input} value={mileage} onChangeText={(t) => setMileage(formatMoneyInput(t))} placeholder="Current mileage (km)" placeholderTextColor={colors.textDisabled} keyboardType="numeric" />
+          </>) : null}
 
+          {!part || part === "condition" ? (<>
           <Text style={styles.sectionTitle}>PHOTOS</Text>
           <View style={styles.photoGrid}>
             {PHOTO_ORDER.map((p) => (
@@ -213,6 +221,7 @@ export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
               </TouchableOpacity>
             ))}
           </View>
+          </>) : null}
     </>
   );
 }
