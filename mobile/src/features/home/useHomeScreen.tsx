@@ -1,7 +1,5 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
-import * as React from "react";
-import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
-import { toast } from "@/src/components/feedback/toast";
+import { Platform, useWindowDimensions } from "react-native";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
@@ -13,6 +11,7 @@ import { apiFetch } from "@/src/api";
 import { HERO_VIDEO, type Tile, BASE_TILES } from "@/src/features/home/content";
 import { makeStyles } from "@/src/features/home/styles";
 import { type RewardsSummary } from "@/src/features/home/RewardsTile";
+import { useGuardedNavigate } from "@/src/features/home/useGuardedNavigate";
 
 export type DealOutcomes = {
     pending: number;
@@ -51,76 +50,8 @@ export function useHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const isSuspended = user?.active === false;
-  // When a dealer's account is suspended (billing hold, admin action,
-  // etc.) they must NOT be able to submit new valuations or place
-  // covers. Tapping Get Cover / Give Cover pops a modal offering to
-  // WhatsApp the admin directly with a pre-filled enquiry.
-  const handleGuardedNavigate = React.useCallback(
-    (target: string, tileLabel: string) => {
-      if (!isSuspended) {
-        router.push(target as never);
-        return;
-      }
-      const dealership =
-        user?.dealership?.name ||
-        user?.company_info?.company_name ||
-        "—";
-      const userName =
-        user?.name ||
-        [user?.dealer_info?.first_name, user?.dealer_info?.last_name]
-          .filter(Boolean)
-          .join(" ") ||
-        user?.email ||
-        "—";
-      const adminPhone = "27848819073";
-      // Build the message in plain text first, then URL-encode the
-      // whole thing exactly ONCE. Earlier version mixed hard-coded
-      // `%0A` line breaks with `encodeURIComponent(dealership)` which
-      // double-encoded any special characters (apostrophes, ampersands,
-      // etc.) in dealership / user names — WhatsApp then displayed
-      // literal "%20" and "%2F" tokens in the pre-filled body.
-      const waMessage =
-        "Hi TradeAPP Admin,\n\n" +
-        "I'm enquiring about an account suspension.\n" +
-        `Dealership: ${dealership}\n` +
-        `User: ${userName}\n\n` +
-        "Please assist us to reactivate the account.";
-      const waUrl = `https://wa.me/${adminPhone}?text=${encodeURIComponent(waMessage)}`;
-      const message =
-        `Your account is currently suspended, so you can't ${tileLabel === "Get Cover" ? "submit new valuations" : "place covers"} right now.\n\n` +
-        `Please contact the TradeAPP administrator to resolve this.`;
-      if (Platform.OS === "web") {
-        const ok = globalThis.confirm?.(
-          `${message}\n\nOpen WhatsApp to message admin now?`
-        );
-        if (ok) globalThis.open?.(waUrl, "_blank");
-        return;
-      }
-      Alert.alert(
-        "Account suspended",
-        message,
-        [
-          { text: "Ignore", style: "cancel" },
-          {
-            text: "WhatsApp Admin",
-            style: "default",
-            onPress: async () => {
-              try {
-                await Linking.openURL(waUrl);
-              } catch {
-                toast.error(
-                  "Couldn't open WhatsApp",
-                  "Please install WhatsApp or contact +27 84 881 9073 directly."
-                );
-              }
-            },
-          },
-        ],
-        { cancelable: true }
-      );
-    },
-    [isSuspended, router, user]
-  );
+  // A suspended account can't submit or cover: shared with the redesigned home (#193).
+  const handleGuardedNavigate = useGuardedNavigate();
   const firstName =
     user?.dealer_info?.first_name?.trim() ||
     user?.name?.split(" ")[0] ||

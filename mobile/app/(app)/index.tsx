@@ -1,3 +1,6 @@
+import { TRADE_FLOW_REDESIGN } from "@/src/features/flags";
+import { TradeHome } from "@/src/features/home/TradeHome";
+import { useAuth } from "@/src/context/AuthContext";
 import { Pressable } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ScrollView, Image, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,7 +22,7 @@ import { HomeTilesAndDeals } from "@/src/features/home/sections/HomeTilesAndDeal
 import { HomeHeroAndActions } from "@/src/features/home/sections/HomeHeroAndActions";
 import { HomeWeb } from "@/src/features/home/sections/HomeWeb";
 
-export default function HomeScreen() {
+function HomeScreen() {
   const view = useHomeScreen();
   const {
     isWebDealerWide,
@@ -63,3 +66,9 @@ export default function HomeScreen() {
   );
 }
 
+
+/** Trade-flow redesign (#193): dealers get Home 3a / 3c behind its flag; admins keep their home. */
+export default function Home() {
+  const { user } = useAuth();
+  return TRADE_FLOW_REDESIGN && user?.role !== "admin" ? <TradeHome /> : <HomeScreen />;
+}
