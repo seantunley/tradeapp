@@ -55,8 +55,9 @@ export function TradeProfile({ view }: { view: ProfileVM }) {
           {card.id === "company" ? <SecondaryButton label="Download details PDF" onPress={downloadInvoicePdf} disabled={invoiceDownloading || invoiceLoading} testID="profile-download-invoice" style={{ marginTop: 12, alignSelf: "flex-start" }} /> : null}
         </View>
       ))}
-      <View style={cell}><SecuritySection colors={c} /></View>
-      <View style={cell}><NotificationPreferencesSection colors={c} /></View>
+      {/* These two sections draw their own card. */}
+      <View style={wide ? styles.half : { width: "100%" }}><SecuritySection colors={c} /></View>
+      <View style={wide ? styles.half : { width: "100%" }}><NotificationPreferencesSection colors={c} /></View>
       <View style={cell}>
         <Text style={[styles.title, { color: c.text }]}>Appearance</Text>
         <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
