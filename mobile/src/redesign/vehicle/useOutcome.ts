@@ -22,6 +22,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       return true;
     } catch (e: any) {
       toast.error("Couldn't save", e);
+      if (e?.status === 409) reloadCovers?.(); // a cover changed or closed meanwhile: show the current ones (#231)
       return false;
     } finally {
       setSaving(false);
