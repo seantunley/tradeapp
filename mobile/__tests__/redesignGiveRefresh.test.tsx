@@ -82,6 +82,8 @@ describe("Give cover refresh", () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBe("Server error");
     expect(result.current.hasData).toBe(false);
+    expect(result.current.counts.waiting).toBe("–"); // not a reassuring zero
+    expect(result.current.countLine).toBe("");
 
     await act(() => result.current.reload());
     expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions"); // Retry is not a new visit

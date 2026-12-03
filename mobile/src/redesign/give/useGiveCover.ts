@@ -42,9 +42,10 @@ export function useGiveCover() {
     set: (p: Partial<Filters>) => setF((x) => ({ ...x, ...p })),
     toggleIn: (k: "make" | "mil", v: any) => setF((x) => ({ ...x, [k]: (x[k] as any[]).includes(v) ? (x[k] as any[]).filter((y) => y !== v) : [...x[k], v] })),
     clear: () => setF(NO_FILTERS),
-    counts: { waiting: lists?.waiting.length ?? 0, given: lists?.given.length ?? 0, declined: lists?.declined.length ?? 0 },
+    // Before the lists load (or when they fail) the tabs show a dash, not a reassuring zero.
+    counts: { waiting: lists?.waiting.length ?? "–", given: lists?.given.length ?? "–", declined: lists?.declined.length ?? "–" },
     on,
-    countLine: countLine(view.res.length, on, tab),
+    countLine: lists ? countLine(view.res.length, on, tab) : "",
     makes: makeCounts(cars, f, lastVisit),
     provinces: [...new Set((lists?.waiting ?? []).concat(lists?.given ?? [], lists?.declined ?? []).map((c) => c.dealership_province).filter(Boolean) as string[])].sort(),
     years: [...new Set(cars.map((c) => c.year_registered ?? c.year_of_production).filter(Boolean) as number[])].sort(),
