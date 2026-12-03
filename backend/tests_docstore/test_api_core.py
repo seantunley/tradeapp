@@ -186,6 +186,32 @@ def test_recording_an_outcome(monkeypatch):
     assert reopened == {"c1": "active", "c2": "active"}
 
 
+def test_board_top_cover_is_open_and_stable(monkeypatch):
+    """#236: the cover a quick sale goes to is the highest still open (active, in date), ties to the earliest placed;
+    the list's own figures (highest, count) still cover every cover; a recorded sale names its buyer."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    t = lambda d: (now - timedelta(days=d)).isoformat()  # noqa: E731
+
+    async def scenario(api, tokens, db):
+        from core.deals import _enrich_submissions_with_covers
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A"}}})
+        await db.cover_offers.insert_many([
+            {"id": "x", "submission_id": "sub-b", "agent_user_id": "u1", "price_zar": 130000, "status": "active", "updated_at": t(20)},
+            {"id": "y", "submission_id": "sub-b", "agent_user_id": "u2", "price_zar": 120000, "status": "active", "updated_at": t(1)},
+            {"id": "b", "submission_id": "sub-b", "agent_user_id": "u3", "price_zar": 120000, "status": "active", "updated_at": t(3)},
+            {"id": "d", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 125000, "status": "closed", "updated_at": t(1)}])
+        subs = [{"id": "sub-b", "deal": {"done": True, "buyer": {"kind": "cover", "cover_id": "d"}}}, {"id": "none"}]
+        await _enrich_submissions_with_covers(subs)
+        return subs
+
+    s, empty = run(monkeypatch, scenario)
+    assert (s["highest_cover_zar"], s["highest_cover_id"], s["cover_count"]) == (130000, "x", 4)
+    assert (s["top_cover_id"], s["top_cover_zar"], s["open_cover_count"]) == ("b", 120000, 2)
+    assert s["deal_buyer_name"] == "Ann A"
+    assert (empty["cover_count"], empty["top_cover_id"], empty["highest_cover_zar"]) == (0, None, None)
+
+
 def test_saved_search_alerts(monkeypatch):
     """#211 step 4c: an agent saves a search; a new matching car from another dealership alerts by the chosen channels;
     a car that doesn't match, or comes from the agent's own dealership, does not."""

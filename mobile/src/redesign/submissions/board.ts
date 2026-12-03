@@ -18,7 +18,7 @@ function soldTo(s: Row) {
   const b = s.deal?.buyer;
   if (b?.kind === "stock") return "Kept for my stock";
   if (b?.kind === "outside") return "A dealer outside TradeAPP";
-  return (b?.cover_id && b.cover_id === s.highest_cover_id && s.highest_cover_by) || "a dealer";
+  return (b?.cover_id && s.deal_buyer_name) || "a dealer";
 }
 
 export function card(s: Row) {
@@ -52,9 +52,17 @@ export const needLine = (cards: Card[]) => {
   return n ? `${n} vehicle${n > 1 ? "s" : ""} need${n > 1 ? "" : "s"} your answer` : "All outcomes recorded";
 };
 
-/** The quick buttons: deal done = sold to the highest cover at its price (or outside TradeAPP); no deal, no reason. */
+/** The quick buttons. Deal done sells to the top cover still open (active and in date, from the server) at its price,
+ * and says which price the dealer confirmed, so the server refuses it if that cover changed (#236). With no open
+ * cover there is no quick sale: the dealer records it on the car. No deal takes no reason. */
 export const quickBody = (s: Row, done: boolean) =>
   done
-    ? { done: true, sold: true, sale_price_zar: s.highest_cover_zar ?? null,
-      buyer: s.highest_cover_id ? { kind: "cover", cover_id: s.highest_cover_id } : { kind: "outside", cover_id: null } }
+    ? (s.top_cover_id && s.top_cover_zar
+      ? { done: true, sold: true, sale_price_zar: s.top_cover_zar,
+        buyer: { kind: "cover", cover_id: s.top_cover_id, expected_price_zar: s.top_cover_zar } }
+      : null)
     : { done: false, no_deal_reason: null };
+
+/** What the dealer is asked to confirm before a quick outcome. */
+export const quickQuestion = (s: Row, done: boolean) =>
+  done ? `Sold to ${s.top_cover_by || "the top cover"} at ${rand(s.top_cover_zar)}?` : "Record no deal for this car?";
