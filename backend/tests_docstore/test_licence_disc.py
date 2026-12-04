@@ -1,6 +1,41 @@
 """Licence-disc barcode parsing: the plate is licenseNumber and the eNaTIS register number is registerNumber,
-for every province, matching the OCR path and the app."""
+for every province, matching the OCR path and the app. The photo decode: it reads a hard real-world photo, refuses
+photos too large or not images before decoding, reads only PDF-417s that are discs, keeps to its time budget, and
+decodes a bounded number of photos at once."""
+import asyncio
+import io
 import os
+import struct
+import threading
+import time
+import zlib
+
+import pytest
+from fastapi import HTTPException
+
+DISC = "%MVL1CC09%0157%4024T0B4%1%4024046J9YPK%CA123456%Hatchback%Volkswagen%Polo%White%WVWZZZ6RZEY000001%CZE123456%2026-10-31%"
+
+
+def decoder():
+    parse("")  # the app's environment
+    import routes.licence_disc as ld
+    return ld
+
+
+def jpeg(img):
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
+
+
+def code_photo(text, fmt):
+    """`text` as a barcode, 4 px a module, on a plain 1200x900 photo."""
+    import zxingcpp
+    from PIL import Image
+    code = Image.fromarray(zxingcpp.create_barcode(text, fmt).to_image(scale=4)).convert("RGB")
+    photo = Image.new("RGB", (max(1200, code.width + 100), 900), (235, 235, 225))
+    photo.paste(code, (50, 100))
+    return jpeg(photo)
 
 
 def parse(raw):
@@ -24,3 +59,96 @@ def test_other_provinces_plate_is_the_licence_number():
     assert (wc["licenseNumber"], wc["registerNumber"], wc["make"]) == ("CA 123-456", "FGX388X", "VW")
     assert "engineNo" not in wc  # the expiry date after the VIN is not an engine number
     assert kzn["licenseNumber"] == "ND 12345" and kzn["model"] == "X5"
+
+
+def test_photo_decode_reads_a_small_crooked_blurred_noisy_disc():
+    """A phone photo as the server gets it: 4000x3000 JPEG, the disc small, turned 7°, grainy and a little soft.
+    The plain read misses it; the extra passes (middle enlarged, turned back) read it."""
+    import io
+    import random
+
+    import zxingcpp
+    from PIL import Image, ImageChops, ImageFilter
+
+    parse("")  # the app's environment, as above
+    from routes.licence_disc import _decode_barcode
+
+    text = "%MVL1CC09%0157%4024T0B4%1%4024046J9YPK%CA123456%Hatchback%Volkswagen%Polo%White%WVWZZZ6RZEY000001%CZE123456%2026-10-31%"
+    code = Image.fromarray(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.PDF417).to_image(scale=1)).convert("RGB")
+    code = code.resize((525, code.height * 525 // code.width), Image.BILINEAR)
+    disc = Image.new("RGB", (code.width + 80, code.height + 80), (235, 235, 225))
+    disc.paste(code, (40, 40))
+    rng = random.Random(7)
+    grain = Image.frombytes("L", disc.size, bytes(rng.randrange(256) for _ in range(disc.width * disc.height))).convert("RGB")
+    disc = ImageChops.add(ImageChops.subtract(disc, grain.point(lambda v: v * 60 // 255)), grain.point(lambda v: v * 60 // 510))
+    photo = Image.new("RGB", (4000, 3000), (170, 175, 165))
+    photo.paste(disc.rotate(7, expand=True, resample=Image.BILINEAR, fillcolor=(170, 175, 165)), (1700, 1300))
+    buf = io.BytesIO()
+    photo.filter(ImageFilter.GaussianBlur(1.5)).save(buf, "JPEG", quality=85)
+
+    assert zxingcpp.read_barcodes(Image.open(io.BytesIO(buf.getvalue()))) == []
+    assert _decode_barcode(buf.getvalue()) == text
+
+
+def png_header(w, h):
+    """Only a PNG's header and an empty image-data chunk: enough to know its size, nothing to decode."""
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr))
+            + struct.pack(">I", 0) + b"IDAT" + struct.pack(">I", zlib.crc32(b"IDAT")))
+
+
+def test_photo_too_large_or_not_an_image_is_refused_before_decoding():
+    ld = decoder()
+    for w, h in ((9000, 6000), (200_000, 200_000)):  # 54 MP; far past Pillow's own bomb limit
+        with pytest.raises(HTTPException) as big:
+            ld._decode_barcode(png_header(w, h))
+        assert big.value.status_code == 413
+    with pytest.raises(HTTPException) as junk:
+        ld._decode_barcode(b"%PDF-1.4 not a photo")
+    assert junk.value.status_code == 422
+    with pytest.raises(HTTPException) as cut:  # a real header, no image data after it
+        ld._decode_barcode(png_header(800, 600))
+    assert cut.value.status_code == 422
+
+
+def test_only_a_pdf417_that_is_a_disc_counts():
+    import zxingcpp
+    ld = decoder()
+    assert ld._decode_barcode(code_photo(DISC, zxingcpp.BarcodeFormat.PDF417)) == DISC
+    assert ld._decode_barcode(code_photo("HELLO, THIS IS NOT A LICENCE DISC", zxingcpp.BarcodeFormat.PDF417)) is None
+    assert ld._decode_barcode(code_photo(DISC, zxingcpp.BarcodeFormat.QRCode)) is None  # a disc's text, but a QR code
+
+
+def test_no_view_is_started_after_the_budget(monkeypatch):
+    from PIL import Image
+    ld = decoder()
+    reads = []
+    monkeypatch.setattr(ld, "_read_disc", lambda img: reads.append(img.size) or time.sleep(0.1))
+    started = time.monotonic()
+    assert ld._decode_barcode(jpeg(Image.new("RGB", (1000, 800), (200, 200, 200))), budget_s=0.25) is None
+    assert time.monotonic() - started < 1.0
+    assert 1 <= len(reads) <= 4  # of the 14 views a photo this size has
+
+
+def test_a_bounded_number_of_photos_decode_at_once(monkeypatch):
+    ld = decoder()
+    monkeypatch.setattr(ld, "_slots", asyncio.Semaphore(1))
+    monkeypatch.setattr(ld, "DECODE_WAIT_S", 0.2)
+    gate = threading.Event()
+
+    async def go():
+        first = asyncio.ensure_future(ld._in_decoder(gate.wait, 5))
+        await asyncio.sleep(0.05)
+        with pytest.raises(HTTPException) as busy:  # no slot within the wait
+            await ld._in_decoder(lambda: "second")
+        assert busy.value.status_code == 503
+        monkeypatch.setattr(ld, "DECODE_QUEUE", 0)
+        with pytest.raises(HTTPException) as queue_full:  # turned away at once
+            await ld._in_decoder(lambda: "third")
+        assert queue_full.value.status_code == 503
+        monkeypatch.setattr(ld, "DECODE_QUEUE", 6)
+        gate.set()
+        assert await first is True
+        assert await ld._in_decoder(lambda: "free again") == "free again"
+
+    asyncio.run(go())
