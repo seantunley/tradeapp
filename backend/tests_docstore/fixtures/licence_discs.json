@@ -450,63 +450,63 @@
    }
   },
   {
-   "name": "missing VIN",
-   "raw": "%MVL1CC66%5386%QZNMLCXM%6%3139033VTWAH%CA 265-576%NYR567H%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%%HJG559036%2025-01-16%",
+   "name": "missing plate",
+   "raw": "%MVL1CC66%5386%QZNMLCXM%6%3139033VTWAH%%NYR567H%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADN2U6EEYCXWHSFDZ%HJG559036%2025-01-16%",
    "expected": {
     "discNumber": "3139033VTWAH",
-    "licenseNumber": "CA 265-576",
+    "licenseNumber": null,
     "registerNumber": "NYR567H",
     "description": "Ldv - Single Cab",
     "make": "Nissan",
     "model": "NP200",
     "colour": "White",
-    "vin": null,
+    "vin": "ADN2U6EEYCXWHSFDZ",
     "engineNo": "HJG559036",
     "expiryDate": "2025-01-16"
    }
   },
   {
-   "name": "missing plate",
-   "raw": "%MVL1CC82%9342%FWSHXEW4%0%7361658UFEOO%%OIH489B%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNE7UFFWC6VB7RFB%KAE740674%2025-03-28%",
+   "name": "missing description and colour",
+   "raw": "%MVL1CC82%9342%FWSHXEW4%0%7361658UFEOO%CA 099-259%OIH489B%%NISSAN%NP200%%ADNE7UFFWC6VB7RFB%KAE740674%2025-03-28%",
    "expected": {
     "discNumber": "7361658UFEOO",
-    "licenseNumber": null,
+    "licenseNumber": "CA 099-259",
     "registerNumber": "OIH489B",
-    "description": "Ldv - Single Cab",
+    "description": null,
     "make": "Nissan",
     "model": "NP200",
-    "colour": "White",
+    "colour": null,
     "vin": "ADNE7UFFWC6VB7RFB",
     "engineNo": "KAE740674",
     "expiryDate": "2025-03-28"
    }
   },
   {
-   "name": "missing description and colour",
-   "raw": "%MVL1CC55%6833%CZIUFCSD%8%4776077KJHAX%CA 277-618%ENN570N%%NISSAN%NP200%%ADN1AGV8VZT5186SD%FKM990864%2025-02-15%",
+   "name": "extra spaces",
+   "raw": "%MVL1CC55%6833%CZIUFCSD%8%4776077KJHAX%CA 277-618%ENN570N%LDV - single cab / LBV - enkelkajuit%  NISSAN %NP  200%White / Wit%ADN1AGV8VZT5186SD%FKM990864%2025-02-15%",
    "expected": {
     "discNumber": "4776077KJHAX",
     "licenseNumber": "CA 277-618",
     "registerNumber": "ENN570N",
-    "description": null,
+    "description": "Ldv - Single Cab",
     "make": "Nissan",
-    "model": "NP200",
-    "colour": null,
+    "model": "NP 200",
+    "colour": "White",
     "vin": "ADN1AGV8VZT5186SD",
     "engineNo": "FKM990864",
     "expiryDate": "2025-02-15"
    }
   },
   {
-   "name": "extra spaces",
-   "raw": "%MVL1CC38%0935%M4CN1QE4%6%2432273UMEHM%CA 655-405%VTU580P%LDV - single cab / LBV - enkelkajuit%  NISSAN %NP  200%White / Wit%ADNWC6RB69E82FW5U%XEJ608303%2025-03-07%",
+   "name": "lower case",
+   "raw": "%mvl1cc38%0935%m4cn1qe4%6%2432273umehm%ca 655-405%vtu580p%ldv - single cab / lbv - enkelkajuit%nissan%np200%white / wit%adnwc6rb69e82fw5u%xej608303%2025-03-07%",
    "expected": {
     "discNumber": "2432273UMEHM",
     "licenseNumber": "CA 655-405",
     "registerNumber": "VTU580P",
     "description": "Ldv - Single Cab",
     "make": "Nissan",
-    "model": "NP 200",
+    "model": "NP200",
     "colour": "White",
     "vin": "ADNWC6RB69E82FW5U",
     "engineNo": "XEJ608303",
@@ -514,8 +514,8 @@
    }
   },
   {
-   "name": "lower case",
-   "raw": "%mvl1cc47%5009%rt4lu116%6%1590639jjjkg%ca 626-418%exe093p%ldv - single cab / lbv - enkelkajuit%nissan%np200%white / wit%adn2kedn7gc6j43aa%rwd480777%2025-01-09%",
+   "name": "bilingual without spaces",
+   "raw": "%MVL1CC47%5009%RT4LU116%6%1590639JJJKG%CA 626-418%EXE093P%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White/Wit%ADN2KEDN7GC6J43AA%RWD480777%2025-01-09%",
    "expected": {
     "discNumber": "1590639JJJKG",
     "licenseNumber": "CA 626-418",
@@ -530,8 +530,8 @@
    }
   },
   {
-   "name": "bilingual without spaces",
-   "raw": "%MVL1CC99%6528%3RGXBHXO%0%1939034KKHYS%CA 255-928%YJX360M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White/Wit%ADNJDA344DNSW7A15%YMG874269%2025-02-14%",
+   "name": "slashes in the expiry date",
+   "raw": "%MVL1CC99%6528%3RGXBHXO%0%1939034KKHYS%CA 255-928%YJX360M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNJDA344DNSW7A15%YMG874269%2025/06/30%",
    "expected": {
     "discNumber": "1939034KKHYS",
     "licenseNumber": "CA 255-928",
@@ -542,18 +542,18 @@
     "colour": "White",
     "vin": "ADNJDA344DNSW7A15",
     "engineNo": "YMG874269",
-    "expiryDate": "2025-02-14"
+    "expiryDate": "2025-06-30"
    }
   },
   {
-   "name": "no leading separator",
-   "raw": "MVL1CC05%8317%GDYWRJ6S%1%4192311NHQVL%CA 843-707%NJS438C%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNHX2ZXTNB8F3LVP%WMN334362%2025-01-05%",
+   "name": "multi-word make with two spaces",
+   "raw": "%MVL1CC05%8317%GDYWRJ6S%1%4192311NHQVL%CA 843-707%NJS438C%LDV - single cab / LBV - enkelkajuit%LAND  ROVER%NP200%White / Wit%ADNHX2ZXTNB8F3LVP%WMN334362%2025-01-05%",
    "expected": {
     "discNumber": "4192311NHQVL",
     "licenseNumber": "CA 843-707",
     "registerNumber": "NJS438C",
     "description": "Ldv - Single Cab",
-    "make": "Nissan",
+    "make": "Land Rover",
     "model": "NP200",
     "colour": "White",
     "vin": "ADNHX2ZXTNB8F3LVP",
@@ -562,51 +562,163 @@
    }
   },
   {
-   "name": "slashes in the expiry date",
-   "raw": "%MVL1CC28%4504%MQOIBVOE%6%9908838BVVFC%CA 891-273%CTK309W%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNJ4NPJT6BGGM55C%XYK377732%2025/06/30%",
+   "name": "layout: the hand-written standard disc",
+   "raw": "%MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z0123456%HR16DE998877%2025-08-31%",
    "expected": {
-    "discNumber": "9908838BVVFC",
-    "licenseNumber": "CA 891-273",
-    "registerNumber": "CTK309W",
+    "discNumber": "4021337KXRTW",
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
     "description": "Ldv - Single Cab",
     "make": "Nissan",
     "model": "NP200",
     "colour": "White",
-    "vin": "ADNJ4NPJT6BGGM55C",
-    "engineNo": "XYK377732",
-    "expiryDate": "2025-06-30"
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": "2025-08-31"
    }
   },
   {
-   "name": "VIN too short: left out by the format check",
-   "raw": "%MVL1CC69%0998%18OAWEY3%5%3652317ADRUY%CA 154-546%PGZ743X%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNACLR2P326F2VZ%MCD050416%2025-06-03%",
+   "name": "layout: lower case",
+   "raw": "%mvl1cc20%1234%ab12cd34%1%4021337kxrtw%ca 482-913%ktr552m%ldv - single cab / lbv - enkelkajuit%nissan%np200%white / wit%adncp2w14z0123456%hr16de998877%2025-08-31%",
    "expected": {
-    "discNumber": "3652317ADRUY",
-    "licenseNumber": "CA 154-546",
-    "registerNumber": "PGZ743X",
+    "discNumber": "4021337KXRTW",
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
     "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": "2025-08-31"
+   }
+  },
+  {
+   "name": "layout: a field in the wrong shape is left out, not borrowed",
+   "raw": "%MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA#482?913%K%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z0123456%HR16DE998877%2025-08-31%",
+   "expected": {
+    "discNumber": "4021337KXRTW",
+    "licenseNumber": null,
+    "registerNumber": null,
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": "2025-08-31"
+   }
+  },
+  {
+   "name": "layout: shifted by an extra field after the header is not standard",
+   "raw": "%MVL1CC20%1234%EXTRA%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z0123456%HR16DE998877%2025-08-31%",
+   "expected": {
+    "discNumber": null,
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
+    "description": null,
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": "2025-08-31"
+   }
+  },
+  {
+   "name": "layout: truncated (no expiry field) is not standard",
+   "raw": "%MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z0123456%HR16DE998877%",
+   "expected": {
+    "discNumber": null,
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
+    "description": null,
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": null
+   }
+  },
+  {
+   "name": "layout: an empty VIN field is not standard",
+   "raw": "%MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%%HR16DE998877%2025-08-31%",
+   "expected": {
+    "discNumber": null,
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
+    "description": null,
     "make": "Nissan",
     "model": "NP200",
     "colour": "White",
     "vin": null,
-    "engineNo": "MCD050416",
-    "expiryDate": "2025-06-03"
+    "engineNo": null,
+    "expiryDate": "2025-08-31"
    }
   },
   {
-   "name": "multi-word make with two spaces",
-   "raw": "%MVL1CC84%4670%K3A3COQL%6%9645473JDEBL%CA 384-654%YTJ662D%LDV - single cab / LBV - enkelkajuit%LAND  ROVER%NP200%White / Wit%ADNU2GVUFVC9NMZEF%LFA995535%2025-03-05%",
+   "name": "layout: a 16-character VIN is not standard",
+   "raw": "%MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z012345%HR16DE998877%2025-08-31%",
    "expected": {
-    "discNumber": "9645473JDEBL",
-    "licenseNumber": "CA 384-654",
-    "registerNumber": "YTJ662D",
-    "description": "Ldv - Single Cab",
-    "make": "Land Rover",
+    "discNumber": null,
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
+    "description": null,
+    "make": "Nissan",
     "model": "NP200",
     "colour": "White",
-    "vin": "ADNU2GVUFVC9NMZEF",
-    "engineNo": "LFA995535",
-    "expiryDate": "2025-03-05"
+    "vin": null,
+    "engineNo": null,
+    "expiryDate": "2025-08-31"
+   }
+  },
+  {
+   "name": "layout: no real date (2026-02-30) is not standard, and the fallback drops it too",
+   "raw": "%MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z0123456%HR16DE998877%2026-02-30%",
+   "expected": {
+    "discNumber": null,
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
+    "description": null,
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": null
+   }
+  },
+  {
+   "name": "layout: no leading separator is not standard",
+   "raw": "MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z0123456%HR16DE998877%2025-08-31%",
+   "expected": {
+    "discNumber": null,
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
+    "description": null,
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": "2025-08-31"
+   }
+  },
+  {
+   "name": "layout: trailing whitespace is ignored",
+   "raw": "%MVL1CC20%1234%AB12CD34%1%4021337KXRTW%CA 482-913%KTR552M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNCP2W14Z0123456%HR16DE998877%2025-08-31%\n",
+   "expected": {
+    "discNumber": "4021337KXRTW",
+    "licenseNumber": "CA 482-913",
+    "registerNumber": "KTR552M",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNCP2W14Z0123456",
+    "engineNo": "HR16DE998877",
+    "expiryDate": "2025-08-31"
    }
   },
   {

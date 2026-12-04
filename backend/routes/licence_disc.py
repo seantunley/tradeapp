@@ -152,6 +152,11 @@ def _read_disc(img) -> Optional[str]:
     return None
 
 
+# The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
+PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + (
+    "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5")
+
+
 def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: Optional[dict] = None) -> Optional[str]:
     """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
     Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; then those that

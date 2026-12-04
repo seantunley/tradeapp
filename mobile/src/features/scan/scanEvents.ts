@@ -1,28 +1,34 @@
-/** How a licence disc scan ended, for the operations console's scan success rate (#261). Fire and forget: never
- * throws, never waits, and sends no VIN, plate, register number or image (the server takes only these fields). */
+/** How a licence disc scan ended, for the operations console's scan figures (#261). Fire and forget: never throws,
+ * never waits, and sends no VIN, plate, register number or image (the server takes only these closed fields). */
 import { Platform } from "react-native";
 import { apiFetch } from "@/src/api";
 
 export type ScanResult = "live" | "photo" | "upload" | "ocr" | "manual" | "cancelled";
+export type ScanBrowser = "chrome" | "safari" | "firefox" | "edge" | "samsung" | "other";
 export type ScanEvent = {
   result: ScanResult;
   /** From opening the scan screen to the result. */
   ms_to_result?: number | null;
-  /** The camera stream on the web, "1920x1080". */
+  /** The camera stream on the web, "1920x1080" (each side 1 to 8192). */
   stream?: string | null;
 };
 
-/** "Chrome 131", from the user agent on the web; null elsewhere or when unrecognised. */
-function browserName(): string | null {
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "";
-  // In order: Edge and Opera also say "Chrome/", Chrome also says "Safari/".
-  for (const [key, name] of [["Edg", "Edge"], ["OPR", "Opera"], ["SamsungBrowser", "Samsung"], ["CriOS", "Chrome iOS"],
-    ["FxiOS", "Firefox iOS"], ["Firefox", "Firefox"], ["Chrome", "Chrome"], ["Version", "Safari"]]) {
-    const m = new RegExp(`${key}/(\\d+)`).exec(ua);
-    if (m) return `${name} ${m[1]}`;
-  }
-  return null;
+/** The browser family on the web, from the user agent (checked in order: Edge and Samsung also say "Chrome/",
+ * Chrome also says "Safari/"); null in the native apps. */
+export function browserFamily(ua: string): ScanBrowser {
+  if (/Edg(A|iOS)?\//.test(ua)) return "edge";
+  if (/SamsungBrowser\//.test(ua)) return "samsung";
+  if (/OPR\//.test(ua)) return "other";
+  if (/(Firefox|FxiOS)\//.test(ua)) return "firefox";
+  if (/(Chrome|CriOS)\//.test(ua)) return "chrome";
+  if (/Version\/[\d.]+.*Safari\//.test(ua)) return "safari";
+  return "other";
 }
+
+const validStream = (s: unknown): s is string => {
+  const m = typeof s === "string" ? /^(\d{1,4})x(\d{1,4})$/.exec(s) : null;
+  return !!m && [m[1], m[2]].every((v) => Number(v) >= 1 && Number(v) <= 8192);
+};
 
 export function recordScan(e: ScanEvent): void {
   try {
@@ -32,8 +38,8 @@ export function recordScan(e: ScanEvent): void {
       result: e.result,
       ms_to_result: typeof ms === "number" && Number.isFinite(ms) && ms >= 0 ? Math.min(Math.round(ms), 3_600_000) : null,
       platform: web ? "web" : Platform.OS,
-      browser: web ? browserName() : null,
-      stream: typeof e.stream === "string" && /^\d{1,5}x\d{1,5}$/.test(e.stream) ? e.stream : null,
+      browser: web ? browserFamily(typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "") : null,
+      stream: validStream(e.stream) ? e.stream : null,
     };
     apiFetch("/api/scan-events", { method: "POST", body: JSON.stringify(body) }).catch(() => {});
   } catch {
