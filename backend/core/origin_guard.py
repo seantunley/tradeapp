@@ -24,26 +24,61 @@ NOT_VISITORS = tuple(ip_network(n) for n in (
     "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
     "224.0.0.0/4", "240.0.0.0/4", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"))
 WARN_EVERY = 60.0
-# A visitor-IP header that isn't trusted is always a misconfiguration: a stale or mismatched secret on the Worker or
-# Railway, or a Worker forwarding a non-visitor address. Those visitors fall back to the proxy address, so everyone
-# shares the Worker's IP for sign-in limits and threat scoring, and in off mode nothing else would show it. Counted
-# per process, warned at most once a minute, and shown in the operations console (Encryption checks).
+# Lifetime counters are diagnostic history, never proof that the Worker is unhealthy.
+# Anyone can send these headers directly to Railway; no credential means unknown source.
 REFUSED = {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": ""}
+# Only authenticated Worker metadata can change the current health assessment.
+# Fixed-size, per-process state; no addresses, credentials or request bodies retained.
+VERIFIED = {"accepted": 0, "refused": 0, "state": "unseen", "updated": 0.0,
+            "updated_monotonic": 0.0, "reason": ""}
+HEALTH_WINDOW_SECONDS = 300.0
 
 
 def refused_client_ips() -> dict:
-    """How often a visitor IP from the Worker was refused since this process started (the console's check)."""
+    """Historical refusals from all sources; unverified claims are not attributed to the Worker."""
     return dict(REFUSED)
 
 
-def _refuse(reason: str) -> None:
+def _verified_event(state: str, reason: str = "") -> None:
+    VERIFIED[state] += 1
+    VERIFIED.update(state=state, updated=time.time(), updated_monotonic=time.monotonic(), reason=reason)
+
+
+def visitor_ip_health() -> dict:
+    """Recent authenticated metadata health, distinct from historical/untrusted refusals."""
+    untrusted = REFUSED["count"] - VERIFIED["refused"]
+    counts = {"accepted": VERIFIED["accepted"], "authenticated_refusals": VERIFIED["refused"],
+              "unauthenticated_refusals": untrusted, "scope": "this process, since start"}
+    history = (f" Since start: {counts['accepted']} accepted, {counts['authenticated_refusals']} "
+               f"authenticated refusals, {untrusted} unauthenticated claims refused. "
+               "Unauthenticated claims may be direct traffic or a credential mismatch; their source is unknown.")
+    if VERIFIED["state"] == "unseen":
+        return {"status": "not_measured", "detail": "No authenticated visitor-IP metadata observed." + history,
+                "counts": counts}
+    age = max(0.0, time.monotonic() - VERIFIED["updated_monotonic"])
+    if age >= HEALTH_WINDOW_SECONDS:
+        return {"status": "not_measured", "detail": "No authenticated visitor-IP metadata in the last five minutes."
+                + history, "counts": counts}
+    if VERIFIED["state"] == "refused":
+        return {"status": "fail", "detail": "The latest authenticated visitor-IP metadata was refused ("
+                + VERIFIED["reason"] + "). Check the Worker's forwarded address." + history, "counts": counts}
+    return {"status": "ok", "detail": "The latest authenticated visitor-IP metadata was accepted."
+            + history, "counts": counts}
+
+
+def _refuse(reason: str, *, authenticated: bool = False) -> None:
     now = time.time()
     REFUSED.update(count=REFUSED["count"] + 1, last=now, reason=reason, first=REFUSED["first"] or now)
+    if authenticated:
+        _verified_event("refused", reason)
     if now - REFUSED["warned"] >= WARN_EVERY:
         REFUSED["warned"] = now
-        logger.warning("origin: visitor IP from the Worker refused (%s); %d so far. Those visitors share the "
-                       "proxy address for sign-in limits and threat scoring until the Worker and Railway agree.",
-                       reason, REFUSED["count"])
+        if authenticated:
+            logger.warning("origin: authenticated visitor-IP metadata refused (%s); request uses the proxy-IP fallback",
+                           reason)
+        else:
+            logger.warning("origin: unauthenticated visitor-IP claim refused; source unknown "
+                           "(direct traffic or credential mismatch). %d total refusals since start", REFUSED["count"])
 
 
 def visitor_ip(raw: bytes):
@@ -120,13 +155,14 @@ class OriginGuardMiddleware:
             if not valid:
                 _refuse("no valid origin secret")
             elif len(client_ips) != 1:
-                _refuse("more than one visitor IP header")
+                _refuse("more than one visitor IP header", authenticated=True)
             else:
                 ip, why = visitor_ip(client_ips[0])
                 if ip:
                     clean_scope[CLIENT_IP_SCOPE_KEY] = ip
+                    _verified_event("accepted")
                 else:
-                    _refuse(why)
+                    _refuse(why, authenticated=True)
         if self.settings.mode == "enforce" and not health and not valid:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})

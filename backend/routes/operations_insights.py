@@ -328,17 +328,9 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
 
 
 def _visitor_ip_check() -> dict:
-    """Visitor IPs from the Cloudflare Worker (#259): any refused since start means the Worker and Railway disagree
-    (secret or address), and those visitors share the Worker's address for sign-in limits and threat scoring."""
-    from core.origin_guard import refused_client_ips
-    r = refused_client_ips()
-    if not r["count"]:
-        return {"id": "origin_visitor_ip", "label": "Visitor IPs from the Worker", "status": "ok",
-                "detail": "None refused since this server started"}
-    last = datetime.fromtimestamp(r["last"], timezone.utc).isoformat(timespec="seconds")
-    return {"id": "origin_visitor_ip", "label": "Visitor IPs from the Worker", "status": "fail",
-            "detail": f"{r['count']} refused since start, last {last} ({r['reason']}): those visitors share the "
-                      "Worker's address for sign-in limits. Check the origin secret matches on the Worker and Railway."}
+    """Current authenticated metadata health; untrusted direct traffic is diagnostic history only."""
+    from core.origin_guard import visitor_ip_health
+    return {"id": "origin_visitor_ip", "label": "Visitor IPs from the Worker", **visitor_ip_health()}
 
 
 _HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")

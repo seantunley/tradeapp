@@ -59,9 +59,19 @@ body reads, CORS, audit logging or database access. WebSockets close with code 1
 3. Before changing the frontend, test the API Worker route with two distinct
    visitor IPs and confirm audit/rate-limit identities remain distinct. Confirm
    spoofed IP headers sent directly to Railway do not change client identity.
-   Then check the operations console's Encryption checks: "Visitor IPs from the Worker" must be ok, and the
-   Railway logs must show no "origin: visitor IP from the Worker refused" warning. Either means the secret (or
-   the forwarded address) is wrong and visitors are grouped under the Worker's IP; stop and fix it first.
+   Immediately after legitimate test requests, check the operations console's
+   Encryption checks: "Visitor IPs from the Worker" must be ok. This means the
+   latest authenticated visitor-IP metadata within five minutes was accepted; it
+   is not an all-requests guarantee. Check the retained authenticated-refusal
+   count and verify it is not increasing under legitimate traffic.
+   Direct spoofing tests increment a separate unauthenticated count and do not
+   change verified Worker health. Unauthenticated claims may come from direct
+   traffic or a mismatched secret: they cannot prove a Worker fault. If legitimate
+   test requests do not produce authenticated samples, stop and inspect the
+   Worker headers and secret; zero refusals alone is not proof of health.
+   The check is not_measured before any authenticated sample or after five
+   minutes without one. It fails on a recent authenticated malformed IP and
+   recovers after valid authenticated metadata, retaining historical counts.
    Test Cloudflare API login directly, then update `EXPO_PUBLIC_BACKEND_URL` and
    rebuild the Vercel frontend. Its helpers already append `/api/...` paths.
    Check the browser Network tab: calls should go to Cloudflare, not Railway.
@@ -133,7 +143,7 @@ including when enforcement is off, so migration traffic retains correct IP-based
 limits. IPv4 and IPv6 literals are supported. Duplicates, lists, scoped IPv6,
 non-ASCII values and malformed IPs are ignored, and so are non-public addresses (private, loopback,
 link-local, CGNAT, multicast, reserved). An IPv4-mapped IPv6 address counts as its IPv4 address. Every refused
-value is counted, warned about at most once a minute, and shown in the operations console. Both custom headers are consumed
+value is counted, warned about at most once a minute, and shown as historical diagnostic data in the operations console. Unauthenticated claims are never attributed to the Worker as verified failures. Both custom headers are consumed
 before downstream handlers. A strong configured secret is required for IP trust
 even in off mode; an empty matching header never establishes trust.
 
@@ -144,5 +154,10 @@ HTTP header. Requests without authenticated IP metadata retain the prior
 `TRUSTED_PROXY_HOPS` behavior. The Worker must use Cloudflare's incoming visitor
 metadata, not an unverified client-defined header.
 
-Origin rejection counters in the cockpit remain a follow-up; this change adds
-external detection of public API failure, not new in-app rejection telemetry.
+The console separates current authenticated metadata health from lifetime refusal
+counts. Direct rejected claims remain visible without poisoning the Worker check.
+The status uses the most recent authenticated sample and expires to not_measured
+after five idle minutes; it does not certify that every request is healthy. Counts
+are local to one process and reset on restart. Generic origin-gate rejections
+without any visitor-IP header are not included in these metadata counters; the
+external gated API probe remains necessary to detect public API failures.

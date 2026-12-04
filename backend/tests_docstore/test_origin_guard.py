@@ -13,6 +13,16 @@ SECRET = b"unit-test-only-" + b"x" * 50
 
 
 class OriginGuardTests(unittest.TestCase):
+    def setUp(self):
+        for target, values in ((origin_guard.REFUSED,
+                               {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": ""}),
+                              (origin_guard.VERIFIED,
+                               {"accepted": 0, "refused": 0, "state": "unseen", "updated": 0.0,
+                                "updated_monotonic": 0.0, "reason": ""})):
+            patcher = patch.dict(target, values, clear=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def run_request(self, *, mode="enforce", path="/api/auth/login", method="POST",
                     headers=(), kind="http", downstream_status=200, secret=SECRET):
         sent, seen, reads = [], [], []
@@ -185,9 +195,62 @@ class OriginGuardTests(unittest.TestCase):
     def test_the_origin_gate_stays_the_outermost_middleware(self):
         """It must wrap governance (audit ctx, threat scoring, request_ip), or they would never see the visitor IP:
         Starlette runs the middleware added last first."""
-        source = open(os.path.join(os.path.dirname(__file__), "..", "server.py"), encoding="utf-8").read()
+        with open(os.path.join(os.path.dirname(__file__), "..", "server.py"), encoding="utf-8") as source_file:
+            source = source_file.read()
         last = source.rsplit("app.add_middleware(", 1)[1]
         self.assertTrue(last.startswith("OriginGuardMiddleware"), last[:80])
+
+    def test_no_authenticated_samples_are_not_reported_as_healthy(self):
+        self.assertEqual(origin_guard.visitor_ip_health()["status"], "not_measured")
+        self.run_request(mode="off", headers=((CLIENT_IP_HEADER, b"1.1.1.1"),))
+        health = origin_guard.visitor_ip_health()
+        self.assertEqual(health["status"], "not_measured")
+        self.assertEqual(health["counts"]["unauthenticated_refusals"], 1)
+        self.assertIn("source is unknown", health["detail"])
+
+    def test_spoofed_direct_requests_do_not_poison_verified_worker_health(self):
+        for mode in ("off", "enforce"):
+            with self.subTest(mode=mode):
+                self.run_request(mode=mode, headers=((HEADER, SECRET), (CLIENT_IP_HEADER, b"8.8.8.8")))
+                self.assertEqual(origin_guard.visitor_ip_health()["status"], "ok")
+                self.run_request(mode=mode, headers=((CLIENT_IP_HEADER, b"1.1.1.1"),))
+                health = origin_guard.visitor_ip_health()
+                self.assertEqual(health["status"], "ok")
+                self.assertEqual(health["counts"]["authenticated_refusals"], 0)
+                self.assertNotIn("share the Worker's address", health["detail"])
+
+    def test_authenticated_failure_recovers_without_erasing_history(self):
+        self.run_request(headers=((HEADER, SECRET), (CLIENT_IP_HEADER, b"10.0.0.5")))
+        health = origin_guard.visitor_ip_health()
+        self.assertEqual(health["status"], "fail")
+        self.assertEqual(health["counts"]["authenticated_refusals"], 1)
+        self.run_request(headers=((HEADER, SECRET), (CLIENT_IP_HEADER, b"8.8.4.4")))
+        health = origin_guard.visitor_ip_health()
+        self.assertEqual(health["status"], "ok")
+        self.assertEqual(health["counts"]["authenticated_refusals"], 1)
+        self.assertEqual(health["counts"]["accepted"], 1)
+        # It must fail again if new authenticated metadata is bad.
+        self.run_request(headers=((HEADER, SECRET), (CLIENT_IP_HEADER, b"bad")))
+        self.assertEqual(origin_guard.visitor_ip_health()["status"], "fail")
+
+    def test_health_expires_without_authenticated_traffic(self):
+        for literal, expected in ((b"8.8.8.8", "ok"), (b"10.0.0.5", "fail")):
+            with patch.object(origin_guard.time, "monotonic", return_value=100):
+                self.run_request(headers=((HEADER, SECRET), (CLIENT_IP_HEADER, literal)))
+                self.assertEqual(origin_guard.visitor_ip_health()["status"], expected)
+            with patch.object(origin_guard.time, "monotonic", return_value=401):
+                self.run_request(mode="off", headers=((CLIENT_IP_HEADER, b"1.1.1.1"),))
+                self.assertEqual(origin_guard.visitor_ip_health()["status"], "not_measured")
+
+    def test_warning_does_not_attribute_unauthenticated_traffic_to_worker(self):
+        with self.assertLogs("core.origin_guard", "WARNING") as logs:
+            self.run_request(mode="off", headers=((HEADER, b"wrong-secret"),
+                                                  (CLIENT_IP_HEADER, b"1.1.1.1")))
+        message = " ".join(logs.output)
+        self.assertIn("source unknown", message)
+        self.assertNotIn("wrong-secret", message)
+        self.assertNotIn("1.1.1.1", message)
+        self.assertNotIn("from the Worker refused", message)
 
 
 if __name__ == "__main__":
