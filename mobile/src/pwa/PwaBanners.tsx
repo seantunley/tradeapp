@@ -40,7 +40,7 @@ function InstallBanner() {
   const state = useInstallState();
   const { width } = useWindowDimensions();
   const [hidden, setHidden] = useState(dismissedNow);
-  if (!user || hidden || (state !== "prompt" && state !== "ios")) return null;
+  if (!user || hidden || (state !== "prompt" && state !== "ios" && state !== "android-chrome")) return null;
 
   const dismiss = () => {
     try { window.localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* private mode */ }
@@ -62,13 +62,15 @@ function InstallBanner() {
           <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: 2 }}>
             {state === "ios"
               ? "Tap Share, then “Add to Home Screen”. It opens in its own window, like an app."
-              : "Opens in its own window, starts faster and stays one tap away."}
+              : state === "android-chrome"
+                ? "Open this page in Chrome and tap Install. This browser can only add a shortcut, which shows its own badge on the icon."
+                : "Opens in its own window, starts faster and stays one tap away."}
           </Text>
         </View>
       </View>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
         <TouchableOpacity testID="pwa-install-later" onPress={dismiss} style={btn} accessibilityRole="button">
-          <Text style={{ color: c.textSecondary, fontWeight: "600" }}>{state === "ios" ? "Got it" : "Not now"}</Text>
+          <Text style={{ color: c.textSecondary, fontWeight: "600" }}>{state === "prompt" ? "Not now" : "Got it"}</Text>
         </TouchableOpacity>
         {state === "prompt" ? (
           <TouchableOpacity testID="pwa-install-go" onPress={install} accessibilityRole="button" style={[btn, { backgroundColor: c.primary }]}>
@@ -96,7 +98,7 @@ function PushBanner() {
     if (user) webPushState().then((s) => { if (live) setState(s); });
     return () => { live = false; };
   }, [user]);
-  const installShowing = (install === "prompt" || install === "ios") && !dismissedNow();
+  const installShowing = (install === "prompt" || install === "ios" || install === "android-chrome") && !dismissedNow();
   if (!user || hidden || state !== "default" || installShowing) return null;
 
   const dismiss = () => {
