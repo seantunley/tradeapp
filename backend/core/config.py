@@ -85,6 +85,8 @@ JWT_PREVIOUS_SECRETS = [s.strip() for s in os.environ.get("JWT_PREVIOUS_SECRETS"
 # Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
 ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
+# Where dealer access requests and Support feedback are emailed (#211; today's address, owner's decision).
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "dave@fourbuy.co.za")
 # The initial admin password MUST be provided via the environment. We do
 # NOT fall back to a hardcoded default so production boots fail-fast if
 # the operator forgets to set it (vs silently seeding a well-known

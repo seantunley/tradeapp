@@ -253,6 +253,8 @@ from routes.saved_searches import router as saved_searches_router  # noqa: E402 
 api_router.include_router(saved_searches_router)
 from routes.scan_links import router as scan_links_router  # noqa: E402  (#211 step 7)
 api_router.include_router(scan_links_router)
+from routes.access_requests import router as access_requests_router  # noqa: E402  (#211 step 8)
+api_router.include_router(access_requests_router)
 api_router.include_router(auth_router)
 api_router.include_router(mfa_router)
 api_router.include_router(passkeys_router)
@@ -474,6 +476,10 @@ async def seed_data():
     outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
     _BACKGROUND_TASKS.add(outbox_task)
     register_job("notify_outbox", outbox_task)
+    from routes.access_requests import purge_loop as _access_request_purge  # stored requests' retention (#241)
+    purge_task = asyncio.create_task(_access_request_purge(), name="access-request-retention")
+    _BACKGROUND_TASKS.add(purge_task)
+    register_job("access_request_retention", purge_task)
 
     _report_configuration()
 
