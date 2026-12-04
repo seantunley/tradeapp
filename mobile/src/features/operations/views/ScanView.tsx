@@ -5,9 +5,10 @@ import { useInsight } from "../noc/useInsight";
 import { Card, Empty, Meter, Row, Segmented, useLayout, useOpsStyles } from "../ui";
 
 type Summary = { total: number; success_rate: number | null; median_ms: number | null };
-/** The server's photo decodes: how they ended, which barcode pass read them (most first), median decode time. */
+/** The server's photo decodes: how they ended, how many each barcode pass read (every pass, in the order tried, 0
+ * where none), the median decode time (over median_sample of the latest; capped when median_capped). */
 type Decodes = { total: number; by_result: Record<string, number>; by_pass: Record<string, number>; median_decode_ms: number | null;
-  dropped_since_start?: number };
+  median_sample?: number; median_capped?: boolean; dropped_since_start?: number };
 type Window = Summary & { days: number; by_result: Record<string, number>; by_platform: Record<string, Summary>;
   median_sample: number; median_capped: boolean; server?: Decodes };
 export type ScanMetrics = { windows: Window[] };
@@ -97,14 +98,14 @@ function ServerDecodes({ d }: { d: Decodes }) {
       <View testID="scan-server" style={{ gap: 8 }}>
         <Text style={[s.meta, s.number]}>
           {`${d.total} photos · ${DECODED.filter(([id], i) => i < 3 || d.by_result[id]).map(([id, label]) => `${label} ${d.by_result[id] ?? 0}`).join(" · ")}`
-            + ` · median decode ${secs(d.median_decode_ms)}`}
+            + ` · median decode ${secs(d.median_decode_ms)}${d.median_capped ? ` (latest ${d.median_sample})` : ""}`}
         </Text>
         {d.dropped_since_start ? (
           <Text style={s.meta} testID="scan-server-dropped">
             {`${d.dropped_since_start} not recorded since this server started (database slow or busy): the figures may be short`}
           </Text>
         ) : null}
-        {passes.length ? passes.map(([pass, n], i) => (
+        {read ? passes.map(([pass, n], i) => ( // every pass, 0s included: one that never reads a disc can go
           <Row key={pass} first={i === 0}>
             <View testID={`scan-pass-${pass}`} style={{ flex: 1, gap: 4 }}>
               <View style={{ flexDirection: "row", gap: 8 }}>

@@ -47,6 +47,8 @@ TEXT_READER_OFF = ("No barcode was found on that photo, and reading the printed 
                    "Scan the barcode on the disc directly, or enter the details by hand.")
 NOT_A_PHOTO = "That file isn't a photo that can be read. Take or choose a photo of the disc."
 UNREADABLE_PHOTO = "That photo couldn't be read. Take or choose another photo of the disc."
+# The text reader failed unexpectedly (the provider erred, or our own handling did): not a photo it couldn't read.
+TEXT_READER_FAILED = "Could not read the barcode or text on that photo. Try a clearer close-up."
 TEXT_READER_SLOW = ("No barcode was found on that photo, and reading the printed text is unavailable right now (it "
                     "took too long). Try again, scan the barcode on the disc directly, or enter the details by hand.")
 # The eNaTIS vehicle register number (barcode field 7, printed under "Vehicle register no."): 3 letters, 3 digits,
@@ -217,8 +219,9 @@ def _ocr_jpeg(img_bytes: bytes) -> bytes:
 
 def _outcome(exc: Exception) -> str:
     """How a photo decode that raised ended (routes/scan_events SERVER_RESULTS): only a photo the readers really
-    tried and couldn't read is "no_read"; refusals, overload, the text reader's time-out or absence say so."""
-    if not isinstance(exc, HTTPException):
+    tried and couldn't read is "no_read"; refusals, overload, the text reader's time-out, absence or unexpected failure
+    say so."""
+    if not isinstance(exc, HTTPException) or exc.detail == TEXT_READER_FAILED:
         return "error"
     if exc.status_code == 413:
         return "too_large"
@@ -401,9 +404,9 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
                 raise
             except TextReaderUnavailable:
                 raise HTTPException(422, TEXT_READER_OFF)
-            except Exception as exc:
+            except Exception:
                 logger.exception("LLM OCR fallback failed")
-                raise HTTPException(422, "Could not read the barcode or text on that photo. Try a clearer close-up.")
+                raise HTTPException(422, TEXT_READER_FAILED)
 
     parsed = _parse_license_disk_string(raw or "")
 

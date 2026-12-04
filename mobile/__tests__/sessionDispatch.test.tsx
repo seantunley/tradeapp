@@ -54,6 +54,20 @@ beforeEach(async () => {
 });
 
 describe("requests go out under the session they were asked for", () => {
+  test("a scan measurement (#261) whose credentials are read across a sign-in is not sent under the new account", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { recordScan } = require("@/src/features/scan/scanEvents");
+    const release = deferRead();
+    recordScan({ result: "cancelled", ms_to_result: 10 }, { generation: authGeneration() });
+    await signIn("tokB"); // B signs in while A's measurement reads the token
+    release();
+    await flush();
+    expect(sent).toEqual([]);
+    recordScan({ result: "live", ms_to_result: 10 }, { generation: authGeneration() }); // B's own goes out, as B
+    await flush();
+    expect(sent.map((s) => [s.url.endsWith("/api/scan-events"), s.headers.Authorization])).toEqual([[true, "Bearer tokB"]]);
+  });
+
   test("a sign-in of another account while the token is read: nothing is sent", async () => {
     const release = deferRead();
     const request = api.apiFetch("/api/admin/dealers/d1/archive", { method: "POST" });

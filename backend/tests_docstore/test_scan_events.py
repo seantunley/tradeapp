@@ -102,11 +102,16 @@ def test_metrics_for_admins_by_window_and_platform(monkeypatch):
     assert week["by_platform"]["android"] == {"total": 0, "success_rate": None, "median_ms": None}
     assert (month["total"], month["success_rate"], month["median_ms"]) == (6, 0.6667, 2500)  # the 40-day-old one is out
     assert month["by_platform"]["android"] == {"total": 2, "success_rate": 0.5, "median_ms": 9000}  # cancelled's time not a read
+    from routes.licence_disc import PASSES
     none = dict.fromkeys(("no_read", "invalid_image", "too_large", "busy", "timeout", "ai_unavailable", "error"), 0)
     assert week["server"] == {"total": 5, "by_result": {"barcode": 3, "ocr": 1, **none, "busy": 1},
-                              "by_pass": {"turned-0": 2, "middle": 1}, "median_decode_ms": 900,  # "busy" took no decoding
+                              # every pass, in the order tried, 0 where none: a pass that stays at 0 can go
+                              "by_pass": {**dict.fromkeys(PASSES, 0), "turned-0": 2, "middle": 1},
+                              "median_decode_ms": 900, "median_sample": 4, "median_capped": False,  # "busy" took no decoding
                               "dropped_since_start": 7}
+    assert list(week["server"]["by_pass"]) == list(PASSES)
     assert (month["server"]["total"], month["server"]["by_result"]["no_read"]) == (6, 1)
+    assert got["median_sample_limit"] == scan_events.MEDIAN_SAMPLE
 
 
 def test_pass_names_are_the_decoders_views(monkeypatch):
@@ -150,6 +155,9 @@ def test_each_photo_decode_records_how_it_ended_its_pass_time_and_size(monkeypat
     async def slow_text(*_a, **_k):
         await asyncio.sleep(5)
 
+    async def provider_fails(*_a, **_k):
+        raise ConnectionError("the AI provider reset the connection")
+
     async def scenario(api, tokens, db):
         scan_events.start_writer()
         try:
@@ -164,6 +172,8 @@ def test_each_photo_decode_records_how_it_ended_its_pass_time_and_size(monkeypat
             monkeypatch.setattr(ld, "GEMINI_ENABLED", True)
             monkeypatch.setattr(ld, "_read_text", no_text)
             codes.append(await send({"image_base64": photos["blank"]}))  # tried both ways: genuinely not read
+            monkeypatch.setattr(ld, "_read_text", provider_fails)
+            codes.append(await send({"image_base64": photos["blank"]}))  # the provider failed: not "not read"
             monkeypatch.setattr(ld, "_read_text", slow_text)
             monkeypatch.setattr(ld, "OCR_TIMEOUT_S", 0.05)
             codes.append(await send({"image_base64": photos["blank"]}))
@@ -178,9 +188,9 @@ def test_each_photo_decode_records_how_it_ended_its_pass_time_and_size(monkeypat
             await scan_events.stop_writer()
 
     codes, rows, quota = run(monkeypatch, scenario)
-    assert codes == [200, 413, 422, 422, 422, 422, 503, 503, 200]
+    assert codes == [200, 413, 422, 422, 422, 422, 422, 503, 503, 200]
     assert [r["result"] for r in rows] == ["barcode", "too_large", "invalid_image", "invalid_image", "ai_unavailable",
-                                          "no_read", "timeout", "busy"]
+                                          "no_read", "error", "timeout", "busy"]
     assert quota == 0  # no user's quota
     read = rows[0]
     assert set(read) == {"id", "origin", "at", "result", "pass", "decode_ms", "megapixels"}  # no user, VIN, plate or photo
@@ -215,19 +225,27 @@ def test_a_stalled_database_never_holds_a_decode_and_the_backlog_is_bounded(monk
                  for _ in range(8)]
         took = asyncio.get_running_loop().time() - started
         waiting, dropped = scan_events._decodes.qsize(), scan_events.dropped - before
-        await scan_events.stop_writer(grace_s=0.05)  # shutdown: what's still queued is dropped and counted
+        await scan_events.stop_writer(grace_s=0.05)  # shutdown: what's still queued, and the row mid-write, are counted
         at_stop = scan_events.dropped - before
-        # A failing database: the decode still answers; the row is counted as dropped.
+        # A failing database: every decode still answers; each row is counted, and warned about once, not per row.
         monkeypatch.setattr(scan_events, "db", types.SimpleNamespace(scan_events=types.SimpleNamespace(insert_one=down)))
+        monkeypatch.setattr(scan_events, "_warned_at", float("-inf"))
+        monkeypatch.setattr(scan_events.logger, "warning", lambda msg, *args, **_k: warned.append(msg % args))
         scan_events.start_writer()
-        ok = (await api.post("/api/vehicles/license-disk/decode", headers=a, json={"image_base64": photos["disc"]})).status_code
+        ok = [(await api.post("/api/vehicles/license-disk/decode", headers=a, json={"image_base64": photos["disc"]})).status_code
+              for _ in range(3)]
+        await asyncio.wait_for(scan_events._decodes.join(), 5)
+        monkeypatch.setattr(scan_events, "_warned_at", scan_events._warned_at - scan_events.WARN_EVERY_S)  # a minute on
+        await api.post("/api/vehicles/license-disk/decode", headers=a, json={"image_base64": photos["junk"]})
         await asyncio.wait_for(scan_events._decodes.join(), 5)
         failed = scan_events.dropped - before - at_stop
         await scan_events.stop_writer()
         return codes, took, waiting, dropped, at_stop, ok, failed
 
+    warned = []
     codes, took, waiting, dropped, at_stop, ok, failed = run(monkeypatch, scenario)
     assert codes == [422] * 8 and took < 5  # every decode answered at once
     assert stalled == [1] and waiting == 3 and dropped == 4  # one being written, three queued, the rest dropped
-    assert at_stop == 7
-    assert ok == 200 and failed == 1
+    assert at_stop == 8  # + the three queued + the one the writer was stopped in the middle of
+    assert ok == [200] * 3 and failed == 4
+    assert [w.split(" ")[0] for w in warned] == ["1", "3"]  # the first at once; the next two with the one after a minute

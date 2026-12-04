@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import statistics
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
@@ -55,7 +56,21 @@ WRITE_TIMEOUT_S = 2.0
 MAX_SIDE = 8192
 _decodes: Optional[asyncio.Queue] = None  # made by start_writer(), on the running loop
 _writer: Optional[asyncio.Task] = None
-dropped = 0  # server rows not written since this process started: queue full, database slow or failing
+dropped = 0  # server rows not written since this process started: queue full, database slow or failing, shutdown
+WARN_EVERY_S = 60
+_unwarned = 0  # failed writes since the last warning
+_warned_at = float("-inf")
+
+
+def _write_failed() -> None:
+    """A row the database didn't take: counted; warned about at most every WARN_EVERY_S, with how many."""
+    global dropped, _unwarned, _warned_at
+    dropped += 1
+    _unwarned += 1
+    if time.monotonic() - _warned_at >= WARN_EVERY_S:
+        logger.warning("%d disc decode event(s) not recorded since the last warning (database slow or failing)",
+                       _unwarned, exc_info=True)
+        _unwarned, _warned_at = 0, time.monotonic()
 
 
 def record_decode(event: dict) -> None:
@@ -74,10 +89,10 @@ async def _write_decodes(queue: asyncio.Queue) -> None:
         try:
             await asyncio.wait_for(db.scan_events.insert_one(event), WRITE_TIMEOUT_S)
         except asyncio.CancelledError:
+            dropped += 1  # stopped mid-write (shutdown): this row is lost too
             raise
         except Exception:
-            dropped += 1
-            logger.warning("A disc decode event wasn't recorded (database slow or failing)", exc_info=True)
+            _write_failed()
         finally:
             queue.task_done()
 
@@ -188,9 +203,10 @@ async def _window(days: int, now: datetime) -> dict:
 
 
 async def _server(since: dict) -> dict:
-    """The server's photo decodes in a window: by result, by the barcode pass that read them (most first, passes that
-    read none left out), the median decode time of the latest MEDIAN_SAMPLE photos the reader worked on (read or
-    genuinely not read: a refusal or "busy" takes no time worth measuring), and the rows this process couldn't write."""
+    """The server's photo decodes in a window: by result; by the barcode pass that read them (every pass the decoder
+    has, in the order tried, 0 where it read none: a pass that stays at 0 can go); the median decode time of the
+    latest MEDIAN_SAMPLE photos the reader worked on (read or genuinely not read: a refusal or "busy" takes no time
+    worth measuring), with how many it covers; and the rows this process couldn't write."""
     from routes.licence_disc import PASSES
     mine = {**since, "origin": "server"}
     by_result = {r: await db.scan_events.count_documents({**mine, "result": r}) for r in SERVER_RESULTS}
@@ -198,9 +214,9 @@ async def _server(since: dict) -> dict:
     sample = await db.scan_events.find({**mine, "result": {"$in": ["barcode", "ocr", "no_read"]}, "decode_ms": {"$ne": None}},
                                        {"_id": 0, "decode_ms": 1}, sort=[("at", -1)], limit=MEDIAN_SAMPLE).to_list(MEDIAN_SAMPLE)
     times = [r["decode_ms"] for r in sample if isinstance(r.get("decode_ms"), int)]
-    return {"total": sum(by_result.values()), "by_result": by_result,
-            "by_pass": dict(sorted(((p, n) for p, n in by_pass.items() if n), key=lambda x: -x[1])),
-            "median_decode_ms": round(statistics.median(times)) if times else None, "dropped_since_start": dropped}
+    return {"total": sum(by_result.values()), "by_result": by_result, "by_pass": by_pass,
+            "median_decode_ms": round(statistics.median(times)) if times else None,
+            "median_sample": len(sample), "median_capped": len(sample) >= MEDIAN_SAMPLE, "dropped_since_start": dropped}
 
 
 @router.get("/operations/scan-metrics")
@@ -208,4 +224,5 @@ async def scan_metrics(response: Response, _admin: dict = Depends(require_admin)
     """Success = any read (live, photo, upload, ocr); manual and cancelled are not. The median counts reads only."""
     response.headers["Cache-Control"] = "private, no-store"
     now = datetime.now(timezone.utc)
-    return {"windows": [await _window(days, now) for days in WINDOWS]}
+    # median_sample_limit: each median is taken over at most this many of the latest rows (median_capped says when).
+    return {"median_sample_limit": MEDIAN_SAMPLE, "windows": [await _window(days, now) for days in WINDOWS]}

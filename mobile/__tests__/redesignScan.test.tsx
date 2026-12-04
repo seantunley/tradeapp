@@ -27,8 +27,8 @@ jest.mock("expo-camera", () => {
     useCameraPermissions: () => [mockPermission, jest.fn()],
   };
 });
-const mockRecord = jest.fn<(e: any) => void>();
-jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any) => mockRecord(e) }));
+const mockRecord = jest.fn<(e: any, o?: any) => void>();
+jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any, o: any) => mockRecord(e, o) }));
 const mockManipulate = jest.fn<(uri: string, actions: any[], save: any) => Promise<any>>();
 jest.mock("expo-image-manipulator", () => ({ manipulateAsync: (uri: string, a: any[], s: any) => mockManipulate(uri, a, s), SaveFormat: { JPEG: "jpeg" } }));
 const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn(),
@@ -48,6 +48,8 @@ import { clearScan, decodePhoto, endScanSession, stashScan, takeScan, takeScanne
 import { storage } from "@/src/utils/storage";
 // eslint-disable-next-line import/first
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
+// eslint-disable-next-line import/first
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const DECODE = "/api/vehicles/license-disk/decode";
 const GOOD = { parsed: { vin: "AHTKB3CD702614573", licenseNumber: "CA 482-913", make: "TOYOTA", model: "HILUX" } };
@@ -420,24 +422,52 @@ describe("scan screen", () => {
       jest.restoreAllMocks();
     });
 
+    /** What signing in as someone else does: the account changes and so does the session generation (src/api.ts). */
+    const switchTo = async (user: any) => {
+      mockUser = user;
+      await act(async () => { bumpAuthGeneration(); });
+      await screen.rerender(<ScanRedesign />);
+    };
+
     test("another account signing in starts a new visit: nothing is sent for the last one, before or after", async () => {
       mockFetch.mockResolvedValue(GOOD);
       await open();
-      mockUser = { id: "u2", role: "dealer", dealership_id: "D2" }; // switched while scanning, no disc yet
-      await screen.rerender(<ScanRedesign />);
+      await switchTo({ id: "u2", role: "dealer", dealership_id: "D2" }); // switched while scanning, no disc yet
       await flush();
       expect(results()).toEqual([]); // u1's visit dropped, not "cancelled" under u2
       await upload();
       expect(results()).toEqual(["upload"]); // u2's own visit, not suppressed by anything before
-      mockUser = { id: "u3", role: "dealer", dealership_id: "D3" };
-      await screen.rerender(<ScanRedesign />);
+      expect(mockRecord.mock.calls[0][1]).toEqual({ generation: authGeneration() }); // apiFetch sends it only under this
+      await switchTo({ id: "u1", role: "dealer", dealership_id: "D1" }); // A → B → A: still a new session
       await upload();
-      expect(results()).toEqual(["upload", "upload"]); // u2's success doesn't hide u3's
-      mockUser = null; // signed out, then the screen goes
-      await screen.rerender(<ScanRedesign />);
+      expect(results()).toEqual(["upload", "upload"]); // u2's success doesn't hide this one
+      await switchTo(null); // signed out, then the screen goes
       await screen.unmount();
       await flush();
-      expect(results()).toEqual(["upload", "upload"]); // nothing sent without the account the visit began under
+      expect(results()).toEqual(["upload", "upload"]); // nothing sent without the session the visit began under
+      jest.restoreAllMocks();
+    });
+
+    test("left, then signed out or switched before the leave is measured: nothing is sent", async () => {
+      await open();
+      await screen.unmount();
+      bumpAuthGeneration(); // before the tick that would record "cancelled"
+      await flush();
+      expect(results()).toEqual([]);
+      jest.restoreAllMocks();
+    });
+
+    test("a group manager switching the acting dealership starts a new visit (same user)", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await upload();
+      const first = mockRecord.mock.calls[0][1].generation;
+      await act(async () => { bumpAuthGeneration(); }); // setActingDealership bumps the generation (src/api.ts)
+      await fireEvent.press(screen.getByTestId("scan-rescan"));
+      await upload();
+      expect(results()).toEqual(["upload", "upload"]); // a new visit, for the other dealership
+      expect(mockRecord.mock.calls[1][1].generation).toBe(authGeneration());
+      expect(mockRecord.mock.calls[1][1].generation).not.toBe(first);
       jest.restoreAllMocks();
     });
 

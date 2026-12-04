@@ -47,8 +47,8 @@ jest.mock("react-native-svg", () => {
 jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
 const mockReader = jest.fn<() => Promise<void>>();
 jest.mock("@/src/redesign/scan/zxingWasm", () => ({ prepareBarcodeReader: () => mockReader(), barcodeReaders: () => [] }));
-const mockRecord = jest.fn<(e: any) => void>();
-jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any) => mockRecord(e) }));
+const mockRecord = jest.fn<(e: any, o?: any) => void>();
+jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any, o: any) => mockRecord(e, o) }));
 
 // eslint-disable-next-line import/first
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
