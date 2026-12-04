@@ -38,6 +38,7 @@ QUERY_INDEXES = {
     "push_tokens": ["updated_at"],
     "audit_events": ["at"],  # the log scans and the audit screen read date windows (#293)
     "system_logs": ["at"],
+    "scan_events": ["at"],
 }
 
 

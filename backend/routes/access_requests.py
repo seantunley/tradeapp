@@ -118,4 +118,5 @@ async def purge_expired() -> int:
 async def purge_loop() -> None:
     """Daily, started at server start (server.py)."""
     from core import job_loop
-    await job_loop.run_tracked("access_request_retention", 24 * 3600, purge_expired, logger)  # tomorrow's run retries
+    # tomorrow's run retries a failed one; in economy mode it runs at the shared wake-up
+    await job_loop.run_tracked("access_request_retention", 24 * 3600, purge_expired, logger)

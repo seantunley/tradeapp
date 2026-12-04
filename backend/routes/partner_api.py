@@ -372,7 +372,7 @@ async def admin_create_partner_client(
         "created_at": now_utc(),
         "created_by": current["id"],
     }
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.partner_api_clients.insert_one(doc)
         await business_events.emit("partner.client_created", f"Partner API client {payload.name} created", "partner_api_clients",
                                    client_id, rate_limit_per_min=payload.rate_limit_per_min)
@@ -406,7 +406,7 @@ async def admin_rotate_partner_key(
     if not client:
         raise HTTPException(404, "Client not found")
     raw_key = "fbp_" + secrets.token_urlsafe(32)
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.partner_api_clients.update_one(
             {"id": client_id},
             {"$set": {
@@ -434,7 +434,7 @@ async def admin_revoke_partner_client(
         raise HTTPException(404, "Client not found")
     if client.get("active") is False:  # already off: nothing changes, so there is no second "switched off" event
         return {"ok": True}
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         r = await db.partner_api_clients.update_one(
             {"id": client_id, "active": {"$ne": False}},
             {"$set": {"active": False, "revoked_at": now_utc()}},
@@ -465,7 +465,7 @@ async def admin_update_partner_client(
     if not updates:
         raise HTTPException(400, "No fields to update.")
     updates["updated_at"] = now_utc()
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         r = await db.partner_api_clients.update_one({"id": client_id}, {"$set": updates})
         if r.matched_count == 0:
             raise HTTPException(404, "Client not found")

@@ -39,6 +39,117 @@ def test_a_job_records_each_pass_and_writes_under_its_own_name(monkeypatch, capl
     assert any("cover-expiry failed; it runs again" in r.getMessage() for r in caplog.records)  # one bad pass is said, not fatal
 
 
+def _job(monkeypatch, economy_on, **kwargs):
+    """Run a tracked job on a fake clock: returns (the waits it chose, what the cockpit was told, the passes run)."""
+    from core import economy, job_loop, ops_jobs
+    monkeypatch.setattr(economy, "enabled", lambda: economy_on)
+    monkeypatch.setattr(economy, "until_shared_wake", lambda now=None: 6 * 3600.0)
+    waits, told, passes = [], [], []
+    script = kwargs.pop("script", [])
+
+    async def fake_wait(seconds, *events):
+        waits.append(seconds)
+        step = script.pop(0) if script else "stop"
+        if step == "stop":
+            raise asyncio.CancelledError
+        if callable(step):
+            step()
+            await asyncio.sleep(0)
+            return any(e is not None and e.is_set() for e in events)
+        return False
+    monkeypatch.setattr(job_loop, "_wait", fake_wait)
+    real_finish = ops_jobs.finish
+    monkeypatch.setattr(ops_jobs, "finish", lambda name, interval, **kw: (told.append(interval), real_finish(name, interval, **kw))[1])
+
+    async def once():
+        passes.append(len(passes))
+        if kwargs.get("on_pass"):
+            kwargs["on_pass"]()
+
+    async def go():
+        try:
+            await job_loop.run_tracked("t_job", 300, once, logging.getLogger("t.job"),
+                                       **{k: v for k, v in kwargs.items() if k != "on_pass"})
+        except asyncio.CancelledError:
+            pass
+    asyncio.run(go())
+    return waits, told, len(passes)
+
+
+def test_a_routine_job_waits_its_interval_and_in_economy_mode_the_shared_wake_up(monkeypatch):
+    assert _job(monkeypatch, False, script=["timeout"]) == ([300, 300], [300, 300], 2)
+    waits, told, passes = _job(monkeypatch, True, script=["timeout"])
+    assert waits == [6 * 3600.0, 6 * 3600.0] and told == waits and passes == 2  # the cockpit is told the real next run
+
+
+def test_a_job_that_follows_writes_sleeps_while_nothing_is_written_and_runs_soon_after_something_is(monkeypatch):
+    from core import job_loop
+    # economy mode, nothing written: it waits for the shared wake-up
+    idle = _job(monkeypatch, True, schedule="activity", script=["timeout"])
+    assert idle[0] == [6 * 3600.0, 6 * 3600.0]
+    # something is written while it sleeps: one interval later it runs, not six hours later
+    waits, told, passes = _job(monkeypatch, True, schedule="activity", script=[job_loop.note_activity, "timeout", "timeout"])
+    assert waits[:2] == [6 * 3600.0, 300] and told[:2] == [6 * 3600.0, 300] and passes == 3
+    # something is written during a pass: the next pass is one interval away
+    busy = _job(monkeypatch, True, schedule="activity", on_pass=job_loop.note_activity, script=["timeout"])
+    assert busy[0] == [300, 300]
+    # outside economy mode the schedule changes nothing
+    assert _job(monkeypatch, False, schedule="activity", script=["timeout"])[0] == [300, 300]
+    assert _job(monkeypatch, True, schedule="always", script=["timeout"])[0] == [300, 300]
+    assert not job_loop._listeners  # a stopped job no longer listens
+
+
+def test_a_job_with_its_own_deadline_uses_it_and_a_wake_up_cuts_the_wait_short(monkeypatch):
+    wake_holder = {}
+
+    async def next_wait():
+        return 42.5
+
+    async def scenario():
+        from core import job_loop
+        wake = asyncio.Event()
+        passes = []
+
+        async def once():
+            passes.append(1)
+            if len(passes) == 3:
+                raise asyncio.CancelledError
+        task = asyncio.create_task(job_loop.run_tracked("t_wake", 600, once, logging.getLogger("t.job"), next_wait=next_wait, wake=wake))
+        await asyncio.sleep(0.05)
+        from core import ops_jobs
+        first = len(passes)          # one pass, then it sleeps 42.5 s
+        told = ops_jobs.reading("t_wake").get("interval_seconds")  # and that is the next run the cockpit is given
+        wake.set()                   # a notice was queued
+        await asyncio.sleep(0.05)
+        second = len(passes)
+        wake.set()
+        await asyncio.sleep(0.05)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        return first, second, told
+
+    assert asyncio.run(scenario()) == (1, 2, 42.5)
+
+    async def broken():
+        raise RuntimeError("database down")
+    waits, told, _ = _job(monkeypatch, True, next_wait=broken, script=["timeout"])
+    assert waits == [300, 300]  # its deadline could not be read: it falls back to its interval, and says so
+    assert wake_holder == {}
+
+
+def test_an_unknown_schedule_is_refused():
+    import pytest
+    from core import job_loop
+
+    async def once():
+        return None
+    with pytest.raises(ValueError):
+        asyncio.run(job_loop.run_tracked("t", 1, once, logging.getLogger("t"), schedule="sometimes"))
+
+
 def test_every_repeating_job_goes_through_the_tracked_loop():
     """A job started with a bare `while True` loop would be invisible when it stops: none may come back."""
     import pathlib

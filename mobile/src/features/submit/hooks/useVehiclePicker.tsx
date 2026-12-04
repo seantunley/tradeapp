@@ -138,9 +138,9 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     //   • "Licence no. / Lisensienr." (e.g. JS38YRGP)
     //     — this IS the alphanumeric NUMBER PLATE and the value
     //     TransUnion queries on. The parser (`_parse_license_disk_string`
-    //     in the backend) exposes it as `licenseNumber`, with
-    //     `licenceNo` as a legacy alias. This populates the Submit
-    //     form's "Registration (Licence Disc)" input.
+    //     in the backend, and the app's offline decoder) exposes it as
+    //     `licenseNumber`. This populates the Submit form's
+    //     "Registration (Licence Disc)" input.
     //   • "Veh. register no. / Vrt.registernr." (e.g. CFV481X)
     //     — eNaTIS administrative Register / Control Number. The
     //     parser exposes it as `registerNumber` / `registration`. We
@@ -150,10 +150,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     //
     // Only auto-populate the manual input if the dealer hasn't
     // already typed something.
-    const scannedPlate =
-      parsed.licenseNumber ||
-      (parsed as any).licenceNo ||
-      null;
+    const scannedPlate = parsed.licenseNumber || null;
     if (scannedPlate) {
       setManualLicenseNumber((prev) => prev || String(scannedPlate).toUpperCase());
     }

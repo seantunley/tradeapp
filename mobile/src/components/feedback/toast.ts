@@ -62,6 +62,7 @@ export const toast = {
   warning: (title: string, detail?: string) => show("warning", title, detail),
   /** A failure: what failed (the title), why (from the error) and what to do. */
   error: (title: string, cause?: unknown, fallback?: string) => {
+    if ((cause as { cancelled?: boolean } | null)?.cancelled) return 0; // not sent: the session changed (api.ts)
     const { detail, hint } = describeError(cause, fallback);
     return show("error", title, detail, hint);
   },

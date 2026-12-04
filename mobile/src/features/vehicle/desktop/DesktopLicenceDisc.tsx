@@ -46,7 +46,7 @@ export function DesktopLicenceDisc({ view }: { view: VehicleDetailView }) {
                     topPlate,
                     stored?.licenseNumber,
                     stored?.licenceNo,
-                    decoded?.licenceNo,
+                    decoded?.licenseNumber,
                   ),
                   true,
                 ],
@@ -55,7 +55,7 @@ export function DesktopLicenceDisc({ view }: { view: VehicleDetailView }) {
                   pick(
                     stored?.registerNumber,
                     stored?.vehicleRegisterNo,
-                    decoded?.vehicleRegisterNo,
+                    decoded?.registerNumber,
                   ),
                   true,
                 ],
@@ -76,7 +76,7 @@ export function DesktopLicenceDisc({ view }: { view: VehicleDetailView }) {
                 ],
                 [
                   "Description",
-                  pick(stored?.vehicleDescription, decoded?.vehicleDescription),
+                  pick(stored?.description, stored?.vehicleDescription, decoded?.description),
                   false,
                 ],
                 ["VIN", pick(topVin, stored?.vin, decoded?.vin), true],
@@ -97,7 +97,7 @@ export function DesktopLicenceDisc({ view }: { view: VehicleDetailView }) {
                 ],
                 [
                   "Disc No",
-                  pick(stored?.licenceDiscNo, decoded?.licenceDiscNo),
+                  pick(stored?.discNumber, stored?.licenceDiscNo, decoded?.discNumber),
                   true,
                 ],
               ];

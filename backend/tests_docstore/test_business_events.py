@@ -82,7 +82,7 @@ def test_covers_pricing_and_user_changes_are_named(monkeypatch):
 # ----------------------------------------------------------------------------- review of #306
 
 def _transaction_ancestors(tree):
-    """{emit call: is it inside `async with docstore.transaction(...)`} for every business_events.emit in a file."""
+    """{emit call: is it inside `async with business_events.change()`} for every business_events.emit in a file."""
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     out = {}
     for node in ast.walk(tree):
@@ -90,7 +90,7 @@ def _transaction_ancestors(tree):
             inside, up = False, node
             while up in parents:
                 up = parents[up]
-                if isinstance(up, ast.AsyncWith) and any("docstore.transaction" in ast.unparse(i.context_expr) for i in up.items):
+                if isinstance(up, ast.AsyncWith) and any("business_events.change" in ast.unparse(i.context_expr) for i in up.items):
                     inside = True
             out[node] = inside
     return out
@@ -107,7 +107,7 @@ def test_access_and_credential_events_are_emitted_inside_the_changes_transaction
                 seen.add(name)
                 if not inside:
                     outside.append(f"{path.name}:{call.lineno} {name}")
-    assert outside == [], "must be emitted inside the transaction that makes the change"
+    assert outside == [], "must be emitted inside `async with business_events.change():`"
     assert seen == set(SAME_TRANSACTION), "listed in SAME_TRANSACTION but not found at a call site"
 
 
@@ -184,6 +184,7 @@ def test_a_named_event_follows_its_transaction_even_before_the_audit_table_is_op
 
 
 def test_after_commit_runs_once_after_the_outermost_commit_and_never_after_a_rollback(monkeypatch):
+    import asyncio
     from tests_docstore.test_governance import run as trail_run
 
     async def scenario(db, governance):
@@ -206,15 +207,13 @@ def test_after_commit_runs_once_after_the_outermost_commit_and_never_after_a_rol
                 raise RuntimeError("no")
         except RuntimeError:
             pass
-        try:
-            docstore.after_commit(note("outside"))
-            outside = "allowed"
-        except RuntimeError:
-            outside = "refused"
+        docstore.after_commit(note("outside"))   # outside a transaction it runs now (as a task: it returns an awaitable)
+        await asyncio.sleep(0.05)
+        outside = "ran" if ("outside", True, 1) in ran else "did not run"
         return during, ran, outside
 
     during, ran, outside = trail_run(monkeypatch, scenario)
-    assert during == [] and ran == [("outer", True, 1), ("inner", True, 1)] and outside == "refused"
+    assert during == [] and ran == [("outer", True, 1), ("inner", True, 1), ("outside", True, 1)] and outside == "ran"
 
 
 def test_partner_keys_rewards_and_stock_are_named_once_and_roll_back_with_their_event(monkeypatch):
@@ -316,3 +315,131 @@ def test_a_cover_whose_stored_price_is_not_a_whole_number_is_still_raised_or_red
 
     codes, names = run(monkeypatch, _with_trail(scenario))
     assert codes == [200, 200, 200] and names == ["cover.placed", "cover.raised", "cover.reduced"]
+
+
+# ----------------------------------------------------------------------------- second review of #306
+
+def test_a_guaranteed_event_is_refused_at_run_time_wherever_it_could_not_commit_with_its_change(monkeypatch):
+    """Not only read from the source: emit itself refuses. Outside a transaction, and inside one in a process that
+    has not opened the audit table (where the event could only be written after the commit), it raises, and the
+    change rolls back. Inside business_events.change() it is written with the change, on one connection."""
+    import asyncio
+    import uuid
+    import docstore
+    import governance
+    import pytest
+    from core import business_events
+    from docstore import AsyncIOMotorClient
+    monkeypatch.setenv("DB_POOL_SIZE", "1")
+    monkeypatch.setattr(docstore, "ACQUIRE_TIMEOUT", 3)
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        monkeypatch.setattr(business_events, "db", db)
+        governance._pending.clear()
+        try:
+            await docstore.prepare(db, ["partner_api_clients"])
+            await db.partner_api_clients.insert_one({"id": "p1", "active": True})
+
+            async def revoke():
+                await db.partner_api_clients.update_one({"id": "p1"}, {"$set": {"active": False}})
+                await business_events.emit("partner.client_revoked", "Partner API client switched off", "partner_api_clients", "p1")
+
+            with pytest.raises(RuntimeError, match="inside the transaction"):
+                await business_events.emit("partner.client_revoked", "x", "partner_api_clients", "p1")   # no transaction at all
+            assert not db.audit_events._ready
+            with pytest.raises(RuntimeError, match="audit table is not open"):
+                async with docstore.transaction(db):   # a transaction, but the event could only follow the commit
+                    await revoke()
+            rolled_back = (await db.partner_api_clients.find_one({"id": "p1"}))["active"]
+            async with business_events.change():        # the right way, with the only connection there is
+                await revoke()
+            stored = await db.audit_events.find({"event": "partner.client_revoked"}, {"_id": 0}).to_list(None)
+            # an event that is not on the guaranteed list still follows its transaction, best effort
+            db.audit_events._ready = False
+            async with docstore.transaction(db):
+                await business_events.emit("stock.sold", "Stock car sold", "stock_items", "s1")
+            return rolled_back, (await db.partner_api_clients.find_one({"id": "p1"}))["active"], len(stored), \
+                len(governance._pending), await db.audit_events.count_documents({"event": "stock.sold"})
+        finally:
+            governance._pending.clear()
+            pool = await client._pool.get()
+            async with pool.acquire() as c:
+                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+
+    assert asyncio.run(go()) == (True, False, 1, 0, 1)
+
+
+def test_when_the_audit_table_refuses_the_event_the_change_is_not_made(monkeypatch):
+    """An actual failed insert into the audit table, not a patched emit: the key is not replaced, the user is not
+    deactivated, the points are not granted."""
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        made = await api.post("/api/admin/partner-clients", headers=admin, json={"name": "Valuer Co", "rate_limit_per_min": 30})
+        cid = made.json()["client_id"]
+        before = (await db.partner_api_clients.find_one({"id": cid}))["api_key_hash"]
+        audit = db["audit_events"]
+        real = audit.insert_one
+
+        async def refuse(doc, *a, **k):
+            if doc.get("op") == "event" and doc.get("event") != "api.request":
+                raise ConnectionError("audit table unreachable")
+            return await real(doc, *a, **k)
+        monkeypatch.setattr(audit, "insert_one", refuse)
+        codes = [(await api.post(f"/api/admin/partner-clients/{cid}/rotate-key", headers=admin)).status_code,
+                 (await api.post("/api/admin/dealers/ub/active", headers=admin, json={"active": False})).status_code,
+                 (await api.post("/api/admin/rewards/grant", headers=admin, json={"user_id": "ub", "points": 5, "reason": "goodwill"})).status_code]
+        monkeypatch.setattr(audit, "insert_one", real)
+        return codes, (await db.partner_api_clients.find_one({"id": cid}))["api_key_hash"] == before, \
+            (await db.users.find_one({"id": "ub"}))["active"], await db.reward_ledger.count_documents({"user_id": "ub"})
+
+    codes, key_unchanged, still_active, ledger_rows = run(monkeypatch, _with_trail(scenario))
+    assert codes == [500, 500, 500] and key_unchanged and still_active is True and ledger_rows == 0
+
+
+def test_the_harness_without_a_trail_still_serves_guaranteed_changes(monkeypatch):
+    """A process that never started the trail (this API harness, a script): change() opens the audit table itself, so
+    the route works and its event is stored with the change."""
+    async def scenario(api, tokens, db):
+        code = (await api.post("/api/admin/dealers/ub/active", headers=auth(tokens["admin"]), json={"active": False})).status_code
+        return code, (await db.users.find_one({"id": "ub"}))["active"], \
+            await db.audit_events.count_documents({"event": "user.deactivated", "entity_id": "ub"})
+
+    assert run(monkeypatch, scenario) == (200, False, 1)
+
+
+def test_after_commit_takes_plain_and_awaitable_steps_inside_and_outside_a_transaction(monkeypatch, caplog):
+    from tests_docstore.test_governance import run as trail_run
+
+    async def scenario(db, governance):
+        import asyncio
+        import docstore
+        ran = []
+
+        def plain():
+            ran.append("plain")
+
+        async def awaited():
+            await asyncio.sleep(0)
+            ran.append("awaited")
+
+        def broken():
+            raise RuntimeError("wake-up failed")
+        async with docstore.transaction(db):
+            docstore.after_commit(plain)
+            docstore.after_commit(awaited)   # a write that must follow the change
+            docstore.after_commit(broken)    # never raised: the change is already committed
+            docstore.after_commit(plain)
+            during = list(ran)
+        after_tx = list(ran)
+        docstore.after_commit(plain)         # outside a transaction: now (the outbox's wake-up does this)
+        docstore.after_commit(awaited)       # outside one, an awaitable is started as a task
+        await asyncio.sleep(0.05)
+        return during, after_tx, ran[len(after_tx):]
+
+    with caplog.at_level(logging.ERROR):
+        during, after_tx, outside = trail_run(monkeypatch, scenario)
+    assert during == [] and after_tx == ["plain", "awaited", "plain"] and outside == ["plain", "awaited"]
+    assert any("after-commit step failed" in r.getMessage() for r in caplog.records)

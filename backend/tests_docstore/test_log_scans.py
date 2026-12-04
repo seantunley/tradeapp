@@ -117,7 +117,7 @@ def test_data_handling_rules_and_the_email_digest(monkeypatch):
         await db.users.insert_many([{"id": "adm", "role": "admin", "email": "admin@example.com", "active": True},
                                     {"id": "adm2", "role": "admin", "email": "second@example.com", "active": True}])
         await db.dealer_groups.insert_one({"id": "g1", "dealership_ids": ["DA", "DC"]})
-        await scans.scan(db, NOW - timedelta(minutes=5))
+        await scans.scan(db, datetime.now(timezone.utc) - timedelta(minutes=5))  # this scenario writes real changes, so it runs at the real time
         ctx = {"request_id": "r1", "method": "POST", "path": "/api/x", "ip": "1.2.3.4", "user_agent": "t", "actor": None}
         token = governance._request.set(ctx)
         governance.set_actor({"id": "ua", "email": "a@example.com", "role": "dealer", "dealership_id": "DA"})
@@ -132,7 +132,7 @@ def test_data_handling_rules_and_the_email_digest(monkeypatch):
             await db.scratch.drop()
         finally:
             governance._request.reset(token)
-        after = datetime.now(timezone.utc) + timedelta(seconds=1)
+        after = datetime.now(timezone.utc) + timedelta(seconds=scans.SETTLE_S + 1)  # a pass reads events once they have settled
         first = await scans.scan(db, after)
         again = await scans.scan(db, after + timedelta(minutes=5))
         findings = await db.audit_findings.find({}, {"_id": 0}).to_list(None)
@@ -259,7 +259,7 @@ def test_an_email_that_could_not_be_queued_is_owed_until_it_is(monkeypatch, capl
         from core import notify_outbox
         scans = setup(monkeypatch, db)
         await scans.scan(db, NOW - timedelta(minutes=10))
-        await plant(db, event="security.admin_created", summary="Staff account created", actor_name="Ann Admin")
+        await plant(db, event="security.admin_created", summary="Staff account created", actor_name="Ann Admin", at=at(7))
         nobody = await scans.scan(db, NOW - timedelta(minutes=5))  # a serious finding, and no admin to tell
         nobody_again = await scans.scan(db, NOW - timedelta(minutes=4))
         await db.users.insert_many([{"id": "adm", "role": "admin", "email": "admin@example.com", "active": True},
@@ -291,11 +291,13 @@ def test_an_email_that_could_not_be_queued_is_owed_until_it_is(monkeypatch, capl
     assert nobody["coverage"]["notices_owed"] == 1 and nobody["coverage"]["complete"] is True and nobody["emails_queued"] == 0
     assert sum("nobody to e-mail" in r.getMessage() for r in caplog.records) == 1  # said once, not on every pass
     assert (partial["emails_queued"], partial["emails_failed"]) == (1, 1) and partial["new"] == []  # owed from an earlier pass
-    assert half["notified"] == ["admin@example.com"] and half["notice_state"] == "queued"  # one success never marks the other done
+    assert [n["to"] for n in half["notices"]] == ["admin@example.com"] and half["notice_state"] == "queued"
+    assert half["notice_complete"] is False  # one success never marks the other done
     assert (rest["emails_queued"], rest["emails_failed"]) == (1, 0) and done["emails_queued"] == 0
     assert sorted(m["to"] for m in mail) == ["admin@example.com", "second@example.com"]  # each once
     assert one_sent == "partly delivered"
-    assert final["notice_state"] == "delivered" and sorted(final["notified"]) == ["admin@example.com", "second@example.com"]
+    assert final["notice_state"] == "delivered" and final["notice_complete"] is True and final["notices_open"] is False
+    assert sorted((n["to"], n["state"]) for n in final["notices"]) == [("admin@example.com", "delivered"), ("second@example.com", "delivered")]
 
 
 def test_a_pass_that_fails_part_way_leaves_nothing_half_done(monkeypatch):
@@ -303,7 +305,7 @@ def test_a_pass_that_fails_part_way_leaves_nothing_half_done(monkeypatch):
         scans = setup(monkeypatch, db)
         await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
         await scans.scan(db, NOW - timedelta(minutes=10))
-        await plant(db, event="security.admin_created", summary="Staff account created", actor_name="Ann Admin")
+        await plant(db, event="security.admin_created", summary="Staff account created", actor_name="Ann Admin", at=at(7))
         real = scans.queue_notices
 
         async def crash(*_a, **_k):
@@ -349,7 +351,7 @@ def test_a_rule_keeps_its_place_through_a_failure_downtime_and_more_events_than_
             await plant(db, event="security.admin_created", summary=f"during downtime {i}", at=(NOW - timedelta(hours=10) + timedelta(minutes=10 * i)).isoformat())
         passes = [await scans.scan(db, NOW + timedelta(minutes=5 * i)) for i in range(5)]
         summary = await gov_routes.admin_findings_summary(current={})
-        found = [f["detail"].split(".")[0] for f in await db.audit_findings.find({"rule": "privilege_change"}, {"_id": 0}).sort("evidence.at", 1).to_list(None)]
+        found = await db.audit_findings.find({"rule": "privilege_change"}, {"_id": 0}).sort("evidence.at", 1).to_list(None)
         behind = await db.audit_findings.count_documents({"rule": "scan_behind"})
         return failed, passes, summary, found, behind
 
@@ -359,8 +361,157 @@ def test_a_rule_keeps_its_place_through_a_failure_downtime_and_more_events_than_
     assert passes[0]["coverage"]["complete"] is False  # incomplete coverage is in the result
     assert passes[-1]["rules_behind"] == [] and passes[-1]["coverage"]["complete"] is True
     # nothing skipped: the event from before the failure, and every one from the 30 hours down, oldest first
-    assert found == ["while the rule was broken"] + [f"during downtime {i}" for i in range(7)]
+    assert [f["detail"].split(".")[0] for f in found] == ["while the rule was broken"] + [f"during downtime {i}" for i in range(7)]
+    assert all(f["count"] == 1 for f in found)  # and each read once: nothing is re-read between passes
     assert behind >= 1 and summary["coverage"]["complete"] is True and summary["coverage"]["rules"] == 2
+
+
+def test_many_events_at_the_same_instant_are_each_read_once_and_reading_never_stalls(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "READ_LIMIT", 3)
+        monkeypatch.setattr(scans, "RULES", (scans.privilege_changes, scans.bulk_and_destructive_changes))
+        await scans.scan(db, NOW - timedelta(minutes=10))
+        same = at(5)
+        for i in range(10):  # more than one pass reads, all with one timestamp: a time-only place would loop on them
+            await plant(db, event="security.admin_created", summary=f"same instant {i}", at=same)
+        # the second rule reads four streams: one has more than a pass reads, the others a little
+        for i in range(7):
+            await plant(db, op="bulk_delete", event="covers.bulk_delete", collection="covers", count=60, actor_name="Ann", at=at(4))
+        await plant(db, event="audit.maintenance", summary="Audit trail maintenance: retention", actor_name="system", at=at(4))
+        for i in range(2):
+            await plant(db, event="dealers.delete", op="delete", collection="dealers", actor_type="system",
+                        actor_name="script:purge-test-dealers (run by root)", at=at(4))
+        passes = [await scans.scan(db, NOW + timedelta(minutes=5 * i)) for i in range(6)]
+        return passes, await db.audit_findings.find({}, {"_id": 0}).to_list(None)
+
+    passes, findings = run(monkeypatch, scenario)
+    privilege = [f for f in findings if f["rule"] == "privilege_change"]
+    assert sorted(f["detail"].split(".")[0] for f in privilege) == sorted(f"same instant {i}" for i in range(10))
+    assert all(f["count"] == 1 for f in privilege)
+    assert passes[0]["rules_behind"] == ["privilege_changes", "bulk_and_destructive_changes"] and passes[-1]["rules_behind"] == []
+    assert sum(1 for f in findings if f["rule"] == "bulk_delete") == 7 and sum(1 for f in findings if f["rule"] == "trail_maintenance") == 1
+    script = next(f for f in findings if f["rule"] == "script_ran")
+    assert script["evidence"]["entries"] == 2 and script["count"] == 1  # the quiet streams were not read again while the busy one caught up
+
+
+def test_an_event_too_new_to_have_settled_is_left_for_the_next_pass_not_read_past(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.privilege_changes, scans.errors))
+        await scans.scan(db, NOW - timedelta(minutes=5))
+        await plant(db, event="security.admin_created", summary="just now", at=(NOW - timedelta(seconds=10)).isoformat())
+        for _ in range(2):
+            await db.system_logs.insert_one({"id": uuid.uuid4().hex, "at": at(2), "level": "ERROR", "scope": "kredo", "message": "lookup 1 timed out"})
+        early = await scans.scan(db, NOW)
+        later = await scans.scan(db, NOW + timedelta(seconds=scans.SETTLE_S))
+        again = await scans.scan(db, NOW + timedelta(minutes=5))
+        known = await db.log_scan_known_errors.find({}, {"_id": 0}).to_list(None)
+        return early, later, again, known
+
+    early, later, again, known = run(monkeypatch, scenario)
+    assert [f["title"] for f in early["new"]] == ["An error never seen before"] and early["unsettled"] >= 1  # the job is told to come back
+    assert [f["title"] for f in later["new"]] == ["An admin or staff account was created"] and again["new"] == []
+    assert [k["count"] for k in known] == [2]  # three passes over the same two lines: counted twice, not six times
+
+
+def test_an_incident_that_came_and_went_while_scans_were_not_running_is_still_found(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.failed_signins,))
+        await scans.scan(db, NOW - timedelta(hours=6))  # the last pass before scans stopped running
+        for i in range(5):  # three hours ago: one address, five accounts, over in a few minutes
+            await plant(db, event="auth.login_failed", ip="203.0.113.9", entity_id=f"u{i}", details={"email": f"d{i}@example.com"},
+                        at=(NOW - timedelta(hours=3, minutes=i)).isoformat())
+        back = await scans.scan(db, NOW)
+        # a gap longer than it replays: said, not passed over quietly
+        monkeypatch.setattr(scans, "MAX_CATCH_UP", 4)
+        long_gap = await scans.scan(db, NOW + timedelta(hours=8))
+        return back, long_gap, await db.audit_findings.find({}, {"_id": 0}).to_list(None)
+
+    back, long_gap, findings = run(monkeypatch, scenario)
+    assert [f["title"] for f in back["new"]] == ["Failed sign-ins on 5 accounts from one address"]
+    assert back["coverage"]["complete"] is True
+    assert long_gap["coverage"]["windows_skipped"] == {"failed_signins": 27} and long_gap["coverage"]["complete"] is False
+    assert any(f["rule"] == "scan_windows_skipped" for f in findings)
+
+
+def test_old_findings_are_not_starved_of_their_email_and_an_acknowledged_one_is_still_owed(monkeypatch):
+    async def scenario(db, governance):
+        from core import notify_outbox
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", ())
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+
+        def finding(i, **extra):
+            return {"id": f"f{i:04d}", "key": f"k{i}", "rule": "bulk_delete", "category": "data", "severity": "high", "status": "open",
+                    "title": f"finding {i}", "detail": "d", "evidence": {}, "first_seen": (NOW - timedelta(days=40, minutes=-i)).isoformat(),
+                    "last_seen": NOW.isoformat(), "count": 1, "notices": [], "notices_open": False, "notice_complete": False,
+                    "notice_state": "none", "emailed": False, **extra}
+        done = {"notices": [{"to": "admin@example.com", "key": "old", "state": "delivered"}], "notice_complete": True, "notice_state": "delivered"}
+        # 20 old findings never e-mailed, then 230 newer ones already done: "the newest 200 open" would never reach the old ones
+        await db.audit_findings.insert_many([finding(i) for i in range(20)] + [finding(i, **done) for i in range(20, 250)])
+        await db.audit_findings.update_one({"id": "f0003"}, {"$set": {"status": "acknowledged", "note": "looked at it"}})
+        real = notify_outbox.enqueue
+
+        async def down(*_a, **_k):
+            raise ConnectionError("outbox unreachable")
+        monkeypatch.setattr(notify_outbox, "enqueue", down)
+        failed = await scans.scan(db, NOW)
+        monkeypatch.setattr(notify_outbox, "enqueue", real)
+        sent = await scans.scan(db, NOW + timedelta(minutes=5))
+        mail = await db.notify_outbox.find({"channel": "email"}, {"_id": 0}).to_list(None)
+        acked = await db.audit_findings.find_one({"id": "f0003"}, {"_id": 0})
+        still_owed = await db.audit_findings.count_documents({"notice_complete": {"$ne": True}})
+        # a very old finding whose e-mail is still in the outbox is not forgotten: its state follows the outbox
+        await db.notify_outbox.update_many({}, {"$set": {"status": "dead"}})
+        await scans.scan(db, NOW + timedelta(minutes=10))
+        dead = (await db.audit_findings.find_one({"id": "f0000"}, {"_id": 0}))["notice_state"]
+        await db.audit_findings.update_one({"id": "f0001"}, {"$set": {"notices": [{"to": "admin@example.com", "key": "purged-long-ago", "state": "queued"}],
+                                                                       "notices_open": True, "notice_state": "queued"}})
+        await scans.scan(db, NOW + timedelta(minutes=15))
+        gone = await db.audit_findings.find_one({"id": "f0001"}, {"_id": 0})
+        return failed, sent, mail, acked, still_owed, dead, gone
+
+    failed, sent, mail, acked, still_owed, dead, gone = run(monkeypatch, scenario)
+    assert (failed["emails_queued"], failed["emails_failed"], failed["coverage"]["notices_owed"]) == (0, 1, 20)
+    assert sent["emails_queued"] == 1 and len(mail) == 1 and mail[0]["payload"]["subject"] == "TradeAPP: 20 serious finding(s) in the logs"
+    assert "finding 0" in mail[0]["payload"]["html"] and "finding 3 (already acknowledged)" in mail[0]["payload"]["html"]
+    assert acked["notice_complete"] is True and acked["status"] == "acknowledged" and still_owed == 0
+    assert dead == "undeliverable"
+    assert gone["notice_state"] == "unknown" and gone["notices_open"] is False  # its outbox row is gone: said, not left as queued
+
+
+def test_each_recipients_delivery_is_tracked_separately(monkeypatch):
+    from core import log_scans
+    summary = log_scans.notice_summary
+    assert summary([]) == "none"
+    assert summary([{"state": "queued"}, {"state": "queued"}]) == "queued"
+    assert summary([{"state": "delivered"}, {"state": "queued"}]) == "partly delivered"
+    assert summary([{"state": "delivered"}, {"state": "undeliverable"}]) == "partly delivered"
+    assert summary([{"state": "delivered"}, {"state": "delivered"}]) == "delivered"
+    assert summary([{"state": "undeliverable"}, {"state": "unknown"}]) == "undeliverable"
+    assert summary([{"state": "unknown"}]) == "unknown"
+
+
+def test_in_production_a_trail_that_is_not_yet_protected_is_one_standing_finding(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_integrity
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.trail_integrity,))
+        monkeypatch.delenv("AUDIT_SEAL_KEY", raising=False)
+        elsewhere = await scans.scan(db, NOW)
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setattr(audit_integrity, "STATE", {**audit_integrity.STATE, "app_role_can_remove_guard": True})
+        first = await scans.scan(db, NOW + timedelta(minutes=5))
+        next_day = await scans.scan(db, NOW + timedelta(days=1))
+        return elsewhere, first, next_day, await db.audit_findings.find({"rule": "trail_not_production_ready"}, {"_id": 0}).to_list(None)
+
+    elsewhere, first, next_day, findings = run(monkeypatch, scenario)
+    assert elsewhere["new"] == []  # development: not a finding
+    assert [f["title"] for f in first["new"]] == ["The audit trail is not yet protected as production needs"]
+    assert next_day["new"] == [] and len(findings) == 1 and findings[0]["count"] == 2  # one finding, not one a day
+    assert len(findings[0]["evidence"]["gaps"]) == 3 and "#325" in findings[0]["detail"]
 
 
 def test_a_count_that_hits_its_read_limit_is_reported_as_capped(monkeypatch):
@@ -433,7 +584,8 @@ def test_a_setting_that_cannot_be_read_is_a_finding_and_the_rule_still_works(mon
 
 FOUND_IN_OTHER_TESTS = {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change", "admin_outside_hours",
                         "trail_tampered", "new_error", "repeated_error", "error_rise", "app_errors", "refusals", "bulk_delete",
-                        "collection_dropped", "cross_dealership_change", "scan_rule_failed", "scan_behind", "scan_setting_invalid"}
+                        "collection_dropped", "cross_dealership_change", "scan_rule_failed", "scan_behind", "scan_setting_invalid",
+                        "scan_windows_skipped", "trail_not_production_ready"}
 COUNTER_FIELDS = ("events_lost", "degraded_entries", "event_write_failures", "system_log_write_failures", "system_log_lines_lost",
                   "early_log_records_dropped")
 

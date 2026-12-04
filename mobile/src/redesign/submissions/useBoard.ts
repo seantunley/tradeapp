@@ -1,21 +1,16 @@
 /** My submissions: the dealer's cars as board cards, search, and the quick Deal done / No deal (updated at once). */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
+import { dialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { card, quickBody, quickQuestion, type Row } from "./board";
 
-function confirm(question: string): Promise<boolean> {
-  if (Platform.OS === "web") return Promise.resolve(typeof window === "undefined" || window.confirm(question));
-  return new Promise((done) => Alert.alert("Record the outcome", question, [
-    { text: "Cancel", style: "cancel", onPress: () => done(false) },
-    { text: "Record", onPress: () => done(true) },
-  ], { cancelable: true, onDismiss: () => done(false) }));
-}
+const confirm = (question: string) => dialog.confirm({ title: "Record the outcome", message: question, confirmLabel: "Record" });
 
 /** Rows belong to the user and acting dealership they were loaded for: another context shows nothing until its own
  * list arrives, and answers meant for an old context are dropped (#236). */
@@ -75,11 +70,12 @@ export function useBoard() {
     busy.current.add(s.id);
     const at = ctxRef.current;
     try {
+      const generation = authGeneration();
       if (!(await confirm(quickQuestion(s, done))) || at !== ctxRef.current) return;
       const before = s.deal;
       patchRow(at, s.id, { ...(s.deal || {}), ...body });
       try {
-        const data = await apiFetch(`/api/submissions/${s.id}/deal`, { method: "PATCH", body: JSON.stringify(body) });
+        const data = await apiFetch(`/api/submissions/${s.id}/deal`, { method: "PATCH", body: JSON.stringify(body), generation });
         patchRow(at, s.id, data.deal);
         if (done && at === ctxRef.current) load(); // the buyer's name and the covers' statuses come from the server
       } catch (e: any) {

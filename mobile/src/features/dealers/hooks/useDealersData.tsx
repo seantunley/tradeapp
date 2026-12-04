@@ -1,6 +1,7 @@
 import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { useDialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -165,25 +166,17 @@ export function useDealersData() {
       load(showArchived);
     }, [load, showArchived])
   );
+  const dlg = useDialog(); // closed with the screen and on a session change
   const showError = (msg: string) => toast.error("Couldn't complete the dealer change", msg);
-  // Alert.alert doesn't render on react-native-web, so on web we fall back to
-  // window.confirm which produces a native browser dialog. Same signature as
-  // Alert.alert with a destructive/OK-style callback.
+  // A destructive confirmation (the themed dialog on the web, the platform's own on phones), then `onOk`.
   const confirmAction = (
     title: string,
     message: string,
     okLabel: string,
-    onOk: () => void | Promise<void>
+    onOk: (generation: number) => void | Promise<void>
   ) => {
-    if (Platform.OS === "web" && typeof globalThis.confirm === "function") {
-      const ok = globalThis.confirm(`${title}\n\n${message}`);
-      if (ok) onOk();
-      return;
-    }
-    Alert.alert(title, message, [
-      { text: "Cancel", style: "cancel" },
-      { text: okLabel, style: "destructive", onPress: () => onOk() },
-    ]);
+    const generation = authGeneration(); // the change goes out under this session or not at all
+    void dlg.confirm({ title, message, confirmLabel: okLabel, destructive: true }).then((ok) => { if (ok) void onOk(generation); });
   };
   const removeDealer = (dealer: Dealer) => {
     const n = dealer.submission_count || 0;
@@ -192,10 +185,10 @@ export function useDealersData() {
         "Archive dealer",
         `${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name} has ${n} submission${n === 1 ? "" : "s"}. They'll be archived so all their data is kept. They will no longer appear in the active dealers list and won't be able to log in. Proceed?`,
         "Archive",
-        async () => {
+        async (generation) => {
           setBusyId(dealer.id);
           try {
-            await apiFetch(`/api/admin/dealers/${dealer.id}/archive`, { method: "POST" });
+            await apiFetch(`/api/admin/dealers/${dealer.id}/archive`, { method: "POST", generation });
             toast.success("Dealer archived", `${dealer.email} can no longer sign in. You can restore them from Archived.`);
             await load(showArchived);
           } catch (e: any) {
@@ -211,10 +204,10 @@ export function useDealersData() {
       "Remove dealer",
       `Permanently remove ${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name}? This dealer has no submissions so nothing is lost.`,
       "Remove",
-      async () => {
+      async (generation) => {
         setBusyId(dealer.id);
         try {
-          await apiFetch(`/api/admin/dealers/${dealer.id}`, { method: "DELETE" });
+          await apiFetch(`/api/admin/dealers/${dealer.id}`, { method: "DELETE", generation });
           setDealers((prev) => prev.filter((d) => d.id !== dealer.id));
           toast.success("Dealer removed", `${dealer.email} has been removed.`);
         } catch (e: any) {
@@ -230,10 +223,10 @@ export function useDealersData() {
       "Restore dealer",
       `Restore ${dealer.dealer_info.first_name} ${dealer.dealer_info.last_name} to the active dealer list?`,
       "Restore",
-      async () => {
+      async (generation) => {
         setBusyId(dealer.id);
         try {
-          await apiFetch(`/api/admin/dealers/${dealer.id}/restore`, { method: "POST" });
+          await apiFetch(`/api/admin/dealers/${dealer.id}/restore`, { method: "POST", generation });
           toast.success("Dealer restored", `${dealer.email} is active again.`);
           await load(showArchived);
         } catch (e: any) {
