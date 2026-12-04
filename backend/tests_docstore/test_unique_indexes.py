@@ -1,6 +1,7 @@
 """The database enforces the uniqueness the code assumes, and new references skip numbers already in use."""
 from conftest import use_test_db
 import asyncio
+import docstore
 import os
 import uuid
 
@@ -39,6 +40,7 @@ def test_unique_ids_emails_and_references(monkeypatch):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     assert asyncio.run(go()) == "TA-000002"
 
@@ -59,5 +61,6 @@ def test_duplicates_are_reported_so_startup_refuses(monkeypatch):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     assert asyncio.run(go()) == ["cover_offers.uniq_cover_per_agent"]   # server.seed_data refuses to start on this
