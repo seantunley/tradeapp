@@ -183,6 +183,20 @@ def test_unknown_email_costs_the_same_password_check(monkeypatch):
     assert run(monkeypatch, scenario) == 401 and seen and seen[0].startswith("$2b$12$")
 
 
+def test_wrong_details_get_one_clear_answer_that_reveals_no_account(monkeypatch):
+    """Owner, 4 December 2026: a clearer message, but the same one for an unknown e-mail and a wrong password."""
+    import routes.auth as auth_routes
+
+    async def scenario(api, tokens, db):
+        wrong_password = await login(api, "a@example.com", "not-the-password-1")
+        unknown_email = await login(api, "nobody@example.com", "not-the-password-1", ip="203.0.113.3")
+        return [(r.status_code, r.json()["detail"]) for r in (wrong_password, unknown_email)]
+
+    wrong_password, unknown_email = run(monkeypatch, scenario)
+    assert wrong_password == unknown_email == (401, auth_routes.WRONG_DETAILS)
+    assert "don't match" in auth_routes.WRONG_DETAILS and "reset your password" in auth_routes.WRONG_DETAILS
+
+
 def test_a_reset_racing_a_sign_in_keeps_the_new_password(monkeypatch):
     import routes.auth as auth_routes
 

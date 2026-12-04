@@ -9,12 +9,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import SecondStepForm from "@/src/features/auth/SecondStepForm";
+import { signInError } from "@/src/features/auth/signInError";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { COLUMN, useTokens } from "../tokens";
-import { Btn, Field, Label } from "../ui";
+import { Btn, Field, Label, PasswordField } from "../ui";
 import { BrandMark, FontGate, Labelled, TextLink, useWide } from "./parts";
 
 function useSignIn() {
@@ -46,13 +47,13 @@ function useSignIn() {
         const next = await login(email.trim(), password);
         if (next) setSecond(next); else home();
       } catch (e: any) {
-        setError(e?.message || "Sign-in failed. Please try again.");
+        setError(signInError(e));
       }
     });
   };
   const passkey = () => once(async () => {
     try { await passkeyLogin(); home(); } catch (e: any) {
-      if (!passkeyCancelled(e)) setError(e?.message || "Passkey sign-in failed. Please try again.");
+      if (!passkeyCancelled(e)) setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     }
   });
   return { email, setEmail, password, setPassword, busy, error: error || notice, second, setSecond, signIn, passkey, home, router };
@@ -73,7 +74,7 @@ function Form({ phone }: { phone: boolean }) {
           autoComplete="email" style={[s.input, { minHeight: tall }]} testID="login-email-input" />
       </Labelled>
       <Labelled label="Password">
-        <Field value={x.password} onChangeText={x.setPassword} secureTextEntry onSubmitEditing={x.signIn} autoComplete="password"
+        <PasswordField value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn} autoComplete="password"
           style={[s.input, { minHeight: tall }]} testID="login-password-input" />
       </Labelled>
       {x.error ? <Text style={[body(400), { fontSize: 13, color: t.danger }]} testID="login-error">{x.error}</Text> : null}
