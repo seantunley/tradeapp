@@ -224,6 +224,35 @@ describe("scan link dealership (#239 re-review)", () => {
     expect(result.current.linked).toBeNull();
     expect(mockWarn).toHaveBeenCalled();
   });
+
+  it("a new link ends the old binding at once, before its own disc arrives", async () => {
+    let answer!: (r: any) => void;
+    mockParams = { link: "L4" };
+    mockFetch.mockImplementation(() => Promise.resolve(taken("DA")));
+    const { result, rerender } = await renderHook(() => useLinkVm());
+    await act(async () => {});
+    expect(result.current.linked).toBe("DA");
+    mockFetch.mockImplementation(() => new Promise((r) => { answer = r; }));
+    mockParams = { link: "L5" };
+    await rerender({});
+    expect(result.current.linked).toBeNull(); // A's binding is gone while L5's take is on its way
+    await act(async () => { answer(taken("DB")); });
+    expect(result.current.linked).toBe("DB");
+  });
+
+  it("a car typed in while a take is on its way voids that take", async () => {
+    let answer!: (r: any) => void;
+    mockParams = { link: "L6" };
+    mockFetch.mockImplementation(() => new Promise((r) => { answer = r; }));
+    mockWarn.mockClear();
+    const { result, rerender } = await renderHook(() => useLinkVm());
+    mockParams = { link: "L6", reg: "GP 2" };
+    await rerender({});
+    await act(async () => { answer(taken("DA")); });
+    expect(result.current.vm.applyLicenseDiskParsed).not.toHaveBeenCalled();
+    expect(result.current.linked).toBeNull();
+    expect(mockWarn).toHaveBeenCalled();
+  });
 });
 
 describe("province", () => {

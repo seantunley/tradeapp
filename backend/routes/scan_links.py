@@ -105,9 +105,14 @@ async def _ttl() -> None:
 
 
 async def purge() -> int:
-    """Delete every expired link, disc and all. Returns how many."""
+    """Delete every expired link, disc and all. Returns how many. Rows from before purge_at existed (early dev data)
+    go by their expires_at, so the TTL index never has to read them."""
     await _ttl()
-    return (await db.scan_links.delete_many({"purge_at": {"$lte": _now()}})).deleted_count
+    now = _now()
+    return (await db.scan_links.delete_many({"$or": [
+        {"purge_at": {"$lte": now}},
+        {"purge_at": {"$exists": False}, "expires_at": {"$lte": now.isoformat()}},
+    ]})).deleted_count
 
 
 def start(background: set) -> None:

@@ -74,7 +74,9 @@ export function SubmitRedesign() {
     vm.handleSubmit();
   };
   const home = wide ? "/get-cover" : "/";
-  const save = async () => { await vm.saveAsDraft(); setStep(1); };
+  // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
+  // again shows the picker, so its dealership is chosen afresh (#239 re-review).
+  const save = async () => { if (await vm.saveAsDraft()) setLinked(null); setStep(1); };
   const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
 
   const footer = (

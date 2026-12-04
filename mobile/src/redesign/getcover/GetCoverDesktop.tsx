@@ -2,12 +2,14 @@
  * Get cover (02, desktop #4a): the 4-step strip, "Scan with your phone" (an SMS link through BulkSMS; the details land
  * here), "Enter it yourself", the draft to resume; on the right, Current covers. No R50: billing is removed (#209).
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
+import { useAuth } from "@/src/context/AuthContext";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { ago, expiry, rand } from "../format";
 import { body, heading, mono } from "../fonts";
 import { Hatch } from "../Hatch";
@@ -16,64 +18,109 @@ import { useTokens } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Card, Field, Label, Tag } from "../ui";
 import { SHORT_STAGE } from "../submissions/board";
+import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
 
 const STEPS = ["Vehicle · scan or type", "Service history & plans", "Condition & photos", "Recon & submit"];
+export const POLL_MS = 3000;
 
-type Link = { id: string; url: string; sent: boolean; to: string };
+/** waiting: polled while the screen has focus; used / expired: terminal, polling stopped, send a new one. */
+type Link = { id: string; url: string; sent: boolean; to: string; phase: "waiting" | "used" | "expired"; reconnecting?: boolean };
 
+/**
+ * The scan link (review of #223): one send at a time; a send that answers after the screen unmounted does nothing;
+ * one poll at a time (each poll schedules the next), only while focused and only for the current link, so a late
+ * answer for a replaced link or an unmounted screen is ignored. Scanned routes once; used or expired stop with a
+ * message; a network error keeps polling (the link may still be live) and says it is reconnecting.
+ */
 function useScanLink() {
   const router = useRouter();
   const [link, setLink] = useState<Link | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  const [sending, setSending] = useState(false);
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const send = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setSending(true);
     try {
-      const l: Link = await apiFetch("/api/scan-links", { method: "POST" });
-      setLink(l);
-      if (timer.current) clearInterval(timer.current);
-      timer.current = setInterval(async () => {
-        try {
-          const s = await apiFetch(`/api/scan-links/${l.id}`);
-          if (s?.status === "scanned") {
-            if (timer.current) clearInterval(timer.current);
-            router.push(`/submit?link=${l.id}` as never);
-          }
-        } catch {
-          if (timer.current) clearInterval(timer.current); // expired or gone
-        }
-      }, 3000);
+      const l = await apiFetch("/api/scan-links", { method: "POST" });
+      if (mounted.current) setLink({ ...l, phase: "waiting" });
     } catch (e: any) {
-      toast.error("Couldn't send the scan link", e);
+      if (mounted.current) toast.error("Couldn't send the scan link", e);
+    } finally {
+      busy.current = false;
+      if (mounted.current) setSending(false);
     }
   };
-  return { link, send };
+
+  const live = link?.phase === "waiting" ? link.id : null;
+  useFocusEffect(useCallback(() => {
+    if (!live) return;
+    let on = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const mine = (patch: Partial<Link> | null) => setLink((l) => (l?.id !== live ? l : patch ? { ...l, ...patch } : null));
+    const poll = async () => {
+      try {
+        const s = await apiFetch(`/api/scan-links/${live}`);
+        if (!on) return;
+        if (s?.status === "scanned") {
+          on = false;
+          mine(null); // the Submit form takes the disc; the card is ready for the next car
+          router.push(`/submit?link=${live}` as never);
+          return;
+        }
+        if (s?.status === "consumed") return mine({ phase: "used" });
+        mine({ reconnecting: false });
+      } catch (e: any) {
+        if (!on) return;
+        if (e?.status === 404 || e?.status === 410) return mine({ phase: "expired" });
+        mine({ reconnecting: true });
+      }
+      if (on) timer = setTimeout(poll, POLL_MS);
+    };
+    timer = setTimeout(poll, POLL_MS);
+    return () => { on = false; clearTimeout(timer); };
+  }, [live, router]));
+  return { link, send, sending };
 }
 
+/** Current covers and drafts, per user and acting dealership, reloaded on focus (useScopedLoad). */
 function useLists() {
-  const [cars, setCars] = useState<any[]>([]);
-  const [drafts, setDrafts] = useState<any[]>([]);
-  const [phone, setPhone] = useState<string>("");
-  useEffect(() => {
-    let live = true;
-    apiFetch("/api/submissions/my").then((r: any) => live && setCars((Array.isArray(r) ? r : r?.submissions ?? [])
-      .filter((s: any) => !s.retracted && ["await", "decide"].includes(stageOf(s))))).catch(() => {});
-    apiFetch("/api/drafts").then((r: any) => live && setDrafts(r?.drafts ?? [])).catch(() => {});
-    apiFetch("/api/auth/me").then((r: any) => live && setPhone((r?.user ?? r)?.dealer_info?.phone ?? "")).catch(() => {});
-    return () => { live = false; };
-  }, []);
-  return { cars, drafts, phone };
+  const { data } = useScopedLoad(async (signal) => {
+    const [mine, drafts] = await Promise.all([apiFetch("/api/submissions/my", { signal }), apiFetch("/api/drafts", { signal })]);
+    return {
+      cars: (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && ["await", "decide"].includes(stageOf(s))),
+      drafts: (drafts?.drafts ?? []) as any[],
+    };
+  });
+  return { cars: (data?.cars ?? []) as any[], drafts: data?.drafts ?? [] };
 }
 
 const maskPhone = (p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };
 const draftTitle = (d: any) => d?.title || [d?.data?.year_registered, d?.data?.make, d?.data?.model].filter(Boolean).join(" ") || "your draft";
 
+/** Keyed by user and acting dealership: another one starts a fresh screen (no link, typing or lists carried over). */
 export function GetCoverDesktop() {
+  const { user } = useAuth();
+  const acting = useActingDealership();
+  return <GetCover key={`${user?.id ?? ""}|${acting ?? ""}`} />;
+}
+
+function GetCover() {
   const t = useTokens();
   const router = useRouter();
   const now = useNow();
-  const { link, send } = useScanLink();
-  const { cars, drafts, phone } = useLists();
+  const { user } = useAuth();
+  const { link, send, sending } = useScanLink();
+  const { cars, drafts } = useLists();
+  const phone = user?.dealer_info?.phone ?? "";
+  const quiet = [body(400), s.l13, { textAlign: "center" as const, color: t.text65 }];
   const [reg, setReg] = useState("");
   const [vin, setVin] = useState("");
   const label = (text: string) => <Text style={[body(400), { fontSize: 12, marginBottom: 5, color: t.text70 }]}>{text}</Text>;
@@ -99,21 +146,27 @@ export function GetCoverDesktop() {
             <View style={[s.scan, { borderColor: t.divider }]}>
               <NavIcon name="getCover" size={40} color={t.text} />
               <Text style={[heading(600), { fontSize: 20, color: t.text }]}>Scan with your phone</Text>
-              {link ? (
+              {link?.phase === "used" ? (
+                <Text style={quiet}>This link was used. Send a new one to scan another car.</Text>
+              ) : link?.phase === "expired" ? (
+                <Text style={quiet}>This link expired. Send a new one.</Text>
+              ) : link ? (
                 link.sent ? (
-                  <Text style={[body(400), s.l13, { textAlign: "center", color: t.text65 }]}>{`Sent to ${link.to}. Open it on your phone and scan the disc; the details land here.`}</Text>
+                  <Text style={quiet}>{`Sent to ${link.to}. Open it on your phone and scan the disc; the details land here.`}</Text>
                 ) : (
                   <View style={{ gap: 6, alignItems: "center" }}>
-                    <Text style={[body(400), s.l13, { textAlign: "center", color: t.text65 }]}>{"No SMS was sent. Open this link on your phone, signed in:"}</Text>
+                    <Text style={quiet}>{"No SMS was sent. Open this link on your phone, signed in:"}</Text>
                     <Text selectable style={[mono, { fontSize: 12, textAlign: "center", color: t.text }]}>{link.url}</Text>
                   </View>
                 )
               ) : (
-                <Text style={[body(400), s.l13, { textAlign: "center", color: t.text65 }]}>
+                <Text style={quiet}>
                   {`We'll text a scan link to ${maskPhone(phone) || "your phone"}. The details land here.`}
                 </Text>
               )}
-              <Btn kind="primary" size={16} label={link ? "Send again" : "Send scan link"} onPress={send} style={{ paddingVertical: 11, paddingHorizontal: 20 }} testID="send-scan-link" />
+              {link?.reconnecting ? <Text style={[body(400), { fontSize: 12, color: t.text65 }]}>Reconnecting…</Text> : null}
+              <Btn kind="primary" size={16} label={link?.phase === "waiting" ? "Send again" : link ? "Send a new link" : "Send scan link"} onPress={send}
+                disabled={sending} style={{ paddingVertical: 11, paddingHorizontal: 20 }} testID="send-scan-link" />
               <Btn kind="ghost" size={13} label="or upload a photo of the disc" onPress={() => router.push("/scan" as never)} />
             </View>
             </View>
