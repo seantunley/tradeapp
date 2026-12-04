@@ -12,7 +12,8 @@ const { recordScan } = require("@/src/features/scan/scanEvents");
 const none = { total: 0, success_rate: null, median_ms: null };
 const METRICS = { windows: [
   { days: 7, total: 4, success_rate: 0.75, median_ms: 2000, by_result: { live: 2, photo: 1, upload: 0, ocr: 0, manual: 1, cancelled: 0 },
-    by_platform: { web: { total: 3, success_rate: 0.6667, median_ms: 2000 }, ios: { total: 1, success_rate: 1, median_ms: 2000 }, android: none } },
+    by_platform: { web: { total: 3, success_rate: 0.6667, median_ms: 2000 }, ios: { total: 1, success_rate: 1, median_ms: 2000 }, android: none },
+    server: { total: 5, by_result: { barcode: 4, ocr: 1, none: 0 }, by_pass: { "turned-0": 3, middle: 1 }, median_decode_ms: 900 } },
   { days: 30, total: 6, success_rate: 0.6667, median_ms: 2500, by_result: { live: 2, photo: 1, upload: 0, ocr: 1, manual: 1, cancelled: 1 },
     by_platform: { web: { total: 3, success_rate: 0.6667, median_ms: 2000 }, ios: { total: 1, success_rate: 1, median_ms: 2000 },
       android: { total: 2, success_rate: 0.5, median_ms: 9000 } } },
@@ -29,7 +30,12 @@ describe("scan measurement", () => {
     expect(screen.getByText("75%")).toBeTruthy();
     expect(screen.getByText("2 · 50%")).toBeTruthy(); // live
     expect(screen.getByText("0 scans · – read · –")).toBeTruthy(); // android, none this week
+    // The server's photo decodes (#261): how they ended, which pass read the barcode, median time.
+    expect(screen.getByText("5 photos · Barcode 4 · Text reading 1 · Not read 0 · median 0.9 s")).toBeTruthy();
+    expect(screen.getByText("3 · 75%")).toBeTruthy(); // turned-0 read 3 of the 4 barcodes
+    expect(screen.getByTestId("scan-pass-middle")).toBeTruthy();
     await fireEvent.press(screen.getByText("30 days"));
+    expect(screen.queryByTestId("scan-server")).toBeNull(); // an older server sends none
     expect(screen.getByText("66.7%")).toBeTruthy();
     expect(screen.getByText("2 scans · 50% read · 9.0 s")).toBeTruthy();
   });

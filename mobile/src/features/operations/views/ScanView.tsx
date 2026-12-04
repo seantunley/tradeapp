@@ -5,12 +5,15 @@ import { useInsight } from "../noc/useInsight";
 import { Card, Empty, Meter, Row, Segmented, useLayout, useOpsStyles } from "../ui";
 
 type Summary = { total: number; success_rate: number | null; median_ms: number | null };
-type Window = Summary & { days: number; by_result: Record<string, number>; by_platform: Record<string, Summary> };
+/** The server's photo decodes: how they ended, which barcode pass read them (most first), median decode time. */
+type Decodes = { total: number; by_result: Record<string, number>; by_pass: Record<string, number>; median_decode_ms: number | null };
+type Window = Summary & { days: number; by_result: Record<string, number>; by_platform: Record<string, Summary>; server?: Decodes };
 export type ScanMetrics = { windows: Window[] };
 
 const RESULTS: [string, string][] = [["live", "Live barcode"], ["photo", "Photo barcode"], ["upload", "Uploaded photo"],
   ["ocr", "Text reading"], ["manual", "Typed in (gave up)"], ["cancelled", "Left without a disc"]];
 const PLATFORMS: [string, string][] = [["web", "Web"], ["ios", "iPhone"], ["android", "Android"]];
+const DECODED: [string, string][] = [["barcode", "Barcode"], ["ocr", "Text reading"], ["none", "Not read"]];
 const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 1000) / 10}%`);
 const secs = (ms: number | null) => (ms == null ? "–" : `${(ms / 1000).toFixed(1)} s`);
 
@@ -61,6 +64,34 @@ export function ScanView() {
           })}
         </Card>
       </View>
+      {w.server ? <ServerDecodes d={w.server} /> : null}
     </View>
+  );
+}
+
+/** Photos the server decoded: how each ended, and which barcode pass read it, so passes that never read one can go. */
+function ServerDecodes({ d }: { d: Decodes }) {
+  const { s } = useOpsStyles();
+  const passes = Object.entries(d.by_pass);
+  const read = d.by_result.barcode ?? 0;
+  return (
+    <Card title="Photos read on the server" style={{ alignSelf: "stretch" }}>
+      <View testID="scan-server" style={{ gap: 8 }}>
+        <Text style={[s.meta, s.number]}>
+          {`${d.total} photos · ${DECODED.map(([id, label]) => `${label} ${d.by_result[id] ?? 0}`).join(" · ")} · median ${secs(d.median_decode_ms)}`}
+        </Text>
+        {passes.length ? passes.map(([pass, n], i) => (
+          <Row key={pass} first={i === 0}>
+            <View testID={`scan-pass-${pass}`} style={{ flex: 1, gap: 4 }}>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Text style={[s.body, { flex: 1 }]}>{pass}</Text>
+                <Text style={[s.meta, s.number]}>{`${n} · ${pct(read ? n / read : null)}`}</Text>
+              </View>
+              <Meter percent={read ? (n / read) * 100 : null} />
+            </View>
+          </Row>
+        )) : <Text style={s.meta}>No barcode read from a photo in this period.</Text>}
+      </View>
+    </Card>
   );
 }

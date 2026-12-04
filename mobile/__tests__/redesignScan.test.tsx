@@ -25,6 +25,8 @@ jest.mock("expo-camera", () => {
     useCameraPermissions: () => [mockPermission, jest.fn()],
   };
 });
+const mockRecord = jest.fn<(e: any) => void>();
+jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any) => mockRecord(e) }));
 const mockManipulate = jest.fn<(uri: string, actions: any[], save: any) => Promise<any>>();
 jest.mock("expo-image-manipulator", () => ({ manipulateAsync: (uri: string, a: any[], s: any) => mockManipulate(uri, a, s), SaveFormat: { JPEG: "jpeg" } }));
 const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn(),
@@ -53,6 +55,7 @@ const deferred = () => { let resolve!: (v: any) => void; const promise = new Pro
 beforeEach(async () => {
   mockFetch.mockReset();
   mockTake.mockReset();
+  mockRecord.mockReset();
   mockManipulate.mockReset();
   mockManipulate.mockResolvedValue({ base64: "U0hBUlA=" });
   mockRouter.replace.mockClear();
@@ -328,6 +331,72 @@ describe("scan screen", () => {
       await upload();
       expect(screen.queryByTestId("vin-check")).toBeNull();
       expect(screen.getByTestId("scan-continue").props.accessibilityState).toEqual({ disabled: false });
+      jest.restoreAllMocks();
+    });
+  });
+
+  describe("how the scan ended is measured once per visit (#261)", () => {
+    const results = () => mockRecord.mock.calls.map(([e]) => e.result);
+    const upload = async () => {
+      mockPicker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ base64: "AAAA" }] });
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    };
+
+    test("a live read, once, however often the camera calls back; Continue and leaving add nothing", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await act(async () => {
+        mockCamera.onBarcodeScanned({ data: "%MVL1CC%" });
+        mockCamera.onBarcodeScanned({ data: "%MVL1CC%" });
+      });
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+      await flush();
+      await screen.unmount();
+      expect(results()).toEqual(["live"]);
+      const [event] = mockRecord.mock.calls[0];
+      expect(Object.keys(event).sort()).toEqual(["ms_to_result", "result", "stream"]); // nothing about the disc
+      expect(event.ms_to_result).toBeGreaterThanOrEqual(5000); // opened 5 s before the read
+      expect(event.stream).toBeNull(); // the app's camera: no stream size
+      expect(JSON.stringify(mockRecord.mock.calls)).not.toMatch(/AHTKB3CD|CA 482|TOYOTA|base64/);
+      jest.restoreAllMocks();
+    });
+
+    test("Capture, Upload and a text read are told apart", async () => {
+      for (const [press, answer, result] of [
+        ["capture", GOOD, "photo"], ["upload", GOOD, "upload"], ["upload", { ...GOOD, source: "ocr" }, "ocr"]] as const) {
+        mockRecord.mockReset();
+        mockFetch.mockResolvedValue(answer);
+        mockTake.mockResolvedValueOnce({ uri: "file:///p.jpg", width: 1000, height: 1000 });
+        await open();
+        if (press === "upload") await upload();
+        else await act(async () => { await fireEvent.press(screen.getByTestId("scan-capture")); });
+        await screen.unmount();
+        expect(results()).toEqual([result]);
+        jest.restoreAllMocks();
+      }
+    });
+
+    test("Re-scan records nothing and the visit stays measured once", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await upload();
+      await fireEvent.press(screen.getByTestId("scan-rescan"));
+      await upload();
+      await fireEvent.press(screen.getByTestId("scan-rescan"));
+      await screen.unmount(); // left after a Re-scan: not "cancelled"
+      expect(results()).toEqual(["upload"]);
+      jest.restoreAllMocks();
+    });
+
+    test("leaving without a disc is cancelled; Enter details manually is manual; each once", async () => {
+      await open();
+      await screen.unmount();
+      expect(results()).toEqual(["cancelled"]);
+      mockRecord.mockReset();
+      await open();
+      await fireEvent.press(screen.getByTestId("scan-manual"));
+      await screen.unmount();
+      expect(results()).toEqual(["manual"]);
       jest.restoreAllMocks();
     });
   });

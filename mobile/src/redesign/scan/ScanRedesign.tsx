@@ -26,6 +26,9 @@
  * A VIN the server read from the printed text, not the barcode (#266), is shown for the dealer to check against the
  * disc: Continue waits for "VIN is correct" (after an edit, if need be), and a VIN that doesn't fit the make says so.
  *
+ * Each visit's outcome is measured once (#261, scanEvents): how the disc was read, or Enter details manually, or left
+ * without one; the time from opening (or Re-scan) and, on the web, the camera's stream size. Never the disc itself.
+ *
  * Losing focus unmounts the camera (its stream stopped) and, like leaving, drops any read or send in flight: a result
  * arriving while hidden is never shown. Scanning starts afresh on return.
  */
@@ -42,6 +45,7 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, scanTarget, stashScan, usableDisc } from "@/src/features/scan/discScan";
+import { recordScan, type ScanResult } from "@/src/features/scan/scanEvents";
 import { body, heading, mono } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -87,15 +91,24 @@ async function sendable(p: { uri?: string; width?: number; height?: number; base
   return out.base64;
 }
 
+type Session = { ended: boolean; stream: string | null };
+/** Measure how this visit's scan ended (#261), once: a disc shown (live, photo, upload, ocr), Enter details manually,
+ * or leaving without a disc. Re-scan carries on the same visit. Nothing about the disc is sent. */
+function endScan(s: Session, ms: number, result: ScanResult) {
+  if (s.ended) return;
+  s.ended = true;
+  recordScan({ result, ms_to_result: ms, stream: s.stream });
+}
+
 type CameraProps = {
   onBarcode?: (raw: string) => void; onReady?: () => void; onFail?: () => void; cameraRef: React.MutableRefObject<any>; live: boolean;
   torch: boolean; onTorchAvailable: (available: boolean) => void; onTorchFailed: () => void; hint: string;
-  zoom: number; onZoomMax: (max: number) => void; box: Box; onBox: (box: Box) => void;
+  zoom: number; onZoomMax: (max: number) => void; box: Box; onBox: (box: Box) => void; onStream: (size: string) => void;
 };
 type Box = { w: number; h: number };
 /** The circle the disc is fitted into, in the camera area w×h. */
 const circleIn = (box: Box): DiscCircle => ({ x: box.w / 2, y: box.h * 0.42, r: 125 });
-function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, onTorchFailed, hint, zoom, onZoomMax, box, onBox }: CameraProps) {
+function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, onTorchFailed, hint, zoom, onZoomMax, box, onBox, onStream }: CameraProps) {
   const t = useTokens();
   const circle = circleIn(box), { x: cx, y: cy, r } = circle;
   const setRef = (c: any) => { cameraRef.current = c; };
@@ -105,7 +118,7 @@ function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorc
       onLayout={(e) => onBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {live && Platform.OS === "web" ? (
         <WebDiscCamera ref={setRef} circle={circle} torch={torch} zoom={zoom} onZoomMax={onZoomMax} onTorchAvailable={onTorchAvailable}
-          onTorchFailed={onTorchFailed} onCameraReady={onReady} onMountError={onFail} onBarcodeScanned={scanned} />
+          onStream={onStream} onTorchFailed={onTorchFailed} onCameraReady={onReady} onMountError={onFail} onBarcodeScanned={scanned} />
       ) : live ? (
         // autofocus "off" is expo-camera's continuous autofocus ("on" focuses once and locks). It has no tap-to-focus.
         <CameraView ref={setRef} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch} zoom={NATIVE_ZOOM[zoom] ?? 0} autofocus="off"
@@ -136,6 +149,7 @@ export function ScanRedesign() {
   const [sent, setSent] = useState(false);
   const cameraRef = useRef<any>(null);
   const openedAt = useRef(0);
+  const session = useRef<Session>({ ended: false, stream: null }); // this visit's measurement (#261)
   const reading = useRef(false); // single flight: a read is running, or its disc is on screen
   const sending = useRef(false);
   const generation = useRef(0); // bumped by Re-scan and on leaving: older results are dropped
@@ -183,8 +197,11 @@ export function ScanRedesign() {
 
   useEffect(() => {
     clearScan();
-    const gen = generation;
-    return () => { gen.current += 1; };
+    const gen = generation, s = session.current, opened = openedAt;
+    return () => {
+      gen.current += 1;
+      endScan(s, Date.now() - opened.current, "cancelled"); // left (Close, back) without a disc
+    };
   }, []);
   // Another account: a read or send started for the last one is dropped, and a disc read for it is cleared.
   useEffect(() => () => {
@@ -220,6 +237,8 @@ export function ScanRedesign() {
     }
   }
   useEffect(() => {
+    if (focused) session.current.ended = false; // opened, or back: a new scan to measure
+    else endScan(session.current, Date.now() - openedAt.current, "cancelled"); // hidden without a disc
     openedAt.current = Date.now(); // opened, or back: the settle window starts again with the camera
     if (focused) return;
     generation.current += 1; // hidden: a read or send in flight is dropped (the hand-over queue is left alone)
@@ -235,8 +254,9 @@ export function ScanRedesign() {
     requestPermission();
   }, [possible, web, permission, requestPermission]);
 
-  /** `quiet`: the camera's own barcode reads, which repeat many times a second, retry without a message. */
-  const read = async (work: (current: () => boolean) => Promise<DiscScan | null>, quiet = false) => {
+  /** `how`: the camera's own barcode reads ("live"), which repeat many times a second, retry without a message. */
+  const read = async (how: "live" | "photo" | "upload", work: (current: () => boolean) => Promise<DiscScan | null>) => {
+    const quiet = how === "live";
     if (reading.current) return;
     reading.current = true;
     const gen = generation.current;
@@ -252,6 +272,7 @@ export function ScanRedesign() {
         setVinOk(false);
         setEditVin(false);
         setDisc(d);
+        endScan(session.current, Date.now() - openedAt.current, d.source === "ocr" ? "ocr" : how);
         if (d.vinCheck) toast.info("Check the VIN", "It was read from the printed text, not the barcode. Compare it with the disc before you carry on.");
       } else if (d && !quiet) {
         toast.warning("Couldn't read the disc", "No VIN or registration was found. Try again closer to the disc, or enter the details yourself.");
@@ -284,11 +305,11 @@ export function ScanRedesign() {
   };
   const onBarcode = (raw: string) => {
     if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
-    read(async (current) => {
+    read("live", async (current) => {
       const shot = await still().catch(() => null);
       // Re-scan, the screen hidden or left, or another account while the still was taken: nothing is sent.
       return current() ? decodeRaw(raw, dataUrl(shot ?? undefined)) : null;
-    }, true);
+    });
   };
   /** Send the photo for reading, unless it is gone (cancelled) or this scan isn't current any more: Re-scan, the
    * screen hidden or left, or another account signed in while the camera or picker was open. */
@@ -296,7 +317,7 @@ export function ScanRedesign() {
     const photo = dataUrl(b64 ?? undefined);
     return photo && current() ? decodePhoto(photo) : Promise.resolve(null);
   };
-  const capture = () => read(async (current) => {
+  const capture = () => read("photo", async (current) => {
     if (live && !web) return decodeIfCurrent(await still(), current);
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
@@ -306,7 +327,7 @@ export function ScanRedesign() {
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
    * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
-  const upload = () => read(async (current) => {
+  const upload = () => read("upload", async (current) => {
     const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
     return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current);
   });
@@ -392,7 +413,8 @@ export function ScanRedesign() {
         ) : null}
       </View>
       <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} onReady={onReady} onFail={onFail}
-        torch={torch} onTorchAvailable={setWebTorch} onTorchFailed={torchFailed} hint={hint} zoom={zoom} onZoomMax={setWebZoomMax} box={box} onBox={setBox} />
+        torch={torch} onTorchAvailable={setWebTorch} onTorchFailed={torchFailed} hint={hint} zoom={zoom} onZoomMax={setWebZoomMax} box={box} onBox={setBox}
+        onStream={(size) => { session.current.stream = size; }} />
       {disc ? null : (
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
@@ -400,7 +422,10 @@ export function ScanRedesign() {
           <Btn label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
             accessibilityLabel="Upload a photo of the licence disc from your gallery" style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-upload" />
-          <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
+          <Btn label="Enter details manually" onPress={() => {
+            endScan(session.current, Date.now() - openedAt.current, "manual");
+            router.replace("/submit" as never);
+          }} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />
         </View>
       )}

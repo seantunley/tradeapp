@@ -11,6 +11,8 @@ export type WebDiscCameraProps = {
   zoom?: number;
   /** The most zoom on offer: the camera's own, or 2 when it has none (enlarging further only blurs). */
   onZoomMax?: (max: number) => void;
+  /** The stream the browser actually gave, "1920x1080" (for the scan measurement, #261). */
+  onStream?: (size: string) => void;
   onCameraReady?: () => void;
   onMountError?: (e: { nativeEvent: unknown }) => void;
   onBarcodeScanned?: (r: { data: string }) => void;
