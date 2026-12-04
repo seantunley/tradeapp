@@ -10,6 +10,15 @@ const mockCalls: { path: string; method: string; body?: any }[] = [];
 let mockFindings: any[] = [];
 let mockFailAudit: string | null = null;
 let mockParams: Record<string, string> = {};
+let mockCoverage: any = null;
+let mockScan: any = { new: [], rules_failed: [], emails_queued: 0 };
+let mockFailHealth: string | null = null;
+let mockExport: any = { raw: "at,event\n2026-12-04T09:00:00Z,cover.reduced\n" };
+const HEALTH = () => ({ scope: "this server process, since start", events_lost: 2, events_waiting: 0,
+  event_write_failures: 2, events_written_late: 0, degraded_entries: 0, system_log_write_failures: 0, early_log_records_dropped: 0,
+  refused_before_audit: { origin_gate: { count: 61, status: 403, last_at: 1796378400, first_at: 1796378000 } },
+  integrity: { guard: "failed: InsufficientPrivilegeError", last_seal_at: null, sealed_last_pass: 0, last_verify: null } });
+let mockHealth: any = HEALTH();
 
 const FINDING = () => ({ id: "f1", severity: "critical", category: "security", rule: "trail_tampered", status: "open",
   title: "Audit trail verification failed", detail: "1 entr(ies) altered.", first_seen: "2026-12-04T08:00:00Z",
@@ -28,7 +37,7 @@ jest.mock("@/src/api", () => ({
     if (route === "/api/admin/findings/summary") {
       const open = mockFindings.filter((f) => f.status === "open");
       return { open: open.length, by_severity: { critical: open.length, high: 0, medium: 0, low: 0 }, by_category: {},
-        scan: { last_pass_at: "2026-12-04T09:55:00Z", rule_failures: 0, store_failures: 0 }, scan_every_seconds: 300 };
+        scan: { last_pass_at: "2026-12-04T09:55:00Z", rule_failures: 0, store_failures: 0 }, scan_every_seconds: 300, coverage: mockCoverage };
     }
     if (route === "/api/admin/findings") {
       const status = new URLSearchParams(path.split("?")[1] || "").get("status");
@@ -38,7 +47,9 @@ jest.mock("@/src/api", () => ({
       mockFindings = mockFindings.map((f) => ({ ...f, status: "acknowledged" }));
       return { finding: mockFindings[0] };
     }
-    if (route === "/api/admin/findings/scan") return { new: [], rules_failed: [], emails_queued: 0 };
+    if (route === "/api/admin/findings/scan") return mockScan;
+    if (route === "/api/admin/audit/export.csv") return mockExport;
+    if (route === "/api/admin/audit/verify") return { status: "incomplete", ok: false, checked: 12, problems: ["3 entries are overdue for a seal"] };
     if (route === "/api/admin/audit/events") return { groups: [{ group: "Covers", events: [{ event: "cover.reduced", meaning: "An agent reduced their cover" }] }] };
     if (route === "/api/admin/audit") {
       if (mockFailAudit) throw new Error(mockFailAudit);
@@ -49,10 +60,10 @@ jest.mock("@/src/api", () => ({
     if (route === "/api/admin/reports/access") return { name: "access", title: "Sign-in and access", description: "", since: "2026-11-27T00:00:00Z", until: "2026-12-04T00:00:00Z",
       generated_at: "2026-12-04T10:00:00Z", sections: [{ title: "Failed sign-ins, by account", columns: ["Account", "Failures"], rows: [["d@example.com", 3]] },
         { title: "Sign-in locks", columns: ["User id", "Locks"], rows: [] }] };
-    if (route === "/api/admin/governance/health") return { scope: "this server process, since start", events_lost: 2, events_waiting: 0,
-      event_write_failures: 2, events_written_late: 0, degraded_entries: 0, system_log_write_failures: 0, early_log_records_dropped: 0,
-      refused_before_audit: { origin_gate: { count: 61, status: 403, last_at: 1796378400, first_at: 1796378000 } },
-      integrity: { guard: "failed: InsufficientPrivilegeError", last_seal_at: null, sealed_last_pass: 0, last_verify: null } };
+    if (route === "/api/admin/governance/health") {
+      if (mockFailHealth) throw new Error(mockFailHealth);
+      return mockHealth;
+    }
     if (route === "/api/admin/trash") return { items: [], next_before: null };
     throw new Error(`unexpected ${method} ${path}`);
   }),
@@ -75,6 +86,11 @@ describe("Audit and logs", () => {
     mockFindings = [FINDING()];
     mockFailAudit = null;
     mockParams = {};
+    mockCoverage = null;
+    mockScan = { new: [], rules_failed: [], emails_queued: 0 };
+    mockFailHealth = null;
+    mockHealth = HEALTH();
+    mockExport = { raw: "at,event\n2026-12-04T09:00:00Z,cover.reduced\n" };
     jest.clearAllMocks();
   });
 
@@ -170,5 +186,115 @@ describe("Audit and logs", () => {
     expect(screen.getByTestId("health-verified")).toHaveTextContent(/Not verified since this server started/);
     expect(screen.getByTestId("health-events_lost")).toHaveTextContent(/Audit events lost\s*2/);
     expect(screen.getByTestId("health-refused-origin_gate")).toHaveTextContent(/Origin gate \(HTTP 403\)61/);
+  });
+
+  test("a scan that was not complete, or did not start, says so; an e-mail that was only queued is not called sent", async () => {
+    mockCoverage = { at: "2026-12-04T09:55:00Z", complete: false, failed: ["privilege_changes"], behind: ["errors"], capped: [], notices_owed: 2 };
+    mockFindings = [{ ...FINDING(), notice_state: "queued" }];
+    await render(<GovernanceScreen />);
+    expect(await screen.findByText(/these checks failed and did not run: privilege changes/)).toBeTruthy();
+    expect(screen.getByText(/still catching up on older events: errors/)).toBeTruthy();
+    expect(screen.getByText(/2 serious finding\(s\) have not been e-mailed to anyone yet/)).toBeTruthy();
+    expect(screen.getByText(/e-mail to admins queued/)).toBeTruthy();
+    expect(screen.queryByText(/· e-mailed to admins$/)).toBeNull();
+
+    mockScan = { skipped: "another scan pass is running", new: [] };
+    await fireEvent.press(screen.getByTestId("findings-scan-now"));
+    await waitFor(() => expect(mockToast.warning).toHaveBeenCalledWith("A scan is already running", expect.any(String)));
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+
+  test("trail health tells zero, unknown, incomplete and out of date apart", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { verification } = require("@/src/features/governance/HealthPanel");
+    const at = "2026-12-04T08:00:00Z";
+    const now = new Date("2026-12-04T10:00:00Z").getTime();
+    expect(verification(null, now).label).toMatch(/Not verified/);
+    expect(verification({ status: "ok", ok: true, at }, now)).toEqual({ label: "Last verification passed", tone: "ok" });
+    expect(verification({ status: "incomplete", ok: false, at }, now)).toEqual({ label: "Last verification incomplete", tone: "warn" });
+    expect(verification({ status: "failed", ok: false, at }, now).tone).toBe("danger");
+    expect(verification({ status: "ok", ok: true, at: "2026-12-01T08:00:00Z" }, now).label).toMatch(/out of date/);  // days old: not a pass
+
+    mockHealth = { scope: "this server process, since start", events_lost: 0,   // the other counters are absent: not zero
+      integrity: { guard: "installed", sealing: "running", keyed: false, app_role_can_remove_guard: true, last_seal_at: at, sealed_last_pass: 3,
+        last_verify: { status: "incomplete", ok: false, at, checked: 12, unsealed_overdue: 3, problems: ["3 entries are overdue for a seal"],
+          head: { anchor: "12:" + "a".repeat(64) } } } };
+    await render(<GovernanceScreen />);
+    await fireEvent.press(screen.getByTestId("governance-tab-health"));
+    expect(await screen.findByTestId("health-verified")).toHaveTextContent(/Last verification incomplete/);
+    expect(screen.getByTestId("health-problems")).toHaveTextContent(/3 entries are overdue for a seal/);
+    expect(screen.getByTestId("health-keyed")).toHaveTextContent(/not signed with a key/);
+    expect(screen.getByTestId("health-events_lost")).toHaveTextContent(/Audit events lost\s*0/);
+    expect(screen.getByTestId("health-degraded_entries")).toHaveTextContent(/unknown/);   // never shown as 0
+    expect(screen.getByTestId("health-refused-unknown")).toBeTruthy();
+    expect(screen.getByText(new RegExp("12:" + "a".repeat(64)))).toBeTruthy();
+
+    // "Verify now" reports an incomplete check as a warning, never as verified
+    await fireEvent.press(screen.getByTestId("health-verify"));
+    await waitFor(() => expect(mockToast.warning).toHaveBeenCalledWith("Verification incomplete", "3 entries are overdue for a seal"));
+    expect(mockToast.success).not.toHaveBeenCalled();
+
+    // an anchor that isn't one is not sent
+    await fireEvent.changeText(screen.getByTestId("health-anchor"), "not an anchor");
+    await fireEvent.press(screen.getByTestId("health-verify-anchor"));
+    expect(mockToast.warning).toHaveBeenCalledWith("That is not an anchor", expect.any(String));
+    await fireEvent.changeText(screen.getByTestId("health-anchor"), "12:" + "a".repeat(64));
+    await fireEvent.press(screen.getByTestId("health-verify-anchor"));
+    await waitFor(() => expect(queryOf("/api/admin/audit/verify").get("anchor")).toBe("12:" + "a".repeat(64)));
+
+    // a refresh that fails keeps what was loaded, and says it is from earlier
+    mockFailHealth = "The server is not answering.";
+    await fireEvent.press(screen.getByTestId("health-refresh"));
+    expect(await screen.findByText(/Couldn't refresh: The server is not answering\. What is shown below was loaded at .* and may be out of date\./)).toBeTruthy();
+    expect(screen.getByTestId("health-verified")).toHaveTextContent(/Last verification incomplete/);
+  });
+
+  test("a load that fails before anything was loaded shows unknown, not healthy zeros", async () => {
+    mockFailHealth = "The server is not answering.";
+    await render(<GovernanceScreen />);
+    await fireEvent.press(screen.getByTestId("governance-tab-health"));
+    expect(await screen.findByText("The server is not answering.")).toBeTruthy();
+    expect(screen.getByTestId("health-integrity-unknown")).toBeTruthy();
+    expect(screen.getByTestId("health-events_lost")).toHaveTextContent(/unknown/);
+    expect(screen.queryByTestId("health-guard")).toBeNull();
+  });
+
+  test("on a phone an export asks the server for nothing, so no export is recorded that never happened", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { downloadCsv, canDownload } = require("@/src/features/governance/data");
+    expect(canDownload()).toBe(false);  // the test device is a phone
+    expect(await downloadCsv("/api/admin/audit/export.csv", { event: "cover.reduced" }, "tradeapp-audit.csv")).toBe(false);
+    expect(mockCalls.some((c) => c.path.includes("export.csv"))).toBe(false);
+  });
+
+  test("in the browser an export that comes back empty is an error, and a good one is saved", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Platform } = require("react-native");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { downloadCsv } = require("@/src/features/governance/data");
+    const realOS = Platform.OS;
+    const g = globalThis as any;
+    const saved: { href?: string; download?: string; clicked?: boolean } = {};
+    const realDocument = g.document, realCreate = g.URL.createObjectURL, realRevoke = g.URL.revokeObjectURL;
+    Platform.OS = "web";
+    g.document = { createElement: () => ({ click() { saved.clicked = true; }, remove() {}, set href(v: string) { saved.href = v; }, set download(v: string) { saved.download = v; } }),
+      body: { appendChild() {} } };
+    g.URL.createObjectURL = () => "blob:1";
+    g.URL.revokeObjectURL = () => {};
+    try {
+      for (const empty of [null, {}, { raw: "   " }, { detail: "Not a CSV" }]) {
+        mockExport = empty;
+        await expect(downloadCsv("/api/admin/audit/export.csv", {}, "tradeapp-audit.csv")).rejects.toThrow("came back empty");
+      }
+      expect(saved.clicked).toBeUndefined();
+      mockExport = { raw: "at,event\n2026-12-04T09:00:00Z,cover.reduced\n" };
+      expect(await downloadCsv("/api/admin/audit/export.csv", { event: "cover.reduced" }, "tradeapp-audit.csv")).toBe(true);
+      expect(saved).toEqual({ href: "blob:1", download: "tradeapp-audit.csv", clicked: true });
+    } finally {
+      Platform.OS = realOS;
+      g.document = realDocument;
+      g.URL.createObjectURL = realCreate;
+      g.URL.revokeObjectURL = realRevoke;
+    }
   });
 });

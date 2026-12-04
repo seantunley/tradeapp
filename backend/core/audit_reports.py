@@ -9,7 +9,11 @@ tables instead of read entry by entry.
 
 Every report is one shape (title, period, sections of columns and rows), so the screen and the CSV export are each
 written once. Grouping is done in SQL over the stored JSON; the field names are fixed here, never taken from a
-request. A weekly summary of the headline numbers is e-mailed to admins on Monday morning."""
+request. A weekly summary of the headline numbers is e-mailed to admins from Monday morning.
+
+What a number counts is said in its column: a request to change something is not a change (it may have been refused
+or failed, and those are counted apart), and an audit entry is not always one record (a bulk change is one entry
+for many), so deletions and background work count records."""
 from __future__ import annotations
 
 import csv
@@ -17,10 +21,8 @@ import hashlib
 import html
 import io
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from zoneinfo import ZoneInfo
 
 import docstore
 import governance
@@ -47,7 +49,9 @@ def period(since: Optional[str], until: Optional[str], now: Optional[datetime] =
         if not value:
             return default
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        # Stored times are text in UTC (+00:00) and are compared as text, so a bound in another zone is converted:
+        # 2026-12-01T00:00+02:00 is 2026-11-30T22:00+00:00, the same instant.
+        return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
     end = read(until, now)
     start = read(since, end - timedelta(days=7))
     if start >= end:
@@ -64,16 +68,31 @@ def _col(field: str) -> str:
     return "doc" + "".join(f"->'{p}'" for p in parts[:-1]) + f"->>'{parts[-1]}'"
 
 
+RECORDS = "sum(coalesce(nullif(doc->>'count', '')::bigint, 1))"  # a bulk or drop entry stands for `count` records, any other for one
+OK = "coalesce(nullif(doc->'details'->>'status', '')::int, 0) < 400"  # the request was carried out
+REFUSED_OR_FAILED = "coalesce(nullif(doc->'details'->>'status', '')::int, 0) >= 400"
+
+
 async def _group(db, collection: str, by: list[str], since: str, until: str, where: str = "", args: tuple = (),
-                 time_field: str = "at", limit: int = TOP) -> list[list]:
-    """Rows of [value per `by` field..., count], biggest first."""
+                 time_field: str = "at", limit: int = TOP, measures: tuple = ("count(*)",), order: str = "") -> list[list]:
+    """Rows of [value per `by` field..., one number per measure], biggest first by the first measure (or `order`).
+    `measures` and `order` are SQL fixed in this file (count(*), RECORDS, a count with a FILTER), never request text."""
     coll = db[collection]
     pool = await coll._conn_pool()
     cols = ", ".join(f"coalesce({_col(f)}, '')" for f in by)
-    sql = (f"SELECT {cols}, count(*) AS n FROM {coll._tbl} WHERE {_col(time_field)} >= $1 AND {_col(time_field)} < $2"
-           + (f" AND ({where})" if where else "") + f" GROUP BY {', '.join(str(i + 1) for i in range(len(by)))} ORDER BY n DESC LIMIT {int(limit)}")
+    numbers = ", ".join(f"{m} AS m{i}" for i, m in enumerate(measures))
+    # "total": by all the measures added together (carried out + refused or failed)
+    ordering = " + ".join(f"({m})" for m in measures) + " DESC" if order == "total" else (order or "m0 DESC")
+    sql = (f"SELECT {cols}, {numbers} FROM {coll._tbl} WHERE {_col(time_field)} >= $1 AND {_col(time_field)} < $2"
+           + (f" AND ({where})" if where else "") + f" GROUP BY {', '.join(str(i + 1) for i in range(len(by)))} "
+           f"ORDER BY {ordering} LIMIT {int(limit)}")
     async with docstore._pooled(pool) as conn:
-        return [list(r.values()) for r in await conn.fetch(sql, since, until, *args)]
+        return [[int(v) if isinstance(v, (int, float)) or type(v).__name__ == "Decimal" else v for v in r.values()]
+                for r in await conn.fetch(sql, since, until, *args)]
+
+
+def _filtered(condition: str) -> str:
+    return f"count(*) FILTER (WHERE {condition})"
 
 
 def _section(title: str, columns: list[str], rows: list[list], note: str = "") -> dict:
@@ -84,14 +103,19 @@ async def _activity(db, s, u) -> list[dict]:
     return [
         _section("Named actions", ["Action", "Count"],
                  await _group(db, A, ["event"], s, u, "doc->>'op' = 'event' AND doc->>'event' <> 'api.request'")),
-        _section("Changes made, by person", ["Person", "Role", "Requests that changed something"],
+        _section("Requests to change something, by person", ["Person", "Role", "Carried out", "Refused or failed"],
                  await _group(db, A, ["actor_name", "actor_role"], s, u,
-                              "doc->>'event' = 'api.request' AND doc->>'method' <> 'GET' AND doc->>'actor_type' = 'user'")),
-        _section("Records changed, by dealership", ["Dealership", "Record type", "Changes"],
+                              "doc->>'event' = 'api.request' AND doc->>'method' <> 'GET' AND doc->>'actor_type' = 'user'",
+                              measures=(_filtered(OK), _filtered(REFUSED_OR_FAILED)), order="total"),
+                 note="A request is counted as carried out when the server answered below 400. One request can change "
+                      "several records, or none; the records themselves are counted in the next table."),
+        _section("Records changed, by dealership", ["Dealership", "Record type", "Records created, changed or deleted"],
                  await _group(db, A, ["dealership_id", "collection"], s, u,
                               "doc->>'op' IN ('insert','update','delete') AND coalesce(doc->>'dealership_id','') <> ''")),
-        _section("Work done by background jobs and scripts", ["Job", "Record type", "Changes"],
-                 await _group(db, A, ["actor_name", "collection"], s, u, "doc->>'actor_type' = 'system' AND doc->>'op' <> 'event'")),
+        _section("Work done by background jobs and scripts", ["Job", "Record type", "Records"],
+                 await _group(db, A, ["actor_name", "collection"], s, u, "doc->>'actor_type' = 'system' AND doc->>'op' <> 'event'",
+                              measures=(RECORDS,)),
+                 note="A change to many records at once is one audit entry; this counts the records in it."),
     ]
 
 
@@ -117,8 +141,10 @@ async def _data_handling(db, s, u) -> list[dict]:
     bulk = await db[A].find({"op": {"$in": ["bulk_delete", "bulk_update", "bulk_insert", "drop"]}, "at": {"$gte": s, "$lt": u}},
                             {"_id": 0, "at": 1, "actor_name": 1, "op": 1, "collection": 1, "count": 1}).sort("at", -1).to_list(200)
     return [
-        _section("Deletions, by person and record type", ["Person", "Record type", "How", "Count"],
-                 await _group(db, A, ["actor_name", "collection", "op"], s, u, "doc->>'op' IN ('delete','bulk_delete','drop')")),
+        _section("Deletions, by person and record type", ["Person", "Record type", "How", "Records deleted", "Audit entries"],
+                 await _group(db, A, ["actor_name", "collection", "op"], s, u, "doc->>'op' IN ('delete','bulk_delete','drop')",
+                              measures=(RECORDS, "count(*)")),
+                 note="A bulk delete or a dropped collection is one audit entry for many records: both numbers are shown."),
         _section("Bulk changes and dropped collections", ["When", "Person", "What", "Record type", "Records"],
                  [[b.get("at"), b.get("actor_name"), b.get("op"), b.get("collection"), b.get("count")] for b in bulk]),
         _section("Downloads and exports, by person", ["Person", "Documents"],
@@ -138,8 +164,11 @@ async def _data_handling(db, s, u) -> list[dict]:
 async def _admin_actions(db, s, u) -> list[dict]:
     staff = "doc->>'actor_role' IN ('admin','staff')"
     return [
-        _section("Changes by admin and staff accounts", ["Person", "Method", "Path", "Count"],
-                 await _group(db, A, ["actor_name", "method", "path"], s, u, f"{staff} AND doc->>'event' = 'api.request' AND doc->>'method' <> 'GET'", limit=200)),
+        _section("Requests to change something, by admin and staff accounts", ["Person", "Method", "Path", "Carried out", "Refused or failed"],
+                 await _group(db, A, ["actor_name", "method", "path"], s, u,
+                              f"{staff} AND doc->>'event' = 'api.request' AND doc->>'method' <> 'GET'", limit=200,
+                              measures=(_filtered(OK), _filtered(REFUSED_OR_FAILED)), order="total"),
+                 note="Carried out: the server answered below 400. Refused or failed: 400 and above; nothing was changed by those."),
         _section("Named actions by admin and staff", ["Action", "Person", "Count"],
                  await _group(db, A, ["event", "actor_name"], s, u, f"{staff} AND doc->>'op' = 'event' AND doc->>'event' <> 'api.request'", limit=200)),
         _section("Admin and staff sign-ins, by address", ["Person", "Address", "Sign-ins"],
@@ -151,8 +180,10 @@ async def _system_health(db, s, u) -> list[dict]:
     from core import log_scans, notify_outbox
     return [
         _section("Errors and warnings, by area", ["Level", "Area", "Count"], await _group(db, L, ["level", "scope"], s, u)),
-        _section("New kinds of error in this period", ["Error", "Times seen"],
-                 [[r[0], r[1]] for r in await _group(db, log_scans.KNOWN_ERRORS, ["signature", "count"], s, u, time_field="first_seen")]),
+        _section("New kinds of error in this period", ["Error", "First seen", "Times seen since then"],
+                 [[r[0], r[1], int(r[2]) if str(r[2]).isdigit() else r[2]] for r in await _group(db, log_scans.KNOWN_ERRORS, ["signature", "first_seen", "count"], s, u,
+                                                          time_field="first_seen", order="2 DESC")],
+                 note="Newest first. \"Times seen since then\" runs from first seen to now, not only inside this period."),
         _section("Findings raised", ["Severity", "Rule", "Status", "Count"],
                  await _group(db, log_scans.FINDINGS, ["severity", "rule", "status"], s, u, time_field="first_seen")),
         _section("Notices not delivered", ["Channel", "Count"],
@@ -208,43 +239,78 @@ def rows_to_csv(columns: list[str], items: list[dict]) -> str:
 # ----------------------------------------------------------------------------- the weekly summary e-mail
 
 WEEKLY_HOUR = 7  # Monday, from this local hour
+WEEKLY_STATE = "audit_weekly"  # the row in log_scans.STATE that remembers which week was last sent
+
+
+def _week_due(local: datetime) -> str:
+    """The week whose summary is due at this local time: this week from Monday WEEKLY_HOUR, the one before until then."""
+    if local.weekday() == 0 and local.hour < WEEKLY_HOUR:
+        local = local - timedelta(days=1)
+    return local.strftime("%G-W%V")
+
+
+async def _records(db, flt_sql: str, s: str, u: str) -> int:
+    """Records (not audit entries) matching a condition in the period: a bulk entry counts for all its records."""
+    coll = db[A]
+    pool = await coll._conn_pool()
+    async with docstore._pooled(pool) as conn:
+        return int(await conn.fetchval(f"SELECT coalesce({RECORDS}, 0) FROM {coll._tbl} WHERE doc->>'at' >= $1 AND doc->>'at' < $2 AND ({flt_sql})", s, u))
 
 
 async def weekly_summary(db, now: Optional[datetime] = None) -> int:
-    """On Monday morning (local time), once a week: the last 7 days' headline numbers to every active admin.
-    Returns how many e-mails were queued (0 when it isn't time, or it has been sent)."""
-    from core import log_scans, notify_outbox
+    """Once a week, the last 7 days' headline numbers to every active admin. Due from Monday morning (local time), and
+    sent at the first pass after that: a server that was down on Monday sends it when it is back, on whatever day,
+    instead of skipping the week. The week last sent is stored, and each e-mail's outbox key holds the week and the
+    address, so it is sent once. With nobody to send to, the week stays due and that is logged as an ERROR.
+    Returns how many e-mails were queued (0 when this week's has been sent)."""
+    from core import audit_integrity, log_scans, notify_outbox
     now = now or datetime.now(timezone.utc)
-    local = now.astimezone(ZoneInfo(log_scans.TIMEZONE))
-    if local.weekday() != 0 or local.hour < WEEKLY_HOUR:
+    local = now.astimezone(log_scans.work_hours()[2])
+    week = _week_due(local)
+    sent = await db[log_scans.STATE].find_one({"id": WEEKLY_STATE}, {"_id": 0})
+    if sent and sent.get("week") == week:
         return 0
-    week = local.strftime("%G-W%V")
+    if sent is None and not (local.weekday() == 0 and local.hour >= WEEKLY_HOUR):
+        # The first run ever (a new deployment) waits for Monday: there is no missed week to catch up on.
+        await db[log_scans.STATE].update_one({"id": WEEKLY_STATE}, {"$set": {"week": week, "at": now.isoformat(), "queued": 0}}, upsert=True)
+        return 0
     s, u = period(None, None, now)
 
     async def count(collection, flt):
         return await db[collection].count_documents({**flt, "at": {"$gte": s, "$lt": u}})
+    integrity = audit_integrity.state()
+    verified = integrity.get("last_verify") or {}
     numbers = [
         ("Failed sign-ins", await count(A, {"event": "auth.login_failed"})),
         ("Sign-in locks", await count(A, {"event": "auth.locked"})),
-        ("Records deleted", await count(A, {"op": {"$in": ["delete", "bulk_delete"]}})),
-        ("Bulk changes", await count(A, {"op": {"$in": ["bulk_delete", "bulk_update"]}})),
+        ("Records deleted", await _records(db, "doc->>'op' IN ('delete','bulk_delete','drop')", s, u)),
+        ("Changes to many records at once", await count(A, {"op": {"$in": ["bulk_delete", "bulk_update", "drop"]}})),
         ("Permanent purges from the trash", await count(A, {"event": "trash.purged"})),
         ("Errors", await count(L, {"level": {"$in": ["ERROR", "CRITICAL"]}})),
         ("Warnings", await count(L, {"level": "WARNING"})),
         ("Findings still open", await db[log_scans.FINDINGS].count_documents({"status": "open"})),
         ("Serious findings still open", await db[log_scans.FINDINGS].count_documents({"status": "open", "severity": {"$in": ["critical", "high"]}})),
+        ("Audit trail verification", {"ok": "passed", "incomplete": "INCOMPLETE", "failed": "FAILED"}.get(verified.get("status"), "not run on this server yet")),
     ]
-    extra = [a.strip() for a in os.environ.get("AUDIT_ALERT_EMAILS", "").split(",") if a.strip()]
-    admins = [x["email"] for x in await db.users.find({"role": "admin", "active": {"$ne": False}}, {"_id": 0, "email": 1}).to_list(50)
-              if x.get("email")]
-    rows = "".join(f"<tr><td>{html.escape(k)}</td><td align='right'><b>{v}</b></td></tr>" for k, v in numbers)
+    to = await log_scans.recipients(db)
+    if not to:
+        logger.error("Audit weekly summary for %s has nobody to go to (no active admin has an address, and "
+                     "AUDIT_ALERT_EMAILS is empty); it stays due", week)
+        return 0
+    rows = "".join(f"<tr><td>{html.escape(k)}</td><td align='right'><b>{html.escape(str(v))}</b></td></tr>" for k, v in numbers)
+    anchor = (verified.get("head") or {}).get("anchor")
     payload = {"subject": f"TradeAPP audit and logs: week {week}",
                "html": f"<p>The last 7 days, to {local.strftime('%A %d %B %Y %H:%M')}.</p><table cellpadding='6'>{rows}</table>"
-                       "<p>The full reports are in the admin cockpit under Audit and logs, Reports.</p>"}
+                       "<p>The full reports are in the admin cockpit under Audit and logs, Reports.</p>"
+                       + (f"<p>Audit trail anchor: <code>{html.escape(anchor)}</code><br><small>Keep this e-mail. The anchor is the "
+                          "newest seal on the trail. Entered under Audit and logs, Trail health, Verify against an anchor, it "
+                          "shows whether the trail was rewritten after this e-mail was sent.</small></p>" if anchor else "")}
     queued = 0
-    for address in sorted(set(admins + extra)):
-        key = f"audit-weekly:{week}:{hashlib.sha256(address.encode()).hexdigest()[:12]}"  # the key makes it once a week
-        queued += bool(await notify_outbox.enqueue(key, "email", address, payload))
+    async with docstore.transaction(db):  # the e-mails and the note that this week is done commit together
+        for address in to:
+            key = f"audit-weekly:{week}:{hashlib.sha256(address.encode()).hexdigest()[:12]}"  # the key makes it once a week
+            queued += bool(await notify_outbox.enqueue(key, "email", address, payload))
+        await db[log_scans.STATE].update_one({"id": WEEKLY_STATE}, {"$set": {"week": week, "at": now.isoformat(), "queued": queued}}, upsert=True)
     if queued:
         notify_outbox.kick()
         logger.info("Audit weekly summary queued for %d admin(s), week %s", queued, week)

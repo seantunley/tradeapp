@@ -27,6 +27,11 @@ def test_the_period_is_checked():
     s, u = audit_reports.period(None, None, NOW)
     assert datetime.fromisoformat(u) - datetime.fromisoformat(s) == timedelta(days=7)
     assert audit_reports.period("2026-11-01", "2026-11-08")[0].startswith("2026-11-01T00:00:00")
+    # stored times are UTC text, so a bound given in another zone is the same instant in UTC, not the same digits
+    assert audit_reports.period("2026-12-01T00:00:00+02:00", "2026-12-02T00:00:00+02:00") == (
+        "2026-11-30T22:00:00+00:00", "2026-12-01T22:00:00+00:00")
+    assert audit_reports.period("2026-12-01T00:00:00Z", "2026-12-02T00:00:00.000Z") == (
+        "2026-12-01T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
     for bad in (("2026-11-08", "2026-11-01"), ("2020-01-01", "2026-11-01"), ("yesterday", None)):
         with pytest.raises(ValueError):
             audit_reports.period(*bad)
@@ -44,6 +49,12 @@ def test_each_report_groups_what_happened(monkeypatch):
         await plant(db, event="cover.reduced", actor_name="Ann Agent", actor_role="dealer", summary="Cover reduced")
         await plant(db, event="api.request", method="POST", path="/api/admin/dealers/ub/active", actor_name="Sam Admin",
                     actor_role="admin", details={"status": 200})
+        for status in (500, 403):  # asked for, and not carried out
+            await plant(db, event="api.request", method="POST", path="/api/admin/dealers/ub/active", actor_name="Sam Admin",
+                        actor_role="admin", actor_type="user", details={"status": status})
+        await db.log_scan_known_errors.insert_many([
+            {"id": "k1", "signature": "kredo: lookup # timed out", "first_seen": ago(60), "last_seen": ago(1), "count": 9},
+            {"id": "k2", "signature": "worker: queue full", "first_seen": ago(10), "last_seen": ago(1), "count": 2}])
         await plant(db, event="api.request", method="GET", path="/api/vin-reports/o1/pdf", actor_name="Ann Agent",
                     actor_role="dealer", details={"status": 200, "document": True})
         await plant(db, event="api.request", method="GET", path="/api/admin/audit", actor_name="Nosy", actor_role="dealer",
@@ -61,15 +72,21 @@ def test_each_report_groups_what_happened(monkeypatch):
     reports, csv_text, old = run(monkeypatch, scenario)
     assert section(reports["access"], "Failed sign-ins, by account") == [["d@example.com", 3], ["e@example.com", 1]]
     assert section(reports["access"], "Failed sign-ins, by address")[0] == ["203.0.113.9", 3]
-    assert section(reports["access"], "Refused requests (401 and 403)") == [["Nosy", "/api/admin/audit", "403", 1]]
+    assert sorted(section(reports["access"], "Refused requests (401 and 403)")) == [
+        ["Nosy", "/api/admin/audit", "403", 1], ["Sam Admin", "/api/admin/dealers/ub/active", "403", 1]]
     assert ["cover.reduced", 2] in section(reports["activity"], "Named actions")
-    assert section(reports["activity"], "Changes made, by person") == [["Sam Admin", "admin", 1]]
-    assert sorted(section(reports["data_handling"], "Deletions, by person and record type")) == [
-        ["Sam Admin", "submissions", "bulk_delete", 1], ["Sam Admin", "users", "delete", 1]]
+    # a request that was refused or failed is not counted as a change
+    assert section(reports["activity"], "Requests to change something, by person") == [["Sam Admin", "admin", 1, 2]]
+    # a bulk delete is one audit entry for 60 records: the records are what is counted
+    assert section(reports["data_handling"], "Deletions, by person and record type") == [
+        ["Sam Admin", "submissions", "bulk_delete", 60, 1], ["Sam Admin", "users", "delete", 1, 1]]
+    assert section(reports["system_health"], "New kinds of error in this period") == [
+        ["worker: queue full", section(reports["system_health"], "New kinds of error in this period")[0][1], 2],
+        ["kredo: lookup # timed out", section(reports["system_health"], "New kinds of error in this period")[1][1], 9]]  # newest first
     assert section(reports["data_handling"], "Bulk changes and dropped collections")[0][2:] == ["bulk_delete", "submissions", 60]
     assert section(reports["data_handling"], "Downloads and exports, by person") == [["Ann Agent", 1]]
-    assert section(reports["admin_actions"], "Changes by admin and staff accounts") == [
-        ["Sam Admin", "POST", "/api/admin/dealers/ub/active", 1]]
+    assert section(reports["admin_actions"], "Requests to change something, by admin and staff accounts") == [
+        ["Sam Admin", "POST", "/api/admin/dealers/ub/active", 1, 2]]
     assert ["ERROR", "kredo", 4] in section(reports["system_health"], "Errors and warnings, by area")
     assert section(reports["system_health"], "Errors reported by the app") == [["client.android", 1]]
     assert "Failed sign-ins, by account" in csv_text and "d@example.com,3" in csv_text
@@ -125,3 +142,36 @@ def test_the_weekly_summary_goes_out_once_on_monday_morning(monkeypatch):
     assert (sunday, early, first, again) == (0, 0, 1, 0)
     assert mail[0]["to"] == "admin@example.com" and mail[0]["payload"]["subject"] == "TradeAPP audit and logs: week 2026-W50"
     assert "Failed sign-ins</td><td align='right'><b>1</b>" in mail[0]["payload"]["html"]
+
+
+def test_the_weekly_summary_catches_up_after_downtime_and_stays_due_with_nobody_to_send_to(monkeypatch, caplog):
+    import logging
+
+    async def scenario(db, governance):
+        from core import audit_integrity, audit_reports, notify_outbox
+        monkeypatch.setattr(notify_outbox, "db", db)
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        monkeypatch.setattr(audit_integrity, "STATE", {**audit_integrity.STATE, "last_verify": {
+            "status": "ok", "ok": True, "head": {"anchor": "42:" + "a" * 64}}})
+        monday = datetime(2026, 12, 7, 6, 0, tzinfo=timezone.utc)  # 08:00 Monday in Johannesburg
+        friday_before = monday - timedelta(days=3)
+        await db.audit_events.insert_one({"id": "b1", "at": (monday + timedelta(days=1)).isoformat(), "op": "bulk_delete", "count": 60})
+        await db.audit_events.insert_one({"id": "d1", "at": (monday + timedelta(days=1)).isoformat(), "op": "delete"})
+        first_ever = await audit_reports.weekly_summary(db, friday_before)  # a new deployment mid-week: nothing is owed yet
+        # the server is down all Monday and Tuesday, and there is no admin with an address when it comes back
+        wednesday = monday + timedelta(days=2)
+        nobody = await audit_reports.weekly_summary(db, wednesday)
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+        caught_up = await audit_reports.weekly_summary(db, wednesday + timedelta(hours=1))
+        again = await audit_reports.weekly_summary(db, wednesday + timedelta(hours=2))
+        next_week = await audit_reports.weekly_summary(db, monday + timedelta(days=7))
+        return first_ever, nobody, caught_up, again, next_week, await db.notify_outbox.find({}, {"_id": 0}).sort("created_at", 1).to_list(None)
+
+    caplog.set_level(logging.ERROR, logger="audit.reports")
+    first_ever, nobody, caught_up, again, next_week, mail = run(monkeypatch, scenario)
+    assert (first_ever, nobody, caught_up, again, next_week) == (0, 0, 1, 0, 1)
+    assert any("has nobody to go to" in r.getMessage() for r in caplog.records)  # said, and the week stayed due
+    assert [m["payload"]["subject"] for m in mail] == ["TradeAPP audit and logs: week 2026-W50", "TradeAPP audit and logs: week 2026-W51"]
+    body = mail[0]["payload"]["html"]
+    assert "Records deleted</td><td align='right'><b>61</b>" in body  # the 60 in the bulk delete, and the one
+    assert "Audit trail verification</td><td align='right'><b>passed</b>" in body and "42:" + "a" * 64 in body  # the anchor, kept outside the database

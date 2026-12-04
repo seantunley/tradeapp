@@ -19,8 +19,33 @@ const SEVERITY = [{ value: "", label: "Any" }, { value: "critical", label: "Crit
 const KIND = [{ value: "", label: "Any" }, { value: "security", label: "Security" }, { value: "system", label: "System failures" },
   { value: "data", label: "Data handling" }] as const;
 
+type Coverage = { at: string; complete: boolean; failed: string[]; behind: string[]; capped: string[]; notices_owed: number };
 export type Summary = { open: number; by_severity: Record<string, number>; by_category: Record<string, number>;
-  scan: { last_pass_at: string | null; rule_failures: number; store_failures: number }; scan_every_seconds: number };
+  scan: { last_pass_at: string | null; rule_failures: number; store_failures: number }; scan_every_seconds: number;
+  coverage?: Coverage | null };
+
+const plain = (rules: string[]) => rules.map((r) => r.replace(/_/g, " ")).join(", ");
+
+/** What the last scan pass could not fully cover, in words: a scan that missed something must not look like a clean one. */
+export function coverageProblem(coverage?: Coverage | null): string | null {
+  if (!coverage) return null;
+  const parts = [
+    coverage.failed?.length ? `these checks failed and did not run: ${plain(coverage.failed)}` : "",
+    coverage.behind?.length ? `these checks are still catching up on older events: ${plain(coverage.behind)}` : "",
+    coverage.capped?.length ? `these counts hit their read limit, so their numbers are lower bounds: ${plain(coverage.capped)}` : "",
+    coverage.notices_owed ? `${coverage.notices_owed} serious finding(s) have not been e-mailed to anyone yet` : "",
+  ].filter(Boolean);
+  return parts.length ? `The last scan (${when(coverage.at)}) was not complete: ${parts.join("; ")}.` : null;
+}
+
+/** What became of a finding's e-mail. Queued is not delivered. */
+export function noticeText(f: { notice_state?: string; emailed?: boolean }): string {
+  if (f.notice_state === "delivered") return " · e-mailed to admins";
+  if (f.notice_state === "partly delivered") return " · e-mailed to some admins; the rest is still being sent";
+  if (f.notice_state === "undeliverable") return " · the e-mail to admins could NOT be delivered";
+  if (f.notice_state === "queued" || f.emailed) return " · e-mail to admins queued";
+  return "";
+}
 
 export function FindingsPanel({ onSummary, onOpenEntry }: {
   onSummary: (s: Summary | null) => void; onOpenEntry: (link: { request_id?: string; collection?: string; entity_id?: string }) => void;
@@ -48,7 +73,9 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
     setBusy(true);
     try {
       const res = await apiFetch("/api/admin/findings/scan", { method: "POST" });
-      toast.success("Scan finished", res?.new?.length ? `${res.new.length} new finding(s).` : "Nothing new found.");
+      if (res?.skipped) toast.warning("A scan is already running", "It was not started twice. Refresh in a moment to see what it finds.");
+      else if (res?.coverage && !res.coverage.complete) toast.warning("Scan finished, but not complete", coverageProblem(res.coverage) || "");
+      else toast.success("Scan finished", res?.new?.length ? `${res.new.length} new finding(s).` : "Nothing new found.");
       list.reload();
       await loadSummary();
     } catch (e: any) {
@@ -86,6 +113,7 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
     <View testID="findings-panel">
       <Problem text={summaryError} />
       <Problem text={scanProblem} />
+      <Problem text={coverageProblem(summary?.coverage)} />
       <Card style={{ marginBottom: 16 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "center" }}>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", flex: 1 }}>
@@ -125,7 +153,7 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
                   <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: 4, lineHeight: 19 }}>{f.detail}</Text>
                   <Text style={{ color: c.textSecondary, fontSize: 12, marginTop: 6 }}>
                     First seen {when(f.first_seen)}{f.count > 1 ? ` · seen ${f.count} times, last ${when(f.last_seen)}` : ""}
-                    {f.emailed ? " · e-mailed to admins" : ""}
+                    {noticeText(f)}
                   </Text>
                 </View>
                 <Badge label={f.status === "open" ? "Open" : "Acknowledged"} tone={f.status === "open" ? "warn" : "ok"} />
