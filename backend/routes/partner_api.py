@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 
 from services.outvin_client import fetch_outvin_spec
 
+from core import business_events
 from core.auth import require_admin
 from core.config import logger
 from core.db import db
@@ -371,6 +372,8 @@ async def admin_create_partner_client(
         "created_by": current["id"],
     }
     await db.partner_api_clients.insert_one(doc)
+    await business_events.emit("partner.client_created", f"Partner API client {payload.name} created", "partner_api_clients",
+                               client_id, rate_limit_per_min=payload.rate_limit_per_min)
     return {
         "client_id": client_id,
         "name": payload.name,
@@ -409,6 +412,7 @@ async def admin_rotate_partner_key(
             "key_rotated_at": now_utc(),
         }},
     )
+    await business_events.emit("partner.key_rotated", "Partner API key replaced; the old key stopped working", "partner_api_clients", client_id)
     return {
         "client_id": client_id,
         "api_key": raw_key,
@@ -427,6 +431,7 @@ async def admin_revoke_partner_client(
     )
     if r.matched_count == 0:
         raise HTTPException(404, "Client not found")
+    await business_events.emit("partner.client_revoked", "Partner API client switched off", "partner_api_clients", client_id)
     return {"ok": True}
 
 
@@ -455,6 +460,8 @@ async def admin_update_partner_client(
     if r.matched_count == 0:
         raise HTTPException(404, "Client not found")
     row = await db.partner_api_clients.find_one({"id": client_id}, {"_id": 0, "api_key_hash": 0})
+    await business_events.emit("partner.client_changed", "Partner API client changed: " + ", ".join(sorted(k for k in updates if k != "updated_at")),
+                               "partner_api_clients", client_id, fields=sorted(k for k in updates if k != "updated_at"))
     return {"client": row}
 
 

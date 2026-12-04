@@ -16,6 +16,7 @@ from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
+from core import business_events
 from core import field_crypto, login_guard
 from core.auth import end_sessions, hash_password, require_admin, validate_new_password
 from core.tenancy import recheck_admin
@@ -116,6 +117,8 @@ async def admin_create_dealership(
     # optimistically prepend the row without a re-fetch.
     doc["user_count"] = 0
     doc["submission_count"] = 0
+    await business_events.emit("dealership.created", f"Dealership {doc.get('name')} created", "dealerships", doc.get("id"),
+                               dealership_id=doc.get("id"))
     return {"dealership": doc}
 
 
@@ -184,6 +187,8 @@ async def admin_update_dealership(
                 end_sessions({"$set": {"active": False, "disabled_by_dealership": True}}),
             )
     fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
+    await business_events.emit("dealership.changed", f"Dealership {(fresh or {}).get('name') or dealership_id} changed",
+                               "dealerships", dealership_id, dealership_id=dealership_id, active=(fresh or {}).get("active"))
     return {"dealership": fresh}
 
 
@@ -259,6 +264,8 @@ async def admin_add_user_to_dealership(
         raise HTTPException(400, "Email already registered")
     user_doc.pop("password_hash", None)
     user_doc.pop("_id", None)
+    await business_events.emit("user.created", f"User created in dealership {dealership_id} as {user_doc.get('role')}", "users",
+                               user_doc.get("id"), dealership_id=dealership_id, role=user_doc.get("role"))
     return {"user": user_doc}
 
 
@@ -381,6 +388,8 @@ async def admin_edit_dealer(
 
     await db.users.update_one({"id": dealer_id}, {"$set": updates})
     fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+    await business_events.emit("user.changed", "User details changed: " + ", ".join(sorted(updates)), "users", dealer_id,
+                               dealership_id=(fresh or {}).get("dealership_id"), fields=sorted(updates))
     return {"dealer": fresh}
 
 
@@ -401,6 +410,8 @@ async def admin_reset_dealer_password(
         end_sessions({"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}}),
     )
     await login_guard.clear(user["email"])
+    await business_events.emit("user.password_set", "An admin set this user's password; their sessions ended", "users", dealer_id,
+                               dealership_id=user.get("dealership_id"), generated=not payload.new_password)
     return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
 
 
@@ -416,6 +427,9 @@ async def admin_toggle_dealer_active(
     # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
     change = {"$set": {"active": bool(payload.active)}}
     await db.users.update_one({"id": dealer_id}, change if payload.active else end_sessions(change))
+    await business_events.emit("user.activated" if payload.active else "user.deactivated",
+                               "User allowed to sign in" if payload.active else "User stopped from signing in; sessions ended",
+                               "users", dealer_id, dealership_id=user.get("dealership_id"))
     return {"active": bool(payload.active)}
 
 
@@ -485,6 +499,8 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
         )
     entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
                                       reason="Removed by an admin")
+    await business_events.emit("user.deleted", "User moved to the trash by an admin", "users", dealer_id,
+                               dealership_id=user.get("dealership_id"), trash_id=entry and entry["id"])
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
@@ -500,6 +516,7 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
         end_sessions({"$set": {"archived_at": ts, "active": False}}),
     )
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
+    await business_events.emit("user.archived", f"User archived; {sub_count} submission(s) kept", "users", dealer_id)
     return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}
 
 
@@ -518,4 +535,5 @@ async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_a
         {"id": dealer_id},
         {"$set": {"archived_at": None, "active": not suspended, **({"disabled_by_dealership": True} if suspended else {})}},
     )
+    await business_events.emit("user.restored", "Archived user restored", "users", dealer_id, active=not suspended)
     return {"status": "restored", "active": not suspended}

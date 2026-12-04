@@ -10,6 +10,7 @@ import trash
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from core import business_events
 from core.auth import require_admin
 from core.config import ARCHIVE_AFTER_DAYS, logger
 from core.db import db
@@ -292,6 +293,12 @@ async def admin_price(sub_id: str, offer: PriceOffer, current: dict = Depends(re
         {"id": sub_id},
         {"$set": update, "$push": {"price_history": history_entry}},
     )
+    await business_events.emit(
+        "submission.repriced" if is_update else "submission.priced",
+        (f"{sub.get('reference') or sub_id} repriced: {business_events.rand(prev_price)} to {business_events.rand(offer.price)}"
+         if is_update else f"{sub.get('reference') or sub_id} priced at {business_events.rand(offer.price)}"),
+        "submissions", sub_id, dealership_id=sub.get("dealership_id"),
+        price_was=prev_price if is_update else None, price_now=offer.price, comment=history_entry.get("comment"))
     # Award 1 TradeAPP Rewards point to the submitter for the priced car.
     fresh_sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if fresh_sub:
@@ -345,6 +352,8 @@ async def admin_decline(
         "priced_at": None,
     }
     await db.submissions.update_one({"id": sub_id}, {"$set": update})
+    await business_events.emit("submission.declined", f"{sub.get('reference') or sub_id} declined: no offer will be made",
+                               "submissions", sub_id, dealership_id=sub.get("dealership_id"))
     try:
         await send_push(
             recipients=[sub["dealer_id"]],
@@ -379,6 +388,8 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
                      ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
                      ("reward_ledger", {"sub_id": sub_id})],
         )
+    await business_events.emit("submission.deleted", f"Submission {sub.get('reference') or sub_id} moved to the trash",
+                               "submissions", sub_id, trash_id=entry and entry["id"])
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 

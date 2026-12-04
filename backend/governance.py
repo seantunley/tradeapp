@@ -337,6 +337,12 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         return
     entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
                    dealership_id=dealership_id, details=sanitize(details or {}))
+    if docstore._TX_CONN.get() is not None and not db[AUDIT_COLLECTION]._ready:
+        # Inside a transaction, and this process has not opened the audit table yet (start() does; a process that
+        # never called it has not). Opening it here would take a second connection the transaction may be holding
+        # the last of (#37 RR-22). The event is kept and written after the transaction, not lost and not a deadlock.
+        _pending.append((db, entry))
+        return
     try:
         await db[AUDIT_COLLECTION].insert_one(entry)
     except Exception:

@@ -84,6 +84,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from core import business_events
 from core.auth import is_manager, is_cover_agent, get_current_user
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -406,6 +407,9 @@ async def transfer_to_stock(
         },
     )
     logging.info("stock.transfer: submission %s → stock %s (%s)", sid, new_id, stock_number)
+    await business_events.emit("stock.transferred", f"Submission {sid} moved into stock as {stock_number}", "stock_items", new_id,
+                               dealership_id=doc.get("dealership_id"), submission_id=sid,
+                               target_sell_price_zar=doc.get("target_sell_price_zar"))
     return {
         "id": new_id,
         "submission_id": sid,
@@ -461,6 +465,7 @@ async def untransfer_from_stock(
         },
     )
     logging.info("stock.untransfer: submission %s ← stock %s", sid, stock_id)
+    await business_events.emit("stock.returned", f"Submission {sid} moved out of stock", "stock_items", stock_id, submission_id=sid)
     return {"submission_id": sid, "removed_stock_id": stock_id}
 
 
@@ -635,6 +640,8 @@ async def mark_sold(
     }
     await db.stock_items.update_one({"id": sid}, {"$set": update})
     logging.info("stock.mark_sold: %s sold for R%s", sid, body.sale_price_zar)
+    await business_events.emit("stock.sold", f"Stock car {sid} sold for {business_events.rand(body.sale_price_zar)}", "stock_items", sid,
+                               sale_price_zar=body.sale_price_zar, days_to_sell=days_to_sell)
     return {"id": sid, **update}
 
 

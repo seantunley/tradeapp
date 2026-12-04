@@ -34,6 +34,7 @@ import docstore
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
+from core import business_events
 from core.auth import get_current_user, require_admin
 from core.config import logger, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER
 from core.db import db
@@ -207,6 +208,8 @@ async def rewards_redeem(
         await spend_points(current["id"], REWARD_POINTS_PER_VOUCHER, doc["id"], f"Voucher redemption request → {desired_email}")
     await _tell_admins(doc, current)
     doc.pop("_id", None)
+    await business_events.emit("rewards.redeemed", "Voucher redemption requested", "reward_redemptions", doc.get("id"),
+                               dealership_id=current.get("dealership_id"))
     return {"redemption": doc, "balance": await get_user_reward_balance(current["id"])}
 
 
@@ -342,6 +345,7 @@ async def admin_fulfill_redemption(
         })
     notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
+    await business_events.emit("rewards.fulfilled", "Redemption fulfilled: voucher issued", "reward_redemptions", redemption_id)
     return {"redemption": fresh}
 
 
@@ -380,6 +384,7 @@ async def admin_reject_redemption(
         })
     notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
+    await business_events.emit("rewards.rejected", "Redemption rejected; points refunded", "reward_redemptions", redemption_id)
     return {"redemption": fresh}
 
 
@@ -560,6 +565,8 @@ async def admin_grant_reward_points(
                 )
         await db.reward_ledger.insert_one(doc)
     fresh_balance = await get_user_reward_balance(payload.user_id)
+    await business_events.emit("rewards.granted", f"{delta:+} reward points for user {payload.user_id}", "users", payload.user_id,
+                               delta=delta, reason=reason, balance=fresh_balance)
     return {
         "user_id": payload.user_id,
         "delta": delta,
