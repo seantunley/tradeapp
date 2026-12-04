@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import * as React from "react";
 import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
@@ -90,10 +91,8 @@ export function useHomeScreen() {
         `Your account is currently suspended, so you can't ${tileLabel === "Get Cover" ? "submit new valuations" : "place covers"} right now.\n\n` +
         `Please contact the TradeAPP administrator to resolve this.`;
       if (Platform.OS === "web") {
-        const ok = globalThis.confirm?.(
-          `${message}\n\nOpen WhatsApp to message admin now?`
-        );
-        if (ok) globalThis.open?.(waUrl, "_blank");
+        void dialog.confirm({ title: "Account suspended", message: `${message}\n\nOpen WhatsApp to message admin now?`,
+          confirmLabel: "WhatsApp Admin", cancelLabel: "Ignore" }).then((ok) => { if (ok) globalThis.open?.(waUrl, "_blank"); });
         return;
       }
       Alert.alert(
