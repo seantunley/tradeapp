@@ -128,13 +128,24 @@ def test_a_log_line_the_database_refuses_is_kept_shown_as_failing_and_stored_lat
         monkeypatch.setattr(governance, "_db", flaky)
         before = dict(governance.HEALTH)
         log = logging.getLogger("t.writer")
+        async def until(done, seconds=10.0):  # wait for the writer, however slow the machine
+            for _ in range(int(seconds / 0.05)):
+                if done():
+                    return
+                await asyncio.sleep(0.05)
+
         log.warning("first line for dealer@example.com")
         log.error("second line")
-        await asyncio.sleep(0.4)  # several passes while the database is down
+        await until(lambda: governance.health()["system_log_lines_waiting"] == 2
+                    and ops_jobs.reading("system_log_writer").get("last_error") == "ConnectionError"
+                    and ops_jobs.reading("system_log_writer").get("backlog") == 2)
+        await asyncio.sleep(0.2)  # and a few more passes while the database is still down
         down = (ops_jobs.reading("system_log_writer"), governance.health()["system_log_lines_waiting"],
                 await db.system_logs.count_documents({"scope": "t.writer"}))
         flaky.down = False
-        await asyncio.sleep(0.3)
+        await until(lambda: governance.health()["system_log_lines_waiting"] == 0
+                    and ops_jobs.reading("system_log_writer").get("last_error") is None)
+        await governance.flush()
         up = (ops_jobs.reading("system_log_writer"), governance.health()["system_log_lines_waiting"],
               [e["message"] for e in await db.system_logs.find({"scope": "t.writer"}, {"_id": 0}).sort("at", 1).to_list(None)])
         said = await db.system_logs.find_one({"message": {"$regex": "taking lines again"}}, {"_id": 0})
