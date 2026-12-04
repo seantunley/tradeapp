@@ -22,6 +22,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Modal, Platform, Linking } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { useDialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -141,11 +142,12 @@ export default function AdminPartnerApiScreen() {
   }, []);
 
   const rotate = useCallback(async (client: PartnerClient) => {
+    const generation = authGeneration(); // the change goes out under this session or not at all
     const confirmed = await dlg.confirm({ title: "Rotate API key?",
       message: `${client.name}'s old key will stop working immediately. Continue?`, confirmLabel: "Rotate", destructive: true });
     if (!confirmed) return;
     try {
-      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST" });
+      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", generation });
       if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
       toast.success("API key rotated", `${client.name}'s old key stopped working. Give them the new one.`);
       await load();
@@ -155,11 +157,12 @@ export default function AdminPartnerApiScreen() {
   }, [load, dlg]);
 
   const revoke = useCallback(async (client: PartnerClient) => {
+    const generation = authGeneration();
     const confirmed = await dlg.confirm({ title: "Revoke access?",
       message: `${client.name} will lose API access: every call gets HTTP 401. Continue?`, confirmLabel: "Revoke", destructive: true });
     if (!confirmed) return;
     try {
-      await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST" });
+      await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST", generation });
       toast.success("API access revoked", `${client.name} can no longer call the API.`);
       await load();
     } catch (e) {

@@ -110,14 +110,23 @@ function bound(owner?: Owner) {
     alert: async (title: string, message?: string) => {
       await choose(title, message, [{ label: "OK" }]);
     },
+    /** True only if confirmed in the session it was asked in, and that session is still current when this resolves.
+     * For a change that follows, pass the generation taken before asking to apiFetch (`{ generation }`). */
     confirm: async ({ title, message, confirmLabel = "OK", cancelLabel = "Cancel", destructive }:
-      { title: string; message?: string; confirmLabel?: string; cancelLabel?: string; destructive?: boolean }) =>
-      (await choose(title, message, [
+      { title: string; message?: string; confirmLabel?: string; cancelLabel?: string; destructive?: boolean }) => {
+      const asked = authGeneration();
+      const i = await choose(title, message, [
         { label: cancelLabel, style: "cancel" },
         { label: confirmLabel, style: destructive ? "destructive" : "default" },
-      ])) === 1,
-    /** The text entered, or null when cancelled. */
-    prompt: (options: PromptOptions) => show<string | null>({ kind: "prompt", ...options }, null, owner),
+      ]);
+      return i === 1 && live(asked, owner);
+    },
+    /** The text entered, or null when cancelled (or the session changed by the time it resolves). */
+    prompt: async (options: PromptOptions) => {
+      const asked = authGeneration();
+      const text = await show<string | null>({ kind: "prompt", ...options }, null, owner);
+      return live(asked, owner) ? text : null;
+    },
     /** A pop-up with its own content (a form): `render(close, hold)`; `hold(true)` keeps Escape/back from closing it. */
     open: <T>(title: string, render: Render<T>, cancel: T) => show<T>({ kind: "custom", title, render }, cancel, owner),
   };

@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -69,11 +70,12 @@ export function useBoard() {
     busy.current.add(s.id);
     const at = ctxRef.current;
     try {
+      const generation = authGeneration();
       if (!(await confirm(quickQuestion(s, done))) || at !== ctxRef.current) return;
       const before = s.deal;
       patchRow(at, s.id, { ...(s.deal || {}), ...body });
       try {
-        const data = await apiFetch(`/api/submissions/${s.id}/deal`, { method: "PATCH", body: JSON.stringify(body) });
+        const data = await apiFetch(`/api/submissions/${s.id}/deal`, { method: "PATCH", body: JSON.stringify(body), generation });
         patchRow(at, s.id, data.deal);
         if (done && at === ctxRef.current) load(); // the buyer's name and the covers' statuses come from the server
       } catch (e: any) {

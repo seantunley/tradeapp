@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
-import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -74,7 +74,24 @@ export function subscribeActingDealership(listener: () => void) {
   };
 }
 
-export async function apiFetch(path: string, options: RequestInit = {}) {
+/** A request not sent because the session changed after it was asked for (#252). Quiet: toast.error skips it. */
+export class SessionChanged extends Error {
+  status = 0;
+  cancelled = true;
+  constructor() {
+    super("The session changed, so this wasn't sent.");
+    this.name = "SessionChanged";
+  }
+}
+
+/** `generation`: the session generation (src/context/authGeneration.ts) the action was decided under, e.g. when a
+ * confirmation opened; the request is refused if the session has changed since. Without it, the generation at the
+ * call is used. Either way the request goes out with the session and dealership it was asked for, or not at all. */
+export async function apiFetch(path: string, { generation, ...options }: RequestInit & { generation?: number } = {}) {
+  const asked = generation ?? authGeneration();
+  const writing = (options.method || "GET").toUpperCase() !== "GET";
+  const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
+  if (asked !== authGeneration()) throw new SessionChanged();
   const init = await withSession({
     ...options,
     headers: {
@@ -83,10 +100,9 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
       ...((options.headers as Record<string, string>) || {}),
     },
   });
+  if (asked !== authGeneration()) throw new SessionChanged(); // signed in, out or switched while the token was read
   const headers = init.headers as Record<string, string>;
   const signedIn = !!headers["Authorization"] || COOKIE_SESSION;
-  const writing = (options.method || "GET").toUpperCase() !== "GET";
-  const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
   if (forRequest && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = forRequest;
   const res = await fetch(`${BASE_URL}${path}`, init);
   const text = await res.text();
@@ -97,7 +113,11 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
     data = { raw: text };
   }
   if (!res.ok) {
-    if (res.status === 401 && signedIn && !path.startsWith("/api/auth/login")) onUnauthorized?.(data?.detail);
+    // Only the session this request was sent under can be ended by its 401: a late 401 from an old session must
+    // never sign out whoever is signed in now.
+    if (res.status === 401 && signedIn && asked === authGeneration() && !path.startsWith("/api/auth/login")) {
+      onUnauthorized?.(data?.detail);
+    }
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).data = data;

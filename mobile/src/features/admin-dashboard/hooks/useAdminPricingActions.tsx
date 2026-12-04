@@ -1,5 +1,6 @@
 import { apiFetch } from "@/src/api";
 import { useDialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { formatMoneyInput, parseRand } from "@/src/utils/format";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
@@ -129,11 +130,12 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
   };
   const handleDelete = async () => {
     if (!selected) return;
+    const generation = authGeneration(); // the delete goes out under this session or not at all
     if (!(await dlg.confirm({ title: "Delete submission?", message: `Delete ${selected.reference ?? "this vehicle"}? Cannot be undone.`,
       confirmLabel: "Delete", destructive: true }))) return;
     setDeleting(true);
     try {
-      await apiFetch(`/api/admin/submissions/${selected.id}`, { method: "DELETE" });
+      await apiFetch(`/api/admin/submissions/${selected.id}`, { method: "DELETE", generation });
       setSelectedId(null);
       setSelected(null);
       toast.success("Submission deleted", "It is in the trash for now and can be restored from Governance.");

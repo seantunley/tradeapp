@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from "react";
 import { useDialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
@@ -233,12 +234,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   }, [applyDraft, reloadDrafts]);
   /** Delete a draft from the inline card (with a lightweight confirm). */
   const deleteDraft = useCallback(async (id: string) => {
+    const generation = authGeneration(); // the delete goes out under this session or not at all
     const proceed = await dlg.confirm({
       title: "Delete draft?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true,
     });
     if (!proceed) return;
     try {
-      await apiFetch(`/api/drafts/${id}`, { method: "DELETE" });
+      await apiFetch(`/api/drafts/${id}`, { method: "DELETE", generation });
       // If the currently-loaded draft was deleted, drop the tracking id
       // so the next save creates a fresh document.
       if (loadedDraftId === id) setLoadedDraftId(null);
