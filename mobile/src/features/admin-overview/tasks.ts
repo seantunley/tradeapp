@@ -4,17 +4,7 @@
  */
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 
-export type BillingRow = {
-  id: string;
-  name: string;
-  suspended: boolean;
-  pay_in_arrears: boolean;
-  wallet_balance_zar: number;
-  outstanding_zar?: number;
-  unpaid_invoice_count?: number;
-};
-
-export type TaskKind = "price" | "vouchers" | "invoices" | "suspended";
+export type TaskKind = "price" | "vouchers";
 
 export type Task = {
   kind: TaskKind;
@@ -40,21 +30,15 @@ export function waited(fromIso: string | null | undefined, nowMs: number): strin
   return Math.floor(h / 24) + " days";
 }
 
-function rand(n: number): string {
-  return "R " + Math.round(n).toLocaleString("en-ZA");
-}
-
 export function buildTasks({
   incoming,
   oldestIncomingAt,
   pendingVouchers,
-  billing,
   nowMs,
 }: {
   incoming: number;
   oldestIncomingAt?: string | null;
   pendingVouchers: number | null;
-  billing: BillingRow[] | null;
   nowMs: number;
 }): Task[] {
   const tasks: Task[] = [];
@@ -76,35 +60,6 @@ export function buildTasks({
       detail: "Paste the Takealot code to complete each one.",
       action: "Open rewards",
       to: "rewards",
-      urgent: false,
-    });
-  }
-  const owing = (billing ?? []).filter((d) => (d.outstanding_zar ?? 0) > 0);
-  if (owing.length) {
-    const total = owing.reduce((sum, d) => sum + (d.outstanding_zar ?? 0), 0);
-    const invoices = owing.reduce((sum, d) => sum + (d.unpaid_invoice_count ?? 0), 0);
-    tasks.push({
-      kind: "invoices",
-      title: rand(total) + " in unpaid invoices",
-      detail: plural(invoices, "invoice") + " across " + plural(owing.length, "dealer") + ".",
-      action: "Open billing",
-      to: "billing",
-      urgent: false,
-    });
-  }
-  const suspended = (billing ?? []).filter((d) => d.suspended);
-  if (suspended.length) {
-    const names = suspended.slice(0, 2).map((d) => d.name);
-    const more = suspended.length - names.length;
-    tasks.push({
-      kind: "suspended",
-      title: plural(suspended.length, "dealer") + " suspended",
-      detail:
-        names.join(", ") +
-        (more > 0 ? " and " + more + " more" : "") +
-        ". Their wallet is empty, so they can't submit.",
-      action: "Open billing",
-      to: "billing",
       urgent: false,
     });
   }

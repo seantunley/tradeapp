@@ -86,6 +86,11 @@ class VehicleSubmission(BaseModel):
     #  the source of truth for the required set.)
     photos: dict
     mileage: int
+    # Body type, picked on Submit (dealer portal redesign #211); Give cover filters by it.
+    body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
+    # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
+    # pillars above still drive the valuation.
+    overall_condition: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
 
     @field_validator("make", "model", "derivative", "colour", "vin", "engine_number", "fuel_type", "transmission", mode="before")
     @classmethod
@@ -155,7 +160,12 @@ class VehicleSubmission(BaseModel):
                 raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")
             for pic in [*pics, item.get("photo")]:
                 check_image_value(pic, f"reconditioning item {i + 1} photo")
-            clean.append({**item, "amount_zar": round(amount, 2)})
+            # The part of the car the line is for ("Rear bumper", #211): one short line, never markup (#162).
+            area = item.get("area")
+            if area is not None and (not isinstance(area, str) or len(area) > 60 or "\n" in area):
+                raise ValueError(f"reconditioning item {i + 1}: area must be one line of at most 60 characters")
+            area = (area or "").strip().replace("<", "‹").replace(">", "›") or None
+            clean.append({**item, "area": area, "amount_zar": round(amount, 2)})
         return clean
 
     # Factory Warranty & Maintenance Plan status (dealer-declared at
@@ -165,9 +175,6 @@ class VehicleSubmission(BaseModel):
     factory_warranty_status: Optional[Literal["active", "expired"]] = None
     maintenance_plan_status: Optional[Literal["active", "expired"]] = None
     service_plan_status: Optional[Literal["active", "expired"]] = None
-
-    # Compliance
-    billing_accepted: bool = False
 
     # Live Submissions Ticker (Feb 2026) — persisted so the dealer-home
     # ticker can distinguish "for Cover" vs "for Trade" at submit time.

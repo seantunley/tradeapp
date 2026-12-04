@@ -1,3 +1,5 @@
+import { REDESIGN } from "@/src/redesign/tokens";
+import { RewardsRedesign } from "@/src/redesign/rewards/RewardsRedesign";
 import { useCallback, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ScrollView, Modal, TextInput, ActivityIndicator, RefreshControl } from "react-native";
@@ -63,7 +65,12 @@ type RewardsSummary = {
   referred_dealers?: ReferredDealer[];
 };
 
-export default function RewardsScreen() {
+/** Dealer portal redesign (#211): the design's Rewards (#2d) while the flag is on. */
+export default function RewardsEntry() {
+  return REDESIGN ? <RewardsRedesign /> : <RewardsScreen />;
+}
+
+function RewardsScreen() {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { user } = useAuth();
@@ -142,7 +149,7 @@ export default function RewardsScreen() {
       >
         <Text style={styles.h1}>{data.label}</Text>
         <Text style={styles.sub}>
-          Earn 1 point for every billable valuation. Redeem {data.points_per_voucher} points for a
+          Earn 1 point for every priced valuation. Redeem {data.points_per_voucher} points for a
           R{data.voucher_value_zar} {data.voucher_provider} voucher.
         </Text>
 

@@ -8,6 +8,7 @@ node_modules/
 .metro-cache/
 dist/
 web-build/
+public/zxing_reader.wasm
 expo-env.d.ts
 
 # Native

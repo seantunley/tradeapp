@@ -18,6 +18,8 @@ bundled file. Those writes are still on the audit trail.
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import logging
 import os
 import uuid
@@ -137,5 +139,6 @@ async def retention_loop(db) -> None:
         except Exception as exc:
             error = type(exc).__name__
             logger.exception("Trash retention sweep failed; entries were left in place and are retried tomorrow")
-        ops_jobs.finish('trash_retention', 24 * 3600, error=error, backlog=backlog)
-        await asyncio.sleep(24 * 3600)
+        wait = economy.interval(24 * 3600)  # the real next run, so the cockpit's next_run and overdue mark hold
+        ops_jobs.finish('trash_retention', wait, error=error, backlog=backlog)
+        await asyncio.sleep(wait)

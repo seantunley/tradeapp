@@ -12,6 +12,8 @@
  * article column.
  */
 import React from "react";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { SupportRedesign } from "@/src/redesign/support/SupportRedesign";
 import {
   View,
   Text,
@@ -61,13 +63,7 @@ const BLOCKS: Block[] = [
   { kind: "h3", text: "I need to order a VIN-linked report" },
   {
     kind: "p",
-    text: "On the vehicle detail screen, scroll to **Order a VIN-Linked Report** and pick the report type. Reports are charged on your monthly invoice.",
-  },
-
-  { kind: "h3", text: "Billing and invoices" },
-  {
-    kind: "p",
-    text: "Monthly invoices are generated on the 1st of each month and emailed to your dealership admin. If you need a reprint, log in and go to **Billing → Download Invoice PDF**. For queries, email `dave@fourbuy.co.za`.",
+    text: "On the vehicle detail screen, scroll to **Order a VIN-Linked Report** and pick the report type.",
   },
 
   { kind: "h3", text: "How do I delete my account?" },
@@ -179,7 +175,12 @@ function BlockView({ block }: { block: Block }) {
 }
 
 // --- Page -----------------------------------------------------------------
-export default function SupportScreen() {
+/** Dealer portal redesign (#211): the design's Support (#3b) while the flag is on. */
+export default function SupportEntry() {
+  return REDESIGN ? <SupportRedesign /> : <SupportScreen />;
+}
+
+function SupportScreen() {
   return (
     <ScrollView
       style={styles.outer}

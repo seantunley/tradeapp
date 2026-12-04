@@ -1,3 +1,6 @@
+import { REDESIGN } from "@/src/redesign/tokens";
+import { HomeRedesign } from "@/src/redesign/home/HomeRedesign";
+import { useAuth } from "@/src/context/AuthContext";
 import { Pressable } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ScrollView, Image, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,7 +22,13 @@ import { HomeTilesAndDeals } from "@/src/features/home/sections/HomeTilesAndDeal
 import { HomeHeroAndActions } from "@/src/features/home/sections/HomeHeroAndActions";
 import { HomeWeb } from "@/src/features/home/sections/HomeWeb";
 
-export default function HomeScreen() {
+/** Dealer portal redesign (#211): dealers get the new Home when the flag is on; everyone else today's screen. */
+export default function HomeEntry() {
+  const { user } = useAuth();
+  return REDESIGN && user?.role === "dealer" ? <HomeRedesign /> : <HomeScreen />;
+}
+
+function HomeScreen() {
   const view = useHomeScreen();
   const {
     isWebDealerWide,

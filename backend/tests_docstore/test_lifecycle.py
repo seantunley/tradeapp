@@ -1,5 +1,5 @@
 """Scenarios ported from the retired backend/tests suite (ARCH-4), run in-process through the real app:
-the submission lifecycle and admin pricing, cover-offer gating and billing, and the public valuation
+the submission lifecycle and admin pricing, cover-offer gating, and the public valuation
 state machine with its rate limits."""
 import os
 
@@ -20,13 +20,12 @@ def test_submission_lifecycle_and_admin_pricing(monkeypatch):
         a, admin = auth(tokens["a"]), auth(tokens["admin"])
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                          "company_info": {"company_name": "A Motors"}}})
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})  # credit terms: no deposit needed
-        r = {"unaccepted": (await api.post("/api/submissions", headers=a, json=CAR)).status_code}
-        first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**CAR, "billing_accepted": True})
-        again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**CAR, "billing_accepted": True})
+        r = {}
+        first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json=CAR)
+        again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json=CAR)
         sid = first.json()["id"]
         r.update(first=first.status_code, again=again.json(), sid=sid, count=await db.submissions.count_documents({"dealer_id": "ua"}),
-                 charge=(await db.submissions.find_one({"id": sid}))["billing_charge_cents"])
+                 stored=await db.submissions.find_one({"id": sid}))
         r["dealer prices"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=a, json={"price": 1})).status_code
         r["offer"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 100000})).status_code
         r["reprice no reason"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 95000})).status_code
@@ -38,9 +37,8 @@ def test_submission_lifecycle_and_admin_pricing(monkeypatch):
         return r
 
     r = run(monkeypatch, scenario)
-    assert r["unaccepted"] == 400                                        # the R50 must be accepted per submission
     assert r["first"] == 200 and r["again"]["duplicate"] is True and r["again"]["id"] == r["sid"]
-    assert r["count"] == 1 and r["charge"] == 5000                       # one submission, charged once
+    assert r["count"] == 1 and "billing_charge_cents" not in r["stored"]   # one submission, nothing charged
     assert r["dealer prices"] == 403 and r["offer"] == 200
     assert r["reprice no reason"] == 400 and r["reprice"] == 200         # a changed price needs a reason
     assert r["decline priced"] == 400
@@ -50,33 +48,217 @@ def test_submission_lifecycle_and_admin_pricing(monkeypatch):
     assert r["other dealer"] in (403, 404)
 
 
-def test_cover_offer_gating_and_billing(monkeypatch):
+def test_overall_condition_and_recon_area(monkeypatch):
+    """#211 Submit wizard: the dealer's Overall word and each recon line's area are stored and reach other dealers;
+    an area is one short line, never markup. An unseen car has no Overall word."""
+    from core import cover_view
+    seen = {**CAR, "unseen": False, "service_history": "Partial Service History", "overall_condition": "Very good",
+            "reconditioning_items": [{"category": "Bodywork", "area": " Rear <b>bumper ", "amount_zar": 3800}]}
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        sid = (await api.post("/api/submissions", headers=a, json=seen)).json()["id"]
+        long = (await api.post("/api/submissions", headers=a, json={**seen, "reconditioning_items": [
+            {"category": "Tyres", "area": "x" * 61, "amount_zar": 1}]})).status_code
+        unseen = (await api.post("/api/submissions", headers=a, json={**CAR, "overall_condition": "Fair"})).json()["id"]
+        return (await db.submissions.find_one({"id": sid}), long, await db.submissions.find_one({"id": unseen}))
+
+    stored, long, unseen = run(monkeypatch, scenario)
+    assert stored["overall_condition"] == "Very good"
+    assert stored["reconditioning_items"][0]["area"] == "Rear ‹b›bumper"
+    agent = cover_view.for_cover_agent(stored)
+    assert agent["overall_condition"] == "Very good" and agent["reconditioning_items"][0]["area"] == "Rear ‹b›bumper"
+    assert long == 422 and unseen["overall_condition"] is None
+
+
+ACCESS_FORM = {"first_name": "Dave", "surname": "Naidoo", "dealership": "Northcliff Motors & Co", "email": "Dave@North.co.za",
+               "mobile": "082 555 0142", "province": "Gauteng", "role": "Used car manager", "referral_code": "north-4471"}
+
+
+def test_request_dealer_access(monkeypatch):
+    """#211 step 8: a dealer access request is stored and emailed to support, escaped; fields are plain one-liners;
+    the same email can't flood the team. #241: the email goes through notify_outbox, so a failed send is retried, then
+    kept as a dead letter and support is told once (key and error only); after the retention period a request, its
+    email and the audit trail's copies of both are deleted."""
+    sent, ok = [], [True]
+
+    async def fake_send(**kw):
+        sent.append(kw)
+        return ok[0]
+    form = ACCESS_FORM
+
+    async def scenario(api, tokens, db):
+        from datetime import datetime, timedelta, timezone
+        import docstore
+        import governance
+        from core import notify_outbox, util
+        from routes import access_requests
+        monkeypatch.setattr(util, "send_email", fake_send)
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # the audit trail, as at server start
+        r = {"ok": (await api.post("/api/access-requests", json=form)).status_code}
+        r["markup"] = (await api.post("/api/access-requests", json={**form, "first_name": "<b>x</b>"})).status_code
+        r["role"] = (await api.post("/api/access-requests", json={**form, "role": "Owner"})).status_code
+        await notify_outbox.drain()
+        ok[0] = False  # the provider refuses the next one
+        r["second"] = (await api.post("/api/access-requests", json=form)).status_code
+        r["third"] = (await api.post("/api/access-requests", json=form)).status_code
+        await notify_outbox.drain()
+        stored = await db.access_requests.find({"email": "dave@north.co.za"}, {"_id": 0}).sort("created_at", 1).to_list(None)
+        r["stored"] = stored
+        r["outbox"] = [await db.notify_outbox.find_one({"id": s["email_outbox_id"]}) for s in stored]
+        # The failing one keeps being retried, then stays in the outbox as a dead letter and support is told, once.
+        dead_key = stored[1]["email_outbox_id"]
+        await db.notify_outbox.update_one({"id": dead_key}, {"$set": {"attempts": notify_outbox.MAX_ATTEMPTS - 1,
+                                                                      "next_at": "2000-01-01T00:00:00+00:00"}})
+        before = len(sent)
+        await notify_outbox.drain()
+        await notify_outbox.drain()
+        r["dead"] = (await db.notify_outbox.find_one({"id": dead_key}))["status"]
+        r["told"] = [m for m in sent[before:] if m["subject"].startswith("TradeAPP notice not delivered")]
+        r["dead key"] = dead_key
+        # Retention: past its purge date, a request, its email and their audit entries are deleted; others are kept.
+        old = (datetime.now(timezone.utc) - timedelta(days=access_requests.RETENTION_DAYS + 1)).isoformat()
+        await db.access_requests.update_one({"id": stored[0]["id"]}, {"$set": {"purge_at": old}})
+        await db.audit_events.insert_many([
+            {"id": "req-old", "event": "api.request", "path": "/api/access-requests", "ip": "10.9.9.9", "at": old},
+            {"id": "req-new", "event": "api.request", "path": "/api/access-requests", "ip": "10.9.9.8",
+             "at": datetime.now(timezone.utc).isoformat()}])
+        audited = lambda ids: db.audit_events.count_documents({"entity_id": {"$in": ids}})  # noqa: E731
+        first_ids, second_ids = [stored[0]["id"], stored[0]["email_outbox_id"]], [stored[1]["id"], dead_key]
+        r["audited before"] = await audited(first_ids)
+        r["purged"] = await access_requests.purge_expired()
+        r["audited after"] = (await audited(first_ids), await audited(second_ids))
+        r["request entries"] = sorted(e["id"] for e in await db.audit_events.find({"event": "api.request"}).to_list(None))
+        r["kept"] = [s["id"] for s in await db.access_requests.find({}, {"id": 1}).to_list(None)]
+        r["kept outbox"] = [o["id"] for o in await db.notify_outbox.find({}, {"id": 1}).to_list(None)]
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["ok"] == 201 and r["second"] == 201 and r["third"] == 429
+    assert r["markup"] == 422 and r["role"] == 422
+    first, second = r["stored"]
+    assert first["referral_code"] == "NORTH-4471" and first["status"] == "new"
+    assert first["purge_at"] > first["created_at"]
+    assert sent[0]["subject"] == "Dealer access request: Northcliff Motors & Co" and "Northcliff Motors &amp; Co" in sent[0]["html"]
+    assert r["outbox"][0]["status"] == "sent"
+    assert r["outbox"][1]["status"] == "pending" and r["outbox"][1]["last_error"] == "sender said no"
+    assert r["dead"] == "dead" and len(r["told"]) == 1
+    told = r["told"][0]
+    assert r["dead key"] in told["html"] and "sender said no" in told["html"] and "north.co.za" not in told["html"]
+    assert r["audited before"] > 0 and r["purged"] == 1
+    assert r["audited after"][0] == 0 and r["audited after"][1] > 0
+    assert r["request entries"] == ["req-new"]
+    assert r["kept"] == [second["id"]] and r["kept outbox"] == [second["email_outbox_id"]]
+
+
+def test_access_request_limits_hold_in_parallel(monkeypatch):
+    """#241: requests sent at the same moment can't pass the per-address, per-email or daily total limit; a refused
+    request stores nothing and queues no email."""
+    def post(api, i, ip, email):
+        return api.post("/api/access-requests", headers={"X-Forwarded-For": ip},
+                        json={**ACCESS_FORM, "email": email, "first_name": f"D{i}"})
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        from datetime import datetime, timezone
+        import docstore
+        from core import notify_outbox
+        from routes import access_requests
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        await docstore.prepare(db, ["access_requests", "notify_outbox"])  # as server start does
+        r = {"one address": [x.status_code for x in await asyncio.gather(
+            *(post(api, i, "10.0.0.1", f"d{i}@a.co.za") for i in range(8)))]}
+        r["one email"] = [x.status_code for x in await asyncio.gather(
+            *(post(api, i, f"10.0.1.{i}", "same@b.co.za") for i in range(6)))]
+        # Near the daily total: 3 places left, 6 different addresses and emails at once.
+        r["before"] = await db.access_requests.count_documents({})
+        now = datetime.now(timezone.utc).isoformat()
+        seed = access_requests.ALL_PER_DAY - 3 - r["before"]
+        await db.access_requests.insert_many([{"id": f"seed{i}", "ip": f"10.8.{i // 250}.{i % 250}",
+                                               "email": f"s{i}@seed.co.za", "created_at": now} for i in range(seed)])
+        r["total"] = [x.status_code for x in await asyncio.gather(
+            *(post(api, i, f"10.0.2.{i}", f"t{i}@c.co.za") for i in range(6)))]
+        r["stored"] = await db.access_requests.count_documents({})
+        r["emails"] = await db.notify_outbox.count_documents({"id": {"$regex": "^access-request:"}})
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert sorted(r["one address"]) == [201] * 5 + [429] * 3
+    assert sorted(r["one email"]) == [201] * 2 + [429] * 4
+    assert sorted(r["total"]) == [201] * 3 + [429] * 3
+    assert r["stored"] == 200 and r["emails"] == r["before"] + 3 == 5 + 2 + 3
+
+
+def test_support_feedback(monkeypatch):
+    """#211 step 8: feedback is emailed to support with who sent it, escaped; signed-in dealers only (#242: others get
+    403); the daily quota is one database row per dealer per day, so simultaneous sends can't pass it, and old rows are
+    deleted; a failed delivery is 502."""
+    sent = []
+
+    async def fake_send(**kw):
+        sent.append(kw)
+        return kw["to"] != "fail"
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        from datetime import datetime, timezone
+        from core import util
+        from routes import support
+        monkeypatch.setattr(util, "send_email", fake_send)
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A"}}})
+
+        def post(who, message="Hello there"):
+            return api.post("/api/support/feedback", headers=auth(tokens[who]), json={"message": message})
+        r = {"anon": (await api.post("/api/support/feedback", json={"message": "Hello there"})).status_code}
+        r["ok"] = (await api.post("/api/support/feedback", headers=auth(tokens["a"]),
+                                  json={"message": "Add <dark> mode\nplease", "page": "/support"})).status_code
+        r["empty"] = (await post("a", " ")).status_code
+        r["admin"] = (await post("admin")).status_code
+        await db.support_feedback_quota.insert_one({"id": "ub:2000-01-01", "user_id": "ub", "day": "2000-01-01", "count": 3})
+        today = datetime.now(timezone.utc).date().isoformat()
+        await db.support_feedback_quota.update_one({"id": f"ua:{today}"}, {"$set": {"count": support.PER_DAY - 2}})
+        r["burst"] = sorted(p.status_code for p in await asyncio.gather(*(post("a") for _ in range(5))))
+        r["count"] = (await db.support_feedback_quota.find_one({"id": f"ua:{today}"}))["count"]
+        r["old row"] = await db.support_feedback_quota.count_documents({"day": "2000-01-01"})
+        monkeypatch.setattr(support, "SUPPORT_EMAIL", "fail")
+        r["undelivered"] = (await post("b")).status_code
+        return r
+
+    r = run(monkeypatch, scenario)
+    from routes.support import PER_DAY
+    assert (r["anon"], r["ok"], r["empty"], r["admin"]) == (401, 200, 422, 403)
+    assert r["burst"] == [200, 200, 429, 429, 429] and r["count"] == PER_DAY  # five at once, two places left
+    assert r["old row"] == 0 and r["undelivered"] == 502
+    assert sent[0]["subject"] == "App feedback from Ann A" and "Add &lt;dark&gt; mode<br>please" in sent[0]["html"]
+
+
+def test_cover_offer_gating(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal": {"purchase_price_zar": 1}, "admin_pricing": {"x": 1}}})
         r = {"not an agent": (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).status_code}
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         await db.users.update_one({"id": "ub"}, {"$set": {"is_cover_agent": True}})
-        await db.dealerships.update_many({"id": {"$in": ["DA", "DB"]}}, {"$set": {"pay_in_arrears": True}})  # credit terms
         r["own stock"] =(await api.post("/api/submissions/sub-b/covers", headers=auth(tokens["b"]), json={"price_zar": 1})).status_code
         r["zero"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 0})).status_code
         r["first"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).json()
         r["update"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 92000})).json()
-        r["fees"] = await db.report_orders.find({"type": "cover_offer"}, {"_id": 0}).to_list(10)
+        r["fee rows"] = await db.report_orders.count_documents({})
         r["agent view"] = (await api.get("/api/cover/submissions/sub-b", headers=a)).json()["submission"]
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": False, "wallet_balance_cents": 0}})
-        r["depleted"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 93000})).status_code
         await db.users.update_one({"id": "ua"}, {"$set": {"active": False}})
         r["suspended"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 93000})).status_code
         return r
 
     r = run(monkeypatch, scenario)
     assert r["not an agent"] == 403 and r["own stock"] == 403 and r["zero"] == 400
-    assert r["first"]["billed_zar"] == 10 and r["update"]["billed_zar"] == 0
+    assert r["first"]["cover"]["price_zar"] == 90000 and "billed_zar" not in r["first"]
     assert r["update"]["cover"]["price_zar"] == 92000 and r["update"]["cover"]["history"][0]["price_zar"] == 90000
-    assert len(r["fees"]) == 1 and r["fees"][0]["billing_charge_cents"] == 1000 and r["fees"][0]["vat_inclusive"] is True
+    assert r["fee rows"] == 0                                                          # a cover carries no fee
     assert "deal" not in r["agent view"] and "admin_pricing" not in r["agent view"]   # agents price without anchoring
-    assert r["depleted"] == 402 and r["suspended"] in (401, 403)
+    assert r["suspended"] in (401, 403)
 
 
 def test_public_valuation_state_machine_and_rate_limits(monkeypatch):
@@ -137,10 +319,9 @@ def test_public_valuation_state_machine_and_rate_limits(monkeypatch):
 
 def test_failed_report_order_goes_to_trash_and_can_be_retried(monkeypatch):
     async def scenario(api, tokens, db):
-        await db.dealerships.update_one({"id": "DB"}, {"$set": {"pay_in_arrears": True}})
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Porsche", "vin": "XXXZZZ00000000000"}})
         b = auth(tokens["b"])
-        order = {"type": "porsche_vin", "accepted_charge": True}
+        order = {"type": "porsche_vin"}
         first = await api.post("/api/submissions/sub-b/reports", headers=b, json=order)
         again = await api.post("/api/submissions/sub-b/reports", headers=b, json=order)
         trash = await db.trash.find({}, {"_id": 0}).to_list(10)
@@ -149,8 +330,8 @@ def test_failed_report_order_goes_to_trash_and_can_be_retried(monkeypatch):
 
     first, again, trash, left = run(monkeypatch, scenario)
     assert first.status_code == 400 and again.status_code == 400   # undecodable VIN; the retry is not blocked (no 409)
-    assert left == 0                                                 # no charge row left behind
-    assert len(trash) == 2 and all("not charged" in t["reason"] for t in trash)   # each attempt kept, with why
+    assert left == 0                                                 # no order left behind
+    assert len(trash) == 2 and all("lookup failed" in t["reason"] for t in trash)  # each attempt kept, with why
 
 
 def test_client_ip_ignores_caller_supplied_addresses(monkeypatch):
@@ -219,173 +400,6 @@ def test_production_public_form_fails_closed_without_turnstile(monkeypatch):
 
     assert run(monkeypatch, scenario) == 503
 
-def test_vin_reports_ordered_by_an_admin_are_free(monkeypatch):
-    async def scenario(api, tokens, db):
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
-        await db.users.update_one({"id": "adm"}, {"$set": {"dealership_id": "DA"}})   # an admin linked to a dealership
-        body = {"make": "Porsche", "vin": "WP0ZZZ99ZTS392124", "report_type": "porsche_vin"}
-        admin_order = (await api.post("/api/vin-reports/order", headers=auth(tokens["admin"]), json=body)).json()["order"]
-        dealer_order = (await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json=body)).json()["order"]
-        mirrors = {m["vin_report_order_id"]: m for m in await db.report_orders.find({}, {"_id": 0}).to_list(None)}
-        return admin_order, dealer_order, mirrors
-
-    admin_order, dealer_order, mirrors = run(monkeypatch, scenario)
-    assert admin_order["status"] == "completed" and admin_order["billing_charge_cents"] == 0 and admin_order["free_for_admin"]
-    assert dealer_order["billing_charge_cents"] == 2000 and dealer_order["billed"] is True
-    assert mirrors[admin_order["id"]]["billed"] is False and mirrors[dealer_order["id"]]["billed"] is True
-
-def test_invoice_payments_are_idempotent_and_credit_exactly_the_debit(monkeypatch):
-    async def scenario(api, tokens, db):
-        await db.dealer_invoices.insert_one({"id": "inv1", "dealership_id": "DA", "reference": "INV-000001",
-                                             "total_cents": 1000, "subtotal_cents": 870, "wallet_debit_cents": 870,
-                                             "total_paid_cents": 0, "status": "issued"})
-        admin = auth(tokens["admin"])
-        pay = lambda zar, key: api.post("/api/admin/dealerships/DA/payments", headers={**admin, "Idempotency-Key": key},
-                                         json={"amount_zar": zar, "payment_date": "2026-11-30", "bank_reference": "EFT",
-                                               "invoice_id": "inv1"})
-        codes = [(await pay(3.33, "k1")).status_code, (await pay(3.33, "k1")).status_code,   # the repeat is a no-op
-                 (await pay(3.33, "k2")).status_code, (await pay(3.34, "k3")).status_code]
-        payments = await db.dealer_payments.find({}, {"_id": 0}).to_list(None)
-        inv = await db.dealer_invoices.find_one({"id": "inv1"}, {"_id": 0})
-        return codes, payments, inv
-
-    codes, payments, inv = run(monkeypatch, scenario)
-    assert codes == [200, 200, 200, 200] and len(payments) == 3
-    assert inv["total_paid_cents"] == 1000 and inv["status"] == "paid"
-    assert sum(p["wallet_credit_cents"] for p in payments) == 870      # exactly the debit, no rounding drift
-
-def test_payment_keys_are_required_bound_to_the_payment_and_safe_under_races(monkeypatch):
-    """#37 RR-3."""
-    import asyncio
-    from routes import billing
-
-    async def scenario(api, tokens, db):
-        from unique_indexes import ensure_unique_indexes
-        assert await ensure_unique_indexes(db) == []       # as in production, which won't start without them
-        await db.dealer_invoices.insert_one({"id": "inv1", "dealership_id": "DA", "reference": "INV-000001",
-                                             "total_cents": 10000, "subtotal_cents": 8700, "wallet_debit_cents": 8700,
-                                             "total_paid_cents": 0, "status": "issued"})
-        admin = auth(tokens["admin"])
-
-        def pay(dealership, zar, key=None, invoice="inv1"):
-            body = {"amount_zar": zar, "payment_date": "2026-11-30", "bank_reference": "EFT-1"}
-            body.update({"invoice_id": invoice} if invoice else {"is_deposit": True})
-            headers = {**admin, **({"Idempotency-Key": key} if key else {})}
-            return api.post(f"/api/admin/dealerships/{dealership}/payments", headers=headers, json=body)
-
-        out = {"no_key": (await pay("DA", 10)).status_code}
-        same = await asyncio.gather(pay("DA", 10, "k1"), pay("DA", 10, "k1"))             # simultaneous retries
-        out["simultaneous"] = sorted(r.status_code for r in same)
-        out["same_payment"] = len({r.json()["payment"]["id"] for r in same}) == 1
-        out["lost_response_retry"] = (await pay("DA", 10, "k1")).json().get("duplicate")
-        out["other_amount"] = (await pay("DA", 20, "k1")).status_code                      # key reused, new details
-        out["other_dealership"] = (await pay("DB", 10, "k1", invoice=None)).status_code
-
-        # RR-12: two identical requests settling the whole remaining balance, forced to overlap (each pauses inside
-        # the recording step). The second must get the recorded payment, not "more than the balance due" or a 409.
-        real = billing._record_payment
-
-        async def slow_record(*a, **k):
-            await asyncio.sleep(0.3)
-            return await real(*a, **k)
-        monkeypatch.setattr(billing, "_record_payment", slow_record)
-        final = await asyncio.gather(pay("DA", 90, "k3"), pay("DA", 90, "k3"))
-        monkeypatch.setattr(billing, "_record_payment", real)
-        out["final"] = sorted(r.status_code for r in final)
-        out["final_same"] = len({r.json()["payment"]["id"] for r in final}) == 1
-        out["email"] = final[0].json().get("invoice_email") or final[1].json().get("invoice_email")
-
-        # A payment stored before fingerprints existed only matches its own details.
-        await db.dealer_payments.insert_one({"id": "old", "dealership_id": "DA", "amount_cents": 500, "invoice_id": None,
-                                             "is_deposit": True, "payment_date": "2026-11-30", "bank_reference": "EFT-1",
-                                             "idempotency_key": "legacy"})
-        out["legacy_same"] = (await pay("DA", 5, "legacy", invoice=None)).json().get("duplicate")
-        out["legacy_other"] = (await pay("DA", 6, "legacy", invoice=None)).status_code
-        inv = await db.dealer_invoices.find_one({"id": "inv1"}, {"_id": 0})
-        out["invoice"] = (inv["total_paid_cents"], inv["status"])
-        out["payments"] = await db.dealer_payments.count_documents({})
-        return out
-
-    out = run(monkeypatch, scenario)
-    assert out["no_key"] == 400
-    assert out["simultaneous"] == [200, 200] and out["same_payment"] and out["lost_response_retry"] is True
-    assert out["other_amount"] == 409 and out["other_dealership"] == 409
-    assert out["final"] == [200, 200] and out["final_same"] and out["invoice"] == (10000, "paid")
-    assert out["email"] == "no_accounts_contact"         # the response says what happened to the e-mail (RR-15)
-    assert out["legacy_same"] is True and out["legacy_other"] == 409
-    assert out["payments"] == 3                          # k1, k3 and the legacy one
-
-
-def test_wallet_check_is_fresh_counts_in_flight_and_serialises_purchases(monkeypatch):
-    """#37 RR-4: the purchase check reads the ledgers (never the cached balance), counts orders still in flight,
-    and holds a per-dealership lock until the charge is written."""
-    import asyncio
-    from routes import billing
-
-    async def scenario(api, tokens, db):
-        a = auth(tokens["a"])
-        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
-                                                         "company_info": {"company_name": "A Motors"}}})
-        submit = lambda key: api.post("/api/submissions", headers={**a, "Idempotency-Key": key},  # noqa: E731
-                                      json={**CAR, "billing_accepted": True})
-        await db.dealer_payments.insert_one({"id": "dep", "dealership_id": "DA", "amount_cents": 5000,
-                                             "wallet_credit_cents": 5000, "is_deposit": True})
-        out = {}
-        # A cached balance that says "plenty" while the ledgers say otherwise (e.g. a charge committed and its cache
-        # refresh failed): the ledgers decide.
-        await db.submissions.insert_one({"id": "charged", "dealership_id": "DA", "billing_charge_cents": 5000,
-                                         "created_at": "2026-11-30T08:00:00+00:00"})
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"wallet_balance_cents": 999999}})
-        out["stale_cache"] = (await submit("k-stale")).status_code
-        await db.submissions.delete_one({"id": "charged"})
-
-        # A VIN order still in flight counts against the balance.
-        from datetime import datetime, timezone
-        await db.vin_report_orders.insert_one({"id": "vo", "dealership_id": "DA", "status": "pending", "list_price_zar": 50,
-                                               "ordered_at": datetime.now(timezone.utc).isoformat()})
-        out["in_flight"] = (await submit("k-flight")).status_code
-        await db.vin_report_orders.update_one({"id": "vo"}, {"$set": {"status": "failed"}})
-
-        # Two purchases at once with exactly one charge's worth of credit, forced to overlap inside the check.
-        real = billing.assert_dealership_active
-
-        async def slow_check(*args, **kw):
-            await real(*args, **kw)
-            await asyncio.sleep(0.3)
-        monkeypatch.setattr(billing, "assert_dealership_active", slow_check)
-        both = await asyncio.gather(submit("k1"), submit("k2"))
-        out["concurrent"] = sorted(r.status_code for r in both)
-        out["charges"] = await db.submissions.count_documents({"dealership_id": "DA", "billing_charge_cents": {"$gt": 0}})
-        return out
-
-    out = run(monkeypatch, scenario)
-    assert out["stale_cache"] == 402 and out["in_flight"] == 402
-    assert out["concurrent"] == [200, 402] and out["charges"] == 1
-
-
-def test_resubmit_is_charged_under_the_wallet_check(monkeypatch):
-    """Edit & Re-submit charges R50 through the same locked wallet check as a new submission (#37 RR-4)."""
-    from datetime import datetime, timezone
-
-    async def scenario(api, tokens, db):
-        a = auth(tokens["a"])
-        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
-                                                         "company_info": {"company_name": "A Motors"}}})
-        await db.dealer_payments.insert_one({"id": "dep", "dealership_id": "DA", "amount_cents": 5000,
-                                             "wallet_credit_cents": 5000, "is_deposit": True})
-        now = datetime.now(timezone.utc).isoformat()
-        for sid in ("p1", "p2"):
-            await db.submissions.insert_one({"id": sid, "reference": f"TA-{sid}", "dealership_id": "DA", "dealer_id": "ua",
-                                             "status": "priced", "priced_at": now, "created_at": now})
-        first = await api.post("/api/submissions/p1/resubmit", headers=a, json={**CAR, "billing_accepted": True})
-        second = await api.post("/api/submissions/p2/resubmit", headers=a, json={**CAR, "billing_accepted": True})
-        charged = await db.submissions.count_documents({"dealership_id": "DA", "billing_charge_cents": {"$gt": 0}})
-        return first.status_code, second.status_code, charged
-
-    first, second, charged = run(monkeypatch, scenario)
-    assert first == 200 and second == 402 and charged == 1    # the R50 credit covers one re-submit, then it stops
-
-
 def test_unverified_catalogue_gates_only_catalogue_picked_submissions(monkeypatch):
     """#37 RR-20: while the shared marker says unverified, a vehicle picked from the catalogue is refused (manual
     entry still works); a reload by any server lifts it at once."""
@@ -394,13 +408,12 @@ def test_unverified_catalogue_gates_only_catalogue_picked_submissions(monkeypatc
         a, admin = auth(tokens["a"]), auth(tokens["admin"])
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                          "company_info": {"company_name": "A Motors"}}})
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
         await db.catalogue_versions.insert_one({"_id": "vehicle_specs", "rows": 2, "digest": "x", "verified": False})
-        picked = {**CAR, "manual_entry": False, "billing_accepted": True}
+        picked = {**CAR, "manual_entry": False}
         out = {"status_before": (await api.get("/api/admin/vehicle-specs/status", headers=admin)).json()["verified"],
                "picked": (await api.post("/api/submissions", headers={**a, "Idempotency-Key": "c1"}, json=picked)).status_code,
                "manual": (await api.post("/api/submissions", headers={**a, "Idempotency-Key": "c2"},
-                                         json={**CAR, "billing_accepted": True})).status_code}
+                                         json=CAR)).status_code}
         monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
         await vehicles._replace_kredo_specs([{"make": "VW", "model": "Polo"}])      # another server reloads it
         out["status_after"] = (await api.get("/api/admin/vehicle-specs/status", headers=admin)).json()["verified"]
@@ -410,7 +423,6 @@ def test_unverified_catalogue_gates_only_catalogue_picked_submissions(monkeypatc
     out = run(monkeypatch, scenario)
     assert out["status_before"] is False and out["picked"] == 503 and out["manual"] == 200
     assert out["status_after"] is True and out["picked_after"] == 200
-
 
 
 def test_catalogue_gate_fails_closed_in_production(monkeypatch):
@@ -451,94 +463,6 @@ def test_catalogue_gate_fails_closed_in_production(monkeypatch):
     out = run(monkeypatch, scenario)
     assert out == {"dev, no marker": True, "prod, no marker": False, "prod, unknown": False, "prod, unverified": False,
                    "prod, before the flag": True, "prod, verified": True, "status disagrees with the gate": []}
-
-def test_refunds_are_recorded_once_per_key(monkeypatch):
-    """#37 RR-10: deposit refunds carry a required key bound to the refund, like payments."""
-    import asyncio
-
-    async def scenario(api, tokens, db):
-        from unique_indexes import ensure_unique_indexes
-        assert await ensure_unique_indexes(db) == []
-        admin = auth(tokens["admin"])
-
-        def refund(zar, key=None):
-            return api.post("/api/admin/dealerships/DA/deposit-refund", headers={**admin, **({"Idempotency-Key": key} if key else {})},
-                            json={"amount_zar": zar, "refund_date": "2026-11-30", "bank_reference": "EFT-R"})
-        out = {"no_key": (await refund(50)).status_code}
-        same = await asyncio.gather(refund(50, "r1"), refund(50, "r1"), refund(50, "r1"))
-        out["same"] = sorted(r.status_code for r in same)
-        out["one_refund"] = len({r.json()["refund"]["id"] for r in same}) == 1
-        out["other_amount"] = (await refund(60, "r1")).status_code
-        out["refunds"] = await db.deposit_refunds.count_documents({})
-        return out
-
-    out = run(monkeypatch, scenario)
-    assert out["no_key"] == 400 and out["same"] == [200, 200, 200] and out["one_refund"]
-    assert out["other_amount"] == 409 and out["refunds"] == 1
-
-
-def test_cover_and_its_fee_commit_together(monkeypatch):
-    async def scenario(api, tokens, db):
-        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
-        a = auth(tokens["a"])
-        real_insert = type(db.report_orders).insert_one
-
-        async def failing_insert(self, doc, *args, **kw):
-            if doc.get("type") == "cover_offer":
-                raise RuntimeError("database went away between the two writes")
-            return await real_insert(self, doc, *args, **kw)
-        monkeypatch.setattr(type(db.report_orders), "insert_one", failing_insert)
-        try:
-            await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})
-        except RuntimeError:
-            pass
-        monkeypatch.setattr(type(db.report_orders), "insert_one", real_insert)
-        covers_after_crash = await db.cover_offers.count_documents({})
-        retry = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).json()
-        fees = await db.report_orders.count_documents({"type": "cover_offer"})
-        return covers_after_crash, retry, fees
-
-    covers_after_crash, retry, fees = run(monkeypatch, scenario)
-    assert covers_after_crash == 0                 # the crash left no cover behind
-    assert retry["billed_zar"] == 10 and fees == 1  # so the retry is a first placement and is charged once
-
-def test_invoices_late_charges_email_delivery_and_issuer_snapshot(monkeypatch):
-    async def scenario(api, tokens, db):
-        from routes import billing
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"billing_charge_cents": 5000, "created_at": "2026-11-05T09:00:00+00:00"}})
-        await db.dealerships.update_one({"id": "DB"}, {"$set": {"accounts_contact": {"email": "acc@b.co"}}})
-        outcomes = iter([False, True])
-
-        async def fake_send(to, subject, html, from_name=None):
-            return next(outcomes)
-        monkeypatch.setattr(billing, "_send_email", fake_send)
-        first = await billing._create_invoice("DB", 2026, 11, "admin")            # e-mail fails
-        failed = await db.dealer_invoices.find_one({"id": first["id"]}, {"_id": 0})
-        retried = await billing.retry_failed_invoice_emails()                     # e-mail succeeds
-        sent = await db.dealer_invoices.find_one({"id": first["id"]}, {"_id": 0})
-        # a charge stamped in November arrives after November was invoiced
-        await db.submissions.insert_one({"id": "sub-late", "reference": "TA-10", "dealership_id": "DB", "dealer_id": "ub",
-                                         "status": "pending", "year": 2020, "make_name": "VW", "model_name": "Golf",
-                                         "billing_charge_cents": 5000, "created_at": "2026-11-29T23:59:00+00:00"})
-        monkeypatch.setattr(billing, "_send_email", None)
-        supp = await billing._create_invoice("DB", 2026, 11, "admin")
-        again = await billing._create_invoice("DB", 2026, 11, "admin")            # nothing new: no invoice
-        from routes.billing import COMPANY_SETTINGS_ID
-        await db.company_settings.update_one({"_id": COMPANY_SETTINGS_ID}, {"$set": {"legal_name": "Renamed (Pty) Ltd"}}, upsert=True)
-        pdf = await api.get(f"/api/admin/dealerships/DB/invoices/{first['id']}.pdf", headers=auth(tokens["admin"]))
-        import io, pdfplumber
-        with pdfplumber.open(io.BytesIO(pdf.content)) as d:
-            text = "".join(p.extract_text() or "" for p in d.pages)
-        return first, failed, retried, sent, supp, again, pdf, text
-
-    first, failed, retried, sent, supp, again, pdf, text = run(monkeypatch, scenario)
-    assert failed["email_status"] == "failed" and not failed.get("emailed_at")   # not marked sent when it wasn't
-    assert retried == 1 and sent["email_status"] == "sent" and sent["emailed_to"] == "acc@b.co"
-    assert supp["supplement"] == 1 and [li["source_id"] for li in supp["line_items"]] == ["sub-late"]
-    assert again is None
-    assert first["issuer"] and first["customer"]["id"] == "DB" and pdf.status_code == 200
-    assert "Renamed" not in text   # an issued invoice keeps the issuer details it was issued with
 
 def test_push_carries_nothing_and_devices_release_without_a_session(monkeypatch):
     """R3-2 and #37 RR-7: a notification carries only a generic title and body and an opaque event id; the details
@@ -623,11 +547,10 @@ def test_push_payload_holds_no_account_data(monkeypatch):
     assert list(extra) == ["event_id"]                     # no title, message, amount, reference or link on the wire
 
 
-def test_stale_report_completions_never_charge(monkeypatch):
-    """#37 RR-23: a synchronous report whose order was released (uncharged) while the vendor was answering is
-    refused when it completes: no charge and no billing row, for VIN reports and reports on a submission."""
+def test_stale_report_completions_are_dropped(monkeypatch):
+    """#37 RR-23: a synchronous report whose order was cancelled while the vendor was answering is refused when it
+    completes, for VIN reports and reports on a submission."""
     async def scenario(api, tokens, db):
-        await db.dealerships.update_many({"id": {"$in": ["DA", "DB"]}}, {"$set": {"pay_in_arrears": True}})
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Porsche", "vin": "WP0ZZZ99ZTS392124"}})
 
         def released_on_insert(coll, release):
@@ -639,30 +562,29 @@ def test_stale_report_completions_never_charge(monkeypatch):
                 return res
             monkeypatch.setattr(coll, "insert_one", insert)
         released_on_insert(db.vin_report_orders, lambda oid: db.vin_report_orders.update_one(
-            {"id": oid}, {"$set": {"status": "failed", "error": "Interrupted before the vendor answered; not charged."}}))
+            {"id": oid}, {"$set": {"status": "failed", "error": "Interrupted before the vendor answered."}}))
         released_on_insert(db.report_orders, lambda oid: db.report_orders.delete_one({"id": oid}))
         vin = await api.post("/api/vin-reports/order", headers=auth(tokens["a"]),
                              json={"make": "Porsche", "vin": "WP0ZZZ99ZTS392124", "report_type": "porsche_vin"})
         sub = await api.post("/api/submissions/sub-b/reports", headers=auth(tokens["b"]),
-                             json={"type": "porsche_vin", "accepted_charge": True})
+                             json={"type": "porsche_vin"})
         orders = await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)
-        charged = await db.report_orders.count_documents({})
-        return vin.status_code, sub.status_code, orders, charged
+        left = await db.report_orders.count_documents({})
+        return vin.status_code, sub.status_code, orders, left
 
-    vin, sub, orders, charged = run(monkeypatch, scenario)
+    vin, sub, orders, left = run(monkeypatch, scenario)
     assert vin == 409 and sub == 409
-    assert [o["status"] for o in orders] == ["failed"] and not orders[0].get("billing_charge_cents")
-    assert charged == 0                                                  # no billing row for either
+    assert [o["status"] for o in orders] == ["failed"] and left == 0
 
 
-def test_money_endpoints_work_with_a_pool_of_one(monkeypatch):
-    """#37 RR-28: the wallet recompute after a payment, a refund, a submission and a VIN report runs on one
-    connection, so each completes with a pool of one; the stored balance is exact."""
+def test_dealer_writes_work_with_a_pool_of_one(monkeypatch):
+    """#37 RR-28: a submission and a VIN report (each written inside write_guard's transaction) complete with a
+    pool of one connection."""
     import asyncio
     monkeypatch.setenv("DB_POOL_SIZE", "1")
 
     async def scenario(api, tokens, db):
-        admin, a = auth(tokens["admin"]), auth(tokens["a"])
+        a = auth(tokens["a"])
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                          "company_info": {"company_name": "A Motors"}}})
 
@@ -672,47 +594,11 @@ def test_money_endpoints_work_with_a_pool_of_one(monkeypatch):
             except asyncio.TimeoutError:
                 return "timed out"
         out = {
-            "payment": await step(api.post("/api/admin/dealerships/DA/payments", headers={**admin, "Idempotency-Key": "p1"},
-                                           json={"amount_zar": 500, "payment_date": "2026-11-30", "bank_reference": "EFT",
-                                                 "is_deposit": True})),
-            "refund": await step(api.post("/api/admin/dealerships/DA/deposit-refund", headers={**admin, "Idempotency-Key": "r1"},
-                                          json={"amount_zar": 50, "refund_date": "2026-11-30", "bank_reference": "EFT-R"})),
-            "submission": await step(api.post("/api/submissions", headers={**a, "Idempotency-Key": "s1"},
-                                              json={**CAR, "billing_accepted": True})),
+            "submission": await step(api.post("/api/submissions", headers={**a, "Idempotency-Key": "s1"}, json=CAR)),
             "report": await step(api.post("/api/vin-reports/order", headers=a,
                                           json={"make": "Porsche", "vin": "WP0ZZZ99ZTS392124", "report_type": "porsche_vin"})),
         }
-        out["balance"] = (await db.dealerships.find_one({"id": "DA"})).get("wallet_balance_cents")
         return out
 
     out = run(monkeypatch, scenario)
-    assert out == {"payment": 200, "refund": 200, "submission": 200, "report": 200,
-                   "balance": 50000 - 5000 - 5000 - 2000}       # R500 in; R50 refund, R50 submission, R20 report out
-
-
-def test_only_a_configured_owner_designates_finance_approvers(monkeypatch):
-    """#37 RR-38, RR-40: not any admin: only an owner whose user id is in BILLING_OWNER_USER_IDS (an e-mail could be
-    edited), never for themselves, with every designation and revocation kept in an append-only record."""
-    from core import config
-
-    async def scenario(api, tokens, db):
-        admin = auth(tokens["admin"])
-        put = lambda uid, on: api.put(f"/api/admin/billing/finance-approvers/{uid}", headers=admin, json={"approver": on})  # noqa: E731
-        monkeypatch.setattr(config, "BILLING_OWNER_USER_IDS", set())
-        out = {"none configured": (await put("ua", True)).status_code}
-        monkeypatch.setattr(config, "BILLING_OWNER_USER_IDS", {"owner-id"})
-        await db.users.update_one({"id": "adm"}, {"$set": {"email": "owner-id"}})   # taking the owner's identifier
-        out["admin, not owner"] = (await put("ua", True)).status_code               # as an e-mail grants nothing
-        monkeypatch.setattr(config, "BILLING_OWNER_USER_IDS", {"adm"})
-        out["self"] = (await put("adm", True)).status_code
-        out["designate"] = (await put("ua", True)).status_code
-        out["revoke"] = (await put("ua", False)).status_code
-        out["flag"] = (await db.users.find_one({"id": "ua"}))["finance_approver"]
-        out["record"] = [(c["user_id"], c["approver"], c["by"]) for c in
-                         await db.finance_approver_changes.find({}, {"_id": 0}).sort("at", 1).to_list(None)]
-        return out
-
-    out = run(monkeypatch, scenario)
-    assert out["none configured"] == 403 and out["admin, not owner"] == 403 and out["self"] == 403
-    assert out["designate"] == 200 and out["revoke"] == 200 and out["flag"] is False
-    assert out["record"] == [("ua", True, "adm"), ("ua", False, "adm")]
+    assert out == {"submission": 200, "report": 200}

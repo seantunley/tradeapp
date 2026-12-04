@@ -24,6 +24,8 @@ Retention of sensitive values (SEC-03)
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import contextvars
 import logging
 import os
@@ -45,10 +47,15 @@ SYSTEM_LOG_RETENTION_DAYS = int(os.environ.get("SYSTEM_LOG_RETENTION_DAYS", "90"
 TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "1"))
 
 
-def client_ip(headers, peer: str) -> str:
+def client_ip(headers, peer: str, *, scope=None) -> str:
     """The caller's address. X-Forwarded-For grows left to right and the caller controls everything before
     our proxies' entries, so the left-most value is whatever an attacker sends: it must never feed a rate
     limit or an allowlist. Take the entry our nearest trusted proxy added instead."""
+    # Set only by the outer origin gate after credential and literal-IP validation.
+    # This is an ASGI scope field, never an HTTP header supplied by a visitor.
+    from core.origin_guard import CLIENT_IP_SCOPE_KEY
+    if scope and scope.get(CLIENT_IP_SCOPE_KEY):
+        return scope[CLIENT_IP_SCOPE_KEY]
     hops = [h.strip() for h in (headers.get("x-forwarded-for") or "").split(",") if h.strip()]
     if TRUSTED_PROXY_HOPS and len(hops) >= TRUSTED_PROXY_HOPS:
         return hops[-TRUSTED_PROXY_HOPS]
@@ -56,7 +63,7 @@ def client_ip(headers, peer: str) -> str:
 
 
 def request_ip(request) -> str:
-    return client_ip(request.headers, request.client.host if request.client else "")
+    return client_ip(request.headers, request.client.host if request.client else "", scope=request.scope)
 
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.
@@ -68,7 +75,8 @@ NOT_AUDITED = {
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease"}
-SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no)", re.I)
+# ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
+SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$)", re.I)
 MAX_VALUE_CHARS = 2000
 BULK_THRESHOLD = 50  # writes touching more documents than this are recorded as one summary entry
 
@@ -95,7 +103,7 @@ def set_actor(user: Optional[dict], actor_type: str = "user") -> None:
 
 
 def system_actor(name: str):
-    """Attribute work done outside a request, e.g. `with system_actor("billing-scheduler"): ...`."""
+    """Attribute work done outside a request, e.g. `with system_actor("trash-retention"): ...`."""
     class _Scope:
         def __enter__(self):
             self._token = _system_actor.set(name)
@@ -298,7 +306,7 @@ async def _prune() -> None:
             await _db[SYSTEM_LOG_COLLECTION].delete_many({"at": {"$lt": cutoff}})
         except Exception:
             logging.getLogger("governance").exception("System log retention sweep failed")
-        await asyncio.sleep(24 * 3600)
+        await asyncio.sleep(economy.interval(24 * 3600))
 
 
 def _loop_exception_handler(loop, context) -> None:
@@ -354,7 +362,7 @@ class GovernanceMiddleware:
         ctx = {
             "request_id": headers.get("x-request-id") or uuid.uuid4().hex[:16],
             "method": scope["method"], "path": scope["path"],
-            "ip": client_ip(headers, (scope.get("client") or ["?"])[0]), "user_agent": headers.get("user-agent", "")[:300],
+            "ip": client_ip(headers, (scope.get("client") or ["?"])[0], scope=scope), "user_agent": headers.get("user-agent", "")[:300],
             "actor": None,
         }
         token = _request.set(ctx)

@@ -59,16 +59,6 @@ export function CockpitTopBar({ screen, onLogout }: { screen: WebAdminDashboardV
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              testID="cockpit-view-billing"
-              style={[styles.viewBtn, view === "billing" && styles.viewBtnActive]}
-              onPress={() => setView("billing")}
-            >
-              <Ionicons name="cash" size={14} color={view === "billing" ? "#111111" : colors.text} />
-              <Text style={[styles.viewBtnText, view === "billing" && styles.viewBtnTextActive]}>
-                Billing
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
               testID="cockpit-view-rewards"
               style={[styles.viewBtn, view === "rewards" && styles.viewBtnActive]}
               onPress={() => setView("rewards")}

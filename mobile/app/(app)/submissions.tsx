@@ -1,3 +1,5 @@
+import { REDESIGN } from "@/src/redesign/tokens";
+import { SubmissionsRedesign } from "@/src/redesign/submissions/SubmissionsRedesign";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, FlatList, RefreshControl, ActivityIndicator, Image, Platform, ScrollView } from "react-native";
@@ -22,7 +24,12 @@ import { DeskColumnHeaders } from "@/src/features/submissions/sections/DeskColum
 import { DeskFilters } from "@/src/features/submissions/sections/DeskFilters";
 import { SubmissionsDesk } from "@/src/features/submissions/sections/SubmissionsDesk";
 
-export default function DashboardScreen() {
+/** Dealer portal redesign (#211): the board when the flag is on; otherwise today's screen. */
+export default function SubmissionsScreen() {
+  return REDESIGN ? <SubmissionsRedesign /> : <DashboardScreen />;
+}
+
+function DashboardScreen() {
   const view = useDashboardScreen();
   const {
     width,

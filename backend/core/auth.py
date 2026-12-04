@@ -10,7 +10,7 @@ import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException, Query, Request
 
 from core import jwt_keys
-from core.config import JWT_EXPIRES_IN, logger
+from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
 
 
@@ -123,7 +123,52 @@ def recent_strong_auth(token: str) -> bool:
     except Exception:
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
-    return fresh and bool(SECOND_FACTORS & set(claims.get("amr") or []))
+    return fresh and (test_session_ok(claims) or bool(SECOND_FACTORS & set(claims.get("amr") or [])))
+
+
+# Testing only (core.config.MFA_TEST_OFF). A password-only sign-in it allows is tagged "tst" in the token's amr and
+# counts only while the switch is on, the account is still listed, and the token was issued since the switch was last
+# turned on (`since`, kept in the database by load_mfa_test_since at start-up), so turning it off ends those sessions
+# and turning it on again doesn't revive them. A download grant issued from such a session lives its own 5 minutes.
+TEST_AMR = "tst"
+MFA_TEST = {"since": 0.0}
+
+
+def mfa_test_off(email: Optional[str]) -> bool:
+    """This account may sign in without a second factor (testing only)."""
+    return MFA_TEST_OFF and (not MFA_TEST_OFF_EMAILS or (email or "").strip().lower() in MFA_TEST_OFF_EMAILS)
+
+
+def test_session_ok(claims: dict, email: Optional[str] = None) -> bool:
+    """A "tst" (password-only, switch on) session that still counts. `email`: the account as it is now."""
+    return (TEST_AMR in (claims.get("amr") or ()) and "pwd" in (claims.get("amr") or ())
+            and mfa_test_off(email if email is not None else claims.get("email"))
+            and float(claims.get("iat") or 0) >= MFA_TEST["since"])
+
+
+async def load_mfa_test_since() -> None:
+    """At start-up: when the switch is turned on, or its list of accounts changes in any way (an account removed and
+    added back included), sessions it allows start counting from now. Read and written under one lock, so two
+    servers starting together agree. Meant for one development server: a replica still running the old settings
+    keeps them until it is replaced."""
+    import hashlib
+
+    import docstore
+    key = {"_id": "mfa_test_off"}
+    listed = hashlib.sha256(",".join(sorted(MFA_TEST_OFF_EMAILS)).encode()).hexdigest() if MFA_TEST_OFF else None
+    async with docstore.transaction(db):
+        await docstore.lock("mfa-test-off")
+        doc = await db.operations_settings.find_one(key) or {}
+        if not MFA_TEST_OFF:
+            if doc.get("on"):
+                await db.operations_settings.update_one(key, {"$set": {"on": False, "listed": None}})
+            return
+        if not doc.get("on") or doc.get("listed") != listed:
+            doc = {"on": True, "listed": listed, "since": datetime.now(timezone.utc).timestamp()}
+            await db.operations_settings.update_one(key, {"$set": doc}, upsert=True)
+            logger.warning("MFA_TEST_OFF is on for %d listed account(s): two-factor sign-in is off for them.",
+                           len(MFA_TEST_OFF_EMAILS))
+    MFA_TEST["since"] = float(doc["since"])
 
 
 def _epoch(user: dict) -> int:
@@ -189,7 +234,10 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
-    if decoded.get("typ") != "download" and second_factor_required(user) and not SECOND_FACTORS & set(decoded.get("amr") or ()):
+    amr = set(decoded.get("amr") or ())
+    if TEST_AMR in amr and not test_session_ok(decoded, user.get("email")):  # switch off, unlisted, or turned on since
+        raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
+    if decoded.get("typ") != "download" and role_requires_mfa(user) and not (SECOND_FACTORS | {TEST_AMR}) & amr:
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
@@ -287,9 +335,15 @@ def is_manager(user: dict) -> bool:
     return bool(user.get("is_manager", user.get("is_pricing_agent")))
 
 
-def second_factor_required(user: dict) -> bool:
-    """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app."""
+def role_requires_mfa(user: dict) -> bool:
+    """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app. This is
+    the role's rule, used for the privileged session length and factor safeguards even while the test switch is on."""
     return user.get("role") == "admin" or is_manager(user) or bool(user.get("dealer_group_id"))
+
+
+def second_factor_required(user: dict) -> bool:
+    """Whether signing in needs the second factor now: the role's rule, unless the account is a listed test account."""
+    return role_requires_mfa(user) and not mfa_test_off(user.get("email"))
 
 
 def is_cover_agent(user: dict) -> bool:

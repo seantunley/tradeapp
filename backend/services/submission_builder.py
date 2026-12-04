@@ -282,6 +282,8 @@ async def _build_submission_doc(
         "factory_warranty": (payload.factory_warranty_status == "active"),
         # Photos & mileage
         "mileage": payload.mileage,
+        "body_type": payload.body_type,  # #211
+        "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
         "photos": photos_uploaded,
         "thumbnail": list_thumbnail,
         "status": "pending",
@@ -292,7 +294,6 @@ async def _build_submission_doc(
         "market_analysis_at": None,
         "tyre_estimate": None,
         "tyre_estimate_at": None,
-        "billing_accepted_at": now_utc(),
         "created_at": now_utc(),
     }
     return doc

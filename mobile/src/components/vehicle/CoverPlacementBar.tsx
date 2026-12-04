@@ -18,7 +18,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 export type CoverMeta = {
   my_cover: { price_zar: number; created_at: string; note?: string | null } | null;
-  cover_cost_zar: number;
 };
 
 export type CoverPlacementBarProps = {
@@ -57,7 +56,7 @@ export function CoverPlacementBar({
               Cover placed · R{coverMeta.my_cover.price_zar.toLocaleString()}
             </Text>
             <Text style={styles.coverPlacedSub}>
-              Binding subject to inspection. Updates are free — the R{coverMeta.cover_cost_zar} fee was already charged on the initial cover.
+              Binding subject to inspection. You can update it.
             </Text>
           </>
         ) : null}
@@ -70,11 +69,7 @@ export function CoverPlacementBar({
           keyboardType="numeric"
           style={[styles.coverInput, coverMeta.my_cover && { marginTop: 6 }]}
         />
-        <Text style={styles.coverBillNote}>
-          {coverMeta.my_cover
-            ? "Updates are free. Binding subject to inspection."
-            : `R${coverMeta.cover_cost_zar} billed on submit. Binding subject to inspection.`}
-        </Text>
+        <Text style={styles.coverBillNote}>Binding subject to inspection.</Text>
       </View>
       <View style={styles.coverBtnRow}>
         {/* Decline — only while no cover is placed */}

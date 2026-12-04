@@ -38,11 +38,11 @@ export function IdentityLicenseSection({ sub, colors, styles }: IdentityLicenseS
               info.vin ||
               info.make ||
               info.model ||
-              info.licenceNo ||
-              info.vehicleRegisterNo ||
+              info.licenseNumber ||
+              info.registerNumber ||
               info.engineNo ||
               info.expiryDate ||
-              info.licenceDiscNo;
+              info.discNumber;
             if (!hasFields) {
               return (
                 <View style={styles.diskBox}>
@@ -51,17 +51,17 @@ export function IdentityLicenseSection({ sub, colors, styles }: IdentityLicenseS
               );
             }
             const rows: [string, string | undefined][] = [
-              ["Licence No", info.licenceNo],
-              ["Register No", info.vehicleRegisterNo],
+              ["Licence No", info.licenseNumber],
+              ["Register No", info.registerNumber],
               ["Make", info.make],
               ["Model", info.model],
               ["Colour", info.colour],
-              ["Description", info.vehicleDescription],
+              ["Description", info.description],
               ["VIN", info.vin],
               ["Engine No", info.engineNo],
               ["Date of Test", info.dateOfTest],
               ["Expires", info.expiryDate],
-              ["Disc No", info.licenceDiscNo],
+              ["Disc No", info.discNumber],
             ];
             // Aug 2026: removed the "1-Owner from new" / "Owned approx. X"
             // ownership badge — the disc's blank Date of Test was

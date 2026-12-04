@@ -5,23 +5,25 @@ import re
 import uuid
 from typing import Literal, Optional
 
+import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core.auth import require_admin
-from core.config import ARCHIVE_AFTER_DAYS, BILLING_FEE_ZAR, logger
+from core.config import ARCHIVE_AFTER_DAYS, logger
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push, send_push_gated
-from core.util import is_billable, now_utc
+from core.rewards import points_already_spent
+from core.util import now_utc
 from core.vin import clean_vin
 
 router = APIRouter()
 
 
 async def award_reward_point_for_submission(sub: dict) -> None:
-    """Award 1 point to the submitter when their submission becomes billable.
+    """Award 1 point to the submitter when their submission is priced (a retracted one earns nothing).
     Idempotent — safe to call multiple times for the same submission; the
     `sub_id` unique index on the ledger prevents duplicate awards.
 
@@ -30,7 +32,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     Rewards screen can render it as "Referred point from FB-000XXX" — no
     car details, no dealership leaks between accounts.
     """
-    if not is_billable(sub):
+    if not sub or sub.get("retracted"):
         return
     user_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
     if not user_id:
@@ -204,7 +206,6 @@ async def admin_list_submissions(
     for s in subs:
         b = compute_bucket(s)
         s["bucket"] = b
-        s["billable"] = is_billable(s)
         s["front_photo"] = s.pop("thumbnail", None)
         counts[b] = counts.get(b, 0) + 1
     if bucket and bucket != "all":
@@ -291,30 +292,13 @@ async def admin_price(sub_id: str, offer: PriceOffer, current: dict = Depends(re
         {"id": sub_id},
         {"$set": update, "$push": {"price_history": history_entry}},
     )
-    # Award 1 TradeAPP Rewards point to the submitter if this priced offer
-    # lands within the SLA window (which is exactly the billing rule).
+    # Award 1 TradeAPP Rewards point to the submitter for the priced car.
     fresh_sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if fresh_sub:
         try:
             await award_reward_point_for_submission(fresh_sub)
         except Exception as e:
             logger.warning("Reward point award failed (non-blocking): %s", e)
-        # Stamp the wallet-debit amount on the submission if it became
-        # billable (priced within the 24h SLA). This is what the billing
-        # wallet aggregates against — the write is idempotent because
-        # a re-price only re-updates the same field.
-        try:
-            if is_billable(fresh_sub):
-                charge_cents = int(round(BILLING_FEE_ZAR * 100))
-                await db.submissions.update_one(
-                    {"id": sub_id},
-                    {"$set": {"billing_charge_cents": charge_cents}},
-                )
-                if fresh_sub.get("dealership_id"):
-                    from routes.billing import _recompute_wallet as _bill_recompute
-                    await _bill_recompute(fresh_sub["dealership_id"])
-        except Exception as e:
-            logger.warning("Wallet debit stamp failed (non-blocking): %s", e)
     try:
         push_title = "Price Updated" if is_update else "Price Offer Received"
         await send_push_gated(
@@ -381,18 +365,20 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     if not sub:
         raise HTTPException(404, "Submission not found")
     # The submission and everything that belongs to it move to the trash together, so a restore brings
-    # back its report orders, cover offers, stock record and reward points as they were.
-    entry = await trash.move_to_trash(
-        db, "submissions", {"id": sub_id},
-        label=f"Submission {sub.get('reference')} · {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}",
-        reason="Deleted by an admin",
-        related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
-                 ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
-                 ("reward_ledger", {"sub_id": sub_id})],
-    )
-    if entry and entry.get("dealership_id"):
-        from routes.billing import _recompute_wallet as _bill_recompute
-        await _bill_recompute(entry["dealership_id"])  # its charges leave the wallet with it
+    # back its report orders, cover offers, stock record and reward points as they were. A point already
+    # spent on a voucher can't be taken back, so that submission stays (owner's decision, #230).
+    async with docstore.transaction(db):
+        if await points_already_spent(sub_id):
+            raise HTTPException(409, "A reward point from this submission has already been spent on a voucher, "
+                                     "so it can't be deleted.")
+        entry = await trash.move_to_trash(
+            db, "submissions", {"id": sub_id},
+            label=f"Submission {sub.get('reference')} · {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}",
+            reason="Deleted by an admin",
+            related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
+                     ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
+                     ("reward_ledger", {"sub_id": sub_id})],
+        )
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 

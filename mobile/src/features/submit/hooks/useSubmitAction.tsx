@@ -10,7 +10,7 @@ import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePic
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
-export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>) {
+export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
   const {
     colors,
     styles,
@@ -47,6 +47,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     accidentDamage,
     accidentTypes,
     reconItems,
+    bodyType,
+    overallCondition,
     factoryWarrantyStatus,
     maintenancePlanStatus,
     servicePlanStatus,
@@ -55,7 +57,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     variantYearRange,
     setSubmitting,
     setError,
-    setBillingConfirmOpen,
     setSubmittedModalOpen,
     setSubmittedReference,
     params,
@@ -69,6 +70,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     setModelPick,
     updateReconItem,
     resetForm,
+    validate,
   } = prev;
   const submitInFlight = useRef(false);
   const submitKey = useRef<string | null>(null);
@@ -76,15 +78,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
-    const forDealership = dealershipForNewRecord(); // dealer groups: which dealership this car is billed to
+    // Dealer groups: which dealership this car is for. A disc taken from a scan link names the dealership the link was
+    // sent for (#239), so switching dealership afterwards can't move the car; otherwise the switcher decides.
+    const forDealership = dealershipId ? { "X-Dealership-Id": dealershipId } : dealershipForNewRecord();
     if (!forDealership) {
-      setBillingConfirmOpen(false);
       setError("Choose which dealership this car is for (at the top of the form).");
       return;
     }
     submitInFlight.current = true;
     if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-    setBillingConfirmOpen(false);
     setSubmitting(true);
     setError(null);
     try {
@@ -168,6 +170,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
                   // set for backwards compat with existing PDF/admin views.
                   category: r.category,
                   label: r.category as string,
+                  area: r.area?.trim() || null,
                   amount_zar: parseFloat((r.amount || "").replace(/,/g, "")),
                   photos: (r.photos || []).slice(0, MAX_RECON_PHOTOS),
                 })),
@@ -176,13 +179,17 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           factory_warranty_status: unseen ? null : factoryWarrantyStatus,
           maintenance_plan_status: unseen ? null : maintenancePlanStatus,
           service_plan_status: unseen ? null : servicePlanStatus,
-          billing_accepted: true,
+          // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
+          body_type: bodyType,
+          overall_condition: unseen ? null : overallCondition,
           // Live Submissions Ticker — persisted iff the dealer entered
           // via a "Get Cover" entry point (home hero / quick-action
           // tile). Reads /(app)/submit?intent=cover from the route.
           // Any other entry point (tab bar, "Submit similar", resubmit,
           // draft resume) defaults to false → labelled "for Trade".
-          seeking_cover: params.intent === "cover",
+          // The redesigned Submit (#211) passes seekingCover: every car there comes in through Get cover. Only that
+          // screen sets it, so the legacy and admin forms are unchanged whatever the build's flag (#239).
+          seeking_cover: seekingCover || params.intent === "cover",
         }),
       });
       // If this submission originated from a saved draft, delete the draft now
@@ -357,10 +364,19 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     return code ? String(code) : null;
   }, [manualEntry, derivative, options.derivative_mm_codes]);
 
+  /** Submit: check the form, then send it. */
+  const handleSubmit = () => {
+    const err = validate();
+    if (err) { setError(err); return; }
+    setError(null);
+    performSubmit();
+  };
+
   return {
     submitInFlight,
     submitKey,
     performSubmit,
+    handleSubmit,
     Field,
     RatingDots,
     wheelOptionsFor,

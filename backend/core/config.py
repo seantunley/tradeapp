@@ -38,10 +38,22 @@ APP_STAGES = ("production", "development")
 APP_STAGE = os.environ.get("APP_STAGE", "").strip().lower() or "production"
 if APP_STAGE not in APP_STAGES:
     raise RuntimeError(f"APP_STAGE must be one of {', '.join(APP_STAGES)}, not {APP_STAGE!r}.")
+# Testing only: the listed accounts sign in with a password alone, and actions that need a recent passkey or
+# authenticator code accept a recent password sign-in (core.auth.mfa_test_off). Everyone else still needs two-factor
+# sign-in. Allowed locally (any account when no list is given) and on the hosted development server (APP_STAGE=
+# development, list required); the commercial service refuses to start with it. Unset it and every session it gave
+# ends at its next request.
+MFA_TEST_OFF = os.environ.get("MFA_TEST_OFF", "").strip().lower() in ("1", "true", "yes", "on")
+MFA_TEST_OFF_EMAILS = frozenset(e.strip().lower() for e in os.environ.get("MFA_TEST_OFF_EMAILS", "").split(",") if e.strip())
+# Hosted: production mode, or any server Railway runs (whatever APP_ENV says), so a mistyped APP_ENV fails closed.
+_HOSTED = IS_PRODUCTION or any(os.environ.get(k) for k in ("RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID"))
+if MFA_TEST_OFF and _HOSTED and APP_STAGE != "development":
+    raise RuntimeError("MFA_TEST_OFF is for testing only: the commercial service must have two-factor sign-in.")
+if MFA_TEST_OFF and _HOSTED and not MFA_TEST_OFF_EMAILS:
+    raise RuntimeError("On a hosted server MFA_TEST_OFF needs MFA_TEST_OFF_EMAILS: the test accounts it applies to.")
 # Cost controls are independent of security mode, and opt-in only.
 from core import economy  # noqa: E402
 APP_ECONOMY_MODE = economy.enabled()
-BILLING_SCHEDULER_INTERVAL_SECONDS = economy.billing_interval()
 # Threat detection (core/threat.py): "observe" (the default) records findings and restricts nobody; "enforce" also
 # throttles, holds and locks. Anything else stops start-up.
 THREAT_DETECTION_MODE = os.environ.get("THREAT_DETECTION_MODE", "observe").strip().lower()
@@ -86,6 +98,8 @@ JWT_PREVIOUS_SECRETS = [s.strip() for s in os.environ.get("JWT_PREVIOUS_SECRETS"
 # Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
 ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
+# Where dealer access requests and Support feedback are emailed (#211; today's address, owner's decision).
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "dave@fourbuy.co.za")
 # The initial admin password MUST be provided via the environment. We do
 # NOT fall back to a hardcoded default so production boots fail-fast if
 # the operator forgets to set it (vs silently seeding a well-known
@@ -132,13 +146,6 @@ logger = logging.getLogger("server")  # the name every log line has always carri
 # so a dealer always has the same predictable window to record an
 # outcome regardless of how quickly TradeAPP priced the car.
 ARCHIVE_AFTER_DAYS = 30
-BILLING_FEE_ZAR = 50.0
-# The owners who may designate finance approvers (#37 RR-38, RR-40): user ids, which never change (an e-mail can be
-# edited by an admin), from deployment configuration that can't be changed in the app.
-BILLING_OWNER_USER_IDS = {i.strip() for i in os.environ.get("BILLING_OWNER_USER_IDS", "").split(",") if i.strip()}
-# The fee terms changed on this date (R50 incl. VAT on every submission, no 24-hour waiver). An acceptance
-# recorded before it was of the old terms, so the dealer is asked to accept the current ones again.
-AGREEMENT_TERMS_FROM = "2026-11-30T00:00:00+00:00"
 
 
 # ============ TradeAPP Rewards ============

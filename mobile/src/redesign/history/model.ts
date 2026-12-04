@@ -1,0 +1,92 @@
+/**
+ * History (11, prototype #2a): the timeframes, the status each car shows, the summary line and the CSV, worked out from
+ * /api/history. Statuses: Pending (TradeAPP still valuing), Valued, No valuation (TradeAPP declined), and once an
+ * outcome is recorded Deal done / No deal (the "Closed" chip).
+ */
+import { titleOf } from "../vehicle/model";
+
+export type Row = Record<string, any>;
+export type Status = "Pending" | "Valued" | "No valuation" | "Deal done" | "No deal";
+export type Timeframe = "this" | "last" | "3m" | "year" | "all" | "custom";
+
+export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
+  { key: "this", label: "This month" }, { key: "last", label: "Last month" }, { key: "3m", label: "Last 3 months" },
+  { key: "year", label: "This year" }, { key: "all", label: "All time" }, { key: "custom", label: "Custom" },
+];
+
+export const CHIPS = ["All", "Pending", "Valued", "Closed", "No valuation"] as const;
+export type Chip = (typeof CHIPS)[number];
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export function statusOf(s: Row): Status {
+  if (s?.deal?.done === true) return "Deal done";
+  if (s?.deal?.done === false) return "No deal";
+  return s?.status === "priced" ? "Valued" : s?.status === "declined" ? "No valuation" : "Pending";
+}
+
+const inChip = (chip: Chip, st: Status) => chip === "All" || (chip === "Closed" ? st === "Deal done" || st === "No deal" : st === chip);
+
+/** A month as a number (year * 12 + month), so ranges are simple comparisons. */
+export const monthOf = (d: Date) => d.getFullYear() * 12 + d.getMonth();
+export const monthLabel = (m: number) => `${MONTHS[m % 12]} ${Math.floor(m / 12)}`;
+
+/** The months a timeframe covers, inclusive (null: all time), and how the summary names it. */
+export function range(tf: Timeframe, now: Date, custom: [number, number]): { span: [number, number] | null; label: string } {
+  const m = monthOf(now);
+  const y = now.getFullYear();
+  if (tf === "all") return { span: null, label: "All time" };
+  if (tf === "year") return { span: [y * 12, y * 12 + 11], label: String(y) };
+  if (tf === "this" || tf === "last") {
+    const k = tf === "this" ? m : m - 1;
+    return { span: [k, k], label: `${LONG[k % 12]} ${Math.floor(k / 12)}` };
+  }
+  const [a, b] = tf === "3m" ? [m - 2, m] : [Math.min(...custom), Math.max(...custom)];
+  const label = tf === "3m" && Math.floor(a / 12) === Math.floor(b / 12)
+    ? `${MONTHS[a % 12]} – ${monthLabel(b)}` : `${monthLabel(a)} – ${monthLabel(b)}`;
+  return { span: [a, b], label };
+}
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** Everything the screen shows for the chosen timeframe, chip and search, newest first. */
+export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, custom: [number, number]) {
+  const { span, label } = range(tf, now, custom);
+  const inTime = rows
+    .filter((s) => !s.retracted)
+    .filter((s) => {
+      if (!span) return true;
+      const d = new Date(s.created_at);
+      return !Number.isNaN(d.getTime()) && monthOf(d) >= span[0] && monthOf(d) <= span[1];
+    })
+    .map((s) => ({ raw: s, status: statusOf(s) }))
+    .sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at)));
+  const counts = Object.fromEntries(CHIPS.map((c) => [c, inTime.filter((r) => inChip(c, r.status)).length])) as Record<Chip, number>;
+  const t = q.trim().toLowerCase();
+  const shown = inTime
+    .filter((r) => inChip(chip, r.status))
+    .filter((r) => !t || [titleOf(r.raw), r.raw.reference, r.raw.vin].join(" ").toLowerCase().includes(t));
+  const done = inTime.filter((r) => r.status === "Deal done").length;
+  return { shown, counts, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
+}
+
+/**
+ * One CSV cell. Text that a spreadsheet would run as a formula (starting with = + - @, a tab or a CR, also after
+ * leading spaces) gets a leading apostrophe; numbers stay numbers. Quotes, commas, CR and LF are quoted.
+ */
+export const cell = (v: unknown) => {
+  let s = v == null ? "" : String(v);
+  if (typeof v !== "number" && /^\s*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** The rows on screen as CSV: plain numbers and ISO dates so a spreadsheet reads them. */
+export function toCsv(shown: { raw: Row; status: Status }[]) {
+  const head = ["Reference", "Vehicle", "VIN", "Mileage (km)", "Submitted", "Valuation (R)", "Top cover (R)", "Status"];
+  const lines = shown.map(({ raw: s, status }) => [
+    s.reference, titleOf(s), s.vin, s.mileage, String(s.created_at ?? "").slice(0, 10),
+    s.status === "priced" ? s.price : "", s.highest_cover_zar ?? "", status,
+  ].map(cell).join(","));
+  return [head.join(","), ...lines].join("\n");
+}

@@ -188,10 +188,6 @@ export function DeclineModal({
               &ldquo;We unfortunately are not able to make an offer on this vehicle.&rdquo;
             </Text>
           </View>
-          <Text style={styles.reportModalBodySmall}>
-            The R50 submission fee still applies: every submission is charged when it is made.
-          </Text>
-
           <Text style={styles.label}>Internal note (optional — not shown to dealer)</Text>
           <TextInput
             testID="decline-note-input"

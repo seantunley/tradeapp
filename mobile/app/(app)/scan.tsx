@@ -8,16 +8,18 @@ import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { colors, spacing, radius } from "@/src/theme";
-import { storage } from "@/src/utils/storage";
-import { decodeLicenseDisk, summariseLicenseDisk } from "@/src/utils/licenseDisk";
+import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { apiFetch } from "@/src/api";
 
-export const SCAN_BUFFER_KEY = "app.scan.buffer";
-export const SCAN_PARSED_KEY = "app.scan.parsed";
-// Base64 image (data-URL) of the licence disc so the submit screen can
-// upload it alongside the decoded data — one persisted photo, whether
-// the user scanned via the camera or picked from their library.
-export const SCAN_PHOTO_KEY = "app.scan.photo";
+import { useAuth } from "@/src/context/AuthContext";
+import { clearScan, scanReturnTarget, scanTarget, stashScan } from "@/src/features/scan/discScan";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
+
+/** Dealer portal redesign (#211): the circle scan (#5b) while the flag is on. */
+export default function ScanEntry() {
+  return REDESIGN ? <ScanRedesign /> : <ScanScreen />;
+}
 
 // Ignore any barcode detection fired within this window after mount —
 // avoids the CameraView firing an immediate "phantom" scan on re-entry
@@ -36,8 +38,9 @@ const MOUNT_SETTLE_MS = 900;
  *      zxing-cpp on the image and returns the decoded raw + parsed
  *      structured fields.
  */
-export default function ScanScreen() {
+function ScanScreen() {
   const router = useRouter();
+  const owner = useAuth().user?.id;
   const params = useLocalSearchParams<{ returnPath?: string; submissionId?: string }>();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState<string | null>(null);
@@ -51,11 +54,7 @@ export default function ScanScreen() {
     // user hits after a "Reset" on the submit form: without the wipe,
     // the old barcode/parsed/photo would still be sitting in storage
     // and could confuse downstream screens.
-    (async () => {
-      await storage.removeItem(SCAN_BUFFER_KEY);
-      await storage.removeItem(SCAN_PARSED_KEY);
-      await storage.removeItem(SCAN_PHOTO_KEY);
-    })();
+    clearScan();
     mountedAtRef.current = Date.now();
   }, []);
 
@@ -70,17 +69,7 @@ export default function ScanScreen() {
     // to non-billably attach a licence disc to an existing sub. We route
     // back with `?attach=1` so the vehicle screen knows to consume the
     // stashed scan payload and PATCH /license-disk.
-    if (params?.returnPath === "attachDisk" && params?.submissionId) {
-      router.replace({
-        pathname: "/(app)/vehicle/[id]",
-        params: { id: String(params.submissionId), attach: "1" },
-      } as any);
-      return;
-    }
-    const target =
-      params?.returnPath === "submit" ? "/(app)/submit" :
-      params?.returnPath === "vinReports" ? "/(app)/vin-reports/new" :
-      null;
+    const target = scanReturnTarget(params);
     if (target) {
       router.replace(target as any);
     } else {
@@ -93,30 +82,24 @@ export default function ScanScreen() {
     imageDataUrl?: string | null,
     parsedOverride?: any,
   ) => {
-    await storage.setItem(SCAN_BUFFER_KEY, raw);
+    let parsed: any = null;
     // Prefer a parsed object supplied by the caller (used when the backend
     // OCR-decoded the disc and gave us structured fields directly). Falls
     // back to the client-side PDF-417 string parser for the live-camera
     // scan path.
     try {
-      const parsed = parsedOverride && Object.keys(parsedOverride).length
+      parsed = parsedOverride && Object.keys(parsedOverride).length
         ? parsedOverride
         : decodeLicenseDisk(raw);
-      // --- DIAG (temporary): confirm what we are about to persist. Remove
-      //     once the native licence-disc "License Number" bug is pinned.
-      try {
-        console.log("[DIAG scan parsed-before-store keys]", Object.keys(parsed ?? {}));
-        console.log("[DIAG scan parsed-before-store]", JSON.stringify(parsed));
-      } catch (diagErr) {
-        console.log("[DIAG scan parsed-before-store] stringify-failed", diagErr);
-      }
-      await storage.setItem(SCAN_PARSED_KEY, JSON.stringify(parsed));
-      console.log("License disk parsed:", summariseLicenseDisk(parsed));
-    } catch (e) {
-      console.log("decodeLicenseDisk failed", e);
+    } catch {
+      parsed = null; // the disc's details are never logged (#240)
     }
-    if (imageDataUrl) {
-      await storage.setItem(SCAN_PHOTO_KEY, imageDataUrl);
+    // One hand-over entry for this user and the screen that asked (#240), read once there.
+    try {
+      await stashScan({ raw, parsed, photo: imageDataUrl || null }, { owner, target: scanTarget(params) });
+    } catch (e: any) {
+      toast.error("Couldn't keep the scan", e, "Scan the disc again.");
+      return;
     }
     setTimeout(returnToCaller, 500);
   };
@@ -147,13 +130,9 @@ export default function ScanScreen() {
     } catch (err) {
       console.log("scan still-capture failed", err);
     }
-    // Route the raw PDF-417 string through the backend `/decode` endpoint
-    // so the parsed field names match the photo-upload path exactly
-    // (`licenseNumber`, `registerNumber`, etc. — the backend's canonical
-    // schema). This fixes the native-camera path showing the plate under
-    // the "License Number" label because the client-side parser labels
-    // the plate as `licenceNo` (semantically different from the backend).
-    // Fallback behaviour: if the backend call fails (offline, 5xx, auth
+    // Route the raw PDF-417 string through the backend `/decode` endpoint,
+    // the authority (`licenseNumber`, `registerNumber`, etc.; the offline
+    // decoder returns the same names, #264). Fallback behaviour: if the backend call fails (offline, 5xx, auth
     // expired) we pass `null` to `persistAndReturn`, which then uses the
     // local `decodeLicenseDisk()` so the dealer isn't blocked.
     let backendParsed: any = null;

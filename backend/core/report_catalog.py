@@ -5,8 +5,8 @@ from core.pdf_support import _fmt_zar
 
 
 # Vehicle report catalogue — dealers may purchase these against a submission's
-# VIN after an offer has been received. Cost is added to the dealer's monthly
-# billing (alongside the R50 valuation fee).
+# VIN after an offer has been received. `cost_zar` is what TradeAPP pays the vendor (not charged to dealers:
+# billing was removed in Dec 2026).
 #
 # Aug 2026: Lightstone Verification / Lightstone Repair / CarVertical
 # were removed from this catalogue because none of them were ever

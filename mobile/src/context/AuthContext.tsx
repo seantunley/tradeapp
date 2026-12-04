@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { endScanSession } from "@/src/features/scan/discScan";
 import { getPasskey } from "@/src/utils/webauthn";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
@@ -16,7 +17,6 @@ export type User = {
   is_pricing_agent?: boolean; // legacy: manager or cover agent
   is_manager?: boolean;
   is_cover_agent?: boolean;
-  agreement_accepted_at?: string | null;
   dealer_info?: { first_name: string; last_name: string; phone: string; job_title?: string | null };
   company_info?: { company_name: string; company_address: string };
   profile_pic?: string | null;
@@ -24,10 +24,11 @@ export type User = {
   dealership_id?: string | null;
   referral_code?: string | null;
   referred_by?: string | null;
-  dealership?: { id: string; name: string; address?: string; active?: boolean } | null;
+  /** `province` is set by admin; the dealership's cars show it (#211). */
+  dealership?: { id: string; name: string; address?: string; active?: boolean; province?: string | null } | null;
   // Dealer groups: a group manager's dealerships (home first), and the group for the switcher.
   dealership_ids?: string[];
-  dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string }[] } | null;
+  dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string; province?: string | null }[] } | null;
 };
 
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */
@@ -45,7 +46,6 @@ type AuthContextType = {
   finishSignIn: (data: { token: string; user: User }) => Promise<void>;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
-  markAgreementAccepted: (at: string) => void;
   refreshUser: () => Promise<void>;
 };
 
@@ -200,11 +200,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await storage.secureRemove(PUSH_SECRET_KEY);
     if (Platform.OS === "web") await unsubscribeWebPush();
     await endSession();
+    await endScanSession(); // a scanned disc and its photo never pass to the next account on this device (#240)
     setUser(null);
-  };
-
-  const markAgreementAccepted = (at: string) => {
-    setUser((prev) => (prev ? { ...prev, agreement_accepted_at: at } : prev));
   };
 
   const refreshUser = useCallback(async () => {
@@ -217,7 +214,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, markAgreementAccepted, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

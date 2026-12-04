@@ -28,47 +28,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     setCartrust,
   } = prev;
   const [cartrustLoading, setCartrustLoading] = useState(false);
-  // Per-fetch price the dealer pays for a live Kredo VIN accident /
-  // claim history lookup. Cache hits are free — the charge is recorded
-  // exactly once per submission by the backend. Kept in sync with
-  // KREDO_VIN_HISTORY_DEALER_COST_ZAR on the server.
-  const KREDO_VIN_HISTORY_DEALER_COST_ZAR = 100;
-  const fetchKredoHistory = async (refresh = false, opts?: { skipConfirm?: boolean }) => {
+  /** The Kredo VIN accident / claim history: the cached result, or a live lookup when `refresh` is set. */
+  const fetchKredoHistory = async (refresh = false) => {
     if (!sub?.id || !sub.vin) return;
-    // Dealers must explicitly accept the R100 charge — only when this
-    // will actually hit Kredo (i.e., no cache yet OR they tapped Refresh).
-    // When invoked from the unified "Order a VIN-Linked Report" flow the
-    // dealer has already confirmed the charge in the modal, so skip the
-    // second confirmation to avoid double-prompting.
-    const willBill = !isAdmin && (refresh || !kredoHistory);
-    if (willBill && !opts?.skipConfirm) {
-      // React Native Web's Alert.alert() polyfill silently discards
-      // multi-button `onPress` callbacks, so the confirmation Promise
-      // never resolves on web (the button click just did nothing).
-      // Branch on Platform to use the native `window.confirm()` there,
-      // and keep the rich Alert on iOS/Android.
-      const confirmMessage =
-        `A live Kredo VIN accident-and-claim check for ${sub.vin} will be added to your next invoice at R${KREDO_VIN_HISTORY_DEALER_COST_ZAR}. Continue?`;
-      let proceed = false;
-      if (Platform.OS === "web") {
-        const w = (globalThis as unknown as { window?: Window & { confirm?: (m: string) => boolean } }).window;
-        // No confirm dialog available: don't order (APP-14: this used to default to charging).
-        proceed = typeof w?.confirm === "function" ? !!w.confirm(confirmMessage) : false;
-      } else {
-        proceed = await new Promise<boolean>((resolve) => {
-          Alert.alert(
-            "Accident / Claim History",
-            confirmMessage,
-            [
-              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-              { text: `Charge R${KREDO_VIN_HISTORY_DEALER_COST_ZAR}`, style: "default", onPress: () => resolve(true) },
-            ],
-            { cancelable: true, onDismiss: () => resolve(false) },
-          );
-        });
-      }
-      if (!proceed) return;
-    }
     setKredoLoading(true);
     try {
       const r = await apiFetch("/api/kredo/vin-history", {
@@ -77,7 +39,6 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
           vin: sub.vin.trim().toUpperCase(),
           submission_id: sub.id,
           refresh,
-          accepted_charge: willBill,
         }),
       });
       setKredoHistory(r as KredoHistory);
@@ -229,14 +190,13 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   useEffect(() => {
     loadCoverOffers();
   }, [loadCoverOffers]);
-  // Cover-mode: pull my own cover + billing cost from the cover endpoint.
+  // Cover-mode: pull my own cover from the cover endpoint.
   const loadCoverMeta = useCallback(async () => {
     if (!coverSubId || !isCoverMode) return;
     try {
       const r = await apiFetch(`/api/cover/submissions/${coverSubId}`);
       setCoverMeta({
         my_cover: r?.my_cover || null,
-        cover_cost_zar: r?.cover_cost_zar ?? 10,
       });
     } catch {
       // Non-agents will get 403 — leave meta null so the bottom bar
@@ -269,7 +229,6 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   return {
     cartrustLoading,
     setCartrustLoading,
-    KREDO_VIN_HISTORY_DEALER_COST_ZAR,
     fetchKredoHistory,
     loadError,
     setLoadError,

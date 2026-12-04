@@ -13,13 +13,13 @@ from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
 from core.auth import get_current_user, is_cover_agent
-from core.config import BILLING_FEE_ZAR, logger
+from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
-from core.tenancy import dealership_scope, owns, visible_dealerships
+from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket
 from core.storage import _looks_like_base64_image, store_image, store_photos
-from core.util import agreement_is_current, is_billable, now_utc
+from core.util import now_utc
 from models.submission import VehicleSubmission
 from services.submission_builder import _build_submission_doc, next_version_reference
 
@@ -35,7 +35,7 @@ async def create_submission(
     if current["role"] != "dealer":
         raise HTTPException(403, "Only dealers can submit vehicles")
     # The app sends one key per submit attempt: a repeat (double click, retry after a timeout) returns the
-    # submission already created instead of creating, and billing, a second one (APP-4).
+    # submission already created instead of creating a second one (APP-4).
     if idempotency_key:
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         if prior:
@@ -43,25 +43,9 @@ async def create_submission(
     if current.get("active") is False:
         raise HTTPException(
             403,
-            "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
+            "Your account has been suspended. Please contact TradeAPP.",
         )
-    # Must have accepted the one-time master agreement.
-    user_doc = await db.users.find_one({"id": current["id"]}, {"agreement_accepted_at": 1})
-    if not user_doc or not agreement_is_current(user_doc.get("agreement_accepted_at")):
-        raise HTTPException(
-            409,
-            "You must accept the TradeAPP Pricing Agreement before submitting vehicles.",
-        )
-    # Per-submission acceptance popup ("R50 incl. VAT per submission").
-    if not payload.billing_accepted:
-        raise HTTPException(400, "Billing acceptance is required for each submission")
-    # Suspension guard — block new submissions when the dealership's
-    # prepaid wallet is depleted. Read-side endpoints (list/detail) are
-    # NOT gated so dealers can still see their existing valuations.
-    from routes.billing import assert_dealership_active as _assert_active_billing
-    dealership_for_billing = await _get_user_dealership_id(current)
-    if dealership_for_billing:
-        await _assert_active_billing(dealership_for_billing, feature="new submissions")
+    dealership_id = await _get_user_dealership_id(current)
     # Guardrail — every 1-10 rating we actually care about. Skipped when
     # the submission is flagged as `unseen` (dealer hasn't inspected).
     if not payload.unseen:
@@ -87,32 +71,23 @@ async def create_submission(
     doc = await _build_submission_doc(
         payload, current, sub_id=sub_id, reference=reference, total_recon=total_recon,
     )
-    # Aug 2026 billing rule: every submission is chargeable on
-    # creation — the previous "24h SLA waiver" is gone. Stamp the
-    # wallet-debit amount now so the billing summary reflects it
-    # immediately and the wallet debit hits the ledger regardless
-    # of whether TradeAPP ever prices the vehicle.
-    doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
-    from routes.billing import spend_guard
+    import docstore
+    from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
+    await docstore.prepare(db, [notify_outbox.COLL])
     try:
-        async with spend_guard(dealership_for_billing, "new submissions", current):  # checked again, then charged, as one step
+        async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
+            # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
+            await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
     except DuplicateKeyError:
         if not idempotency_key:
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
-    # Refresh the dealership's wallet cache so the new debit is visible
-    # right away in the admin billing overview.
-    try:
-        if doc.get("dealership_id"):
-            from routes.billing import _recompute_wallet as _bill_recompute
-            await _bill_recompute(doc["dealership_id"])
-    except Exception as e:
-        logger.warning("Wallet debit stamp on submit failed (non-blocking): %s", e)
     doc.pop("_id", None)
+    notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
 
 
@@ -123,9 +98,7 @@ async def create_submission(
 # and immediately re-submit with edited details. The original record is
 # marked `retracted=True` (still visible in History with a badge) and the
 # new submission gets a `-vN` reference chained off the original (e.g.
-# FB-000156 → FB-000156-v2 → FB-000156-v3). Billing rule per the client:
-# the original R50 stays invoiced AND the new submission is chargeable
-# once TradeAPP prices it — no waiver.
+# FB-000156 → FB-000156-v2 → FB-000156-v3).
 # ---------------------------------------------------------------------------
 RESUBMIT_WINDOW_DAYS = 14
 
@@ -141,7 +114,7 @@ async def resubmit_submission(
     if current.get("active") is False:
         raise HTTPException(
             403,
-            "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
+            "Your account has been suspended. Please contact TradeAPP.",
         )
     original = await db.submissions.find_one({"id": sub_id})
     if not original:
@@ -180,16 +153,6 @@ async def resubmit_submission(
                 409,
                 "This vehicle has been sold from stock and cannot be re-submitted.",
             )
-    # Same billing acceptance rule as a new submission — the dealer will
-    # be charged R50 for the new pricing (if TradeAPP prices within 24h),
-    # on TOP of any R50 already invoiced against the retracted original.
-    if not payload.billing_accepted:
-        raise HTTPException(400, "Billing acceptance is required for each submission")
-    # Suspension guard — same rule as new submissions.
-    from routes.billing import assert_dealership_active as _assert_active_billing
-    dealership_for_billing = await _get_user_dealership_id(current)
-    if dealership_for_billing:
-        await _assert_active_billing(dealership_for_billing, feature="Edit & Re-submit")
     if not payload.unseen:
         for rating, name in [
             (payload.mechanical_condition, "mechanical"),
@@ -211,10 +174,15 @@ async def resubmit_submission(
         raise HTTPException(500, "Original submission missing reference")
     # Claim the original first (CORE-6): only the request that flips `retracted` goes on, so a double tap
     # can't create two -vN versions. Released again if anything below fails.
-    claim = await db.submissions.update_one(
-        {"id": original["id"], "retracted": {"$ne": True}},
-        {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
-    )
+    # Under the car's cover lock, so a cover placed or an outcome recorded at the same moment is ordered with it (#231).
+    import docstore
+    from routes.submission_edits import cover_state_lock
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(original["id"]))
+        claim = await db.submissions.update_one(
+            {"id": original["id"], "retracted": {"$ne": True}},
+            {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
+        )
     if claim.matched_count == 0:
         raise HTTPException(409, "This submission is already being re-submitted.")
     try:
@@ -241,11 +209,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc["replaces_id"] = original["id"]
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
-    # Aug 2026: every re-submit is a fresh R50 charge (same rule as
-    # a brand-new submission).
-    doc["billing_charge_cents"] = int(round(BILLING_FEE_ZAR * 100))
-    from routes.billing import spend_guard
-    async with spend_guard(doc.get("dealership_id"), "Edit & Re-submit", current):  # checked again, then charged, as one step
+    async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
 
     # Backfill `original_ref` on the retracted record so subsequent
@@ -281,15 +245,6 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     if retract_unset:
         update_doc["$unset"] = retract_unset
     await db.submissions.update_one({"id": original["id"]}, update_doc)
-    # Aug 2026: refresh wallet cache — the new -vN submission's R50
-    # debit lands as soon as the row is inserted (and the retracted
-    # original is filtered out by `_recompute_wallet`).
-    try:
-        if doc.get("dealership_id"):
-            from routes.billing import _recompute_wallet as _bill_recompute
-            await _bill_recompute(doc["dealership_id"])
-    except Exception as e:
-        logger.warning("Wallet recompute after resubmit failed (non-blocking): %s", e)
     doc.pop("_id", None)
     return {
         "submission": {k: v for k, v in doc.items() if k != "photos"},
@@ -315,6 +270,10 @@ def _warn_if_capped(rows: list, cap: int, what: str) -> None:
         logger.warning("%s hit its %s-record cap; older records were not returned (add paging)", what, cap)
 
 
+# My submissions reads at most this many newest records and says `truncated` when there were more.
+MY_CAP = 1000
+
+
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
     # Fetch full docs so we can pluck just the front photo for the list card,
@@ -331,8 +290,10 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(1000)
-    _warn_if_capped(subs, 1000, "My Evaluations")
+    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(MY_CAP + 1)
+    truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
+    subs = subs[:MY_CAP]
+    _warn_if_capped(subs, MY_CAP, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
     # Evaluations list. Retracted ones are the originals of an Edit &
     # Re-submit chain — they still exist for audit trail in /history but
@@ -372,7 +333,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     await _enrich_submissions_with_covers(visible)
-    return {"submissions": visible}
+    return {"submissions": visible, "truncated": truncated, "limit": MY_CAP}
 
 
 def _match_search(sub: dict, q: str) -> bool:
@@ -519,8 +480,6 @@ async def submission_history(
     results = []
     for s in subs:
         s["bucket"] = compute_bucket(s)
-        if is_billable_available := is_billable(s):
-            s["billable"] = is_billable_available
         s["front_photo"] = s.pop("thumbnail", None)
         if q and not _match_search(s, q):
             continue
@@ -592,6 +551,13 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
                 sub["submitter_profile_pic"] = submitter["profile_pic"]
             if submitter.get("cover_photo"):
                 sub["submitter_cover_photo"] = submitter["cover_photo"]
+    # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
+    if sub.get("dealership_id"):
+        dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})
+        sub["dealership_province"] = (dship or {}).get("province")
+    # A valuation holds until the car archives (core.deals.open_until).
+    from core.deals import open_until
+    sub["valuation_valid_until"] = open_until(sub)
     # If a pricing agent (from a different dealership) is reading the
     # submission via the standard endpoint, strip the TradeAPP admin
     # offer/pricing so their cover isn't anchored by our number.

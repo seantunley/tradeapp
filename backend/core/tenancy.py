@@ -5,11 +5,12 @@ answers the same way and wider access (dealer groups) is added here, not in each
 - Dealer users: their own dealership.
 - Group managers (a dealer user with dealer_group_id): their own dealership plus every dealership in the group.
   They act for one of them at a time (the app's X-Dealership-Id header, checked in attach_group), so records
-  they create and bill go to that dealership, or view all of them at once ("all") on list screens.
+  they create go to that dealership, or view all of them at once ("all") on list screens.
 Cover agents' blind read of other dealerships' submissions is a separate, narrower rule
 (core.dealerships._can_access_submission) used only where the response hides the owner and TradeAPP's price."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import HTTPException
@@ -83,7 +84,7 @@ async def owns(user: dict, record: dict, write: Optional[bool] = None) -> bool:
     if scope is None:
         return True
     if (user.get("_writing") if write is None else write) and user.get("dealership_ids"):
-        # A group manager changes only the dealership they act for, so a charge, invoice or audit entry can never
+        # A group manager changes only the dealership they act for, so a record or audit entry can never
         # land on a different dealership from the record it concerns. "All" names no dealership: no change at all.
         if user.get("view_all"):
             return False
@@ -114,34 +115,33 @@ async def _locked_self(user: dict) -> dict:
 
 
 async def recheck_admin(user: dict) -> None:
-    """Inside an admin's money or dealership write (payments, deposit refunds, held late reports, dealership
-    changes): the same account and session checks as a purchase, on the locked row, and the role as stored now must
-    be admin. A demoted, locked or signed-out admin's request already under way can't move money or suspend a
-    dealership."""
+    """Inside an admin's dealership write: the same account and session checks as a dealer's write (write_guard), on
+    the locked row, and the role as stored now must be admin. A demoted, locked or signed-out admin's request already
+    under way can't suspend a dealership."""
     if (await _locked_self(user)).get("role") != "admin":
         raise HTTPException(403, "Admin access required")
 
 
 async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
-    """Inside a paid write's transaction (billing.spend_guard): may this session still charge this dealership?
-    No dealership (nothing charged) passes only for a user whose role, read here under lock, is admin: a stale
-    "admin" in the session is never trusted, and a dealer without a dealership is refused (400), not let through.
-    A group manager may charge only the dealership they act for (user["dealership_id"], set by attach_group).
+    """Inside a dealer's write transaction (write_guard): may this session still act for this dealership?
+    No dealership passes only for a user whose role, read here under lock, is admin: a stale "admin" in the session
+    is never trusted, and a dealer without a dealership is refused (400), not let through. A group manager may act
+    only for the dealership they act for now (user["dealership_id"], set by attach_group).
 
     Sign-in read the account, its group and dealerships when the request started. Here every row that can revoke
     that is read again FOR UPDATE: the user (sign-out, password change or reset, MFA change, suspension, archive,
-    deletion, security lock or hold, group membership), the dealership charged and the user's home dealership
+    deletion, security lock or hold, group membership), the dealership written to and the user's home dealership
     (suspension, archive), and the group (its dealerships, its deletion). Every revocation, whichever route makes it,
     writes one of these rows, so it either committed before this check and is seen, or waits for the row lock until
-    the purchase has committed. One protocol, no per-route lock to forget. The session itself is checked as on
+    the write has committed. One protocol, no per-route lock to forget. The session itself is checked as on
     every request: ended (the session generation sv, or the sessions_valid_from cut-off) or issued under another
     password (pwv) refuses; a session without sv is refused. An MFA change ends sessions, so it is caught here too.
 
-    Lock order, the one every writer of these rows uses (purchases here, sign-in and factor changes in core.mfa.hold,
-    a dealership suspension): the dealerships one by one sorted by id, then the user row, then the group (after the
-    wallet-spend lock spend_guard took first). Rows taken in one order by everyone can't wait on each other in a
-    cycle. The user's home dealership is read before it is locked; if the account changed between that read and
-    the user's lock, the purchase is refused (409) rather than checked against the wrong dealership."""
+    Lock order, the one every writer of these rows uses (dealer writes here, sign-in and factor changes in
+    core.mfa.hold, a dealership suspension): the dealerships one by one sorted by id, then the user row, then the
+    group (after the dealership-write lock write_guard took first). Rows taken in one order by everyone can't wait on
+    each other in a cycle. The user's home dealership is read before it is locked; if the account changed between
+    that read and the user's lock, the write is refused (409) rather than checked against the wrong dealership."""
     from core.db import db
     if user.get("view_all"):
         raise HTTPException(400, ALL_REFUSED)
@@ -155,9 +155,9 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     if me.get("role") == "admin":  # the role as it is now, not as the session says
         return
     if not dealership_id:
-        raise HTTPException(400, "Your account has no dealership to charge. Please contact TradeAPP.")
+        raise HTTPException(400, "Your account has no dealership. Please contact TradeAPP.")
     if (me.get("dealer_group_id") or user.get("dealership_ids")) and dealership_id != user.get("dealership_id"):
-        raise HTTPException(403, "You can only be charged for the dealership you are acting for.")
+        raise HTTPException(403, "You can only act for the dealership you have chosen.")
     if not live(rows.get(dealership_id)):
         raise HTTPException(403, "That dealership is suspended or no longer exists.")
     if home and not live(rows.get(home)):
@@ -168,6 +168,27 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     group = (await db.dealer_groups.find_locked({"id": gid}) or [None])[0] if gid else None
     if not group or dealership_id not in (group.get("dealership_ids") or []):
         raise HTTPException(403, "That dealership is not one of yours.")
+
+
+# Read or written inside write_guard: the rows recheck_reach locks, plus what the guarded writes insert.
+WRITE_COLLECTIONS = ("users", "dealer_groups", "dealerships", "submissions", "vin_report_orders", "report_orders",
+                     "cover_offers")
+
+
+@asynccontextmanager
+async def write_guard(dealership_id: Optional[str], user: dict):
+    """A dealer's write for a dealership (a submission, a cover, a report order): one write per dealership at a time,
+    in a transaction in which the session's right to act for that dealership is checked again on locked rows
+    (recheck_reach), so a sign-out, suspension or group change made meanwhile is seen. The caller writes inside the
+    block. No dealership is allowed only for a user who is an admin as read there, under lock."""
+    import docstore
+    from core.db import db
+    await docstore.prepare(db, WRITE_COLLECTIONS)  # before the transaction takes its connection (#37 RR-22)
+    async with docstore.transaction(db):
+        if dealership_id:
+            await docstore.lock("dealership-write:" + dealership_id)
+        await recheck_reach(user, dealership_id)
+        yield
 
 
 async def require_owner(user: dict, record: dict, message: str = "Not authorized") -> None:

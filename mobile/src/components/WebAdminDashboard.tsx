@@ -4,7 +4,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
-import AdminBillingCockpit from "@/src/components/AdminBillingCockpit";
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
 import DealersScreen from "@/src/features/admin-dealers/AdminDealersScreen";
 import AdminRewardsScreen from "@/src/components/AdminRewardsScreen";
@@ -71,13 +70,6 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
       {view === "home" ? (
         <Overview screen={screen} />
 
-      ) : view === "billing" ? (
-        <View style={{ flex: 1 }}>
-          {/* Admin billing = the new deposits / invoices / payments
-              cockpit (Aug 2026). The historical BillingScreen still
-              renders inside the dealer app for read-only usage stats. */}
-          <AdminBillingCockpit />
-        </View>
       ) : view === "dealers" ? (
         <View style={{ flex: 1 }}>
           <DealersScreen />

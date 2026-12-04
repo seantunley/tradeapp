@@ -68,12 +68,12 @@ def test_store_failure_and_authorization(monkeypatch):
 
 def test_probe_configuration(monkeypatch):
     from core.operations_registry import configured_probes
-    monkeypatch.setenv("OPS_HEALTH_ENDPOINTS", '{"billing":"http://example.com"}')
+    monkeypatch.setenv("OPS_HEALTH_ENDPOINTS", '{"vendor":"http://example.com"}')
     assert configured_probes() == ({}, True)
     monkeypatch.setenv("OPS_HEALTH_ENDPOINTS", '{"database":"https://example.com"}')
     assert configured_probes() == ({}, True)
-    monkeypatch.setenv("OPS_HEALTH_ENDPOINTS", '{"billing":"https://example.com/health"}')
-    assert configured_probes() == ({"billing":"https://example.com/health"}, False)
+    monkeypatch.setenv("OPS_HEALTH_ENDPOINTS", '{"vendor":"https://example.com/health"}')
+    assert configured_probes() == ({"vendor":"https://example.com/health"}, False)
 
 
 def test_job_health_counts_only_exceptions_as_failures():

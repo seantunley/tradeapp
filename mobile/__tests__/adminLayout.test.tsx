@@ -28,8 +28,6 @@ jest.mock("@/src/components/WebAdminDashboard", () => {
     return <Text>admin dashboard</Text>;
   };
 });
-jest.mock("@/src/components/AgreementModal", () => () => null);
-jest.mock("@/src/components/billing/WalletCard", () => ({ WalletSuspendBanner: () => null }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
   default: () => ({ width: 1280, height: 800, scale: 1, fontScale: 1 }),
@@ -68,8 +66,8 @@ describe("wide web admin layout", () => {
     expect(screen.getByText("governance screen")).toBeTruthy();
     expect(screen.queryByText("admin dashboard")).toBeNull();
     expect(screen.getByTestId("web-admin-governance-link").props.accessibilityState).toMatchObject({ selected: true });
-    await fireEvent.press(screen.getByTestId("cockpit-view-billing"));
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/(app)", params: { view: "billing" } });
+    await fireEvent.press(screen.getByTestId("cockpit-view-dealers"));
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/(app)", params: { view: "dealers" } });
   });
 
   test("the sidebar lists every section and marks the one showing", async () => {
@@ -80,7 +78,6 @@ describe("wide web admin layout", () => {
       "Overview",
       "Submissions",
       "Dealers",
-      "Billing",
       "Rewards",
       "Advertising",
       "Make catalogue",
@@ -101,16 +98,16 @@ describe("wide web admin layout", () => {
     const Layout = require("@/app/(app)/_layout").default;
     await render(<Layout />);
     await fireEvent.press(screen.getByTestId("admin-sidebar-toggle"));
-    expect(screen.queryByText("Billing")).toBeNull();
-    expect(screen.getByLabelText("Billing")).toBeTruthy();
+    expect(screen.queryByText("Rewards")).toBeNull();
+    expect(screen.getByLabelText("Rewards")).toBeTruthy();
   });
 
   test("a link to a section opens it; an unknown section falls back to the overview", async () => {
     mockPath = "/";
-    mockParams = { view: "billing" };
+    mockParams = { view: "rewards" };
     const Layout = require("@/app/(app)/_layout").default;
     const { unmount } = await render(<Layout />);
-    expect(screen.getByTestId("cockpit-view-billing").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("cockpit-view-rewards").props.accessibilityState).toMatchObject({ selected: true });
     unmount();
     mockParams = { view: "../../etc" };
     await render(<Layout />);

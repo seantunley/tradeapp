@@ -659,7 +659,7 @@ export default function AdminRewardsScreen() {
 
 // ---------------------------------------------------------------------------
 // Batch C1b — Web admin cockpit charcoal palette. Mirrors the pattern
-// used in AdminBillingCockpit (Batch C1a) and WebAdminDashboard
+// used in WebAdminDashboard
 // (Batch A/B). This screen is only rendered inside WebAdminDashboard
 // (Platform.OS === "web" && isAdmin), so native paths are unaffected.
 

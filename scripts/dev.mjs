@@ -1,6 +1,7 @@
 // TradeAPP local runner. Everything runs on this machine: no Docker, no cloud database.
 //
 //   npm run dev          Postgres + backend (http://localhost:8001) + web app (http://localhost:3000)
+//   npm run dev -- --lan the same, reachable from a phone on this Wi-Fi in Expo Go (see the warning it prints)
 //   npm run build:web    production web export into mobile/dist (arg: public URL, default www.tradeapp.co.za)
 //   npm start            production layout: one server for API + web app (HOST/PORT env, default 127.0.0.1:8001)
 //   npm run db           Postgres only (prints the connection URL)
@@ -11,12 +12,13 @@
 // Set DATABASE_URL in backend/.env to use any other Postgres instead.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import EmbeddedPostgres from "embedded-postgres";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const mode = process.argv[2] || "dev";
+const mode = process.argv.slice(2).find((a) => !a.startsWith("--")) || "dev"; // flags such as --lan are not modes
 const isWin = process.platform === "win32";
 const python = join(root, "backend", ".venv", isWin ? "Scripts/python.exe" : "bin/python");
 
@@ -71,6 +73,18 @@ async function startPostgres() {
 }
 
 const children = [];
+/** This machine's address on the local network: a Wi-Fi or Ethernet adapter, never a VPN or virtual one. */
+function lanAddress() {
+  const skip = /tailscale|zerotier|vethernet|wsl|hyper-v|virtualbox|vmware|docker|loopback|vpn/i;
+  const found = [];
+  for (const [name, addrs] of Object.entries(networkInterfaces())) {
+    if (skip.test(name)) continue;
+    for (const a of addrs || []) if (a.family === "IPv4" && !a.internal) found.push({ name, address: a.address });
+  }
+  const preferred = found.find((f) => /wi-?fi|wlan|wireless|ethernet|en\d/i.test(f.name));
+  return (preferred || found[0])?.address || null;
+}
+
 function run(cmd, args, opts = {}) {
   const child = spawn(cmd, args, { env, stdio: "inherit", ...opts });
   children.push(child);
@@ -132,6 +146,22 @@ if (mode === "start") {
   const code = await exited(run(python, ["-m", "pytest", "-q", "tests_docstore", ...process.argv.slice(3)], { cwd: join(root, "backend") }));
   await shutdown(code);
 } else {
+  // `npm run dev -- --lan`: a phone on the same Wi-Fi can use the app in Expo Go. The API listens on the network and the
+  // app is pointed at this machine's Wi-Fi address (LAN_HOST overrides it). Anyone on that network can then reach the
+  // local API, so it is off unless asked for, and says so while it runs.
+  const lan = process.argv.includes("--lan");
+  const lanHost = lan ? env.LAN_HOST || lanAddress() : null;
+  if (lan && !lanHost) {
+    console.error("[lan] No Wi-Fi or Ethernet address found. Set LAN_HOST to this machine's address on the phone's network.");
+    await shutdown(1);
+  }
+  if (lan) {
+    env.EXPO_PUBLIC_BACKEND_URL = `http://${lanHost}:8001`; // beats mobile/.env: Expo never overrides the process env
+    env.REACT_NATIVE_PACKAGER_HOSTNAME = lanHost;            // the address Expo Go is given in the QR code
+    env.CORS_ALLOWED_ORIGINS ||= `http://localhost:3000,http://127.0.0.1:3000,http://${lanHost}:3000`;
+    console.warn(`[lan] API on http://${lanHost}:8001 and app on exp://${lanHost}:3000. Anyone on this network can reach `
+      + "the local API while this runs (two-factor may be off locally). Stop it when you're done.");
+  }
   // Local URLs win over any hosted ones in backend/.env (process env beats load_dotenv).
   env.CORS_ALLOWED_ORIGINS ||= "http://localhost:3000,http://localhost:8081,http://127.0.0.1:3000";
   env.APP_BASE_URL ||= "http://localhost:3000";
@@ -140,7 +170,7 @@ if (mode === "start") {
   env.EXPO_PUBLIC_BACKEND_URL ||= "http://localhost:8001";
   // No --reload: on Windows uvicorn's reloader forces an event loop that can't start subprocesses,
   // which breaks the Playwright (headless Chromium) features. Restart `npm run dev` after backend edits.
-  const api = run(python, ["-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", "8001"], { cwd: join(root, "backend") });
+  const api = run(python, ["-m", "uvicorn", "server:app", "--host", lan ? "0.0.0.0" : "127.0.0.1", "--port", "8001"], { cwd: join(root, "backend") });
   const web = run(isWin ? "npx.cmd" : "npx", ["expo", "start", "--web", "--port", "3000"], { cwd: join(root, "mobile"), shell: isWin });
   Promise.race([exited(api), exited(web)]).then((code) => shutdown(code));
 }

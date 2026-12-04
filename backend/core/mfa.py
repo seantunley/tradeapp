@@ -36,7 +36,7 @@ from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
 from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account_refusal, end_sessions, home_dealership,
-                       password_version, sign_token)
+                       password_version, role_requires_mfa, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, logger
 from core.db import db
@@ -194,7 +194,7 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
             raise HTTPException(401, refused)
         token = sign_token(user_id, user["email"], user["role"], amr=amr, auth_time=auth_time,
                            pwv=password_version(user.get("password_hash")), epoch=epoch_was,
-                           ttl=ADMIN_SESSION_SECONDS if required(user) else None)  # SEC-05: shorter for admins
+                           ttl=ADMIN_SESSION_SECONDS if role_requires_mfa(user) else None)  # SEC-05: shorter for admins (test switch too)
     return token, user
 
 
@@ -358,7 +358,7 @@ async def remove_factor(user: dict, claims: dict, passkey_id: Optional[str] = No
             removed = {"id": "totp", "name": "Authenticator app"} if has_totp else None
         if not removed:
             raise HTTPException(404, "Passkey not found" if passkey_id else "No authenticator app is set up.")
-        if required(user) and passkeys + has_totp <= 1:
+        if role_requires_mfa(user) and passkeys + has_totp <= 1:  # the role keeps its factor, switch or not
             raise HTTPException(409, LAST)
         if passkey_id:
             await db.passkeys.delete_one({"id": passkey_id, "user_id": user["id"]})

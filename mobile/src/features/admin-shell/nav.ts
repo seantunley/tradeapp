@@ -10,7 +10,6 @@ import {
   PlugZap,
   ShieldCheck,
   UserCog,
-  Wallet,
   type LucideIcon,
 } from "lucide-react-native";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
@@ -33,9 +32,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Money",
+    label: "Rewards and ads",
     items: [
-      { key: "billing", label: "Billing", icon: Wallet, testID: "cockpit-view-billing" },
       { key: "rewards", label: "Rewards", icon: Gift, testID: "cockpit-view-rewards" },
       { key: "ads", label: "Advertising", icon: Megaphone, testID: "cockpit-view-ads" },
     ],

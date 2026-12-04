@@ -30,8 +30,9 @@ export type DealershipInvoiceFields = {
     invoice_notes?: string | null;
   };
 
-/** State, data loading and handlers of the Profile screen, returned as one view model. */
-export function useProfile() {
+/** State, data loading and handlers of the Profile screen, returned as one view model. `details: false` skips loading the
+ *  company invoice details (the redesigned Profile loads them per acting dealership, redesign/profile/useDetails). */
+export function useProfile({ details = true }: { details?: boolean } = {}) {
   const colors = useThemeColors();
   const { width: winW } = useWindowDimensions();
   // Desktop web: the cover photo was designed as a phone-width banner
@@ -61,7 +62,7 @@ export function useProfile() {
   const [invoiceSaving, setInvoiceSaving] = useState(false);
   const [invoiceDownloading, setInvoiceDownloading] = useState(false);
   useEffect(() => {
-    if (user?.role !== "dealer") return;
+    if (!details || user?.role !== "dealer") return; // the redesign loads them itself, per acting dealership
     // Lazy-load the dealership record once per profile mount so the
     // Company Invoice Details section can show pre-existing values.
     // Failures are non-fatal — the modal will show an empty form and
@@ -94,7 +95,7 @@ export function useProfile() {
         setInvoiceLoading(false);
       }
     })();
-  }, [user?.role]);
+  }, [user?.role, details]);
   const saveInvoiceDetails = async () => {
     try {
       setInvoiceSaving(true);

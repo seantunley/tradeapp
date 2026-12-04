@@ -24,9 +24,6 @@ QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at"],
     "dealerships": ["name", "created_at"],
-    "dealer_invoices": ["generated_at"],
-    "dealer_payments": ["recorded_at"],
-    "deposit_refunds": ["recorded_at"],
     "cover_offers": ["created_at"],
     "cover_declines": ["declined_at"],
     "report_orders": ["ordered_at", "delivered_at"],
@@ -41,6 +38,7 @@ QUERY_INDEXES = {
     "push_tokens": ["updated_at"],
     "dealer_rating_events": ["at"],  # the scoring job reads a date window
     "cover_outcomes": ["created_at"],
+    "scan_events": ["at"],
 }
 
 

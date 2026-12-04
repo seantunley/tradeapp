@@ -8,12 +8,9 @@ export type Dealer = {
   is_manager?: boolean;
   is_cover_agent?: boolean;
   archived_at?: string | null;
-  agreement_accepted_at?: string | null;
   dealer_info: { first_name: string; last_name: string; phone: string; job_title?: string | null };
   company_info: { company_name: string; company_address: string };
   submission_count: number;
-  billable_count?: number;
-  billable_total_zar?: number;
   reward_balance?: number;
   reward_lifetime_earned?: number;
   profile_pic?: string | null;
@@ -57,7 +54,7 @@ export const COCKPIT_PALETTE: Palette = {
   borderLight: "#3E3E3E",
   primary: "#F6F6F4",       // ivory ground for primary CTAs
   primaryDark: "#F6F6F4",
-  neon: "#4ADE80",          // success green (billable meta, "active" switch)
+  neon: "#4ADE80",          // success green ("active" switch)
   glow: "#F6F6F4",
   accent: "#60A5FA",
   warning: "#FBBF24",

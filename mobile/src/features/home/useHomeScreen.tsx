@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import * as React from "react";
 import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
@@ -51,7 +52,7 @@ export function useHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const isSuspended = user?.active === false;
-  // When a dealer's account is suspended (billing hold, admin action,
+  // When a dealer's account is suspended (admin action,
   // etc.) they must NOT be able to submit new valuations or place
   // covers. Tapping Get Cover / Give Cover pops a modal offering to
   // WhatsApp the admin directly with a pre-filled enquiry.
@@ -90,10 +91,8 @@ export function useHomeScreen() {
         `Your account is currently suspended, so you can't ${tileLabel === "Get Cover" ? "submit new valuations" : "place covers"} right now.\n\n` +
         `Please contact the TradeAPP administrator to resolve this.`;
       if (Platform.OS === "web") {
-        const ok = globalThis.confirm?.(
-          `${message}\n\nOpen WhatsApp to message admin now?`
-        );
-        if (ok) globalThis.open?.(waUrl, "_blank");
+        void dialog.confirm({ title: "Account suspended", message: `${message}\n\nOpen WhatsApp to message admin now?`,
+          confirmLabel: "WhatsApp Admin", cancelLabel: "Ignore" }).then((ok) => { if (ok) globalThis.open?.(waUrl, "_blank"); });
         return;
       }
       Alert.alert(
@@ -338,7 +337,6 @@ export function useHomeScreen() {
   const quickActions: QuickAction[] = isAdmin
     ? [
         { key: "dealers", label: "Dealers", hint: "Approve, edit & manage accounts", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
-        { key: "billing", label: "Billing", hint: "Invoices, credits & receipts", icon: "cash", to: "/(app)/billing", tint: "#22C55E" },
         { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
         // Submissions tile — replaces the old "History" tile on the
         // admin cockpit (History is already reachable from the bottom
@@ -374,9 +372,7 @@ export function useHomeScreen() {
         //      to /history, which lists their submissions).
         //   2. Get Cover      — submit a new vehicle for cover.
         //   3. Give Cover     — pricing agents queue (managerial only).
-        // Billing has been demoted OUT of tiles and now sits in the
-        // bottom-tab bar for a cleaner primary-action row. The Stock
-        // module was retired in the Feb 2027 Vehicle Detail refresh —
+        // The Stock module was retired in the Feb 2027 Vehicle Detail refresh —
         // deal outcomes now live inline on each vehicle.
         // -------------------------------------------------
         {
@@ -394,10 +390,10 @@ export function useHomeScreen() {
               key: "cover",
               label: "Give Cover",
               hint: coversAvailable != null && coversAvailable > 0
-                ? `${coversAvailable} car${coversAvailable === 1 ? "" : "s"} waiting · R10 each`
+                ? `${coversAvailable} car${coversAvailable === 1 ? "" : "s"} waiting`
                 : coversAvailable === 0
                   ? "No new submissions waiting"
-                  : "Price blind submissions · R10 each",
+                  : "Price blind submissions",
               icon: "shield-checkmark-outline",
               to: "/(app)/cover",
               tint: TILE_TINT_MONO,

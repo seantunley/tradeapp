@@ -66,7 +66,7 @@ export type Snapshot = {
   incidents: Observation[];
   deployment: { version: string | null; region: string | null };
   /** Development cost-control policy reported by the backend. */
-  economy?: { enabled: boolean; billing_interval_seconds: number; background_database_probes?: boolean };
+  economy?: { enabled: boolean; background_database_probes?: boolean };
   /** error: the exception class a failed job ended with. */
   jobs: { id: string; status: string; error?: string; enabled?: boolean; health?: "healthy" | "failed" | "unknown" | "disabled"; health_error?: string | null; last_attempt?: string; last_success?: string; last_finished?: string; next_run?: string | null; in_progress?: boolean; last_error?: string | null; backlog?: number | null }[];
   modules: Record<string, { requests: number; errors: number }>;
