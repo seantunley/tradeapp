@@ -257,6 +257,8 @@ from routes.access_requests import router as access_requests_router  # noqa: E40
 api_router.include_router(access_requests_router)
 from routes.support import router as support_router  # noqa: E402  (#211 step 8)
 api_router.include_router(support_router)
+from routes.scan_events import router as scan_events_router  # noqa: E402  (#261)
+api_router.include_router(scan_events_router)
 api_router.include_router(auth_router)
 api_router.include_router(mfa_router)
 api_router.include_router(passkeys_router)

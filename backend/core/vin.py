@@ -1,6 +1,49 @@
-"""VIN clean-up shared by every place that accepts a VIN."""
+"""VIN clean-up shared by every place that accepts a VIN, and the maker-code check for a VIN read off a photo."""
+from __future__ import annotations
+
+import re
+from typing import Optional
 
 
 def clean_vin(raw) -> str:
     """Trimmed and upper-cased; "" for a missing VIN."""
     return (raw or "").strip().upper()
+
+
+# A VIN's first three characters name its maker (the WMI). Brands common in South Africa, with the makes a disc may
+# print for them (letters only, upper case; a printed make matches when it starts with one). Only codes we are sure
+# of: an unknown code gives no verdict. "JT" covers every Toyota-group code from Japan.
+_MAKERS = {
+    ("TOYOTA", "LEXUS"): ("JT", "AHT", "SB1", "NMT", "MR0"),
+    ("VOLKSWAGEN", "VW"): ("WVW", "WVG", "WV1", "WV2", "AAV"),
+    ("FORD",): ("AFA", "WF0", "1FA", "1FM", "1FT"),
+    ("NISSAN", "DATSUN"): ("JN1", "JN8", "ADN", "SJN", "VSK", "MDH"),
+    ("HYUNDAI",): ("KMH", "MAL", "TMA"),
+    ("KIA",): ("KNA", "KND", "KNE", "U5Y"),
+    ("SUZUKI", "MARUTI"): ("JSA", "JS2", "JS3", "MA3", "TSM"),
+    ("RENAULT", "DACIA"): ("VF1", "UU1", "MEE"),
+    ("BMW",): ("WBA", "WBS", "WBY", "5UX", "5YM"),
+    ("MERCEDES", "MBENZ"): ("WDB", "WDD", "WDC", "WDF", "W1K", "W1N", "W1V"),
+    ("AUDI",): ("WAU", "WA1", "TRU", "WUA"),
+    ("ISUZU",): ("JAA", "JAL", "MPA"),
+    ("MAHINDRA",): ("MA1",),
+    ("GWM", "HAVAL", "GREATWALL"): ("LGW",),
+    ("CHERY", "OMODA", "JAECOO"): ("LVV",),
+    ("HONDA",): ("JHM", "SHH", "MAK", "MRH", "1HG", "2HG"),
+    ("MAZDA",): ("JM1", "JM3", "JMZ"),
+    ("MITSUBISHI",): ("JMB", "JA3", "JA4"),
+    ("OPEL",): ("W0L", "W0V"),
+    ("PEUGEOT",): ("VF3", "VR3"),
+    ("BYD",): ("LGX", "LC0"),
+}
+WMI_MAKES = {code: makes for makes, codes in _MAKERS.items() for code in codes}
+
+
+def wmi_matches_make(vin: Optional[str], make: Optional[str]) -> Optional[bool]:
+    """Whether the VIN's maker code agrees with the make read off the disc; None when either is missing or the
+    code is not one we know (no verdict, not a failure)."""
+    vin, make = clean_vin(vin), re.sub(r"[^A-Z]", "", (make or "").upper())
+    makes = WMI_MAKES.get(vin[:3]) or WMI_MAKES.get(vin[:2])
+    if not makes or not make:
+        return None
+    return make.startswith(makes)
