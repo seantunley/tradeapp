@@ -20,7 +20,8 @@ for nothing, so each job says what kind of wait it needs:
     "always"    its own interval even in economy mode: for work that touches the database only when it has something.
 
 A job that knows its next deadline gives `next_wait` instead (the outbox: the next retry; cover expiry: the next
-cover falling due), and `wake` cuts any wait short (a notice was just queued).
+cover falling due). It may return None to fall back on its schedule for that wait. If it fails, the job is shown
+as failing (not as a healthy pass) and waits its own interval. `wake` cuts any wait short (a notice was just queued).
 
 The wait actually chosen is what is recorded as the job's next run, so the cockpit's "next run" and its overdue mark
 are true in both modes."""
@@ -89,12 +90,18 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
             except Exception as exc:
                 error = type(exc).__name__  # the class only: messages can carry connection strings
                 log.exception("%s failed; it runs again in %s s", actor_name(name), int(every_s))
-            wait, listen = every_s, None
+            wait, listen, chosen = every_s, None, None
             if next_wait is not None:
                 try:
-                    wait = float(await next_wait())
-                except Exception:
+                    chosen = await next_wait()  # None: the job has no deadline of its own this time; its schedule decides
+                except Exception as exc:
+                    # Not a success: the job does not know when it is next due. It says so in the cockpit (the error
+                    # is shown and raises an incident like a failed pass) and tries again after its own interval.
+                    error = error or f"next run unknown: {type(exc).__name__}"
                     log.exception("%s: its next due time could not be read; it runs again in %s s", actor_name(name), int(every_s))
+                    chosen = every_s
+            if chosen is not None:
+                wait = float(chosen)
             elif economy.enabled() and schedule == "shared":
                 wait = economy.until_shared_wake()
             elif economy.enabled() and schedule == "activity" and _activity["count"] == seen and error is None:

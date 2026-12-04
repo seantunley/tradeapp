@@ -48,7 +48,9 @@ export async function endSession() {
 // person signed in now on a report from someone else's screen.
 configureErrorReports(async (body, sameSession) => {
   const captured = authGeneration();
-  const plain: RequestInit = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  // No session unless it is still the right one. "omit" also keeps the browser from adding the session cookie on its
+  // own: on the web the API is the same origin, where fetch sends cookies unless told not to.
+  const plain: RequestInit = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "omit" };
   let init = plain;
   if (sameSession) {
     const withIt = await withSession(plain);
@@ -129,7 +131,8 @@ export async function apiFetch(path: string, { generation, ...options }: Request
   try {
     res = await fetch(`${BASE_URL}${path}`, init);
   } catch (e: any) {
-    if (e?.name !== "AbortError") reportError("request", e, { action, status: 0 });
+    // the report belongs to the session the request was sent with, even if someone else has signed in since
+    if (e?.name !== "AbortError") reportError("request", e, { action, status: 0, session: asked });
     throw e;
   }
   const text = await res.text();
@@ -146,7 +149,7 @@ export async function apiFetch(path: string, { generation, ...options }: Request
       onUnauthorized?.(data?.detail);
     }
     if (res.status >= 500) {
-      reportError("request", data?.detail || `HTTP ${res.status}`, { action, status: res.status, requestId: res.headers?.get?.("x-request-id") || "" });
+      reportError("request", data?.detail || `HTTP ${res.status}`, { action, status: res.status, requestId: res.headers?.get?.("x-request-id") || "", session: asked });
     }
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
