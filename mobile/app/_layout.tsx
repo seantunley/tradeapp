@@ -13,7 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
-import { openPendingPushEvent, openPushEvent } from "@/src/features/notifications/pushOpen";
+import { noteLaunchTap, notePushTap, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
@@ -137,14 +137,10 @@ function RootNavigation() {
     }
   }, [user, loading, segments, router]);
 
-  // A notification tapped while signed out opens right after the sign-in, once the redirect above has settled.
-  useEffect(() => {
-    if (loading || !user) return;
-    const t = setTimeout(() => {
-      void openPendingPushEvent((url) => (url.startsWith("http") ? Linking.openURL(url) : router.push(url as any)));
-    }, 400);
-    return () => clearTimeout(t);
-  }, [user?.id, loading, router]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
+  // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
+  usePushOpen(!loading && !!user && segments[0] === "(app)", user?.id,
+    (url) => (url.startsWith("https://") ? Linking.openURL(url) : router.push(url as any)));
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }
@@ -156,7 +152,6 @@ function ThemedStatusBar() {
 
 export default function RootLayout() {
   const [loaded, error] = useIconFonts();
-  const router = useRouter();
 
   useEffect(() => {
     if (loaded || error) {
@@ -181,9 +176,9 @@ export default function RootLayout() {
   useEffect(() => {
     // A notification carries only an event id. Its details come from the server with the current session, so a
     // notification delivered late, or to a phone or browser now signed in as someone else, opens nothing (#37 RR-7).
-    // Signed out (or the session ran out): kept and opened right after the next sign-in (pushOpen.ts).
-    const openEvent = (eventId: unknown) =>
-      openPushEvent(eventId, (url) => (url.startsWith("http") ? Linking.openURL(url) : router.push(url as any)));
+    // Every tap is kept first and opened by RootNavigation once the app is ready (pushOpen.ts); signed out, that is
+    // right after the next sign-in.
+    const openEvent = (eventId: unknown) => { void notePushTap(eventId); };
     if (Platform.OS === "web") {
       // Web push (#178): the service worker opens the app with ?push_event=<id>, or messages an open window.
       if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
@@ -204,7 +199,7 @@ export default function RootLayout() {
     const openNotification = (response: Notifications.NotificationResponse | null) =>
       openEvent(((response?.notification.request.content.data as any) || {}).event_id);
     const tapSub = Notifications.addNotificationResponseReceivedListener(openNotification);
-    Notifications.getLastNotificationResponseAsync().then(openNotification);
+    void noteLaunchTap(Notifications); // the tap that launched the app: kept once, then consumed
 
     // Denied-permission weekly nudge — when the user has denied push
     // permission and can no longer be re-prompted (`canAskAgain === false`),
@@ -245,7 +240,7 @@ export default function RootLayout() {
     return () => {
       tapSub.remove();
     };
-  }, [router]);
+  }, []);
 
   // Do NOT block the whole tree on font loading — on slow networks the CDN
   // icon fonts can take 20+ seconds. Render the app immediately; icons will
