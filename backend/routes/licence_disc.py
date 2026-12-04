@@ -26,6 +26,120 @@ router = APIRouter()
 
 
 GEMINI_ENABLED = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+DECODE_BUDGET_S = 6.0  # no new view of the photo is started after this (one already started finishes)
+# Larger photos are refused before they are decoded. Not 24 MP: an iPhone 15's default photo is 24.5 MP and 48/50 MP
+# phone modes exist. A JPEG this size is decoded at half size (draft), ~37 MB; a PNG in full, ~150 MB.
+MAX_PHOTO_PIXELS = 50_000_000
+WORK_EDGE = 2400  # a photo is read at most this size (long edge)
+DECODE_SLOTS = 2  # photos decoded at once; each holds one working copy (≤ 2400x2400 RGB, ~17 MB) and its views
+DECODE_WAIT_S = 3.0  # a photo waits this long for a slot before "busy, try again"
+DECODE_QUEUE = 6  # photos waiting for a slot at most; more are told "busy" at once
+_slots = asyncio.Semaphore(DECODE_SLOTS)
+_waiting = 0
+
+
+async def _in_decoder(fn, *args):
+    """Run fn(*args) on a worker thread in one of DECODE_SLOTS. A full queue, or no slot within DECODE_WAIT_S: 503.
+    The slot is freed when the thread finishes, even if the request is gone by then."""
+    global _waiting
+    if _waiting >= DECODE_QUEUE:
+        raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
+    _waiting += 1
+    try:
+        await asyncio.wait_for(_slots.acquire(), DECODE_WAIT_S)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
+    finally:
+        _waiting -= 1
+    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    work.add_done_callback(lambda _: _slots.release())
+    return await asyncio.shield(work)
+
+
+def _load_photo(img_bytes: bytes, edge: int = WORK_EDGE):
+    """The photo upright (EXIF rotation applied), RGB, at most `edge` on its long side. Its size is read from the
+    header first: over MAX_PHOTO_PIXELS is refused (413) before decoding, as is anything that isn't an image (422)."""
+    from io import BytesIO
+    from PIL import Image as PILImage, ImageOps
+    try:
+        img = PILImage.open(BytesIO(img_bytes))
+        w, h = img.size
+    except PILImage.DecompressionBombError:
+        w, h = MAX_PHOTO_PIXELS, 2
+    except Exception:
+        raise HTTPException(422, "That file isn't a photo that can be read. Take or choose a photo of the disc.")
+    if w * h > MAX_PHOTO_PIXELS:
+        raise HTTPException(413, "That photo is too large. Retake it with the normal camera, or choose a smaller one.")
+    try:
+        img.draft("RGB", (edge, edge))  # JPEG: decode straight at a reduced size where it can
+        img = ImageOps.exif_transpose(img).convert("RGB")  # .convert() alone ignores EXIF: a portrait photo lay sideways
+    except Exception:
+        raise HTTPException(422, "That photo couldn't be read. Take or choose another photo of the disc.")
+    img.thumbnail((edge, edge), PILImage.LANCZOS)
+    return img
+
+
+def _read_disc(img) -> Optional[str]:
+    """A PDF-417 in `img` that reads as a licence disc (a VIN or a registration), or None: any other barcode is no
+    reason to stop looking."""
+    import zxingcpp
+    for hit in zxingcpp.read_barcodes(img, formats=zxingcpp.BarcodeFormat.PDF417):
+        parsed = _parse_license_disk_string(hit.text) if "%" in hit.text else {}
+        if any(parsed.get(k) for k in ("vin", "licenseNumber", "registerNumber")):
+            return hit.text
+    return None
+
+
+def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S) -> Optional[str]:
+    """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
+    Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; then those that
+    rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
+    sharpened copies (glare, dull light, slight blur), a half-size copy (noise) and the middle turned ±5°. Each view
+    is made only once the one before has been read, and none is started after `budget_s`."""
+    import time
+    from PIL import Image as PILImage, ImageFilter, ImageOps
+    img = _load_photo(img_bytes)
+    deadline = time.monotonic() + budget_s
+
+    def _enlarged(i):
+        return i.resize((i.width * 2, i.height * 2), PILImage.LANCZOS) if max(i.size) < 1600 else i
+
+    def _views():
+        for angle in (0, 90, 180, 270):
+            turned = img.rotate(angle, expand=True) if angle else img
+            yield turned
+            if max(turned.size) < 1600:
+                yield _enlarged(turned)
+        w, h = img.size
+        middle = _enlarged(img.crop((w // 5, h // 5, w - w // 5, h - h // 5)))
+        yield middle
+        for i in (img, middle):
+            grey = ImageOps.autocontrast(i.convert("L"), cutoff=1)
+            yield grey.filter(ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
+        yield img.resize((w // 2, h // 2), PILImage.BOX)  # averages out sensor noise
+        for angle in (5, -5):  # a disc photographed a little crooked
+            yield middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
+
+    try:
+        views = _views()
+        while time.monotonic() < deadline:  # checked before each view is made
+            view = next(views, None)
+            if view is None:
+                break
+            text = _read_disc(view)
+            if text:
+                return text
+    except Exception:
+        logger.exception("zxing barcode decode threw; falling back to OCR")
+    return None
+
+
+def _ocr_jpeg(img_bytes: bytes) -> bytes:
+    """The photo for the AI text reader: upright, at most 1600 px (a smaller, cheaper request), JPEG."""
+    from io import BytesIO
+    buf = BytesIO()
+    _load_photo(img_bytes, 1600).save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
 
 
 @router.post("/vehicles/license-disk/decode")
@@ -60,52 +174,9 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
         except Exception:
             raise HTTPException(400, "image_base64 is not valid base64")
 
-        # ---- Stage 1: PDF-417 barcode decode (image work on a worker thread: CPU-bound) ----
-        def _decode_barcode(img_bytes):
-            try:
-                import zxingcpp
-                from PIL import Image as PILImage, ImageOps
-                from io import BytesIO
-                pil_img = PILImage.open(BytesIO(img_bytes)).convert("RGB")
-                # Normalise iOS/Android EXIF rotation into pixel space before any
-                # decoder sees the image — Pillow's `.convert()` does NOT apply
-                # EXIF Orientation on its own, which left disc photos shot in
-                # portrait-on-landscape-sensor appearing sideways to zxing.
-                pil_img = ImageOps.exif_transpose(pil_img)
-
-                def _try_barcode(img):
-                    hits = zxingcpp.read_barcodes(img)
-                    if hits:
-                        return hits
-                    w, h = img.size
-                    if max(w, h) < 1600:
-                        up = img.resize((w * 2, h * 2), PILImage.LANCZOS)
-                        hits = zxingcpp.read_barcodes(up)
-                        if hits:
-                            return hits
-                    return []
-
-                # Try the image as-is, then rotate 90°/180°/270° until a PDF-417
-                # start pattern lines up with zxing's row scanner. Four passes
-                # of zxing on a resized disc photo takes ~40–60 ms total — far
-                # cheaper than falling through to the LLM OCR path.
-                results = _try_barcode(pil_img)
-                if not results:
-                    for angle in (90, 180, 270):
-                        rotated = pil_img.rotate(angle, expand=True)
-                        results = _try_barcode(rotated)
-                        if results:
-                            break
-                if results:
-                    pdf417 = [r for r in results if str(getattr(r, "format", "")).lower().replace("-", "") in ("pdf417", "pdf_417")]
-                    chosen = (pdf417 or results)[0]
-                    return chosen.text if hasattr(chosen, "text") else str(chosen)
-            except Exception:
-                logger.exception("zxing barcode decode threw; falling back to OCR")
-
-            return None
-
-        raw = await asyncio.to_thread(_decode_barcode, img_bytes)
+        # ---- Stage 1: PDF-417 barcode decode (on a worker thread, a bounded number at once: CPU and memory) ----
+        # A photo too large or not an image is refused here (413/422), before the text reader.
+        raw = await _in_decoder(_decode_barcode, img_bytes)
 
         # ---- Stage 2: LLM vision OCR fallback ----
         if not raw and not GEMINI_ENABLED:
@@ -116,27 +187,8 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
             logger.info("No PDF-417 barcode detected — falling back to LLM OCR")
             ocr_used = True
             try:
-                # Down-scale huge phone photos to keep the LLM payload
-                # small (Gemini vision handles up to ~1600px on the long
-                # edge just fine and cuts round-trip cost noticeably).
-                try:
-                    from PIL import Image as PILImage, ImageOps
-                    from io import BytesIO
-                    pil_img = PILImage.open(BytesIO(img_bytes)).convert("RGB")
-                    # Same EXIF normalisation as Stage 1 so Gemini sees the
-                    # disc upright. Gemini is rotation-tolerant on its own
-                    # but costs us less if we hand it already-rotated input.
-                    pil_img = ImageOps.exif_transpose(pil_img)
-                    w, h = pil_img.size
-                    if max(w, h) > 1600:
-                        scale = 1600.0 / max(w, h)
-                        pil_img = pil_img.resize((int(w * scale), int(h * scale)), PILImage.LANCZOS)
-                    buf = BytesIO()
-                    pil_img.save(buf, format="JPEG", quality=85)
-                    img_bytes_small = buf.getvalue()
-                except Exception:
-                    logger.warning("decode_license_disk: handled failure, continuing with: img_bytes_small = img_bytes", exc_info=True)
-                    img_bytes_small = img_bytes  # Best effort
+                # The photo already passed _load_photo's checks; scaled down on a worker thread, in a decoder slot.
+                img_bytes_small = await _in_decoder(_ocr_jpeg, img_bytes)
 
                 b64_small = base64.b64encode(img_bytes_small).decode("ascii")
                 from llm_compat import ImageContent
