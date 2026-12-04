@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Optional
 
 from pydantic import BaseModel
@@ -21,15 +22,45 @@ class LicenseDiskDecodeRequest(BaseModel):
 
 
 HEADER = "MVL1CC"
-# Where each field sits in the standard disc string split on "%": [0] empty, [1] the MVL1CC header, [2]-[4] issuer
-# fields, then these, then an empty field at the end (16 in all). Confirmed on a real disc, 4 Dec 2026 (#262). The
-# date of test is printed on the disc but is not in the barcode.
+# The standard disc string split on "%" has exactly 16 fields: [0] empty, [1] the MVL1CC header, [2]-[4] issuer
+# fields, then these, then [15] empty. Confirmed on a real disc, 4 Dec 2026 (#262). The date of test is printed on the
+# disc but is not in the barcode.
+FIELD_COUNT = 16
 POSITIONS = {"discNumber": 5, "licenseNumber": 6, "registerNumber": 7, "description": 8, "make": 9, "model": 10,
              "colour": 11, "vin": 12, "engineNo": 13, "expiryDate": 14}
 VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$", re.I)
 DATE_RE = re.compile(r"^\d{4}[-/]\d{2}[-/]\d{2}$")
+# The shape each positional field must have (description and colour: their English half); a field that doesn't fit
+# is left out, never guessed from elsewhere in the string.
+FIELD_RE = {k: re.compile(p, re.I) for k, p in {
+    "discNumber": r"^[A-Z0-9]{4,20}$",
+    "licenseNumber": r"^[A-Z0-9][A-Z0-9 -]{1,11}$",
+    "registerNumber": r"^[A-Z0-9]{4,12}$",
+    "description": r"^[A-Z][A-Z0-9 ().,-]{0,59}$",
+    "make": r"^[A-Z][A-Z0-9 .&-]{0,29}$",
+    "model": r"^[A-Z0-9][A-Z0-9 ./()+&-]{0,39}$",
+    "colour": r"^[A-Z][A-Z -]{1,29}$",
+    "vin": VIN_RE.pattern,
+    "engineNo": r"^[A-Z0-9][A-Z0-9-]{2,24}$",
+}.items()}
 # Makes shown in capitals; every other make is title-cased ("LAND ROVER" -> "Land Rover").
 CAPITAL_MAKES = {"BMW", "VW", "GWM", "MINI", "DS", "BYD", "JAC", "BAIC", "MG", "GAC", "DAF", "MAN", "UD"}
+# The pattern matching's vocabularies (strings not in the standard layout).
+COLOURS = {
+    "WHITE", "BLACK", "SILVER", "GREY", "GRAY", "RED", "BLUE", "GREEN", "YELLOW", "GOLD", "BROWN", "BEIGE", "ORANGE",
+    "PURPLE", "MAROON", "BURGUNDY", "PINK", "BRONZE", "NAVY", "CHAMPAGNE", "CREAM", "TAN",
+}
+# SA discs print the make as ONE %-token even when it's multi-word; matched upper-case, single-spaced.
+KNOWN_MAKES = {
+    "TOYOTA", "VOLKSWAGEN", "VW", "FORD", "BMW", "MERCEDES", "HYUNDAI", "KIA", "NISSAN", "MAZDA", "HONDA", "SUZUKI", "AUDI",
+    "SUBARU", "MITSUBISHI", "LEXUS", "PORSCHE", "MINI", "JEEP", "JAGUAR", "VOLVO", "PEUGEOT", "RENAULT", "CITROEN", "FIAT",
+    "OPEL", "CHEVROLET", "ISUZU", "DAIHATSU", "HAVAL", "GWM", "CHERY", "TATA", "MAHINDRA", "SEAT", "SKODA", "DODGE",
+    "CADILLAC", "FERRARI", "LAMBORGHINI", "MASERATI", "BENTLEY",
+    "BYD", "OMODA", "JAECOO", "JAC", "BAIC", "FOTON", "CHANGAN", "GEELY", "JETOUR", "PROTON", "MG", "GAC", "CUPRA",
+    "SMART", "IVECO", "HINO", "SCANIA", "MAN", "DAF", "UD", "FUSO",
+    "LAND ROVER", "RANGE ROVER", "MERCEDES BENZ", "MERCEDES-BENZ", "ALFA ROMEO", "GREAT WALL", "ASTON MARTIN",
+    "ROLLS ROYCE", "ROLLS-ROYCE", "MINI COOPER",
+}
 
 
 def _make_display(make: str) -> str:
@@ -37,49 +68,59 @@ def _make_display(make: str) -> str:
     return make if make in CAPITAL_MAKES else make.title()
 
 
-def _parse_by_position(raw: str) -> dict:
-    """The fields of a standard disc string, read by position; {} when the string is not in the standard layout.
-    Format checks still apply: a VIN or expiry date in the wrong shape is left out (the pattern matching may find it)."""
-    fields = [" ".join(f.split()) for f in (raw or "").split("%")]
-    start = next((i for i, f in enumerate(fields[:2]) if f.upper().startswith(HEADER)), None)  # leading "%" or not
-    if start is None or len(fields) < start + max(POSITIONS.values()):
-        return {}
-    got = {k: fields[p + start - 1] for k, p in POSITIONS.items()}
-    if not (VIN_RE.match(got["vin"]) or DATE_RE.match(got["expiryDate"])):
-        return {}  # a header but not this layout: leave it to the pattern matching
+def _real_date(s: str) -> Optional[str]:
+    """`YYYY-MM-DD` (or with slashes) when it is a real calendar date, else None (2026-02-30 is not)."""
+    if not DATE_RE.match(s):
+        return None
+    try:
+        return date(int(s[:4]), int(s[5:7]), int(s[8:10])).isoformat()
+    except ValueError:
+        return None
+
+
+def standard_fields(raw: str) -> Optional[list]:
+    """The 16 fields (whitespace squashed) of a string in the exact standard layout, else None: the header in field
+    1, empty fields at both ends, a VIN-shaped field 12 and a real date in field 14. Anything shifted, truncated or
+    extended is not standard."""
+    fields = [" ".join(f.split()) for f in (raw or "").strip().split("%")]
+    if (len(fields) != FIELD_COUNT or fields[0] or fields[-1] or not fields[1].upper().startswith(HEADER)
+            or not VIN_RE.match(fields[POSITIONS["vin"]]) or not _real_date(fields[POSITIONS["expiryDate"]])):
+        return None
+    return fields
+
+
+def _parse_by_position(raw: str) -> Optional[dict]:
+    """The fields of a standard disc string, read by position, each checked against its shape; None when the string
+    is not in the standard layout."""
+    fields = standard_fields(raw)
+    if fields is None:
+        return None
     out: dict = {}
-    for k, v in got.items():
-        if k == "vin" and not VIN_RE.match(v) or k == "expiryDate" and not DATE_RE.match(v):
-            continue
+    for k, p in POSITIONS.items():
+        v = fields[p]
         if k in ("description", "colour"):
-            v = v.split("/", 1)[0].strip().title()  # bilingual "White / Wit": the English half
-        elif k == "make":
-            v = _make_display(v)
-        elif k == "expiryDate":
-            v = v.replace("/", "-")
-        else:
-            v = v.upper()
-        if v:
-            out[k] = v
+            v = v.split("/", 1)[0].strip()  # bilingual "White / Wit": the English half
+        if k == "expiryDate":
+            out[k] = _real_date(v)
+            continue
+        if not v or not FIELD_RE[k].match(v):
+            continue
+        out[k] = v.title() if k in ("description", "colour") else _make_display(v) if k == "make" else v.upper()
     return out
 
 
 def _parse_license_disk_string(raw: str) -> dict:
     """Parse a decoded SA licence-disc PDF-417 string into structured fields.
 
-    A standard string (MVL1CC header) is read by position; the pattern matching fills only the fields the positions
-    left empty, and never with a value that is already another field's. Any other string uses the pattern matching
-    alone. The app's offline parser (mobile/src/utils/licenseDisk.ts) mirrors this; both are tested against
-    tests_docstore/fixtures/licence_discs.json.
+    A string in the exact standard layout (standard_fields) is read by position only: a field that is empty or the
+    wrong shape stays absent. Any other string uses the pattern matching. The app's offline parser
+    (mobile/src/utils/licenseDisk.ts) mirrors this; both are tested against tests_docstore/fixtures/licence_discs.json.
     """
-    out = _parse_by_pattern(raw)
-    pos = _parse_by_position(raw)
-    if pos:
-        taken = set(pos.values())
-        out = {k: v for k, v in out.items() if v not in taken and k != "registration"}
-        out.update(pos)
-        if out.get("registerNumber"):
-            out["registration"] = out["registerNumber"]  # legacy alias
+    out = _parse_by_position(raw)
+    if out is None:
+        return _parse_by_pattern(raw)
+    if out.get("registerNumber"):
+        out["registration"] = out["registerNumber"]  # legacy alias
     return out
 
 
@@ -127,11 +168,8 @@ def _parse_by_pattern(raw: str) -> dict:
     # labelled it `expiryDate` which meant the test date was silently
     # discarded on discs that carry both. Collect ALL YYYY-MM-DD tokens
     # then assign by chronological order.
-    date_re = re.compile(r"^\d{4}[-/]\d{2}[-/]\d{2}$")
-    all_dates: list[str] = []
-    for t in tokens:
-        if date_re.match(t):
-            all_dates.append(t.replace("/", "-"))
+    date_re = DATE_RE
+    all_dates: list[str] = [d for d in map(_real_date, tokens) if d]  # real calendar dates only
     # Dedupe preserving order.
     seen: set = set()
     dates_ordered: list[str] = []
@@ -152,12 +190,7 @@ def _parse_by_pattern(raw: str) -> dict:
     # Colour — known SA vocabulary. SA discs often print bilingual
     # "Silver / Silwer" or "Black / Swart" as a SINGLE token; strip
     # anything after a `/` before matching.
-    colours = {
-        "WHITE", "BLACK", "SILVER", "GREY", "GRAY", "RED", "BLUE",
-        "GREEN", "YELLOW", "GOLD", "BROWN", "BEIGE", "ORANGE",
-        "PURPLE", "MAROON", "BURGUNDY", "PINK", "BRONZE", "NAVY",
-        "CHAMPAGNE", "CREAM", "TAN",
-    }
+    colours = COLOURS
     for t in tokens:
         head = t.split("/", 1)[0].strip().upper()
         if head in colours:
@@ -171,23 +204,7 @@ def _parse_by_pattern(raw: str) -> dict:
     # through, cascading into model-detection also missing. Match
     # against a widened set that includes the common multi-word SA
     # makes explicitly.
-    known_makes = {
-        # Single-word
-        "TOYOTA", "VOLKSWAGEN", "VW", "FORD", "BMW", "MERCEDES",
-        "HYUNDAI", "KIA", "NISSAN", "MAZDA", "HONDA", "SUZUKI", "AUDI",
-        "SUBARU", "MITSUBISHI", "LEXUS", "PORSCHE", "MINI", "JEEP",
-        "JAGUAR", "VOLVO", "PEUGEOT", "RENAULT", "CITROEN", "FIAT",
-        "OPEL", "CHEVROLET", "ISUZU", "DAIHATSU", "HAVAL", "GWM",
-        "CHERY", "TATA", "MAHINDRA", "SEAT", "SKODA", "DODGE", "CADILLAC",
-        "FERRARI", "LAMBORGHINI", "MASERATI", "BENTLEY",
-        "BYD", "OMODA", "JAECOO", "JAC", "BAIC", "FOTON", "CHANGAN", "GEELY",
-        "JETOUR", "PROTON", "MG", "GAC", "CUPRA", "SMART", "IVECO", "HINO",
-        "SCANIA", "MAN", "DAF", "UD", "FUSO",
-        # Multi-word (upper-case normalised, single-space separator)
-        "LAND ROVER", "RANGE ROVER", "MERCEDES BENZ", "MERCEDES-BENZ",
-        "ALFA ROMEO", "GREAT WALL", "ASTON MARTIN", "ROLLS ROYCE",
-        "ROLLS-ROYCE", "MINI COOPER",
-    }
+    known_makes = KNOWN_MAKES
     make_idx = -1
     for i, t in enumerate(tokens):
         # Normalise double-spaces + case for membership check.
