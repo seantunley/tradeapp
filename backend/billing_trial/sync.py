@@ -51,8 +51,10 @@ def to_event(entry: dict, ready: set[str]) -> dict | None:
     dealership = doc.get(rule["dealership_field"]) if rule else None
     if dealership not in ready:
         return None
+    # To the millisecond: Lago ignores an event dated before its subscription started, and a whole-second timestamp
+    # can fall just before a subscription made in the same second.
     event = {"transaction_id": entry["id"], "code": rule["code"], "external_subscription_id": subscription_id(dealership),
-             "timestamp": int(datetime.fromisoformat(entry["at"]).timestamp())}
+             "timestamp": round(datetime.fromisoformat(entry["at"]).timestamp(), 3)}
     if rule["property_field"] and doc.get(rule["property_field"]):
         event["properties"] = {"report_type": str(doc[rule["property_field"]])[:100]}
     return event
@@ -92,7 +94,15 @@ async def _save_cursor(seq: int) -> None:
     await db[STATE].update_one({"id": "cursor"}, {"$set": {"seq": seq}}, upsert=True)
 
 
-async def _ready_dealerships(lago: Lago, allow: list[str]) -> set[str]:
+async def _since(at: int) -> str:
+    """When the audit entry at the cursor was written: a new subscription starts then, so every event sent for it
+    (all after the cursor) falls inside it. Lago ignores events dated before a subscription's start."""
+    rows = await _fetch("SELECT doc->>'at' AS at FROM {tbl} WHERE seq <= $1 ORDER BY seq DESC LIMIT 1", at)
+    start = datetime.fromisoformat(rows[0]["at"]) if rows and rows[0]["at"] else datetime.now(timezone.utc)
+    return (start - timedelta(seconds=1)).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+async def _ready_dealerships(lago: Lago, allow: list[str], at: int) -> set[str]:
     """Allowlisted dealerships with a Lago customer and subscription, setting up the missing ones. Only the id and
     the trading name go to Lago: no email, phone, people's names or VAT numbers."""
     done = {r["dealership_id"] for r in await db[STATE].find(
@@ -105,7 +115,8 @@ async def _ready_dealerships(lago: Lago, allow: list[str]) -> set[str]:
             continue
         await lago.upsert_customer(customer_payload(dealership_id, d.get("name")))
         await lago.create_subscription({"external_customer_id": dealership_id, "plan_code": config.PLAN_CODE,
-                                        "external_id": subscription_id(dealership_id)})
+                                        "external_id": subscription_id(dealership_id),
+                                        "subscription_at": await _since(at)})
         await db[STATE].update_one({"id": f"customer:{dealership_id}"},
                                    {"$set": {"kind": "customer", "dealership_id": dealership_id,
                                              "subscribed_at": governance.now_iso()}}, upsert=True)
@@ -127,7 +138,7 @@ async def run_pass(lago: Lago) -> None:
             at = rows[0]["seq"]
             await _save_cursor(at)
         # The cursor moves on even with an empty allowlist, so a dealership added later counts from then.
-        ready = await _ready_dealerships(lago, config.dealerships())
+        ready = await _ready_dealerships(lago, config.dealerships(), at)
         upto = await _settled_seq(at)
         for _ in range(MAX_PAGES):
             rows = await _page(at, upto) if at < upto else []

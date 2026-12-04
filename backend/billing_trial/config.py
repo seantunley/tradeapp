@@ -16,9 +16,12 @@ MAPPING = {
 
 
 def enabled() -> bool:
-    """On only when switched on and Lago's address and key are both set."""
+    """On only when switched on and Lago's address and key are both set. On a production-mode server (the hosted
+    development site runs as one) the address must be https, so the API key never travels unencrypted."""
+    url = api_url()
+    secure = url.startswith("https://") or os.environ.get("APP_ENV", "").strip().lower() != "production"
     return (os.environ.get("LAGO_TRIAL_ENABLED", "").strip().lower() == "true"
-            and bool(api_url()) and bool(api_key()))
+            and bool(url) and bool(api_key()) and secure)
 
 
 def api_url() -> str:

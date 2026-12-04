@@ -66,6 +66,28 @@ To stop counting a dealership, take its id out of `LAGO_TRIAL_DEALERSHIPS` and r
 - **Signed webhooks.** A webhook must carry a valid `X-Lago-Signature` (HMAC-SHA256 of the body with the organisation's key, base64), checked in constant time. Unsigned, wrongly signed or JWT-signed requests get 401. Bodies over 256 KB get 413.
 - **Each webhook kept once.** Webhooks are kept by `X-Lago-Unique-Key`. A retry or a replay answers 200 and stores nothing new. Only the webhook type, the object type, the Lago object id, the key and the time received are kept.
 - **Admin only status.** The status endpoint needs an admin. It shows no keys and no addresses.
+- **HTTPS only.** On a production-mode server (the hosted development site is one), the trial stays off unless `LAGO_API_URL` starts with `https://`, so the API key never travels unencrypted.
+- **No usage before the start.** Lago ignores events dated before a subscription starts. A new subscription therefore starts when the audit entry at the cursor was written, and event times are sent to the millisecond.
+
+## Where Lago runs
+
+- **Its own Railway project, `tradeapp-billing-trial`.** It is separate from TradeAPP's `tradeapp-dev` project, in the same region (EU West).
+- **Services:**
+  - `lago-api`, `lago-worker` and `lago-clock` run `getlago/api:v1.57.0`;
+  - `lago-front` runs `getlago/front:v1.57.0`;
+  - `Postgres` runs `getlago/postgres-partman:15.0-alpine` (Lago's own image; its schema needs pg_partman);
+  - `Redis` is Railway's managed Redis, password-protected.
+- **Public addresses:** only the API and the web screen have one, both HTTPS. Postgres and Redis are reachable on Railway's private network only (no TCP proxy).
+- **Settings:** public sign-up off (`LAGO_DISABLE_SIGNUP=true`); the Sidekiq web panel off; telemetry off; PDF generation off. The first organisation and its admin are created from settings at start-up (`LAGO_CREATE_ORG`). Every secret was generated once and lives only in Railway's variables.
+- **Cost cap:** each service has a CPU and memory limit (API and worker 1 vCPU / 1 GB, clock and web screen 0.5 / 0.5, Postgres 1 / 1, Redis 0.5 / 0.5).
+
+**Checked live on 4 December 2026:**
+- the API's health check answers v1.57.0;
+- a public sign-up attempt is refused (`signup_disabled`);
+- the Sidekiq panel answers 404;
+- the API refuses calls without a key (401);
+- `setup_lago.py` created the four metrics and the plan, and a second run created nothing;
+- a pass of this module against a throwaway database sent four events, and Lago counted exactly one of each metric. The test customer was then removed from Lago.
 
 ## Performance
 
@@ -85,6 +107,7 @@ To stop counting a dealership, take its id out of `LAGO_TRIAL_DEALERSHIPS` and r
 5. In `backend/.env.example`, delete the "Lago billing trial" block.
 6. Remove the five `LAGO_` settings from the backend service.
 7. Optional: drop the `billing_trial_state` and `billing_trial_webhooks` collections. Nothing else reads them.
+8. Delete the Railway project `tradeapp-billing-trial`. That removes Lago, its database and its Redis. Nothing in `tradeapp-dev` depends on it.
 
 The app needs nothing else. No other code imports the trial.
 

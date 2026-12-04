@@ -112,8 +112,13 @@ def test_pass_maps_allowlisted_usage_and_moves_the_cursor_on_success(monkeypatch
     assert all(a == "Bearer test-api-key" for _, _, a in fake.calls)
     customer = fake.calls[0][1]["customer"]
     assert customer == {"external_id": "DA", "name": "A Motors", "currency": "ZAR", "country": "ZA"}  # nothing personal
-    assert fake.calls[1][1] == {"subscription": {"external_customer_id": "DA", "plan_code": "tradeapp_trial",
-                                                 "external_id": "trial-DA"}}
+    subscription = fake.calls[1][1]["subscription"]
+    started = subscription.pop("subscription_at")
+    assert subscription == {"external_customer_id": "DA", "plan_code": "tradeapp_trial", "external_id": "trial-DA"}
+    # It starts no later than any event sent for it: Lago ignores events dated before a subscription's start.
+    from datetime import datetime
+    assert all(datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp() <= e["timestamp"]
+               for e in fake.calls[2][1]["events"])
     events = {e["transaction_id"]: e for e in fake.calls[2][1]["events"]}
     assert set(events) == set(audit_ids.values())  # transaction_id = the audit entry's id; DB's car is not sent
     by_entity = {k: events[v] for k, v in audit_ids.items()}
@@ -121,7 +126,8 @@ def test_pass_maps_allowlisted_usage_and_moves_the_cursor_on_success(monkeypatch
         "s1": "submission_created", "r1": "vehicle_report_ordered", "v1": "vin_report_ordered", "c1": "cover_placed"}
     assert by_entity["r1"]["properties"] == {"report_type": "outvin_spec"}
     assert by_entity["v1"]["properties"] == {"report_type": "kredo_vin"}
-    assert all(e["external_subscription_id"] == "trial-DA" and isinstance(e["timestamp"], int) for e in events.values())
+    # Millisecond timestamps: a whole second could fall just before a subscription made in the same second.
+    assert all(e["external_subscription_id"] == "trial-DA" and isinstance(e["timestamp"], float) for e in events.values())
     assert start < after and after <= top
     assert sync.STATUS["sent"] == 4 and sync.STATUS["circuit"] == "closed"
 
@@ -266,3 +272,11 @@ def test_status_is_admin_only_and_holds_no_secrets(monkeypatch):
     assert body["enabled"] is True and body["allowlist_size"] == 1 and body["circuit"] == "closed"
     assert {"cursor", "last_pass_at", "sent", "failed", "last_error", "recent_webhooks"} <= set(body)
     assert "test-api-key" not in admin.text and SECRET not in admin.text and "lago.test" not in admin.text
+
+
+def test_a_production_server_needs_https_to_lago(monkeypatch):
+    from billing_trial import config
+    _env(monkeypatch, APP_ENV="production", LAGO_API_URL="http://lago.example")
+    assert config.enabled() is False  # the API key would travel unencrypted
+    monkeypatch.setenv("LAGO_API_URL", "https://lago.example")
+    assert config.enabled() is True
