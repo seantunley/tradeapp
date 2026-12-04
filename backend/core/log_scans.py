@@ -19,12 +19,14 @@ One pass at a time, and a pass is one transaction. A database lock lets one pass
 has read commit together or not at all: there is no moment where a finding exists and its e-mail was never queued.
 
 Each rule keeps its own place in each stream of events it reads (`cursors` in the state row), moved on only when
-the rule ran and its findings were stored. A place is a time and a record id, so events with the same timestamp are
-never read twice or skipped, however many there are. Each event is read once: there is no overlap between passes, so
-nothing is counted twice. To leave room for a transaction that commits a little late, a pass reads only events at
-least SETTLE_S old; newer ones wait for the next pass (and the job comes back for them). After downtime a rule reads
-on from where it stopped, oldest first; if there is more than one pass can read, it stops at the last event it read
-and continues next pass, and the pass reports that rule as behind.
+the rule ran and its findings were stored. The audit trail and the system log record, on every row, the transaction
+that inserted it (docstore.COMMIT_ORDERED), and a place is a position in the order those transactions finished. A
+pass reads only rows from transactions that had finished when it began (below the oldest one still running). So a
+row is never passed over because its transaction committed late: a slow transaction, a database that was down, or
+an audit event written later by the retry queue with its original time, is read by the first pass after it lands.
+Each row is read once, so nothing is counted twice. After downtime a rule reads on from where it stopped; if there
+is more than one pass can read, it stops at the last row it read and continues next pass, and the pass reports that
+rule as behind.
 
 Rules that look at a fixed window (failed sign-ins in the last 15 minutes, errors in the last hour, downloads in
 the last day) would miss an incident that came and went while scans were not running. So after a gap they are run
@@ -32,8 +34,8 @@ once for each window they missed, oldest first (up to MAX_CATCH_UP windows; more
 that hits its read limit is reported as capped. All of this is in the pass result and the findings summary, so
 incomplete coverage is shown.
 
-Limit: an event whose transaction takes longer than SETTLE_S to commit after its time was set can be read past. The
-audit trail's own seals have the same limit and an hourly pass that picks such entries up; the scans do not.
+The outbox's given-up notices are not read by position: each is marked as reported, in the same savepoint as its
+finding.
 
 Counters kept in a server's memory (lost audit events, refusals before the audit layer) are compared with the
 previous reading in the same server's memory, never with a stored one: a stored reading would be another server's,
@@ -77,7 +79,6 @@ REFUSALS_A_PASS = 50
 DOWNLOADS_A_DAY, DOWNLOAD_RISE_FACTOR = 30, 3.0
 WORK_HOURS = os.environ.get("AUDIT_WORK_HOURS", "6-20")  # local hours admins normally work, start-end
 TIMEZONE = os.environ.get("AUDIT_TIMEZONE", "Africa/Johannesburg")
-SETTLE_S = 30  # a pass reads events at least this old, so one that commits a little late is not read past
 READ_LIMIT, WINDOW_LIMIT = 5000, 20000  # rows one rule reads from its place in one pass; rows a fixed-window count reads
 # Rules that look at a fixed window, and how wide it is: after a gap they are run once per missed window.
 WINDOW_STEP_S = {"failed_signins": 900, "errors": 3600, "unusual_downloads": 24 * 3600}
@@ -129,7 +130,7 @@ class Pass:
 
     def __init__(self, db, now: datetime, cursors: Optional[dict]):
         self.db, self.now = db, now
-        self.bound = _iso(now - timedelta(seconds=SETTLE_S))  # nothing newer than this is read from a place
+        self.horizon = 0  # the oldest transaction still running when the pass began (scan() sets it): read below it
         self.first_run = cursors is None  # nothing stored yet: the first pass learns what is already there
         self.cursors: dict[str, dict] = {k: dict(v) for k, v in (cursors or {}).items() if isinstance(v, dict)}
         self.rule = ""
@@ -147,15 +148,18 @@ class Pass:
         return FROM_PLACE
 
     def _start(self) -> dict:
-        """Where a stream with no place of its own starts: where the rule last got to, or one interval back."""
+        """Where a stream with no place of its own starts: where the rule last got to, or, the first time, the events
+        of the last interval."""
         mine = self.cursors.get(self.rule) or {}
-        return mine.get("*") or {"at": _iso(self.now - timedelta(seconds=SETTLE_S + SCAN_EVERY_S)), "id": None}
+        if isinstance((mine.get("*") or {}).get("pos"), list):
+            return {"pos": list(mine["*"]["pos"])}
+        return {"pos": [0, -1], "since": _iso(self.now - timedelta(seconds=SCAN_EVERY_S))}
 
     def keep_places(self) -> None:
         """The rule ran and its findings are stored: its places move."""
         mine = self.cursors.setdefault(self.rule, {})
         mine.update(self.places)
-        mine["*"] = {"at": self.bound, "id": None}
+        mine["*"] = {"pos": [self.horizon, -1]}
 
     def keep_start(self) -> None:
         """The rule failed: its places stay. If it had none yet, the start of the window it just failed on is kept,
@@ -163,12 +167,14 @@ class Pass:
         self.cursors.setdefault(self.rule, {}).setdefault("*", self._start())
 
     async def rows(self, collection: str, flt: dict, since, limit: Optional[int] = None, time_field: str = "at") -> list[dict]:
-        """Rows oldest first: from the rule's place (since=p.since), or from a fixed time.
+        """Rows from the rule's place (since=p.since), or rows from a fixed time to now.
 
-        From a place, each stream (collection, filter and time field) has its own (time, id), read strictly after
-        it and up to the settle bound, in (time, id) order: stable when many rows share a timestamp. Hitting the
-        limit means there is more, so the place moves only to the last row read and the rule is reported as behind.
-        From a fixed time, hitting the limit means the count is incomplete: the rule is reported as capped."""
+        From a place, rows come in the order their transactions finished (docstore.Collection.committed_after), only
+        from transactions that had finished when the pass began: a row whose transaction is still open, however old
+        its time, is not passed over but read by the pass after it commits. Each stream (collection, filter) keeps
+        its own position, so each row is read once. The first time, only the last interval's rows are read. Hitting
+        the limit means there is more: the position moves only to the last row read and the rule is reported as
+        behind. From a fixed time, hitting the limit means the count is incomplete: the rule is reported as capped."""
         if since is not FROM_PLACE:
             limit = limit or WINDOW_LIMIT
             found = await self.db[collection].find({**flt, time_field: {"$gte": _iso(since), "$lte": _iso(self.now)}},
@@ -177,19 +183,18 @@ class Pass:
                 self.capped.add(self.rule)
             return found
         limit = limit or READ_LIMIT
-        stream = f"{collection}:{time_field}:{hashlib.sha256(repr(sorted(flt.items(), key=str)).encode()).hexdigest()[:12]}"
+        stream = f"{collection}:{hashlib.sha256(repr(sorted(flt.items(), key=str)).encode()).hexdigest()[:12]}"
         place = self.places.get(stream) or (self.cursors.get(self.rule) or {}).get(stream) or self._start()
-        after = ({time_field: {"$gt": place["at"]}} if place.get("id") is None else
-                 {"$or": [{time_field: {"$gt": place["at"]}}, {time_field: place["at"], "id": {"$gt": place["id"]}}]})
-        found = await self.db[collection].find({"$and": [flt, after, {time_field: {"$lte": self.bound}}]}, {"_id": 0}) \
-            .sort([(time_field, 1), ("id", 1)]).to_list(limit)
-        if len(found) >= limit:
-            last = found[-1]
-            self.places[stream] = {"at": str(last.get(time_field)), "id": last.get("id")}
+        if not isinstance(place.get("pos"), list):  # a place stored by an older version (a time): start from its time
+            place = {"pos": [0, -1], "since": place.get("at") or self._start().get("since")}
+        rows = await self.db[collection].committed_after(flt, tuple(place["pos"]), self.horizon, limit, since=place.get("since"),
+                                                         time_field=time_field)
+        if len(rows) >= limit:
+            self.places[stream] = {"pos": list(rows[-1][0]), **({"since": place["since"]} if place.get("since") else {})}
             self.behind = True
         else:
-            self.places[stream] = {"at": self.bound, "id": None}
-        return found
+            self.places[stream] = {"pos": [self.horizon, -1]}  # caught up: everything before the horizon is read
+        return [doc for _, doc in rows if doc is not None]
 
     async def audit(self, flt: dict, since, limit: Optional[int] = None) -> list[dict]:
         return await self.rows(governance.AUDIT_COLLECTION, flt, since, limit)
@@ -437,11 +442,18 @@ async def background_jobs(p: Pass) -> list[dict]:
 
 
 async def undelivered_notices(p: Pass) -> list[dict]:
+    """Notices the outbox gave up on. The outbox marks a notice dead once and never revives it, so each is reported
+    once by marking it seen, in the rule's own savepoint: if the finding can't be stored, the marks roll back too.
+    No time or position is involved, so a notice that died in a transaction that committed late is still found."""
     from core import notify_outbox
-    dead = await p.rows(notify_outbox.COLL, {"status": "dead"}, p.since, time_field="dead_at")
+    coll = p.db[notify_outbox.COLL]
+    dead = await coll.find({"status": "dead", "dead_seen": {"$ne": True}}, {"_id": 0}).sort("dead_at", 1).to_list(READ_LIMIT)
     if not dead:
         return []
-    return [_finding("notices_given_up", "system", "medium", _bucket(p.now, 1), f"{len(dead)} notice(s) could not be delivered",
+    if len(dead) >= READ_LIMIT:
+        p.behind = True
+    await coll.update_many({"id": {"$in": [d["id"] for d in dead]}}, {"$set": {"dead_seen": True}})
+    return [_finding("notices_given_up", "system", "medium", f"{_bucket(p.now, 1)}:{dead[0]['id']}", f"{len(dead)} notice(s) could not be delivered",
                      "TradeAPP gave up on these after its retries: " + "; ".join(f"{d.get('channel')}: {str(d.get('last_error'))[:80]}" for d in dead[:5]),
                      count=len(dead), keys=[d["id"] for d in dead[:20]])]
 
@@ -642,12 +654,12 @@ async def queue_notices(db, now: datetime) -> dict:
     from core import notify_outbox
     owed = await _owed(db)
     to = await recipients(db)
-    result = {"queued": 0, "failed": 0, "owed": 0}
+    result = {"queued": 0, "failed": 0, "owed": 0, "more_owed": False, "nobody": False}
     if not owed:
         return result
     if not to:
         waiting = tuple(sorted(f["id"] for f in owed if not f.get("notices")))
-        result["owed"] = len(waiting)
+        result["owed"], result["nobody"] = len(waiting), True
         if waiting and waiting not in _SAID:
             _SAID.add(waiting)
             logger.error("Log scans: %d serious finding(s) and nobody to e-mail (no active admin has an address, and "
@@ -669,6 +681,7 @@ async def queue_notices(db, now: datetime) -> dict:
                                "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
             key = (f"finding-digest:{hashlib.sha256('|'.join(sorted(f['id'] for f in part)).encode()).hexdigest()[:20]}:"
                    f"{hashlib.sha256(address.encode()).hexdigest()[:12]}")
+            staged: dict = {}  # what this e-mail adds to each finding: kept only once its savepoint is released
             try:
                 async with docstore.transaction(db):  # a savepoint: one e-mail failing leaves the others queued
                     await notify_outbox.enqueue(key, "email", address, payload)  # False means already queued: also done
@@ -676,7 +689,11 @@ async def queue_notices(db, now: datetime) -> dict:
                         mine_now = notices[f["id"]] + [{"to": address, "key": key, "state": "queued", "at": _iso(now)}]
                         await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {
                             "notices": mine_now, "notices_open": True, "emailed": True, "notice_state": notice_summary(mine_now)}})
-                        notices[f["id"]] = mine_now
+                        staged[f["id"]] = mine_now
+                # Released: the outbox row and every finding's update are now part of the pass. Only now does the
+                # in-memory record follow, so a savepoint that rolled back part-way leaves nothing behind in it, and
+                # "complete" below is decided from what was really written.
+                notices.update(staged)
                 result["queued"] += 1
             except Exception:
                 result["failed"] += 1
@@ -687,20 +704,22 @@ async def queue_notices(db, now: datetime) -> dict:
         if all(any(n.get("to") == address for n in notices[f["id"]]) for address in to):
             await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {"notice_complete": True}})
     result["owed"] = len(failed_for)
+    result["more_owed"] = len(owed) >= NOTICE_PASS_LIMIT  # this pass read its limit: there may be more behind it
     return result
 
 
-async def refresh_notice_states(db, now: datetime) -> None:
+async def refresh_notice_states(db, now: datetime) -> int:
     """Queued is not delivered: copy what the outbox says became of each e-mail onto the finding, per recipient
     (queued, delivered, undeliverable, or unknown when the outbox row is gone). Every finding with an e-mail still
-    queued is looked at, however old, page by page; `notice_state` is the summary across its recipients."""
+    queued is looked at, however old, page by page; `notice_state` is the summary across its recipients. Returns
+    how many findings still have an e-mail on its way."""
     from core import notify_outbox
-    last = ""
+    last, pending = "", 0
     while True:
         page = await db[FINDINGS].find({"notices_open": True, "id": {"$gt": last}}, {"_id": 0, "id": 1, "notices": 1}) \
             .sort("id", 1).to_list(NOTICE_PAGE)
         if not page:
-            return
+            return pending
         last = page[-1]["id"]
         keys = sorted({n["key"] for f in page for n in f.get("notices") or [] if n.get("state") == "queued"})
         rows = await db[notify_outbox.COLL].find({"id": {"$in": keys}}, {"_id": 0, "id": 1, "status": 1}).to_list(len(keys)) if keys else []
@@ -713,6 +732,7 @@ async def refresh_notice_states(db, now: datetime) -> None:
                     n = {**n, "state": {"sent": "delivered", "dead": "undeliverable", "failed": "undeliverable",
                                         "gone": "unknown"}.get(got, "queued")}
                 updated.append(n)
+            pending += any(n.get("state") == "queued" for n in updated)
             if updated != (f.get("notices") or []):
                 await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {
                     "notices": updated, "notices_open": any(n["state"] == "queued" for n in updated),
@@ -750,8 +770,17 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
         conn = docstore._TX_CONN.get()
         if not await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", f"log-scan:{db._schema}"):
             return _skipped(now)
+        # Before this pass writes anything (so it has no transaction id of its own yet): the oldest transaction still
+        # running. Rows from transactions below it are all committed, and none can appear below it later.
+        snap = await conn.fetchrow("SELECT txid_snapshot_xmin(s) AS horizon, (SELECT count(*) FROM txid_snapshot_xip(s)) AS running "
+                                   "FROM txid_current_snapshot() s")
+        # How long the oldest transaction that has written something has been open: rows committed after it wait for
+        # it (they are held, not lost), so one left open would hold every alert back. Said below if it is too long.
+        held_since = await conn.fetchval("SELECT min(xact_start) FROM pg_stat_activity WHERE backend_xid IS NOT NULL "
+                                         "AND pid <> pg_backend_pid()")
         state = await db[STATE].find_one({"id": "state"}, {"_id": 0}) or {}
         p = Pass(db, now, state.get("cursors") if isinstance(state.get("cursors"), dict) else None)
+        p.horizon = int(snap["horizon"])
         ran_at: dict = dict(state.get("ran_at") or {})
         for rule in RULES:
             name = rule.__name__
@@ -803,6 +832,14 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
                          "next pass; until it catches up, newer events are not yet checked.", rule_name=name)
             if await raise_finding(db, f, now):
                 new.append(f)
+        held = (now - held_since).total_seconds() if held_since is not None else 0
+        if held > HELD_BACK_S:
+            f = _finding("scan_held_back", "system", "high", _bucket(now, 1), "The log scans are held back by a long transaction",
+                         f"A database transaction has been open for {int(held // 60)} minutes. The scans read events in the "
+                         "order their transactions finish, so nothing written after it is checked until it ends. Nothing "
+                         "is lost, but alerts are delayed. Find and end the transaction.", open_since=held_since.isoformat())
+            if await raise_finding(db, f, now):
+                new.append(f)
         for name, n in windows_skipped.items():
             f = _finding("scan_windows_skipped", "system", "medium", f"{name}:{_bucket(now)}",
                          f"A log scan rule could not look back over everything it missed: {name.replace('_', ' ')}",
@@ -811,12 +848,16 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
             if await raise_finding(db, f, now):
                 new.append(f)
         notices = await queue_notices(db, now)
-        await refresh_notice_states(db, now)
-        # events too new to read this pass: the job comes back for them even if nothing else is written
-        unsettled = sum([await db[c].count_documents({"at": {"$gt": p.bound}}) for c in ("audit_events", "system_logs")])
+        pending_delivery = await refresh_notice_states(db, now)
+        # Work this pass could not finish, so the job knows to come back (start()) and the cockpit can show it:
+        # rows whose transactions were still running when the pass began (some may hold events it has to read),
+        # e-mails still owed, and e-mails queued but not yet delivered.
         coverage = {"at": _iso(now), "rules": len(RULES), "failed": failed, "behind": behind, "capped": sorted(p.capped),
                     "windows_skipped": windows_skipped, "complete": not (failed or behind or p.capped or windows_skipped),
-                    "notices_owed": notices["owed"], "server": BOOT}
+                    "notices_owed": notices["owed"], "notices_failed": notices["failed"], "notices_more_owed": notices["more_owed"],
+                    "notices_nobody_to_send_to": notices["nobody"], "notices_pending_delivery": pending_delivery,
+                    "transactions_running_at_start": int(snap["running"]), "held_back_seconds": int(held), "server": BOOT}
+        unsettled = int(snap["running"])
         await db[STATE].update_one({"id": "state"}, {"$set": {
             "last_run_at": _iso(now), "cursors": p.cursors, "ran_at": ran_at, "coverage": coverage}}, upsert=True)
     # committed: only now does this server's counter baseline move
@@ -834,15 +875,44 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
             "emails_queued": notices["queued"], "emails_failed": notices["failed"], "coverage": coverage, "unsettled": unsettled}
 
 
+HELD_BACK_S = 600  # a transaction open longer than this, holding the scans back, is a finding
+DELIVERY_CHECK_S = 900  # how soon to look again at e-mails that are queued but not yet delivered
+
+
+def come_back_in(result: dict) -> Optional[float]:
+    """When the next pass is needed, from what this one left unfinished; None when nothing is (the job's schedule then
+    decides: in economy mode, sleep until something is written).
+
+    Soon (one interval): transactions were running when the pass began, a rule is behind, an e-mail could not be
+    queued, or there are more e-mails owed than one pass handles. Later (DELIVERY_CHECK_S): e-mails are queued but
+    not yet delivered. Not at all: findings owed to nobody, because no admin has an address. Adding one is a write,
+    which wakes the scan by itself; polling for it would keep an idle database awake for nothing."""
+    if result.get("skipped"):
+        return float(SCAN_EVERY_S)  # another pass held the lock: look again after it
+    cov = result.get("coverage") or {}
+    if (result.get("unsettled") or result.get("rules_behind") or result.get("emails_failed") or cov.get("notices_more_owed")
+            or cov.get("failed")):
+        return float(SCAN_EVERY_S)
+    if cov.get("notices_pending_delivery"):
+        return float(DELIVERY_CHECK_S)
+    return None
+
+
 def start(db, background: set) -> None:
     """The scan is a tracked job that follows writes (core/job_loop.py). Outside economy mode it runs every
     SCAN_EVERY_S. In economy mode it sleeps while nothing is written and runs one interval after something is, so an
-    alert is never held back until the shared wake-up six hours away, and an idle system is left to sleep."""
-    from core import job_loop
+    alert is never held back until the shared wake-up six hours away, and an idle system is left to sleep. Work a
+    pass leaves unfinished brings it back sooner (come_back_in), and that is shown in the cockpit as the next run."""
+    from core import economy, job_loop
+    last: dict = {}
 
     async def once():
-        result = await scan(db)
-        if result.get("unsettled") or result.get("rules_behind"):
-            job_loop.note_activity()  # events too new to read yet, or more to catch up on: come back in one interval
+        last.clear()
+        last.update(await scan(db))
 
-    job_loop.start("log_scan", SCAN_EVERY_S, once, background, logger, schedule="activity")
+    async def next_wait():
+        if not economy.enabled():
+            return None  # its usual interval
+        return come_back_in(last)
+
+    job_loop.start("log_scan", SCAN_EVERY_S, once, background, logger, schedule="activity", next_wait=next_wait)

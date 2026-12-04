@@ -436,6 +436,11 @@ PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_ch
 
 # ----------------------------------------------------------------------------- collection
 
+# Collections whose rows record the transaction that inserted them (column `txid`, set by the database itself), so a
+# reader can take rows in the order their transactions finished, not the order their times say (core/log_scans.py).
+COMMIT_ORDERED = frozenset((AUDIT_COLLECTION, "system_logs"))
+
+
 class Collection:
     def __init__(self, database: "Database", name: str):
         self.database, self.name = database, name
@@ -478,6 +483,8 @@ class Collection:
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
+                    if self.name in COMMIT_ORDERED:
+                        await self._add_commit_order(conn, base)
             self._ready = True
         if AUDIT_HOOK is not None and self.name != AUDIT_COLLECTION:
             audit = self.database[AUDIT_COLLECTION]
@@ -601,6 +608,48 @@ class Collection:
 
     def find(self, filter=None, projection=None, *, sort=None, skip=0, limit=0, **_ignored):
         return Cursor(self, filter, projection, sort=sort, skip=skip, limit=limit)
+
+    async def _add_commit_order(self, conn, base: str) -> None:
+        """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
+        transaction), and an index to read by it. Rows from before have no txid; they sort as 0. Checked first, so a
+        process that finds it in place takes no lock on the table."""
+        has = await conn.fetchval(
+            "SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a LEFT JOIN pg_attrdef d "
+            "ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = $1::regclass AND a.attname = 'txid' "
+            "AND NOT a.attisdropped", self._tbl)
+        if has is None or "txid_current" not in has:
+            # two steps: a column with no default is added without rewriting the table; the default then applies to
+            # new rows only
+            await conn.execute(f"ALTER TABLE {self._tbl} ADD COLUMN IF NOT EXISTS txid bigint")
+            await conn.execute(f"ALTER TABLE {self._tbl} ALTER COLUMN txid SET DEFAULT txid_current()")
+        await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__commit')} ON {self._tbl} ((coalesce(txid, 0)), seq)")
+
+    async def committed_after(self, flt: dict, after: tuple, before: int, limit: int, since: Optional[str] = None,
+                              time_field: str = "at") -> list[tuple[tuple, dict]]:
+        """Rows matching `flt` in the order their transactions finished: ((txid, seq), document) pairs after the
+        position `after`, from transactions with an id below `before`, at most `limit`. `before` should be the
+        oldest transaction still running when the reader took its snapshot (see log_scans), so every row returned is
+        committed and no row returned later can sort before it. `since` limits the first read by time.
+        Only for collections in COMMIT_ORDERED."""
+        if self.name not in COMMIT_ORDERED:
+            raise ValueError(f"{self.name} does not record its transactions")
+        pool = await self._conn_pool()
+        w = _Where()
+        where = w.filter(flt or {})
+        conds = [f"({where})" if where else "true",
+                 f"(coalesce(txid, 0), seq) > ({w.arg(int(after[0]))}::bigint, {w.arg(int(after[1]))}::bigint)",
+                 f"coalesce(txid, 0) < {w.arg(int(before))}::bigint"]
+        if since is not None:
+            conds.append(f"(doc ->> {w.arg(time_field)}) COLLATE \"C\" >= {w.arg(since)}")
+        sql = (f"SELECT coalesce(txid, 0) AS t, seq, raw FROM {self._tbl} WHERE {' AND '.join(conds)} "
+               f"ORDER BY coalesce(txid, 0), seq LIMIT {int(limit)}")
+        async with _acquire(pool) as c:
+            rows = await c.fetch(sql, *w.args)
+        out = []
+        for r in rows:  # the SQL is a superset of the filter: every row is checked again here
+            doc = _load(r["raw"])
+            out.append(((int(r["t"]), int(r["seq"])), doc if _match(doc, flt or {}) else None))
+        return out
 
     async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, **_ignored):
         if filter is not None and not isinstance(filter, dict):
