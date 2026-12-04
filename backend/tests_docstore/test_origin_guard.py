@@ -15,7 +15,8 @@ SECRET = b"unit-test-only-" + b"x" * 50
 class OriginGuardTests(unittest.TestCase):
     def setUp(self):
         for target, values in ((origin_guard.REFUSED,
-                               {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": ""}),
+                               {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": "",
+                                "unauthenticated": 0, "unauthenticated_monotonic": 0.0}),
                               (origin_guard.VERIFIED,
                                {"accepted": 0, "refused": 0, "state": "unseen", "updated": 0.0,
                                 "updated_monotonic": 0.0, "reason": ""})):
@@ -204,9 +205,9 @@ class OriginGuardTests(unittest.TestCase):
         self.assertEqual(origin_guard.visitor_ip_health()["status"], "not_measured")
         self.run_request(mode="off", headers=((CLIENT_IP_HEADER, b"1.1.1.1"),))
         health = origin_guard.visitor_ip_health()
-        self.assertEqual(health["status"], "not_measured")
+        self.assertEqual(health["status"], "warn")  # claims without a secret and none with one: a mismatch looks so
         self.assertEqual(health["counts"]["unauthenticated_refusals"], 1)
-        self.assertIn("source is unknown", health["detail"])
+        self.assertIn("may not match", health["detail"])
 
     def test_spoofed_direct_requests_do_not_poison_verified_worker_health(self):
         for mode in ("off", "enforce"):
@@ -234,13 +235,14 @@ class OriginGuardTests(unittest.TestCase):
         self.assertEqual(origin_guard.visitor_ip_health()["status"], "fail")
 
     def test_health_expires_without_authenticated_traffic(self):
-        for literal, expected in ((b"8.8.8.8", "ok"), (b"10.0.0.5", "fail")):
-            with patch.object(origin_guard.time, "monotonic", return_value=100):
+        for start, literal, expected in ((100, b"8.8.8.8", "ok"), (1000, b"10.0.0.5", "fail")):
+            with patch.object(origin_guard.time, "monotonic", return_value=start):
                 self.run_request(headers=((HEADER, SECRET), (CLIENT_IP_HEADER, literal)))
                 self.assertEqual(origin_guard.visitor_ip_health()["status"], expected)
-            with patch.object(origin_guard.time, "monotonic", return_value=401):
+            with patch.object(origin_guard.time, "monotonic", return_value=start + 301):
+                self.assertEqual(origin_guard.visitor_ip_health()["status"], "not_measured")  # idle: no samples, no claims
                 self.run_request(mode="off", headers=((CLIENT_IP_HEADER, b"1.1.1.1"),))
-                self.assertEqual(origin_guard.visitor_ip_health()["status"], "not_measured")
+                self.assertEqual(origin_guard.visitor_ip_health()["status"], "warn")  # only untrusted claims lately
 
     def test_warning_does_not_attribute_unauthenticated_traffic_to_worker(self):
         with self.assertLogs("core.origin_guard", "WARNING") as logs:
@@ -251,6 +253,30 @@ class OriginGuardTests(unittest.TestCase):
         self.assertNotIn("wrong-secret", message)
         self.assertNotIn("1.1.1.1", message)
         self.assertNotIn("from the Worker refused", message)
+
+    def test_a_worker_secret_mismatch_warns_until_trusted_traffic_returns(self):
+        """#259 re-review: the Worker sending visitor IPs with a stale secret must not look neutral."""
+        with patch.object(origin_guard.time, "monotonic", return_value=1000):
+            self.run_request(mode="off", headers=((HEADER, SECRET), (CLIENT_IP_HEADER, b"8.8.8.8")))
+            self.assertEqual(origin_guard.visitor_ip_health()["status"], "ok")
+        with patch.object(origin_guard.time, "monotonic", return_value=1400):  # trusted sample now stale
+            for _ in range(3):  # the Worker's secret was rotated on one side only
+                self.run_request(mode="off", headers=((HEADER, b"stale-" + b"s" * 40), (CLIENT_IP_HEADER, b"8.8.8.8")))
+            health = origin_guard.visitor_ip_health()
+            self.assertEqual(health["status"], "warn")
+            self.assertEqual(health["counts"]["unauthenticated_refusals"], 3)
+            self.run_request(mode="off", headers=((HEADER, SECRET), (CLIENT_IP_HEADER, b"8.8.4.4")))  # fixed
+            self.assertEqual(origin_guard.visitor_ip_health()["status"], "ok")  # trusted traffic wins over claims
+        with patch.object(origin_guard.time, "monotonic", return_value=2000):  # quiet: nothing in the window
+            self.assertEqual(origin_guard.visitor_ip_health()["status"], "not_measured")
+
+    def test_one_strong_secret_rule(self):
+        self.assertTrue(origin_guard.strong_secret(SECRET))
+        for weak in (b"", b"short", b"x" * 31, b"x" * 32 + b" ", b"x" * 513, "é".encode() * 20):
+            self.assertFalse(origin_guard.strong_secret(weak), weak[:10])
+        with patch.dict(os.environ, {"TRADEAPP_ORIGIN_MODE": "enforce", "TRADEAPP_ORIGIN_SECRET": "x" * 31}):
+            with self.assertRaises(RuntimeError):
+                OriginGuardSettings.from_env()
 
 
 if __name__ == "__main__":

@@ -69,8 +69,11 @@ body reads, CORS, audit logging or database access. WebSockets close with code 1
    traffic or a mismatched secret: they cannot prove a Worker fault. If legitimate
    test requests do not produce authenticated samples, stop and inspect the
    Worker headers and secret; zero refusals alone is not proof of health.
-   The check is not_measured before any authenticated sample or after five
-   minutes without one. It fails on a recent authenticated malformed IP and
+   The check warns when, in the last five minutes, visitor-IP claims arrived
+   without a valid secret and none with one: if the Worker is live, its secret
+   no longer matches Railway's (visitors are then grouped under its address); a
+   trusted sample always takes precedence. It is not_measured when nothing at all
+   arrived in the window. It fails on a recent authenticated malformed IP and
    recovers after valid authenticated metadata, retaining historical counts.
    Test Cloudflare API login directly, then update `EXPO_PUBLIC_BACKEND_URL` and
    rebuild the Vercel frontend. Its helpers already append `/api/...` paths.

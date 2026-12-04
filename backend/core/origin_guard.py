@@ -26,12 +26,18 @@ NOT_VISITORS = tuple(ip_network(n) for n in (
 WARN_EVERY = 60.0
 # Lifetime counters are diagnostic history, never proof that the Worker is unhealthy.
 # Anyone can send these headers directly to Railway; no credential means unknown source.
-REFUSED = {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": ""}
+REFUSED = {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": "",
+           "unauthenticated": 0, "unauthenticated_monotonic": 0.0}
 # Only authenticated Worker metadata can change the current health assessment.
 # Fixed-size, per-process state; no addresses, credentials or request bodies retained.
 VERIFIED = {"accepted": 0, "refused": 0, "state": "unseen", "updated": 0.0,
             "updated_monotonic": 0.0, "reason": ""}
 HEALTH_WINDOW_SECONDS = 300.0
+
+
+def strong_secret(secret: bytes) -> bool:
+    """The one rule for an origin secret that can be trusted: 32-512 printable ASCII characters, no spaces."""
+    return 32 <= len(secret) <= 512 and all(33 <= c <= 126 for c in secret)
 
 
 def refused_client_ips() -> dict:
@@ -46,19 +52,28 @@ def _verified_event(state: str, reason: str = "") -> None:
 
 def visitor_ip_health() -> dict:
     """Recent authenticated metadata health, distinct from historical/untrusted refusals."""
-    untrusted = REFUSED["count"] - VERIFIED["refused"]
+    untrusted = REFUSED["unauthenticated"]
+    now = time.monotonic()
+    recent_unauthenticated = bool(REFUSED["unauthenticated_monotonic"]) and \
+        now - REFUSED["unauthenticated_monotonic"] < HEALTH_WINDOW_SECONDS
     counts = {"accepted": VERIFIED["accepted"], "authenticated_refusals": VERIFIED["refused"],
               "unauthenticated_refusals": untrusted, "scope": "this process, since start"}
     history = (f" Since start: {counts['accepted']} accepted, {counts['authenticated_refusals']} "
                f"authenticated refusals, {untrusted} unauthenticated claims refused. "
                "Unauthenticated claims may be direct traffic or a credential mismatch; their source is unknown.")
-    if VERIFIED["state"] == "unseen":
-        return {"status": "not_measured", "detail": "No authenticated visitor-IP metadata observed." + history,
-                "counts": counts}
-    age = max(0.0, time.monotonic() - VERIFIED["updated_monotonic"])
-    if age >= HEALTH_WINDOW_SECONDS:
-        return {"status": "not_measured", "detail": "No authenticated visitor-IP metadata in the last five minutes."
-                + history, "counts": counts}
+    fresh = VERIFIED["state"] != "unseen" and now - VERIFIED["updated_monotonic"] < HEALTH_WINDOW_SECONDS
+    if not fresh:
+        # No trusted sample lately. Claims without a valid secret, and none with one, is what a Worker whose secret no
+        # longer matches Railway's looks like (every visitor then shares the Worker's address): warn, don't stay
+        # neutral. A spoofer can only raise this while no trusted traffic flows; trusted samples always win.
+        if recent_unauthenticated:
+            return {"status": "warn", "detail": "Visitor-IP claims are arriving without a valid origin secret, and "
+                    "none with one, in the last five minutes. If the Worker is live, its secret may not match Railway's "
+                    "(visitors then share the Worker's address); otherwise this is direct traffic." + history,
+                    "counts": counts}
+        never = VERIFIED["state"] == "unseen"
+        return {"status": "not_measured", "detail": ("No authenticated visitor-IP metadata observed." if never
+                else "No authenticated visitor-IP metadata in the last five minutes.") + history, "counts": counts}
     if VERIFIED["state"] == "refused":
         return {"status": "fail", "detail": "The latest authenticated visitor-IP metadata was refused ("
                 + VERIFIED["reason"] + "). Check the Worker's forwarded address." + history, "counts": counts}
@@ -71,6 +86,8 @@ def _refuse(reason: str, *, authenticated: bool = False) -> None:
     REFUSED.update(count=REFUSED["count"] + 1, last=now, reason=reason, first=REFUSED["first"] or now)
     if authenticated:
         _verified_event("refused", reason)
+    else:
+        REFUSED.update(unauthenticated=REFUSED["unauthenticated"] + 1, unauthenticated_monotonic=time.monotonic())
     if now - REFUSED["warned"] >= WARN_EVERY:
         REFUSED["warned"] = now
         if authenticated:
@@ -109,11 +126,7 @@ class OriginGuardSettings:
         if mode not in ("off", "enforce"):
             raise RuntimeError("TRADEAPP_ORIGIN_MODE must be off or enforce.")
         value = os.environ.get("TRADEAPP_ORIGIN_SECRET", "")
-        if mode == "enforce" and (
-            not 32 <= len(value) <= 512
-            or not value.isascii()
-            or any(not 33 <= ord(c) <= 126 for c in value)
-        ):
+        if mode == "enforce" and not (value.isascii() and strong_secret(value.encode("ascii"))):
             raise RuntimeError(
                 "TRADEAPP_ORIGIN_SECRET must contain 32-512 printable ASCII "
                 "characters without spaces when origin enforcement is enabled."
@@ -144,8 +157,7 @@ class OriginGuardMiddleware:
         health = (scope["type"] == "http"
                   and scope.get("method") in ("GET", "HEAD")
                   and scope.get("path") in HEALTH_PATHS)
-        valid = (32 <= len(self.settings.secret) <= 512
-                 and all(33 <= c <= 126 for c in self.settings.secret)
+        valid = (strong_secret(self.settings.secret)
                  and len(values) == 1
                  and hmac.compare_digest(values[0], self.settings.secret))
         # Trust a single literal IP only when the server-to-server credential
