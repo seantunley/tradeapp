@@ -240,6 +240,7 @@ export default function AppLayout() {
         <Tabs.Screen name="partner-api" options={{ href: null }} />
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
+        <Tabs.Screen name="get-cover" options={{ href: null }} />
       </Tabs>
       </View>
       {!redesign && isWebDealerWide ? (

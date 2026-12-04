@@ -174,7 +174,7 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
     #   top_cover_*: the cover a sale can go to now, active and in date, highest price first, then the earliest
     #     placed, then id, so the pick is stable; open_cover_count counts those;
     #   deal_buyer_name: who a recorded sale went to.
-    from core.cover_expiry import is_expired
+    from core.cover_expiry import cover_expires_at, is_expired
     now = datetime.now(timezone.utc)
     rows = await db.cover_offers.find(
         {"submission_id": {"$in": ids}},
@@ -205,6 +205,12 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         bought = ((s.get("deal") or {}).get("buyer") or {}).get("cover_id")
         won = next((c for c in covers if c.get("id") == bought), None) if bought else None
         s["deal_buyer_name"] = names.get(won.get("agent_user_id")) if won else None
+        # Get cover's "Current covers" (#211 step 7): the last cover placed, and when the next open one expires.
+        last = max(covers, key=lambda c: c.get("updated_at") or c.get("created_at") or "", default=None)
+        s["last_cover_at"] = (last.get("updated_at") or last.get("created_at")) if last else None
+        s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None
+        s["last_cover_zar"] = last.get("price_zar") if last else None
+        s["next_cover_expires_at"] = min((cover_expires_at(c) for c in open_ if cover_expires_at(c)), default=None)
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal
