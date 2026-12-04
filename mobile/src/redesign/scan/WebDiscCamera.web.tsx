@@ -100,6 +100,8 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
         setOptical(own);
         latest.current.onTorchAvailable?.(!!caps.torch);
         latest.current.onZoomMax?.(own ? caps.zoom.max : DIGITAL_MAX);
+        const got = t.getSettings?.();
+        if (got?.width && got?.height) latest.current.onStream?.(`${got.width}x${got.height}`);
         latest.current.onCameraReady?.();
         void tick();
       })

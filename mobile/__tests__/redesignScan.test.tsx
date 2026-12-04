@@ -4,10 +4,12 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { StrictMode } from "react";
 
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: any) => mockFetch(path, init) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer" } }) }));
+let mockUser: any = { id: "u1", role: "dealer", dealership_id: "D1" };
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 const mockRouter = { replace: jest.fn(), back: jest.fn(), canGoBack: () => true };
 let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useIsFocused: () => true }));
@@ -25,6 +27,8 @@ jest.mock("expo-camera", () => {
     useCameraPermissions: () => [mockPermission, jest.fn()],
   };
 });
+const mockRecord = jest.fn<(e: any, o?: any) => void>();
+jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any, o: any) => mockRecord(e, o) }));
 const mockManipulate = jest.fn<(uri: string, actions: any[], save: any) => Promise<any>>();
 jest.mock("expo-image-manipulator", () => ({ manipulateAsync: (uri: string, a: any[], s: any) => mockManipulate(uri, a, s), SaveFormat: { JPEG: "jpeg" } }));
 const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn(),
@@ -44,6 +48,8 @@ import { clearScan, decodePhoto, endScanSession, stashScan, takeScan, takeScanne
 import { storage } from "@/src/utils/storage";
 // eslint-disable-next-line import/first
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
+// eslint-disable-next-line import/first
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const DECODE = "/api/vehicles/license-disk/decode";
 const GOOD = { parsed: { vin: "AHTKB3CD702614573", licenseNumber: "CA 482-913", make: "TOYOTA", model: "HILUX" } };
@@ -53,6 +59,9 @@ const deferred = () => { let resolve!: (v: any) => void; const promise = new Pro
 beforeEach(async () => {
   mockFetch.mockReset();
   mockTake.mockReset();
+  await new Promise((r) => setTimeout(r, 0)); // the last test's screen, unmounted after it, is measured a tick later
+  mockRecord.mockReset();
+  mockUser = { id: "u1", role: "dealer", dealership_id: "D1" };
   mockManipulate.mockReset();
   mockManipulate.mockResolvedValue({ base64: "U0hBUlA=" });
   mockRouter.replace.mockClear();
@@ -339,6 +348,175 @@ describe("scan screen", () => {
       await upload();
       expect(screen.queryByTestId("vin-check")).toBeNull();
       expect(screen.getByTestId("scan-continue").props.accessibilityState).toEqual({ disabled: false });
+      jest.restoreAllMocks();
+    });
+  });
+
+  describe("how the scan ended is measured once per visit (#261)", () => {
+    const results = () => mockRecord.mock.calls.map(([e]) => e.result);
+    const upload = async () => {
+      mockPicker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ base64: "AAAA" }] });
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    };
+
+    test("a live read, once, however often the camera calls back; Continue and leaving add nothing", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await act(async () => {
+        mockCamera.onBarcodeScanned({ data: "%MVL1CC%" });
+        mockCamera.onBarcodeScanned({ data: "%MVL1CC%" });
+      });
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); }); // the scan's success was the read
+      await flush();
+      await screen.unmount();
+      await flush();
+      expect(results()).toEqual(["live"]);
+      const [event] = mockRecord.mock.calls[0];
+      expect(Object.keys(event).sort()).toEqual(["ms_to_result", "result", "stream"]); // nothing about the disc
+      expect(event.ms_to_result).toBeGreaterThanOrEqual(5000); // opened 5 s before the read
+      expect(event.stream).toBeNull(); // the app's camera: no stream size
+      expect(JSON.stringify(mockRecord.mock.calls)).not.toMatch(/AHTKB3CD|CA 482|TOYOTA|base64/);
+      jest.restoreAllMocks();
+    });
+
+    test("Capture, Upload and a text read are told apart", async () => {
+      for (const [press, answer, result] of [
+        ["capture", GOOD, "photo"], ["upload", GOOD, "upload"], ["upload", { ...GOOD, source: "ocr" }, "ocr"]] as const) {
+        mockRecord.mockReset();
+        mockFetch.mockResolvedValue(answer);
+        mockTake.mockResolvedValueOnce({ uri: "file:///p.jpg", width: 1000, height: 1000 });
+        await open();
+        if (press === "upload") await upload();
+        else await act(async () => { await fireEvent.press(screen.getByTestId("scan-capture")); });
+        await screen.unmount();
+        await flush();
+        expect(results()).toEqual([result]);
+        jest.restoreAllMocks();
+      }
+    });
+
+    test("Re-scan records nothing and the visit stays measured once", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await upload();
+      await fireEvent.press(screen.getByTestId("scan-rescan"));
+      await upload();
+      await fireEvent.press(screen.getByTestId("scan-rescan"));
+      await screen.unmount(); // left after a Re-scan: not "cancelled"
+      await flush();
+      expect(results()).toEqual(["upload"]);
+      jest.restoreAllMocks();
+    });
+
+    test("leaving without a disc is cancelled; Enter details manually is manual; each once", async () => {
+      await open();
+      await screen.unmount();
+      await flush();
+      expect(results()).toEqual(["cancelled"]);
+      mockRecord.mockReset();
+      await open();
+      await fireEvent.press(screen.getByTestId("scan-manual"));
+      await screen.unmount();
+      await flush();
+      expect(results()).toEqual(["manual"]);
+      jest.restoreAllMocks();
+    });
+
+    /** What signing in as someone else does: the account changes and so does the session generation (src/api.ts). */
+    const switchTo = async (user: any) => {
+      mockUser = user;
+      await act(async () => { bumpAuthGeneration(); });
+      await screen.rerender(<ScanRedesign />);
+    };
+
+    test("another account signing in starts a new visit: nothing is sent for the last one, before or after", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await switchTo({ id: "u2", role: "dealer", dealership_id: "D2" }); // switched while scanning, no disc yet
+      await flush();
+      expect(results()).toEqual([]); // u1's visit dropped, not "cancelled" under u2
+      await upload();
+      expect(results()).toEqual(["upload"]); // u2's own visit, not suppressed by anything before
+      expect(mockRecord.mock.calls[0][1]).toEqual({ generation: authGeneration() }); // apiFetch sends it only under this
+      await switchTo({ id: "u1", role: "dealer", dealership_id: "D1" }); // A → B → A: still a new session
+      await upload();
+      expect(results()).toEqual(["upload", "upload"]); // u2's success doesn't hide this one
+      await switchTo(null); // signed out, then the screen goes
+      await screen.unmount();
+      await flush();
+      expect(results()).toEqual(["upload", "upload"]); // nothing sent without the session the visit began under
+      jest.restoreAllMocks();
+    });
+
+    test("left, then signed out or switched before the leave is measured: nothing is sent", async () => {
+      await open();
+      jest.useFakeTimers(); // the leave is measured on a timer: run it only after the switch, whatever the machine's speed
+      try {
+        await screen.unmount();
+        expect(results()).toEqual([]); // not yet
+        bumpAuthGeneration(); // before the tick that would record "cancelled"
+        jest.runOnlyPendingTimers();
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(results()).toEqual([]);
+      jest.restoreAllMocks();
+    });
+
+    test("a photo picked, or a decode answered, after another session began is never shown, sent or measured", async () => {
+      const picked = deferred();
+      mockPicker.launchImageLibraryAsync.mockImplementationOnce(() => picked.promise);
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await act(async () => { void fireEvent.press(screen.getByTestId("scan-upload")); }); // the picker stays open
+      await act(async () => { bumpAuthGeneration(); }); // same user: the acting dealership switched meanwhile
+      await act(async () => { picked.resolve({ canceled: false, assets: [{ base64: "AAAA" }] }); });
+      expect(decodes()).toBe(0); // the photo isn't sent under the new dealership
+      expect(screen.queryByTestId("disc-sheet")).toBeNull();
+      expect(results()).toEqual([]);
+
+      const answer = deferred(); // now a decode in flight across a session renewal (A -> A)
+      mockFetch.mockImplementationOnce(() => answer.promise);
+      await upload();
+      const asked = mockFetch.mock.calls.find(([p]) => p === DECODE)![1];
+      expect(asked.generation).toBe(authGeneration()); // apiFetch sends it only under this session
+      await act(async () => { bumpAuthGeneration(); });
+      await act(async () => { answer.resolve(GOOD); });
+      expect(screen.queryByTestId("disc-sheet")).toBeNull(); // the old answer lands nowhere
+      expect(results()).toEqual([]);
+
+      await upload(); // the new visit works as normal, and is measured once
+      expect(screen.getByTestId("disc-sheet")).toBeTruthy();
+      expect(results()).toEqual(["upload"]);
+      expect(mockRecord.mock.calls[0][1].generation).toBe(authGeneration());
+      jest.restoreAllMocks();
+    });
+
+    test("a group manager switching the acting dealership starts a new visit (same user)", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await open();
+      await upload();
+      const first = mockRecord.mock.calls[0][1].generation;
+      await act(async () => { bumpAuthGeneration(); }); // setActingDealership bumps the generation (src/api.ts)
+      expect(screen.queryByTestId("disc-sheet")).toBeNull(); // the disc read for the other dealership is cleared
+      await upload();
+      expect(results()).toEqual(["upload", "upload"]); // a new visit, for the other dealership
+      expect(mockRecord.mock.calls[1][1].generation).toBe(authGeneration());
+      expect(mockRecord.mock.calls[1][1].generation).not.toBe(first);
+      jest.restoreAllMocks();
+    });
+
+    test("StrictMode's rehearsal unmount isn't a cancelled scan; the visit is still measured once", async () => {
+      mockFetch.mockResolvedValue(GOOD);
+      await render(<StrictMode><ScanRedesign /></StrictMode>);
+      await act(async () => {});
+      jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+      await flush();
+      expect(results()).toEqual([]);
+      await upload();
+      await screen.unmount();
+      await flush();
+      expect(results()).toEqual(["upload"]);
       jest.restoreAllMocks();
     });
   });

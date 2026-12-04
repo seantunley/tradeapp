@@ -26,10 +26,15 @@
  * A VIN the server read from the printed text, not the barcode (#266), is shown for the dealer to check against the
  * disc: Continue waits for "VIN is correct" (after an edit, if need be), and a VIN that doesn't fit the make says so.
  *
+ * Each visit's outcome is measured once (#261, scanEvents, see endScan): the first disc read and how, or Enter details
+ * manually, or left without one; the time from opening (or Re-scan) and, on the web, the camera's stream size. Never
+ * the disc itself. A visit belongs to the session it began under (authGeneration: account and acting dealership):
+ * any change starts a new one, and nothing is sent for the last.
+ *
  * Losing focus unmounts the camera (its stream stopped) and, like leaving, drops any read or send in flight: a result
  * arriving while hidden is never shown. Scanning starts afresh on return.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -41,7 +46,9 @@ import Svg, { Circle, Path } from "react-native-svg";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, scanTarget, stashScan, usableDisc } from "@/src/features/scan/discScan";
+import { recordScan, type ScanResult } from "@/src/features/scan/scanEvents";
 import { body, heading, mono } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -87,15 +94,31 @@ async function sendable(p: { uri?: string; width?: number; height?: number; base
   return out.base64;
 }
 
+/** A visit to the scan screen, for the measurement (#261): the session generation it began under (authGeneration:
+ * it changes with every sign-in, sign-out, lost session and acting-dealership switch, and never goes back, so A → B
+ * → A is a change too), whether someone was signed in, and whether it has ended. */
+type Session = { ended: boolean; generation: number; signedIn: boolean; stream: string | null };
+/** Measure how this visit's scan ended, once: the FIRST usable disc shown (live, photo, upload, ocr), Enter details
+ * manually, or leaving without a disc. A success is the scan reading the disc, not the dealer accepting its VIN:
+ * Continue, the VIN check, Re-scan and a later disc in the same visit record nothing more. Sent only under the session
+ * the visit began in: checked against the live generation here, and again by apiFetch when it reads the credentials
+ * (`generation`), so nothing goes out for one account under another's. Nothing about the disc is sent. */
+function endScan(s: Session, ms: number, result: ScanResult) {
+  if (s.ended) return;
+  s.ended = true;
+  if (!s.signedIn || s.generation !== authGeneration()) return;
+  recordScan({ result, ms_to_result: ms, stream: s.stream }, { generation: s.generation });
+}
+
 type CameraProps = {
   onBarcode?: (raw: string) => void; onReady?: () => void; onFail?: () => void; cameraRef: React.MutableRefObject<any>; live: boolean;
   torch: boolean; onTorchAvailable: (available: boolean) => void; onTorchFailed: () => void; hint: string;
-  zoom: number; onZoomMax: (max: number) => void; box: Box; onBox: (box: Box) => void;
+  zoom: number; onZoomMax: (max: number) => void; box: Box; onBox: (box: Box) => void; onStream: (size: string) => void;
 };
 type Box = { w: number; h: number };
 /** The circle the disc is fitted into, in the camera area w×h. */
 const circleIn = (box: Box): DiscCircle => ({ x: box.w / 2, y: box.h * 0.42, r: 125 });
-function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, onTorchFailed, hint, zoom, onZoomMax, box, onBox }: CameraProps) {
+function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, onTorchFailed, hint, zoom, onZoomMax, box, onBox, onStream }: CameraProps) {
   const t = useTokens();
   const circle = circleIn(box), { x: cx, y: cy, r } = circle;
   const setRef = (c: any) => { cameraRef.current = c; };
@@ -105,7 +128,7 @@ function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorc
       onLayout={(e) => onBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {live && Platform.OS === "web" ? (
         <WebDiscCamera ref={setRef} circle={circle} torch={torch} zoom={zoom} onZoomMax={onZoomMax} onTorchAvailable={onTorchAvailable}
-          onTorchFailed={onTorchFailed} onCameraReady={onReady} onMountError={onFail} onBarcodeScanned={scanned} />
+          onStream={onStream} onTorchFailed={onTorchFailed} onCameraReady={onReady} onMountError={onFail} onBarcodeScanned={scanned} />
       ) : live ? (
         // autofocus "off" is expo-camera's continuous autofocus ("on" focuses once and locks). It has no tap-to-focus.
         <CameraView ref={setRef} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch} zoom={NATIVE_ZOOM[zoom] ?? 0} autofocus="off"
@@ -130,12 +153,15 @@ export function ScanRedesign() {
   const router = useRouter();
   const params = useLocalSearchParams<{ link?: string; returnPath?: string; submissionId?: string }>();
   const owner = useAuth().user?.id;
+  const session_ = useSyncExternalStore(subscribeAuthGeneration, authGeneration); // the session now (#261)
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const [disc, setDisc] = useState<DiscScan | null>(null);
   const [sent, setSent] = useState(false);
   const cameraRef = useRef<any>(null);
   const openedAt = useRef(0);
+  const session = useRef<Session>({ ended: false, generation: -1, signedIn: false, stream: null }); // this visit (#261)
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reading = useRef(false); // single flight: a read is running, or its disc is on screen
   const sending = useRef(false);
   const generation = useRef(0); // bumped by Re-scan and on leaving: older results are dropped
@@ -183,17 +209,32 @@ export function ScanRedesign() {
 
   useEffect(() => {
     clearScan();
-    const gen = generation;
-    return () => { gen.current += 1; };
+    const gen = generation, visit = session, opened = openedAt, timer = leaving;
+    clearTimeout(timer.current); // StrictMode's second run: the unmount just before wasn't a real one
+    return () => {
+      gen.current += 1;
+      // Left (Close, back) without a disc: measured a tick later, so StrictMode's rehearsal unmount isn't counted.
+      // endScan checks the live session then: a sign-out or switch in between and nothing is sent.
+      timer.current = setTimeout(() => endScan(visit.current, Date.now() - opened.current, "cancelled"), 0);
+    };
   }, []);
-  // Another account: a read or send started for the last one is dropped, and a disc read for it is cleared.
+  // Another session (sign-in, sign-out, another account, another acting dealership): a new visit; the last one is
+  // dropped, never sent.
+  useEffect(() => {
+    session.current = { ended: false, generation: session_, signedIn: !!owner, stream: session.current.stream };
+    openedAt.current = Date.now();
+  }, [session_, owner]);
+  // Another session (account, sign-in, acting dealership): a read or send started under the last one is dropped, and
+  // a disc read or sent for it is cleared. Reads and sends also check the session themselves (moment), so one that
+  // finishes before this runs lands nowhere either.
   useEffect(() => () => {
     generation.current += 1;
     reading.current = false;
     sending.current = false;
     setBusy(false);
     setDisc(null);
-  }, [owner]);
+    setSent(false);
+  }, [session_, owner]);
   // The camera mounts only once the reader is ready, so it never scans with a half-set-up decoder; until then (and if
   // it fails) Capture takes a photo.
   useEffect(() => {
@@ -220,6 +261,8 @@ export function ScanRedesign() {
     }
   }
   useEffect(() => {
+    if (focused) session.current.ended = false; // opened, or back: a new scan to measure
+    else endScan(session.current, Date.now() - openedAt.current, "cancelled"); // hidden without a disc
     openedAt.current = Date.now(); // opened, or back: the settle window starts again with the camera
     if (focused) return;
     generation.current += 1; // hidden: a read or send in flight is dropped (the hand-over queue is left alone)
@@ -235,16 +278,25 @@ export function ScanRedesign() {
     requestPermission();
   }, [possible, web, permission, requestPermission]);
 
-  /** `quiet`: the camera's own barcode reads, which repeat many times a second, retry without a message. */
-  const read = async (work: (current: () => boolean) => Promise<DiscScan | null>, quiet = false) => {
+  /** Now, for a read or send that awaits: `auth` is the session it began in (its requests go out only under it), and
+   * `current()` stays true only while neither this scan (Re-scan, leaving) nor the session (account, sign-in, acting
+   * dealership) has changed. A result from an earlier moment never shows, is never sent on, and never ends the visit
+   * that came after. */
+  const moment = () => {
+    const gen = generation.current, auth = authGeneration();
+    return { auth, current: () => gen === generation.current && auth === authGeneration() };
+  };
+  /** `how`: the camera's own barcode reads ("live"), which repeat many times a second, retry without a message. */
+  const read = async (how: "live" | "photo" | "upload", work: (current: () => boolean, auth: number) => Promise<DiscScan | null>) => {
+    const quiet = how === "live";
     if (reading.current) return;
     reading.current = true;
-    const gen = generation.current;
+    const { auth, current } = moment();
     let shown = false;
     setBusy(true);
     try {
-      const d = await work(() => gen === generation.current);
-      if (gen !== generation.current) return;
+      const d = await work(current, auth);
+      if (!current()) return;
       if (usableDisc(d)) {
         shown = true;
         hapticSuccess(); // native; the web vibrates where it can (Android)
@@ -252,14 +304,15 @@ export function ScanRedesign() {
         setVinOk(false);
         setEditVin(false);
         setDisc(d);
+        endScan(session.current, Date.now() - openedAt.current, d.source === "ocr" ? "ocr" : how);
         if (d.vinCheck) toast.info("Check the VIN", "It was read from the printed text, not the barcode. Compare it with the disc before you carry on.");
       } else if (d && !quiet) {
         toast.warning("Couldn't read the disc", "No VIN or registration was found. Try again closer to the disc, or enter the details yourself.");
       }
     } catch (e: any) {
-      if (gen === generation.current) toast.error("Couldn't read the disc", e, "Try again closer to the disc, or enter the details yourself.");
+      if (current()) toast.error("Couldn't read the disc", e, "Try again closer to the disc, or enter the details yourself.");
     } finally {
-      if (gen === generation.current) {
+      if (current()) {
         reading.current = shown;
         setBusy(false);
       }
@@ -284,31 +337,31 @@ export function ScanRedesign() {
   };
   const onBarcode = (raw: string) => {
     if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
-    read(async (current) => {
+    read("live", async (current, auth) => {
       const shot = await still().catch(() => null);
-      // Re-scan, the screen hidden or left, or another account while the still was taken: nothing is sent.
-      return current() ? decodeRaw(raw, dataUrl(shot ?? undefined)) : null;
-    }, true);
+      // Re-scan, the screen hidden or left, or another session while the still was taken: nothing is sent.
+      return current() ? decodeRaw(raw, dataUrl(shot ?? undefined), auth) : null;
+    });
   };
   /** Send the photo for reading, unless it is gone (cancelled) or this scan isn't current any more: Re-scan, the
-   * screen hidden or left, or another account signed in while the camera or picker was open. */
-  const decodeIfCurrent = (b64: string | null | undefined, current: () => boolean) => {
+   * screen hidden or left, or another session (account, acting dealership) while the camera or picker was open. */
+  const decodeIfCurrent = (b64: string | null | undefined, current: () => boolean, auth: number) => {
     const photo = dataUrl(b64 ?? undefined);
-    return photo && current() ? decodePhoto(photo) : Promise.resolve(null);
+    return photo && current() ? decodePhoto(photo, auth) : Promise.resolve(null);
   };
-  const capture = () => read(async (current) => {
-    if (live && !web) return decodeIfCurrent(await still(), current);
+  const capture = () => read("photo", async (current, auth) => {
+    if (live && !web) return decodeIfCurrent(await still(), current, auth);
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 }));
-    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current);
+    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current, auth);
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
    * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
-  const upload = () => read(async (current) => {
+  const upload = () => read("upload", async (current, auth) => {
     const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
-    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current);
+    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current, auth);
   });
   /** Open a photo picker. On the web the live camera is let go first (the phone's camera app needs it) and starts
    * again when the picker closes, chosen or cancelled. The picker opens in this same tick: a browser opens one only
@@ -332,21 +385,21 @@ export function ScanRedesign() {
   const carryOn = async () => {
     if (!usableDisc(disc) || sending.current || checkVin) return;
     sending.current = true;
-    const gen = generation.current;
+    const { auth, current } = moment(); // sent and handed over only under the session the disc was read in
     const p: any = disc.parsed ?? {};
     if (params.link) {
       setBusy(true);
       try {
-        await apiFetch(`/api/scan-links/${params.link}/disc`, { method: "POST", body: JSON.stringify({
+        await apiFetch(`/api/scan-links/${params.link}/disc`, { method: "POST", generation: auth, body: JSON.stringify({
           license_number: p.licenseNumber || p.licenceNo, vin: p.vin, engine_number: p.engineNo,
           register_number: p.registerNumber || p.vehicleRegisterNo || p.registration, disc_expiry: p.expiryDate,
           make: p.make, model: p.model, colour: p.colour, license_disk_data: disc.raw?.slice(0, 4000) || undefined,
         }) });
-        if (gen === generation.current) setSent(true);
+        if (current()) setSent(true);
       } catch (e: any) {
-        if (gen === generation.current) toast.error("Couldn't send the disc", e, "The link may have expired. Send a new one from your computer.");
+        if (current()) toast.error("Couldn't send the disc", e, "The link may have expired. Send a new one from your computer.");
       } finally {
-        if (gen === generation.current) {
+        if (current()) {
           sending.current = false;
           setBusy(false);
         }
@@ -355,12 +408,12 @@ export function ScanRedesign() {
     }
     // Written only if this scan is still current when its turn in the storage queue comes (#240).
     try {
-      const kept = await stashScan(disc, { owner, target: scanTarget(params), current: () => gen === generation.current });
-      if (kept && gen === generation.current) router.replace((scanReturnTarget(params) ?? "/submit") as never);
+      const kept = await stashScan(disc, { owner, target: scanTarget(params), current });
+      if (kept && current()) router.replace((scanReturnTarget(params) ?? "/submit") as never);
     } catch (e: any) {
-      if (gen === generation.current) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
+      if (current()) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
     } finally {
-      if (gen === generation.current) sending.current = false;
+      if (current()) sending.current = false;
     }
   };
 
@@ -392,7 +445,8 @@ export function ScanRedesign() {
         ) : null}
       </View>
       <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} onReady={onReady} onFail={onFail}
-        torch={torch} onTorchAvailable={setWebTorch} onTorchFailed={torchFailed} hint={hint} zoom={zoom} onZoomMax={setWebZoomMax} box={box} onBox={setBox} />
+        torch={torch} onTorchAvailable={setWebTorch} onTorchFailed={torchFailed} hint={hint} zoom={zoom} onZoomMax={setWebZoomMax} box={box} onBox={setBox}
+        onStream={(size) => { session.current.stream = size; }} />
       {disc ? null : (
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
@@ -400,7 +454,10 @@ export function ScanRedesign() {
           <Btn label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
             accessibilityLabel="Upload a photo of the licence disc from your gallery" style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-upload" />
-          <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
+          <Btn label="Enter details manually" onPress={() => {
+            endScan(session.current, Date.now() - openedAt.current, "manual");
+            router.replace("/submit" as never);
+          }} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />
         </View>
       )}

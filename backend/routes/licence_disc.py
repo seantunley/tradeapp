@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import os
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -21,6 +23,7 @@ from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
 from core.storage import store_image
 from core.vin import clean_vin, wmi_matches_make
+from routes import scan_events
 
 router = APIRouter()
 
@@ -42,6 +45,10 @@ AI_READS = 4  # text-reader calls in flight at once; one more waits DECODE_WAIT_
 _ai_slots = asyncio.Semaphore(AI_READS)
 TEXT_READER_OFF = ("No barcode was found on that photo, and reading the printed text isn't available right now. "
                    "Scan the barcode on the disc directly, or enter the details by hand.")
+NOT_A_PHOTO = "That file isn't a photo that can be read. Take or choose a photo of the disc."
+UNREADABLE_PHOTO = "That photo couldn't be read. Take or choose another photo of the disc."
+# The text reader failed unexpectedly (the provider erred, or our own handling did): not a photo it couldn't read.
+TEXT_READER_FAILED = "Could not read the barcode or text on that photo. Try a clearer close-up."
 TEXT_READER_SLOW = ("No barcode was found on that photo, and reading the printed text is unavailable right now (it "
                     "took too long). Try again, scan the barcode on the disc directly, or enter the details by hand.")
 # The eNaTIS vehicle register number (barcode field 7, printed under "Vehicle register no."): 3 letters, 3 digits,
@@ -113,25 +120,28 @@ async def _in_decoder(fn, *args):
     return await asyncio.shield(work)
 
 
-def _load_photo(img_bytes: bytes, edge: int = WORK_EDGE):
+def _load_photo(img_bytes: bytes, edge: int = WORK_EDGE, info: Optional[dict] = None):
     """The photo upright (EXIF rotation applied), RGB, at most `edge` on its long side. Its size is read from the
-    header first: over MAX_PHOTO_PIXELS is refused (413) before decoding, as is anything that isn't an image (422)."""
+    header first: over MAX_PHOTO_PIXELS is refused (413) before decoding, as is anything that isn't an image (422).
+    `info` gets the photo's size as sent, in megapixels."""
     from io import BytesIO
     from PIL import Image as PILImage, ImageOps
     try:
         img = PILImage.open(BytesIO(img_bytes))
         w, h = img.size
+        if info is not None:
+            info["megapixels"] = round(w * h / 1e6, 1)
     except PILImage.DecompressionBombError:
         w, h = MAX_PHOTO_PIXELS, 2
     except Exception:
-        raise HTTPException(422, "That file isn't a photo that can be read. Take or choose a photo of the disc.")
+        raise HTTPException(422, NOT_A_PHOTO)
     if w * h > MAX_PHOTO_PIXELS:
         raise HTTPException(413, "That photo is too large. Retake it with the normal camera, or choose a smaller one.")
     try:
         img.draft("RGB", (edge, edge))  # JPEG: decode straight at a reduced size where it can
         img = ImageOps.exif_transpose(img).convert("RGB")  # .convert() alone ignores EXIF: a portrait photo lay sideways
     except Exception:
-        raise HTTPException(422, "That photo couldn't be read. Take or choose another photo of the disc.")
+        raise HTTPException(422, UNREADABLE_PHOTO)
     img.thumbnail((edge, edge), PILImage.LANCZOS)
     return img
 
@@ -147,15 +157,21 @@ def _read_disc(img) -> Optional[str]:
     return None
 
 
-def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S) -> Optional[str]:
+# The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
+PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + (
+    "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5")
+
+
+def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: Optional[dict] = None) -> Optional[str]:
     """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
     Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; then those that
     rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
     sharpened copies (glare, dull light, slight blur), a half-size copy (noise) and the middle turned ±5°. Each view
-    is made only once the one before has been read, and none is started after `budget_s`."""
+    is made only once the one before has been read, and none is started after `budget_s`. `info` gets the name of
+    the view that read it ("pass", #261: passes that never read a disc can go) and the photo's megapixels."""
     import time
     from PIL import Image as PILImage, ImageFilter, ImageOps
-    img = _load_photo(img_bytes)
+    img = _load_photo(img_bytes, info=info)
     deadline = time.monotonic() + budget_s
 
     def _enlarged(i):
@@ -164,27 +180,29 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S) -> Opti
     def _views():
         for angle in (0, 90, 180, 270):
             turned = img.rotate(angle, expand=True) if angle else img
-            yield turned
+            yield f"turned-{angle}", turned
             if max(turned.size) < 1600:
-                yield _enlarged(turned)
+                yield f"turned-{angle}-enlarged", _enlarged(turned)
         w, h = img.size
         middle = _enlarged(img.crop((w // 5, h // 5, w - w // 5, h - h // 5)))
-        yield middle
-        for i in (img, middle):
+        yield "middle", middle
+        for name, i in (("sharpened", img), ("middle-sharpened", middle)):
             grey = ImageOps.autocontrast(i.convert("L"), cutoff=1)
-            yield grey.filter(ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
-        yield img.resize((w // 2, h // 2), PILImage.BOX)  # averages out sensor noise
+            yield name, grey.filter(ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
+        yield "half-size", img.resize((w // 2, h // 2), PILImage.BOX)  # averages out sensor noise
         for angle in (5, -5):  # a disc photographed a little crooked
-            yield middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
+            yield f"middle-turned-{angle}", middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
 
     try:
         views = _views()
         while time.monotonic() < deadline:  # checked before each view is made
-            view = next(views, None)
+            name, view = next(views, (None, None))
             if view is None:
                 break
             text = _read_disc(view)
             if text:
+                if info is not None:
+                    info["pass"] = name
                 return text
     except Exception:
         logger.exception("zxing barcode decode threw; falling back to OCR")
@@ -199,8 +217,51 @@ def _ocr_jpeg(img_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
+def _outcome(exc: Exception) -> str:
+    """How a photo decode that raised ended (routes/scan_events SERVER_RESULTS): only a photo the readers really
+    tried and couldn't read is "no_read"; refusals, overload, the text reader's time-out, absence or unexpected failure
+    say so."""
+    if not isinstance(exc, HTTPException) or exc.detail == TEXT_READER_FAILED:
+        return "error"
+    if exc.status_code == 413:
+        return "too_large"
+    if exc.status_code == 400 or exc.detail in (NOT_A_PHOTO, UNREADABLE_PHOTO):
+        return "invalid_image"
+    if exc.detail == TEXT_READER_OFF:
+        return "ai_unavailable"
+    if exc.detail == TEXT_READER_SLOW:
+        return "timeout"
+    if exc.status_code == 503:
+        return "busy"
+    return "no_read"
+
+
 @router.post("/vehicles/license-disk/decode")
-async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict = Depends(get_current_user)):
+async def decode_license_disk_route(payload: LicenseDiskDecodeRequest, current: dict = Depends(get_current_user)):
+    """The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the
+    outcome, the barcode pass that read it, the time to the answer and the photo's megapixels. No VIN, plate, photo
+    or user. Handed to scan_events' bounded writer: it never waits, slows or fails the decode (a request cancelled
+    by its client isn't measured)."""
+    if (payload.raw or "").strip() or not payload.image_base64:
+        return await decode_license_disk(payload, current)
+    metrics: dict = {"pass": None, "megapixels": None}
+    started = time.monotonic()
+
+    def measure(result: str) -> None:
+        scan_events.record_decode({
+            "id": uuid.uuid4().hex, "origin": "server", "at": datetime.now(timezone.utc).isoformat(), "result": result,
+            "pass": metrics["pass"] if result == "barcode" else None,
+            "decode_ms": round((time.monotonic() - started) * 1000), "megapixels": metrics["megapixels"]})
+    try:
+        out = await decode_license_disk(payload, current, metrics)
+    except Exception as exc:
+        measure(_outcome(exc))
+        raise
+    measure("ocr" if out.get("source") == "ocr" else "barcode")
+    return out
+
+
+async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, metrics: Optional[dict] = None):
     """Decode a SA license-disc PDF-417 barcode from either a raw scanned
     string OR an uploaded photograph.
 
@@ -233,7 +294,9 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
 
         # ---- Stage 1: PDF-417 barcode decode (on a worker thread, a bounded number at once: CPU and memory) ----
         # A photo too large or not an image is refused here (413/422), before the text reader.
-        raw = await _in_decoder(_decode_barcode, img_bytes)
+        # Measured (the scanner's route): which pass read it and the photo's size go into `metrics`.
+        decode = _decode_barcode if metrics is None else functools.partial(_decode_barcode, info=metrics)
+        raw = await _in_decoder(decode, img_bytes)
 
         # ---- Stage 2: LLM vision OCR fallback ----
         if not raw and not GEMINI_ENABLED:
@@ -341,9 +404,9 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                 raise
             except TextReaderUnavailable:
                 raise HTTPException(422, TEXT_READER_OFF)
-            except Exception as exc:
+            except Exception:
                 logger.exception("LLM OCR fallback failed")
-                raise HTTPException(422, "Could not read the barcode or text on that photo. Try a clearer close-up.")
+                raise HTTPException(422, TEXT_READER_FAILED)
 
     parsed = _parse_license_disk_string(raw or "")
 

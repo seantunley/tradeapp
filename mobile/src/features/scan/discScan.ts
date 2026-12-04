@@ -20,7 +20,9 @@ const STASH_MS = 10 * 60 * 1000;
 
 /** `vinCheck`: the VIN was read from the printed text, not the barcode (#266): the dealer checks it against the disc
  * before carrying on. `wmiMatchesMake`: whether its first three characters fit the make (null: unknown). */
-export type DiscScan = { raw: string; parsed: LicenseDiskInfo | null; photo: string | null; vinCheck?: { wmiMatchesMake: boolean | null } };
+export type DiscScan = { raw: string; parsed: LicenseDiskInfo | null; photo: string | null; vinCheck?: { wmiMatchesMake: boolean | null };
+  /** "ocr": a photo the server read by its printed text, not its barcode. */
+  source?: string };
 
 /** Something worth carrying on with: at least a VIN or a registration. */
 export function usableDisc(d: DiscScan | null | undefined): d is DiscScan {
@@ -29,25 +31,28 @@ export function usableDisc(d: DiscScan | null | undefined): d is DiscScan {
 }
 
 /** The barcode string read by the camera: the server's parser names the fields as Submit expects; offline, the
- * on-device parser does. */
-export async function decodeRaw(raw: string, photo: string | null): Promise<DiscScan> {
+ * on-device parser does. `generation`: the session the scan began in (src/context/authGeneration.ts); under any
+ * other the request isn't sent and this throws (no fallback: the scan is over). */
+export async function decodeRaw(raw: string, photo: string | null, generation?: number): Promise<DiscScan> {
   try {
     const json: any = await apiFetch("/api/vehicles/license-disk/decode", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raw }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raw }), generation,
     });
     if (json?.parsed) return { raw, parsed: json.parsed, photo };
-  } catch {
-    // fall through to the on-device parser
+  } catch (e: any) {
+    if (e?.cancelled) throw e; // the session changed: not "offline"
+    // otherwise fall through to the on-device parser
   }
   return { raw, parsed: decodeLicenseDisk(raw), photo };
 }
 
-/** A photo of the disc: the server reads the barcode (or the printed text). Throws when nothing usable comes back. */
-export async function decodePhoto(dataUrl: string): Promise<DiscScan> {
+/** A photo of the disc: the server reads the barcode (or the printed text). Throws when nothing usable comes back.
+ * `generation`: as for decodeRaw, the photo is sent only under the session the scan began in. */
+export async function decodePhoto(dataUrl: string, generation?: number): Promise<DiscScan> {
   const json: any = await apiFetch("/api/vehicles/license-disk/decode", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image_base64: dataUrl }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image_base64: dataUrl }), generation,
   });
-  const d: DiscScan = { raw: json?.raw || "", parsed: json?.parsed ?? null, photo: dataUrl };
+  const d: DiscScan = { raw: json?.raw || "", parsed: json?.parsed ?? null, photo: dataUrl, ...(json?.source === "ocr" && { source: "ocr" }) };
   if (!usableDisc(d)) throw new Error("No VIN or registration could be read from that photo.");
   // Only when the server asks (an older server sends neither field: nothing to confirm).
   if (json?.vin_needs_confirmation === true && d.parsed?.vin) d.vinCheck = { wmiMatchesMake: json?.vin_checks?.wmi_matches_make ?? null };
