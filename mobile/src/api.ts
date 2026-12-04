@@ -121,6 +121,9 @@ export async function apiFetch(path: string, { generation, ...options }: Request
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).data = data;
+    // Asked with no session: signed out, or a screen reloading as its user signs out. The sign-in screen is already
+    // the answer, so the error is quiet (toast.error skips it). Sign-in steps themselves (/api/auth/...) still report.
+    if (res.status === 401 && !signedIn && !path.startsWith("/api/auth/")) (err as any).cancelled = true;
     throw err;
   }
   return data;

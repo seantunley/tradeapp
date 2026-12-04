@@ -144,4 +144,27 @@ describe("requests go out under the session they were asked for", () => {
     expect(describeError(new api.SessionChanged()).detail).toMatch(/session changed/);
     stop();
   });
+
+  test("a screen reloading as its user signs out gets a quiet 401; a failed sign-in still reports", async () => {
+    let shown: unknown[] = [];
+    const stop = subscribeToasts((l: unknown[]) => { shown = l; });
+    await api.endSession(); // signed out: no token from here on
+    const board = api.apiFetch("/api/submissions/my").catch((e: any) => e);
+    await flush();
+    replies.shift()!({ status: 401, body: { detail: "Missing or invalid Authorization header" } });
+    const quiet = await board;
+    expect(sent[0].headers.Authorization).toBeUndefined();
+    expect(quiet.status).toBe(401);
+    expect(quiet.cancelled).toBe(true);
+    toast.error("Couldn't load your submissions", quiet);
+    expect(shown).toHaveLength(0);
+    const signIn = api.apiFetch("/api/auth/login", { method: "POST", body: "{}" }).catch((e: any) => e);
+    await flush();
+    replies.shift()!({ status: 401, body: { detail: "Invalid email or password" } });
+    const failed = await signIn;
+    expect(failed.cancelled).toBeUndefined();
+    toast.error("Couldn't sign in", failed);
+    expect(shown).toHaveLength(1);
+    stop();
+  });
 });
