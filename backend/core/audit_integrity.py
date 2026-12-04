@@ -1,4 +1,10 @@
-"""The audit trail is append-only and tamper-evident (#284).
+"""The audit trail is tamper-evident, and append-only against mistakes (#284).
+
+Evident, not preventive: with the deployment as it is, the application's database role owns the audit tables and
+holds UPDATE and DELETE on them, so it can change the trail. What this module guarantees is that such a change is
+recorded and found. Preventing it needs the separate owner role of #325, under which the application's role holds
+only INSERT and SELECT; test_audit_integrity.py checks that, with such a role, a change is refused by the database
+itself, maintenance setting or not. Until then `production_gaps()` lists it.
 
 What each layer stops, and what it does not:
 
@@ -13,8 +19,10 @@ What each layer stops, and what it does not:
    never have been kept (SEC-03) and deleting entries whose retention has ended (#241). The door is a setting the
    trigger reads, and any session can set it, so the trigger itself keeps the record: every statement it lets
    through adds a row to `tradeapp_audit_bypass` (transaction, table, operation, role, reason), a table with no
-   door at all. `maintenance(db, reason)` writes an `audit.maintenance` event carrying its transaction id and a
-   signature. Verification matches the two: a change let through with no signed maintenance event is reported.
+   door at all. `maintenance(db, reason)` writes an `audit.maintenance` event carrying its transaction id, its
+   reason and a signature. Verification matches the two: a change let through with no event signed for the same
+   transaction and the same reason is reported. Once a seal key is in use, a plain (unkeyed) signature, which
+   anyone can compute, is accepted only from the sealed history before the key.
    TRUNCATE is refused even in maintenance.
 
 3. Seals. A background job gives every entry a seal once it is 30 seconds old: a digest of the entry, chained to
@@ -69,7 +77,8 @@ OVERDUE_S = 10 * SEAL_EVERY_S  # an entry this old with no seal is overdue
 LOOKBACK = 5000  # how far below the newest sealed entry the quick pass looks for a late commit
 BATCH = 2000
 GENESIS = "0" * 64
-STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None, "sealing": "not started",
+STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None,
+               "app_role_can_change_rows": None, "sealing": "not started",
                "last_seal_at": None, "sealed_last_pass": 0, "waiting_to_age": 0, "last_reconcile_at": None, "last_verify": None}
 _SEEN: dict = {}  # per database schema: the highest seal this process has seen (number, chain)
 _SAID: set = set()  # problems already logged by the sealer, so a standing one is said once, not every minute
@@ -153,6 +162,9 @@ def production_gaps() -> list[str]:
         gaps.append(str(e))
     if STATE.get("app_role_can_remove_guard"):
         gaps.append("the application's database role owns the audit tables, so it could remove their append-only trigger (#325)")
+    elif STATE.get("app_role_can_change_rows"):
+        gaps.append("the application's database role holds UPDATE or DELETE on the audit tables, so by setting the maintenance "
+                    "setting it can change them; the change is recorded and fails verification, but is not prevented (#325)")
     if os.environ.get("AUDIT_GUARD_REQUIRED", "").strip().lower() not in ("1", "true", "yes"):
         gaps.append("AUDIT_GUARD_REQUIRED is not set: the server would start without the append-only trigger")
     return gaps
@@ -220,14 +232,21 @@ async def check_guard(db, conn=None) -> list[str]:
             "coalesce((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) "
             "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2::text[])",
             db._schema, list(plan))
-        return rows, owned
+        # what this role may do to the rows, whoever owns the tables: UPDATE or DELETE is the door the maintenance
+        # setting opens, so a role holding either can change the trail by setting it
+        privileged = await c.fetchval(
+            "SELECT bool_or(has_table_privilege(current_user, c.oid, 'UPDATE') OR has_table_privilege(current_user, c.oid, 'DELETE') "
+            "OR has_table_privilege(current_user, c.oid, 'TRUNCATE')) "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2::text[])",
+            db._schema, [t for t in plan if t != BYPASS])
+        return rows, owned, privileged
 
     if conn is not None:
-        rows, owned = await read(conn)
+        rows, owned, privileged = await read(conn)
     else:
         pool = await db.client._pool.get()
         async with docstore._pooled(pool) as c:
-            rows, owned = await read(c)
+            rows, owned, privileged = await read(c)
     problems = []
     for table, (_tbl, fn, body) in plan.items():
         for name, kind, what in ((fn, _ROW, "UPDATE and DELETE"), (fn + "_truncate", _TRUNCATE, "TRUNCATE")):
@@ -240,6 +259,7 @@ async def check_guard(db, conn=None) -> list[str]:
                 problems.append(f"{table}: the trigger refusing {what} is not the expected one")
     STATE["guard_problems"] = problems
     STATE["app_role_can_remove_guard"] = bool(owned)
+    STATE["app_role_can_change_rows"] = bool(owned or privileged)
     STATE["guard"] = "installed" if not problems else "incomplete: " + "; ".join(problems[:3])
     return problems
 
@@ -507,6 +527,7 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     kid_now = current_kid()
     known = set(_keys()) | {""}
     altered, missing, forged, breaks, checked, other_key, downgraded = [], [], [], 0, 0, 0, 0
+    plain_ok: dict = {}  # entry id -> seal number, for unsigned (pre-key) seals whose link, signature and entry all check out
     failed, incomplete = [], []
     # Everything is read on one connection inside one REPEATABLE READ transaction: one snapshot of the checkpoint,
     # the seals, the entries, the trigger's record and the maintenance events. The sealer and maintenance can commit
@@ -552,6 +573,8 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
                     forged.append(s["id"])
                 if not kid and unkeyed_through is not None and int(s.get("n") or 0) > unkeyed_through:
                     downgraded += 1  # a plain seal after the key was adopted
+                link_ok = kid in known and s.get("n") == expected_n \
+                    and _same(_chain(kid, previous, s["id"], s.get("digest0")), s.get("chain")) and _same(_seal_mac(s), s.get("mac"))
                 previous, expected_n = s.get("chain"), int(s.get("n") or 0) + 1
                 entry = found.get(s["id"])
                 if entry is None:
@@ -559,6 +582,8 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
                         missing.append(s["id"])
                 elif digest(entry) != s.get("digest"):
                     altered.append(s["id"])
+                elif not kid and link_ok:
+                    plain_ok[s["id"]] = int(s.get("n") or 0)
         unsealed = await conn.fetchval(
             f"SELECT count(*) FROM {audit._tbl} a WHERE a.doc->>'at' < $1 AND NOT EXISTS "
             f"(SELECT 1 FROM {seals._tbl} s WHERE s._id = $2 || (a.doc->>'id'))",
@@ -570,17 +595,33 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
                 f"SELECT txid::text AS txid, tbl, op, at, usr, reason FROM {docstore._ident(db._schema)}.{BYPASS} ORDER BY at")
         maintenance_events = [docstore._load(r["raw"]) for r in await conn.fetch(
             f"SELECT raw FROM {audit._tbl} WHERE doc->>'event' = 'audit.maintenance'")]
-    # every change the trigger let through must belong to a signed maintenance event
-    signed = set()
+    # Every change the trigger let through must belong to a maintenance event that is signed, for the same
+    # transaction, with the same reason the trigger recorded.
+    #
+    # A signature without the key is a plain digest anyone can compute. So once a key is in use anywhere (set on
+    # this server, or recorded on the checkpoint), a plain-signed event is accepted only if it is part of the
+    # authenticated history from before the key: its own audit entry sealed by an unsigned seal, numbered no later
+    # than the last unsigned seal, whose link, signature and entry all check out above. A plain event written after
+    # that (or not yet sealed) is not accepted. With no key in use at all, plain events are all there is; the
+    # production gaps say what that is worth.
+    key_in_use = bool(kid_now) or bool((cp or {}).get("kid"))
+    plain_limit = unkeyed_through if unkeyed_through is not None else (int((head or {}).get("n") or 0) if not (cp or {}).get("kid") else 0)
+    signed: dict = {}
+    unverifiable_maintenance = 0
     for e in maintenance_events:
         d = e.get("details") or {}
-        # an unsigned event counts only where a signature could not be expected: no key set, or from before the key
-        expected_plain = not kid_now or (unkeyed_through or 0) > 0
-        if d.get("txid") and (d.get("kid") or expected_plain) \
-                and _same(_maintenance_mac(d.get("kid") or "", d["txid"], d.get("reason") or ""), d.get("mac")):
-            signed.add(str(d["txid"]))
+        kid, txid, reason = d.get("kid") or "", str(d.get("txid") or ""), d.get("reason") or ""
+        if not txid:
+            continue
+        if kid and kid not in known:
+            unverifiable_maintenance += 1  # signed with a key this server doesn't have: can't be checked here
+            continue
+        if not kid and key_in_use and not (e.get("id") in plain_ok and plain_ok[e["id"]] <= plain_limit):
+            continue
+        if _same(_maintenance_mac(kid, txid, reason), d.get("mac")):
+            signed.setdefault(txid, set()).add(reason[:200])
     unrecorded = [{"txid": r["txid"], "table": r["tbl"], "op": r["op"], "at": r["at"].isoformat(), "role": r["usr"],
-                   "reason": r["reason"]} for r in let_through if r["txid"] not in signed]
+                   "reason": r["reason"]} for r in let_through if r["reason"] not in signed.get(r["txid"], ())]
 
     if altered:
         failed.append(f"{len(altered)} entr{'y was' if len(altered) == 1 else 'ies were'} changed after sealing")
@@ -619,6 +660,8 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
         incomplete.append(f"{unsealed} entr{'y is' if unsealed == 1 else 'ies are'} overdue for a seal")
     if other_key:
         incomplete.append(f"{other_key} seal(s) were made with a key this server doesn't have")
+    if unverifiable_maintenance:
+        incomplete.append(f"{unverifiable_maintenance} maintenance event(s) were signed with a key this server doesn't have")
     gaps = production_gaps()
     if in_production() and not kid_now:
         # in production an unsigned chain proves nothing against someone with database access: never "verified"

@@ -15,7 +15,8 @@
  * Sending goes straight to the sender, never through reportError, so a failing report can't report itself.
  *
  * A report belongs to the session it happened in. It remembers that session (a number api.ts supplies, which changes
- * at every sign-in, sign-out and switch), and the sender is told whether it is still the same one. If it is not, the
+ * at every sign-in, sign-out and switch; for a failed request, the session the request was sent with), and the
+ * sender is told whether it is still the same one. If it is not, the
  * report goes out with no session at all: a report from one person's screen, sent late, must never be recorded under
  * the name of whoever signed in afterwards.
  */
@@ -24,7 +25,9 @@ type Body = {
   kind: ErrorKind; message: string; platform: "web" | "ios" | "android"; app_version: string; screen: string;
   action: string; status?: number; request_id: string; stack: string;
 };
-type Extra = { action?: string; status?: number; requestId?: string };
+/** `session`: the session the failed work belonged to, when it is known (api.ts passes the one a request was sent
+ * with). A request sent as one person can fail after someone else has signed in: its report belongs to the first. */
+type Extra = { action?: string; status?: number; requestId?: string; session?: number };
 type Waiting = { body: Body; tries: number; session: number };
 /** How a report is sent. `sameSession` is false when the session has changed since the error happened: the sender
  * must then send it with no session. */
@@ -171,7 +174,8 @@ export function reportError(kind: ErrorKind, error: unknown, extra: Extra = {}):
       ...(extra.status === undefined ? {} : { status: extra.status }),
     };
     // A report that can't be sent now (offline, the server down) is kept and sent again: see retryErrorReports.
-    const item: Waiting = { body, tries: 0, session: session() };  // the session the error happened in
+    // the session the error happened in: the one the request was sent with, or else the one signed in now
+    const item: Waiting = { body, tries: 0, session: extra.session ?? session() };
     void deliver(item).then((outcome) => {
       if (outcome === "sent") { void retryErrorReports(); return; }
       if (outcome === "retry") keep(item);
