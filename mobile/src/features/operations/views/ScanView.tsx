@@ -1,0 +1,66 @@
+import React, { useState } from "react";
+import { Text, View } from "react-native";
+import { Grid, StatTile } from "../noc/Tiles";
+import { useInsight } from "../noc/useInsight";
+import { Card, Empty, Meter, Row, Segmented, useLayout, useOpsStyles } from "../ui";
+
+type Summary = { total: number; success_rate: number | null; median_ms: number | null };
+type Window = Summary & { days: number; by_result: Record<string, number>; by_platform: Record<string, Summary> };
+export type ScanMetrics = { windows: Window[] };
+
+const RESULTS: [string, string][] = [["live", "Live barcode"], ["photo", "Photo barcode"], ["upload", "Uploaded photo"],
+  ["ocr", "Text reading"], ["manual", "Typed in (gave up)"], ["cancelled", "Left without a disc"]];
+const PLATFORMS: [string, string][] = [["web", "Web"], ["ios", "iPhone"], ["android", "Android"]];
+const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 1000) / 10}%`);
+const secs = (ms: number | null) => (ms == null ? "–" : `${(ms / 1000).toFixed(1)} s`);
+
+/** Licence disc scans (#261, backend routes/scan_events.py): how often a scan reads the disc, how, and how fast. */
+export function ScanView() {
+  const { s } = useOpsStyles();
+  const { wide } = useLayout();
+  const [days, setDays] = useState(7);
+  const got = useInsight<ScanMetrics>("/api/operations/scan-metrics", 60000);
+  const w = got.data?.windows.find((x) => x.days === days);
+  if (!w) return <Card><Empty icon="scan-outline" title={got.failing ? "Scan figures unavailable. Retrying." : "Loading scan figures"} /></Card>;
+  return (
+    <View testID="ops-scans" style={{ gap: 16 }}>
+      <Segmented label="Period" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }]} />
+      <Grid>
+        <StatTile testID="scan-success" label="Scan success rate" value={pct(w.success_rate)} note="Read by barcode, photo or text; not typed in or left" />
+        <StatTile label="Scans" value={String(w.total)} />
+        <StatTile label="Median time to a read" value={secs(w.median_ms)} note="From opening the scanner" />
+      </Grid>
+      <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
+        <Card title="How scans ended" style={wide ? { flex: 1 } : { alignSelf: "stretch" }}>
+          {RESULTS.map(([id, label], i) => {
+            const share = w.total ? w.by_result[id] / w.total : null;
+            return (
+              <Row key={id} first={i === 0}>
+                <View testID={`scan-result-${id}`} style={{ flex: 1, gap: 4 }}>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <Text style={[s.body, { flex: 1 }]}>{label}</Text>
+                    <Text style={[s.meta, s.number]}>{`${w.by_result[id]} · ${pct(share)}`}</Text>
+                  </View>
+                  <Meter percent={share == null ? null : share * 100} />
+                </View>
+              </Row>
+            );
+          })}
+        </Card>
+        <Card title="By platform" style={wide ? { flex: 1 } : { alignSelf: "stretch" }}>
+          {PLATFORMS.map(([id, label], i) => {
+            const p = w.by_platform[id];
+            return (
+              <Row key={id} first={i === 0}>
+                <View testID={`scan-platform-${id}`} style={{ flex: 1, flexDirection: "row", gap: 12 }}>
+                  <Text style={[s.bodyStrong, { flex: 1 }]}>{label}</Text>
+                  <Text style={[s.meta, s.number]}>{`${p.total} scans · ${pct(p.success_rate)} read · ${secs(p.median_ms)}`}</Text>
+                </View>
+              </Row>
+            );
+          })}
+        </Card>
+      </View>
+    </View>
+  );
+}
