@@ -1,5 +1,6 @@
-"""#261: scan events. Signed-in users only, a closed set of checked fields (nothing else is stored), capped per user;
-admins read the success rate for the last 7 and 30 days."""
+"""#261: scan events. Signed-in users only, a closed set of checked fields (nothing else is stored), capped per user
+even under concurrent requests, purged on a schedule; admins read the figures for the last 7 and 30 days."""
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -7,34 +8,61 @@ import pytest
 from test_api_core import URL, auth, run
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
-GOOD = {"result": "live", "ms_to_result": 1800, "platform": "android", "browser": "Chrome 131", "stream": "1920x1080"}
+GOOD = {"result": "live", "ms_to_result": 1800, "platform": "android", "browser": "chrome", "stream": "1920x1080"}
 
 
-def test_record_validate_and_cap(monkeypatch):
+def test_record_and_validate(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        anon = (await api.post("/api/scan-events", json=GOOD)).status_code
+        ok = [(await api.post("/api/scan-events", headers=a, json=body)).status_code
+              for body in (GOOD, {"result": "manual", "platform": "web"}, {**GOOD, "browser": "other", "stream": "1x8192"})]
+        bad = [(await api.post("/api/scan-events", headers=a, json={**GOOD, **change})).status_code for change in (
+            {"vin": "AHTKB3CD702614573"}, {"result": "great"}, {"platform": "windows"}, {"browser": "Chrome 131"},
+            {"browser": "AHTKB3CD702614573"}, {"stream": "big"}, {"stream": "0x720"}, {"stream": "8193x10"},
+            {"stream": "12345x1"}, {"ms_to_result": "1800"}, {"ms_to_result": True}, {"ms_to_result": -1})]
+        rows = await db.scan_events.find({"user_id": "ua"}, {"_id": 0}).to_list(None)
+        return anon, ok, bad, rows
+
+    anon, ok, bad, rows = run(monkeypatch, scenario)
+    assert anon == 401 and ok == [204, 204, 204]
+    assert bad == [422] * 12
+    assert len(rows) == 3
+    assert set(rows[0]) == {"id", "user_id", "dealership_id", "at", "result", "ms_to_result", "platform", "browser", "stream"}
+    assert rows[0]["dealership_id"] == "DA"
+
+
+def test_cap_holds_under_concurrent_requests_per_user(monkeypatch):
     import routes.scan_events as scan_events
     monkeypatch.setattr(scan_events, "PER_HOUR", 3)
 
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
-        anon = (await api.post("/api/scan-events", json=GOOD)).status_code
-        ok = [(await api.post("/api/scan-events", headers=a, json=body)).status_code
-              for body in (GOOD, {"result": "manual", "ms_to_result": None, "platform": "web", "browser": None, "stream": None})]
-        bad = [(await api.post("/api/scan-events", headers=a, json={**GOOD, **change})).status_code for change in (
-            {"vin": "AHTKB3CD702614573"}, {"result": "great"}, {"platform": "windows"}, {"browser": "x" * 61},
-            {"browser": "<script>"}, {"stream": "big"}, {"ms_to_result": "1800"}, {"ms_to_result": True}, {"ms_to_result": -1})]
-        third = (await api.post("/api/scan-events", headers=a, json=GOOD)).status_code
-        capped = (await api.post("/api/scan-events", headers=a, json=GOOD)).status_code
+        codes = [r.status_code for r in await asyncio.gather(*[api.post("/api/scan-events", headers=a, json=GOOD) for _ in range(8)])]
         other = (await api.post("/api/scan-events", headers=auth(tokens["b"]), json=GOOD)).status_code
-        rows = await db.scan_events.find({"user_id": "ua"}, {"_id": 0}).to_list(None)
-        return anon, ok, bad, third, capped, other, rows
+        return codes, other, await db.scan_events.count_documents({"user_id": "ua"})
 
-    anon, ok, bad, third, capped, other, rows = run(monkeypatch, scenario)
-    assert anon == 401 and ok == [204, 204] and third == 204
-    assert bad == [422] * 9
-    assert capped == 429 and other == 204  # the cap is per user
-    assert len(rows) == 3
-    assert set(rows[0]) == {"id", "user_id", "dealership_id", "at", "result", "ms_to_result", "platform", "browser", "stream"}
-    assert rows[0]["dealership_id"] == "DA"
+    codes, other, stored = run(monkeypatch, scenario)
+    assert sorted(codes) == [204] * 3 + [429] * 5 and stored == 3
+    assert other == 204  # the cap is per user
+
+
+def test_purge_runs_without_new_events(monkeypatch):
+    import routes.scan_events as scan_events
+    now = datetime.now(timezone.utc)
+
+    async def scenario(api, tokens, db):
+        await db.scan_events.insert_many([
+            {"id": "old", "user_id": "ua", "result": "live", "platform": "web", "at": (now - timedelta(days=40)).isoformat()},
+            {"id": "new", "user_id": "ua", "result": "live", "platform": "web", "at": (now - timedelta(days=1)).isoformat()}])
+        await db.scan_event_quota.insert_many([{"id": "ua:old", "hour": (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H"), "count": 9},
+                                               {"id": "ua:now", "hour": now.strftime("%Y-%m-%dT%H"), "count": 1}])
+        gone = await scan_events.purge(now)
+        left = [r["id"] for r in await db.scan_events.find({}, {"_id": 0, "id": 1}).to_list(None)]
+        quota = [r["id"] for r in await db.scan_event_quota.find({}, {"_id": 0, "id": 1}).to_list(None)]
+        return gone, left, quota
+
+    assert run(monkeypatch, scenario) == (1, ["new"], ["ua:now"])
 
 
 def test_metrics_for_admins_by_window_and_platform(monkeypatch):
@@ -58,6 +86,8 @@ def test_metrics_for_admins_by_window_and_platform(monkeypatch):
     week, month = got["windows"]
     assert (week["days"], week["total"], week["success_rate"], week["median_ms"]) == (7, 4, 0.75, 2000)
     assert week["by_result"] == {"live": 2, "photo": 1, "upload": 0, "ocr": 0, "manual": 1, "cancelled": 0}
+    assert (week["median_sample"], week["median_capped"]) == (3, False)
     assert week["by_platform"]["web"] == {"total": 3, "success_rate": 0.6667, "median_ms": 2000}
     assert week["by_platform"]["android"] == {"total": 0, "success_rate": None, "median_ms": None}
     assert (month["total"], month["success_rate"], month["median_ms"]) == (6, 0.6667, 2500)  # the 40-day-old one is out
+    assert month["by_platform"]["android"] == {"total": 2, "success_rate": 0.5, "median_ms": 9000}  # cancelled's time not a read

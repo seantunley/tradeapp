@@ -5,7 +5,8 @@ import { useInsight } from "../noc/useInsight";
 import { Card, Empty, Meter, Row, Segmented, useLayout, useOpsStyles } from "../ui";
 
 type Summary = { total: number; success_rate: number | null; median_ms: number | null };
-type Window = Summary & { days: number; by_result: Record<string, number>; by_platform: Record<string, Summary> };
+type Window = Summary & { days: number; by_result: Record<string, number>; by_platform: Record<string, Summary>;
+  median_sample: number; median_capped: boolean };
 export type ScanMetrics = { windows: Window[] };
 
 const RESULTS: [string, string][] = [["live", "Live barcode"], ["photo", "Photo barcode"], ["upload", "Uploaded photo"],
@@ -22,13 +23,26 @@ export function ScanView() {
   const got = useInsight<ScanMetrics>("/api/operations/scan-metrics", 60000);
   const w = got.data?.windows.find((x) => x.days === days);
   if (!w) return <Card><Empty icon="scan-outline" title={got.failing ? "Scan figures unavailable. Retrying." : "Loading scan figures"} /></Card>;
+  // Nothing recorded in the longest window: say so, rather than show zeros as if scanning were measured.
+  if (!got.data!.windows.some((x) => x.total > 0)) return (
+    <Card title="Disc scans">
+      <View testID="ops-scans-collecting">
+        <Empty icon="hourglass-outline" title="Collecting: no disc scans recorded yet"
+          detail="Figures appear here once the app's scan screen reports how each scan ended. Nothing has been measured so far." />
+      </View>
+    </Card>
+  );
   return (
     <View testID="ops-scans" style={{ gap: 16 }}>
-      <Segmented label="Period" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }]} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <Segmented label="Period" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }]} />
+        <Text style={s.meta}>From the scan events the app reports; only scans since reporting began are counted.</Text>
+      </View>
       <Grid>
         <StatTile testID="scan-success" label="Scan success rate" value={pct(w.success_rate)} note="Read by barcode, photo or text; not typed in or left" />
         <StatTile label="Scans" value={String(w.total)} />
-        <StatTile label="Median time to a read" value={secs(w.median_ms)} note="From opening the scanner" />
+        <StatTile label="Median time to a read" value={secs(w.median_ms)}
+          note={w.median_capped ? `From opening the scanner; the latest ${w.median_sample} reads` : "From opening the scanner"} />
       </Grid>
       <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
         <Card title="How scans ended" style={wide ? { flex: 1 } : { alignSelf: "stretch" }}>

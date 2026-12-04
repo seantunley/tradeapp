@@ -191,8 +191,8 @@ def _start_thumbnail_backfill() -> None:
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
     "access_requests", "ai_usage", "audit_events", "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices",
-    "migrations", "notify_outbox", "operations_settings", "passkeys", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_links",
-    "security_approvals", "security_events", "submissions", "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+    "migrations", "notify_outbox", "operations_settings", "passkeys", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
+    "scan_events", "scan_links", "security_approvals", "security_events", "submissions", "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
 ]
 
 
@@ -231,6 +231,8 @@ async def _seed_and_migrate():
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
+    from routes import scan_events
+    scan_events.start(_BACKGROUND)  # #261: scan events past their keeping time deleted hourly
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups
