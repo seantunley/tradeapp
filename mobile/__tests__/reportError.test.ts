@@ -236,7 +236,7 @@ describe("app error reports", () => {
     const late = sends[sends.length - 1][1];
     expect(JSON.parse(late.body)).toMatchObject({ action: "GET /api/cover/queue", screen: "/(app)/cover" });
     expect(late.headers.Authorization).toBeUndefined();   // not B's session, and not A's old one: none
-    expect(late.credentials).toBeUndefined();
+    expect(late.credentials).toBe("omit");                // and no cookie either
     expect(sends[0][1].headers.Authorization).toBe("Bearer token-of-A");  // the first try, while A was signed in, was A's
     // a report B's own screen makes is sent as B
     await expect(api.apiFetch("/api/broken").catch((e: any) => { throw e; })).resolves.toBeDefined();
@@ -293,6 +293,71 @@ describe("app error reports", () => {
       report.resetErrorReports();
     } finally {
       jest.useRealTimers();
+    }
+  });
+
+  test("a request sent as A that fails after B has signed in is reported without B's session", async () => {
+    let token = "token-of-A";
+    let fail: (e: any) => void = () => {};
+    const fetchMock = jest.fn((url: any) => {
+      if (String(url).endsWith("/api/client-errors")) return Promise.resolve(answer(202, {}));
+      if (String(url).endsWith("/api/slow")) return new Promise((_res, rej) => { fail = rej; });  // A's request, still in flight
+      return Promise.resolve(answer(200, { ok: true }));
+    });
+    jest.resetModules();
+    jest.doMock("react-native", () => ({ Platform: { OS: "ios", select: (o: any) => o.ios ?? o.default } }));
+    jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async () => token, secureSet: async (_k: string, v: string) => { token = v; return true; },
+      secureRemove: async () => { token = ""; return true; } } }));
+    jest.doMock("expo-file-system/legacy", () => ({}));
+    jest.doMock("expo-sharing", () => ({}));
+    (globalThis as any).fetch = fetchMock;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const api = require("@/src/api");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const report = require("@/src/utils/reportError");
+    const slow = api.apiFetch("/api/slow");
+    await settle();
+    await api.endSession();
+    await api.keepSession("token-of-B");      // B signs in while A's request is still waiting
+    fail(new TypeError("Network request failed"));
+    await expect(slow).rejects.toThrow("Network request failed");
+    await settle(); await settle();
+    const sent = fetchMock.mock.calls.filter((c: any[]) => String(c[0]).endsWith("/api/client-errors")) as any[];
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0][1].body)).toMatchObject({ action: "GET /api/slow" });
+    expect(sent[0][1].headers.Authorization).toBeUndefined();   // A's failure, not sent as B
+    expect(sent[0][1].credentials).toBe("omit");
+    report.resetErrorReports();
+  });
+
+  test("on the web with cookie sessions, a report from an old session carries no cookie", async () => {
+    let session = 1;
+    const sent: any[] = [];
+    const before = process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE;
+    process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE = "true";
+    try {
+      jest.resetModules();
+      jest.doMock("react-native", () => ({ Platform: { OS: "web", select: (o: any) => o.web ?? o.default } }));
+      jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async () => "", secureSet: async () => true, secureRemove: async () => true } }));
+      jest.doMock("expo-file-system/legacy", () => ({}));
+      jest.doMock("expo-sharing", () => ({}));
+      (globalThis as any).fetch = jest.fn(async (url: any, init: any) => { sent.push({ url: String(url), init }); return answer(202, {}); });
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const api = require("@/src/api");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const report = require("@/src/utils/reportError");
+      expect(api.COOKIE_SESSION).toBe(true);
+      report.reportError("crash", new Error("from this session"));
+      await settle();
+      expect(sent[sent.length - 1].init.credentials).toBe("include");   // the current session sends its cookie
+      report.reportError("crash", new Error("from an earlier session"), { session: session - 1 - 1000 });
+      await settle();
+      expect(sent[sent.length - 1].init.credentials).toBe("omit");      // an old one sends none
+      expect(sent[sent.length - 1].init.headers["X-Session-Transport"]).toBeUndefined();
+      report.resetErrorReports();
+      session += 1;
+    } finally {
+      if (before === undefined) delete process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE; else process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE = before;
     }
   });
 });

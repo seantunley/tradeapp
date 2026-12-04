@@ -132,7 +132,7 @@ def test_data_handling_rules_and_the_email_digest(monkeypatch):
             await db.scratch.drop()
         finally:
             governance._request.reset(token)
-        after = datetime.now(timezone.utc) + timedelta(seconds=scans.SETTLE_S + 1)  # a pass reads events once they have settled
+        after = datetime.now(timezone.utc) + timedelta(seconds=1)
         first = await scans.scan(db, after)
         again = await scans.scan(db, after + timedelta(minutes=5))
         findings = await db.audit_findings.find({}, {"_id": 0}).to_list(None)
@@ -382,7 +382,11 @@ def test_many_events_at_the_same_instant_are_each_read_once_and_reading_never_st
         for i in range(2):
             await plant(db, event="dealers.delete", op="delete", collection="dealers", actor_type="system",
                         actor_name="script:purge-test-dealers (run by root)", at=at(4))
-        passes = [await scans.scan(db, NOW + timedelta(minutes=5 * i)) for i in range(6)]
+        passes = []
+        for i in range(20):  # until neither rule is behind: the pass's own writes are new rows too, so allow for them
+            passes.append(await scans.scan(db, NOW + timedelta(minutes=5 * i)))
+            if not passes[-1]["rules_behind"]:
+                break
         return passes, await db.audit_findings.find({}, {"_id": 0}).to_list(None)
 
     passes, findings = run(monkeypatch, scenario)
@@ -390,29 +394,85 @@ def test_many_events_at_the_same_instant_are_each_read_once_and_reading_never_st
     assert sorted(f["detail"].split(".")[0] for f in privilege) == sorted(f"same instant {i}" for i in range(10))
     assert all(f["count"] == 1 for f in privilege)
     assert passes[0]["rules_behind"] == ["privilege_changes", "bulk_and_destructive_changes"] and passes[-1]["rules_behind"] == []
+    assert len(passes) < 20  # it caught up: a full stream never stalls on one position
     assert sum(1 for f in findings if f["rule"] == "bulk_delete") == 7 and sum(1 for f in findings if f["rule"] == "trail_maintenance") == 1
     script = next(f for f in findings if f["rule"] == "script_ran")
     assert script["evidence"]["entries"] == 2 and script["count"] == 1  # the quiet streams were not read again while the busy one caught up
 
 
-def test_an_event_too_new_to_have_settled_is_left_for_the_next_pass_not_read_past(monkeypatch):
+def test_an_event_whose_transaction_commits_after_the_pass_is_read_by_the_next_one_not_passed_over(monkeypatch):
+    """The late commit the time cursor missed: a transaction that writes an event with an old time, still open while
+    a pass runs (and while later events commit and are read), commits afterwards. The next pass reads it."""
     async def scenario(db, governance):
         scans = setup(monkeypatch, db)
         monkeypatch.setattr(scans, "RULES", (scans.privilege_changes, scans.errors))
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
         await scans.scan(db, NOW - timedelta(minutes=5))
-        await plant(db, event="security.admin_created", summary="just now", at=(NOW - timedelta(seconds=10)).isoformat())
-        for _ in range(2):
-            await db.system_logs.insert_one({"id": uuid.uuid4().hex, "at": at(2), "level": "ERROR", "scope": "kredo", "message": "lookup 1 timed out"})
-        early = await scans.scan(db, NOW)
-        later = await scans.scan(db, NOW + timedelta(seconds=scans.SETTLE_S))
-        again = await scans.scan(db, NOW + timedelta(minutes=5))
+        pool = await db.client._pool.get()
+        slow = await pool.acquire()
+        tx = slow.transaction()
+        await tx.start()
+        try:
+            old = (NOW - timedelta(hours=2)).isoformat()  # its time is long before the pass's position
+            await slow.execute(f"INSERT INTO {db.audit_events._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
+                               *_raw_row({"id": "slow", "at": old, "op": "event", "event": "security.admin_created",
+                                          "summary": "committed late", "actor_name": "Ann Admin", "actor_type": "user"}))
+            await plant(db, event="security.admin_created", summary="committed on time", at=at(1))
+            await db.system_logs.insert_one({"id": uuid.uuid4().hex, "at": at(1), "level": "ERROR", "scope": "kredo", "message": "lookup 1 timed out"})
+            while_open = await scans.scan(db, NOW)
+        finally:
+            await tx.commit()
+            await pool.release(slow)
+        after = await scans.scan(db, NOW + timedelta(minutes=5))
+        again = await scans.scan(db, NOW + timedelta(minutes=10))
         known = await db.log_scan_known_errors.find({}, {"_id": 0}).to_list(None)
-        return early, later, again, known
+        return while_open, after, again, known
 
-    early, later, again, known = run(monkeypatch, scenario)
-    assert [f["title"] for f in early["new"]] == ["An error never seen before"] and early["unsettled"] >= 1  # the job is told to come back
-    assert [f["title"] for f in later["new"]] == ["An admin or staff account was created"] and again["new"] == []
-    assert [k["count"] for k in known] == [2]  # three passes over the same two lines: counted twice, not six times
+    while_open, after, again, known = run(monkeypatch, scenario)
+    admin = "An admin or staff account was created"
+    # While it is open, nothing committed after it is read from a position either: held, not lost (reading past it
+    # is what lost rows). Counts over a fixed window of time still see whatever has committed.
+    assert [f["title"] for f in while_open["new"] if f["title"] == admin] == []
+    assert while_open["unsettled"] >= 1 and scans_come_back(while_open)
+    assert [f["title"] for f in after["new"] if f["title"] == admin] == [admin, admin]   # the late one, and the one behind it
+    assert "An error never seen before" in [f["title"] for f in while_open["new"] + after["new"]]
+    assert again["new"] == [] and [k["count"] for k in known] == [1]  # each row read once
+
+
+def test_an_audit_event_written_late_by_the_retry_queue_with_its_original_time_is_still_scanned(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.privilege_changes,))
+        await scans.scan(db, NOW - timedelta(minutes=5))
+
+        class Down:
+            def __getitem__(self, name):
+                return self
+
+            async def insert_one(self, doc):
+                raise ConnectionError("database unreachable")
+        await governance.record("security.admin_created", "Staff account created while the database was down", db=Down())
+        kept = governance._pending[0][1]["at"]
+        await scans.scan(db, NOW)                                  # the scan moves on while the event waits
+        governance._pending[0] = (db, governance._pending[0][1])   # the database is back for the retry
+        written = await governance.retry_pending()
+        later = await scans.scan(db, NOW + timedelta(minutes=5))
+        return kept, written, later, await db.audit_events.find_one({"event": "security.admin_created"}, {"_id": 0})
+
+    kept, written, later, stored = run(monkeypatch, scenario)
+    assert written == 1 and stored["at"] == kept                 # written with its original time, after the scan moved on
+    assert [f["title"] for f in later["new"]] == ["An admin or staff account was created"]
+
+
+def scans_come_back(result) -> bool:
+    from core import log_scans
+    return log_scans.come_back_in(result) == log_scans.SCAN_EVERY_S
+
+
+def _raw_row(doc: dict) -> tuple:
+    import docstore
+    return docstore.values._key(doc["id"]), docstore._dump(doc) if hasattr(docstore, "_dump") else docstore.values._dump(doc), \
+        docstore.values._jsonb_text(docstore.values._dump(doc))
 
 
 def test_an_incident_that_came_and_went_while_scans_were_not_running_is_still_found(monkeypatch):
@@ -585,7 +645,7 @@ def test_a_setting_that_cannot_be_read_is_a_finding_and_the_rule_still_works(mon
 FOUND_IN_OTHER_TESTS = {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change", "admin_outside_hours",
                         "trail_tampered", "new_error", "repeated_error", "error_rise", "app_errors", "refusals", "bulk_delete",
                         "collection_dropped", "cross_dealership_change", "scan_rule_failed", "scan_behind", "scan_setting_invalid",
-                        "scan_windows_skipped", "trail_not_production_ready"}
+                        "scan_windows_skipped", "trail_not_production_ready", "scan_held_back"}
 COUNTER_FIELDS = ("events_lost", "degraded_entries", "event_write_failures", "system_log_write_failures", "system_log_lines_lost",
                   "early_log_records_dropped")
 
@@ -662,3 +722,82 @@ def test_entries_overdue_for_a_seal_are_counted(monkeypatch):
         return before, await audit_integrity.overdue(db, future)
 
     assert run(monkeypatch, scenario) == (2, 0)
+
+
+def test_a_transaction_left_open_too_long_is_a_finding(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", ())
+        monkeypatch.setattr(scans, "HELD_BACK_S", 0)
+        pool = await db.client._pool.get()
+        stuck = await pool.acquire()
+        tx = stuck.transaction()
+        await tx.start()
+        try:
+            await stuck.execute("SELECT txid_current()")  # it has written: it holds the scans back
+            await asyncio.sleep(0.05)
+            result = await scans.scan(db, datetime.now(timezone.utc))
+        finally:
+            await tx.rollback()
+            await pool.release(stuck)
+        return result
+
+    result = run(monkeypatch, scenario)
+    assert [f["title"] for f in result["new"]] == ["The log scans are held back by a long transaction"]
+    assert result["coverage"]["held_back_seconds"] >= 0 and result["coverage"]["transactions_running_at_start"] >= 1
+
+
+def test_the_scan_comes_back_for_unfinished_work_and_otherwise_leaves_an_idle_system_alone():
+    from core import log_scans
+    come = log_scans.come_back_in
+    soon, later = float(log_scans.SCAN_EVERY_S), float(log_scans.DELIVERY_CHECK_S)
+    base = {"coverage": {}, "rules_behind": [], "unsettled": 0, "emails_failed": 0}
+    assert come(base) is None                                                    # nothing left: sleep until a write
+    assert come({**base, "unsettled": 1}) == soon                                # a transaction was still open
+    assert come({**base, "rules_behind": ["errors"]}) == soon
+    assert come({**base, "emails_failed": 1}) == soon                            # an e-mail could not be queued
+    assert come({**base, "coverage": {"notices_more_owed": True}}) == soon       # more owed than one pass handles
+    assert come({**base, "coverage": {"failed": ["errors"]}}) == soon
+    assert come({**base, "coverage": {"notices_pending_delivery": 2}}) == later  # queued, not yet delivered
+    assert come({**base, "coverage": {"notices_nobody_to_send_to": True, "notices_owed": 3}}) is None  # a new admin is a write
+    assert come({"skipped": "another scan pass is running"}) == soon
+
+
+def test_an_email_whose_savepoint_fails_part_way_leaves_no_finding_marked_as_sent(monkeypatch):
+    """One digest covers several findings. The update of the second fails inside the savepoint: the outbox row and the
+    first finding's update roll back with it, and nothing in memory says otherwise, so no finding is marked complete
+    and the next pass queues the e-mail whole."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", ())
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+        await db.audit_findings.insert_many([{
+            "id": f"f{i}", "key": f"k{i}", "rule": "bulk_delete", "category": "data", "severity": "high", "status": "open",
+            "title": f"finding {i}", "detail": "d", "evidence": {}, "first_seen": (NOW - timedelta(minutes=10 - i)).isoformat(),
+            "last_seen": NOW.isoformat(), "count": 1, "notices": [], "notices_open": False, "notice_complete": False,
+            "notice_state": "none", "emailed": False} for i in range(3)])
+        coll = db["audit_findings"]
+        real = coll.update_one
+        calls = {"n": 0}
+
+        async def flaky(flt, update, *a, **k):
+            if "notices" in (update.get("$set") or {}):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise ConnectionError("lost the connection half-way through the digest")
+            return await real(flt, update, *a, **k)
+        monkeypatch.setattr(coll, "update_one", flaky)
+        failed = await scans.scan(db, NOW)
+        mid = await db.audit_findings.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        outbox_mid = await db.notify_outbox.count_documents({})
+        monkeypatch.setattr(coll, "update_one", real)
+        ok = await scans.scan(db, NOW + timedelta(minutes=5))
+        after = await db.audit_findings.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        mail = await db.notify_outbox.find({}, {"_id": 0}).to_list(None)
+        return failed, mid, outbox_mid, ok, after, mail
+
+    failed, mid, outbox_mid, ok, after, mail = run(monkeypatch, scenario)
+    assert failed["emails_failed"] == 1 and failed["emails_queued"] == 0 and outbox_mid == 0
+    assert [(f["notice_complete"], f["notices"]) for f in mid] == [(False, [])] * 3   # nothing half-recorded
+    assert ok["emails_queued"] == 1 and len(mail) == 1 and mail[0]["payload"]["subject"] == "TradeAPP: 3 serious finding(s) in the logs"
+    assert all(f["notice_complete"] and [n["to"] for n in f["notices"]] == ["admin@example.com"] for f in after)
