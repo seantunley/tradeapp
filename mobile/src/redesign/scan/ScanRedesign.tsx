@@ -7,10 +7,15 @@
  * guard is a ref, set synchronously, and it stays held while a disc is on screen. Re-scan or leaving the screen starts
  * a new generation, and a result from an older one is dropped. A disc with neither a VIN nor a registration is not
  * offered: the dealer captures again or enters the details.
+ *
+ * On the web the same CameraView shows the live camera and reads the PDF417 itself (the browser's BarcodeDetector, or
+ * expo-camera's bundled ZXing reader where there is none, e.g. iOS Safari). Browsers give the camera only over https
+ * or on localhost; without it, or without access, Capture takes a photo as before. The camera is unmounted (its stream
+ * stopped) when the screen loses focus or closes.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
@@ -32,6 +37,11 @@ const SETTLE_MS = 900; // ignore a barcode the camera still holds from the last 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthYear = (iso?: string) => { const m = /^(\d{4})-(\d{2})/.exec(iso ?? ""); return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "—"; };
 const titleCase = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+/** Native always has a camera; a browser only in a secure context (https, localhost) with getUserMedia. */
+const cameraPossible = () => Platform.OS !== "web" || (typeof window !== "undefined" && !!window.isSecureContext && !!navigator.mediaDevices?.getUserMedia);
+/** A picture's base64: native gives bare base64, the web camera a whole data URL already. */
+const dataUrl = (b64?: string) => (!b64 ? null : b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`);
+const SHOT = { base64: true, imageType: "jpg" } as const; // imageType: the web camera's format (default png)
 
 function CameraArea({ onBarcode, cameraRef, live }: { onBarcode?: (raw: string) => void; cameraRef: React.MutableRefObject<any>; live: boolean }) {
   const t = useTokens();
@@ -71,7 +81,13 @@ export function ScanRedesign() {
   const reading = useRef(false); // single flight: a read is running, or its disc is on screen
   const sending = useRef(false);
   const generation = useRef(0); // bumped by Re-scan and on leaving: older results are dropped
-  const live = Platform.OS !== "web" && !!permission?.granted;
+  const asked = useRef(false);
+  const focused = useIsFocused();
+  const web = Platform.OS === "web";
+  const possible = cameraPossible();
+  const live = possible && !!permission?.granted && (!web || focused);
+  const note = web && !live && (!possible || String(permission?.status) === "denied")
+    ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead." : null;
 
   useEffect(() => {
     clearScan();
@@ -80,8 +96,13 @@ export function ScanRedesign() {
     return () => { gen.current += 1; };
   }, []);
   useEffect(() => {
-    if (Platform.OS !== "web" && permission && !permission.granted && permission.canAskAgain) requestPermission();
-  }, [permission, requestPermission]);
+    if (!possible || !permission || permission.granted || !permission.canAskAgain) return;
+    if (web) { // a browser always says it can ask again: ask once per visit, never in a loop after a refusal
+      if (asked.current) return;
+      asked.current = true;
+    }
+    requestPermission();
+  }, [possible, web, permission, requestPermission]);
 
   /** `quiet`: the camera's own barcode reads, which repeat many times a second, retry without a message. */
   const read = async (work: () => Promise<DiscScan | null>, quiet = false) => {
@@ -120,16 +141,17 @@ export function ScanRedesign() {
   const onBarcode = (raw: string) => {
     if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
     read(async () => {
-      const shot = await cameraRef.current?.takePictureAsync?.({ base64: true, quality: 0.7, skipProcessing: true }).catch(() => null);
-      return decodeRaw(raw, shot?.base64 ? `data:image/jpeg;base64,${shot.base64}` : null);
+      const shot = await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.7, skipProcessing: true }).catch(() => null);
+      return decodeRaw(raw, dataUrl(shot?.base64));
     }, true);
   };
   const capture = () => read(async () => {
     if (live) {
-      const shot = await cameraRef.current?.takePictureAsync?.({ base64: true, quality: 0.8 });
-      return shot?.base64 ? decodePhoto(`data:image/jpeg;base64,${shot.base64}`) : null;
+      const shot = await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.8 });
+      const photo = dataUrl(shot?.base64);
+      return photo ? decodePhoto(photo) : null;
     }
-    // On the web there is no live camera here: Capture opens the phone's camera for a photo (a file picker on a
+    // On the web without a live camera (no https, no access): Capture opens the phone's camera for a photo (a file picker on a
     // computer). Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 });
@@ -189,6 +211,7 @@ export function ScanRedesign() {
       <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} />
       {disc ? null : (
         <View style={s.actions}>
+          {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
           <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
           <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />
@@ -230,6 +253,7 @@ const s = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6, paddingHorizontal: 14, paddingBottom: 10 },
   x: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: EDGE, alignItems: "center", justifyContent: "center" },
   hint: { position: "absolute", left: 0, right: 0, textAlign: "center", fontSize: 14, lineHeight: 21.7, color: "rgba(244,244,242,0.85)" },
+  note: { textAlign: "center", fontSize: 13, color: "rgba(244,244,242,0.7)" },
   actions: { paddingTop: 16, paddingHorizontal: 16, paddingBottom: 30, gap: 10 },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 18, paddingHorizontal: 16, paddingBottom: 28, gap: 10,
     borderTopLeftRadius: 16, borderTopRightRadius: 16, borderTopWidth: 1 },
