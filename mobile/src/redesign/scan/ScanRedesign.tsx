@@ -9,9 +9,12 @@
  * offered: the dealer captures again or enters the details.
  *
  * On the web the same CameraView shows the live camera and reads the PDF417 itself (the browser's BarcodeDetector, or
- * expo-camera's bundled ZXing reader where there is none, e.g. iOS Safari). Browsers give the camera only over https
- * or on localhost; without it, or without access, Capture takes a photo as before. The camera is unmounted (its stream
- * stopped) when the screen loses focus or closes.
+ * expo-camera's bundled ZXing reader where there is none, e.g. iOS Safari, its wasm served by this site). Browsers give
+ * the camera only over https or on localhost; without it, without access, or when the camera fails to start (missing,
+ * in use), Capture takes a photo as before and a line says why. Capture uses the web camera only once it is ready.
+ *
+ * Losing focus unmounts the camera (its stream stopped) and, like leaving, drops any read or send in flight: a result
+ * arriving while hidden is never shown. Scanning starts afresh on return.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -30,6 +33,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Tag } from "../ui";
+import { selfHostZxing } from "./zxingWasm";
 
 const INK = "#F4F4F2";
 const EDGE = "rgba(255,255,255,0.25)";
@@ -43,14 +47,15 @@ const cameraPossible = () => Platform.OS !== "web" || (typeof window !== "undefi
 const dataUrl = (b64?: string) => (!b64 ? null : b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`);
 const SHOT = { base64: true, imageType: "jpg" } as const; // imageType: the web camera's format (default png)
 
-function CameraArea({ onBarcode, cameraRef, live }: { onBarcode?: (raw: string) => void; cameraRef: React.MutableRefObject<any>; live: boolean }) {
+type CameraProps = { onBarcode?: (raw: string) => void; onReady?: () => void; onFail?: () => void; cameraRef: React.MutableRefObject<any>; live: boolean };
+function CameraArea({ onBarcode, onReady, onFail, cameraRef, live }: CameraProps) {
   const t = useTokens();
   const [box, setBox] = useState({ w: 0, h: 0 });
   const cx = box.w / 2, cy = box.h * 0.42, r = 125;
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {live ? (
-        <CameraView ref={(c) => { cameraRef.current = c; }} style={StyleSheet.absoluteFill} facing="back"
+        <CameraView ref={(c) => { cameraRef.current = c; }} style={StyleSheet.absoluteFill} facing="back" onCameraReady={onReady} onMountError={onFail}
           barcodeScannerSettings={{ barcodeTypes: ["pdf417"] }} onBarcodeScanned={onBarcode ? ({ data }) => onBarcode(data) : undefined} />
       ) : (
         <Hatch color="rgba(255,255,255,0.05)" size={14.14} />
@@ -82,19 +87,42 @@ export function ScanRedesign() {
   const sending = useRef(false);
   const generation = useRef(0); // bumped by Re-scan and on leaving: older results are dropped
   const asked = useRef(false);
+  const [cam, setCam] = useState<"starting" | "ready" | "failed">("starting"); // the web camera's state
   const focused = useIsFocused();
   const web = Platform.OS === "web";
   const possible = cameraPossible();
-  const live = possible && !!permission?.granted && (!web || focused);
-  const note = web && !live && (!possible || String(permission?.status) === "denied")
-    ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead." : null;
+  const live = possible && !!permission?.granted && focused && cam !== "failed";
+  const ready = live && (!web || cam === "ready");
+  const note = !web || live ? null
+    : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
+    : !possible || String(permission?.status) === "denied" ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead."
+    : null;
+  // expo-camera's web stream reports ready even after a mount error: a failure stays.
+  const onReady = web ? () => setCam((c) => (c === "failed" ? c : "ready")) : undefined;
+  const onFail = web ? () => setCam("failed") : undefined;
 
   useEffect(() => {
     clearScan();
-    openedAt.current = Date.now();
+    if (web) selfHostZxing();
     const gen = generation;
     return () => { gen.current += 1; };
-  }, []);
+  }, [web]);
+  const [wasFocused, setWasFocused] = useState(focused);
+  if (wasFocused !== focused) { // hidden: start afresh on return (state adjusted while rendering, not in an effect)
+    setWasFocused(focused);
+    if (!focused) {
+      setBusy(false);
+      setDisc(null);
+      setCam((c) => (c === "failed" ? c : "starting"));
+    }
+  }
+  useEffect(() => {
+    openedAt.current = Date.now(); // opened, or back: the settle window starts again with the camera
+    if (focused) return;
+    generation.current += 1; // hidden: a read or send in flight is dropped (the hand-over queue is left alone)
+    reading.current = false;
+    sending.current = false;
+  }, [focused]);
   useEffect(() => {
     if (!possible || !permission || permission.granted || !permission.canAskAgain) return;
     if (web) { // a browser always says it can ask again: ask once per visit, never in a loop after a refusal
@@ -147,11 +175,12 @@ export function ScanRedesign() {
   };
   const capture = () => read(async () => {
     if (live) {
+      if (!ready) return null; // the button is disabled until then
       const shot = await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.8 });
       const photo = dataUrl(shot?.base64);
       return photo ? decodePhoto(photo) : null;
     }
-    // On the web without a live camera (no https, no access): Capture opens the phone's camera for a photo (a file picker on a
+    // On the web without a live camera (no https, no access, failed to start): Capture opens the phone's camera for a photo (a file picker on a
     // computer). Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 });
@@ -208,11 +237,11 @@ export function ScanRedesign() {
         </Pressable>
         <Text style={[heading(600), { flex: 1, fontSize: 20, color: INK }]}>Scan licence disc</Text>
       </View>
-      <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} />
+      <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} onReady={onReady} onFail={onFail} />
       {disc ? null : (
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
-          <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
+          <Btn kind="primary" size={17} label={busy ? "Reading…" : live && !ready ? "Starting camera…" : "Capture"} onPress={capture} disabled={busy || (live && !ready)} style={{ minHeight: 52 }} testID="scan-capture" />
           <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />
         </View>
