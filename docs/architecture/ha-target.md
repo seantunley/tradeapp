@@ -7,28 +7,33 @@ are in [ha-decisions.md](ha-decisions.md). Nothing marked *future* is provisione
 reflects the code at `edf391a` (the gap-matrix delta). Rows F2, F6, F8, F11 and F15
 changed. Objectives and runbooks moved to [ha-slo-and-operations.md](ha-slo-and-operations.md).
 
-## 1. Today (as verified)
+## 1. Hosted development (4 December 2026)
 
-```mermaid
+See the [current edge architecture and verification register](hosted-development-2026-12-04.md) for the active Cloudflare configuration, routing, rate limiting and deferred production tasks. The earlier pre-hosting snapshot is retained in Git history.
+
+
+
+ ```mermaid
 flowchart TD
-  U[Dealers, admins, public] -->|HTTPS| P[One backend process<br/>FastAPI + Uvicorn<br/>also serves mobile/dist]
-  N[iOS and Android apps] -->|EXPO_PUBLIC_BACKEND_URL| P
-  P -->|asyncpg pool, DB_POOL_SIZE| D[(PostgreSQL<br/>docstore tables)]
-  P -->|in-process loops| J[billing scheduler / e-mail retry<br/>trash retention / log prune<br/>query indexes / Playwright install]
-  P --> C[Files: in PostgreSQL for now<br/>Cloudflare R2 later, SEC-04]
-  P --> V[Vendors: Kredo, BimmerVIN, MBTools,<br/>Outvin, JLR OSH, OpenAI, Gemini]
-  P --> M[Resend, FCM, APNs]
-  K[Kredo CarTrust] -->|signed webhook| P
+  U["External testers / installed PWA"] -->|HTTPS| E["Cloudflare Worker: tradeapp-test<br/>DDoS baseline, screening, rate limits"]
+  E -->|non-API; bypass credential| W["Vercel static web<br/>deployment protection"]
+  E -->|API; origin secret and visitor IP| P["Railway development / Amsterdam<br/>FastAPI + Uvicorn"]
+  P -->|TLS| D[("Neon PostgreSQL 18 / Frankfurt")]
+  P --> J["In-process jobs and operations"]
+  P --> C["Files in PostgreSQL for now<br/>private R2 later"]
+  P --> V["Vendor integrations"]
+  X["Direct access"] -->|403 normal API paths| P
+  H["Direct exact GET/HEAD live/ready"] --> P
+  E --> L["Cloudflare Observability"]
 ```
 
-Every box inside "P" is per process: the token caches, the picker cache, the background loops and the Playwright
-browser (inventory sections 7 and 8).
+Provider regions and storage reflect the recorded development baseline. Integration migration and general/sensitive limit thresholds remain to be independently verified. Direct Railway remains network reachable. Production DNS, managed WAF, HA and DR are deferred.
 
 ## 2. Target for this stack
 
 ```mermaid
 flowchart TD
-  U[Customers: web, iOS, Android] --> R[Traffic routing on one API hostname<br/>and one web hostname - future]
+  U[Customers: web / PWA] --> R[Cloudflare custom domain / DNS / managed WAF<br/>traffic routing - future production]
   R --> W[Vercel: static Expo web export<br/>multi-region CDN]
   R --> A[Primary backend: Railway EU<br/>N stateless containers, same image SHA]
   R -.-> B[Standby backend: second provider or region<br/>same image SHA - future]
