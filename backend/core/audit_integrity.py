@@ -1,34 +1,56 @@
 """The audit trail is append-only and tamper-evident (#284).
 
-Three layers, each honest about what it stops:
+What each layer stops, and what it does not:
 
 1. A database trigger refuses UPDATE, DELETE and TRUNCATE on the audit table and on the seals below. It stops a
-   bug, a stray script or a hand-typed statement. It does not stop someone who owns the database: they can drop
-   the trigger. Layer 3 is for that.
+   bug, a stray script or an accidental statement. It does not stop a deliberate one: whoever owns the tables can
+   drop or disable the trigger, and the application's own database role is that owner unless the deployment gives
+   the tables a separate owner (docs/architecture/audit-and-logging.md). `check_guard` therefore reads the actual
+   triggers on every verification (the exact tables, events, function body and that each is enabled), and says
+   whether the application's role could remove them.
 
 2. Maintenance is the one door for the two changes the trail legitimately needs: redacting values that should
-   never have been kept (SEC-03) and deleting entries whose retention has ended (#241). `maintenance(db, reason)`
-   opens a transaction, switches the trigger off for that transaction only, and writes an `audit.maintenance`
-   event with who and why. So a change to the trail is itself on the trail.
+   never have been kept (SEC-03) and deleting entries whose retention has ended (#241). The door is a setting the
+   trigger reads, and any session can set it, so the trigger itself keeps the record: every statement it lets
+   through adds a row to `tradeapp_audit_bypass` (transaction, table, operation, role, reason), a table with no
+   door at all. `maintenance(db, reason)` writes an `audit.maintenance` event carrying its transaction id and a
+   signature. Verification matches the two: a change let through with no signed maintenance event is reported.
+   TRUNCATE is refused even in maintenance.
 
 3. Seals. A background job gives every entry a seal once it is 30 seconds old: a digest of the entry, chained to
-   the seal before it (each chain value covers the previous one, so removing or reordering a seal breaks every
-   value after it). `verify` recomputes digests and the chain and reports entries that were altered, entries
-   that are missing without a maintenance record, and breaks in the chain. The newest chain value (the "head")
-   is logged daily: a copy outside the database that a later rewrite of both tables cannot match.
+   the seal before it, with a running number. Each seal is signed over everything in it that can change (the
+   current digest, the "removed" and "rewritten" marks), so a forged mark or digest is found. A checkpoint row holds
+   the newest seal's number and chain value, signed, so seals cut from the end are found; so are seals cut from the
+   middle (the chain and the numbers break) and all seals gone (the checkpoint remains, or sealing would have to
+   start again, which is logged and marks every entry `overdue`).
+
+   The signatures are keyed with AUDIT_SEAL_KEY (HMAC-SHA256), a secret the server holds and the database does
+   not. Without the key they are plain SHA-256: that still finds an accident or a partial edit, but someone who
+   can write to the database could recompute everything, and `state()["keyed"]` says so. With the key, forging
+   needs the server's secret as well as the database.
+
+   What no check inside the database can find is a rollback of everything at once to an earlier, consistent
+   state. For that the newest seal is kept outside it: each server process remembers the highest it has seen and
+   compares, the daily verification logs it as `anchor <n>:<chain>` to the hosting console, and
+   `verify(db, anchor=...)` checks any anchor saved earlier (a log line, an e-mail) against the chain.
 
 Sealing runs after the fact, not inside each write, on purpose: chaining inside every write would make every
 transaction in the system wait its turn on one lock. The cost is a window (about a minute) in which a new entry
 is guarded by the trigger but not yet sealed.
 
-An entry committed late by a slow transaction (its number lower than one already sealed) is sealed on a later
-pass and marked `late`; the chain follows sealing order, so nothing is reordered."""
+An entry committed late by a slow transaction is sealed on a later pass and marked `late`; the chain follows
+sealing order, so nothing is reordered. The minute-by-minute pass looks only a little below the newest sealed
+entry, to stay cheap; an hourly pass looks at the whole table, so no entry stays unsealed however late it
+committed. Verification counts entries that are overdue for a seal, and a trail with any is not reported as
+verified."""
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import hmac
 import json
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -36,17 +58,57 @@ import docstore
 
 logger = logging.getLogger("audit.integrity")
 SEALS = "audit_seals"
+CHECKPOINT = "audit_seal_checkpoint"  # one signed row: the newest seal's number and chain value
+BYPASS = "tradeapp_audit_bypass"  # written by the trigger itself: every change it let through
 GUARDED = (docstore.AUDIT_COLLECTION, SEALS)
 SEAL_AFTER_S = 30  # an entry is sealed once it is this old: transactions that wrote it have long committed
 SEAL_EVERY_S = 60
+RECONCILE_EVERY_S = 3600  # the pass over the whole table, for entries committed too late for the quick pass
 VERIFY_EVERY_S = 24 * 3600
-LOOKBACK = 5000  # how far below the newest sealed entry a late commit is still looked for
+OVERDUE_S = 10 * SEAL_EVERY_S  # an entry this old with no seal is overdue
+LOOKBACK = 5000  # how far below the newest sealed entry the quick pass looks for a late commit
 BATCH = 2000
 GENESIS = "0" * 64
-STATE: dict = {"guard": "not installed", "last_seal_at": None, "sealed_last_pass": 0, "last_verify": None}
+STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None, "sealing": "not started",
+               "last_seal_at": None, "sealed_last_pass": 0, "last_reconcile_at": None, "last_verify": None}
+_SEEN: dict = {}  # per database schema: the highest seal this process has seen (number, chain)
+_SAID: set = set()  # problems already logged by the sealer, so a standing one is said once, not every minute
 _SETTING = "tradeapp.audit_maintenance"
 # A seal's storage key is its entry's id as docstore stores a string key (docstore.values._key).
 _KEY_PREFIX = docstore.values._key("")
+
+
+# ----------------------------------------------------------------------------- keys and signatures
+
+def _keys() -> dict:
+    """{key id: key} for the current seal key and, during a rotation, the previous one. Empty when none is set."""
+    out = {}
+    for name, value in (("AUDIT_SEAL_KEY", os.environ.get("AUDIT_SEAL_KEY")),
+                        ("AUDIT_SEAL_KEY_PREVIOUS", os.environ.get("AUDIT_SEAL_KEY_PREVIOUS"))):
+        value = (value or "").strip()
+        if value:
+            if len(value) < 32:
+                raise RuntimeError(f"{name} must be at least 32 characters")
+            out.setdefault(hashlib.sha256(b"tradeapp-audit-seal-key:" + value.encode()).hexdigest()[:12], value.encode())
+    return out
+
+
+def current_kid() -> str:
+    """The id of the key new seals are signed with; "" when no key is set (plain digests)."""
+    return next(iter(_keys()), "") if (os.environ.get("AUDIT_SEAL_KEY") or "").strip() else ""
+
+
+def _mac(kid: str, *parts) -> Optional[str]:
+    """A signature over `parts` with the key `kid` (plain SHA-256 for ""), or None when that key isn't known here."""
+    message = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str).encode()
+    if not kid:
+        return hashlib.sha256(message).hexdigest()
+    key = _keys().get(kid)
+    return None if key is None else hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def _same(a: Optional[str], b: Optional[str]) -> bool:
+    return a is not None and b is not None and hmac.compare_digest(a, b)
 
 
 def digest(entry: dict) -> str:
@@ -55,70 +117,187 @@ def digest(entry: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
-def _chain(previous: str, entry_id: str, entry_digest: str) -> str:
-    return hashlib.sha256(f"{previous}:{entry_id}:{entry_digest}".encode()).hexdigest()
+def _chain(kid: str, previous: str, entry_id: str, entry_digest: str) -> Optional[str]:
+    return _mac(kid, "chain", previous, entry_id, entry_digest)
+
+
+def _seal_mac(seal: dict) -> Optional[str]:
+    """The signature over everything in a seal, including the parts maintenance may change."""
+    return _mac(seal.get("kid") or "", "seal", seal["id"], seal.get("entry_seq"), seal.get("n"), seal.get("digest0"),
+                seal.get("digest"), seal.get("chain"), seal.get("sealed_at"), bool(seal.get("late")), bool(seal.get("overdue")),
+                seal.get("removed"), seal.get("rewritten"))
+
+
+def _checkpoint_mac(cp: dict) -> Optional[str]:
+    return _mac(cp.get("kid") or "", "checkpoint", cp.get("n"), cp.get("entry_seq"), cp.get("chain"), cp.get("unkeyed_through"))
+
+
+def _maintenance_mac(kid: str, txid: str, reason: str) -> Optional[str]:
+    return _mac(kid, "maintenance", str(txid), reason)
+
+
+def anchor_of(n: int, chain: str) -> str:
+    """The newest seal as one short value to keep outside the database and check later (verify(anchor=...))."""
+    return f"{n}:{chain}"
+
+
+def state() -> dict:
+    """What the admin health screen shows: the guard, sealing, whether seals are keyed, and the last verification."""
+    try:
+        keyed = bool(current_kid())
+    except RuntimeError:
+        keyed = False
+    return {**STATE, "guard_problems": list(STATE.get("guard_problems") or []), "keyed": keyed}
 
 
 # ----------------------------------------------------------------------------- the trigger
 
+_GUARD_BODY = f"""
+BEGIN
+  IF TG_OP <> 'TRUNCATE' AND coalesce(current_setting('{_SETTING}', true), '') <> '' THEN
+    INSERT INTO %(bypass)s (txid, tbl, op, at, usr, reason)
+      VALUES (txid_current(), TG_TABLE_NAME, TG_OP, now(), session_user, left(current_setting('{_SETTING}', true), 200))
+      ON CONFLICT DO NOTHING;
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'The audit trail is append-only: %% on %% refused. Use core.audit_integrity.maintenance().',
+    TG_OP, TG_TABLE_NAME USING ERRCODE = '42501';
+END """
+_BYPASS_GUARD_BODY = """
+BEGIN
+  RAISE EXCEPTION 'The audit trail is append-only: % on % refused. This record of maintenance can never be changed.',
+    TG_OP, TG_TABLE_NAME USING ERRCODE = '42501';
+END """
+_ROW, _TRUNCATE = 27, 34  # pg_trigger.tgtype: BEFORE ROW UPDATE OR DELETE, and BEFORE STATEMENT TRUNCATE
+
+
+def _guard_plan(db) -> dict:
+    """What must exist: {table name: (qualified table, function name, function body)}."""
+    schema = docstore._ident(db._schema)
+    bypass = f"{schema}.{BYPASS}"
+    body = _GUARD_BODY % {"bypass": bypass}
+    plan = {docstore._table_name(name): (db[name]._tbl, "tradeapp_audit_guard", body) for name in GUARDED}
+    plan[BYPASS] = (bypass, "tradeapp_audit_bypass_guard", _BYPASS_GUARD_BODY)
+    return plan
+
+
+async def check_guard(db, conn=None) -> list[str]:
+    """Read the triggers that are actually there. Returns what is wrong, [] when every guarded table has both
+    triggers, enabled, on the right events, running the expected function body. Updates STATE."""
+    plan = _guard_plan(db)
+
+    async def read(c):
+        rows = await c.fetch(
+            "SELECT c.relname, t.tgname, t.tgenabled::text AS enabled, t.tgtype::int AS kind, p.proname, p.prosrc "
+            "FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_proc p ON p.oid = t.tgfoid WHERE n.nspname = $1 AND NOT t.tgisinternal AND c.relname = ANY($2::text[])",
+            db._schema, list(plan))
+        owned = await c.fetchval(
+            "SELECT bool_or(pg_get_userbyid(c.relowner) = current_user) OR "
+            "coalesce((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2::text[])",
+            db._schema, list(plan))
+        return rows, owned
+
+    if conn is not None:
+        rows, owned = await read(conn)
+    else:
+        pool = await db.client._pool.get()
+        async with docstore._pooled(pool) as c:
+            rows, owned = await read(c)
+    problems = []
+    for table, (_tbl, fn, body) in plan.items():
+        for name, kind, what in ((fn, _ROW, "UPDATE and DELETE"), (fn + "_truncate", _TRUNCATE, "TRUNCATE")):
+            found = [r for r in rows if r["relname"] == table and r["tgname"] == name]
+            if not found:
+                problems.append(f"{table}: no trigger refusing {what}")
+            elif found[0]["enabled"] not in ("O", "A"):
+                problems.append(f"{table}: the trigger refusing {what} is disabled")
+            elif found[0]["kind"] != kind or found[0]["proname"] != fn or found[0]["prosrc"].strip() != body.strip():
+                problems.append(f"{table}: the trigger refusing {what} is not the expected one")
+    STATE["guard_problems"] = problems
+    STATE["app_role_can_remove_guard"] = bool(owned)
+    STATE["guard"] = "installed" if not problems else "incomplete: " + "; ".join(problems[:3])
+    return problems
+
+
 async def install_guard(db) -> bool:
-    """Create the append-only trigger on the audit table and the seals, if missing. A failure is logged as an
-    ERROR and shown by health (STATE["guard"]): the server still starts, because refusing to serve would turn a
-    permissions problem into an outage, but it is never silent."""
+    """Create the append-only triggers on the audit table, the seals and the bypass record, wherever the ones in
+    place are not exactly the expected ones. One server at a time (a database lock), so two starting together don't
+    trip over each other. A failure is logged as an ERROR and shown by health (STATE["guard"]). The server still
+    starts, because refusing to serve would turn a permissions problem into an outage, unless
+    AUDIT_GUARD_REQUIRED=true: then start-up fails instead of running with the trail unguarded."""
     try:
-        tables = []
         for name in GUARDED:
             await db[name]._conn_pool()  # the table exists
-            tables.append(db[name]._tbl)
+        plan = _guard_plan(db)
         schema = docstore._ident(db._schema)
-        fn = f"{schema}.tradeapp_audit_guard"
         pool = await db.client._pool.get()
         async with docstore._pooled(pool) as conn:
-            have = await conn.fetchval(
-                "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE n.nspname = $1 AND t.tgname LIKE 'tradeapp_audit_guard%' AND NOT t.tgisinternal", db._schema)
-            if have < 2 * len(tables):
-                async with conn.transaction():
-                    await conn.execute(f"""
-                        CREATE OR REPLACE FUNCTION {fn}() RETURNS trigger LANGUAGE plpgsql AS $$
-                        BEGIN
-                          IF coalesce(current_setting('{_SETTING}', true), '') <> '' THEN
-                            IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
-                            IF TG_OP = 'TRUNCATE' THEN RETURN NULL; END IF;
-                            RETURN NEW;
-                          END IF;
-                          RAISE EXCEPTION 'The audit trail is append-only: % on % refused. Use core.audit_integrity.maintenance().',
-                            TG_OP, TG_TABLE_NAME USING ERRCODE = '42501';
-                        END $$""")
-                    for tbl in tables:
-                        await conn.execute(f"DROP TRIGGER IF EXISTS tradeapp_audit_guard ON {tbl}")
-                        await conn.execute(f"CREATE TRIGGER tradeapp_audit_guard BEFORE UPDATE OR DELETE ON {tbl} "
-                                           f"FOR EACH ROW EXECUTE FUNCTION {fn}()")
-                        await conn.execute(f"DROP TRIGGER IF EXISTS tradeapp_audit_guard_truncate ON {tbl}")
-                        await conn.execute(f"CREATE TRIGGER tradeapp_audit_guard_truncate BEFORE TRUNCATE ON {tbl} "
-                                           f"FOR EACH STATEMENT EXECUTE FUNCTION {fn}()")
-        STATE["guard"] = "installed"
-        return True
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"tradeapp-audit-guard:{db._schema}")
+                await conn.execute(
+                    f"CREATE TABLE IF NOT EXISTS {schema}.{BYPASS} (txid bigint NOT NULL, tbl text NOT NULL, op text NOT NULL, "
+                    f"at timestamptz NOT NULL, usr text NOT NULL, reason text NOT NULL, PRIMARY KEY (txid, tbl, op))")
+                if await check_guard(db, conn):
+                    for tbl, fn, body in {v[1]: v for v in plan.values()}.values():
+                        await conn.execute(f"CREATE OR REPLACE FUNCTION {schema}.{fn}() RETURNS trigger LANGUAGE plpgsql AS $guard${body}$guard$")
+                    for tbl, fn, _body in plan.values():
+                        await conn.execute(f"DROP TRIGGER IF EXISTS {fn} ON {tbl}")
+                        await conn.execute(f"CREATE TRIGGER {fn} BEFORE UPDATE OR DELETE ON {tbl} FOR EACH ROW EXECUTE FUNCTION {schema}.{fn}()")
+                        await conn.execute(f"DROP TRIGGER IF EXISTS {fn}_truncate ON {tbl}")
+                        await conn.execute(f"CREATE TRIGGER {fn}_truncate BEFORE TRUNCATE ON {tbl} FOR EACH STATEMENT EXECUTE FUNCTION {schema}.{fn}()")
+                    problems = await check_guard(db, conn)
+                    if problems:
+                        raise RuntimeError("the triggers were created but do not check out: " + "; ".join(problems))
     except Exception as e:
         STATE["guard"] = f"failed: {type(e).__name__}"
         logger.exception("The audit trail's append-only trigger could not be installed: entries can be changed or deleted")
+        if os.environ.get("AUDIT_GUARD_REQUIRED", "").strip().lower() in ("1", "true", "yes"):
+            raise RuntimeError("AUDIT_GUARD_REQUIRED is set and the audit trail's append-only trigger could not be installed") from e
         return False
+    if STATE["app_role_can_remove_guard"]:
+        logger.info("Audit trail: the application's database role owns the audit tables, so it could remove their "
+                    "append-only trigger. A separate owner role closes that (docs/architecture/audit-and-logging.md).")
+    try:
+        if not current_kid():
+            logger.warning("Audit trail: AUDIT_SEAL_KEY is not set, so seals are plain digests: they find an accident, "
+                           "but someone who can write to the database could recompute them")
+    except RuntimeError as e:
+        logger.error("Audit trail: %s; seals can't be signed until it is fixed", e)
+    return True
 
 
 @contextlib.asynccontextmanager
 async def maintenance(db, reason: str):
-    """The one door for changing the trail: a transaction with the trigger off, and an `audit.maintenance` event
-    saying who and why, committed with the change or not at all."""
+    """The one door for changing the trail: a transaction in which the trigger lets changes through, and an
+    `audit.maintenance` event saying who and why, signed with its transaction id, committed with the change or not
+    at all. The trigger records each change it lets through; verification matches those records to these events."""
     import governance
     reason = (reason or "").strip()
     if len(reason) < 5:
         raise ValueError("audit maintenance needs a reason")
+    reason = reason[:200]
+    kid = current_kid()
     await docstore.prepare(db, list(GUARDED))
     async with docstore.transaction(db):
         conn = docstore._TX_CONN.get()
-        await conn.execute("SELECT set_config($1, $2, true)", _SETTING, reason[:200])
-        await governance.record("audit.maintenance", f"Audit trail maintenance: {reason}"[:300], entity_type="audit_events", db=db)
+        txid = str(await conn.fetchval("SELECT txid_current()"))
+        await conn.execute("SELECT set_config($1, $2, true)", _SETTING, reason)
+        await governance.record("audit.maintenance", f"Audit trail maintenance: {reason}", entity_type="audit_events", db=db,
+                                details={"txid": txid, "reason": reason, "kid": kid, "mac": _maintenance_mac(kid, txid, reason)})
         yield
+
+
+async def _resign(db, seal: dict, changes: dict) -> None:
+    """Change a seal inside maintenance and sign it again, with the key it was sealed with."""
+    updated = {**seal, **changes}
+    mac = _seal_mac(updated)
+    if mac is None:
+        raise RuntimeError(f"seal {seal['id']} was signed with a key this server doesn't have (kid {seal.get('kid')}); "
+                           "set AUDIT_SEAL_KEY_PREVIOUS to change it")
+    await db[SEALS].update_one({"id": seal["id"]}, {"$set": {**changes, "mac": mac}})
 
 
 async def remove_entries(db, flt: dict, reason: str) -> int:
@@ -132,7 +311,8 @@ async def remove_entries(db, flt: dict, reason: str) -> int:
         now = datetime.now(timezone.utc).isoformat()
         for i in range(0, len(ids), 1000):
             part = ids[i:i + 1000]
-            await db[SEALS].update_many({"id": {"$in": part}}, {"$set": {"removed": {"at": now, "reason": reason[:200]}}})
+            for seal in await db[SEALS].find({"id": {"$in": part}}, {"_id": 0}).to_list(None):
+                await _resign(db, seal, {"removed": {"at": now, "reason": reason[:200]}})
             await audit.delete_many({"id": {"$in": part}})
         return len(ids)
 
@@ -143,121 +323,304 @@ async def rewrite_entry(db, entry_id: str, fields: dict, reason: str) -> None:
     audit = db[docstore.AUDIT_COLLECTION]
     await audit.update_one({"id": entry_id}, {"$set": fields})
     entry = await audit.find_one({"id": entry_id})
-    if entry is not None:
-        await db[SEALS].update_one({"id": entry_id}, {"$set": {
-            "digest": digest(entry), "rewritten": {"at": datetime.now(timezone.utc).isoformat(), "reason": reason[:200]}}})
+    seal = await db[SEALS].find_one({"id": entry_id}, {"_id": 0})
+    if entry is not None and seal is not None:
+        await _resign(db, seal, {"digest": digest(entry),
+                                 "rewritten": {"at": datetime.now(timezone.utc).isoformat(), "reason": reason[:200]}})
 
 
 # ----------------------------------------------------------------------------- seals
 
-async def _head(conn, seals_tbl: str) -> tuple[int, str]:
+async def _head(conn, seals_tbl: str) -> Optional[dict]:
     raw = await conn.fetchval(f"SELECT raw FROM {seals_tbl} ORDER BY seq DESC LIMIT 1")
-    if raw is None:
-        return 0, GENESIS
-    seal = docstore._load(raw)
-    return int(seal.get("entry_seq") or 0), seal["chain"]
+    return None if raw is None else docstore._load(raw)
 
 
-async def seal(db, now: Optional[datetime] = None, batch: int = BATCH) -> int:
+def _checkpoint_problem(head: Optional[dict], cp: Optional[dict]) -> Optional[str]:
+    """Why the newest seal and the checkpoint don't agree, or None when they do. Shared by the sealer (which won't
+    build on a chain that doesn't check out) and by verification."""
+    if head is None and cp is None:
+        return None
+    if cp is None:
+        return "there are seals but the checkpoint is missing"
+    mac = _checkpoint_mac(cp)
+    if mac is None:
+        return "the checkpoint was signed with a key this server doesn't have"
+    if not _same(mac, cp.get("mac")):
+        return "the checkpoint's signature does not match its contents"
+    if head is None:
+        return f"the checkpoint records {cp.get('n')} seals but none are left"
+    if (head.get("n") or 0) < (cp.get("n") or 0):
+        return f"{cp['n'] - (head.get('n') or 0)} seal(s) were removed from the end of the chain"
+    if head.get("n") != cp.get("n") or head.get("chain") != cp.get("chain"):
+        return "the newest seal is not the one the checkpoint records"
+    return None
+
+
+def _say_once(key: str, message: str, *args) -> None:
+    if key not in _SAID:
+        _SAID.add(key)
+        logger.error(message, *args)
+
+
+async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconcile: bool = False) -> int:
     """Seal entries older than SEAL_AFTER_S that have no seal yet. One sealer at a time (a database lock), so two
-    servers can't fork the chain. Returns how many were sealed; call again while it returns `batch`."""
+    servers can't fork the chain. `reconcile` looks at the whole table instead of only just below the newest sealed
+    entry. Returns how many were sealed; call again while it returns `batch`.
+
+    It refuses to add to a chain whose newest seal and checkpoint don't agree: sealing over that would bury it. That
+    is logged as an ERROR (once), shown in STATE["sealing"], and the entries left unsealed show up as overdue."""
     now = now or datetime.now(timezone.utc)
     horizon = (now - timedelta(seconds=SEAL_AFTER_S)).isoformat()
+    overdue_before = (now - timedelta(seconds=OVERDUE_S)).isoformat()
     audit, seals = db[docstore.AUDIT_COLLECTION], db[SEALS]
-    await docstore.prepare(db, list(GUARDED))
+    kid = current_kid()
+    await docstore.prepare(db, list(GUARDED) + [CHECKPOINT])
     sealed = 0
     async with docstore.transaction(db):
         await docstore.lock("audit-seal")
         conn = docstore._TX_CONN.get()
-        head_seq, chain = await _head(conn, seals._tbl)
+        head = await _head(conn, seals._tbl)
+        cp = await db[CHECKPOINT].find_one({"_id": "head"})
+        problem = _checkpoint_problem(head, cp)
+        if problem is None and cp is not None and (cp.get("kid") or "") and not kid:
+            problem = "the chain is signed with a key but AUDIT_SEAL_KEY is not set"
+        if problem:
+            STATE["sealing"] = f"stopped: {problem}"
+            _say_once(f"{db._schema}:{problem}", "AUDIT TRAIL: sealing has stopped because %s", problem)
+            return 0
+        head_seq, head_n, chain = (int(head.get("entry_seq") or 0), int(head["n"]), head["chain"]) if head else (0, 0, GENESIS)
         rows = await conn.fetch(
             f"SELECT a.seq, a.raw FROM {audit._tbl} a WHERE a.seq > $1 AND a.doc->>'at' < $2 "
             f"AND NOT EXISTS (SELECT 1 FROM {seals._tbl} s WHERE s._id = $4 || (a.doc->>'id')) ORDER BY a.seq LIMIT $3",
-            max(0, head_seq - LOOKBACK), horizon, batch, _KEY_PREFIX)
+            0 if reconcile else max(0, head_seq - LOOKBACK), horizon, batch, _KEY_PREFIX)
         docs = []
         for r in rows:
             entry = docstore._load(r["raw"])
             if not entry.get("id"):
                 continue
             d = digest(entry)
-            chain = _chain(chain, entry["id"], d)
-            docs.append({"_id": entry["id"], "id": entry["id"], "entry_seq": r["seq"], "digest0": d, "digest": d,
-                         "chain": chain, "sealed_at": now.isoformat(), **({"late": True} if r["seq"] < head_seq else {})})
+            chain = _chain(kid, chain, entry["id"], d)
+            head_n += 1
+            doc = {"_id": entry["id"], "id": entry["id"], "entry_seq": r["seq"], "n": head_n, "digest0": d, "digest": d,
+                   "chain": chain, "sealed_at": now.isoformat(), "kid": kid,
+                   **({"late": True} if r["seq"] < head_seq else {}),
+                   **({"overdue": True} if str(entry.get("at") or "") < overdue_before else {})}
+            doc["mac"] = _seal_mac(doc)
+            docs.append(doc)
         if docs:
+            if head is None and any(d.get("overdue") for d in docs):
+                # Right on the day sealing is first switched on over an existing trail. On any other day it means
+                # every seal and the checkpoint were removed.
+                logger.warning("Audit trail: a new seal chain was started over %d existing entr%s. Expected once, when "
+                               "sealing is first deployed; at any other time the earlier seals have been removed.",
+                               sum(1 for d in docs if d.get("overdue")), "y" if len(docs) == 1 else "ies")
+            unkeyed_through = (cp or {}).get("unkeyed_through")
+            if kid and cp is not None and not (cp.get("kid") or ""):
+                unkeyed_through = cp.get("n")
+                logger.warning("Audit trail: seal key adopted. The first %s seal(s) were made without a key and stay "
+                               "plain digests. Expected once, when AUDIT_SEAL_KEY is first set.", unkeyed_through)
+            elif kid and cp is not None and cp.get("kid") != kid:
+                logger.warning("Audit trail: seals are now signed with a new key (rotation)")
             await seals.insert_many(docs)
+            new_cp = {"n": head_n, "entry_seq": docs[-1]["entry_seq"], "chain": chain, "at": now.isoformat(), "kid": kid,
+                      "unkeyed_through": unkeyed_through}
+            new_cp["mac"] = _checkpoint_mac(new_cp)
+            await db[CHECKPOINT].update_one({"_id": "head"}, {"$set": new_cp}, upsert=True)
+            _remember(db, head_n, chain)
             sealed = len(docs)
-    STATE.update(last_seal_at=now.isoformat(), sealed_last_pass=sealed)
+    STATE.update(last_seal_at=now.isoformat(), sealed_last_pass=sealed, sealing="running")
+    if reconcile:
+        STATE["last_reconcile_at"] = now.isoformat()
     return sealed
 
 
-async def verify(db, limit: int = 50000) -> dict:
-    """Check the newest `limit` seals: each entry still matches its digest, each seal's chain value follows from
-    the one before, and no sealed entry is missing unless maintenance removed it. Reads only."""
+def _remember(db, n: int, chain: str) -> None:
+    seen = _SEEN.get(db._schema)
+    if seen is None or n >= seen[0]:
+        _SEEN[db._schema] = (n, chain)
+
+
+async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = None) -> dict:
+    """Check the trail against its seals. Reads only.
+
+    Every seal (or the newest `limit`, which makes the result "incomplete"): its entry still matches its digest, its
+    chain value and number follow from the seal before, its signature matches its contents, and its entry is not
+    missing unless maintenance removed it. Then: the checkpoint agrees with the newest seal; this process has not
+    seen a newer seal than is there now; `anchor`, if given, is still in the chain; every change the trigger let
+    through has a signed maintenance event; the triggers are in place; and no entry is overdue for a seal.
+
+    `status` is "failed" (something does not check out), "incomplete" (nothing wrong was found but not everything
+    could be checked) or "ok". `ok` is true only for "ok"."""
     audit, seals = db[docstore.AUDIT_COLLECTION], db[SEALS]
-    await docstore.prepare(db, list(GUARDED))
+    await docstore.prepare(db, list(GUARDED) + [CHECKPOINT])
     pool = await db.client._pool.get()
-    altered, missing, breaks, checked = [], [], 0, 0
+    kid_now = current_kid()
+    known = set(_keys()) | {""}
+    altered, missing, forged, breaks, checked, other_key, downgraded = [], [], [], 0, 0, 0, 0
+    failed, incomplete = [], []
+    cp = await db[CHECKPOINT].find_one({"_id": "head"})
+    unkeyed_through = int((cp or {}).get("unkeyed_through") or 0) if (cp or {}).get("kid") else None
     async with docstore._pooled(pool) as conn:
-        rows = await conn.fetch(f"SELECT seq, raw FROM {seals._tbl} ORDER BY seq DESC LIMIT $1", limit + 1)
-        rows = list(reversed(rows))
-        previous = GENESIS
-        if len(rows) > limit:  # the seal just before the window anchors its first link
-            previous = docstore._load(rows[0]["raw"])["chain"]
-            rows = rows[1:]
-        chain_seals = [docstore._load(r["raw"]) for r in rows]
-        for i in range(0, len(chain_seals), 1000):
-            part = chain_seals[i:i + 1000]
+        total = await conn.fetchval(f"SELECT count(*) FROM {seals._tbl}")
+        previous, expected_n, after_seq = GENESIS, 1, 0
+        if limit is not None and total > limit:  # the seal just before the window anchors its first link
+            edge = await conn.fetchrow(f"SELECT seq, raw FROM {seals._tbl} ORDER BY seq DESC OFFSET $1 LIMIT 1", limit)
+            before = docstore._load(edge["raw"])
+            previous, expected_n, after_seq = before["chain"], int(before.get("n") or 0) + 1, edge["seq"]
+            incomplete.append(f"only the newest {limit} of {total} seals were checked")
+        head = by_anchor = at_seen = None
+        seen = _SEEN.get(db._schema)
+        want_n = int(anchor.split(":", 1)[0]) if anchor and anchor.split(":", 1)[0].isdigit() else None
+        while True:
+            rows = await conn.fetch(f"SELECT seq, raw FROM {seals._tbl} WHERE seq > $1 ORDER BY seq LIMIT 1000", after_seq)
+            if not rows:
+                break
+            after_seq = rows[-1]["seq"]
+            part = [docstore._load(r["raw"]) for r in rows]
             found = {}
             for r in await conn.fetch(f"SELECT raw FROM {audit._tbl} WHERE doc->>'id' = ANY($1::text[])", [s["id"] for s in part]):
                 entry = docstore._load(r["raw"])
                 found[entry["id"]] = entry
             for s in part:
                 checked += 1
-                if _chain(previous, s["id"], s["digest0"]) != s["chain"]:
+                head = s
+                kid = s.get("kid") or ""
+                if s.get("n") == want_n:
+                    by_anchor = s
+                if seen is not None and s.get("n") == seen[0]:
+                    at_seen = s
+                if kid not in known:  # sealed with a key this server doesn't have: its links can't be checked here
+                    other_key += 1
+                elif s.get("n") != expected_n or not _same(_chain(kid, previous, s["id"], s.get("digest0")), s.get("chain")):
                     breaks += 1
-                previous = s["chain"]
+                elif not _same(_seal_mac(s), s.get("mac")):
+                    forged.append(s["id"])
+                if not kid and unkeyed_through is not None and int(s.get("n") or 0) > unkeyed_through:
+                    downgraded += 1  # a plain seal after the key was adopted
+                previous, expected_n = s.get("chain"), int(s.get("n") or 0) + 1
                 entry = found.get(s["id"])
                 if entry is None:
                     if not s.get("removed"):
                         missing.append(s["id"])
-                elif digest(entry) != s["digest"]:
+                elif digest(entry) != s.get("digest"):
                     altered.append(s["id"])
         unsealed = await conn.fetchval(
             f"SELECT count(*) FROM {audit._tbl} a WHERE a.doc->>'at' < $1 AND NOT EXISTS "
             f"(SELECT 1 FROM {seals._tbl} s WHERE s._id = $2 || (a.doc->>'id'))",
-            (datetime.now(timezone.utc) - timedelta(seconds=10 * SEAL_EVERY_S)).isoformat(), _KEY_PREFIX)
-    head = chain_seals[-1] if chain_seals else None
-    result = {"at": datetime.now(timezone.utc).isoformat(), "checked": checked, "altered": altered[:200],
-              "altered_count": len(altered), "missing": missing[:200], "missing_count": len(missing),
-              "chain_breaks": breaks, "unsealed_overdue": unsealed,
-              "head": {"chain": head["chain"], "entry_seq": head["entry_seq"], "sealed_at": head["sealed_at"]} if head else None,
-              "ok": not (altered or missing or breaks)}
+            (datetime.now(timezone.utc) - timedelta(seconds=OVERDUE_S)).isoformat(), _KEY_PREFIX)
+        guard_problems = await check_guard(db, conn)
+        let_through = []
+        if await conn.fetchval("SELECT to_regclass($1)", f"{docstore._ident(db._schema)}.{BYPASS}") is not None:
+            let_through = await conn.fetch(
+                f"SELECT txid::text AS txid, tbl, op, at, usr, reason FROM {docstore._ident(db._schema)}.{BYPASS} ORDER BY at")
+    # every change the trigger let through must belong to a signed maintenance event
+    signed = set()
+    for e in await audit.find({"event": "audit.maintenance"}, {"_id": 0, "details": 1}).to_list(None):
+        d = e.get("details") or {}
+        # an unsigned event counts only where a signature could not be expected: no key set, or from before the key
+        expected_plain = not kid_now or (unkeyed_through or 0) > 0
+        if d.get("txid") and (d.get("kid") or expected_plain) \
+                and _same(_maintenance_mac(d.get("kid") or "", d["txid"], d.get("reason") or ""), d.get("mac")):
+            signed.add(str(d["txid"]))
+    unrecorded = [{"txid": r["txid"], "table": r["tbl"], "op": r["op"], "at": r["at"].isoformat(), "role": r["usr"],
+                   "reason": r["reason"]} for r in let_through if r["txid"] not in signed]
+
+    if altered:
+        failed.append(f"{len(altered)} entr{'y was' if len(altered) == 1 else 'ies were'} changed after sealing")
+    if missing:
+        failed.append(f"{len(missing)} sealed entr{'y is' if len(missing) == 1 else 'ies are'} missing with no maintenance record")
+    if breaks:
+        failed.append(f"the chain of seals is broken in {breaks} place(s): a seal was removed, added or reordered")
+    if forged:
+        failed.append(f"{len(forged)} seal(s) do not match their signature: a digest or a removed/rewritten mark was edited")
+    if downgraded:
+        failed.append(f"{downgraded} seal(s) are unsigned although a key was already in use")
+    checkpoint = _checkpoint_problem(head, cp)
+    if checkpoint:
+        failed.append(checkpoint)
+    rolled_back = False
+    if seen is not None and seen[0] > 0 and (limit is None or at_seen is not None):
+        if at_seen is None or at_seen.get("chain") != seen[1]:
+            rolled_back = True
+            failed.append(f"this server has seen seal {seen[0]}, and the chain now ends at {(head or {}).get('n') or 0} "
+                          "without it: the trail was rolled back or rewritten")
+    anchor_result = None
+    if anchor:
+        if by_anchor is None:
+            anchor_result = "not found"
+            failed.append("the anchor's seal is not in the chain")
+        elif anchor_of(by_anchor["n"], by_anchor["chain"]) != anchor.strip():
+            anchor_result = "does not match"
+            failed.append("the chain no longer contains the anchored seal: it was rewritten after the anchor was taken")
+        else:
+            anchor_result = "matches"
+    if unrecorded:
+        failed.append(f"{len(unrecorded)} change(s) to the trail were let through with no signed maintenance event")
+    if guard_problems:
+        failed.append("the append-only trigger is not fully in place: " + "; ".join(guard_problems[:3]))
+    if unsealed:
+        incomplete.append(f"{unsealed} entr{'y is' if unsealed == 1 else 'ies are'} overdue for a seal")
+    if other_key:
+        incomplete.append(f"{other_key} seal(s) were made with a key this server doesn't have")
+    if STATE["sealing"].startswith("stopped"):
+        incomplete.append("sealing has " + STATE["sealing"])
+    status = "failed" if failed else "incomplete" if incomplete else "ok"
+    if status == "ok" and head is not None and limit is None:
+        _remember(db, int(head["n"]), head["chain"])
+    result = {"at": datetime.now(timezone.utc).isoformat(), "status": status, "ok": status == "ok",
+              "problems": failed + incomplete, "checked": checked, "seals": total,
+              "altered": altered[:200], "altered_count": len(altered), "missing": missing[:200], "missing_count": len(missing),
+              "chain_breaks": breaks, "forged": forged[:200], "forged_count": len(forged), "downgraded": downgraded,
+              "other_key": other_key, "unsealed_overdue": unsealed, "checkpoint": checkpoint or "matches",
+              "rolled_back": rolled_back, "anchor": anchor_result,
+              "unrecorded_maintenance": unrecorded[:200], "unrecorded_maintenance_count": len(unrecorded),
+              "guard": STATE["guard"], "keyed": bool(kid_now),
+              "head": {"n": head.get("n"), "chain": head["chain"], "entry_seq": head["entry_seq"], "sealed_at": head["sealed_at"],
+                       "anchor": anchor_of(head.get("n"), head["chain"])} if head else None}
     STATE["last_verify"] = result
     return result
 
 
+async def overdue(db, now: Optional[datetime] = None, days: int = 7) -> int:
+    """How many entries from the last `days` are overdue for a seal: the cheap check the log scans run between
+    verifications (verification itself counts over the whole trail)."""
+    now = now or datetime.now(timezone.utc)
+    await docstore.prepare(db, list(GUARDED))
+    pool = await db.client._pool.get()
+    async with docstore._acquire(pool) as conn:
+        return await conn.fetchval(
+            f"SELECT count(*) FROM {db[docstore.AUDIT_COLLECTION]._tbl} a WHERE a.doc->>'at' >= $1 AND a.doc->>'at' < $2 AND NOT EXISTS "
+            f"(SELECT 1 FROM {db[SEALS]._tbl} s WHERE s._id = $3 || (a.doc->>'id'))",
+            (now - timedelta(days=days)).isoformat(), (now - timedelta(seconds=OVERDUE_S)).isoformat(), _KEY_PREFIX)
+
+
 async def verify_and_say(db) -> dict:
-    """The scheduled check: a problem is an ERROR (system log, and from there the log scans); the head is logged
-    so a copy of it exists outside the database."""
+    """The scheduled check. A failure is an ERROR and an incomplete check a WARNING (system log, and from there the
+    log scans). The newest seal is logged as an anchor, so a copy of it exists outside the database."""
     result = await verify(db)
-    if not result["ok"]:
-        logger.error("AUDIT TRAIL INTEGRITY: %d altered, %d missing, %d chain break(s) in the newest %d sealed entries",
-                     result["altered_count"], result["missing_count"], result["chain_breaks"], result["checked"])
-    elif result["head"]:
-        logger.info("Audit trail verified: %d sealed entries intact; head %s at entry %s",
-                    result["checked"], result["head"]["chain"], result["head"]["entry_seq"])
-    if result["unsealed_overdue"]:
-        logger.warning("Audit trail: %d entries older than %d minutes are not sealed", result["unsealed_overdue"], 10 * SEAL_EVERY_S // 60)
+    if result["status"] == "failed":
+        logger.error("AUDIT TRAIL INTEGRITY: %s (%d seals checked)", "; ".join(result["problems"]), result["checked"])
+    elif result["status"] == "incomplete":
+        logger.warning("Audit trail could not be fully verified: %s (%d seals checked)", "; ".join(result["problems"]), result["checked"])
+    if result["head"] and result["status"] != "failed":
+        logger.info("Audit trail verified: %d seals checked, %s; anchor %s", result["checked"],
+                    "signed with the seal key" if result["keyed"] else "NOT keyed (AUDIT_SEAL_KEY is not set)", result["head"]["anchor"])
     return result
 
 
 def start(db, background: set) -> None:
-    """The sealing and verifying jobs, tracked like every other (core/job_loop.py)."""
+    """The sealing, reconciling and verifying jobs, tracked like every other (core/job_loop.py)."""
     from core import job_loop
 
     async def seal_all():
         while await seal(db) >= BATCH:
             pass
 
+    async def reconcile_all():
+        while await seal(db, reconcile=True) >= BATCH:
+            pass
+
     job_loop.start("audit_seal", SEAL_EVERY_S, seal_all, background, logger)
+    job_loop.start("audit_seal_reconcile", RECONCILE_EVERY_S, reconcile_all, background, logger)
     job_loop.start("audit_verify", VERIFY_EVERY_S, lambda: verify_and_say(db), background, logger)

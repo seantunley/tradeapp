@@ -10,8 +10,23 @@ scans were not chosen.
 
 Nothing here fails silently:
   * a rule that throws is logged and raises its own finding ("a scan rule failed"), and the other rules still run;
-  * a finding that can't be stored is logged as an ERROR and counted;
+  * a finding that can't be stored undoes its rule's step, is logged as an ERROR and counted, and the rule runs again
+    over the same events on the next pass;
   * the scan is a tracked job (core/job_loop.py): if it stops, the operations cockpit shows it overdue.
+
+One pass at a time, and a pass is one transaction. A database lock lets one pass run across all servers; a second
+(another server, or "Scan now") is skipped and says so. Findings, the e-mails queued for them, and how far each rule
+has read commit together or not at all: there is no moment where a finding exists and its e-mail was never queued.
+
+Each rule keeps its own place (`cursors` in the state row), moved on only when the rule ran and its findings were
+stored. After downtime a rule reads on from where it stopped, oldest first, however long ago that was; if there is
+more than one pass can read, it stops at the last event it read and continues next pass, and the pass reports that
+rule as behind. A count over a fixed window (the last hour, the last day) that hits its read limit is reported as
+capped. Both are in the pass result and in the findings summary, so incomplete coverage is shown.
+
+Counters kept in a server's memory (lost audit events, refusals before the audit layer) are compared with the
+previous reading in the same server's memory, never with a stored one: a stored reading would be another server's,
+or from before a restart, and would hide new failures until the count passed the old total.
 
 One finding per thing per window: each has a `key` (rule, subject, time bucket). Seeing it again inside the bucket
 updates the same row (last seen, count); a later bucket raises a new one, so acknowledging today's finding never
@@ -25,6 +40,8 @@ import html
 import logging
 import os
 import re
+import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -49,6 +66,13 @@ REFUSALS_A_PASS = 50
 DOWNLOADS_A_DAY, DOWNLOAD_RISE_FACTOR = 30, 3.0
 WORK_HOURS = os.environ.get("AUDIT_WORK_HOURS", "6-20")  # local hours admins normally work, start-end
 TIMEZONE = os.environ.get("AUDIT_TIMEZONE", "Africa/Johannesburg")
+OVERLAP_S = 120  # each rule re-reads this much before its place, for events committed late; findings are keyed, so re-reading is harmless
+READ_LIMIT, WINDOW_LIMIT = 5000, 20000  # rows one rule reads from its place in one pass; rows a fixed-window count reads
+VERIFY_STALE_S = 49 * 3600  # the trail is verified daily: twice that with no result is a finding
+BOOT = uuid.uuid4().hex[:8]  # this server process, named on findings that come from its own counters
+_STARTED = time.monotonic()
+_BASELINE: dict = {}  # this process's previous counter readings (see the module docstring)
+_SAID: set = set()
 OWNED = ("submissions", "stock_items", "suppliers", "submission_drafts", "saved_searches")  # records a dealership owns
 PRIVILEGE_EVENTS = {
     "security.admin_created": ("high", "An admin or staff account was created"),
@@ -59,7 +83,8 @@ PRIVILEGE_EVENTS = {
     "partner.client_created": ("medium", "A partner API client was created"),
     "partner.key_rotated": ("low", "A partner API key was replaced"),
 }
-COUNTS = {"store_failures": 0, "rule_failures": 0, "last_pass_at": None, "raised_last_pass": 0}
+COUNTS = {"store_failures": 0, "rule_failures": 0, "passes_skipped": 0, "notice_failures": 0, "last_pass_at": None,
+          "raised_last_pass": 0, "coverage": None}
 
 
 def _iso(dt: datetime) -> str:
@@ -84,18 +109,49 @@ def _finding(rule: str, category: str, severity: str, key: str, title: str, deta
 
 
 class Pass:
-    """One scan pass: the database, the moment, and the readings the rules share."""
+    """One scan pass: the database, the moment, each rule's place, and what the pass could not fully read."""
 
-    def __init__(self, db, now: datetime, last_run: Optional[datetime], state: dict):
-        self.db, self.now, self.state = db, now, state
-        self.since = max(last_run or now - timedelta(seconds=SCAN_EVERY_S), now - timedelta(hours=6))
-        self.first_run = last_run is None
+    def __init__(self, db, now: datetime, cursors: Optional[dict], resuming=()):
+        self.db, self.now = db, now
+        self.resuming = set(resuming)  # rules that stopped at their read limit last pass: they carry on exactly there
+        self.first_run = cursors is None  # nothing stored yet: the first pass learns what is already there
+        self.cursors: dict[str, datetime] = dict(cursors or {})
+        self.rule = ""
+        self.reached: Optional[str] = None  # where the current rule had to stop reading, if it hit its limit
+        self.capped: set[str] = set()  # rules whose fixed-window count hit its limit: their numbers are lower bounds
+        self.readings: dict = {}  # this process's counter readings, kept as the baseline once the pass commits
 
-    async def audit(self, flt: dict, since: datetime, limit: int = 5000) -> list[dict]:
-        return await self.db[governance.AUDIT_COLLECTION].find({**flt, "at": {"$gte": _iso(since)}}, {"_id": 0}).to_list(limit)
+    def begin(self, rule: str) -> None:
+        self.rule, self.reached = rule, None
 
-    async def logs(self, flt: dict, since: datetime, limit: int = 5000) -> list[dict]:
-        return await self.db[governance.SYSTEM_LOG_COLLECTION].find({**flt, "at": {"$gte": _iso(since)}}, {"_id": 0}).to_list(limit)
+    @property
+    def since(self) -> datetime:
+        """Where the current rule reads from: a little before its place, or one interval back the first time."""
+        place = self.cursors.get(self.rule)
+        if place is None:
+            return self.now - timedelta(seconds=SCAN_EVERY_S)
+        return place if self.rule in self.resuming else place - timedelta(seconds=OVERLAP_S)
+
+    async def rows(self, collection: str, flt: dict, since: datetime, limit: Optional[int] = None, time_field: str = "at") -> list[dict]:
+        """Rows from `since`, oldest first. Reading from the rule's own place (`p.since`) and hitting the limit means
+        there is more: the rule's place moves only to the last row read, and the next pass carries on from there.
+        Hitting the limit on any other window means a count is incomplete: the rule is reported as capped."""
+        from_place = since == self.since
+        limit = limit or (READ_LIMIT if from_place else WINDOW_LIMIT)
+        found = await self.db[collection].find({**flt, time_field: {"$gte": _iso(since)}}, {"_id": 0}).sort(time_field, 1).to_list(limit)
+        if len(found) >= limit:
+            if from_place:
+                last = str(found[-1].get(time_field))
+                self.reached = min(self.reached, last) if self.reached else last
+            else:
+                self.capped.add(self.rule)
+        return found
+
+    async def audit(self, flt: dict, since: datetime, limit: Optional[int] = None) -> list[dict]:
+        return await self.rows(governance.AUDIT_COLLECTION, flt, since, limit)
+
+    async def logs(self, flt: dict, since: datetime, limit: Optional[int] = None) -> list[dict]:
+        return await self.rows(governance.SYSTEM_LOG_COLLECTION, flt, since, limit)
 
 
 # ----------------------------------------------------------------------------- security
@@ -138,7 +194,8 @@ async def staff_signin_from_a_new_address(p: Pass) -> list[dict]:
             continue  # their first sign-in on record: nothing to compare with
         if await audit.find_one({**earlier, "ip": ip}, {"_id": 0, "id": 1}):
             continue
-        out.append(_finding("staff_new_address", "security", "medium", f"{user_id}:{ip}",
+        # keyed by the day too: acknowledging this never hides the same address turning up again once it has aged out
+        out.append(_finding("staff_new_address", "security", "medium", f"{user_id}:{ip}:{str(e.get('at'))[:10]}",
                             f"{e.get('actor_name') or 'An admin'} signed in from an address not seen before",
                             f"A {e.get('actor_role')} account signed in from {ip}, an address it has not used in the last 90 days.",
                             user_id=user_id, ip=ip, entry_id=e.get("id"), at=e.get("at")))
@@ -155,55 +212,107 @@ async def privilege_changes(p: Pass) -> list[dict]:
     return out
 
 
-def _outside_work_hours(at: str) -> bool:
+DEFAULT_HOURS, DEFAULT_TIMEZONE = (6, 20), "Africa/Johannesburg"
+
+
+def work_hours() -> tuple[int, int, ZoneInfo, list[str]]:
+    """The working hours and time zone the settings give, and what is wrong with them. A setting that can't be read
+    falls back to the default and is reported (a finding), not ignored: with a bad value the rule would otherwise
+    treat every hour as working hours and never raise anything."""
+    problems = []
     try:
         start, end = (int(x) for x in WORK_HOURS.split("-"))
-        local = datetime.fromisoformat(at).astimezone(ZoneInfo(TIMEZONE))
-    except Exception:  # silent-ok: an unreadable setting or date is treated as inside hours; the setting is checked in scan()
-        return False
-    return not start <= local.hour < end
+        if not 0 <= start < end <= 24:
+            raise ValueError("start must be before end, both within 0-24")
+    except ValueError:
+        start, end = DEFAULT_HOURS
+        problems.append(f"AUDIT_WORK_HOURS is {WORK_HOURS!r}; it must look like 6-20 (start hour, end hour). Using 6-20.")
+    try:
+        zone = ZoneInfo(TIMEZONE)
+    except Exception:  # silent-ok: an unknown zone name is reported as a finding by the rule that calls this
+        zone = ZoneInfo(DEFAULT_TIMEZONE)
+        problems.append(f"AUDIT_TIMEZONE is {TIMEZONE!r}, which is not a known time zone. Using {DEFAULT_TIMEZONE}.")
+    return start, end, zone, problems
 
 
 async def admin_actions_outside_hours(p: Pass) -> list[dict]:
+    start, end, zone, problems = work_hours()
+    out = [_finding("scan_setting_invalid", "system", "medium", f"work_hours:{_bucket(p.now)}",
+                    "A log scan setting can't be read", " ".join(problems), settings=problems)] if problems else []
     by_admin: dict[tuple, list] = {}
     flt = {"event": "api.request", "actor_role": {"$in": ["admin", "staff"]}, "method": {"$in": ["POST", "PUT", "PATCH", "DELETE"]}}
     for e in await p.audit(flt, p.since):
-        if _outside_work_hours(e.get("at") or "") and (e.get("details") or {}).get("status", 500) < 400:
-            local_day = datetime.fromisoformat(e["at"]).astimezone(ZoneInfo(TIMEZONE)).strftime("%Y-%m-%d")
-            by_admin.setdefault((e.get("actor_id"), e.get("actor_name"), local_day), []).append(e)
-    return [_finding("admin_outside_hours", "security", "low", f"{actor_id}:{day}",
-                     f"{name or 'An admin'} made changes outside working hours",
-                     f"{len(es)} change(s) outside {WORK_HOURS.replace('-', ':00 to ')}:00 ({TIMEZONE}), such as {es[0].get('summary')}.",
-                     actor_id=actor_id, changes=len(es), first_at=min(x["at"] for x in es), paths=sorted({x.get("path") for x in es})[:10])
-            for (actor_id, name, day), es in by_admin.items()]
+        try:
+            local = datetime.fromisoformat(e.get("at") or "").astimezone(zone)
+        except ValueError:
+            logger.warning("Log scans: audit entry %s has a time that can't be read (%r)", e.get("id"), e.get("at"))
+            continue
+        if not start <= local.hour < end and (e.get("details") or {}).get("status", 500) < 400:
+            by_admin.setdefault((e.get("actor_id"), e.get("actor_name"), local.strftime("%Y-%m-%d")), []).append(e)
+    return out + [
+        _finding("admin_outside_hours", "security", "low", f"{actor_id}:{day}",
+                 f"{name or 'An admin'} made changes outside working hours",
+                 f"{len(es)} change(s) outside {start}:00 to {end}:00 ({zone.key}), such as {es[0].get('summary')}.",
+                 actor_id=actor_id, changes=len(es), first_at=min(x["at"] for x in es), paths=sorted({x.get("path") for x in es})[:10])
+        for (actor_id, name, day), es in by_admin.items()]
 
 
 async def trail_integrity(p: Pass) -> list[dict]:
     from core import audit_integrity
     out, day = [], _bucket(p.now)
-    state, health = audit_integrity.STATE, governance.health()
+    state, health = audit_integrity.state(), governance.health()
     if state["guard"] != "installed":
         out.append(_finding("trail_unguarded", "security", "high", day, "The audit trail is not append-only at the database",
                             f"The trigger that refuses changes to audit entries is {state['guard']}.", guard=state["guard"]))
+    if str(state.get("sealing") or "").startswith("stopped"):
+        out.append(_finding("trail_sealing_stopped", "security", "critical", day, "Sealing of the audit trail has stopped",
+                            f"Sealing {state['sealing']}. New entries are not being sealed.", sealing=state["sealing"]))
     verify = state.get("last_verify")
-    if verify and not verify["ok"]:
-        out.append(_finding("trail_tampered", "security", "critical", verify["at"][:13],
-                            "Audit trail verification failed",
-                            f"{verify['altered_count']} entr(ies) altered, {verify['missing_count']} missing without a maintenance "
-                            f"record, {verify['chain_breaks']} break(s) in the chain, in the newest {verify['checked']} sealed entries.",
-                            altered=verify["altered"][:20], missing=verify["missing"][:20], chain_breaks=verify["chain_breaks"]))
-    before = p.state.get("health") or {}
+    status = (verify or {}).get("status") or ("ok" if (verify or {}).get("ok") else "failed")
+    if verify and status == "failed":
+        problems = verify.get("problems") or [
+            f"{verify.get('altered_count')} altered, {verify.get('missing_count')} missing, {verify.get('chain_breaks')} chain break(s)"]
+        out.append(_finding("trail_tampered", "security", "critical", verify["at"][:13], "Audit trail verification failed",
+                            "; ".join(problems) + f". {verify.get('checked')} seals were checked.",
+                            problems=problems, altered=(verify.get("altered") or [])[:20], missing=(verify.get("missing") or [])[:20],
+                            chain_breaks=verify.get("chain_breaks"), forged=(verify.get("forged") or [])[:20]))
+    elif verify and status == "incomplete":
+        out.append(_finding("trail_unverified", "security", "high", verify["at"][:13], "The audit trail could not be fully verified",
+                            "; ".join(verify.get("problems") or []) + ". Nothing wrong was found, but not everything could be checked.",
+                            problems=verify.get("problems"), unsealed_overdue=verify.get("unsealed_overdue")))
+    # a verification that never ran, or stopped running, is not a pass
+    age = None
+    if verify:
+        try:
+            age = (p.now - datetime.fromisoformat(verify["at"])).total_seconds()
+        except (ValueError, TypeError, KeyError):
+            age = None
+    if (verify is None and time.monotonic() - _STARTED > 900) or (age is not None and age > VERIFY_STALE_S):
+        out.append(_finding("trail_verify_stale", "security", "high", day, "The audit trail has not been verified recently",
+                            ("No verification has run since this server started." if verify is None else
+                             f"The last verification was {int(age // 3600)} hours ago; it should run daily."),
+                            last_verified=(verify or {}).get("at"), server=BOOT))
+    # entries waiting too long for a seal, between verifications
+    overdue = await audit_integrity.overdue(p.db, p.now)
+    if overdue:
+        out.append(_finding("trail_unsealed", "security", "high", _bucket(p.now, 1), f"{overdue} audit entr{'y is' if overdue == 1 else 'ies are'} overdue for a seal",
+                            f"Entries more than {audit_integrity.OVERDUE_S // 60} minutes old have no seal, so a change to them would "
+                            "not be found. Sealing may have stopped or fallen behind.", overdue=overdue))
+    # this server's own counters, against this server's previous reading (never a stored one: see the module docstring)
+    before = _BASELINE.get("health") or {}
     for field, title in (("events_lost", "Audit events were lost"), ("degraded_entries", "Audit entries could not be built in full"),
                          ("event_write_failures", "Audit events failed to write and were retried"),
                          ("system_log_write_failures", "System log lines could not be stored"),
+                         ("system_log_lines_lost", "System log lines were lost"),
                          ("early_log_records_dropped", "Log lines from start-up were dropped")):
         grew = (health.get(field) or 0) - (before.get(field) or 0)
         if grew > 0:
-            lost = field in ("events_lost", "degraded_entries", "system_log_write_failures")
+            lost = field in ("events_lost", "degraded_entries", "system_log_write_failures", "system_log_lines_lost")
             out.append(_finding(f"trail_{field}", "system" if "log" in field else "security", "high" if lost else "medium",
-                                _bucket(p.now, 1), title, f"{grew} since the last scan ({health.get(field)} since this server started). "
-                                f"{health.get('events_waiting')} event(s) are waiting to be written.", count=grew))
-    p.state["health"] = {k: v for k, v in health.items() if isinstance(v, int)}
+                                f"{BOOT}:{_bucket(p.now, 1)}", title,
+                                f"{grew} since this server's last scan ({health.get(field)} since it started). "
+                                f"{health.get('events_waiting')} event(s) are waiting to be written.", count=grew, server=BOOT))
+    p.readings["health"] = {k: v for k, v in health.items() if isinstance(v, int) and not isinstance(v, bool)}
     return out
 
 
@@ -212,7 +321,7 @@ async def trail_integrity(p: Pass) -> list[dict]:
 async def errors(p: Pass) -> list[dict]:
     out = []
     known = p.db[KNOWN_ERRORS]
-    recent = await p.logs({"level": {"$in": ["ERROR", "CRITICAL"]}}, p.now - timedelta(days=7) if p.first_run else p.since, 20000)
+    recent = await p.logs({"level": {"$in": ["ERROR", "CRITICAL"]}}, p.now - timedelta(days=7) if p.first_run else p.since)
     seen: dict[str, dict] = {}
     for e in recent:
         sig = signature(e.get("scope") or "", e.get("message") or "")
@@ -221,17 +330,25 @@ async def errors(p: Pass) -> list[dict]:
     for sig, row in seen.items():
         key = hashlib.sha256(sig.encode()).hexdigest()[:32]
         was = await known.find_one({"id": key}, {"_id": 0, "id": 1})
+        if not was:
+            try:
+                async with docstore.transaction(p.db):  # a savepoint: a duplicate must not undo the rest of the pass
+                    await known.insert_one({"_id": key, "id": key, "signature": sig, "first_seen": _iso(p.now),
+                                            "last_seen": _iso(p.now), "count": row["count"]})
+            except Exception as e:  # silent-ok: only a duplicate is absorbed (another pass stored it); anything else is raised
+                if type(e).__name__ != "DuplicateKeyError":
+                    raise
+                was = True  # stored a moment ago by another pass: it is known, not new
         if was:
             await known.update_one({"id": key}, {"$set": {"last_seen": _iso(p.now)}, "$inc": {"count": row["count"]}})
             continue
-        await known.insert_one({"_id": key, "id": key, "signature": sig, "first_seen": _iso(p.now), "last_seen": _iso(p.now), "count": row["count"]})
         if p.first_run:
             continue  # the first pass learns what is already normal instead of raising all of it
         first = row["first"]
         out.append(_finding("new_error", "system", "medium", key, "An error never seen before",
                             f"{sig} ({row['count']} time(s) so far). At {first.get('where') or 'unknown'}.",
                             log_id=first.get("id"), scope=row["scope"], request_id=first.get("request_id"), count=row["count"]))
-    hour = await p.logs({"level": {"$in": ["ERROR", "CRITICAL"]}}, p.now - timedelta(hours=1), 20000)
+    hour = await p.logs({"level": {"$in": ["ERROR", "CRITICAL"]}}, p.now - timedelta(hours=1))
     by_sig: dict[str, int] = {}
     for e in hour:
         sig = signature(e.get("scope") or "", e.get("message") or "")
@@ -271,8 +388,7 @@ async def background_jobs(p: Pass) -> list[dict]:
 
 async def undelivered_notices(p: Pass) -> list[dict]:
     from core import notify_outbox
-    dead = await p.db[notify_outbox.COLL].find({"status": "dead", "dead_at": {"$gte": _iso(p.since)}},
-                                               {"_id": 0, "id": 1, "channel": 1, "last_error": 1}).to_list(200)
+    dead = await p.rows(notify_outbox.COLL, {"status": "dead"}, p.since, time_field="dead_at")
     if not dead:
         return []
     return [_finding("notices_given_up", "system", "medium", _bucket(p.now, 1), f"{len(dead)} notice(s) could not be delivered",
@@ -282,16 +398,19 @@ async def undelivered_notices(p: Pass) -> list[dict]:
 
 async def refusals_before_the_audit_layer(p: Pass) -> list[dict]:
     from core import edge_refusals
-    out, before, now = [], p.state.get("refusals") or {}, edge_refusals.snapshot()
+    # this server's own counters, against this server's previous reading (see the module docstring)
+    out, before, now = [], _BASELINE.get("refusals") or {}, edge_refusals.snapshot()
     for check, c in now.items():
         grew = c["count"] - (before.get(check) or 0)
         if grew >= REFUSALS_A_PASS:
             gate = check == "origin_gate"
-            out.append(_finding("refusals", "security" if gate else "system", "high" if gate else "medium", f"{check}:{_bucket(p.now, 1)}",
+            out.append(_finding("refusals", "security" if gate else "system", "high" if gate else "medium",
+                                f"{check}:{BOOT}:{_bucket(p.now, 1)}",
                                 f"{grew} requests refused by the {check.replace('_', ' ')}",
                                 "If the Cloudflare Worker is live, its secret may not match the server's: every visitor is then refused."
-                                if gate else f"{grew} requests were refused with HTTP {c['status']} since the last scan.", count=grew))
-    p.state["refusals"] = {k: v["count"] for k, v in now.items()}
+                                if gate else f"{grew} requests were refused with HTTP {c['status']} since this server's last scan.",
+                                count=grew, server=BOOT))
+    p.readings["refusals"] = {k: v["count"] for k, v in now.items()}
     return out
 
 
@@ -333,7 +452,7 @@ async def bulk_and_destructive_changes(p: Pass) -> list[dict]:
 
 async def unusual_downloads(p: Pass) -> list[dict]:
     out = []
-    day = await p.audit({"event": "api.request", "method": "GET", "actor_type": "user"}, p.now - timedelta(hours=24), 20000)
+    day = await p.audit({"event": "api.request", "method": "GET", "actor_type": "user"}, p.now - timedelta(hours=24))
     by_actor: dict[str, list] = {}
     for e in day:
         if (e.get("details") or {}).get("status", 500) < 400 and e.get("actor_id"):
@@ -380,28 +499,37 @@ RULES = (failed_signins, staff_signin_from_a_new_address, privilege_changes, adm
 # ----------------------------------------------------------------------------- findings
 
 async def raise_finding(db, finding: dict, now: datetime) -> bool:
-    """Store a finding, or update the open one with the same key. True when it is new."""
+    """Store a finding, or update the one with the same key. True when it is new."""
     coll = db[FINDINGS]
     existing = await coll.find_one({"key": finding["key"]}, {"_id": 0, "id": 1, "count": 1})
-    if existing:
-        await coll.update_one({"id": existing["id"]}, {"$set": {"last_seen": _iso(now), "detail": finding["detail"],
-                                                                 "evidence": finding["evidence"]}, "$inc": {"count": 1}})
-        return False
-    fid = hashlib.sha256(finding["key"].encode()).hexdigest()[:24]
-    try:
-        await coll.insert_one({"_id": fid, "id": fid, **finding, "status": "open", "first_seen": _iso(now), "last_seen": _iso(now),
-                               "count": 1, "acknowledged_at": None, "acknowledged_by": None, "note": None, "emailed": False})
-    except Exception as e:
-        if type(e).__name__ == "DuplicateKeyError":  # another server's pass stored it first
-            return False
-        raise
-    await governance.record("finding.raised", f"{finding['severity'].upper()}: {finding['title']}", entity_type=FINDINGS,
-                            entity_id=fid, details={"rule": finding["rule"], "category": finding["category"]}, db=db)
-    return True
+    if not existing:
+        fid = hashlib.sha256(finding["key"].encode()).hexdigest()[:24]
+        try:
+            async with docstore.transaction(db):  # a savepoint: a duplicate must not undo the rest of the pass
+                await coll.insert_one({"_id": fid, "id": fid, **finding, "status": "open", "first_seen": _iso(now), "last_seen": _iso(now),
+                                       "count": 1, "acknowledged_at": None, "acknowledged_by": None, "note": None,
+                                       "emailed": False, "notified": [], "notice_keys": [], "notice_state": "none"})
+                await governance.record("finding.raised", f"{finding['severity'].upper()}: {finding['title']}", entity_type=FINDINGS,
+                                        entity_id=fid, details={"rule": finding["rule"], "category": finding["category"]}, db=db)
+            return True
+        except Exception as e:  # silent-ok: only a duplicate is absorbed (another pass stored it); anything else is raised
+            if type(e).__name__ != "DuplicateKeyError":
+                raise
+            existing = {"id": fid}  # stored a moment ago by another pass
+    await coll.update_one({"id": existing["id"]}, {"$set": {"last_seen": _iso(now), "detail": finding["detail"],
+                                                             "evidence": finding["evidence"]}, "$inc": {"count": 1}})
+    return False
+
+
+NOTE_MIN = 3
 
 
 async def acknowledge(db, finding_id: str, note: str, by: dict) -> Optional[dict]:
+    """Close a finding with a note saying what was checked or done. The note is what an auditor reads later, so
+    spaces alone are not one: ValueError. None when there is no open finding with that id."""
     note = (note or "").strip()
+    if len(note) < NOTE_MIN:
+        raise ValueError(f"The note must say what was checked or done (at least {NOTE_MIN} characters).")
     res = await db[FINDINGS].update_one({"id": finding_id, "status": "open"}, {"$set": {
         "status": "acknowledged", "acknowledged_at": _iso(datetime.now(timezone.utc)), "note": note[:1000],
         "acknowledged_by": {"id": by.get("id"), "email": by.get("email")}}})
@@ -413,75 +541,169 @@ async def acknowledge(db, finding_id: str, note: str, by: dict) -> Optional[dict
     return fresh
 
 
-async def _email_digest(db, new: list[dict], now: datetime) -> int:
-    """One e-mail per admin for this pass's serious findings, through the outbox. Returns how many were queued."""
-    serious = [f for f in new if f["severity"] in EMAILED]
-    if not serious:
-        return 0
+async def recipients(db) -> list[str]:
+    extra = [a.strip().lower() for a in os.environ.get("AUDIT_ALERT_EMAILS", "").split(",") if a.strip()]
+    admins = [u["email"].strip().lower() for u in
+              await db.users.find({"role": "admin", "active": {"$ne": False}}, {"_id": 0, "email": 1}).to_list(50) if u.get("email")]
+    return sorted(set(admins + extra))
+
+
+async def queue_notices(db, now: datetime) -> dict:
+    """Queue the e-mail for every open serious finding that has not been queued for every recipient yet.
+
+    Not "this pass's new findings": anything still owed is found again on every pass until it is queued, so a pass
+    that failed part-way, a recipient whose e-mail could not be queued, or an admin added later loses nothing. Each
+    finding records who it has been queued for; one recipient's success never marks another's as done. The outbox
+    key is made from the findings and the recipient, so the same digest can't be queued twice, whenever and wherever
+    a pass runs. Queuing rides on the pass's transaction; the outbox then delivers and retries."""
     from core import notify_outbox
-    extra = [a.strip() for a in os.environ.get("AUDIT_ALERT_EMAILS", "").split(",") if a.strip()]
-    admins = [u["email"] for u in await db.users.find({"role": "admin", "active": {"$ne": False}}, {"_id": 0, "email": 1}).to_list(50)
-              if u.get("email")]
-    to = sorted(set(admins + extra))
+    owed = await db[FINDINGS].find({"status": "open", "severity": {"$in": list(EMAILED)}}, {"_id": 0}).sort("first_seen", -1).to_list(200)
+    to = await recipients(db)
+    result = {"queued": 0, "failed": 0, "owed": 0}
+    if not owed:
+        return result
     if not to:
-        logger.error("Log scans: %d serious finding(s) and nobody to e-mail (no active admin has an address)", len(serious))
-        return 0
-    rows = "".join(f"<tr><td><b>{html.escape(f['severity'].upper())}</b></td><td>{html.escape(CATEGORIES[f['category']])}</td>"
-                   f"<td>{html.escape(f['title'])}<br><small>{html.escape(f['detail'][:300])}</small></td></tr>" for f in serious)
-    payload = {"subject": f"TradeAPP: {len(serious)} serious finding(s) in the logs"[:120],
-               "html": f"<p>The log scan at {now.strftime('%Y-%m-%d %H:%M')} UTC found:</p><table cellpadding='6'>{rows}</table>"
-                       "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
-    queued = 0
+        waiting = sorted(f["id"] for f in owed if not f.get("notified"))
+        result["owed"] = len(waiting)
+        if waiting and tuple(waiting) not in _SAID:
+            _SAID.add(tuple(waiting))
+            logger.error("Log scans: %d serious finding(s) and nobody to e-mail (no active admin has an address, and "
+                         "AUDIT_ALERT_EMAILS is empty)", len(waiting))
+        return result
     for address in to:
-        key = f"finding-digest:{now.strftime('%Y%m%dT%H%M')}:{hashlib.sha256(address.encode()).hexdigest()[:12]}"
-        queued += bool(await notify_outbox.enqueue(key, "email", address, payload))
-    if queued:
-        await db[FINDINGS].update_many({"key": {"$in": [f["key"] for f in serious]}}, {"$set": {"emailed": True}})
-        notify_outbox.kick()
-    return queued
+        mine = [f for f in owed if address not in (f.get("notified") or [])]
+        if not mine:
+            continue
+        mine.sort(key=lambda f: (SEVERITIES.index(f["severity"]), f["first_seen"]))
+        rows = "".join(f"<tr><td><b>{html.escape(f['severity'].upper())}</b></td><td>{html.escape(CATEGORIES[f['category']])}</td>"
+                       f"<td>{html.escape(f['title'])}<br><small>{html.escape(f['detail'][:300])}</small></td></tr>" for f in mine)
+        payload = {"subject": f"TradeAPP: {len(mine)} serious finding(s) in the logs"[:120],
+                   "html": f"<p>The log scan at {now.strftime('%Y-%m-%d %H:%M')} UTC found:</p><table cellpadding='6'>{rows}</table>"
+                           "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
+        ids = sorted(f["id"] for f in mine)
+        key = (f"finding-digest:{hashlib.sha256('|'.join(ids).encode()).hexdigest()[:20]}:"
+               f"{hashlib.sha256(address.encode()).hexdigest()[:12]}")
+        try:
+            async with docstore.transaction(db):  # a savepoint: one recipient failing leaves the others queued
+                await notify_outbox.enqueue(key, "email", address, payload)  # False means already queued: also done
+                for f in mine:
+                    await db[FINDINGS].update_one({"id": f["id"]}, {
+                        "$addToSet": {"notified": address, "notice_keys": key},
+                        "$set": {"emailed": True, **({"notice_state": "queued"} if f.get("notice_state") in (None, "none") else {})}})
+            result["queued"] += 1
+        except Exception:
+            result["failed"] += 1
+            result["owed"] += len(mine)
+            COUNTS["notice_failures"] += 1
+            logger.exception("Log scans: the findings e-mail for one recipient could not be queued; it is tried again next pass")
+    return result
+
+
+async def refresh_notice_states(db, now: datetime) -> None:
+    """Queued is not delivered: copy what the outbox says became of each finding's e-mails onto the finding
+    (`notice_state`: queued, delivered, partly delivered, undeliverable)."""
+    from core import notify_outbox
+    waiting = await db[FINDINGS].find({"notice_state": {"$in": ["queued", "partly delivered"]},
+                                       "first_seen": {"$gte": _iso(now - timedelta(days=14))}},
+                                      {"_id": 0, "id": 1, "notice_keys": 1, "notice_state": 1}).to_list(500)
+    keys = sorted({k for f in waiting for k in f.get("notice_keys") or []})
+    if not keys:
+        return
+    status = {r["id"]: r.get("status") for r in
+              await db[notify_outbox.COLL].find({"id": {"$in": keys}}, {"_id": 0, "id": 1, "status": 1}).to_list(len(keys))}
+    for f in waiting:
+        got = [status.get(k) for k in f.get("notice_keys") or []]
+        sent, given_up = sum(1 for x in got if x == "sent"), sum(1 for x in got if x in ("dead", "failed"))
+        state = ("delivered" if got and sent == len(got) else "undeliverable" if got and given_up == len(got)
+                 else "partly delivered" if sent else "queued")
+        if state != f.get("notice_state"):
+            await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {"notice_state": state}})
+
+
+def _skipped(now: datetime) -> dict:
+    COUNTS["passes_skipped"] += 1
+    return {"at": _iso(now), "skipped": "another scan pass is running", "new": [], "rules_failed": [], "rules_behind": [],
+            "rules_capped": [], "emails_queued": 0, "emails_failed": 0}
 
 
 async def scan(db, now: Optional[datetime] = None) -> dict:
     """One pass of every rule. Returns what happened (for the job log, the admin endpoint and tests)."""
+    from core import notify_outbox
     now = now or datetime.now(timezone.utc)
-    await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE])
-    state = await db[STATE].find_one({"id": "state"}, {"_id": 0}) or {}
-    last = None
-    try:
-        last = datetime.fromisoformat(state["last_run_at"]) if state.get("last_run_at") else None
-    except (ValueError, TypeError):
-        logger.warning("Log scans: the stored last-run time can't be read; scanning as if for the first time")
-    p = Pass(db, now, last, state)
-    new, failed = [], []
-    for rule in RULES:
-        try:
-            findings = await rule(p)
-        except Exception as e:
-            COUNTS["rule_failures"] += 1
-            failed.append(rule.__name__)
-            logger.exception("Log scan rule %s failed", rule.__name__)
-            findings = [_finding("scan_rule_failed", "system", "high", f"{rule.__name__}:{_bucket(now)}",
-                                 f"A log scan rule failed: {rule.__name__.replace('_', ' ')}",
-                                 f"{type(e).__name__}. This check did not run, so what it looks for may be going unseen.", rule_name=rule.__name__)]
-        for f in findings:
+    await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE, "audit_events", "system_logs", "users", "dealer_groups", "notify_outbox"])
+    new, failed, behind = [], [], []
+    async with docstore.transaction(db):
+        conn = docstore._TX_CONN.get()
+        if not await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", f"log-scan:{db._schema}"):
+            return _skipped(now)
+        state = await db[STATE].find_one({"id": "state"}, {"_id": 0}) or {}
+        cursors = None
+        if isinstance(state.get("cursors"), dict):
+            cursors = {}
+            for name, value in state["cursors"].items():
+                try:
+                    cursors[name] = datetime.fromisoformat(value)
+                except (ValueError, TypeError):
+                    logger.warning("Log scans: the stored place for %s can't be read; it starts again from one interval back", name)
+        p = Pass(db, now, cursors, (state.get("coverage") or {}).get("behind") or ())
+        for rule in RULES:
+            name = rule.__name__
+            p.begin(name)
             try:
+                async with docstore.transaction(db):  # a savepoint: a rule that fails undoes only what it stored itself
+                    fresh = []
+                    for f in await rule(p):
+                        try:
+                            if await raise_finding(db, f, now):
+                                fresh.append(f)
+                        except Exception:
+                            COUNTS["store_failures"] += 1
+                            logger.error("Log scans: a finding could not be stored: %s", f.get("title"))
+                            raise
+                new.extend(fresh)
+                # the rule's place moves only now: it ran, and what it found is stored
+                p.cursors[name] = datetime.fromisoformat(p.reached) if p.reached else now
+                if p.reached:
+                    behind.append(name)
+            except Exception as e:
+                COUNTS["rule_failures"] += 1
+                failed.append(name)
+                p.capped.discard(name)
+                # its place does not move. A rule with no place yet keeps the start of the window it just failed on.
+                p.cursors.setdefault(name, now - timedelta(seconds=SCAN_EVERY_S))
+                logger.exception("Log scan rule %s failed", name)
+                f = _finding("scan_rule_failed", "system", "high", f"{name}:{_bucket(now)}",
+                             f"A log scan rule failed: {name.replace('_', ' ')}",
+                             f"{type(e).__name__}. This check did not run, so what it looks for may be going unseen. "
+                             "It will read the same events again on the next pass.", rule_name=name)
                 if await raise_finding(db, f, now):
                     new.append(f)
-            except Exception:
-                COUNTS["store_failures"] += 1
-                logger.exception("Log scans: a finding could not be stored: %s", f.get("title"))
-    emailed = 0
-    try:
-        emailed = await _email_digest(db, new, now)
-    except Exception:
-        logger.exception("Log scans: the findings e-mail could not be queued")
-    await db[STATE].update_one({"id": "state"}, {"$set": {"last_run_at": _iso(now), "health": p.state.get("health") or {},
-                                                             "refusals": p.state.get("refusals") or {}}}, upsert=True)
-    COUNTS.update(last_pass_at=_iso(now), raised_last_pass=len(new))
-    if new:
-        logger.info("Log scans: %d new finding(s), %d e-mail(s) queued", len(new), emailed)
+        for name in behind:
+            f = _finding("scan_behind", "system", "medium", f"{name}:{_bucket(now, 1)}",
+                         f"A log scan rule is behind: {name.replace('_', ' ')}",
+                         f"There were more events than one pass reads ({READ_LIMIT}). It has read up to {p.cursors[name].isoformat()} "
+                         "and carries on from there next pass; until it catches up, newer events are not yet checked.",
+                         rule_name=name, read_up_to=p.cursors[name].isoformat())
+            if await raise_finding(db, f, now):
+                new.append(f)
+        notices = await queue_notices(db, now)
+        await refresh_notice_states(db, now)
+        coverage = {"at": _iso(now), "rules": len(RULES), "failed": failed, "behind": behind, "capped": sorted(p.capped),
+                    "complete": not (failed or behind or p.capped), "notices_owed": notices["owed"], "server": BOOT}
+        await db[STATE].update_one({"id": "state"}, {"$set": {
+            "last_run_at": _iso(now), "cursors": {k: _iso(v) for k, v in p.cursors.items()}, "coverage": coverage}}, upsert=True)
+    # committed: only now does this server's counter baseline move
+    _BASELINE.update(p.readings)
+    if notices["queued"]:
+        notify_outbox.kick()
+    COUNTS.update(last_pass_at=_iso(now), raised_last_pass=len(new), coverage=coverage)
+    if new or not coverage["complete"]:
+        logger.log(logging.INFO if coverage["complete"] else logging.WARNING,
+                   "Log scans: %d new finding(s), %d e-mail(s) queued%s", len(new), notices["queued"],
+                   "" if coverage["complete"] else f"; coverage incomplete (failed {failed}, behind {behind}, capped {sorted(p.capped)})")
     return {"at": _iso(now), "new": [{"key": f["key"], "severity": f["severity"], "title": f["title"]} for f in new],
-            "rules_failed": failed, "emails_queued": emailed}
+            "rules_failed": failed, "rules_behind": behind, "rules_capped": sorted(p.capped),
+            "emails_queued": notices["queued"], "emails_failed": notices["failed"], "coverage": coverage}
 
 
 def start(db, background: set) -> None:

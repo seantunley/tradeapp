@@ -28,6 +28,7 @@ import asyncio
 import contextvars
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -142,6 +143,7 @@ def _to_raise(e: Exception) -> Exception:
 
 # The connection of the transaction this task is inside, if any (see transaction()).
 _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.ContextVar("docstore_tx", default=None)
+_AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
 
 
 @contextlib.asynccontextmanager
@@ -201,18 +203,44 @@ async def transaction(db: "Database"):
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
-        async with outer.transaction():
-            yield
+        mine: list = []
+        callbacks = _AFTER_COMMIT.set(mine)
+        try:
+            async with outer.transaction():
+                yield
+        finally:
+            _AFTER_COMMIT.reset(callbacks)
+        # reached only when the savepoint was kept: its callbacks now wait for the outer transaction
+        waiting = _AFTER_COMMIT.get()
+        if waiting is not None:
+            waiting.extend(mine)
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
+    mine = []
     async with _pooled(pool) as conn:
         async with conn.transaction():
-            token = _TX_CONN.set(conn)
+            token, callbacks = _TX_CONN.set(conn), _AFTER_COMMIT.set(mine)
             try:
                 yield
             finally:
                 _TX_CONN.reset(token)
+                _AFTER_COMMIT.reset(callbacks)
+    # committed, and the connection is back in the pool: a rolled-back transaction never gets here
+    for callback in mine:
+        try:
+            await callback()
+        except Exception:
+            logging.getLogger("docstore").exception("An after-commit step failed; the transaction itself is committed")
+
+
+def after_commit(callback) -> None:
+    """Inside transaction(): run `await callback()` once the outermost transaction has committed, and not at all if
+    it (or the savepoint this was called in) rolls back. For work that must follow a change but can't be part of it."""
+    waiting = _AFTER_COMMIT.get()
+    if waiting is None:
+        raise RuntimeError("docstore.after_commit() must be called inside docstore.transaction()")
+    waiting.append(callback)
 
 
 async def prepare(db: "Database", names) -> None:
@@ -371,7 +399,8 @@ class AggCursor(Cursor):
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
-PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "system_logs", "trash"))
+NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
+PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
 
@@ -830,6 +859,9 @@ class Collection:
             async with conn.transaction():
                 count = None
                 if audited and await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None:
+                    # The lock DROP needs, taken before counting: writers finish or wait, so the count on the
+                    # trail is the number of documents that actually went (not a count a concurrent insert outran).
+                    await conn.execute(f"LOCK TABLE {self._tbl} IN ACCESS EXCLUSIVE MODE")
                     count = await conn.fetchval(f"SELECT count(*) FROM {self._tbl}")
                 await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
                 if count is not None:
@@ -876,7 +908,8 @@ class Database:
             rows = await conn.fetch(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name", self._schema
             )
-        return [r["table_name"] for r in rows]
+        # plain SQL tables kept beside the collections (the audit trigger's own record) are not collections
+        return [r["table_name"] for r in rows if r["table_name"] not in NOT_COLLECTIONS]
 
     async def drop_collection(self, name: str, **_ignored):
         await self[name].drop()

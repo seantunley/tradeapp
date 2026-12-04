@@ -71,6 +71,98 @@ def test_a_scripts_writes_are_audited_under_its_name(monkeypatch):
     assert entry["actor_name"].startswith("script:purge-test-dealers (run by ")
 
 
+def test_a_scripts_named_events_are_stored_once_it_names_its_database(monkeypatch):
+    async def scenario(db, governance):
+        monkeypatch.setattr(governance, "_db", None)  # as in a script run on its own: start() never ran
+        lost_before = governance.HEALTH["events_lost"]
+
+        async def main():
+            await governance.record("dealers.purged", "before the script named its database")
+            governance.use_database(db)
+            await governance.record("dealers.purged", "Purged 3 test dealers", details={"count": 3})
+
+        await governance.run_script("purge-test-dealers", main)
+        stored = await db.audit_events.find({"event": "dealers.purged"}, {"_id": 0}).to_list(None)
+        return governance.HEALTH["events_lost"] - lost_before, stored
+
+    lost, stored = run(monkeypatch, scenario)
+    assert lost == 1  # the one recorded with no database is counted and warned about, not dropped quietly
+    assert len(stored) == 1 and stored[0]["summary"] == "Purged 3 test dealers"
+    assert stored[0]["actor_name"].startswith("script:purge-test-dealers (run by ")
+
+
+def test_every_script_that_runs_under_run_script_names_its_database():
+    import pathlib
+    scripts = pathlib.Path(__file__).resolve().parent.parent / "scripts"
+    missing = [p.name for p in sorted(scripts.glob("*.py"))
+               if "governance.run_script(" in p.read_text() and "governance.use_database(" not in p.read_text()]
+    assert missing == []
+
+
+class _FlakyLogs:
+    """The system log collection, refusing writes while `down`."""
+    def __init__(self, real):
+        self.real, self.down = real, True
+
+    def __getitem__(self, name):
+        return self if name == "system_logs" else self.real[name]
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    async def insert_one(self, doc):
+        if self.down:
+            raise ConnectionError("could not connect to postgresql://app:hunter2pass@db.internal/x")
+        return await self.real.system_logs.insert_one(doc)
+
+    async def delete_many(self, query):  # the retention sweep: nothing to prune in a test
+        return None
+
+
+def test_a_log_line_the_database_refuses_is_kept_shown_as_failing_and_stored_later(monkeypatch, capsys):
+    async def scenario(db, governance):
+        from core import ops_jobs
+        monkeypatch.setattr(governance, "WRITER_RETRY_S", 0.05)
+        governance._log_backlog.clear()
+        flaky = _FlakyLogs(db)
+        monkeypatch.setattr(governance, "_db", flaky)
+        before = dict(governance.HEALTH)
+        log = logging.getLogger("t.writer")
+        log.warning("first line for dealer@example.com")
+        log.error("second line")
+        await asyncio.sleep(0.4)  # several passes while the database is down
+        down = (ops_jobs.reading("system_log_writer"), governance.health()["system_log_lines_waiting"],
+                await db.system_logs.count_documents({"scope": "t.writer"}))
+        flaky.down = False
+        await asyncio.sleep(0.3)
+        up = (ops_jobs.reading("system_log_writer"), governance.health()["system_log_lines_waiting"],
+              [e["message"] for e in await db.system_logs.find({"scope": "t.writer"}, {"_id": 0}).sort("at", 1).to_list(None)])
+        said = await db.system_logs.find_one({"message": {"$regex": "taking lines again"}}, {"_id": 0})
+        return before, dict(governance.HEALTH), down, up, said
+
+    before, after, down, up, said = run(monkeypatch, scenario)
+    assert down[0]["last_error"] == "ConnectionError" and down[0]["backlog"] == 2  # the cockpit shows it failing
+    assert down[1] == 2 and down[2] == 0
+    assert up[0]["last_error"] is None and up[1] == 0
+    assert up[2] == ["first line for d***@example.com", "second line"]  # both stored, in order
+    assert after["system_log_write_failures"] > before["system_log_write_failures"] and said
+    err = capsys.readouterr().err
+    assert "held" in err and "first line for d***@example.com" in err
+    assert "hunter2pass" not in err and "dealer@example.com" not in err  # the last resort is masked too
+
+
+def test_the_log_backlog_cap_gives_up_the_oldest_and_counts_it(monkeypatch):
+    import governance
+    monkeypatch.setattr(governance, "LOG_BACKLOG_MAX", 2)
+    governance._log_backlog.clear()
+    before = governance.HEALTH["system_log_lines_lost"]
+    for i in range(3):
+        governance._hold_log_line({"id": str(i), "level": "ERROR", "scope": "x", "message": f"m{i}"}, None)
+    kept = [e["id"] for e in governance._log_backlog]
+    governance._log_backlog.clear()
+    assert kept == ["1", "2"] and governance.HEALTH["system_log_lines_lost"] - before == 1
+
+
 def test_an_app_error_report_lands_in_the_system_log_masked_and_limited(monkeypatch):
     from test_api_core import run as api_run
     from routes import client_errors
@@ -100,12 +192,22 @@ def test_an_app_error_report_lands_in_the_system_log_masked_and_limited(monkeypa
         for _ in range(client_errors.PER_ADDRESS_A_MINUTE - 1):
             await api.post("/api/client-errors", json=good)
         codes.append((await api.post("/api/client-errors", json=good)).status_code)  # one over the limit
+        client_errors._by_address.clear()
+        client_errors._server[:] = [0, 0]
+        await api.post("/api/client-errors", json={**good, "platform": "ios", "message": "boom\nERROR: fake server line",
+                                                   "stack": "at screen.tsx:1\n\nCRITICAL fake"})
         await governance.flush()
         return codes, await db.system_logs.find({"scope": "client.android"}, {"_id": 0}).to_list(None), \
-            await db.system_logs.find_one({"scope": "client"}, {"_id": 0})
+            await db.system_logs.find_one({"scope": "client"}, {"_id": 0}), \
+            await db.system_logs.find_one({"scope": "client.ios"}, {"_id": 0}), \
+            await db.audit_events.count_documents({"path": "/api/client-errors"})
 
-    codes, stored, dropped = api_run(monkeypatch, scenario)
+    codes, stored, dropped, forged, on_trail = api_run(monkeypatch, scenario)
     assert codes == [202, 422, 422, 422, 429]
+    # a report can't print a line that looks like the server's own: its text is one line, its stack quoted
+    assert forged["message"].count("\n") == 2 and "\\nERROR: fake server line" in forged["message"]
+    assert forged["message"].splitlines()[1:] == ["    | at screen.tsx:1", "    | CRITICAL fake"]
+    assert on_trail == 0  # open and built for volume: not written to the trail that can't be pruned
     assert len(stored) == client_errors.PER_ADDRESS_A_MINUTE
     assert stored[0]["message"] == ("App request on android 1.0.7 at /(app)/cover during GET /api/cover/queue (HTTP 0): "
                                     "Network request failed for d***@example.com")

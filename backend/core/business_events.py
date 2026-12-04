@@ -5,7 +5,13 @@ is complete, but nobody can report on "every cover that was reduced" from raw fi
 what happened in one plain line, with the record, the dealership and the few values that matter.
 
 `emit` writes the event with governance.record: inside a docstore.transaction() it commits with the change or
-not at all; outside one it never raises (a failed write is kept and written again, #286).
+not at all; outside one it never raises (a failed write is kept in memory and written again, #286).
+
+That second kind is best effort: the change itself is always on the trail (its own entry is written in the same
+transaction as the change, by the data layer), but its named line could be lost if the server stopped before the
+retry. For changes to who can do what, that is not good enough, so the events in SAME_TRANSACTION must be emitted
+inside the transaction that makes the change. A test reads every call site and fails if one is not; `emit` also
+logs an ERROR if it is ever reached outside a transaction.
 
 EVENTS is the whole list: the admin screen's filter is built from it (GET /api/admin/audit/events), and a test
 fails if code emits a name that isn't here."""
@@ -66,13 +72,26 @@ EVENTS: dict[str, tuple[str, str]] = {
 }
 
 
+# Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
+SAME_TRANSACTION = frozenset({
+    "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
+    "user.created", "user.changed", "user.password_set", "user.activated", "user.deactivated", "user.archived",
+    "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
+    "account.deleted", "auth.password_reset",
+    "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
+})
+
+
 async def emit(event: str, summary: str, collection: str, entity_id: Optional[str], *,
                dealership_id: Optional[str] = None, **details) -> None:
     """Record one named event about one record. `details` holds the few values worth reporting on (prices, the
     field that changed): never a secret, and it is sanitised like every audit entry."""
     import governance
+    import docstore
     if event not in EVENTS:  # recorded anyway: losing the event would be worse than an unlisted name
         logger.error("Business event %s is not listed in core/business_events.EVENTS", event)
+    if event in SAME_TRANSACTION and docstore._TX_CONN.get() is None:  # recorded anyway, best effort, and said
+        logger.error("Business event %s must be emitted inside the transaction that makes the change", event)
     # The app's own database, the one the change itself is written to: inside a transaction the event must ride on
     # that transaction's connection.
     await governance.record(event, summary[:300], entity_type=collection, entity_id=entity_id,

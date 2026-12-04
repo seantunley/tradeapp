@@ -84,7 +84,166 @@ def test_the_console_masks_what_the_system_log_masks():
     assert record.getMessage() == "Resend send to d***@example.com failed for user 3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90"
 
 
+def _console(logger_name="t.console"):
+    """A logger printing to a string the way the server console does, with the console masking attached."""
+    import io
+    import governance
+    out = io.StringIO()
+    handler = logging.StreamHandler(out)
+    handler.addFilter(governance.ConsoleRedaction())
+    logger = logging.getLogger(logger_name)
+    logger.handlers, logger.propagate = [handler], False
+    logger.setLevel(logging.INFO)
+    return logger, out
+
+
+def test_the_console_masks_tracebacks_and_credentials_in_what_is_actually_printed():
+    logger, out = _console()
+    secret = "sk_live_" + "a1B2c3D4" * 5
+    try:
+        raise RuntimeError(f"could not reach postgresql://app:hunter2pass@db.internal/x for dealer@example.com with key {secret}")
+    except RuntimeError:
+        logger.exception("Sync failed for 0821234567, Authorization: Bearer %s", "abc.def.ghi-jkl_mno")
+    printed = out.getvalue()
+    assert "Traceback (most recent call last)" in printed and "RuntimeError" in printed  # the traceback is still there
+    for raw in ("dealer@example.com", "hunter2pass", secret, "0821234567", "abc.def.ghi-jkl_mno"):
+        assert raw not in printed, raw
+    assert "d***@example.com" in printed and "[token]" in printed and "app:[secret]@db.internal" in printed
+
+
+def test_the_console_keeps_record_ids_and_masks_a_line_it_cannot_format():
+    logger, out = _console("t.console2")
+    logger.warning("Submission %s repriced", "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90")
+    logger.warning("two args %s %s for dealer@example.com", "only-one")  # a broken format string
+    printed = out.getvalue()
+    assert "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90" in printed
+    assert "log line withheld" in printed and "dealer@example.com" not in printed
+
+
+def test_the_access_log_prints_no_query_values():
+    import governance
+    from uvicorn.logging import AccessFormatter
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                               ("10.0.0.1:5000", "GET", "/api/admin/users?q=dealer%40example.com&page=2", "1.1", 200), None)
+    assert governance.ConsoleRedaction().filter(record) is True
+    line = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False).format(record)
+    assert "/api/admin/users?q=*&page=*" in line and "example.com" not in line and "200" in line
+    assert governance.mask_query("/api/x") == "/api/x" and governance.mask_query("/api/x?flag&a=1") == "/api/x?*&a=*"
+    # the access logger's console handler gets the filter when the handlers are attached
+    access = logging.getLogger("uvicorn.access")
+    handler = logging.StreamHandler()
+    access.addHandler(handler)
+    try:
+        governance.attach_log_handlers()
+        assert any(isinstance(f, governance.ConsoleRedaction) for f in handler.filters)
+        assert governance._handler not in access.handlers  # requests are not copied into the system log
+    finally:
+        access.removeHandler(handler)
+
+
+def test_the_last_resort_stderr_line_is_masked(capsys):
+    import governance
+    governance.stderr_line("[system-log] could not store ERROR x: mail to dealer@example.com (OSError: postgresql://u:pw123456@h/db)")
+    err = capsys.readouterr().err
+    assert "dealer@example.com" not in err and "pw123456" not in err and "d***@example.com" in err
+
+
 # ----------------------------------------------------------------------------- #286 a failed audit write is not lost
+
+class _Slow:
+    """The audit collection, with a write that can hang, fail after committing, or work."""
+    def __init__(self, real):
+        self.real, self.mode, self.started = real, "ok", None
+
+    def __getitem__(self, name):
+        return self
+
+    async def insert_one(self, doc):
+        if self.mode == "down":
+            raise ConnectionError("database unreachable")
+        if self.mode == "hang":
+            self.started.set()
+            await asyncio.sleep(3600)
+        result = await self.real.audit_events.insert_one(doc)
+        if self.mode == "answer-lost":  # it committed, and then the connection dropped before the answer
+            self.mode = "ok"
+            raise ConnectionError("connection lost after commit")
+        return result
+
+
+def test_a_retry_cancelled_mid_write_loses_nothing(monkeypatch):
+    async def scenario(db, governance):
+        governance._pending.clear()
+        slow = _Slow(db)
+        slow.mode = "down"
+        for i in range(3):
+            await governance.record("cover.placed", f"Cover {i}", entity_id=f"c{i}", db=slow)
+        slow.mode, slow.started = "hang", asyncio.Event()
+        task = asyncio.create_task(governance.retry_pending())
+        await slow.started.wait()  # the first event's write is in flight
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        after_cancel = [e["entity_id"] for _d, e in governance._pending]
+        # the shutdown flush gives up on a hanging write, and still loses nothing
+        slow.started = asyncio.Event()
+        await governance.flush(timeout=0.2)
+        after_flush = [e["entity_id"] for _d, e in governance._pending]
+        slow.mode = "ok"
+        written = await governance.retry_pending()
+        stored = [e["entity_id"] for e in await db.audit_events.find({"event": "cover.placed"}, {"_id": 0}).sort("at", 1).to_list(None)]
+        return after_cancel, after_flush, written, stored, len(governance._pending)
+
+    after_cancel, after_flush, written, stored, left = run(monkeypatch, scenario)
+    assert after_cancel == ["c0", "c1", "c2"] and after_flush == ["c0", "c1", "c2"]  # in order, none popped
+    assert (written, stored, left) == (3, ["c0", "c1", "c2"], 0)
+
+
+def test_a_write_that_committed_without_an_answer_is_not_stored_twice(monkeypatch):
+    async def scenario(db, governance):
+        governance._pending.clear()
+        slow = _Slow(db)
+        slow.mode = "answer-lost"
+        await governance.record("cover.placed", "Cover", entity_id="c1", db=slow)  # stored, but reported as failed
+        waiting = len(governance._pending)
+        written = await governance.retry_pending()
+        return waiting, written, len(governance._pending), await db.audit_events.count_documents({"event": "cover.placed"})
+
+    assert run(monkeypatch, scenario) == (1, 1, 0, 1)
+
+
+def test_two_retry_passes_at_once_write_each_event_once_and_in_order(monkeypatch):
+    async def scenario(db, governance):
+        governance._pending.clear()
+        slow = _Slow(db)
+        slow.mode = "down"
+        for i in range(5):
+            await governance.record("cover.placed", f"Cover {i}", entity_id=f"c{i}", db=slow)
+        slow.mode = "ok"
+        counts = await asyncio.gather(governance.retry_pending(), governance.retry_pending())
+        stored = [e["entity_id"] for e in await db.audit_events.find({"event": "cover.placed"}, {"_id": 0}).sort("at", 1).to_list(None)]
+        return sorted(counts), stored
+
+    assert run(monkeypatch, scenario) == ([0, 5], [f"c{i}" for i in range(5)])
+
+
+def test_the_queue_cap_gives_up_the_oldest_and_counts_it(monkeypatch):
+    async def scenario(db, governance):
+        governance._pending.clear()
+        monkeypatch.setattr(governance, "PENDING_MAX", 3)
+        slow = _Slow(db)
+        slow.mode = "down"
+        before = governance.HEALTH["events_lost"]
+        for i in range(5):
+            await governance.record("cover.placed", f"Cover {i}", entity_id=f"c{i}", db=slow)
+        kept = [e["entity_id"] for _d, e in governance._pending]
+        governance._pending.clear()
+        return kept, governance.HEALTH["events_lost"] - before
+
+    assert run(monkeypatch, scenario) == (["c2", "c3", "c4"], 2)
+
 
 def test_a_failed_audit_event_is_counted_kept_and_written_late(monkeypatch):
     class Flaky:
@@ -154,6 +313,27 @@ def test_a_governance_store_cannot_be_dropped(monkeypatch):
     entry, refused = run(monkeypatch, scenario)
     assert entry["count"] == 2 and entry["event"] == "widgets.drop" and entry["actor_type"] == "system"
     assert refused == ["audit_events", "system_logs", "trash"]
+
+
+def test_a_drop_counts_what_actually_went_even_with_a_write_in_flight(monkeypatch):
+    async def scenario(db, governance):
+        await db.widgets.insert_many([{"id": "a"}, {"id": "b"}])
+        pool = await db.client._pool.get()
+        async with pool.acquire() as other:  # another session with an insert not yet committed
+            tx = other.transaction()
+            await tx.start()
+            await other.execute(f"INSERT INTO {db.widgets._tbl} SELECT * FROM {db.widgets._tbl} LIMIT 0")
+            await other.execute(f"LOCK TABLE {db.widgets._tbl} IN ROW EXCLUSIVE MODE")
+            dropping = asyncio.create_task(db.widgets.drop())
+            await asyncio.sleep(0.3)
+            waited = not dropping.done()  # the drop waits for the writer instead of counting past it
+            await tx.commit()
+        await dropping
+        await db.widgets.insert_one({"id": "c"})  # the collection can be used again afterwards
+        return waited, await db.audit_events.find_one({"collection": "widgets", "op": "drop"}, {"_id": 0})
+
+    waited, entry = run(monkeypatch, scenario)
+    assert waited and entry["count"] == 2
 
 
 # ----------------------------------------------------------------------------- #287 the sign-in lock is recorded

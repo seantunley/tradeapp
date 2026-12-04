@@ -1,6 +1,10 @@
 """Log scans (#293): each rule finds the pattern planted for it, a finding stays open until acknowledged, serious
 ones are e-mailed once, the same thing is not raised twice, and a rule that fails is itself a finding."""
+import asyncio
 import logging
+import pathlib
+import re
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -30,6 +34,14 @@ def setup(monkeypatch, db):
         if isinstance(value, int):
             governance.HEALTH[field] = 0
     governance._pending.clear()
+    # this process's own state between tests: counter baselines, what has been said, and how long it has been up
+    log_scans._BASELINE.clear()
+    log_scans._SAID.clear()
+    monkeypatch.setattr(log_scans, "_STARTED", time.monotonic())
+
+    async def none_overdue(*_a, **_k):  # entries are planted without seals here; the overdue rule has its own test
+        return 0
+    monkeypatch.setattr(audit_integrity, "overdue", none_overdue)
     return log_scans
 
 
@@ -170,3 +182,328 @@ def test_a_finding_stays_open_until_acknowledged_and_a_failed_rule_is_a_finding(
     assert [f["rule"] for f in after] == ["scan_rule_failed"]
     assert events == ["finding.raised", "finding.raised", "finding.acknowledged"]
     assert any("Log scan rule broken failed" in r.getMessage() for r in caplog.records)  # logged too, with its stack
+
+
+# ----------------------------------------------------------------------------- review of #309
+
+def _restart(monkeypatch, scans, governance):
+    """As a deploy does: a new process, so its counters, baselines and name start again."""
+    from core import edge_refusals
+    edge_refusals.reset()
+    for field, value in governance.HEALTH.items():
+        if isinstance(value, int):
+            governance.HEALTH[field] = 0
+    scans._BASELINE.clear()
+    monkeypatch.setattr(scans, "BOOT", uuid.uuid4().hex[:8])
+
+
+def test_counters_from_before_a_restart_do_not_hide_new_failures(monkeypatch):
+    async def scenario(db, governance):
+        from core import edge_refusals
+        scans = setup(monkeypatch, db)
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+        for _ in range(40):
+            edge_refusals.note("origin_gate", 403)
+        governance.HEALTH["events_lost"] = 3
+        before = await scans.scan(db, NOW - timedelta(minutes=10))
+        _restart(monkeypatch, scans, governance)
+        for _ in range(55):  # more than the threshold since the restart, though only 15 more than the old total
+            edge_refusals.note("origin_gate", 403)
+        governance.HEALTH["events_lost"] = 2  # fewer than the old total of 3
+        after = await scans.scan(db, NOW)
+        quiet = await scans.scan(db, NOW + timedelta(minutes=5))  # nothing new on this server since: nothing raised
+        state = await db.log_scan_state.find_one({"id": "state"}, {"_id": 0})
+        return before, after, quiet, state, await db.audit_findings.find({}, {"_id": 0}).sort("first_seen", 1).to_list(None)
+
+    before, after, quiet, state, findings = run(monkeypatch, scenario)
+    assert [f["title"] for f in before["new"]] == ["Audit events were lost"]  # 40 refusals is under the threshold
+    assert sorted(f["title"] for f in after["new"]) == ["55 requests refused by the origin gate", "Audit events were lost"]
+    lost = [f for f in findings if f["rule"] == "trail_events_lost"]
+    assert [f["evidence"]["count"] for f in lost] == [3, 2] and lost[0]["evidence"]["server"] != lost[1]["evidence"]["server"]
+    assert quiet["new"] == []
+    assert "health" not in state and "refusals" not in state  # no counter reading is stored for another server to misread
+
+
+def test_two_passes_at_once_run_one_and_skip_the_other(monkeypatch):
+    async def scenario(db, governance):
+        from routes import governance as gov_routes
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(gov_routes, "db", db)
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+        await scans.scan(db, NOW - timedelta(minutes=5))
+        await db.system_logs.insert_one({"id": "l1", "at": at(1), "level": "ERROR", "scope": "kredo", "message": "TLS handshake failed",
+                                         "where": "kredo_client.py:190 in call"})
+        real = scans.errors
+
+        async def slow_errors(p):
+            await asyncio.sleep(0.3)  # long enough for the second pass to arrive while this one holds the lock
+            return await real(p)
+        monkeypatch.setattr(scans, "RULES", (slow_errors,))
+        skipped_before = scans.COUNTS["passes_skipped"]
+        results = await asyncio.gather(scans.scan(db, NOW), gov_routes.admin_scan_now(current={}), scans.scan(db, NOW))
+        known = await db.log_scan_known_errors.find({}, {"_id": 0}).to_list(None)
+        return results, await db.audit_findings.find({}, {"_id": 0}).to_list(None), known, scans.COUNTS["passes_skipped"] - skipped_before
+
+    results, findings, known, skipped = run(monkeypatch, scenario)
+    assert sorted("skipped" in r for r in results) == [False, True, True] and skipped == 2
+    assert next(r for r in results if "skipped" in r)["skipped"] == "another scan pass is running"
+    assert [f["rule"] for f in findings] == ["new_error"]  # found once, and no false "a scan rule failed"
+    assert len(known) == 1 and known[0]["count"] == 1  # counted once
+
+
+def test_an_email_that_could_not_be_queued_is_owed_until_it_is(monkeypatch, caplog):
+    async def scenario(db, governance):
+        from core import notify_outbox
+        scans = setup(monkeypatch, db)
+        await scans.scan(db, NOW - timedelta(minutes=10))
+        await plant(db, event="security.admin_created", summary="Staff account created", actor_name="Ann Admin")
+        nobody = await scans.scan(db, NOW - timedelta(minutes=5))  # a serious finding, and no admin to tell
+        nobody_again = await scans.scan(db, NOW - timedelta(minutes=4))
+        await db.users.insert_many([{"id": "adm", "role": "admin", "email": "admin@example.com", "active": True},
+                                    {"id": "adm2", "role": "admin", "email": "second@example.com", "active": True}])
+        real = notify_outbox.enqueue
+
+        async def flaky(key, channel, to, payload):
+            if to == "second@example.com":
+                raise ConnectionError("outbox unreachable")
+            return await real(key, channel, to, payload)
+        monkeypatch.setattr(notify_outbox, "enqueue", flaky)
+        partial = await scans.scan(db, NOW)
+        half = await db.audit_findings.find_one({"rule": "privilege_change"}, {"_id": 0})
+        monkeypatch.setattr(notify_outbox, "enqueue", real)
+        rest = await scans.scan(db, NOW + timedelta(minutes=5))
+        done = await scans.scan(db, NOW + timedelta(minutes=10))
+        mail = await db.notify_outbox.find({"channel": "email"}, {"_id": 0}).to_list(None)
+        # queued is not delivered: the finding follows what the outbox says became of its e-mails
+        await db.notify_outbox.update_one({"to": "admin@example.com"}, {"$set": {"status": "sent"}})
+        await scans.scan(db, NOW + timedelta(minutes=15))
+        one_sent = (await db.audit_findings.find_one({"rule": "privilege_change"}, {"_id": 0}))["notice_state"]
+        await db.notify_outbox.update_one({"to": "second@example.com"}, {"$set": {"status": "sent"}})
+        await scans.scan(db, NOW + timedelta(minutes=20))
+        final = await db.audit_findings.find_one({"rule": "privilege_change"}, {"_id": 0})
+        return nobody, nobody_again, partial, half, rest, done, mail, one_sent, final
+
+    caplog.set_level(logging.ERROR, logger="audit.scans")
+    nobody, nobody_again, partial, half, rest, done, mail, one_sent, final = run(monkeypatch, scenario)
+    assert nobody["coverage"]["notices_owed"] == 1 and nobody["coverage"]["complete"] is True and nobody["emails_queued"] == 0
+    assert sum("nobody to e-mail" in r.getMessage() for r in caplog.records) == 1  # said once, not on every pass
+    assert (partial["emails_queued"], partial["emails_failed"]) == (1, 1) and partial["new"] == []  # owed from an earlier pass
+    assert half["notified"] == ["admin@example.com"] and half["notice_state"] == "queued"  # one success never marks the other done
+    assert (rest["emails_queued"], rest["emails_failed"]) == (1, 0) and done["emails_queued"] == 0
+    assert sorted(m["to"] for m in mail) == ["admin@example.com", "second@example.com"]  # each once
+    assert one_sent == "partly delivered"
+    assert final["notice_state"] == "delivered" and sorted(final["notified"]) == ["admin@example.com", "second@example.com"]
+
+
+def test_a_pass_that_fails_part_way_leaves_nothing_half_done(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+        await scans.scan(db, NOW - timedelta(minutes=10))
+        await plant(db, event="security.admin_created", summary="Staff account created", actor_name="Ann Admin")
+        real = scans.queue_notices
+
+        async def crash(*_a, **_k):
+            raise ConnectionError("the server stopped here")
+        monkeypatch.setattr(scans, "queue_notices", crash)
+        try:
+            await scans.scan(db, NOW - timedelta(minutes=5))
+            crashed = False
+        except ConnectionError:
+            crashed = True
+        between = (await db.audit_findings.count_documents({}), await db.notify_outbox.count_documents({}),
+                   (await db.log_scan_state.find_one({"id": "state"}, {"_id": 0}))["last_run_at"])
+        monkeypatch.setattr(scans, "queue_notices", real)
+        later = await scans.scan(db, NOW + timedelta(hours=3))  # well past one interval: the rule reads on from its place
+        return crashed, between, later, await db.notify_outbox.count_documents({"channel": "email"})
+
+    crashed, between, later, mail = run(monkeypatch, scenario)
+    assert crashed and between[:2] == (0, 0)  # no finding without its e-mail queued
+    assert between[2] == (NOW - timedelta(minutes=10)).isoformat()  # and the scan's place did not move
+    assert [f["title"] for f in later["new"]] == ["An admin or staff account was created"] and later["emails_queued"] == 1 and mail == 1
+
+
+def test_a_rule_keeps_its_place_through_a_failure_downtime_and_more_events_than_one_pass_reads(monkeypatch):
+    async def scenario(db, governance):
+        from routes import governance as gov_routes
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(gov_routes, "db", db)
+        monkeypatch.setattr(scans, "READ_LIMIT", 3)
+        real = scans.privilege_changes
+        broken = {"on": True}
+
+        async def privilege_changes(p):
+            if broken["on"]:
+                raise RuntimeError("rule bug")
+            return await real(p)
+        monkeypatch.setattr(scans, "RULES", (privilege_changes, scans.failed_signins))
+        start = NOW - timedelta(hours=30)
+        await plant(db, event="security.admin_created", summary="while the rule was broken", at=(start - timedelta(minutes=2)).isoformat())
+        failed = await scans.scan(db, start)  # the first pass ever, and the rule fails on it
+        broken["on"] = False
+        # then the server is down for 30 hours, and seven more events are waiting when it is back
+        for i in range(7):
+            await plant(db, event="security.admin_created", summary=f"during downtime {i}", at=(NOW - timedelta(hours=10) + timedelta(minutes=10 * i)).isoformat())
+        passes = [await scans.scan(db, NOW + timedelta(minutes=5 * i)) for i in range(5)]
+        summary = await gov_routes.admin_findings_summary(current={})
+        found = [f["detail"].split(".")[0] for f in await db.audit_findings.find({"rule": "privilege_change"}, {"_id": 0}).sort("evidence.at", 1).to_list(None)]
+        behind = await db.audit_findings.count_documents({"rule": "scan_behind"})
+        return failed, passes, summary, found, behind
+
+    failed, passes, summary, found, behind = run(monkeypatch, scenario)
+    assert failed["rules_failed"] == ["privilege_changes"] and failed["coverage"]["complete"] is False
+    assert [p["rules_behind"] for p in passes[:2]] == [["privilege_changes"], ["privilege_changes"]]
+    assert passes[0]["coverage"]["complete"] is False  # incomplete coverage is in the result
+    assert passes[-1]["rules_behind"] == [] and passes[-1]["coverage"]["complete"] is True
+    # nothing skipped: the event from before the failure, and every one from the 30 hours down, oldest first
+    assert found == ["while the rule was broken"] + [f"during downtime {i}" for i in range(7)]
+    assert behind >= 1 and summary["coverage"]["complete"] is True and summary["coverage"]["rules"] == 2
+
+
+def test_a_count_that_hits_its_read_limit_is_reported_as_capped(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "WINDOW_LIMIT", 6)
+        await scans.scan(db, NOW - timedelta(minutes=5))
+        for i in range(8):
+            await plant(db, event="auth.login_failed", ip="203.0.113.9", entity_id=f"u{i}", details={"email": f"d{i}@example.com"})
+        return await scans.scan(db, NOW)
+
+    result = run(monkeypatch, scenario)
+    assert result["rules_capped"] == ["failed_signins"] and result["coverage"]["complete"] is False
+    assert [f["title"] for f in result["new"]] == ["Failed sign-ins on 6 accounts from one address"]  # still raised, as a lower bound
+
+
+def test_acknowledging_needs_a_real_note_and_does_not_hide_the_same_thing_coming_back(monkeypatch):
+    async def scenario(db, governance):
+        from fastapi import HTTPException
+        from routes import governance as gov_routes
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(gov_routes, "db", db)
+        await scans.scan(db, NOW - timedelta(days=200))
+
+        async def sign_in(when, ip):
+            await plant(db, event="auth.login", actor_role="admin", actor_id="adm", entity_id="adm", ip=ip, actor_name="Ann Admin", at=when.isoformat())
+        t1 = NOW - timedelta(days=150)
+        await sign_in(t1 - timedelta(days=3), "192.0.2.1")
+        await sign_in(t1, "192.0.2.77")  # a new address
+        await scans.scan(db, t1 + timedelta(minutes=1))
+        first = await db.audit_findings.find_one({"rule": "staff_new_address"}, {"_id": 0})
+        admin = {"id": "adm", "email": "admin@example.com"}
+        try:
+            await gov_routes.admin_acknowledge_finding(first["id"], gov_routes.AcknowledgeBody(note="      "), current=admin)
+            spaces = "accepted"
+        except HTTPException as e:
+            spaces = e.status_code
+        still_open = (await db.audit_findings.find_one({"id": first["id"]}, {"_id": 0}))["status"]
+        await gov_routes.admin_acknowledge_finding(first["id"], gov_routes.AcknowledgeBody(note="  Ann was travelling  "), current=admin)
+        noted = (await db.audit_findings.find_one({"id": first["id"]}, {"_id": 0}))["note"]
+        # five months later the address has aged out of the 90 days, and turns up again
+        await sign_in(NOW - timedelta(days=2), "192.0.2.1")
+        await sign_in(NOW - timedelta(minutes=1), "192.0.2.77")
+        await db.log_scan_state.update_one({"id": "state"}, {"$set": {"cursors": {}}})
+        await scans.scan(db, NOW)
+        return spaces, still_open, noted, await db.audit_findings.find({"rule": "staff_new_address"}, {"_id": 0}).sort("first_seen", 1).to_list(None)
+
+    spaces, still_open, noted, findings = run(monkeypatch, scenario)
+    assert spaces == 422 and still_open == "open" and noted == "Ann was travelling"
+    assert [f["status"] for f in findings] == ["acknowledged", "open"]  # the earlier acknowledgement doesn't cover it
+
+
+def test_a_setting_that_cannot_be_read_is_a_finding_and_the_rule_still_works(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "WORK_HOURS", "banana")
+        monkeypatch.setattr(scans, "TIMEZONE", "Mars/Olympus")
+        night = datetime(2026, 12, 2, 0, 30, tzinfo=timezone.utc)  # 02:30 in Johannesburg
+        await scans.scan(db, night - timedelta(minutes=5))
+        await plant(db, event="api.request", actor_role="admin", actor_id="adm", actor_name="Ann Admin", method="POST", path="/api/x",
+                    summary="POST /api/x → 200", details={"status": 200}, at=night.isoformat())
+        await scans.scan(db, night + timedelta(minutes=1))
+        return {f["rule"]: f for f in await db.audit_findings.find({}, {"_id": 0}).to_list(None)}
+
+    by_rule = run(monkeypatch, scenario)
+    assert set(by_rule) == {"scan_setting_invalid", "admin_outside_hours"}
+    assert "AUDIT_WORK_HOURS is 'banana'" in by_rule["scan_setting_invalid"]["detail"] and "Mars/Olympus" in by_rule["scan_setting_invalid"]["detail"]
+    assert "6:00 to 20:00 (Africa/Johannesburg)" in by_rule["admin_outside_hours"]["detail"]  # the default was used, and said
+
+
+FOUND_IN_OTHER_TESTS = {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change", "admin_outside_hours",
+                        "trail_tampered", "new_error", "repeated_error", "error_rise", "app_errors", "refusals", "bulk_delete",
+                        "collection_dropped", "cross_dealership_change", "scan_rule_failed", "scan_behind", "scan_setting_invalid"}
+COUNTER_FIELDS = ("events_lost", "degraded_entries", "event_write_failures", "system_log_write_failures", "system_log_lines_lost",
+                  "early_log_records_dropped")
+
+
+def test_every_other_kind_of_finding_is_raised_by_what_it_looks_for(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_integrity
+        from routes import operations
+        scans = setup(monkeypatch, db)
+        await scans.scan(db, NOW - timedelta(minutes=5))
+        stale = (NOW - timedelta(hours=60)).isoformat()
+        monkeypatch.setattr(audit_integrity, "STATE", {
+            **audit_integrity.STATE, "guard": "incomplete: audit_events: the trigger refusing UPDATE and DELETE is disabled",
+            "sealing": "stopped: 2 seal(s) were removed from the end of the chain",
+            "last_verify": {"status": "incomplete", "ok": False, "at": stale, "checked": 10, "problems": ["3 entries are overdue for a seal"],
+                            "unsealed_overdue": 3}})
+
+        async def four_overdue(*_a, **_k):
+            return 4
+        monkeypatch.setattr(audit_integrity, "overdue", four_overdue)
+        for field in COUNTER_FIELDS:
+            governance.HEALTH[field] = 1
+        monkeypatch.setattr(operations, "job_health", lambda: [
+            {"id": "cover_expiry", "health": "failed", "status": "failed", "health_error": "RuntimeError", "last_success": None},
+            {"id": "log_scan", "health": "ok", "status": "running"}])
+        await db.notify_outbox.insert_one({"id": "k1", "channel": "email", "status": "dead", "dead_at": at(1), "last_error": "bounced"})
+        await plant(db, op="bulk_update", event="submissions.bulk_update", collection="submissions", count=60, changed_fields=["price"], actor_name="Ann")
+        await plant(db, event="trash.purged", summary="Dealer user x purged", actor_name="Ann")
+        await plant(db, event="audit.maintenance", summary="Audit trail maintenance: retention", actor_name="system")
+        await plant(db, event="dealers.delete", op="delete", collection="dealers", actor_type="system", actor_name="script:purge-test-dealers (run by root)")
+        for i in range(31):
+            await plant(db, event="api.request", method="GET", actor_id="ud", actor_name="Dee Dealer", path=f"/api/vin-reports/{i}/pdf",
+                        details={"status": 200}, at=at(30 + i))
+        result = await scans.scan(db, NOW)
+        return result, {f["rule"]: f for f in await db.audit_findings.find({}, {"_id": 0}).to_list(None)}
+
+    result, by_rule = run(monkeypatch, scenario)
+    assert result["rules_failed"] == []
+    expected = {"trail_unguarded", "trail_sealing_stopped", "trail_unverified", "trail_verify_stale", "trail_unsealed", "job_failed",
+                "notices_given_up", "bulk_update", "trash_purged", "trail_maintenance", "script_ran", "downloads",
+                *(f"trail_{field}" for field in COUNTER_FIELDS)}
+    assert set(by_rule) == expected
+    assert by_rule["trail_sealing_stopped"]["severity"] == "critical" and by_rule["trail_unsealed"]["evidence"]["overdue"] == 4
+    assert by_rule["trail_verify_stale"]["detail"].startswith("The last verification was 60 hours ago")
+    assert by_rule["downloads"]["evidence"]["count"] == 31 and by_rule["job_failed"]["evidence"]["job"] == "cover_expiry"
+    # and between them the tests raise every kind of finding the module can: a new kind needs a test that raises it
+    source = (pathlib.Path(__file__).resolve().parent.parent / "core" / "log_scans.py").read_text()
+    kinds = set(re.findall(r'_finding\(\s*"([a-z_]+)"', source)) | {f"trail_{field}" for field in COUNTER_FIELDS}
+    assert 'f"trail_{field}"' in source
+    assert kinds == expected | FOUND_IN_OTHER_TESTS
+
+
+def test_a_trail_never_verified_since_start_is_a_finding_once_the_server_has_been_up_a_while(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)  # last_verify is None
+        monkeypatch.setattr(scans, "RULES", (scans.trail_integrity,))
+        early = await scans.scan(db, NOW)
+        monkeypatch.setattr(scans, "_STARTED", time.monotonic() - 3600)
+        later = await scans.scan(db, NOW + timedelta(minutes=5))
+        return early, later
+
+    early, later = run(monkeypatch, scenario)
+    assert early["new"] == [] and [f["title"] for f in later["new"]] == ["The audit trail has not been verified recently"]
+
+
+def test_entries_overdue_for_a_seal_are_counted(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_integrity
+        await db.things.insert_one({"id": "a"})
+        await db.things.insert_one({"id": "b"})
+        future = datetime.now(timezone.utc) + timedelta(hours=1)
+        before = await audit_integrity.overdue(db, future)
+        await audit_integrity.seal(db, future)
+        return before, await audit_integrity.overdue(db, future)
+
+    assert run(monkeypatch, scenario) == (2, 0)

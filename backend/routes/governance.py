@@ -195,14 +195,19 @@ async def admin_findings_summary(current: dict = Depends(require_admin)):
         by_severity[f.get("severity")] = by_severity.get(f.get("severity"), 0) + 1
         by_category[f.get("category")] = by_category.get(f.get("category"), 0) + 1
     return {"open": sum(by_severity.values()), "by_severity": by_severity, "by_category": by_category,
-            "categories": log_scans.CATEGORIES, "scan": dict(log_scans.COUNTS), "scan_every_seconds": log_scans.SCAN_EVERY_S}
+            "categories": log_scans.CATEGORIES, "scan": dict(log_scans.COUNTS), "scan_every_seconds": log_scans.SCAN_EVERY_S,
+            # the last pass by any server: which rules failed, are behind or were capped, and e-mails still owed
+            "coverage": (await db[log_scans.STATE].find_one({"id": "state"}, {"_id": 0, "coverage": 1}) or {}).get("coverage")}
 
 
 @router.post("/admin/findings/{finding_id}/acknowledge")
 async def admin_acknowledge_finding(finding_id: str, body: AcknowledgeBody, current: dict = Depends(require_admin)):
     """A finding stays open until an admin acknowledges it with a note saying what was checked or done."""
     from core import log_scans
-    fresh = await log_scans.acknowledge(db, finding_id, body.note, current)
+    try:
+        fresh = await log_scans.acknowledge(db, finding_id, body.note, current)
+    except ValueError as e:  # spaces are not a note
+        raise HTTPException(422, str(e))
     if not fresh:
         raise HTTPException(404, "No open finding with that id (already acknowledged?)")
     return {"finding": fresh}
@@ -227,17 +232,21 @@ async def admin_audit_events(current: dict = Depends(require_admin)):
 
 @router.get("/admin/audit/integrity")
 async def admin_audit_integrity(current: dict = Depends(require_admin)):
-    """Is the trail append-only at the database, when was it last sealed, and what did the last verification
-    find (#284)."""
+    """Is the trail append-only at the database (read from the triggers actually there), is sealing running, are
+    seals signed with a key, and what did the last verification find (#284)."""
     from core import audit_integrity
-    return dict(audit_integrity.STATE)
+    return audit_integrity.state()
 
 
 @router.post("/admin/audit/verify")
-async def admin_audit_verify(limit: int = Query(50000, ge=1, le=500000), current: dict = Depends(require_admin)):
-    """Verify the newest `limit` sealed entries now: altered, missing without a maintenance record, chain breaks."""
+async def admin_audit_verify(limit: Optional[int] = Query(None, ge=1, le=5000000),
+                             anchor: Optional[str] = Query(None, max_length=120, pattern=r"^\d+:[0-9a-f]{64}$"),
+                             current: dict = Depends(require_admin)):
+    """Verify the trail against its seals now. Every seal is checked unless `limit` asks for only the newest (the
+    result is then "incomplete"). `anchor` is a value saved earlier from a verification (`head.anchor`, also in the
+    daily log line): the check fails if the chain no longer contains it."""
     from core import audit_integrity
-    return await audit_integrity.verify(db, limit)
+    return await audit_integrity.verify(db, limit, anchor=anchor)
 
 
 @router.get("/admin/governance/health")
