@@ -1,5 +1,11 @@
 """Development cost controls. Never changes APP_ENV or security policy."""
 import os
+import time
+
+# In economy mode the routine background jobs share one wake-up every six hours (00:00, 06:00, 12:00 and 18:00 UTC),
+# so between them nothing touches the database and Neon can suspend (after five idle minutes). Work that can't wait
+# (a notice just queued, a retry or a cover falling due) wakes it on its own schedule.
+SHARED_WAKE_S = 6 * 3600
 
 
 def enabled() -> bool:
@@ -21,3 +27,14 @@ def connection_budget(normal: float) -> float:
 
 def diagnostic_budget(normal: float, cold: float = 15.0) -> float:
     return cold if enabled() else normal
+
+
+def until_shared_wake(now: float | None = None) -> float:
+    """Seconds to the next shared wake-up: in (0, SHARED_WAKE_S]."""
+    now = time.time() if now is None else now
+    return SHARED_WAKE_S - (now % SHARED_WAKE_S)
+
+
+def interval(normal_s: float, now: float | None = None) -> float:
+    """How long a routine job waits before its next pass: `normal_s`, or in economy mode until the shared wake-up."""
+    return until_shared_wake(now) if enabled() else normal_s

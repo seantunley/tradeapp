@@ -24,6 +24,8 @@ from start-up (start()), whether or not events arrive."""
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import logging
 import statistics
 import time
@@ -171,7 +173,7 @@ def start(background: set) -> None:
                     logger.info("Scan events purged: %d", gone)
             except Exception:
                 logger.exception("Scan event purge failed; it runs again later")
-            await asyncio.sleep(PURGE_EVERY_SECONDS)
+            await asyncio.sleep(economy.interval(PURGE_EVERY_SECONDS))
     task = asyncio.create_task(run(), name="scan-event-purge")
     background.add(task)
     task.add_done_callback(background.discard)
