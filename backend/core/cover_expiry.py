@@ -96,15 +96,38 @@ async def expire_covers(now: Optional[datetime] = None) -> int:
     return closed
 
 
+async def next_wait(now: Optional[datetime] = None) -> float:
+    """Seconds to the next sweep: SWEEP_EVERY_SECONDS, or in economy mode until the next active cover falls due (else
+    the shared wake-up), so the database can suspend in between. One still overdue (its close failed) is retried
+    every SWEEP_EVERY_SECONDS."""
+    from core import economy
+    if not economy.enabled():
+        return SWEEP_EVERY_SECONDS
+    now = now or datetime.now(timezone.utc)
+    wait = economy.until_shared_wake(now.timestamp())
+    for c in await db.cover_offers.find({"status": "active"}, {"_id": 0, "updated_at": 1, "created_at": 1}).to_list(None):
+        placed = _placed(c)
+        if placed:
+            due = (placed + timedelta(days=COVER_OPEN_DAYS) - now).total_seconds()
+            wait = min(wait, max(SWEEP_EVERY_SECONDS, due))
+    return wait
+
+
 def start(background: set) -> None:
-    """Sweep at start-up and then every ten minutes, for as long as the server runs."""
+    """Sweep at start-up and then every ten minutes (in economy mode, when the next cover falls due), for as long as
+    the server runs."""
     async def run():
         while True:
             try:
                 await expire_covers()
             except Exception:
                 logger.exception("Cover expiry sweep failed; it runs again shortly")
-            await asyncio.sleep(SWEEP_EVERY_SECONDS)
+            try:
+                wait = await next_wait()
+            except Exception:
+                logger.exception("Cover expiry: the next due time could not be read; sweeping again shortly")
+                wait = SWEEP_EVERY_SECONDS
+            await asyncio.sleep(wait)
     task = asyncio.create_task(run(), name="cover-expiry")
     background.add(task)
     task.add_done_callback(background.discard)

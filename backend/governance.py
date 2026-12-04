@@ -24,6 +24,8 @@ Retention of sensitive values (SEC-03)
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import contextvars
 import logging
 import os
@@ -304,7 +306,7 @@ async def _prune() -> None:
             await _db[SYSTEM_LOG_COLLECTION].delete_many({"at": {"$lt": cutoff}})
         except Exception:
             logging.getLogger("governance").exception("System log retention sweep failed")
-        await asyncio.sleep(24 * 3600)
+        await asyncio.sleep(economy.interval(24 * 3600))
 
 
 def _loop_exception_handler(loop, context) -> None:

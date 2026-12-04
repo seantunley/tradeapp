@@ -28,6 +28,7 @@ import asyncio
 import contextvars
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -142,6 +143,20 @@ def _to_raise(e: Exception) -> Exception:
 
 # The connection of the transaction this task is inside, if any (see transaction()).
 _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.ContextVar("docstore_tx", default=None)
+_AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
+
+
+def after_commit(fn) -> None:
+    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback. `fn` is
+    synchronous and quick (a wake-up, not more database work); an exception from it is logged, never raised."""
+    pending = _AFTER_COMMIT.get()
+    if pending is not None:
+        pending.append(fn)
+        return
+    try:
+        fn()
+    except Exception:
+        logging.getLogger(__name__).exception("after_commit callback failed")
 
 
 @contextlib.asynccontextmanager
@@ -206,13 +221,17 @@ async def transaction(db: "Database"):
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
+    committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
         async with conn.transaction():
-            token = _TX_CONN.set(conn)
+            token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
             try:
                 yield
             finally:
                 _TX_CONN.reset(token)
+                _AFTER_COMMIT.reset(hooks)
+    for fn in committed:
+        after_commit(fn)
 
 
 async def prepare(db: "Database", names) -> None:
