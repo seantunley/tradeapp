@@ -58,28 +58,40 @@ class Lago:
         """POST /subscriptions. Sent again with the same external_id and plan, Lago returns the current one."""
         await self.ok("POST", "/subscriptions", {"subscription": subscription})
 
-    async def send_events(self, events: list[dict]) -> tuple[int, int]:
-        """POST /events/batch (at most BATCH_MAX). Returns (accepted, rejected).
+    async def send_events(self, events: list[dict]) -> tuple[int, int, list[tuple[dict, str]]]:
+        """POST /events/batch (at most BATCH_MAX). Returns (new, already there, [(rejected event, reason)]).
 
         Lago rolls the whole batch back when any event is invalid, and answers 422 with error_details keyed by the
-        event's index. A transaction_id it already has (value_already_exist) was sent before: it counts as accepted.
-        Events with other errors are dropped and counted as rejected, and the rest are sent again (Lago checks
+        event's index. A transaction_id it already has (value_already_exist) was sent before, perhaps by a retry
+        whose first answer was lost: Lago has it once. Events with other errors are returned with Lago's reason
+        (field names and error codes only) for the caller's ledger, and the rest are sent again (Lago checks
         duplicates only once the batch is otherwise valid, so this can take two rounds)."""
-        accepted = rejected = 0
+        seen, rejected = 0, []
         for _ in range(3):
             r = await self.request("POST", "/events/batch", {"events": events})
             if r.status_code == 200:
-                return accepted + len(events), rejected
+                return len(events), seen, rejected
             details = _error_details(r) if r.status_code == 422 else None
             bad = {i for i in details or {} if 0 <= i < len(events)}
             if not bad:
                 raise LagoError(f"HTTP {r.status_code}")
-            seen = {i for i in bad if details[i] == {"transaction_id": ["value_already_exist"]}}
-            accepted, rejected = accepted + len(seen), rejected + len(bad) - len(seen)
+            for i in bad:
+                if details[i] == {"transaction_id": ["value_already_exist"]}:
+                    seen += 1
+                else:
+                    rejected.append((events[i], _reason(details[i])))
             events = [e for i, e in enumerate(events) if i not in bad]
             if not events:
-                return accepted, rejected
+                return 0, seen, rejected
         raise LagoError("HTTP 422")
+
+
+def _reason(detail) -> str:
+    """Lago's error for one event as "field: code, code; ...": its field names and error codes, nothing else."""
+    if not isinstance(detail, dict):
+        return "invalid"
+    return "; ".join(f"{str(k)[:40]}: {', '.join(str(c)[:40] for c in (v if isinstance(v, list) else [v]))}"
+                     for k, v in list(detail.items())[:5])[:300]
 
 
 def _error_details(r: httpx.Response) -> dict[int, dict] | None:
