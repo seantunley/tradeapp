@@ -5,29 +5,30 @@
  * reads only the square around the circle, at the video's full resolution and enlarged so the barcode's modules are
  * about 3 px: first with the browser's own detector where it does PDF417 (quick), then with ZXing (tries harder,
  * turned 90°/180°/270° and inverted). One read at a time: the next starts EVERY_MS after the last ends.
- * The torch, where the camera has one (a torch that doesn't come on is reported). A stream that won't play, or a
- * camera that stops, is reported as a camera that couldn't start. Every 20th read logs the stream and crop sizes and
- * which reader read it.
+ * The torch, where the camera has one (a torch that doesn't come on is reported). Zoom (#268): the camera's own where
+ * it has one (Chrome on Android, mostly); otherwise the preview is enlarged around the circle and the read crop
+ * tightened to the same part of the frame, up to 2x. A stream that won't play, or a camera that stops, is reported as
+ * a camera that couldn't start. Every 20th read logs the stream and crop sizes and which reader read it.
  */
-import React, { useEffect, useImperativeHandle, useRef } from "react";
-import type { DiscCircle, WebDiscCameraProps } from "./WebDiscCamera";
+import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { WebDiscCameraProps } from "./WebDiscCamera";
+import { discCrop } from "./discCrop";
 import { barcodeReaders } from "./zxingWasm";
 
 const SIZE = { width: { ideal: 2560 }, height: { ideal: 1440 } }; // the browser gives the nearest it can
 const EVERY_MS = 120;
-const MARGIN = 1.4; // the crop reaches this far past the circle: a disc a little off-centre or too close still fits
-const MIN_SIDE = 1400; // a smaller crop is enlarged to this
 const SNAPSHOT_MAX = 1600; // the frame kept with a read disc, long edge
+const DIGITAL_MAX = 2; // without the camera's own zoom: enlarging the video further only blurs
 
-/** The video pixels around `c` for a video vw×vh shown with object-fit: cover in a w×h box, and the size to draw
- * them at (never shrunk). */
-export function discCrop(vw: number, vh: number, w: number, h: number, c: DiscCircle) {
-  const s = Math.max(w / vw, h / vh);
-  const cx = (c.x - (w - vw * s) / 2) / s, cy = (c.y - (h - vh * s) / 2) / s, half = (c.r * MARGIN) / s;
-  const x = Math.max(0, cx - half), y = Math.max(0, cy - half);
-  const cw = Math.min(vw, cx + half) - x, ch = Math.min(vh, cy + half) - y;
-  const k = Math.max(1, MIN_SIDE / Math.max(cw, ch));
-  return { x, y, w: cw, h: ch, outW: Math.round(cw * k), outH: Math.round(ch * k) };
+/** The size again (a constraint left out may fall back to the default), with the torch and the zoom where the camera
+ * has them: separate sets, so one the camera refuses doesn't take the other with it. */
+function constraints(t: MediaStreamTrack, p: WebDiscCameraProps): MediaTrackConstraints {
+  const caps = (t.getCapabilities?.() ?? {}) as any;
+  const advanced = [
+    caps.torch && { torch: p.torch },
+    caps.zoom && { zoom: Math.min(caps.zoom.max, Math.max(caps.zoom.min ?? 1, p.zoom || 1)) },
+  ].filter(Boolean) as MediaTrackConstraintSet[];
+  return { ...SIZE, advanced };
 }
 
 export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
@@ -35,9 +36,10 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
   const track = useRef<MediaStreamTrack | null>(null);
   const latest = useRef(props); // the loop and the stream outlive renders: they read the newest props
   useEffect(() => { latest.current = props; });
+  const [optical, setOptical] = useState(false); // the camera zooms itself: the preview isn't enlarged
 
   useEffect(() => {
-    let stopped = false, tries = 0, stream: MediaStream | null = null;
+    let stopped = false, tries = 0, stream: MediaStream | null = null, own = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let canvas: HTMLCanvasElement | undefined;
     const tick = async () => {
@@ -51,7 +53,9 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
     const readOnce = async () => {
       const v = video.current;
       if (v && latest.current.onBarcodeScanned && v.videoWidth && v.readyState >= 2) {
-        const c = discCrop(v.videoWidth, v.videoHeight, v.clientWidth || v.videoWidth, v.clientHeight || v.videoHeight, latest.current.circle);
+        // Enlarged by hand (no camera zoom): the circle covers 1/zoom as much of the frame.
+        const { circle, zoom } = latest.current, z = own ? 1 : zoom || 1;
+        const c = discCrop(v.videoWidth, v.videoHeight, v.clientWidth || v.videoWidth, v.clientHeight || v.videoHeight, { ...circle, r: circle.r / z });
         canvas ??= document.createElement("canvas");
         canvas.width = c.outW;
         canvas.height = c.outH;
@@ -91,7 +95,11 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
           await video.current.play?.(); // a video that won't play is a camera that couldn't start
         }
         if (stopped) return;
-        latest.current.onTorchAvailable?.(!!(t.getCapabilities?.() as any)?.torch);
+        const caps = (t.getCapabilities?.() ?? {}) as any;
+        own = (caps.zoom?.max ?? 1) >= 2;
+        setOptical(own);
+        latest.current.onTorchAvailable?.(!!caps.torch);
+        latest.current.onZoomMax?.(own ? caps.zoom.max : DIGITAL_MAX);
         latest.current.onCameraReady?.();
         void tick();
       })
@@ -108,12 +116,17 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
     const t = track.current;
     if (!t || !(t.getCapabilities?.() as any)?.torch) return;
     const on = props.torch;
-    // The size again: a constraint left out may fall back to the default. Refused, or not taking effect where the
-    // browser says (Chrome reports the torch's state): the screen turns its light button back off.
-    t.applyConstraints({ ...SIZE, advanced: [{ torch: on } as MediaTrackConstraintSet] })
+    // Refused, or not taking effect where the browser says (Chrome reports the torch's state): the screen turns its
+    // light button back off.
+    t.applyConstraints(constraints(t, latest.current))
       .then(() => { const now = (t.getSettings?.() as any)?.torch; if (now !== undefined && now !== on) throw new Error("torch unchanged"); })
       .catch(() => { if (on && track.current === t) latest.current.onTorchFailed?.(); });
   }, [props.torch]);
+
+  useEffect(() => {
+    const t = track.current;
+    if (t && (t.getCapabilities?.() as any)?.zoom) t.applyConstraints(constraints(t, latest.current)).catch(() => {}); // refused: stays as it was
+  }, [props.zoom]);
 
   useImperativeHandle(ref, () => ({
     async takePictureAsync(o: { quality?: number } = {}) {
@@ -128,5 +141,7 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
     },
   }), []);
 
-  return <video ref={video} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />;
+  const digital = !optical && (props.zoom ?? 1) > 1; // enlarged around the circle, which stays put
+  return <video ref={video} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover",
+    ...(digital && { transform: `scale(${props.zoom})`, transformOrigin: `${props.circle.x}px ${props.circle.y}px` }) }} />;
 }
