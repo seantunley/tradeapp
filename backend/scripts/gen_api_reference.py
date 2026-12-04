@@ -33,9 +33,19 @@ def auth_of(route: APIRoute) -> str:
     return "public"
 
 
+def api_routes():
+    for r in server.app.routes:
+        if isinstance(r, APIRoute):
+            yield r
+        # FastAPI 0.165 keeps an included router as one entry; its effective routes carry the full path.
+        for ctx in getattr(r, "effective_route_contexts", lambda: [])():
+            if isinstance(ctx.original_route, APIRoute):
+                yield ctx
+
+
 groups = defaultdict(list)
-for r in server.app.routes:
-    if isinstance(r, APIRoute) and r.path.startswith("/api"):
+for r in api_routes():
+    if r.path.startswith("/api"):
         doc = inspect.getdoc(r.endpoint) or ""
         summary = doc.split("\n\n")[0].replace("\n", " ").strip() if doc else ""
         section = r.path.split("/")[2] if len(r.path.split("/")) > 2 else ""
