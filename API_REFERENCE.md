@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regenerate after changing endpoints. Interactive documentation: `<backend>/docs`.
 
-188 operations. Access: public, signed in (any user), cover agent, admin, partner key.
+189 operations. Access: public, signed in (any user), cover agent, admin, partner key.
 
 ## admin/ads
 
@@ -198,6 +198,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
+| POST | `/api/auth/change-password` | signed in | Change your password: the current password first (limited like sign-in), then the password rules. Every other session ends and this device gets a new `token`. |
 | POST | `/api/auth/forgot-password` | public | Kick off a password-reset flow. Always returns the same generic payload so callers can't enumerate which emails are registered. |
 | POST | `/api/auth/login` | public |  |
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |

@@ -40,7 +40,7 @@ from pydantic import BaseModel, EmailStr, Field
 from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
-                       sign_download_grant, validate_new_password, verify_password)
+                       sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password)
 from core import jwt_keys
 from core.config import logger
 from core.db import db
@@ -724,6 +724,65 @@ async def delete_my_account(
             "TradeAPP retains your dealership records for legal and auditing purposes."
         ),
     }
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
+    expected_user_id: Optional[str] = Field(default=None, max_length=100)  # the account the app asked for
+
+
+@router.post("/auth/change-password")
+async def change_password(payload: ChangePasswordRequest, request: Request, session=Depends(current_session)):
+    """Change your password: the current password first (limited like sign-in), then the password rules. Every
+    session ends, this one too: sign in again with the new password.
+
+    The owner's decision: in the app, not by an emailed link. Wrong current passwords are counted and locked like a
+    sign-in (per account and address)."""
+    import governance
+    user, claims = session
+    if payload.expected_user_id and payload.expected_user_id != user["id"]:  # sent for another account: nothing done
+        raise HTTPException(409, "This change was made for another account, so nothing was changed.")
+    ip, key = governance.request_ip(request) or "unknown", f"pwchange:{user['id']}"
+    attempt = await login_guard.reserve(key, ip)
+    held = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
+    try:
+        async with login_guard.hashing():
+            ok = await asyncio.to_thread(verify_password, payload.current_password, held.get("password_hash") or DUMMY_HASH)
+    except HTTPException:  # too busy to check: not counted
+        await login_guard.done(attempt)
+        raise
+    if not ok:
+        await login_guard.failed(key, ip, user, attempt, notify_email=user["email"])
+        await governance.record("auth.password_change_failed", "Wrong current password when changing it",
+                                entity_type="users", entity_id=user["id"])
+        raise HTTPException(400, "Your current password is wrong.")
+    await login_guard.done(attempt)
+    new_password = (payload.new_password or "").strip()
+    if new_password == payload.current_password:
+        raise HTTPException(400, "Choose a new password, different from your current one.")
+    await validate_new_password(new_password)
+    async with login_guard.hashing():
+        new_hash = await asyncio.to_thread(hash_password, new_password)
+    import docstore
+    await docstore.prepare(db, mfa.COLLECTIONS)
+    async with docstore.transaction(db):
+        # Under the account's row lock, the session must still be the one that asked: same generation, password
+        # and factors, the account still allowed to act. A sign-out, reset, lock or promotion since then wins.
+        live = await mfa.hold(user["id"], {"sv": claims.get("sv"), "pwv": claims.get("pwv"), "amr": claims.get("amr") or (),
+                                           "exp": claims.get("exp") or 0})
+        if TEST_AMR in (claims.get("amr") or ()) and not test_session_ok(claims, live.get("email")):  # #249 switch
+            raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
+        if live.get("password_hash") != held.get("password_hash"):  # changed elsewhere since it was checked
+            raise HTTPException(409, "Your password was changed somewhere else a moment ago. Sign in again.")
+        await db.users.update_one({"id": user["id"]}, {"$set": {"password_hash": new_hash}})
+        await mfa._end_all(user["id"])  # every session ends, this one too: one generation up from the locked one
+        await governance.record("auth.password_changed", "Changed password in the app; other sessions ended",
+                                entity_type="users", entity_id=user["id"], db=db)  # with the change, or neither
+    await login_guard.clear(key)
+    # Every session ends, this one too: the app signs out and asks for the new password. No new session or cookie
+    # is issued here, so a late answer can't install one for whoever is signed in by then.
+    return {"changed": True, "sign_in_again": True}
 
 
 __all__ = ["router"]
