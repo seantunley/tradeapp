@@ -115,6 +115,8 @@ The app needs nothing else. No other code imports the trial.
 
 - No prices. Billing rules are undecided (#47).
 - No payment gateway.
+- No scheduled backups of Lago's database: Railway offers them only on Pro workspaces. The trial holds test data only; real billing needs backups first.
+- PDF invoices are off: the API, worker and clock don't share a disk on Railway, so PDFs need object storage (S3-compatible) first.
 - No invoices or PDFs sent to dealers.
 - No screen in the app. The status is an API for admins.
 - Counts and the circuit state in the status are this server's own, since it last started. The cursor is stored.
