@@ -103,6 +103,70 @@ def test_register_top_up_uses_the_shrunken_photo_and_is_time_boxed(monkeypatch):
     assert out["parsed"] == {"vin": "AHTFR22G406012345"} and out["source"] == "barcode"
 
 
+def test_a_register_number_must_look_like_one_and_never_be_the_plate(monkeypatch):
+    ld = decoder()
+    monkeypatch.setattr(ld, "_decode_barcode", lambda b: "%raw%")
+    monkeypatch.setattr(ld, "_parse_license_disk_string", lambda raw: {"vin": "AHTFR22G406012345", "licenseNumber": "ABC123D"})
+    prompts = []
+
+    def answering(value):
+        async def answer(chat, message):
+            prompts.append(message.text)
+            return '{"registerNumber": "%s"}' % value
+        return answer
+
+    for value, kept in (("fgx 388x", "FGX388X"), ("ABC 123D", None), ("ML37YVGP", None), ("12", None)):
+        reader(monkeypatch, ld, answering(value))
+        assert asyncio.run(decode(ld, image_base64=photo()))["parsed"].get("registerNumber") == kept, value
+    assert "NOT the registration plate" in prompts[0] and "printed plate" not in prompts[0]
+
+    # The main text path: the plate copied into the register number is dropped; the legacy name is accepted.
+    monkeypatch.setattr(ld, "_decode_barcode", lambda b: None)
+    for fields, kept in (('"licenseNumber": "ML37YVGP", "registerNumber": "ML37YVGP"', None),
+                         ('"licenseNumber": "ML37YVGP", "registration": "fgx388x"', "FGX388X")):
+        async def answer(chat, message, fields=fields):
+            return '{"vin": "AHTFR22G406012345", %s}' % fields
+        reader(monkeypatch, ld, answer)
+        parsed = asyncio.run(decode(ld, image_base64=photo()))["parsed"]
+        assert (parsed.get("registerNumber"), parsed.get("registration")) == (kept, kept)
+        assert parsed["licenseNumber"] == "ML37YVGP"
+
+
+def test_the_text_read_is_bounded_and_never_logs_what_it_read(monkeypatch):
+    ld = decoder()
+    monkeypatch.setattr(ld, "_decode_barcode", lambda b: None)
+
+    async def slow(chat, message):
+        await asyncio.sleep(5)
+
+    reader(monkeypatch, ld, slow)
+    monkeypatch.setattr(ld, "OCR_TIMEOUT_S", 0.3)
+    started = time.monotonic()
+    with pytest.raises(HTTPException) as late:
+        asyncio.run(decode(ld, image_base64=photo()))
+    assert time.monotonic() - started < 2.5
+    assert late.value.status_code == 503 and late.value.detail == ld.TEXT_READER_SLOW
+
+    monkeypatch.setattr(ld, "OCR_TIMEOUT_S", 20.0)
+    monkeypatch.setattr(ld, "_ai_slots", asyncio.Semaphore(0))  # every turn taken
+    monkeypatch.setattr(ld, "DECODE_WAIT_S", 0.1)
+    with pytest.raises(HTTPException) as busy:
+        asyncio.run(decode(ld, image_base64=photo()))
+    assert busy.value.status_code == 503 and "busy" in busy.value.detail
+    monkeypatch.setattr(ld, "_ai_slots", asyncio.Semaphore(1))
+
+    async def prose(chat, message):
+        return "The VIN is AHTFR22G406012345 and the plate ML37YVGP"
+
+    logged = []
+    monkeypatch.setattr(ld.logger, "warning", lambda *a: logged.append(a))
+    reader(monkeypatch, ld, prose)
+    with pytest.raises(HTTPException) as bad:
+        asyncio.run(decode(ld, image_base64=photo()))
+    assert bad.value.status_code == 422
+    assert logged and not any("AHTFR22G406012345" in str(a) or "ML37YVGP" in str(a) for a in logged)
+
+
 def test_a_text_read_vin_needs_confirmation_and_its_maker_code_is_checked(monkeypatch):
     from core.vin import wmi_matches_make
     assert wmi_matches_make("AHTFR22G406012345", "TOYOTA") is True
