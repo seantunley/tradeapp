@@ -44,6 +44,9 @@ import re
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
+BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
+PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
+             "North West", "Western Cape")  # models/registration.py
 PHOTO_SLOTS = ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior")
 # The app's fixed choices (models/submission.py, mobile/src/features/submit/options.ts).
 ACCIDENT_TYPES = ("Cosmetic", "Structural", "Mechanical", "Glass", "Electrical / Functional")
@@ -312,6 +315,8 @@ _SUBMISSION = _obj(
     reconditioning_items=_list(_obj(category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES),
                                     amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30),
     reconditioning_total_zar=_ZAR,
+    # Give cover (#211): body type and the dealership's province are fixed choices; when the car stops taking covers
+    body_type=_enum(*BODY_TYPES), dealership_province=_enum(*PROVINCES), open_until=_date,
     # who submitted it (SD-7)
     company_name=_label(80), dealer_first_name=_label(60), dealer_name=_label(80), submitted_by_name=_label(80),
     submitted_by_job_title=_label(60), submitter_profile_pic=_image, submitter_cover_photo=_image,

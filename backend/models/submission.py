@@ -86,6 +86,8 @@ class VehicleSubmission(BaseModel):
     #  the source of truth for the required set.)
     photos: dict
     mileage: int
+    # Body type, picked on Submit (dealer portal redesign #211); Give cover filters by it.
+    body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
 
     @field_validator("make", "model", "derivative", "colour", "vin", "engine_number", "fuel_type", "transmission", mode="before")
     @classmethod
