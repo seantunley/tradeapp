@@ -393,7 +393,8 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
     """A business event that isn't a single data change (an export, a login, a trash restore). Outside a
     transaction it never raises: a failure is logged as an ERROR (system log and console), counted (HEALTH) and the
     event is kept in memory and written again every RETRY_EVERY_S until it lands (#286). Inside
-    docstore.transaction() the event is part of the change, so a failure raises and rolls the change back."""
+    docstore.transaction() the event is part of the change: it commits with it, a rollback takes it too, and a
+    failure to write it raises and rolls the change back."""
     db = db if db is not None else _db
     if db is None:  # before start(): there is no trail to write to yet. Said and counted, not dropped quietly.
         HEALTH["events_lost"] += 1
@@ -401,17 +402,29 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         return
     entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
                    dealership_id=dealership_id, details=sanitize(details or {}))
-    if docstore._TX_CONN.get() is not None and not db[AUDIT_COLLECTION]._ready:
-        # Inside a transaction, and this process has not opened the audit table yet (start() does; a process that
-        # never called it has not). Opening it here would take a second connection the transaction may be holding
-        # the last of (#37 RR-22). The event is kept and written after the transaction, not lost and not a deadlock.
-        _pending.append((db, entry))
+    in_transaction = docstore._TX_CONN.get() is not None
+    if in_transaction and not db[AUDIT_COLLECTION]._ready:
+        # Inside a transaction, in a process that has not opened the audit table yet (the server's start() does; a
+        # script or a test may not have). Opening it here needs a second connection, which the transaction may be
+        # holding the last of (#37 RR-22). So the event is written straight after the commit, and not at all if the
+        # transaction rolls back. It then takes the same path as any event outside a transaction: a failed write is
+        # counted, capped and retried.
+        async def after():
+            await _write_event(db, entry, event)
+        docstore.after_commit(after)
         return
+    if in_transaction:
+        await db[AUDIT_COLLECTION].insert_one(entry)  # all or nothing with the change: a failure raises
+        return
+    await _write_event(db, entry, event)
+
+
+async def _write_event(db, entry: dict, event: str) -> None:
+    """Write one event outside a transaction. Never raises: a failed write is counted, kept (up to PENDING_MAX, the
+    oldest giving way, counted) and tried again by the retry worker."""
     try:
         await db[AUDIT_COLLECTION].insert_one(entry)
     except Exception:
-        if docstore._TX_CONN.get() is not None:  # inside a transaction the event is part of the change: all or nothing
-            raise
         HEALTH["event_write_failures"] += 1
         HEALTH["last_failure_at"] = now_iso()
         entry.pop("_id", None)

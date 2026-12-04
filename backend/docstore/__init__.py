@@ -28,6 +28,7 @@ import asyncio
 import contextvars
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -142,6 +143,7 @@ def _to_raise(e: Exception) -> Exception:
 
 # The connection of the transaction this task is inside, if any (see transaction()).
 _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.ContextVar("docstore_tx", default=None)
+_AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
 
 
 @contextlib.asynccontextmanager
@@ -201,18 +203,44 @@ async def transaction(db: "Database"):
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
-        async with outer.transaction():
-            yield
+        mine: list = []
+        callbacks = _AFTER_COMMIT.set(mine)
+        try:
+            async with outer.transaction():
+                yield
+        finally:
+            _AFTER_COMMIT.reset(callbacks)
+        # reached only when the savepoint was kept: its callbacks now wait for the outer transaction
+        waiting = _AFTER_COMMIT.get()
+        if waiting is not None:
+            waiting.extend(mine)
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
+    mine = []
     async with _pooled(pool) as conn:
         async with conn.transaction():
-            token = _TX_CONN.set(conn)
+            token, callbacks = _TX_CONN.set(conn), _AFTER_COMMIT.set(mine)
             try:
                 yield
             finally:
                 _TX_CONN.reset(token)
+                _AFTER_COMMIT.reset(callbacks)
+    # committed, and the connection is back in the pool: a rolled-back transaction never gets here
+    for callback in mine:
+        try:
+            await callback()
+        except Exception:
+            logging.getLogger("docstore").exception("An after-commit step failed; the transaction itself is committed")
+
+
+def after_commit(callback) -> None:
+    """Inside transaction(): run `await callback()` once the outermost transaction has committed, and not at all if
+    it (or the savepoint this was called in) rolls back. For work that must follow a change but can't be part of it."""
+    waiting = _AFTER_COMMIT.get()
+    if waiting is None:
+        raise RuntimeError("docstore.after_commit() must be called inside docstore.transaction()")
+    waiting.append(callback)
 
 
 async def prepare(db: "Database", names) -> None:

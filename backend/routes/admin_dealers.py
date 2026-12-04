@@ -110,15 +110,16 @@ async def admin_create_dealership(
         "created_at": now_utc(),
         "created_by_admin_id": current["id"],
     }
-    await db.dealerships.insert_one(doc)
+    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+        await db.dealerships.insert_one(doc)
+        await business_events.emit("dealership.created", f"Dealership {doc.get('name')} created", "dealerships", doc.get("id"),
+                                   dealership_id=doc.get("id"))
     logger.info("Admin %s created dealership %s (%s)", current.get("email"), dealership_id, name)
     doc.pop("_id", None)
     # Return a payload consistent with the list endpoint so the client can
     # optimistically prepend the row without a re-fetch.
     doc["user_count"] = 0
     doc["submission_count"] = 0
-    await business_events.emit("dealership.created", f"Dealership {doc.get('name')} created", "dealerships", doc.get("id"),
-                               dealership_id=doc.get("id"))
     return {"dealership": doc}
 
 
@@ -186,9 +187,10 @@ async def admin_update_dealership(
                 {"dealership_id": dealership_id, "archived_at": {"$in": [None, ""]}, "active": {"$ne": False}},
                 end_sessions({"$set": {"active": False, "disabled_by_dealership": True}}),
             )
-    fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
-    await business_events.emit("dealership.changed", f"Dealership {(fresh or {}).get('name') or dealership_id} changed",
-                               "dealerships", dealership_id, dealership_id=dealership_id, active=(fresh or {}).get("active"))
+        fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
+        # in the transaction: the change and its named event are recorded together, or neither is (#282)
+        await business_events.emit("dealership.changed", f"Dealership {(fresh or {}).get('name') or dealership_id} changed",
+                                   "dealerships", dealership_id, dealership_id=dealership_id, active=(fresh or {}).get("active"))
     return {"dealership": fresh}
 
 
@@ -259,13 +261,14 @@ async def admin_add_user_to_dealership(
         "created_by_admin_id": current["id"],
     }
     try:
-        await db.users.insert_one(user_doc)
+        async with docstore.transaction(db):  # the user and its named event are recorded together, or neither is (#282)
+            await db.users.insert_one(user_doc)
+            await business_events.emit("user.created", f"User created in dealership {dealership_id} as {user_doc.get('role')}",
+                                       "users", user_doc.get("id"), dealership_id=dealership_id, role=user_doc.get("role"))
     except DuplicateKeyError:  # created at the same moment by another request (unique email index)
         raise HTTPException(400, "Email already registered")
     user_doc.pop("password_hash", None)
     user_doc.pop("_id", None)
-    await business_events.emit("user.created", f"User created in dealership {dealership_id} as {user_doc.get('role')}", "users",
-                               user_doc.get("id"), dealership_id=dealership_id, role=user_doc.get("role"))
     return {"user": user_doc}
 
 
@@ -386,10 +389,11 @@ async def admin_edit_dealer(
     if not updates:
         raise HTTPException(400, "No fields provided to update")
 
-    await db.users.update_one({"id": dealer_id}, {"$set": updates})
-    fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
-    await business_events.emit("user.changed", "User details changed: " + ", ".join(sorted(updates)), "users", dealer_id,
-                               dealership_id=(fresh or {}).get("dealership_id"), fields=sorted(updates))
+    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one({"id": dealer_id}, {"$set": updates})
+        fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+        await business_events.emit("user.changed", "User details changed: " + ", ".join(sorted(updates)), "users", dealer_id,
+                                   dealership_id=(fresh or {}).get("dealership_id"), fields=sorted(updates))
     return {"dealer": fresh}
 
 
@@ -405,13 +409,12 @@ async def admin_reset_dealer_password(
     new_password = payload.new_password or secrets.token_urlsafe(12)  # 16 characters, 96 random bits
     if payload.new_password:
         await validate_new_password(new_password)
-    await db.users.update_one(
-        {"id": dealer_id},
-        end_sessions({"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}}),
-    )
+    new_hash = await asyncio.to_thread(hash_password, new_password)  # before the transaction: it is slow on purpose
+    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one({"id": dealer_id}, end_sessions({"$set": {"password_hash": new_hash}}))
+        await business_events.emit("user.password_set", "An admin set this user's password; their sessions ended", "users",
+                                   dealer_id, dealership_id=user.get("dealership_id"), generated=not payload.new_password)
     await login_guard.clear(user["email"])
-    await business_events.emit("user.password_set", "An admin set this user's password; their sessions ended", "users", dealer_id,
-                               dealership_id=user.get("dealership_id"), generated=not payload.new_password)
     return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
 
 
@@ -426,10 +429,11 @@ async def admin_toggle_dealer_active(
         raise HTTPException(404, "Dealer not found")
     # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
     change = {"$set": {"active": bool(payload.active)}}
-    await db.users.update_one({"id": dealer_id}, change if payload.active else end_sessions(change))
-    await business_events.emit("user.activated" if payload.active else "user.deactivated",
-                               "User allowed to sign in" if payload.active else "User stopped from signing in; sessions ended",
-                               "users", dealer_id, dealership_id=user.get("dealership_id"))
+    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one({"id": dealer_id}, change if payload.active else end_sessions(change))
+        await business_events.emit("user.activated" if payload.active else "user.deactivated",
+                                   "User allowed to sign in" if payload.active else "User stopped from signing in; sessions ended",
+                                   "users", dealer_id, dealership_id=user.get("dealership_id"))
     return {"active": bool(payload.active)}
 
 
@@ -497,10 +501,12 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
             409,
             f"Dealer has {sub_count} submission(s). Archive them instead to keep their history.",
         )
-    entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
-                                      reason="Removed by an admin")
-    await business_events.emit("user.deleted", "User moved to the trash by an admin", "users", dealer_id,
-                               dealership_id=user.get("dealership_id"), trash_id=entry and entry["id"])
+    await docstore.prepare(db, ("users", "trash"))
+    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+        entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
+                                          reason="Removed by an admin")
+        await business_events.emit("user.deleted", "User moved to the trash by an admin", "users", dealer_id,
+                                   dealership_id=user.get("dealership_id"), trash_id=entry and entry["id"])
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
@@ -511,12 +517,14 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     ts = now_utc()
-    await db.users.update_one(
-        {"id": dealer_id},
-        end_sessions({"$set": {"archived_at": ts, "active": False}}),
-    )
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
-    await business_events.emit("user.archived", f"User archived; {sub_count} submission(s) kept", "users", dealer_id)
+    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one(
+            {"id": dealer_id},
+            end_sessions({"$set": {"archived_at": ts, "active": False}}),
+        )
+        await business_events.emit("user.archived", f"User archived; {sub_count} submission(s) kept", "users", dealer_id,
+                                   dealership_id=user.get("dealership_id"))
     return {"status": "archived", "archived_at": ts, "submissions_preserved": sub_count}
 
 
@@ -531,9 +539,11 @@ async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_a
     # Back to active, unless their whole dealership is suspended (it is then restored with the dealership).
     dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
     suspended = dship.get("active") is False
-    await db.users.update_one(
-        {"id": dealer_id},
-        {"$set": {"archived_at": None, "active": not suspended, **({"disabled_by_dealership": True} if suspended else {})}},
-    )
-    await business_events.emit("user.restored", "Archived user restored", "users", dealer_id, active=not suspended)
+    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one(
+            {"id": dealer_id},
+            {"$set": {"archived_at": None, "active": not suspended, **({"disabled_by_dealership": True} if suspended else {})}},
+        )
+        await business_events.emit("user.restored", "Archived user restored", "users", dealer_id,
+                                   dealership_id=user.get("dealership_id"), active=not suspended)
     return {"status": "restored", "active": not suspended}

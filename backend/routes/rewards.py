@@ -206,10 +206,10 @@ async def rewards_redeem(
         doc = _redemption_doc(current, desired_email, key)
         await db.reward_redemptions.insert_one(doc)
         await spend_points(current["id"], REWARD_POINTS_PER_VOUCHER, doc["id"], f"Voucher redemption request → {desired_email}")
+        await business_events.emit("rewards.redeemed", "Voucher redemption requested", "reward_redemptions", doc.get("id"),
+                                   dealership_id=current.get("dealership_id"))
     await _tell_admins(doc, current)
     doc.pop("_id", None)
-    await business_events.emit("rewards.redeemed", "Voucher redemption requested", "reward_redemptions", doc.get("id"),
-                               dealership_id=current.get("dealership_id"))
     return {"redemption": doc, "balance": await get_user_reward_balance(current["id"])}
 
 
@@ -343,9 +343,9 @@ async def admin_fulfill_redemption(
             "html": f"<p>Your TradeAPP Rewards {html.escape(voucher)} has been issued.</p>"
                     f"<p>Voucher code: <b>{html.escape(code)}</b></p><p>You can also see it under Rewards in TradeAPP.</p>",
         })
+        await business_events.emit("rewards.fulfilled", "Redemption fulfilled: voucher issued", "reward_redemptions", redemption_id)
     notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
-    await business_events.emit("rewards.fulfilled", "Redemption fulfilled: voucher issued", "reward_redemptions", redemption_id)
     return {"redemption": fresh}
 
 
@@ -382,9 +382,9 @@ async def admin_reject_redemption(
             "message": f"Your points have been refunded. Reason: {reason}",
             "action_url": "/rewards",
         })
+        await business_events.emit("rewards.rejected", "Redemption rejected; points refunded", "reward_redemptions", redemption_id)
     notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
-    await business_events.emit("rewards.rejected", "Redemption rejected; points refunded", "reward_redemptions", redemption_id)
     return {"redemption": fresh}
 
 
@@ -564,9 +564,9 @@ async def admin_grant_reward_points(
                     f"Cannot debit {abs(delta)} pts — user only has {current_balance} pt(s)",
                 )
         await db.reward_ledger.insert_one(doc)
-    fresh_balance = await get_user_reward_balance(payload.user_id)
-    await business_events.emit("rewards.granted", f"{delta:+} reward points for user {payload.user_id}", "users", payload.user_id,
-                               delta=delta, reason=reason, balance=fresh_balance)
+        fresh_balance = await get_user_reward_balance(payload.user_id)
+        await business_events.emit("rewards.granted", f"{delta:+} reward points for user {payload.user_id}", "users",
+                                   payload.user_id, delta=delta, reason=reason, balance=fresh_balance)
     return {
         "user_id": payload.user_id,
         "delta": delta,
