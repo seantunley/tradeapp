@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import WebAdminDashboard from "@/src/components/WebAdminDashboard";
+import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
@@ -44,6 +45,20 @@ export function AdminShell() {
   );
   const [collapsed, setCollapsed] = useState(false);
   const [incoming, setIncoming] = useState(0);
+  const [findings, setFindings] = useState(0);
+
+  // Open findings from the log scans, beside "Audit and logs" on every admin screen (#293). Refreshed each minute
+  // and on each navigation. A failed read keeps the last count; apiFetch has reported it if the server failed.
+  useEffect(() => {
+    if (user?.role !== "admin") return;
+    let live = true;
+    const read = () => apiFetch("/api/admin/findings/summary")
+      .then((s: any) => { if (live && typeof s?.open === "number") setFindings(s.open); })
+      .catch((e: any) => console.warn("[admin] open findings not read", e?.message));
+    read();
+    const id = setInterval(read, 60000);
+    return () => { live = false; clearInterval(id); };
+  }, [user?.role, pathname]);
 
   useEffect(() => {
     void storage.getItem<boolean>(COLLAPSED_KEY, false).then((v) => setCollapsed(!!v));
@@ -84,6 +99,7 @@ export function AdminShell() {
         collapsed={collapsed}
         onToggleCollapsed={toggleCollapsed}
         incomingCount={incoming}
+        findingsCount={findings}
         user={{ name: user?.name, email: user?.email, initials: initialsOf(user as never) }}
         onLogout={onLogout}
       />

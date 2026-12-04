@@ -61,6 +61,8 @@ EVENTS: dict[str, tuple[str, str]] = {
     "auth.password_reset_requested": ("Sign-in", "A password reset was requested"),
     "auth.password_reset": ("Sign-in", "A password was reset with an e-mailed link"),
     "auth.logout": ("Sign-in", "A user signed out"),
+    "audit.report_run": ("Audit and logs", "An admin ran an audit or log report"),
+    "audit.exported": ("Audit and logs", "An admin exported audit entries or log lines"),
 }
 
 

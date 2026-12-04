@@ -82,7 +82,7 @@ describe("wide web admin layout", () => {
       "Advertising",
       "Make catalogue",
       "Partner API",
-      "Data governance",
+      "Audit and logs",
       "Sign out",
     ]) {
       expect(screen.getByText(label)).toBeTruthy();

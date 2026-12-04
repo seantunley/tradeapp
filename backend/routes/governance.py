@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import docstore
@@ -83,6 +84,90 @@ async def admin_audit(
                         "dealership_id": dealership_id, "request_id": request_id},
                        since=since, until=until, text=q, text_fields=("summary", "actor_name", "actor_email", "path", "entity_id"),
                        before=before, limit=limit, time_field="at", extra=("doc ? 'error'",) if errors_only else ())
+
+
+EXPORT_MAX = 10000
+AUDIT_COLUMNS = ["at", "event", "summary", "actor_name", "actor_email", "actor_role", "collection", "entity_id", "dealership_id",
+                 "method", "path", "ip", "request_id", "changed_fields", "changes", "details", "error"]
+LOG_COLUMNS = ["at", "level", "scope", "message", "where", "request_id", "path", "actor_id"]
+
+
+async def _export(collection: str, columns: list, equals: dict, *, since, until, text, text_fields, extra, name: str) -> Response:
+    """The filtered list as a CSV file: up to EXPORT_MAX rows, newest first. The export is itself on the audit trail
+    (the request, and a named event with the filters used)."""
+    from core import audit_reports, business_events
+    items, before = [], None
+    while len(items) < EXPORT_MAX:
+        page = await _page(collection, equals, since=since, until=until, text=text, text_fields=text_fields, before=before,
+                           limit=500, time_field="at", extra=extra)
+        items.extend(page["items"])
+        before = page["next_before"]
+        if not before:
+            break
+    await business_events.emit("audit.exported", f"Exported {len(items[:EXPORT_MAX])} {name} rows", collection, None,
+                               rows=len(items[:EXPORT_MAX]), filters={k: v for k, v in {**equals, "since": since, "until": until, "q": text}.items() if v})
+    return Response(audit_reports.rows_to_csv(columns, items[:EXPORT_MAX]), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="tradeapp-{name}.csv"', "Cache-Control": "no-store"})
+
+
+@router.get("/admin/audit/export.csv")
+async def admin_audit_export(
+    collection: Optional[str] = None, entity_id: Optional[str] = None, actor_id: Optional[str] = None,
+    event: Optional[str] = None, dealership_id: Optional[str] = None, request_id: Optional[str] = None,
+    since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None, errors_only: bool = False,
+    current: dict = Depends(require_admin),
+):
+    return await _export(governance.AUDIT_COLLECTION, AUDIT_COLUMNS,
+                         {"collection": collection, "entity_id": entity_id, "actor_id": actor_id, "event": event,
+                          "dealership_id": dealership_id, "request_id": request_id},
+                         since=since, until=until, text=q, text_fields=("summary", "actor_name", "actor_email", "path", "entity_id"),
+                         extra=("doc ? 'error'",) if errors_only else (), name="audit")
+
+
+@router.get("/admin/system-logs/export.csv")
+async def admin_system_logs_export(
+    level: Optional[str] = None, scope: Optional[str] = None, request_id: Optional[str] = None,
+    since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None,
+    current: dict = Depends(require_admin),
+):
+    return await _export(governance.SYSTEM_LOG_COLLECTION, LOG_COLUMNS,
+                         {"level": level and level.upper(), "scope": scope, "request_id": request_id},
+                         since=since, until=until, text=q, text_fields=("message", "scope", "where"), extra=(), name="system-log")
+
+
+@router.get("/admin/reports")
+async def admin_reports(current: dict = Depends(require_admin)):
+    from core import audit_reports
+    return {"reports": [{"name": k, "title": t, "description": d} for k, (t, d) in audit_reports.REPORTS.items()]}
+
+
+async def _report(name: str, since: Optional[str], until: Optional[str]) -> dict:
+    from core import audit_reports, business_events
+    try:
+        report = await audit_reports.run(db, name, since, until)
+    except KeyError:
+        raise HTTPException(404, "No such report")
+    except ValueError as e:
+        raise HTTPException(400, str(e) or "That date can't be read. Use YYYY-MM-DD.")
+    await business_events.emit("audit.report_run", f"Ran the {report['title']} report", "audit_events", None,
+                               report=name, since=report["since"], until=report["until"])
+    return report
+
+
+@router.get("/admin/reports/{name}/export.csv")
+async def admin_report_export(name: str, since: Optional[str] = None, until: Optional[str] = None,
+                              current: dict = Depends(require_admin)):
+    from core import audit_reports
+    report = await _report(name, since, until)
+    return Response(audit_reports.to_csv(report), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="tradeapp-{name}.csv"', "Cache-Control": "no-store"})
+
+
+@router.get("/admin/reports/{name}")
+async def admin_report(name: str, since: Optional[str] = None, until: Optional[str] = None,
+                       current: dict = Depends(require_admin)):
+    """One report for a period (the last 7 days unless `since` and `until` are given, as YYYY-MM-DD or ISO)."""
+    return await _report(name, since, until)
 
 
 class AcknowledgeBody(BaseModel):

@@ -1,0 +1,127 @@
+"""Audit and log reports (#292): each report groups what was planted, the period is checked, exports are CSV a
+spreadsheet won't run, running and exporting are themselves recorded, and the weekly summary goes out once."""
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from tests_docstore.test_governance import pytestmark, run  # noqa: F401 - the throwaway-database harness
+
+NOW = datetime.now(timezone.utc)
+
+
+def ago(minutes: float) -> str:
+    return (NOW - timedelta(minutes=minutes)).isoformat()
+
+
+async def plant(db, **fields):
+    await db.audit_events.insert_one({"id": uuid.uuid4().hex, "at": ago(5), "op": "event", "actor_type": "user", **fields})
+
+
+def section(report, title):
+    return next(s for s in report["sections"] if s["title"] == title)["rows"]
+
+
+def test_the_period_is_checked():
+    from core import audit_reports
+    s, u = audit_reports.period(None, None, NOW)
+    assert datetime.fromisoformat(u) - datetime.fromisoformat(s) == timedelta(days=7)
+    assert audit_reports.period("2026-11-01", "2026-11-08")[0].startswith("2026-11-01T00:00:00")
+    for bad in (("2026-11-08", "2026-11-01"), ("2020-01-01", "2026-11-01"), ("yesterday", None)):
+        with pytest.raises(ValueError):
+            audit_reports.period(*bad)
+
+
+def test_each_report_groups_what_happened(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_reports, business_events, notify_outbox
+        monkeypatch.setattr(business_events, "db", db)
+        monkeypatch.setattr(notify_outbox, "db", db)
+        for i in range(3):
+            await plant(db, event="auth.login_failed", ip="203.0.113.9", entity_id="u1", details={"email": "d@example.com"})
+        await plant(db, event="auth.login_failed", ip="198.51.100.1", entity_id="u2", details={"email": "e@example.com"})
+        await plant(db, event="cover.reduced", actor_name="Ann Agent", actor_role="dealer", summary="Cover reduced")
+        await plant(db, event="cover.reduced", actor_name="Ann Agent", actor_role="dealer", summary="Cover reduced")
+        await plant(db, event="api.request", method="POST", path="/api/admin/dealers/ub/active", actor_name="Sam Admin",
+                    actor_role="admin", details={"status": 200})
+        await plant(db, event="api.request", method="GET", path="/api/vin-reports/o1/pdf", actor_name="Ann Agent",
+                    actor_role="dealer", details={"status": 200, "document": True})
+        await plant(db, event="api.request", method="GET", path="/api/admin/audit", actor_name="Nosy", actor_role="dealer",
+                    details={"status": 403})
+        await plant(db, event="submissions.bulk_delete", op="bulk_delete", collection="submissions", count=60, actor_name="Sam Admin")
+        await plant(db, event="users.delete", op="delete", collection="users", actor_name="Sam Admin", dealership_id="DA")
+        await db.system_logs.insert_many([{"id": uuid.uuid4().hex, "at": ago(3), "level": "ERROR", "scope": "kredo", "message": "x"}
+                                          for _ in range(4)])
+        await db.system_logs.insert_one({"id": "w1", "at": ago(3), "level": "WARNING", "scope": "client.android", "message": "=cmd()"})
+        reports = {name: await audit_reports.run(db, name) for name in audit_reports.REPORTS}
+        csv_text = audit_reports.to_csv(reports["access"])
+        old = await audit_reports.run(db, "activity", "2020-01-01", "2020-01-08")
+        return reports, csv_text, old
+
+    reports, csv_text, old = run(monkeypatch, scenario)
+    assert section(reports["access"], "Failed sign-ins, by account") == [["d@example.com", 3], ["e@example.com", 1]]
+    assert section(reports["access"], "Failed sign-ins, by address")[0] == ["203.0.113.9", 3]
+    assert section(reports["access"], "Refused requests (401 and 403)") == [["Nosy", "/api/admin/audit", "403", 1]]
+    assert ["cover.reduced", 2] in section(reports["activity"], "Named actions")
+    assert section(reports["activity"], "Changes made, by person") == [["Sam Admin", "admin", 1]]
+    assert sorted(section(reports["data_handling"], "Deletions, by person and record type")) == [
+        ["Sam Admin", "submissions", "bulk_delete", 1], ["Sam Admin", "users", "delete", 1]]
+    assert section(reports["data_handling"], "Bulk changes and dropped collections")[0][2:] == ["bulk_delete", "submissions", 60]
+    assert section(reports["data_handling"], "Downloads and exports, by person") == [["Ann Agent", 1]]
+    assert section(reports["admin_actions"], "Changes by admin and staff accounts") == [
+        ["Sam Admin", "POST", "/api/admin/dealers/ub/active", 1]]
+    assert ["ERROR", "kredo", 4] in section(reports["system_health"], "Errors and warnings, by area")
+    assert section(reports["system_health"], "Errors reported by the app") == [["client.android", 1]]
+    assert "Failed sign-ins, by account" in csv_text and "d@example.com,3" in csv_text
+    assert all(s["rows"] == [] for s in old["sections"])  # nothing in a period long ago
+
+
+def test_exports_are_safe_csv_and_are_recorded(monkeypatch):
+    async def scenario(db, governance):
+        from core import business_events
+        from routes import governance as gov_routes
+        monkeypatch.setattr(business_events, "db", db)
+        await plant(db, event="cover.placed", summary="=HYPERLINK(\"http://evil\")", actor_name="Ann Agent", collection="cover_offers",
+                    entity_id="c1", details={"price_now": 90000})
+        await plant(db, event="cover.placed", summary="Cover placed", actor_name="Bob", collection="cover_offers", entity_id="c2")
+        admin = {"id": "adm", "role": "admin"}
+        everything = await gov_routes.admin_audit_export(current=admin)
+        filtered = await gov_routes.admin_audit_export(entity_id="c1", current=admin)
+        report = await gov_routes.admin_report("access", current=admin)
+        report_csv = await gov_routes.admin_report_export("access", current=admin)
+        with pytest.raises(gov_routes.HTTPException) as missing:
+            await gov_routes.admin_report("nope", current=admin)
+        with pytest.raises(gov_routes.HTTPException) as bad_date:
+            await gov_routes.admin_report("access", since="yesterday", current=admin)
+        events = [e["event"] for e in await db.audit_events.find({"event": {"$in": ["audit.exported", "audit.report_run"]}}, {"_id": 0}).sort("at", 1).to_list(None)]
+        return everything, filtered, report, report_csv, missing.value.status_code, bad_date.value.status_code, events
+
+    everything, filtered, report, report_csv, missing, bad_date, events = run(monkeypatch, scenario)
+    text = everything.body.decode()
+    assert everything.media_type == "text/csv" and everything.headers["content-disposition"].startswith("attachment")
+    assert text.splitlines()[0].startswith("at,event,summary,actor_name")
+    assert "'=HYPERLINK" in text  # a formula is neutralised, not run by a spreadsheet
+    assert len(filtered.body.decode().strip().splitlines()) == 2  # the header and the one matching row
+    assert report["title"] == "Sign-in and access" and report_csv.body.decode().startswith("Sign-in and access")
+    assert (missing, bad_date) == (404, 400)
+    assert events == ["audit.exported", "audit.exported", "audit.report_run", "audit.report_run"]
+
+
+def test_the_weekly_summary_goes_out_once_on_monday_morning(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_reports, notify_outbox
+        monkeypatch.setattr(notify_outbox, "db", db)
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
+        monday = datetime(2026, 12, 7, 6, 0, tzinfo=timezone.utc)  # 08:00 Monday in Johannesburg
+        await db.audit_events.insert_one({"id": "f1", "at": (monday - timedelta(days=1)).isoformat(), "event": "auth.login_failed"})
+        sunday = await audit_reports.weekly_summary(db, monday - timedelta(days=1))
+        early = await audit_reports.weekly_summary(db, monday - timedelta(hours=3))  # 05:00 local
+        first = await audit_reports.weekly_summary(db, monday)
+        again = await audit_reports.weekly_summary(db, monday + timedelta(hours=1))
+        return sunday, early, first, again, await db.notify_outbox.find({}, {"_id": 0}).to_list(None)
+
+    sunday, early, first, again, mail = run(monkeypatch, scenario)
+    assert (sunday, early, first, again) == (0, 0, 1, 0)
+    assert mail[0]["to"] == "admin@example.com" and mail[0]["payload"]["subject"] == "TradeAPP audit and logs: week 2026-W50"
+    assert "Failed sign-ins</td><td align='right'><b>1</b>" in mail[0]["payload"]["html"]
