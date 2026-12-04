@@ -218,6 +218,8 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    from core.auth import load_mfa_test_since
+    await load_mfa_test_since()  # MFA_TEST_OFF: sessions it allows count from when it was last turned on
     await _first_security_operator()
     from core import field_crypto
     await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
