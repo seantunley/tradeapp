@@ -182,6 +182,15 @@ describe("scan screen", () => {
     expect((await takeScan("u1", "submit"))?.parsed).toEqual(GOOD.parsed);
   });
 
+  test("the light switches the camera's torch", async () => {
+    await open();
+    expect(mockCamera.enableTorch).toBe(false);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-torch")); });
+    expect(mockCamera.enableTorch).toBe(true);
+    expect(mockCamera.barcodeScannerSettings).toEqual({ barcodeTypes: ["pdf417"] });
+    jest.restoreAllMocks();
+  });
+
   test("camera permission denied: no camera, Capture and Enter details manually remain", async () => {
     mockPermission = { granted: false, canAskAgain: false };
     mockCamera = {};

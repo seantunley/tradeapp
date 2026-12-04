@@ -8,10 +8,15 @@
  * a new generation, and a result from an older one is dropped. A disc with neither a VIN nor a registration is not
  * offered: the dealer captures again or enters the details.
  *
- * On the web the same CameraView shows the live camera and reads the PDF417 itself (the browser's BarcodeDetector, or
- * expo-camera's bundled ZXing reader where there is none, e.g. iOS Safari, its wasm served by this site and loaded before the camera mounts). Browsers give
- * the camera only over https or on localhost; without it, without access, or when the camera fails to start (missing,
- * in use), Capture takes a photo as before and a line says why. Capture uses the web camera only once it is ready.
+ * On the web WebDiscCamera shows the live camera (high resolution) and reads the PDF417 around the circle itself (ZXing,
+ * its wasm served by this site and loaded before the camera mounts, after the browser's own detector where there is
+ * one): expo-camera's web camera was too coarse to read a disc. Browsers give the camera only over https or on
+ * localhost; without it, without access, or when the camera fails to start (missing, in use), a line says why. On the
+ * web Capture always takes a real photo with the phone's camera (a file picker on a computer): a frame of the video
+ * is too coarse for the server to read.
+ *
+ * While scanning, the hint under the circle asks for more every 5 s without a read (hold steady, move closer, the
+ * light or Capture); the light toggles the torch (native, or a web camera that has one); a read buzzes.
  *
  * Losing focus unmounts the camera (its stream stopped) and, like leaving, drops any read or send in flight: a result
  * arriving while hidden is never shown. Scanning starts afresh on return.
@@ -33,6 +38,8 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Tag } from "../ui";
+import { hapticSuccess } from "@/src/utils/haptics";
+import { WebDiscCamera } from "./WebDiscCamera";
 import { prepareBarcodeReader } from "./zxingWasm";
 
 const INK = "#F4F4F2";
@@ -47,16 +54,24 @@ const cameraPossible = () => Platform.OS !== "web" || (typeof window !== "undefi
 const dataUrl = (b64?: string) => (!b64 ? null : b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`);
 const SHOT = { base64: true, imageType: "jpg" } as const; // imageType: the web camera's format (default png)
 
-type CameraProps = { onBarcode?: (raw: string) => void; onReady?: () => void; onFail?: () => void; cameraRef: React.MutableRefObject<any>; live: boolean };
-function CameraArea({ onBarcode, onReady, onFail, cameraRef, live }: CameraProps) {
+type CameraProps = {
+  onBarcode?: (raw: string) => void; onReady?: () => void; onFail?: () => void; cameraRef: React.MutableRefObject<any>; live: boolean;
+  torch: boolean; onTorchAvailable: (available: boolean) => void; hint: string;
+};
+function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, hint }: CameraProps) {
   const t = useTokens();
   const [box, setBox] = useState({ w: 0, h: 0 });
   const cx = box.w / 2, cy = box.h * 0.42, r = 125;
+  const setRef = (c: any) => { cameraRef.current = c; };
+  const scanned = onBarcode ? ({ data }: { data: string }) => onBarcode(data) : undefined;
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-      {live ? (
-        <CameraView ref={(c) => { cameraRef.current = c; }} style={StyleSheet.absoluteFill} facing="back" onCameraReady={onReady} onMountError={onFail}
-          barcodeScannerSettings={{ barcodeTypes: ["pdf417"] }} onBarcodeScanned={onBarcode ? ({ data }) => onBarcode(data) : undefined} />
+      {live && Platform.OS === "web" ? (
+        <WebDiscCamera ref={setRef} circle={{ x: cx, y: cy, r }} torch={torch} onTorchAvailable={onTorchAvailable} onCameraReady={onReady}
+          onMountError={onFail} onBarcodeScanned={scanned} />
+      ) : live ? (
+        <CameraView ref={setRef} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch}
+          barcodeScannerSettings={{ barcodeTypes: ["pdf417"] }} onBarcodeScanned={scanned} />
       ) : (
         <Hatch color="rgba(255,255,255,0.05)" size={14.14} />
       )}
@@ -67,7 +82,7 @@ function CameraArea({ onBarcode, onReady, onFail, cameraRef, live }: CameraProps
           <Circle cx={cx} cy={cy} r={r - 1} stroke={t.accent} strokeWidth={2} fill="none" />
         </Svg>
       ) : null}
-      <Text style={[body(400), s.hint, { top: cy + 150 }]}>Fit the disc inside the circle</Text>
+      <Text style={[body(400), s.hint, { top: cy + 150 }]} testID="scan-hint">{hint}</Text>
     </View>
   );
 }
@@ -99,9 +114,22 @@ export function ScanRedesign() {
     : reader === "failed" ? "The barcode reader couldn't load. Capture takes a photo of the disc instead."
     : !possible || String(permission?.status) === "denied" ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead."
     : null;
-  // expo-camera's web stream reports ready even after a mount error: a failure stays.
-  const onReady = web ? () => setCam((c) => (c === "failed" ? c : "ready")) : undefined;
+  const onReady = web ? () => setCam((c) => (c === "failed" ? c : "ready")) : undefined; // a failure stays
   const onFail = web ? () => setCam("failed") : undefined;
+  const [torch, setTorch] = useState(false);
+  const [webTorch, setWebTorch] = useState(false); // the web camera has a torch (native: assumed, a no-op without)
+  const [slow, setSlow] = useState(0); // 5 s steps of scanning without a read: the hint asks for more each step
+  useEffect(() => {
+    if (!ready || disc) return;
+    const id = setInterval(() => setSlow(Math.min(2, Math.floor((Date.now() - openedAt.current) / 5000))), 1000);
+    return () => clearInterval(id);
+  }, [ready, disc]);
+  const canTorch = live && (!web || webTorch);
+  const hint = !ready ? "Fit the disc inside the circle"
+    : busy ? "Reading the disc…"
+    : slow === 0 ? "Fit the disc inside the circle and hold steady"
+    : slow === 1 ? "Move closer: the disc should fill the circle"
+    : canTorch && !torch ? "Still nothing? Turn on the light, or tap Capture" : "Still nothing? Tap Capture for a photo";
 
   useEffect(() => {
     clearScan();
@@ -126,6 +154,9 @@ export function ScanRedesign() {
       setBusy(false);
       setDisc(null);
       setCam((c) => (c === "failed" ? c : "starting"));
+      setSlow(0);
+      setTorch(false); // the camera is let go, its light with it
+      setWebTorch(false);
     }
   }
   useEffect(() => {
@@ -156,6 +187,8 @@ export function ScanRedesign() {
       if (gen !== generation.current) return;
       if (usableDisc(d)) {
         shown = true;
+        hapticSuccess(); // native; the web vibrates where it can (Android)
+        if (web) navigator.vibrate?.(80);
         setDisc(d);
       } else if (d && !quiet) {
         toast.warning("Couldn't read the disc", "No VIN or registration was found. Try again closer to the disc, or enter the details yourself.");
@@ -177,6 +210,7 @@ export function ScanRedesign() {
     openedAt.current = Date.now();
     setBusy(false);
     setDisc(null);
+    setSlow(0);
   };
   const onBarcode = (raw: string) => {
     if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
@@ -186,17 +220,17 @@ export function ScanRedesign() {
     }, true);
   };
   const capture = () => read(async () => {
-    if (live) {
-      if (!ready) return null; // the button is disabled until then
+    if (live && !web) {
       const shot = await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.8 });
       const photo = dataUrl(shot?.base64);
       return photo ? decodePhoto(photo) : null;
     }
-    // On the web without a live camera (no https, no access, failed to start): Capture opens the phone's camera for a photo (a file picker on a
-    // computer). Native without camera access falls back to the library.
+    // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
+    // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 });
-    return !res.canceled && res.assets?.[0]?.base64 ? decodePhoto(`data:image/jpeg;base64,${res.assets[0].base64}`) : null;
+    const photo = res.canceled ? null : dataUrl(res.assets?.[0]?.base64 ?? undefined);
+    return photo ? decodePhoto(photo) : null;
   });
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
   const carryOn = async () => {
@@ -248,12 +282,19 @@ export function ScanRedesign() {
           <NavIcon name="x" size={18} color={INK} />
         </Pressable>
         <Text style={[heading(600), { flex: 1, fontSize: 20, color: INK }]}>Scan licence disc</Text>
+        {canTorch ? (
+          <Pressable onPress={() => setTorch((on) => !on)} accessibilityRole="switch" accessibilityState={{ checked: torch }}
+            accessibilityLabel="Light" testID="scan-torch" style={[s.x, torch && { backgroundColor: t.accent, borderColor: t.accent }]}>
+            <NavIcon name="zap" size={18} color={torch ? "#050505" : INK} />
+          </Pressable>
+        ) : null}
       </View>
-      <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} onReady={onReady} onFail={onFail} />
+      <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} onReady={onReady} onFail={onFail}
+        torch={torch} onTorchAvailable={setWebTorch} hint={hint} />
       {disc ? null : (
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
-          <Btn kind="primary" size={17} label={busy ? "Reading…" : live && !ready ? "Starting camera…" : "Capture"} onPress={capture} disabled={busy || (live && !ready)} style={{ minHeight: 52 }} testID="scan-capture" />
+          <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
           <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />
         </View>
