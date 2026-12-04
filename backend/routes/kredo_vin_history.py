@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _kredo_502
 
+from core import business_events
 from core.auth import get_current_user
 from core.db import db
 from core.tenancy import owns
@@ -196,6 +197,8 @@ async def kredo_vin_history(
                 }},
             )
 
+    await business_events.emit("report.ordered", "VIN history looked up (paid)", "submissions", getattr(payload, "submission_id", None),
+                               dealership_id=current.get("dealership_id"), kind="kredo_vin_history")
     return {
         "result": normalised,
         "cached_at": now,

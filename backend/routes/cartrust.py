@@ -19,6 +19,7 @@ from services.cartrust_ownership import _derive_ownership_status, _derive_owners
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
+from core import business_events
 from core.auth import get_current_user, get_user_flexible
 from core.config import IS_PRODUCTION, logger
 from core.db import db
@@ -99,7 +100,11 @@ async def kredo_cartrust_order(
     if claim.matched_count == 0:
         return {"status": (existing or {}).get("status"), "report": existing}
     try:
-        return await _place_cartrust_order(payload, current, sub, vin)
+        placed = await _place_cartrust_order(payload, current, sub, vin)
+        await business_events.emit("report.ordered", f"CarTrust report ordered on {sub.get('reference') or payload.submission_id}",
+                                   "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
+                                   kind="kredo_cartrust", status=(placed or {}).get("status"))
+        return placed
     except BaseException:
         # The order wasn't placed: put the previous report state back so it can be retried.
         if existing:

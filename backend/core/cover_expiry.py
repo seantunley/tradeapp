@@ -57,6 +57,10 @@ async def _expire_one(cover_id: str, sub_id: str, now: datetime) -> bool:
             {"$set": {"status": "expired", "expired_at": now.isoformat()}})
         if not res.modified_count:
             return False
+        from core import business_events
+        await business_events.emit("cover.expired", f"Cover of {business_events.rand(c.get('price_zar'))} expired after 14 days",
+                                   "cover_offers", cover_id, dealership_id=c.get("agent_dealership_id"),
+                                   submission_id=sub_id, price_was=c.get("price_zar"))
         sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0}) or {}
         if (sub.get("deal") or {}).get("done") is not None or sub.get("retracted"):
             return True  # the car's outcome is recorded: it closes quietly

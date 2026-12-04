@@ -191,9 +191,9 @@ def _start_thumbnail_backfill() -> None:
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
     "access_requests", "ai_usage", "audit_events", "audit_seal_checkpoint", "catalogue_versions", "cover_offers", "dealer_groups", "dealerships",
-    "login_failures", "login_lock_notices", "migrations", "notify_outbox", "operations_settings", "passkeys", "report_orders", "reward_ledger",
-    "reward_redemptions", "saved_searches", "scan_event_quota", "scan_events", "scan_links", "security_approvals", "security_events", "submissions",
-    "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+    "login_failures", "login_lock_notices", "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "report_orders",
+    "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota", "scan_events", "scan_links", "security_approvals", "security_events",
+    "submissions", "support_feedback_quota", "trash", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
 ]
 
 

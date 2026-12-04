@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
+from core import business_events
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.db import db
@@ -382,6 +383,9 @@ async def order_submission_report(
     if not done.matched_count:
         # Cancelled while the vendor was answering: a stale completion is dropped.
         raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+    await business_events.emit("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
+                               dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
+                               submission_id=sub_id, status=order.get("status"))
     return {"order": order}
 
 

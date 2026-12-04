@@ -34,6 +34,7 @@ import docstore
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
+from core import business_events
 from core.auth import get_current_user, require_admin
 from core.config import logger, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER
 from core.db import db
@@ -188,7 +189,7 @@ async def rewards_redeem(
     if not desired_email:
         raise HTTPException(400, "A delivery email is required")
     key = (idempotency_key or "").strip() or None
-    async with docstore.transaction(db):
+    async with business_events.change():
         # One redemption at a time per user: two taps or two servers queue here instead of both passing the
         # balance check. Held until the transaction ends.
         await docstore.lock(balance_lock(current["id"]))
@@ -205,6 +206,8 @@ async def rewards_redeem(
         doc = _redemption_doc(current, desired_email, key)
         await db.reward_redemptions.insert_one(doc)
         await spend_points(current["id"], REWARD_POINTS_PER_VOUCHER, doc["id"], f"Voucher redemption request → {desired_email}")
+        await business_events.emit("rewards.redeemed", "Voucher redemption requested", "reward_redemptions", doc.get("id"),
+                                   dealership_id=current.get("dealership_id"))
     await _tell_admins(doc, current)
     doc.pop("_id", None)
     return {"redemption": doc, "balance": await get_user_reward_balance(current["id"])}
@@ -305,7 +308,7 @@ async def admin_fulfill_redemption(
     # Issued, its audit entry and the dealer's notices commit together, or none of them (#243). The notices are the
     # durable outbox's (delivered at least once): a push that it is issued, and the code by email to the address
     # the dealer asked for (owner's decision, #230).
-    async with docstore.transaction(db):
+    async with business_events.change():
         res = await db.reward_redemptions.update_one(
             {"id": redemption_id, "status": "pending"},
             {"$set": {
@@ -340,6 +343,7 @@ async def admin_fulfill_redemption(
             "html": f"<p>Your TradeAPP Rewards {html.escape(voucher)} has been issued.</p>"
                     f"<p>Voucher code: <b>{html.escape(code)}</b></p><p>You can also see it under Rewards in TradeAPP.</p>",
         })
+        await business_events.emit("rewards.fulfilled", "Redemption fulfilled: voucher issued", "reward_redemptions", redemption_id)
     notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
     return {"redemption": fresh}
@@ -357,7 +361,7 @@ async def admin_reject_redemption(
     if r.get("status") != "pending":
         raise HTTPException(400, f"Cannot reject a {r.get('status')} redemption")
     reason = (payload.admin_note or "").strip() or "Rejected by admin"
-    async with docstore.transaction(db):  # rejected and refunded together, or neither (#243)
+    async with business_events.change():  # rejected and refunded together, or neither (#243)
         res = await db.reward_redemptions.update_one(
             {"id": redemption_id, "status": "pending"},
             {"$set": {
@@ -378,6 +382,7 @@ async def admin_reject_redemption(
             "message": f"Your points have been refunded. Reason: {reason}",
             "action_url": "/rewards",
         })
+        await business_events.emit("rewards.rejected", "Redemption rejected; points refunded", "reward_redemptions", redemption_id)
     notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
     return {"redemption": fresh}
@@ -549,7 +554,7 @@ async def admin_grant_reward_points(
     }
     # A debit takes the same lock as a redemption and checks the balance after it, in one transaction with the
     # write, so a debit racing a redemption or another debit can't take the balance below 0 (#243).
-    async with docstore.transaction(db):
+    async with business_events.change():
         await docstore.lock(balance_lock(payload.user_id))
         if delta < 0:
             current_balance = await get_user_reward_balance(payload.user_id)
@@ -559,7 +564,9 @@ async def admin_grant_reward_points(
                     f"Cannot debit {abs(delta)} pts — user only has {current_balance} pt(s)",
                 )
         await db.reward_ledger.insert_one(doc)
-    fresh_balance = await get_user_reward_balance(payload.user_id)
+        fresh_balance = await get_user_reward_balance(payload.user_id)
+        await business_events.emit("rewards.granted", f"{delta:+} reward points for user {payload.user_id}", "users",
+                                   payload.user_id, delta=delta, reason=reason, balance=fresh_balance)
     return {
         "user_id": payload.user_id,
         "delta": delta,

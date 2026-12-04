@@ -38,6 +38,8 @@ from pydantic import BaseModel, Field
 
 from services.outvin_client import fetch_outvin_spec
 
+import docstore
+from core import business_events
 from core.auth import require_admin
 from core.config import logger
 from core.db import db
@@ -370,7 +372,10 @@ async def admin_create_partner_client(
         "created_at": now_utc(),
         "created_by": current["id"],
     }
-    await db.partner_api_clients.insert_one(doc)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await db.partner_api_clients.insert_one(doc)
+        await business_events.emit("partner.client_created", f"Partner API client {payload.name} created", "partner_api_clients",
+                                   client_id, rate_limit_per_min=payload.rate_limit_per_min)
     return {
         "client_id": client_id,
         "name": payload.name,
@@ -401,14 +406,17 @@ async def admin_rotate_partner_key(
     if not client:
         raise HTTPException(404, "Client not found")
     raw_key = "fbp_" + secrets.token_urlsafe(32)
-    await db.partner_api_clients.update_one(
-        {"id": client_id},
-        {"$set": {
-            "api_key_hash": _hash_key(raw_key),
-            "api_key_prefix": raw_key[:8] + "…" + raw_key[-4:],
-            "key_rotated_at": now_utc(),
-        }},
-    )
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await db.partner_api_clients.update_one(
+            {"id": client_id},
+            {"$set": {
+                "api_key_hash": _hash_key(raw_key),
+                "api_key_prefix": raw_key[:8] + "…" + raw_key[-4:],
+                "key_rotated_at": now_utc(),
+            }},
+        )
+        await business_events.emit("partner.key_rotated", "Partner API key replaced; the old key stopped working",
+                                   "partner_api_clients", client_id)
     return {
         "client_id": client_id,
         "api_key": raw_key,
@@ -421,12 +429,18 @@ async def admin_revoke_partner_client(
     client_id: str,
     current: dict = Depends(require_admin),
 ):
-    r = await db.partner_api_clients.update_one(
-        {"id": client_id},
-        {"$set": {"active": False, "revoked_at": now_utc()}},
-    )
-    if r.matched_count == 0:
+    client = await db.partner_api_clients.find_one({"id": client_id}, {"_id": 0, "active": 1})
+    if not client:
         raise HTTPException(404, "Client not found")
+    if client.get("active") is False:  # already off: nothing changes, so there is no second "switched off" event
+        return {"ok": True}
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        r = await db.partner_api_clients.update_one(
+            {"id": client_id, "active": {"$ne": False}},
+            {"$set": {"active": False, "revoked_at": now_utc()}},
+        )
+        if r.matched_count:  # not switched off by another request a moment ago
+            await business_events.emit("partner.client_revoked", "Partner API client switched off", "partner_api_clients", client_id)
     return {"ok": True}
 
 
@@ -451,9 +465,13 @@ async def admin_update_partner_client(
     if not updates:
         raise HTTPException(400, "No fields to update.")
     updates["updated_at"] = now_utc()
-    r = await db.partner_api_clients.update_one({"id": client_id}, {"$set": updates})
-    if r.matched_count == 0:
-        raise HTTPException(404, "Client not found")
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        r = await db.partner_api_clients.update_one({"id": client_id}, {"$set": updates})
+        if r.matched_count == 0:
+            raise HTTPException(404, "Client not found")
+        changed = sorted(k for k in updates if k != "updated_at")
+        await business_events.emit("partner.client_changed", "Partner API client changed: " + ", ".join(changed),
+                                   "partner_api_clients", client_id, fields=changed)
     row = await db.partner_api_clients.find_one({"id": client_id}, {"_id": 0, "api_key_hash": 0})
     return {"client": row}
 

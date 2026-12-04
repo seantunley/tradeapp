@@ -416,11 +416,17 @@ async def _retry() -> None:
 
 
 async def record(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
-                 dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None) -> None:
+                 dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None,
+                 must_commit_with_change: bool = False) -> None:
     """A business event that isn't a single data change (an export, a login, a trash restore). Outside a
     transaction it never raises: a failure is logged as an ERROR (system log and console), counted (HEALTH) and the
     event is kept in memory and written again every RETRY_EVERY_S until it lands (#286). Inside
-    docstore.transaction() the event is part of the change, so a failure raises and rolls the change back."""
+    docstore.transaction() the event is part of the change: it commits with it, a rollback takes it too, and a
+    failure to write it raises and rolls the change back.
+
+    `must_commit_with_change` is for events that may never exist without their change, or the change without them
+    (changes to access and credentials): outside a transaction, or where the event could only be written after the
+    commit, it raises instead of recording best effort."""
     db = db if db is not None else _db
     if db is None:  # before start(): there is no trail to write to yet. Said and counted, not dropped quietly.
         HEALTH["events_lost"] += 1
@@ -429,11 +435,35 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
     entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
                    dealership_id=dealership_id, details=sanitize(details or {}))
     _note_activity()
+    in_transaction = docstore._TX_CONN.get() is not None
+    if must_commit_with_change and not in_transaction:
+        raise RuntimeError(f"Audit event {event} must be recorded inside the transaction that makes the change")
+    if in_transaction and not db[AUDIT_COLLECTION]._ready:
+        if must_commit_with_change:
+            # Deferring would let the change commit without its event. Fail instead: the transaction rolls back.
+            raise RuntimeError(f"Audit event {event} must commit with its change, and the audit table is not open in this "
+                               "process: open it before the transaction (business_events.change() does)")
+        # Inside a transaction, in a process that has not opened the audit table yet (the server's start() does; a
+        # script or a test may not have). Opening it here needs a second connection, which the transaction may be
+        # holding the last of (#37 RR-22). So the event is written straight after the commit, and not at all if the
+        # transaction rolls back. It then takes the same path as any event outside a transaction: a failed write is
+        # counted, capped and retried.
+        async def after():
+            await _write_event(db, entry, event)
+        docstore.after_commit(after)
+        return
+    if in_transaction:
+        await db[AUDIT_COLLECTION].insert_one(entry)  # all or nothing with the change: a failure raises
+        return
+    await _write_event(db, entry, event)
+
+
+async def _write_event(db, entry: dict, event: str) -> None:
+    """Write one event outside a transaction. Never raises: a failed write is counted, kept (up to PENDING_MAX, the
+    oldest giving way, counted) and tried again by the retry worker."""
     try:
         await db[AUDIT_COLLECTION].insert_one(entry)
     except Exception:
-        if docstore._TX_CONN.get() is not None:  # inside a transaction the event is part of the change: all or nothing
-            raise
         HEALTH["event_write_failures"] += 1
         HEALTH["last_failure_at"] = now_iso()
         entry.pop("_id", None)
