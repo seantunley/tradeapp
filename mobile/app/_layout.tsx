@@ -23,6 +23,13 @@ import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
 import { installGlobalErrorReports, setReportContext } from "@/src/utils/reportError";
 import Constants from "expo-constants";
 
+/** Restart the app's JavaScript after a crash that "Try again" did not clear (ErrorBoundary). On a phone this is the
+ * equivalent of reloading the page; it throws in a development build, and the crash screen then says to close the app. */
+async function restartApp() {
+  const Updates = await import("expo-updates");
+  await Updates.reloadAsync();
+}
+
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
 
@@ -280,7 +287,7 @@ export default function RootLayout() {
           <ThemeProvider>
             <ThemedStatusBar />
             <AuthProvider>
-              <ErrorBoundary>
+              <ErrorBoundary goHome={() => router.replace("/")} restart={restartApp}>
                 <RootNavigation />
               </ErrorBoundary>
               <PwaBanners />

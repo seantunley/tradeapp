@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
-import { configureErrorReports, reportError } from "@/src/utils/reportError";
+import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -39,10 +39,12 @@ export async function endSession() {
 }
 
 // Error reports go straight to fetch, not through apiFetch, so a failing report can never report itself.
+// A refusal or a server error is a failed send (with its status), so reportError keeps the report and sends it again.
 configureErrorReports(async (body) => {
-  await fetch(`${BASE_URL}/api/client-errors`, await withSession({
+  const res = await fetch(`${BASE_URL}/api/client-errors`, await withSession({
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }));
+  if (!res.ok) throw Object.assign(new Error(`Error report refused (HTTP ${res.status})`), { status: res.status });
 }, Platform.OS);
 
 // Called when the server rejects the session (401) mid-use, so the app returns to the login screen
@@ -119,6 +121,7 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
     (err as any).data = data;
     throw err;
   }
+  void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
   return data;
 }
 

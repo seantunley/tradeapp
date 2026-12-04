@@ -371,7 +371,8 @@ class AggCursor(Cursor):
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
-PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "system_logs", "trash"))
+NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
+PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
 
@@ -830,6 +831,9 @@ class Collection:
             async with conn.transaction():
                 count = None
                 if audited and await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None:
+                    # The lock DROP needs, taken before counting: writers finish or wait, so the count on the
+                    # trail is the number of documents that actually went (not a count a concurrent insert outran).
+                    await conn.execute(f"LOCK TABLE {self._tbl} IN ACCESS EXCLUSIVE MODE")
                     count = await conn.fetchval(f"SELECT count(*) FROM {self._tbl}")
                 await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
                 if count is not None:
@@ -876,7 +880,8 @@ class Database:
             rows = await conn.fetch(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name", self._schema
             )
-        return [r["table_name"] for r in rows]
+        # plain SQL tables kept beside the collections (the audit trigger's own record) are not collections
+        return [r["table_name"] for r in rows if r["table_name"] not in NOT_COLLECTIONS]
 
     async def drop_collection(self, name: str, **_ignored):
         await self[name].drop()
