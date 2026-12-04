@@ -1,346 +1,163 @@
-// South African Motor Vehicle License Disc (PDF417) decoder.
+// South African licence disc (PDF417) decoder, for offline use: the server parser
+// (backend/core/licence_disc_parser.py) is the authority and this mirrors it, with the same
+// field names and values. Both are tested against backend/tests_docstore/fixtures/licence_discs.json
+// (__tests__/licenseDiskFixture.test.ts and the backend's test_licence_disc_fixture.py), so a
+// difference between them fails CI. Change both together.
 //
-// The disc barcode is an unencrypted PDF417 with `%`-delimited fields. eNaTIS
-// has issued a few variants over the years so the exact field ORDER isn't
-// guaranteed — instead of relying on fixed positions we use robust regex
-// anchors (VIN pattern, ISO date, SA number plate, etc.) to identify each
-// field, which stays reliable across all known disc formats.
-//
-// Usage:
-//   const parsed = decodeLicenseDisk(rawScanString);
-//   parsed.vin, parsed.make, parsed.model, parsed.colour, parsed.expiryDate, ...
+// A standard string (MVL1CC header) is read by position; the pattern matching fills only the
+// fields the positions left empty, never with another field's value. Any other string uses the
+// pattern matching alone.
 
 export type LicenseDiskInfo = {
   raw: string;
-  tokens: string[];
-  licenceDiscNo?: string;      // Long unique disc issue number, e.g. "4025013HXOXC"
-  licenceNo?: string;          // Number plate, e.g. "KD09MBGP"
-  vehicleRegisterNo?: string;  // Register/control number, e.g. "CVL391X"
-  vehicleDescription?: string; // e.g. "Hatch back"
-  make?: string;               // e.g. "MINI"
-  model?: string;              // e.g. "COOPER S"
-  colour?: string;             // e.g. "WHITE"
-  vin?: string;                // 17-char VIN
-  engineNo?: string;           // Engine number
-  expiryDate?: string;         // YYYY-MM-DD — licence expiry
-  dateOfTest?: string;         // YYYY-MM-DD — last roadworthy/COR test. Blank = 1-owner from new.
-  // Backend-returned keys (server.py `_parse_license_disk_string`).
-  // Kept alongside the client-side keys for the duration of the
-  // 2026-10 licence-disc field expansion. `licenseNumber` maps to the
-  // disc-printed licence number (e.g. "ML37YVGP"), `registerNumber`
-  // maps to the vehicle plate (e.g. "FGX388X"), `registration` is
-  // the legacy alias.
-  licenseNumber?: string;
-  registerNumber?: string;
-  registration?: string;
-  description?: string;
+  discNumber?: string;     // the printed disc "NO."
+  licenseNumber?: string;  // the number plate ("Licence no."), e.g. "ML37YVGP", "CA 123-456"
+  registerNumber?: string; // the eNaTIS vehicle register number, e.g. "FGX388X"
+  registration?: string;   // legacy alias of registerNumber
+  description?: string;    // English half, e.g. "Hatch Back"
+  make?: string;
+  model?: string;
+  colour?: string;         // English half, e.g. "White"
+  vin?: string;
+  engineNo?: string;
+  expiryDate?: string;     // YYYY-MM-DD
+  dateOfTest?: string;     // YYYY-MM-DD, non-standard strings only (not in the standard barcode)
+  /** Written by app versions before #264 and still in stored drafts and submissions
+   *  (`license_disk_info`); the decoder no longer sets them. */
+  licenceDiscNo?: string;
+  licenceNo?: string;
+  vehicleRegisterNo?: string;
+  vehicleDescription?: string;
 };
 
-// SA VIN: 17 alphanumeric chars, excluding I, O, Q.
+type Fields = Omit<LicenseDiskInfo, "raw" | "licenceDiscNo" | "licenceNo" | "vehicleRegisterNo" | "vehicleDescription">;
+type Key = keyof Fields;
+
+const HEADER = "MVL1CC";
+const POSITIONS: [Key, number][] = [
+  ["discNumber", 5], ["licenseNumber", 6], ["registerNumber", 7], ["description", 8], ["make", 9], ["model", 10],
+  ["colour", 11], ["vin", 12], ["engineNo", 13], ["expiryDate", 14],
+];
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/i;
-// ISO date YYYY-MM-DD used on modern discs.
-const ISO_DATE_RE = /^(19|20)\d{2}-\d{2}-\d{2}$/;
-// SA number plates: e.g. KD09MBGP, CA123456, ND 123-456. Compact form here.
-const PLATE_RE = /^[A-Z]{1,3}\s?\d{2,4}\s?[A-Z]{1,3}$/i;
-// License disc issue number: mostly digits, sometimes a couple of trailing
-// letters (like "4025013HXOXC"). At least 8 chars, mainly numeric.
-const DISC_NO_RE = /^\d{6,}[A-Z0-9]{0,6}$/i;
-// Descriptions on the disc are words+spaces like "Hatch back", "Motor car (M1)"
-const DESCRIPTION_HINTS = [
-  "motor",
-  "car",
-  "hatch",
-  "sedan",
-  "bakkie",
-  "suv",
-  "truck",
-  "bus",
-  "coupe",
-  "cabriolet",
-  "convertible",
-  "station",
-  "panel",
-  "van",
-  "wagon",
-  "utility",
-];
+const DATE_RE = /^\d{4}[-/]\d{2}[-/]\d{2}$/;
+const CAPITAL_MAKES = new Set(["BMW", "VW", "GWM", "MINI", "DS", "BYD", "JAC", "BAIC", "MG", "GAC", "DAF", "MAN", "UD"]);
+const REGISTER_RE = /^[A-Z]{3}\d{3}[A-Z]$/i;
+const PLATE_RES = [/^[A-Z]{2}\d{2}[A-Z]{2}GP$/i, /^[A-Z]{2,3}[- ]?\d{3}(?:[- ]?\d{1,3})?(?:[- ]?[A-Z]{1,3})?$/i];
+const COLOURS = new Set([
+  "WHITE", "BLACK", "SILVER", "GREY", "GRAY", "RED", "BLUE", "GREEN", "YELLOW", "GOLD", "BROWN", "BEIGE", "ORANGE",
+  "PURPLE", "MAROON", "BURGUNDY", "PINK", "BRONZE", "NAVY", "CHAMPAGNE", "CREAM", "TAN",
+]);
+const KNOWN_MAKES = new Set([
+  "TOYOTA", "VOLKSWAGEN", "VW", "FORD", "BMW", "MERCEDES", "HYUNDAI", "KIA", "NISSAN", "MAZDA", "HONDA", "SUZUKI", "AUDI",
+  "SUBARU", "MITSUBISHI", "LEXUS", "PORSCHE", "MINI", "JEEP", "JAGUAR", "VOLVO", "PEUGEOT", "RENAULT", "CITROEN", "FIAT",
+  "OPEL", "CHEVROLET", "ISUZU", "DAIHATSU", "HAVAL", "GWM", "CHERY", "TATA", "MAHINDRA", "SEAT", "SKODA", "DODGE", "CADILLAC",
+  "FERRARI", "LAMBORGHINI", "MASERATI", "BENTLEY", "BYD", "OMODA", "JAECOO", "JAC", "BAIC", "FOTON", "CHANGAN", "GEELY",
+  "JETOUR", "PROTON", "MG", "GAC", "CUPRA", "SMART", "IVECO", "HINO", "SCANIA", "MAN", "DAF", "UD", "FUSO",
+  "LAND ROVER", "RANGE ROVER", "MERCEDES BENZ", "MERCEDES-BENZ", "ALFA ROMEO", "GREAT WALL", "ASTON MARTIN", "ROLLS ROYCE",
+  "ROLLS-ROYCE", "MINI COOPER",
+]);
+const BODY_STYLES = /^(SEDAN|HATCH[- ]?BACK|HATCH|SUV|COUPE|COUP[EÉ]|CONVERTIBLE|PICKUP|BAKKIE|STATION[- ]?WAGON|WAGON|VAN|MPV|CROSSOVER|MOTOR CAR).*$/i;
 
-// Common SA colour vocabulary — helps identify the colour token vs the make/model.
-const COLOURS = [
-  "white",
-  "black",
-  "silver",
-  "grey",
-  "gray",
-  "red",
-  "blue",
-  "green",
-  "yellow",
-  "orange",
-  "brown",
-  "beige",
-  "gold",
-  "bronze",
-  "burgundy",
-  "maroon",
-  "purple",
-  "pink",
-  "navy",
-  "champagne",
-  "cream",
-  "tan",
-];
-
-// Common SA vehicle makes (extend liberally — used only to bias make detection).
-const KNOWN_MAKES = [
-  "toyota",
-  "volkswagen",
-  "vw",
-  "ford",
-  "bmw",
-  "mercedes",
-  "mercedes-benz",
-  "audi",
-  "nissan",
-  "hyundai",
-  "kia",
-  "mazda",
-  "honda",
-  "chevrolet",
-  "opel",
-  "renault",
-  "peugeot",
-  "citroen",
-  "fiat",
-  "suzuki",
-  "isuzu",
-  "mitsubishi",
-  "land rover",
-  "range rover",
-  "jeep",
-  "mini",
-  "volvo",
-  "porsche",
-  "lexus",
-  "jaguar",
-  "subaru",
-  "dodge",
-  "gwm",
-  "haval",
-  "chery",
-  "mahindra",
-  "tata",
-  "iveco",
-  "hino",
-  "man",
-  "scania",
-  "daf",
-  "renault",
-  "smart",
-];
-
-const isColour = (t: string) => COLOURS.includes(t.toLowerCase().trim());
-const isDescription = (t: string) => {
-  const low = t.toLowerCase();
-  return DESCRIPTION_HINTS.some((h) => low.includes(h));
+/** Python's str.title(): the first letter after any non-letter upper case, the rest lower case. */
+const title = (s: string) => s.toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase());
+const squash = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
+const english = (s: string) => s.split("/")[0].trim();
+const makeDisplay = (m: string) => {
+  const up = squash(m.toUpperCase());
+  return CAPITAL_MAKES.has(up) ? up : title(up);
 };
-const isKnownMake = (t: string) => KNOWN_MAKES.includes(t.toLowerCase().trim());
 
-/**
- * Decode a raw SA license disc PDF417 scan.
- * Returns a structured object with best-effort extraction. Every field is
- * optional — if the barcode is malformed or a segment is missing, the field
- * simply won't be set. The caller can fall back to manual entry.
- */
-export function decodeLicenseDisk(raw: string): LicenseDiskInfo {
-  const out: LicenseDiskInfo = { raw, tokens: [] };
-  if (!raw || typeof raw !== "string") return out;
+function byPosition(raw: string): Fields {
+  const fields = raw.split("%").map(squash);
+  const start = fields.slice(0, 2).findIndex((f) => f.toUpperCase().startsWith(HEADER));
+  if (start < 0 || fields.length < start + 14) return {};
+  const got = Object.fromEntries(POSITIONS.map(([k, p]) => [k, fields[p + start - 1]])) as Record<Key, string>;
+  if (!VIN_RE.test(got.vin) && !DATE_RE.test(got.expiryDate)) return {}; // a header but not this layout
+  const out: Fields = {};
+  for (const [k] of POSITIONS) {
+    let v = got[k];
+    if ((k === "vin" && !VIN_RE.test(v)) || (k === "expiryDate" && !DATE_RE.test(v))) continue;
+    if (k === "description" || k === "colour") v = title(english(v));
+    else if (k === "make") v = makeDisplay(v);
+    else if (k === "expiryDate") v = v.replace(/\//g, "-");
+    else v = v.toUpperCase();
+    if (v) out[k] = v;
+  }
+  return out;
+}
 
-  // Normalize: SA license disc barcodes use `%` delimiters. Some scanners
-  // return them URL-decoded already; if they arrive URL-encoded (`%25`)
-  // decode once first.
-  let s = raw;
-  if (s.includes("%25")) {
-    try {
-      s = decodeURIComponent(s);
-    } catch {
-      /* keep original */
-    }
+function byPattern(raw: string): Fields {
+  const tokens = raw.split("%").map((t) => t.trim()).filter(Boolean);
+  const out: Fields = {};
+
+  const vin = tokens.find((t) => VIN_RE.test(t));
+  if (vin) out.vin = vin.toUpperCase();
+
+  const reg = tokens.find((t) => REGISTER_RE.test(t) && t.toUpperCase() !== (out.vin ?? ""));
+  if (reg) out.registerNumber = out.registration = reg.toUpperCase();
+  const plate = tokens.find((t) => {
+    const up = t.toUpperCase();
+    if (up === out.vin || up === out.registerNumber || REGISTER_RE.test(t)) return false;
+    return PLATE_RES.some((re) => re.test(t));
+  });
+  if (plate) out.licenseNumber = plate.toUpperCase();
+
+  // A disc carries the date of test (earlier) and the expiry (later), or the expiry alone.
+  const dates = Array.from(new Set(tokens.filter((t) => DATE_RE.test(t)).map((t) => t.replace(/\//g, "-"))));
+  if (dates.length >= 2) {
+    dates.sort();
+    out.dateOfTest = dates[0];
+    out.expiryDate = dates[dates.length - 1];
+  } else if (dates.length === 1) {
+    out.expiryDate = dates[0];
   }
 
-  const tokens = s
-    .split("%")
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0 && t !== "##");
-  out.tokens = tokens;
+  const colour = tokens.map((t) => english(t).toUpperCase()).find((h) => COLOURS.has(h));
+  if (colour) out.colour = title(colour);
 
-  // Track which token indices we've already claimed so we don't reuse them.
-  const claimed = new Set<number>();
-  const claim = (idx: number, value: string, field: keyof LicenseDiskInfo) => {
-    claimed.add(idx);
-    (out as any)[field] = value;
-  };
-
-  // 1) VIN — highest-confidence anchor. Take the first 17-char match.
-  for (let i = 0; i < tokens.length; i++) {
-    if (claimed.has(i)) continue;
-    if (VIN_RE.test(tokens[i])) {
-      claim(i, tokens[i].toUpperCase(), "vin");
+  const makeIdx = tokens.findIndex((t) => KNOWN_MAKES.has(squash(t.toUpperCase())));
+  if (makeIdx >= 0) {
+    out.make = makeDisplay(tokens[makeIdx]);
+    for (const t of tokens.slice(makeIdx + 1)) {
+      const head = english(t);
+      if (/^\d+$/.test(head) || head.length < 2 || COLOURS.has(head.toUpperCase())) continue;
+      out.model = head.toUpperCase();
       break;
     }
   }
 
-  // 2) Dates — SA discs carry BOTH `date of test` (earlier) AND `date
-  //    of expiry` (later). Collect every ISO YYYY-MM-DD token then
-  //    assign chronologically: earliest → dateOfTest, latest → expiry.
-  //    Single-date discs (brand-new vehicles that have never been
-  //    tested) leave dateOfTest blank, which downstream renders as
-  //    "1-Owner from new".
-  const dateIdx: number[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    if (!claimed.has(i) && ISO_DATE_RE.test(tokens[i])) dateIdx.push(i);
-  }
-  const uniqDates = Array.from(new Set(dateIdx.map((i) => tokens[i])));
-  if (uniqDates.length >= 2) {
-    uniqDates.sort();
-    // Claim by first occurrence of each value.
-    const firstIdxOf = (val: string) => dateIdx.find((i) => tokens[i] === val)!;
-    claim(firstIdxOf(uniqDates[0]), uniqDates[0], "dateOfTest");
-    claim(firstIdxOf(uniqDates[uniqDates.length - 1]), uniqDates[uniqDates.length - 1], "expiryDate");
-  } else if (uniqDates.length === 1) {
-    const firstIdxOf = dateIdx[0];
-    claim(firstIdxOf, uniqDates[0], "expiryDate");
-  }
+  const desc = tokens.map(english).find((h) => BODY_STYLES.test(h));
+  if (desc) out.description = title(desc);
 
-  // 3) Colour — matches a known colour word (single token).
-  for (let i = 0; i < tokens.length; i++) {
-    if (claimed.has(i)) continue;
-    if (isColour(tokens[i])) {
-      claim(i, tokens[i].replace(/\b\w/g, (c) => c.toUpperCase()), "colour");
-      break;
+  // The engine number is the token right after the VIN.
+  if (out.vin) {
+    const cand = tokens[tokens.findIndex((t) => t.toUpperCase() === out.vin) + 1];
+    if (cand && cand.length >= 4 && cand.length <= 20 && cand.toUpperCase() !== out.vin && !DATE_RE.test(cand)
+        && cand.toUpperCase() !== out.licenseNumber && cand.toUpperCase() !== out.registerNumber) {
+      out.engineNo = cand.toUpperCase();
     }
   }
-
-  // 4) Vehicle description ("Hatch back", "Motor car (M1)", "Sedan", ...).
-  for (let i = 0; i < tokens.length; i++) {
-    if (claimed.has(i)) continue;
-    if (isDescription(tokens[i]) && tokens[i].length <= 40) {
-      claim(i, tokens[i], "vehicleDescription");
-      break;
-    }
-  }
-
-  // 5) Make — try known-make list first.
-  for (let i = 0; i < tokens.length; i++) {
-    if (claimed.has(i)) continue;
-    if (isKnownMake(tokens[i])) {
-      claim(i, tokens[i].toUpperCase(), "make");
-      break;
-    }
-  }
-
-  // 6) License disc number — long, mostly numeric. Detect this BEFORE the
-  //    plate/register-number regex so we can use it as a positional anchor.
-  for (let i = 0; i < tokens.length; i++) {
-    if (claimed.has(i)) continue;
-    if (DISC_NO_RE.test(tokens[i]) && tokens[i].length >= 8) {
-      claim(i, tokens[i].toUpperCase(), "licenceDiscNo");
-      break;
-    }
-  }
-
-  // 7) Licence number (plate) & Vehicle register number.
-  //    On SA discs these appear in a fixed order RIGHT AFTER the disc number:
-  //       <disc no> % <licence no / plate> % <vehicle register no> % ...
-  //    Both are short alphanumeric — hard to distinguish by regex alone
-  //    (personalised plates break the standard letter/digit/letter pattern),
-  //    so we rely on positional order when we know where the disc no is.
-  const discIdx = out.licenceDiscNo
-    ? tokens.findIndex((t) => t.toUpperCase() === out.licenceDiscNo)
-    : -1;
-  if (discIdx !== -1) {
-    // Grab the next two unclaimed short alphanumeric tokens.
-    const grabbed: number[] = [];
-    for (let j = discIdx + 1; j < tokens.length && grabbed.length < 2; j++) {
-      if (claimed.has(j)) continue;
-      const t = tokens[j];
-      if (t.length < 3 || t.length > 12) continue;
-      if (!/^[A-Z0-9\s\-]+$/i.test(t)) continue;
-      // Skip anything that looks like a date, VIN, or all-digit long number.
-      if (ISO_DATE_RE.test(t) || VIN_RE.test(t)) continue;
-      // Both plate & register number contain at least one letter.
-      if (!/[A-Z]/i.test(t)) continue;
-      grabbed.push(j);
-    }
-    if (grabbed[0] !== undefined) {
-      claim(grabbed[0], tokens[grabbed[0]].toUpperCase().replace(/\s+/g, ""), "licenceNo");
-    }
-    if (grabbed[1] !== undefined) {
-      claim(grabbed[1], tokens[grabbed[1]].toUpperCase().replace(/\s+/g, ""), "vehicleRegisterNo");
-    }
-  } else {
-    // Fallback: regex-based detection when disc number isn't found.
-    for (let i = 0; i < tokens.length; i++) {
-      if (claimed.has(i)) continue;
-      if (PLATE_RE.test(tokens[i])) {
-        claim(i, tokens[i].toUpperCase().replace(/\s+/g, ""), "licenceNo");
-        break;
-      }
-    }
-    for (let i = 0; i < tokens.length; i++) {
-      if (claimed.has(i)) continue;
-      if (/^[A-Z]{2,4}\d{2,5}[A-Z]?$/i.test(tokens[i]) && tokens[i].length <= 10) {
-        claim(i, tokens[i].toUpperCase(), "vehicleRegisterNo");
-        break;
-      }
-    }
-  }
-
-  // 9) Model — usually the token IMMEDIATELY AFTER the make.
-  if (out.make) {
-    const makeIdx = tokens.findIndex((t) => t.toUpperCase() === out.make);
-    // Look for the next unclaimed alphanumeric token (skip codes, dates, etc.)
-    for (let j = makeIdx + 1; j < tokens.length; j++) {
-      if (claimed.has(j)) continue;
-      const t = tokens[j];
-      if (!/[A-Za-z]/.test(t)) continue; // must contain letters
-      if (isColour(t) || isDescription(t) || VIN_RE.test(t) || ISO_DATE_RE.test(t)) continue;
-      if (t.length < 2 || t.length > 40) continue;
-      claim(j, t.toUpperCase(), "model");
-      break;
-    }
-  }
-
-  // 10) Engine number — heuristic: near the VIN, alphanumeric, NOT the VIN
-  //     itself, NOT any of the already-claimed slots, 4-15 chars.
-  const vinIdx = out.vin
-    ? tokens.findIndex((t) => t.toUpperCase() === out.vin)
-    : -1;
-  if (vinIdx !== -1) {
-    // Look one after, then one before, then further out.
-    const candidates = [vinIdx + 1, vinIdx - 1, vinIdx + 2, vinIdx - 2];
-    for (const idx of candidates) {
-      if (idx < 0 || idx >= tokens.length || claimed.has(idx)) continue;
-      const t = tokens[idx];
-      if (t.length < 4 || t.length > 15) continue;
-      if (!/^[A-Z0-9\-]+$/i.test(t)) continue;
-      if (ISO_DATE_RE.test(t)) continue;
-      claim(idx, t.toUpperCase(), "engineNo");
-      break;
-    }
-  }
-
   return out;
 }
 
 /**
- * Human-readable one-line summary for compact display.
+ * Decode a raw SA licence disc PDF417 string. Every field is optional: a field the barcode
+ * doesn't carry is simply absent, and the caller falls back to manual entry.
  */
-export function summariseLicenseDisk(info: LicenseDiskInfo): string {
-  const bits: string[] = [];
-  if (info.make) bits.push(info.make);
-  if (info.model) bits.push(info.model);
-  if (info.vin) bits.push(`VIN ${info.vin}`);
-  if (info.licenceNo) bits.push(info.licenceNo);
-  return bits.length ? bits.join(" · ") : "Scanned (raw data captured)";
+export function decodeLicenseDisk(raw: string): LicenseDiskInfo {
+  if (!raw || typeof raw !== "string") return { raw };
+  // Some scanners hand the `%` delimiters back URL-encoded (`%25`).
+  let s = raw;
+  if (s.includes("%25")) {
+    try { s = decodeURIComponent(s); } catch { /* keep the original */ }
+  }
+  let out = byPattern(s);
+  const pos = byPosition(s);
+  if (Object.keys(pos).length) {
+    const taken = new Set(Object.values(pos));
+    out = Object.fromEntries(Object.entries(out).filter(([k, v]) => !taken.has(v) && k !== "registration"));
+    Object.assign(out, pos);
+    if (out.registerNumber) out.registration = out.registerNumber;
+  }
+  return { raw, ...out };
 }

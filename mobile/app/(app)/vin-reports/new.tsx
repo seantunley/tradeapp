@@ -150,10 +150,10 @@ function VinReportsNewScreen() {
         }
         // Pre-fill the CarTrust "License plate" input from the scan.
         // Mapping (Dave's clarification, 2026-10-07):
-        //   • `licenseNumber` / `licenceNo` = the printed registration
+        //   • `licenseNumber` = the printed registration
         //     plate on the car (e.g. ML37YVGP). This is what CarTrust
         //     wants for its NaTIS lookup.
-        //   • `registerNumber` / `vehicleRegisterNo` = the eNaTIS
+        //   • `registerNumber` = the eNaTIS
         //     *internal* register identifier (e.g. FGX388X). NOT a
         //     plate — do NOT fall back to it, a wrong value here would
         //     silently 404 the NaTIS lookup whereas an empty input gets
@@ -162,7 +162,6 @@ function VinReportsNewScreen() {
         // user has already typed something.
         const scannedPlate: string =
           (parsed?.licenseNumber as string | undefined)
-          ?? (parsed?.licenceNo as string | undefined)
           ?? (parsed?.registration as string | undefined)
           ?? "";
         if (scannedPlate) {
