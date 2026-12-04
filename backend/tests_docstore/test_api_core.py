@@ -2,6 +2,7 @@
 sign-in, dealership isolation, admin-only access, the CarTrust signature check and PDF generation."""
 from conftest import use_test_db
 import asyncio
+import docstore
 import base64
 import hashlib
 import hmac
@@ -49,6 +50,7 @@ def run(monkeypatch, scenario):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     return asyncio.run(go())
 
