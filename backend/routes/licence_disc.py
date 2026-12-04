@@ -26,6 +26,63 @@ router = APIRouter()
 
 
 GEMINI_ENABLED = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+DECODE_BUDGET_S = 6.0  # the extra passes stop here; the first ones always run
+
+
+def _decode_barcode(img_bytes: bytes) -> Optional[str]:
+    """The disc's PDF-417 text from a photo, or None. The image as sent (EXIF rotation applied), enlarged when small,
+    and turned 90°/180°/270°; then, within DECODE_BUDGET_S, cheaper views that rescue real phone photos: a very
+    large photo scaled down, the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
+    sharpened copies of both (glare, dull light, slight blur), a half-size copy (noise) and the middle turned ±5°."""
+    try:
+        import time
+        import zxingcpp
+        from PIL import Image as PILImage, ImageFilter, ImageOps
+        from io import BytesIO
+        # Pillow's .convert() doesn't apply EXIF Orientation: a portrait photo would reach zxing sideways.
+        pil_img = ImageOps.exif_transpose(PILImage.open(BytesIO(img_bytes)).convert("RGB"))
+        deadline = time.monotonic() + DECODE_BUDGET_S
+
+        def _read(img):
+            hits = zxingcpp.read_barcodes(img)
+            pdf417 = [r for r in hits if r.format == zxingcpp.BarcodeFormat.PDF417]
+            return (pdf417 or hits)[0].text if hits else None
+
+        def _enlarged(img, to=1600):
+            w, h = img.size
+            return img.resize((w * 2, h * 2), PILImage.LANCZOS) if max(w, h) < to else img
+
+        def _views():
+            for angle in (0, 90, 180, 270):  # the original passes, always tried
+                turned = pil_img.rotate(angle, expand=True) if angle else pil_img
+                yield turned
+                if max(turned.size) < 1600:
+                    yield _enlarged(turned)
+            w, h = pil_img.size
+            base = pil_img
+            if max(w, h) > 2400:
+                k = 2000 / max(w, h)
+                base = pil_img.resize((round(w * k), round(h * k)), PILImage.LANCZOS)
+                yield base
+            bw, bh = base.size
+            middle = _enlarged(base.crop((bw // 5, bh // 5, bw - bw // 5, bh - bh // 5)))
+            yield middle
+            for img in (base, middle):
+                grey = ImageOps.autocontrast(img.convert("L"), cutoff=1)
+                yield grey.filter(ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
+            yield base.resize((bw // 2, bh // 2), PILImage.BOX)  # averages out sensor noise
+            for angle in (5, -5):  # a disc photographed a little crooked
+                yield middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
+
+        for i, view in enumerate(_views()):
+            if i >= 8 and time.monotonic() > deadline:  # 8: the original passes
+                break
+            text = _read(view)
+            if text:
+                return text
+    except Exception:
+        logger.exception("zxing barcode decode threw; falling back to OCR")
+    return None
 
 
 @router.post("/vehicles/license-disk/decode")
@@ -61,50 +118,6 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
             raise HTTPException(400, "image_base64 is not valid base64")
 
         # ---- Stage 1: PDF-417 barcode decode (image work on a worker thread: CPU-bound) ----
-        def _decode_barcode(img_bytes):
-            try:
-                import zxingcpp
-                from PIL import Image as PILImage, ImageOps
-                from io import BytesIO
-                pil_img = PILImage.open(BytesIO(img_bytes)).convert("RGB")
-                # Normalise iOS/Android EXIF rotation into pixel space before any
-                # decoder sees the image — Pillow's `.convert()` does NOT apply
-                # EXIF Orientation on its own, which left disc photos shot in
-                # portrait-on-landscape-sensor appearing sideways to zxing.
-                pil_img = ImageOps.exif_transpose(pil_img)
-
-                def _try_barcode(img):
-                    hits = zxingcpp.read_barcodes(img)
-                    if hits:
-                        return hits
-                    w, h = img.size
-                    if max(w, h) < 1600:
-                        up = img.resize((w * 2, h * 2), PILImage.LANCZOS)
-                        hits = zxingcpp.read_barcodes(up)
-                        if hits:
-                            return hits
-                    return []
-
-                # Try the image as-is, then rotate 90°/180°/270° until a PDF-417
-                # start pattern lines up with zxing's row scanner. Four passes
-                # of zxing on a resized disc photo takes ~40–60 ms total — far
-                # cheaper than falling through to the LLM OCR path.
-                results = _try_barcode(pil_img)
-                if not results:
-                    for angle in (90, 180, 270):
-                        rotated = pil_img.rotate(angle, expand=True)
-                        results = _try_barcode(rotated)
-                        if results:
-                            break
-                if results:
-                    pdf417 = [r for r in results if str(getattr(r, "format", "")).lower().replace("-", "") in ("pdf417", "pdf_417")]
-                    chosen = (pdf417 or results)[0]
-                    return chosen.text if hasattr(chosen, "text") else str(chosen)
-            except Exception:
-                logger.exception("zxing barcode decode threw; falling back to OCR")
-
-            return None
-
         raw = await asyncio.to_thread(_decode_barcode, img_bytes)
 
         # ---- Stage 2: LLM vision OCR fallback ----
