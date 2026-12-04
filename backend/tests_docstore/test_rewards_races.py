@@ -213,6 +213,21 @@ def test_fulfil_records_and_notifies_together(monkeypatch):
     assert "<b>CODE&lt;1234&gt;</b>" in email["payload"]["html"]
 
 
+def test_a_request_made_for_another_account_is_refused(monkeypatch):
+    """#230 re-review: a redeem queued for A and sent after B signed in is refused before any write."""
+    async def scenario(rewards, db):
+        try:
+            await rewards.rewards_redeem(rewards.RedeemRequest(desired_email="a@example.com", expected_user_id="someone-else"),
+                                         current=DEALER, idempotency_key="kA")
+            status = 200
+        except HTTPException as e:
+            status = e.status_code
+        own = await rewards.rewards_redeem(rewards.RedeemRequest(expected_user_id="u1"), current=DEALER, idempotency_key="kB")
+        return status, await db.reward_redemptions.count_documents({"idempotency_key": "kA"}), own["redemption"]["status"]
+
+    assert run(monkeypatch, scenario) == (409, 0, "pending")
+
+
 def test_submission_with_a_spent_point_cannot_be_deleted(monkeypatch):
     """#230 owner's decision: deleting a submission whose point was spent on a voucher is refused (409) and the
     submission stays; with the point still unspent it is deleted and its point goes to the trash with it."""

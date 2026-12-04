@@ -2,7 +2,7 @@
  * Rewards (13, prototype #2d): the balance card, earned / spent / refunded, the referral code, Redeem a voucher, points
  * activity and redemptions. Today's rules: one voucher, at the points it costs (owner's decision).
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -35,21 +35,25 @@ function useRewards(email: string, userId: string) {
   const [made, setMade] = useState<Redemption | null>(null);
   const [unanswered, setUnanswered] = useState<MoneyAttempt<RedeemBody> | null>(null);
   const [busy, setBusy] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  // A plain object, not a ref: the redeemer's request closure (made once, at mount) reads it when it runs.
+  const [alive] = useState(() => ({ current: true }));
+  useEffect(() => () => { alive.current = false; }, [alive]);
   const [redeemer] = useState(() => makeRedeemer(
     async (key, body) => {
+      // Gone (signed out, or another account): this attempt stays stored for its own user and is not sent with
+      // whatever sign-in is current now. The server also refuses it for any other account (expected_user_id).
+      if (!alive.current) throw new Error("Signed out before the request was sent");
       const c = new AbortController();
       const timer = setTimeout(() => c.abort(), REDEEM_TIMEOUT_MS);
       try {
         const res = await apiFetch("/api/rewards/redeem", { method: "POST", signal: c.signal, headers: { "Idempotency-Key": key },
-          body: JSON.stringify(body) });
+          body: JSON.stringify({ ...body, expected_user_id: userId }) });
         return res.redemption as Redemption;
       } finally {
         clearTimeout(timer);
       }
     },
-    async (key) => (await loadRewards(new AbortController().signal)).redemptions.find((x) => x.idempotency_key === key) ?? null,
+    async (key) => !alive.current ? null : (await loadRewards(new AbortController().signal)).redemptions.find((x) => x.idempotency_key === key) ?? null,
     attemptStore(userId),
   ));
   const [ready, setReady] = useState(false);
@@ -59,7 +63,7 @@ function useRewards(email: string, userId: string) {
       if (m) setMade(m);
       setUnanswered(pending);
     }, () => undefined).finally(() => { if (alive.current) setReady(true); });
-  }, [redeemer]);
+  }, [redeemer, alive]);
   const redeem = () => {
     if (!ready) return; // the last unanswered attempt is still being looked up
     const flight = redeemer.redeem({ desired_email: to.trim().toLowerCase() });

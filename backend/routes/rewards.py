@@ -50,6 +50,9 @@ router = APIRouter()
 class RedeemRequest(BaseModel):
     # Where the user wants the voucher emailed to. Defaults to their login email.
     desired_email: Optional[EmailStr] = None
+    # The account the app made this request for. A request queued on a device before a sign-out must never spend
+    # the points of whoever signs in next (#230 re-review), so a mismatch is refused before anything is written.
+    expected_user_id: Optional[str] = None
 
 
 class RedemptionActionRequest(BaseModel):
@@ -177,6 +180,8 @@ async def rewards_redeem(
     """Dealer requests a voucher: status pending until an admin fulfils it (or rejects it, refunding the points).
     The request and its points debit are one transaction, so neither exists without the other (#243). An
     Idempotency-Key (one per attempt, resent on retry) returns the original request instead of a second one."""
+    if payload.expected_user_id and payload.expected_user_id != current["id"]:
+        raise HTTPException(409, "This voucher request was made for another account, so it wasn't sent.")
     if current.get("role") != "dealer":
         raise HTTPException(400, "Only dealer users can redeem")
     desired_email = (payload.desired_email or current.get("email") or "").strip().lower()
