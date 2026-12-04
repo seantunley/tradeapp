@@ -135,9 +135,16 @@ def test_a_job_with_its_own_deadline_uses_it_and_a_wake_up_cuts_the_wait_short(m
 
     async def broken():
         raise RuntimeError("database down")
+    from core import ops_jobs
     waits, told, _ = _job(monkeypatch, True, next_wait=broken, script=["timeout"])
-    assert waits == [300, 300]  # its deadline could not be read: it falls back to its interval, and says so
+    assert waits == [300, 300]  # its deadline could not be read: it falls back to its interval
+    assert ops_jobs.reading("t_job")["last_error"] == "next run unknown: RuntimeError"  # and is shown as failing, not healthy
     assert wake_holder == {}
+
+    async def none_this_time():
+        return None
+    waits, _, _ = _job(monkeypatch, True, next_wait=none_this_time, schedule="activity", script=["timeout"])
+    assert waits == [6 * 3600.0, 6 * 3600.0]  # no deadline of its own: its schedule decides (economy, nothing written)
 
 
 def test_an_unknown_schedule_is_refused():

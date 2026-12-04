@@ -545,3 +545,151 @@ def test_sealing_says_when_entries_are_still_too_new_so_the_job_comes_back_for_t
         return first, waiting, second, audit_integrity.STATE["waiting_to_age"]
 
     assert run(monkeypatch, scenario) == (0, 1, 1, 0)
+
+
+# ----------------------------------------------------------------------------- third review of #303
+
+async def _forge_maintenance(db, governance, reason="just tidying", victim_entity="t1"):
+    """What someone with the database could do without the server's key: open the door by hand, delete an entry, and
+    write an audit.maintenance event for that transaction signed with a plain digest (computable by anyone)."""
+    import hashlib
+    import json
+    victim = await db.audit_events.find_one({"entity_id": victim_entity})
+    pool = await db.client._pool.get()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            txid = str(await conn.fetchval("SELECT txid_current()"))
+            await conn.execute("SELECT set_config('tradeapp.audit_maintenance', $1, true)", reason)
+            await conn.execute(f"DELETE FROM {db.audit_events._tbl} WHERE doc->>'id' = $1", victim["id"])
+    mac = hashlib.sha256(json.dumps(("maintenance", txid, reason), sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+    await governance.record("audit.maintenance", f"Audit trail maintenance: {reason}", entity_type="audit_events", db=db,
+                            details={"txid": txid, "reason": reason, "kid": "", "mac": mac})
+    return victim["id"], txid
+
+
+def test_after_a_key_is_adopted_a_plain_maintenance_signature_no_longer_covers_a_change(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_integrity
+        monkeypatch.delenv("AUDIT_SEAL_KEY")
+        for i in range(3):
+            await db.things.insert_one({"id": f"t{i}"})
+        await audit_integrity.remove_entries(db, {"entity_id": "t2"}, "retention: before the key")  # legitimate, plain
+        await audit_integrity.seal(db, LATER)
+        monkeypatch.setenv("AUDIT_SEAL_KEY", KEY)
+        await db.things.insert_one({"id": "after"})
+        await audit_integrity.seal(db, LATER + timedelta(minutes=1))      # the key is adopted: unkeyed_through > 0
+        before_forgery = await audit_integrity.verify(db)
+        victim, txid = await _forge_maintenance(db, governance)          # forged after adoption, plain-signed
+        forged = await audit_integrity.verify(db)
+        await audit_integrity.seal(db, LATER + timedelta(minutes=2))      # even once the forged event is sealed (keyed)
+        sealed = await audit_integrity.verify(db)
+        return before_forgery, txid, forged, sealed
+
+    before_forgery, txid, forged, sealed = run(monkeypatch, scenario)
+    # the legitimate pre-key maintenance is still accepted: it is in the authenticated history before the key
+    assert before_forgery["status"] == "ok" and before_forgery["unrecorded_maintenance_count"] == 0
+    for result in (forged, sealed):
+        assert result["status"] == "failed"
+        assert [r["txid"] for r in result["unrecorded_maintenance"]] == [txid]
+
+
+def test_with_a_key_from_the_start_a_plain_maintenance_signature_is_never_accepted(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_integrity
+        for i in range(3):
+            await db.things.insert_one({"id": f"t{i}"})
+        await audit_integrity.seal(db, LATER)
+        victim, txid = await _forge_maintenance(db, governance)
+        return txid, await audit_integrity.verify(db)
+
+    txid, result = run(monkeypatch, scenario)
+    assert result["status"] == "failed" and [r["txid"] for r in result["unrecorded_maintenance"]] == [txid]
+
+
+def test_a_change_let_through_under_a_different_reason_than_the_signed_one_is_found(monkeypatch):
+    async def scenario(db, governance):
+        import docstore
+        from core import audit_integrity
+        for i in range(3):
+            await db.things.insert_one({"id": f"t{i}"})
+        await audit_integrity.seal(db, LATER)
+        victim = await db.audit_events.find_one({"entity_id": "t1"})
+        async with audit_integrity.maintenance(db, "retention: expired entries"):
+            conn = docstore._TX_CONN.get()
+            # inside a real, signed maintenance block, the setting is changed before a different change is made
+            await conn.execute("SELECT set_config('tradeapp.audit_maintenance', 'something else entirely', true)")
+            await conn.execute(f"DELETE FROM {db.audit_events._tbl} WHERE doc->>'id' = $1", victim["id"])
+        return await audit_integrity.verify(db)
+
+    result = run(monkeypatch, scenario)
+    assert result["status"] == "failed"
+    assert [r["reason"] for r in result["unrecorded_maintenance"]] == ["something else entirely"]
+
+
+def test_without_any_key_plain_maintenance_is_accepted_and_production_says_what_that_is_worth(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_integrity
+        monkeypatch.delenv("AUDIT_SEAL_KEY")
+        for i in range(3):
+            await db.things.insert_one({"id": f"t{i}"})
+        await audit_integrity.remove_entries(db, {"entity_id": "t2"}, "retention: no key")
+        await audit_integrity.seal(db, LATER)
+        return await audit_integrity.verify(db)
+
+    result = run(monkeypatch, scenario)
+    assert result["status"] == "ok" and result["unrecorded_maintenance_count"] == 0
+    assert any("AUDIT_SEAL_KEY is not set" in g for g in result["production_gaps"])
+
+
+def test_with_the_separate_owner_role_of_325_the_database_itself_refuses_a_change(monkeypatch):
+    """The model #325 asks the deployment for, tried for real: the audit tables owned by another role, the
+    application's role holding only INSERT and SELECT. Setting the maintenance setting then opens nothing: the
+    database refuses the change before the trigger is reached. And the gaps check reports that role as closed."""
+    import uuid as _uuid
+
+    async def scenario(db, governance):
+        from core import audit_integrity
+        await db.things.insert_one({"id": "t1"})
+        await audit_integrity.seal(db, LATER)
+        role = f"tradeapp_rt_{_uuid.uuid4().hex[:8]}"
+        tables = [db.audit_events._tbl, db.audit_seals._tbl]
+        pool = await db.client._pool.get()
+        async with pool.acquire() as admin:
+            await admin.execute(f'CREATE ROLE "{role}" NOLOGIN')
+            await admin.execute(f'GRANT USAGE ON SCHEMA "{db._schema}" TO "{role}"')
+            for t in tables:
+                await admin.execute(f'GRANT SELECT, INSERT ON {t} TO "{role}"')
+            await admin.execute(f'GRANT USAGE ON ALL SEQUENCES IN SCHEMA "{db._schema}" TO "{role}"')
+        refused, inserted, gaps, before = [], False, None, audit_integrity.STATE.get("app_role_can_change_rows")
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(f'SET ROLE "{role}"')
+                try:
+                    for sql in (f"DELETE FROM {tables[0]}", f"UPDATE {tables[0]} SET raw = raw", f"TRUNCATE {tables[0]}"):
+                        try:
+                            async with conn.transaction():
+                                await conn.execute("SELECT set_config('tradeapp.audit_maintenance', 'with the door open', true)")
+                                await conn.execute(sql)
+                            refused.append("allowed")
+                        except Exception as e:
+                            refused.append("permission denied" in str(e))
+                    async with conn.transaction():  # the application can still add to the trail
+                        await conn.execute(f"INSERT INTO {tables[0]} (_id, raw, doc) VALUES ('x', '{{}}', '{{}}'::jsonb)")
+                        inserted = True
+                        raise RuntimeError("roll back the test row")
+                except RuntimeError:
+                    pass
+                await audit_integrity.check_guard(db, conn)
+                gaps = audit_integrity.production_gaps()
+                await conn.execute("RESET ROLE")
+        finally:
+            async with pool.acquire() as admin:
+                await admin.execute(f'DROP OWNED BY "{role}"')
+                await admin.execute(f'DROP ROLE "{role}"')
+            await audit_integrity.check_guard(db)  # back to the test's own role
+        return refused, inserted, gaps, before, audit_integrity.STATE.get("app_role_can_change_rows")
+
+    refused, inserted, gaps, before, after = run(monkeypatch, scenario)
+    assert refused == [True, True, True] and inserted
+    assert not any("database role" in g for g in gaps)   # that gap is closed under this role
+    assert before is True and after is True              # the test's own (owner) role is reported as able to change rows
