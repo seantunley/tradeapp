@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import WebAdminDashboard from "@/src/components/WebAdminDashboard";
 import { apiFetch } from "@/src/api";
+import { manualMonitoring } from "@/src/features/operations/economy";
 import { useAuth } from "@/src/context/AuthContext";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
@@ -28,6 +29,12 @@ function initialsOf(
  * through the Slot); every other section is a view of the cockpit dashboard, named in the address (?view=rewards) so
  * deep links, back/forward and refresh work.
  */
+/** How often the open-findings count is re-read while an admin screen stays open: each minute, or never in economy
+ * mode (it is still read on every navigation). */
+export function findingsRefreshMs(): number | null {
+  return manualMonitoring() ? null : 60000;
+}
+
 export function AdminShell() {
   const c = useCockpitColors();
   const router = useRouter();
@@ -47,8 +54,10 @@ export function AdminShell() {
   const [incoming, setIncoming] = useState(0);
   const [findings, setFindings] = useState(0);
 
-  // Open findings from the log scans, beside "Audit and logs" on every admin screen (#293). Refreshed each minute
-  // and on each navigation. A failed read keeps the last count; apiFetch has reported it if the server failed.
+  // Open findings from the log scans, beside "Audit and logs" on every admin screen (#293). Read on each navigation,
+  // and each minute while the screen stays open. In economy mode (hosted development, where the database is meant
+  // to sleep when idle, #314) there is no timer: an open tab would otherwise wake the database every minute for
+  // nothing. A failed read keeps the last count; apiFetch has reported it if the server failed.
   useEffect(() => {
     if (user?.role !== "admin") return;
     let live = true;
@@ -56,8 +65,9 @@ export function AdminShell() {
       .then((s: any) => { if (live && typeof s?.open === "number") setFindings(s.open); })
       .catch((e: any) => console.warn("[admin] open findings not read", e?.message));
     read();
-    const id = setInterval(read, 60000);
-    return () => { live = false; clearInterval(id); };
+    const every = findingsRefreshMs();
+    const id = every === null ? null : setInterval(read, every);
+    return () => { live = false; if (id) clearInterval(id); };
   }, [user?.role, pathname]);
 
   useEffect(() => {

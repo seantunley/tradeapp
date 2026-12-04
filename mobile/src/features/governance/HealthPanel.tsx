@@ -29,6 +29,19 @@ const CHECKS: Record<string, string> = { origin_gate: "Origin gate", size_limit:
 const VERIFY_STALE_HOURS = 49;  // the trail is verified daily: twice that with no result is itself a problem
 const ANCHOR = /^\d+:[0-9a-f]{64}$/;
 
+/** What is known about sealing, in words and a colour. It reports when sealing last ran, not that it "is running":
+ * the screen only knows what this server said when it was asked. Late is judged against the server's own interval;
+ * in economy mode sealing follows writes, so a long gap on an idle system is expected and not marked. */
+export function sealing(integrity: any, now = Date.now()): { label: string; tone: Tone } {
+  if (String(integrity?.sealing || "").startsWith("stopped")) return { label: "Sealing has stopped", tone: "danger" };
+  if (!integrity?.last_seal_at) return { label: "No sealing pass yet on this server", tone: "warn" };
+  const minutes = Math.round((now - new Date(integrity.last_seal_at).getTime()) / 60000);
+  const ago = minutes < 1 ? "under a minute ago" : minutes < 120 ? `${minutes} min ago` : `${Math.round(minutes / 60)} hours ago`;
+  if (integrity.economy_mode) return { label: `Last sealing pass ${ago} (economy mode: runs after activity)`, tone: "neutral" };
+  const late = minutes * 60 > 3 * (integrity.seal_every_seconds || 60);
+  return { label: `Last sealing pass ${ago}`, tone: late ? "warn" : "ok" };
+}
+
 /** What the last verification means, in words and a colour. `status` is failed, incomplete or ok; older servers sent only `ok`. */
 export function verification(verified: any, now = Date.now()): { label: string; tone: Tone } {
   if (!verified) return { label: "Not verified since this server started", tone: "warn" };
@@ -83,10 +96,16 @@ export function HealthPanel() {
   const refused = health?.refused_before_audit ? Object.entries(health.refused_before_audit) as [string, any][] : null;
   const stale = error && health ? `Couldn't refresh: ${error} What is shown below was loaded at ${when(loadedAt)} and may be out of date.` : null;
   const problems: string[] = verified?.problems || [];
+  const seal = sealing(integrity);
+  const every = integrity?.seal_every_seconds ? `every ${Math.round(integrity.seal_every_seconds / 60) || 1} min` : "regularly";
+  const cadence = integrity?.economy_mode
+    ? "In economy mode entries are sealed a minute after something is written, and nothing runs while the system is idle."
+    : `Entries are sealed ${every}, once they are 30 seconds old, and the seals are checked daily.`;
+  const asOf = loadedAt ? `What this server reported at ${when(loadedAt)}.` : "";
   return (
     <View testID="health-panel" style={{ gap: 16 }}>
       <Problem text={stale || error} />
-      <Card title="Audit trail integrity" description="Entries can be added but not changed or deleted. Each is sealed about a minute after it is written, and the seals are checked daily."
+      <Card title="Audit trail integrity" description={`Entries can be added but not changed or deleted. ${cadence} ${asOf}`.trim()}
         actions={<View style={{ flexDirection: "row", gap: 8 }}>
           <Button testID="health-verify" icon={ShieldCheck} label="Verify now" onPress={() => verify()} loading={verifying} />
           <Button testID="health-refresh" icon={RefreshCw} accessibilityLabel="Refresh" onPress={load} />
@@ -97,14 +116,19 @@ export function HealthPanel() {
               <Badge testID="health-guard" label={integrity.guard === "installed" ? "Append-only at the database" : `Not append-only: ${integrity.guard || "unknown"}`}
                 tone={integrity.guard === "installed" ? "ok" : "danger"} />
               <Badge testID="health-verified" label={check.label} tone={check.tone} />
-              {integrity.sealing ? <Badge testID="health-sealing" label={String(integrity.sealing).startsWith("stopped") ? "Sealing has stopped" : integrity.sealing === "running" ? "Sealing is running" : "Sealing has not run yet"}
-                tone={String(integrity.sealing).startsWith("stopped") ? "danger" : integrity.sealing === "running" ? "ok" : "warn"} /> : null}
+              <Badge testID="health-sealing" label={seal.label} tone={seal.tone} />
               {typeof integrity.keyed === "boolean" ? <Badge testID="health-keyed" label={integrity.keyed ? "Seals signed with the server's key" : "Seals are not signed with a key"}
                 tone={integrity.keyed ? "ok" : "warn"} /> : null}
             </View>
             {String(integrity.sealing || "").startsWith("stopped") ? <Line label="Sealing" value={integrity.sealing} /> : null}
             {integrity.keyed === false ? <Line label="Seal key" value="AUDIT_SEAL_KEY is not set on the server. Seals still catch an accidental change, but someone who can write to the database could recompute them." /> : null}
             {integrity.app_role_can_remove_guard ? <Line label="Database role" value="The app's own database role owns the audit tables, so it could remove the append-only trigger. A separate owner role closes that." /> : null}
+            {integrity.in_production && integrity.production_gaps?.length ? (
+              <View testID="health-production-gaps" style={{ gap: 4 }}>
+                <Text style={{ color: c.danger, fontSize: 13, fontWeight: "700" }}>Not yet protected as production needs:</Text>
+                {integrity.production_gaps.map((g: string) => <Text key={g} style={{ color: c.text, fontSize: 13, lineHeight: 19 }}>• {g}</Text>)}
+              </View>
+            ) : null}
             <Line label="Last sealed" value={integrity.last_seal_at ? `${when(integrity.last_seal_at)} (${integrity.sealed_last_pass} entries)` : "Not yet since this server started"} />
             {verified ? <Line label="Last verified" value={`${when(verified.at)} · ${verified.checked} seals checked`} /> : null}
             {problems.length ? (
@@ -112,7 +136,7 @@ export function HealthPanel() {
                 {problems.map((p) => <Text key={p} style={{ color: check.tone === "danger" ? c.danger : c.text, fontSize: 13, lineHeight: 19 }}>• {p}</Text>)}
               </View>
             ) : verified && check.tone === "danger" ? <Line label="Problems" value={`${verified.altered_count} altered · ${verified.missing_count} missing without a maintenance record · ${verified.chain_breaks} chain break(s)`} /> : null}
-            {verified?.head?.anchor ? <Line label="Anchor" value={verified.head.anchor} mono /> : null}
+            {verified?.head?.anchor ? <Line label={`Anchor (newest seal at the last verification, ${when(verified.at)})`} value={verified.head.anchor} mono /> : null}
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap", marginTop: 4 }}>
               <View style={{ flex: 1, minWidth: 260 }}>
                 <Text style={{ color: c.textSecondary, fontSize: 12, marginBottom: 4 }}>Verify against an anchor saved earlier (from the weekly e-mail or the daily log line)</Text>

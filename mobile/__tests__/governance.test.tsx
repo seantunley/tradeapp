@@ -214,9 +214,19 @@ describe("Audit and logs", () => {
     expect(verification({ status: "incomplete", ok: false, at }, now)).toEqual({ label: "Last verification incomplete", tone: "warn" });
     expect(verification({ status: "failed", ok: false, at }, now).tone).toBe("danger");
     expect(verification({ status: "ok", ok: true, at: "2026-12-01T08:00:00Z" }, now).label).toMatch(/out of date/);  // days old: not a pass
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { sealing } = require("@/src/features/governance/HealthPanel");
+    const sealed = (minutesAgo: number, extra: any = {}) => sealing({ sealing: "running", seal_every_seconds: 60,
+      last_seal_at: new Date(now - minutesAgo * 60000).toISOString(), ...extra }, now);
+    expect(sealed(1)).toEqual({ label: "Last sealing pass 1 min ago", tone: "ok" });       // when it last ran, not "is running"
+    expect(sealed(30).tone).toBe("warn");                                                 // late against its own interval
+    expect(sealed(300, { economy_mode: true })).toEqual({ label: "Last sealing pass 5 hours ago (economy mode: runs after activity)", tone: "neutral" });
+    expect(sealing({ sealing: "running", last_seal_at: null }, now).label).toMatch(/No sealing pass yet/);
+    expect(sealing({ sealing: "stopped: 2 seal(s) were removed", last_seal_at: at }, now).tone).toBe("danger");
 
     mockHealth = { scope: "this server process, since start", events_lost: 0,   // the other counters are absent: not zero
       integrity: { guard: "installed", sealing: "running", keyed: false, app_role_can_remove_guard: true, last_seal_at: at, sealed_last_pass: 3,
+        seal_every_seconds: 60, in_production: true, production_gaps: ["AUDIT_SEAL_KEY is not set: seals are plain digests"],
         last_verify: { status: "incomplete", ok: false, at, checked: 12, unsealed_overdue: 3, problems: ["3 entries are overdue for a seal"],
           head: { anchor: "12:" + "a".repeat(64) } } } };
     await render(<GovernanceScreen />);
@@ -224,6 +234,10 @@ describe("Audit and logs", () => {
     expect(await screen.findByTestId("health-verified")).toHaveTextContent(/Last verification incomplete/);
     expect(screen.getByTestId("health-problems")).toHaveTextContent(/3 entries are overdue for a seal/);
     expect(screen.getByTestId("health-keyed")).toHaveTextContent(/not signed with a key/);
+    expect(screen.getByTestId("health-sealing")).toHaveTextContent(/Last sealing pass/);     // a time, never a bare "running"
+    expect(screen.queryByText(/Sealing is running/)).toBeNull();
+    expect(screen.getByTestId("health-production-gaps")).toHaveTextContent(/Not yet protected as production needs:.*AUDIT_SEAL_KEY is not set/);
+    expect(screen.getByText(/What this server reported at /)).toBeTruthy();                 // whose answer, and when
     expect(screen.getByTestId("health-events_lost")).toHaveTextContent(/Audit events lost\s*0/);
     expect(screen.getByTestId("health-degraded_entries")).toHaveTextContent(/unknown/);   // never shown as 0
     expect(screen.getByTestId("health-refused-unknown")).toBeTruthy();

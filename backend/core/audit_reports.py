@@ -69,6 +69,11 @@ def _col(field: str) -> str:
 
 
 RECORDS = "sum(coalesce(nullif(doc->>'count', '')::bigint, 1))"  # a bulk or drop entry stands for `count` records, any other for one
+# A bulk update or delete is stored as one summary entry (with `count`) AND one entry per record (each carrying the
+# summary's `bulk_id`, #285). Counting records takes the summary and leaves its per-record entries out, or every
+# record in a bulk change would be counted twice. A summary whose values were not kept, a drop, and an ordinary
+# single change have no such entries and count as themselves.
+NOT_BULK_DETAIL = "NOT (doc ? 'bulk_id')"
 OK = "coalesce(nullif(doc->'details'->>'status', '')::int, 0) < 400"  # the request was carried out
 REFUSED_OR_FAILED = "coalesce(nullif(doc->'details'->>'status', '')::int, 0) >= 400"
 
@@ -113,8 +118,8 @@ async def _activity(db, s, u) -> list[dict]:
                  await _group(db, A, ["dealership_id", "collection"], s, u,
                               "doc->>'op' IN ('insert','update','delete') AND coalesce(doc->>'dealership_id','') <> ''")),
         _section("Work done by background jobs and scripts", ["Job", "Record type", "Records"],
-                 await _group(db, A, ["actor_name", "collection"], s, u, "doc->>'actor_type' = 'system' AND doc->>'op' <> 'event'",
-                              measures=(RECORDS,)),
+                 await _group(db, A, ["actor_name", "collection"], s, u,
+                              f"doc->>'actor_type' = 'system' AND doc->>'op' <> 'event' AND {NOT_BULK_DETAIL}", measures=(RECORDS,)),
                  note="A change to many records at once is one audit entry; this counts the records in it."),
     ]
 
@@ -142,9 +147,11 @@ async def _data_handling(db, s, u) -> list[dict]:
                             {"_id": 0, "at": 1, "actor_name": 1, "op": 1, "collection": 1, "count": 1}).sort("at", -1).to_list(200)
     return [
         _section("Deletions, by person and record type", ["Person", "Record type", "How", "Records deleted", "Audit entries"],
-                 await _group(db, A, ["actor_name", "collection", "op"], s, u, "doc->>'op' IN ('delete','bulk_delete','drop')",
-                              measures=(RECORDS, "count(*)")),
-                 note="A bulk delete or a dropped collection is one audit entry for many records: both numbers are shown."),
+                 await _group(db, A, ["actor_name", "collection", "op"], s, u,
+                              f"doc->>'op' IN ('delete','bulk_delete','drop') AND {NOT_BULK_DETAIL}", measures=(RECORDS, "count(*)")),
+                 note="A bulk delete or a dropped collection is one audit entry for many records: both numbers are shown. "
+                      "Each record of a bulk delete also has its own entry on the trail (with its old values); those are "
+                      "not counted again here."),
         _section("Bulk changes and dropped collections", ["When", "Person", "What", "Record type", "Records"],
                  [[b.get("at"), b.get("actor_name"), b.get("op"), b.get("collection"), b.get("count")] for b in bulk]),
         _section("Downloads and exports, by person", ["Person", "Documents"],
@@ -280,17 +287,31 @@ async def weekly_summary(db, now: Optional[datetime] = None) -> int:
         return await db[collection].count_documents({**flt, "at": {"$gte": s, "$lt": u}})
     integrity = audit_integrity.state()
     verified = integrity.get("last_verify") or {}
+    try:
+        verified_at = datetime.fromisoformat(verified["at"]) if verified.get("at") else None
+    except (ValueError, TypeError):
+        verified_at = None
+    zone = log_scans.work_hours()[2]
+    as_of = verified_at.astimezone(zone).strftime("%d %B %H:%M") if verified_at else None
+    stale = verified_at is None or (now - verified_at).total_seconds() > log_scans.VERIFY_STALE_S
+    # what the last check on THIS server found, and when: a result from days ago is not today's health
+    if not verified:
+        verification = "not run on this server since it started"
+    elif stale:
+        verification = f"OUT OF DATE: last checked {as_of or 'at an unknown time'}"
+    else:
+        verification = {"ok": "passed", "incomplete": "INCOMPLETE", "failed": "FAILED"}.get(verified.get("status"), "unknown") + f" ({as_of})"
     numbers = [
         ("Failed sign-ins", await count(A, {"event": "auth.login_failed"})),
         ("Sign-in locks", await count(A, {"event": "auth.locked"})),
-        ("Records deleted", await _records(db, "doc->>'op' IN ('delete','bulk_delete','drop')", s, u)),
+        ("Records deleted", await _records(db, f"doc->>'op' IN ('delete','bulk_delete','drop') AND {NOT_BULK_DETAIL}", s, u)),
         ("Changes to many records at once", await count(A, {"op": {"$in": ["bulk_delete", "bulk_update", "drop"]}})),
         ("Permanent purges from the trash", await count(A, {"event": "trash.purged"})),
         ("Errors", await count(L, {"level": {"$in": ["ERROR", "CRITICAL"]}})),
         ("Warnings", await count(L, {"level": "WARNING"})),
         ("Findings still open", await db[log_scans.FINDINGS].count_documents({"status": "open"})),
         ("Serious findings still open", await db[log_scans.FINDINGS].count_documents({"status": "open", "severity": {"$in": ["critical", "high"]}})),
-        ("Audit trail verification", {"ok": "passed", "incomplete": "INCOMPLETE", "failed": "FAILED"}.get(verified.get("status"), "not run on this server yet")),
+        ("Audit trail verification", verification),
     ]
     to = await log_scans.recipients(db)
     if not to:
@@ -298,13 +319,17 @@ async def weekly_summary(db, now: Optional[datetime] = None) -> int:
                      "AUDIT_ALERT_EMAILS is empty); it stays due", week)
         return 0
     rows = "".join(f"<tr><td>{html.escape(k)}</td><td align='right'><b>{html.escape(str(v))}</b></td></tr>" for k, v in numbers)
-    anchor = (verified.get("head") or {}).get("anchor")
+    head = verified.get("head") or {}
+    anchor = head.get("anchor") if not stale and verified.get("status") != "failed" else None
     payload = {"subject": f"TradeAPP audit and logs: week {week}",
                "html": f"<p>The last 7 days, to {local.strftime('%A %d %B %Y %H:%M')}.</p><table cellpadding='6'>{rows}</table>"
                        "<p>The full reports are in the admin cockpit under Audit and logs, Reports.</p>"
-                       + (f"<p>Audit trail anchor: <code>{html.escape(anchor)}</code><br><small>Keep this e-mail. The anchor is the "
-                          "newest seal on the trail. Entered under Audit and logs, Trail health, Verify against an anchor, it "
-                          "shows whether the trail was rewritten after this e-mail was sent.</small></p>" if anchor else "")}
+                       + (f"<p>Audit trail anchor, as of {html.escape(as_of or '')}: <code>{html.escape(anchor)}</code><br><small>Keep "
+                          "this e-mail. The anchor is the newest seal on the trail when it was last verified. Entered under Audit "
+                          "and logs, Trail health, Verify against an anchor, it shows whether the trail was rewritten after "
+                          "that.</small></p>" if anchor else
+                          "<p>No audit trail anchor this week: the trail has no recent verification that passed on this server."
+                          "</p>")}
     queued = 0
     async with docstore.transaction(db):  # the e-mails and the note that this week is done commit together
         for address in to:

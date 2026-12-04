@@ -49,68 +49,83 @@ export const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
 
 type Page<T> = { items: T[]; next_before?: number | null };
+type Loaded<T> = { key: string; items: T[]; next: number | null; error: string | null };
+type Answer<T> = { turn: number; key: string; page?: Page<T>; error?: any };
 
 /** A list from a paged admin endpoint: loads when it opens and whenever `params` change, appends on `more`, and keeps
  * the error. A failed load empties the list: old rows are never left on screen as if they matched the new filters.
  *
- * An answer is used only if it is still the one being waited for. Every load (opening, new filters, Refresh) takes
- * the next number in `turn`; an answer for an earlier turn, or for filters that have since changed, is dropped, so a
- * slow old response can never overwrite or add to the rows for the filters now on screen. One "Load more" runs at a
+ * One rule decides whose answer is used. Every load, whether from opening, new filters or Refresh, takes the next
+ * number in `turn` when it is sent, and its answer is applied only if that is still the newest number and the
+ * filters are still the ones it was sent for. So of any two loads the later one wins, whichever answers first, and a
+ * slow answer for old filters is dropped.
+ *
+ * What is on screen always belongs to the filters on screen: the rows, the "more" cursor and the error are stored
+ * with the filters they were loaded for, and read back only while those are current. Changing the filters therefore
+ * empties the list and forgets the old cursor at once, without waiting for the new answer. "Loading" is tied to the
+ * filters too, so a load left behind by a filter change can never keep the spinner on. One "Load more" runs at a
  * time, and rows already listed are not added twice. */
 export function usePaged<T = any>(path: string, params: Params) {
-  const [items, setItems] = useState<T[]>([]);
-  const [next, setNext] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const key = path + toQuery(params);
+  const [loaded, setLoaded] = useState<Loaded<T>>({ key, items: [], next: null, error: null });
+  const [busy, setBusy] = useState<{ key: string; token: object } | null>(null);
   const turn = useRef(0);
   const shown = useRef(key);  // the filters on screen now
-  const loadingMore = useRef(false);
-  useEffect(() => {
-    shown.current = key;
-    turn.current += 1;  // new filters: whatever was asked for before is no longer wanted
-  }, [key]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const request = useCallback((): Promise<Page<T>> => apiFetch(`${path}${toQuery({ ...params, limit: 50 })}`), [key]);
-  const apply = (res: Page<T>) => { setItems(res?.items || []); setNext(res?.next_before ?? null); setError(null); };
-  const fail = (e: any) => { setItems([]); setNext(null); setError(e?.message || "Couldn't load. Try again."); };
-  const opening = useLoadOnOpen<Page<T>>(request, { apply, fail });
+  const loadingMore = useRef<string | null>(null);
+  useEffect(() => { shown.current = key; }, [key]);
 
-  const reload = async () => {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const request = useCallback(async (): Promise<Answer<T>> => {
     const mine = (turn.current += 1);
-    const wanted = () => mine === turn.current && shown.current === key;
-    setBusy(true);
     try {
-      const res = await request();
-      if (wanted()) apply(res);
-    } catch (e) {
-      if (wanted()) fail(e);
-    } finally {
-      if (mine === turn.current) setBusy(false);
+      return { turn: mine, key, page: await apiFetch(`${path}${toQuery({ ...params, limit: 50 })}`) };
+    } catch (error) {
+      return { turn: mine, key, error };
     }
+  }, [key]);
+  const apply = (a: Answer<T>) => {
+    if (a.turn !== turn.current || a.key !== shown.current) return;  // a later load was sent, or the filters changed
+    if (a.error !== undefined) setLoaded({ key: a.key, items: [], next: null, error: a.error?.message || "Couldn't load. Try again." });
+    else setLoaded({ key: a.key, items: a.page?.items || [], next: a.page?.next_before ?? null, error: null });
   };
+  const opening = useLoadOnOpen<Answer<T>>(request, { apply });
+
+  const current = loaded.key === key;
+  const next = current ? loaded.next : null;
+  const working = async (work: () => Promise<void>) => {
+    const token = {};
+    setBusy({ key, token });
+    try { await work(); } finally { setBusy((b) => (b?.token === token ? null : b)); }
+  };
+  const reload = () => working(async () => { apply(await request()); });
   const more = async () => {
-    if (!next || loadingMore.current) return;
-    loadingMore.current = true;
+    if (next === null || loadingMore.current === key) return;
+    loadingMore.current = key;
     const mine = turn.current;
-    const wanted = () => mine === turn.current && shown.current === key;
-    setBusy(true);
     try {
-      const res: Page<T> = await apiFetch(`${path}${toQuery({ ...params, limit: 50, before: next })}`);
-      if (!wanted()) return;  // the filters changed, or the list was refreshed, while this page was on its way
-      setItems((prev) => {
-        const have = new Set(prev.map((row: any) => row?.id).filter((id) => id !== undefined && id !== null));
-        return [...prev, ...(res?.items || []).filter((row: any) => row?.id === undefined || row?.id === null || !have.has(row.id))];
+      await working(async () => {
+        const wanted = () => mine === turn.current && shown.current === key;
+        try {
+          const res: Page<T> = await apiFetch(`${path}${toQuery({ ...params, limit: 50, before: next })}`);
+          if (!wanted()) return;  // the filters changed, or the list was refreshed, while this page was on its way
+          setLoaded((prev) => {
+            if (prev.key !== key) return prev;
+            const have = new Set(prev.items.map((row: any) => row?.id).filter((id) => id !== undefined && id !== null));
+            const fresh = (res?.items || []).filter((row: any) => row?.id === undefined || row?.id === null || !have.has(row.id));
+            return { key, items: [...prev.items, ...fresh], next: res?.next_before ?? null, error: null };
+          });
+        } catch (e: any) {
+          if (wanted()) setLoaded((prev) => (prev.key === key ? { ...prev, error: e?.message || "Couldn't load more. Try again." } : prev));
+        }
       });
-      setNext(res?.next_before ?? null);
-    } catch (e: any) {
-      if (wanted()) setError(e?.message || "Couldn't load more. Try again.");
     } finally {
-      loadingMore.current = false;
-      if (mine === turn.current) setBusy(false);
+      if (loadingMore.current === key) loadingMore.current = null;
     }
   };
-  return { items, setItems, next, loading: opening || busy, error, reload, more };
+  const setItems = (change: T[] | ((items: T[]) => T[])) =>
+    setLoaded((prev) => (prev.key === key ? { ...prev, items: typeof change === "function" ? change(prev.items) : change } : prev));
+  return { items: current ? loaded.items : [], setItems, next, loading: opening || busy?.key === key,
+    error: current ? loaded.error : null, reload, more };
 }
 
 /** Whether this device can save a downloaded file from here. Only the web admin can. */

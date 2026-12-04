@@ -17,10 +17,22 @@ Tracking issue: #294. Built in six pull requests (#301, #302, #303, #306, #309 a
 ## How a change reaches the trail
 
 - **Data changes.** `docstore` calls the audit hook inside the same transaction as the write: a change cannot commit without its entry. This covers every write method, including a collection drop. A test runs each method and requires an entry.
-- **Named events.** `core/business_events.py` lists every business action (`cover.reduced`, `submission.repriced`, ...). `emit` writes one plain line with the record, the dealership and the values that matter. Events about access, credentials, accounts and reward balances (`SAME_TRANSACTION`) are emitted inside the transaction that makes the change, so the event and the change commit together or not at all; a test reads every call site. The rest are written straight after the change: if that write fails it is kept in memory and retried, and the change's own entry is on the trail either way.
+- **Named events.** `core/business_events.py` lists every business action (`cover.reduced`, `submission.repriced`, ...). `emit` writes one plain line with the record, the dealership and the values that matter. Events about access, credentials, accounts and reward balances (`SAME_TRANSACTION`) are **guaranteed**: each is emitted inside `async with business_events.change():`, so the event and the change commit together or not at all. That is enforced when the code runs: `emit` raises for one of these events outside a transaction, or where it could only be written after the commit, and the change rolls back. The rest are **not guaranteed** (#326): they are written straight after the change, and if that write fails it is kept in memory and retried. The change's own entry is on the trail either way.
 - **Requests.** `GovernanceMiddleware` records every non-GET request, every refusal (401/403) and every response that hands out a document, whatever its path is called. One exception: `POST /api/client-errors` is open to anyone and built for volume, so it is not written to the trail; each report is a system log line and each refusal is counted.
 - **Outside the middleware.** The origin gate, the size limit and the session-cookie check refuse requests before the middleware. They are counted in `core/edge_refusals.py`.
 - **Scripts and jobs.** A maintenance script runs through `governance.run_script` and writes as `script:<name>`. A background job runs through `core/job_loop.py` and writes under its own name.
+
+## Background jobs and economy mode
+
+Every repeating job runs through `core/job_loop.py`, which records each pass and tells the operations cockpit the job's real next run. In economy mode (development, where the database is meant to sleep when idle, #314) no job polls on a fixed interval. Each says what it needs:
+
+| Schedule | Jobs | In economy mode |
+| --- | --- | --- |
+| shared | retention sweeps, the hourly seal pass, daily verification, weekly summaries | The shared wake-up every six hours |
+| activity | sealing, the log scans | Sleep while nothing is written; run one interval after something is |
+| own deadline | the notice outbox, cover expiry | The next retry or the next cover falling due; a new notice wakes it at once |
+
+So an alert is not held back for six hours: a write wakes the scan, which runs within five minutes of it.
 
 ## The trail is append-only
 
@@ -29,11 +41,17 @@ Tracking issue: #294. Built in six pull requests (#301, #302, #303, #306, #309 a
 1. **A database trigger** refuses UPDATE, DELETE and TRUNCATE on the audit table and the seals. It stops a bug, a stray script or an accidental statement. It does not stop a deliberate one by whoever owns the tables: they can drop the trigger. Every verification reads the triggers actually in place (table, events, enabled, function body) and reports a missing or disabled one.
 2. **Maintenance** is the one door, for redaction and retention. The door is a setting the trigger reads, and any database session can set it. So the trigger keeps its own record: every statement it lets through adds a row to `tradeapp_audit_bypass`, a table that cannot be changed at all. `maintenance(db, reason)` writes a signed `audit.maintenance` event with its transaction id. Verification matches the two, and reports a change that was let through with no signed event. TRUNCATE is refused even in maintenance.
 3. **Seals.** A job seals each entry about a minute after it is written: a digest, chained to the seal before, with a running number, and signed over everything in the seal that can change. A signed checkpoint holds the newest seal. An hourly pass over the whole table seals entries that committed too late for the minute-by-minute pass.
-4. **Verification** runs daily over every seal and reports `failed`, `incomplete` or `ok`. It finds: an altered entry; a missing one; a broken chain; a forged digest or "removed" mark; seals cut from the end; all seals gone; a change with no signed maintenance event; a missing trigger. It is `incomplete`, not `ok`, when entries are overdue for a seal.
+4. **Verification** runs daily over every seal, on one snapshot of the database (so sealing or maintenance running beside it cannot produce a false result), and reports `failed`, `incomplete` or `ok`. It finds: an altered entry; a missing one; a broken chain; a forged digest or "removed" mark; seals cut from the end; all seals gone; a change with no signed maintenance event; a missing trigger. It is `incomplete`, not `ok`, when entries are overdue for a seal.
 
 **The seal key.** With `AUDIT_SEAL_KEY` set, signatures are HMAC-SHA256 with a secret the server holds and the database does not: rewriting the trail then needs both. Without it they are plain SHA-256, which catches an accident but could be recomputed by someone with database access; trail health says which. Set it before the first deploy and keep it only in the hosting platform's secrets.
 
-**The anchor.** No check inside a database can find a rollback of everything at once to an earlier, consistent state. So the newest seal is kept outside it, as `<number>:<chain value>`: in each server's memory, in the daily log line, and in the weekly e-mail. Trail health has "Verify against an anchor": paste one saved earlier, and it fails if the chain no longer contains it.
+**The anchor.** No check inside a database can find a rollback of everything at once to an earlier, consistent state. So the newest seal is kept outside it, as `<number>:<chain value>`: in each server's memory (updated only after a sealing pass commits, and never replaced by a different chain at the same number), in the daily log line (as its own field, so the console's masking of long tokens does not hide it), and in the weekly e-mail. Trail health has "Verify against an anchor": paste one saved earlier, and it fails if the chain no longer contains it.
+
+**Before production.** These are gates, not optional hardening. Trail health lists whichever are still open, and in production they are one standing finding:
+
+1. `AUDIT_SEAL_KEY` set. Without it, verification in production is `incomplete`, never `ok`.
+2. `AUDIT_GUARD_REQUIRED=true`.
+3. A separate owner role for the audit tables (#325).
 
 **What only the deployment can close.** The application's database role owns the audit tables, so it could drop the trigger. Giving the tables a separate owner role, with the application's role granted only INSERT and SELECT on them (and UPDATE/DELETE through maintenance), closes that; trail health shows whether it is open. `AUDIT_GUARD_REQUIRED=true` makes start-up fail if the trigger cannot be installed.
 
@@ -57,13 +75,14 @@ Tracking issue: #294. Built in six pull requests (#301, #302, #303, #306, #309 a
 `core/log_scans.py` runs twelve rules every five minutes, in three kinds: security, system failures and data handling. A finding stays open until an admin acknowledges it with a note. Thresholds are constants at the top of the file.
 
 - **One pass at a time, in one transaction.** A database lock lets one pass run across all servers; a second (another server, or "Scan now") is skipped and says so. Findings, the e-mails queued for them and each rule's place commit together.
-- **Each rule keeps its own place.** It moves only when the rule ran and its findings were stored. After downtime a rule reads on from where it stopped, oldest first. If there is more than one pass reads, it carries on next pass and is reported as behind. A count that hits its read limit is reported as capped. The Findings tab shows a scan that was not complete.
-- **E-mail.** Every open critical or high finding is owed to every active admin (and `AUDIT_ALERT_EMAILS`) until it has been queued for them. A finding shows whether its e-mail is queued, delivered or undeliverable.
+- **Each rule keeps its own place** in each stream of events it reads: a time and a record id, so any number of events with one timestamp are each read once. It moves only when the rule ran and its findings were stored. Nothing is re-read between passes, so nothing is counted twice. A pass reads only events at least 30 seconds old, so one that commits a little late is not read past. After downtime a rule reads on from where it stopped, oldest first. If there is more than one pass reads, it carries on next pass and is reported as behind.
+- **Rules over a fixed window** (failed sign-ins, error counts, downloads) are run once for each window missed while scans were not running, up to 48; more than that is reported. A count that hits its read limit is reported as capped. The Findings tab shows a scan that was not complete.
+- **E-mail.** Every critical or high finding is owed to every active admin (and `AUDIT_ALERT_EMAILS`) until it has been queued for them, oldest first, whether or not it has been acknowledged. Each recipient's delivery is kept on the finding and follows the outbox: queued, delivered, undeliverable, or unknown if the outbox row is gone.
 - **Counters in a server's memory** (lost events, refusals before the audit layer) are compared with that server's own previous reading, so a restart or a second server cannot hide new failures.
 
 ## Reports
 
-`core/audit_reports.py`: activity, sign-in and access, data handling, admin actions and system health, for any period up to a year, as tables and CSV. Each column says what it counts: requests carried out are counted apart from requests refused or failed, and deletions count records, not audit entries (a bulk delete is one entry for many records). A weekly summary is e-mailed from Monday morning; a server that was down on Monday sends it when it is back. It carries the trail's anchor.
+`core/audit_reports.py`: activity, sign-in and access, data handling, admin actions and system health, for any period up to a year, as tables and CSV. Each column says what it counts: requests carried out are counted apart from requests refused or failed, and deletions count records, not audit entries (a bulk delete is one summary entry for many records; its per-record entries are not counted again). A weekly summary is e-mailed from Monday morning; a server that was down on Monday sends it when it is back. It carries the trail's anchor.
 
 ## The admin screen
 

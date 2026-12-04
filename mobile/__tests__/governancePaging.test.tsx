@@ -96,4 +96,43 @@ describe("paged admin lists", () => {
     expect(ids(result)).toEqual([]);
     expect(result.current.error).toBe("The server is not answering.");
   });
+
+  test("changing the filters empties the list and stops the spinner belonging to a load that was left behind", async () => {
+    const { result, rerender } = await renderHook(({ event }: { event: string }) => usePaged("/api/admin/audit", { event }), { initialProps: { event: "a" } });
+    await waitFor(() => expect(asked("event=a")).toHaveLength(1));
+    await answer(asked("event=a")[0], page(["a-1", "a-2"], 40));
+    expect(result.current.loading).toBe(false);
+    let slowRefresh: Promise<void> = Promise.resolve(), slowMore: Promise<void> = Promise.resolve();
+    await act(async () => { slowRefresh = result.current.reload(); });           // a refresh that will answer late
+    expect(result.current.loading).toBe(true);
+    await rerender({ event: "b" });                                               // the filters change under it
+    expect(ids(result)).toEqual([]);                                              // the old rows are gone at once
+    expect(result.current.next).toBeNull();                                       // and so is the old "more" cursor
+    await waitFor(() => expect(asked("event=b")).toHaveLength(1));
+    await answer(asked("event=b")[0], page(["b-1"], 30));
+    expect(result.current.loading).toBe(false);                                   // not held on by the refresh left behind
+    expect(ids(result)).toEqual(["b-1"]);
+    await act(async () => { slowMore = result.current.more(); });                 // Load more works on the new list straight away
+    expect(asked("event=b").filter((w) => w.path.includes("before=30"))).toHaveLength(1);
+    await answer(asked("event=a")[1], page(["a-late"]));                          // the old refresh finally answers
+    await act(async () => { await slowRefresh; });
+    expect(ids(result)).toEqual(["b-1"]);
+    expect(result.current.loading).toBe(true);                                    // still loading: the new list's own "more"
+    await answer(asked("before=30")[0], page(["b-2"]));
+    await act(async () => { await slowMore; });
+    expect(ids(result)).toEqual(["b-1", "b-2"]);
+    expect(result.current.loading).toBe(false);
+  });
+
+  test("a refresh sent after the opening load wins even when the opening load answers last", async () => {
+    const { result } = await renderHook(() => usePaged("/api/admin/audit", { event: "a" }));
+    await waitFor(() => expect(asked("event=a")).toHaveLength(1));
+    let refresh: Promise<void> = Promise.resolve();
+    await act(async () => { refresh = result.current.reload(); });   // pressed before the first load came back
+    await answer(asked("event=a")[1], page(["newer"]));
+    await answer(asked("event=a")[0], page(["older"]));              // the opening load answers afterwards
+    await act(async () => { await refresh; });
+    expect(ids(result)).toEqual(["newer"]);
+    expect(result.current.loading).toBe(false);
+  });
 });

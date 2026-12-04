@@ -113,4 +113,17 @@ describe("wide web admin layout", () => {
     await render(<Layout />);
     expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: true });
   });
+
+  test("the findings count is re-read each minute, and in economy mode only on navigation, so an open tab doesn't keep the database awake", () => {
+    const { findingsRefreshMs } = require("@/src/features/admin-shell/AdminShell");
+    const flag = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+    try {
+      delete process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+      expect(findingsRefreshMs()).toBe(60000);
+      process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "true";
+      expect(findingsRefreshMs()).toBeNull();
+    } finally {
+      if (flag === undefined) delete process.env.EXPO_PUBLIC_APP_ECONOMY_MODE; else process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = flag;
+    }
+  });
 });

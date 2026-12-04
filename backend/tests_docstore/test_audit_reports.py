@@ -152,7 +152,8 @@ def test_the_weekly_summary_catches_up_after_downtime_and_stays_due_with_nobody_
         monkeypatch.setattr(notify_outbox, "db", db)
         monkeypatch.setattr(notify_outbox, "kick", lambda: None)
         monkeypatch.setattr(audit_integrity, "STATE", {**audit_integrity.STATE, "last_verify": {
-            "status": "ok", "ok": True, "head": {"anchor": "42:" + "a" * 64}}})
+            "status": "ok", "ok": True, "at": (datetime(2026, 12, 9, 5, 0, tzinfo=timezone.utc)).isoformat(),  # that Wednesday morning
+            "head": {"anchor": "42:" + "a" * 64}}})
         monday = datetime(2026, 12, 7, 6, 0, tzinfo=timezone.utc)  # 08:00 Monday in Johannesburg
         friday_before = monday - timedelta(days=3)
         await db.audit_events.insert_one({"id": "b1", "at": (monday + timedelta(days=1)).isoformat(), "op": "bulk_delete", "count": 60})
@@ -174,4 +175,40 @@ def test_the_weekly_summary_catches_up_after_downtime_and_stays_due_with_nobody_
     assert [m["payload"]["subject"] for m in mail] == ["TradeAPP audit and logs: week 2026-W50", "TradeAPP audit and logs: week 2026-W51"]
     body = mail[0]["payload"]["html"]
     assert "Records deleted</td><td align='right'><b>61</b>" in body  # the 60 in the bulk delete, and the one
-    assert "Audit trail verification</td><td align='right'><b>passed</b>" in body and "42:" + "a" * 64 in body  # the anchor, kept outside the database
+    assert "Audit trail verification</td><td align='right'><b>passed (" in body  # with when it was checked
+    assert "Audit trail anchor, as of " in body and "42:" + "a" * 64 in body  # the anchor, kept outside the database
+    assert "OUT OF DATE" in mail[1]["payload"]["html"] and "No audit trail anchor this week" in mail[1]["payload"]["html"]  # a week-old check is not passed off as current
+
+
+def test_a_bulk_change_is_counted_once_however_it_is_stored(monkeypatch):
+    """Real bulk changes through the data layer: a summary entry plus one entry per record (#285). 60 deleted is 60."""
+    async def scenario(db, governance):
+        from core import audit_reports, notify_outbox
+        monkeypatch.setattr(notify_outbox, "db", db)
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        with governance.system_actor("cover-expiry"):
+            await db.covers.insert_many([{"id": f"c{i}", "n": 0} for i in range(60)])
+            await db.covers.update_many({}, {"$set": {"n": 1}})          # 60 updated: a summary and 60 entries
+            await db.covers.delete_many({})                              # 60 deleted: a summary and 60 entries
+            await db.notes.insert_many([{"id": f"n{i}"} for i in range(3)])
+            await db.notes.delete_one({"id": "n0"})                      # an ordinary single delete
+            await db.notes.delete_many({})                               # two more, under the bulk threshold
+            monkeypatch.setattr(governance, "BULK_VALUES_MAX", 70)
+            await db.big.insert_many([{"id": f"b{i}"} for i in range(80)])
+            await db.big.delete_many({})                                 # 80 deleted: summary only, values not kept
+            await db.scratch.insert_many([{"id": f"s{i}"} for i in range(5)])
+            await db.scratch.drop()                                      # 5 dropped
+        stored = await db.audit_events.count_documents({"collection": "covers", "op": "delete"})
+        report = await audit_reports.run(db, "data_handling")
+        activity = await audit_reports.run(db, "activity")
+        s, u = audit_reports.period(None, None)
+        weekly = await audit_reports._records(db, f"doc->>'op' IN ('delete','bulk_delete','drop') AND {audit_reports.NOT_BULK_DETAIL}", s, u)
+        return stored, section(report, "Deletions, by person and record type"), section(activity, "Work done by background jobs and scripts"), weekly
+
+    stored, deletions, work, weekly = run(monkeypatch, scenario)
+    assert stored == 60  # the per-record entries are on the trail
+    by = {(r[1], r[2]): r[3] for r in deletions}
+    assert by == {("covers", "bulk_delete"): 60, ("notes", "delete"): 3, ("big", "bulk_delete"): 80, ("scratch", "drop"): 5}
+    assert weekly == 60 + 3 + 80 + 5  # not 208: the 60 per-record entries are not counted again
+    done = {r[1]: r[2] for r in work}
+    assert done["covers"] == 60 + 60 + 60  # inserted, updated, deleted: each record once per change
