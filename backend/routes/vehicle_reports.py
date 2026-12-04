@@ -141,9 +141,10 @@ async def order_submission_report(
     # backend gates defensively too.
     supported_makes = catalog.get("supported_makes")
     if supported_makes:
-        make = (sub.get("make_name") or sub.get("make") or "").upper().strip()
-        if make not in [s.upper() for s in supported_makes]:
-            raise HTTPException(400, f"This report is only available for {', '.join(supported_makes)} vehicles.")
+        shown = (sub.get("make_name") or sub.get("make") or "").strip()
+        if shown.upper() not in [s.upper() for s in supported_makes]:
+            raise HTTPException(400, f"{catalog.get('name') or 'This report'} isn't available for "
+                                     f"{shown or 'this'} vehicles. Nothing was ordered or charged.")
 
     if payload.type not in _LIVE_SUBMISSION_REPORTS:
         # The remaining catalogue types only had a mock generator behind them: never sell mock data.
