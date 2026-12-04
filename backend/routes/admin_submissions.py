@@ -5,6 +5,7 @@ import re
 import uuid
 from typing import Literal, Optional
 
+import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -14,6 +15,7 @@ from core.config import ARCHIVE_AFTER_DAYS, logger
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push, send_push_gated
+from core.rewards import points_already_spent
 from core.util import now_utc
 from core.vin import clean_vin
 
@@ -363,15 +365,20 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     if not sub:
         raise HTTPException(404, "Submission not found")
     # The submission and everything that belongs to it move to the trash together, so a restore brings
-    # back its report orders, cover offers, stock record and reward points as they were.
-    entry = await trash.move_to_trash(
-        db, "submissions", {"id": sub_id},
-        label=f"Submission {sub.get('reference')} · {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}",
-        reason="Deleted by an admin",
-        related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
-                 ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
-                 ("reward_ledger", {"sub_id": sub_id})],
-    )
+    # back its report orders, cover offers, stock record and reward points as they were. A point already
+    # spent on a voucher can't be taken back, so that submission stays (owner's decision, #230).
+    async with docstore.transaction(db):
+        if await points_already_spent(sub_id):
+            raise HTTPException(409, "A reward point from this submission has already been spent on a voucher, "
+                                     "so it can't be deleted.")
+        entry = await trash.move_to_trash(
+            db, "submissions", {"id": sub_id},
+            label=f"Submission {sub.get('reference')} · {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}",
+            reason="Deleted by an admin",
+            related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
+                     ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
+                     ("reward_ledger", {"sub_id": sub_id})],
+        )
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
