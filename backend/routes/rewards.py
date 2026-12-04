@@ -189,7 +189,7 @@ async def rewards_redeem(
     if not desired_email:
         raise HTTPException(400, "A delivery email is required")
     key = (idempotency_key or "").strip() or None
-    async with docstore.transaction(db):
+    async with business_events.change():
         # One redemption at a time per user: two taps or two servers queue here instead of both passing the
         # balance check. Held until the transaction ends.
         await docstore.lock(balance_lock(current["id"]))
@@ -308,7 +308,7 @@ async def admin_fulfill_redemption(
     # Issued, its audit entry and the dealer's notices commit together, or none of them (#243). The notices are the
     # durable outbox's (delivered at least once): a push that it is issued, and the code by email to the address
     # the dealer asked for (owner's decision, #230).
-    async with docstore.transaction(db):
+    async with business_events.change():
         res = await db.reward_redemptions.update_one(
             {"id": redemption_id, "status": "pending"},
             {"$set": {
@@ -361,7 +361,7 @@ async def admin_reject_redemption(
     if r.get("status") != "pending":
         raise HTTPException(400, f"Cannot reject a {r.get('status')} redemption")
     reason = (payload.admin_note or "").strip() or "Rejected by admin"
-    async with docstore.transaction(db):  # rejected and refunded together, or neither (#243)
+    async with business_events.change():  # rejected and refunded together, or neither (#243)
         res = await db.reward_redemptions.update_one(
             {"id": redemption_id, "status": "pending"},
             {"$set": {
@@ -554,7 +554,7 @@ async def admin_grant_reward_points(
     }
     # A debit takes the same lock as a redemption and checks the balance after it, in one transaction with the
     # write, so a debit racing a redemption or another debit can't take the balance below 0 (#243).
-    async with docstore.transaction(db):
+    async with business_events.change():
         await docstore.lock(balance_lock(payload.user_id))
         if delta < 0:
             current_balance = await get_user_reward_balance(payload.user_id)

@@ -13,7 +13,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { popupBackdrop } from "@/src/theme/popup";
 import { body, heading } from "../fonts";
 import { useTokens } from "../tokens";
-import { Btn, Field } from "../ui";
+import { Btn, PasswordField } from "../ui";
 import { passwordProblem } from "./model";
 
 const EMPTY = { current: "", next: "", confirm: "" };
@@ -61,7 +61,7 @@ export function PasswordChange({ visible, onClose }: { visible: boolean; onClose
   const field = (k: keyof typeof EMPTY, label: string, auto: "current-password" | "new-password") => (
     <View style={{ gap: 6 }}>
       <Text style={[body(500), s.label, { color: t.muted }]}>{label}</Text>
-      <Field value={form[k]} onChangeText={set(k)} secureTextEntry autoCapitalize="none" autoComplete={auto}
+      <PasswordField value={form[k]} onChangeText={set(k)} autoComplete={auto}
         textContentType={auto === "current-password" ? "password" : "newPassword"} editable={!busy}
         onSubmitEditing={() => { void save(); }} accessibilityLabel={label} testID={`password-${k}`} />
     </View>

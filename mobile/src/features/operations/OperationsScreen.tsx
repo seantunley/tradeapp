@@ -14,6 +14,7 @@ import { OverviewView } from "./views/OverviewView";
 import { PerformanceView } from "./views/PerformanceView";
 import { ProtectionView } from "./views/ProtectionView";
 import { RunbooksView } from "./views/RunbooksView";
+import { ScanView } from "./views/ScanView";
 import { SecurityView } from "./views/SecurityView";
 import { SystemView } from "./views/SystemView";
 import { ThresholdsView } from "./views/ThresholdsView";
@@ -21,13 +22,14 @@ import { TopologyView } from "./views/TopologyView";
 import { TrendsView } from "./views/TrendsView";
 
 type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | "performance" | "trends" | "infrastructure"
-  | "security" | "protection" | "runbooks" | "thresholds";
+  | "scans" | "security" | "protection" | "runbooks" | "thresholds";
 
 const NAV: { group: string; items: [View_, string, IconName][] }[] = [
   { group: "Monitor", items: [["overview", "Overview", "grid-outline"], ["incidents", "Incidents", "alert-circle-outline"],
     ["endpoints", "Endpoints", "git-branch-outline"], ["topology", "Topology & flows", "git-network-outline"],
     ["database", "Database", "server-outline"], ["performance", "Performance", "speedometer-outline"],
-    ["trends", "Trends", "trending-up-outline"], ["infrastructure", "Infrastructure", "cube-outline"]] },
+    ["trends", "Trends", "trending-up-outline"], ["infrastructure", "Infrastructure", "cube-outline"],
+    ["scans", "Disc scans", "scan-outline"]] },
   { group: "Protect", items: [["security", "Security", "shield-outline"], ["protection", "Encryption & backups", "lock-closed-outline"]] },
   { group: "Operate", items: [["runbooks", "Runbooks", "book-outline"], ["thresholds", "Thresholds", "options-outline"]] },
 ];
@@ -108,6 +110,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
       {view === "performance" ? <PerformanceView ops={ops} /> : null}
       {view === "trends" ? <TrendsView /> : null}
       {view === "infrastructure" ? <SystemView ops={ops} /> : null}
+      {view === "scans" ? <ScanView /> : null}
       {view === "security" ? <SecurityView /> : null}
       {view === "protection" ? <ProtectionView /> : null}
       {view === "runbooks" ? <RunbooksView openView={open} /> : null}

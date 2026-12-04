@@ -61,6 +61,7 @@ async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
     try:
         async with docstore.transaction(db):  # a savepoint inside the caller's transaction
             await db[COLL].insert_one(doc)
+        docstore.after_commit(_nudge)  # the worker wakes once the caller's change (and this row) is committed
         return True
     except DuplicateKeyError:
         return False
@@ -173,7 +174,34 @@ def kick() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
+_wake: Optional[asyncio.Event] = None
+
+
+def _nudge() -> None:
+    """A notice was queued: the worker drains now instead of at its next sweep."""
+    if _wake is not None:
+        _wake.set()
+
+
+async def _next_wait() -> float:
+    """How long the worker sleeps: EVERY_S, or in economy mode until the earliest pending notice is due (a retry's
+    back-off), else the shared wake-up. An idle outbox then never touches the database, so Neon can suspend; a new
+    notice wakes the worker itself (_nudge)."""
+    from core import economy
+    if not economy.enabled():
+        return EVERY_S
+    wait = economy.until_shared_wake()
+    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).to_list(1)
+    if first:
+        due = (datetime.fromisoformat(first[0]["next_at"]) - _now()).total_seconds()
+        wait = min(wait, max(EVERY_S, due))  # a backlog or a leased send: keep sweeping while there is work
+    return wait
+
+
 async def run_forever() -> None:
     """The worker, started once at server start (server.py)."""
+    global _wake
     from core import job_loop
-    await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger)  # a failed pass is logged; the worker lives on
+    _wake = asyncio.Event()  # a notice queued while a pass runs, or after it, wakes the next wait (_nudge)
+    # A tracked job: a failed pass is logged and the worker lives on. The wait is _next_wait's answer.
+    await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)

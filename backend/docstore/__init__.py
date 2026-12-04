@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import contextlib
+import inspect
 import json
 import logging
 import os
@@ -146,6 +147,48 @@ _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.C
 _AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
 
 
+_AFTER_TASKS: set = set()  # after-commit steps started outside a transaction, kept until they finish
+
+
+def _finished(task) -> None:
+    _AFTER_TASKS.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        logging.getLogger(__name__).error("An after-commit step failed; the transaction itself is committed",
+                                          exc_info=(type(task.exception()), task.exception(), task.exception().__traceback__))
+
+
+def after_commit(fn) -> None:
+    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback.
+
+    Registered inside a savepoint, it runs only if that savepoint is kept and the outer transaction commits. `fn`
+    may be a plain function (a wake-up) or return an awaitable (a write that must follow the change but cannot be
+    part of it): after a commit the awaitable is awaited before transaction() returns; called outside a transaction
+    it is started as a task. An exception from either kind is logged, never raised: the change is already committed."""
+    pending = _AFTER_COMMIT.get()
+    if pending is not None:
+        pending.append(fn)
+        return
+    try:
+        result = fn()
+        if inspect.isawaitable(result):
+            task = asyncio.ensure_future(result)
+            _AFTER_TASKS.add(task)
+            task.add_done_callback(_finished)
+    except Exception:
+        logging.getLogger(__name__).exception("An after-commit step failed; nothing was waiting on it")
+
+
+async def _run_committed(callbacks: list) -> None:
+    """The transaction has committed and its connection is back in the pool: run what was waiting on it, in order."""
+    for fn in callbacks:
+        try:
+            result = fn()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            logging.getLogger(__name__).exception("An after-commit step failed; the transaction itself is committed")
+
+
 @contextlib.asynccontextmanager
 async def _acquire(pool):
     """A connection for one operation: the surrounding transaction's, or a fresh one from the pool."""
@@ -203,44 +246,33 @@ async def transaction(db: "Database"):
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
-        mine: list = []
-        callbacks = _AFTER_COMMIT.set(mine)
+        # A savepoint keeps its own after_commit callbacks and hands them to its parent only once it is released:
+        # rolled back (even if the caller catches the error and commits the rest), they never run.
+        parent, mine = _AFTER_COMMIT.get(), []
+        hooks = _AFTER_COMMIT.set(mine)
         try:
             async with outer.transaction():
                 yield
         finally:
-            _AFTER_COMMIT.reset(callbacks)
-        # reached only when the savepoint was kept: its callbacks now wait for the outer transaction
-        waiting = _AFTER_COMMIT.get()
-        if waiting is not None:
-            waiting.extend(mine)
+            _AFTER_COMMIT.reset(hooks)
+        if parent is not None:
+            parent.extend(mine)
+        else:  # a connection set by hand (scripts/import_mongo_export.py), not by transaction(): nothing to wait for
+            for fn in mine:
+                after_commit(fn)
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
-    mine = []
+    committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
         async with conn.transaction():
-            token, callbacks = _TX_CONN.set(conn), _AFTER_COMMIT.set(mine)
+            token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
             try:
                 yield
             finally:
                 _TX_CONN.reset(token)
-                _AFTER_COMMIT.reset(callbacks)
-    # committed, and the connection is back in the pool: a rolled-back transaction never gets here
-    for callback in mine:
-        try:
-            await callback()
-        except Exception:
-            logging.getLogger("docstore").exception("An after-commit step failed; the transaction itself is committed")
-
-
-def after_commit(callback) -> None:
-    """Inside transaction(): run `await callback()` once the outermost transaction has committed, and not at all if
-    it (or the savepoint this was called in) rolls back. For work that must follow a change but can't be part of it."""
-    waiting = _AFTER_COMMIT.get()
-    if waiting is None:
-        raise RuntimeError("docstore.after_commit() must be called inside docstore.transaction()")
-    waiting.append(callback)
+                _AFTER_COMMIT.reset(hooks)
+    await _run_committed(committed)
 
 
 async def prepare(db: "Database", names) -> None:

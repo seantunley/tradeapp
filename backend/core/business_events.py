@@ -9,16 +9,23 @@ not at all; outside one it never raises (a failed write is kept in memory and wr
 
 That second kind is best effort: the change itself is always on the trail (its own entry is written in the same
 transaction as the change, by the data layer), but its named line could be lost if the server stopped before the
-retry. For changes to who can do what, that is not good enough, so the events in SAME_TRANSACTION must be emitted
-inside the transaction that makes the change. A test reads every call site and fails if one is not; `emit` also
-logs an ERROR if it is ever reached outside a transaction.
+retry. Those events are NOT guaranteed (#326).
+
+For changes to who can do what, that is not good enough. The events in SAME_TRANSACTION are guaranteed: each is
+emitted inside `async with business_events.change():`, which opens the audit table and then the transaction, so the
+event is written on the change's own connection and both commit or neither does. This is enforced when the code
+runs, not only by reading it: `emit` raises for one of these events outside a transaction, or where the event could
+only be written after the commit, and that rolls the change back. A test also reads every call site.
 
 EVENTS is the whole list: the admin screen's filter is built from it (GET /api/admin/audit/events), and a test
 fails if code emits a name that isn't here."""
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import Optional
+
+import docstore
 
 from core.db import db
 
@@ -46,7 +53,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "report.ordered": ("Reports", "A paid vehicle report was ordered"),
     "user.created": ("Users and dealers", "A user account was created"),
     "user.changed": ("Users and dealers", "An admin changed a user's details"),
-    "user.password_set": ("Users and dealers", "An admin set a user's password"),
+    "admin.dealer_password_reset": ("Users and dealers", "An admin reset a dealer's password"),
     "user.activated": ("Users and dealers", "A user was allowed to sign in"),
     "user.deactivated": ("Users and dealers", "A user was stopped from signing in"),
     "user.archived": ("Users and dealers", "A user was archived"),
@@ -73,11 +80,22 @@ EVENTS: dict[str, tuple[str, str]] = {
 # Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
 SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
-    "user.created", "user.changed", "user.password_set", "user.activated", "user.deactivated", "user.archived",
+    "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
     "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
     "account.deleted", "auth.password_reset",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
 })
+
+
+@contextlib.asynccontextmanager
+async def change():
+    """A change that must be recorded with its named event: `async with business_events.change(): <write>; emit(...)`.
+    The audit table is opened first (in a process that has not used it yet that needs a connection of its own, which
+    a transaction already holding one could wait on forever), then one transaction holds the write and the event."""
+    import governance
+    await docstore.prepare(db, [governance.AUDIT_COLLECTION])
+    async with docstore.transaction(db):
+        yield
 
 
 async def emit(event: str, summary: str, collection: str, entity_id: Optional[str], *,
@@ -85,15 +103,13 @@ async def emit(event: str, summary: str, collection: str, entity_id: Optional[st
     """Record one named event about one record. `details` holds the few values worth reporting on (prices, the
     field that changed): never a secret, and it is sanitised like every audit entry."""
     import governance
-    import docstore
     if event not in EVENTS:  # recorded anyway: losing the event would be worse than an unlisted name
         logger.error("Business event %s is not listed in core/business_events.EVENTS", event)
-    if event in SAME_TRANSACTION and docstore._TX_CONN.get() is None:  # recorded anyway, best effort, and said
-        logger.error("Business event %s must be emitted inside the transaction that makes the change", event)
     # The app's own database, the one the change itself is written to: inside a transaction the event must ride on
     # that transaction's connection.
     await governance.record(event, summary[:300], entity_type=collection, entity_id=entity_id,
-                            dealership_id=dealership_id, details=details, db=db)
+                            dealership_id=dealership_id, details=details, db=db,
+                            must_commit_with_change=event in SAME_TRANSACTION)
 
 
 def rand(value) -> str:

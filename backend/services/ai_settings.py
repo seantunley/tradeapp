@@ -57,6 +57,10 @@ CLAUDE_MODELS: list[tuple[str, str]] = [
     ("claude-sonnet-5-5", "Claude Sonnet 5.5 (faster, lower cost)"),
     ("claude-haiku-5-5", "Claude Haiku 5.5 (fastest, lowest cost)"),
 ]
+# Licence-disc photo reading runs on Gemini (GEMINI_API_KEY), outside the text-AI providers above. Its model is
+# `models.gemini` in this document when set, else GEMINI_MODEL, else this. Google retired gemini-2.5-flash
+# (shutdown 1 December 2026); 3.8 Flash is its current stable Flash model.
+VISION_DEFAULT_MODEL = "gemini-3.8-flash"
 
 # What the text AI may be used for, and the data each sends. Only these run on the subscription provider; a call
 # without one of them is refused there (llm_compat). Each sends vehicle data only: make, model, year, mileage,
@@ -133,6 +137,12 @@ async def load() -> dict:
     doc.setdefault("generation", 0)
     doc["models"] = {**DEFAULT_MODELS, **(doc.get("models") or {})}
     return doc
+
+
+async def vision_model() -> str:
+    """The Gemini model that reads licence-disc photos (see VISION_DEFAULT_MODEL)."""
+    stored = (((await db[COLLECTION].find_one({"id": DOC_ID}, {"_id": 0})) or {}).get("models") or {}).get("gemini")
+    return stored or os.environ.get("GEMINI_MODEL", "").strip() or VISION_DEFAULT_MODEL
 
 
 async def save(fields: dict, *, bump=None) -> None:

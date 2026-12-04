@@ -11,7 +11,7 @@ import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
@@ -41,6 +41,8 @@ class DealerEditRequest(BaseModel):
 
 class DealerPasswordReset(BaseModel):
     new_password: Optional[str] = None  # empty: the server generates a strong one and returns it once
+    # The admin the app asked for (#252): a reset sent after the device's session changed hands is refused unchanged.
+    expected_actor_id: Optional[str] = Field(default=None, max_length=100)
 
 
 class DealerActiveToggle(BaseModel):
@@ -110,7 +112,7 @@ async def admin_create_dealership(
         "created_at": now_utc(),
         "created_by_admin_id": current["id"],
     }
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.dealerships.insert_one(doc)
         await business_events.emit("dealership.created", f"Dealership {doc.get('name')} created", "dealerships", doc.get("id"),
                                    dealership_id=doc.get("id"))
@@ -170,7 +172,7 @@ async def admin_update_dealership(
     unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03
     updates["updated_at"] = now_utc()
     await docstore.prepare(db, ("dealerships", "users"))
-    async with docstore.transaction(db):  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
+    async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
         await docstore.lock("dealership-write:" + dealership_id)
         await recheck_admin(current)  # the dealership lock, then the admin row: the order write_guard takes
         await db.dealerships.update_one({"id": dealership_id}, {"$set": updates, **({"$unset": unset} if unset else {})})
@@ -261,7 +263,7 @@ async def admin_add_user_to_dealership(
         "created_by_admin_id": current["id"],
     }
     try:
-        async with docstore.transaction(db):  # the user and its named event are recorded together, or neither is (#282)
+        async with business_events.change():  # the user and its named event are recorded together, or neither is (#282)
             await db.users.insert_one(user_doc)
             await business_events.emit("user.created", f"User created in dealership {dealership_id} as {user_doc.get('role')}",
                                        "users", user_doc.get("id"), dealership_id=dealership_id, role=user_doc.get("role"))
@@ -389,7 +391,7 @@ async def admin_edit_dealer(
     if not updates:
         raise HTTPException(400, "No fields provided to update")
 
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one({"id": dealer_id}, {"$set": updates})
         fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
         await business_events.emit("user.changed", "User details changed: " + ", ".join(sorted(updates)), "users", dealer_id,
@@ -403,17 +405,29 @@ async def admin_reset_dealer_password(
     payload: DealerPasswordReset,
     current: dict = Depends(require_admin),
 ):
+    if payload.expected_actor_id and payload.expected_actor_id != current["id"]:
+        raise HTTPException(409, "This reset was asked for by another account, so nothing was changed.")
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     new_password = payload.new_password or secrets.token_urlsafe(12)  # 16 characters, 96 random bits
     if payload.new_password:
         await validate_new_password(new_password)
-    new_hash = await asyncio.to_thread(hash_password, new_password)  # before the transaction: it is slow on purpose
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    new_hash = await asyncio.to_thread(hash_password, new_password)
+    await docstore.prepare(db, ("users",))
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        # The checks above took time (breach lookup, hashing). Under the rows' locks, as they are now: this admin's
+        # session still current and the account still an admin (recheck_admin), then the target still a dealer.
+        # A sign-out, demotion or lock of the admin, or a change of the target, either committed before and is seen
+        # here, or waits for this reset to commit.
+        await recheck_admin(current)
+        target = (await db.users.find_locked({"id": dealer_id}) or [None])[0]
+        if not target or target.get("role") != "dealer":
+            raise HTTPException(409, "This account changed while the password was being reset, so nothing was changed.")
         await db.users.update_one({"id": dealer_id}, end_sessions({"$set": {"password_hash": new_hash}}))
-        await business_events.emit("user.password_set", "An admin set this user's password; their sessions ended", "users",
-                                   dealer_id, dealership_id=user.get("dealership_id"), generated=not payload.new_password)
+        await business_events.emit("admin.dealer_password_reset", "An admin reset a dealer's password; their sessions ended",
+                                   "users", dealer_id, dealership_id=target.get("dealership_id"),
+                                   generated=not payload.new_password)
     await login_guard.clear(user["email"])
     return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
 
@@ -429,7 +443,7 @@ async def admin_toggle_dealer_active(
         raise HTTPException(404, "Dealer not found")
     # Suspending ends every session; reactivating doesn't revive them (a fresh sign-in is needed).
     change = {"$set": {"active": bool(payload.active)}}
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one({"id": dealer_id}, change if payload.active else end_sessions(change))
         await business_events.emit("user.activated" if payload.active else "user.deactivated",
                                    "User allowed to sign in" if payload.active else "User stopped from signing in; sessions ended",
@@ -502,7 +516,7 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
             f"Dealer has {sub_count} submission(s). Archive them instead to keep their history.",
         )
     await docstore.prepare(db, ("users", "trash"))
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
                                           reason="Removed by an admin")
         await business_events.emit("user.deleted", "User moved to the trash by an admin", "users", dealer_id,
@@ -518,7 +532,7 @@ async def admin_archive_dealer(dealer_id: str, current: dict = Depends(require_a
         raise HTTPException(404, "Dealer not found")
     ts = now_utc()
     sub_count = await db.submissions.count_documents({"dealer_id": dealer_id})
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one(
             {"id": dealer_id},
             end_sessions({"$set": {"archived_at": ts, "active": False}}),
@@ -539,7 +553,7 @@ async def admin_restore_dealer(dealer_id: str, current: dict = Depends(require_a
     # Back to active, unless their whole dealership is suspended (it is then restored with the dealership).
     dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
     suspended = dship.get("active") is False
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one(
             {"id": dealer_id},
             {"$set": {"archived_at": None, "active": not suspended, **({"disabled_by_dealership": True} if suspended else {})}},

@@ -90,7 +90,7 @@ function pushNotice(data) {
     title: typeof d.title === "string" && d.title ? d.title.slice(0, 80) : PUSH_FALLBACK.title,
     options: {
       body: typeof d.body === "string" && d.body ? d.body.slice(0, 200) : PUSH_FALLBACK.body,
-      icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", tag: id || "tradeapp", data: { event_id: id },
+      icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", tag: id || "tradeapp", data: { event_id: id },
     },
   };
 }

@@ -1,0 +1,11 @@
+#!/bin/sh
+# No PDF is ever committed to this public repository (owner's rule), even with `git add --force`.
+# Enabled per clone with:  git config core.hooksPath .githooks
+pdfs=$(git diff --cached --name-only --diff-filter=ACMR | grep -i '\.pdf$')
+if [ -n "$pdfs" ]; then
+  echo "Commit refused: PDFs must not go to GitHub (this repository is public):" >&2
+  echo "$pdfs" | sed 's/^/  /' >&2
+  echo "Unstage them with: git restore --staged <file>" >&2
+  exit 1
+fi
+exit 0

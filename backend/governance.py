@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import collections
+
+from core import economy  # the shared wake-up in economy mode
 import contextvars
 import logging
 import os
@@ -186,6 +188,10 @@ def mask_query(target: str) -> str:
     return path + "?" + "&".join(part.split("=", 1)[0] + "=*" if "=" in part else "*" for part in query.split("&") if part)
 
 
+ANCHOR_FIELD = "audit_anchor"
+ANCHOR = re.compile(r"^\d{1,15}:[0-9a-f]{64}$")
+
+
 class ConsoleRedaction(logging.Filter):
     """The server console gets the system log's masking (#299): the hosting provider keeps those lines under its
     own retention. The message, the traceback printed under it, and the access log's query strings are all masked;
@@ -200,6 +206,13 @@ class ConsoleRedaction(logging.Filter):
             else:
                 message = record.getMessage()
                 masked = console_text(message)
+                # The audit trail's anchor is a number and a 64-character digest, which the masking above treats as a
+                # token. It has to reach the console (it is the copy of the trail's newest seal kept outside the
+                # database), so it travels as its own field, `extra={"audit_anchor": ...}`, and is printed only if it
+                # is exactly an anchor. Nothing else is exempt: the same digest written into a message is masked.
+                anchor = getattr(record, ANCHOR_FIELD, None)
+                if isinstance(anchor, str) and ANCHOR.match(anchor):
+                    masked = f"{masked} anchor={anchor}"
                 if masked != message:
                     record.msg, record.args = masked, None
             if record.exc_info and record.exc_info[0] is not None:
@@ -276,6 +289,20 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    entries = _change_entries(collection, op, pairs)
+    if entries:
+        _note_activity()
+    return entries
+
+
+def _note_activity() -> None:
+    """Something reached the trail or the system log: jobs that follow writes (sealing, the log scans) have work.
+    Only matters in economy mode, where they otherwise wait for the shared wake-up (core/job_loop.py)."""
+    from core import job_loop
+    job_loop.note_activity()
+
+
+def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     if op == "drop":  # a whole collection removed (#296): always recorded, whatever the collection
         count = (pairs[0][0] or {}).get("count") if pairs else None
         return [_entry(collection, "drop", entity_id=None, count=count,
@@ -389,12 +416,17 @@ async def _retry() -> None:
 
 
 async def record(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
-                 dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None) -> None:
+                 dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None,
+                 must_commit_with_change: bool = False) -> None:
     """A business event that isn't a single data change (an export, a login, a trash restore). Outside a
     transaction it never raises: a failure is logged as an ERROR (system log and console), counted (HEALTH) and the
     event is kept in memory and written again every RETRY_EVERY_S until it lands (#286). Inside
     docstore.transaction() the event is part of the change: it commits with it, a rollback takes it too, and a
-    failure to write it raises and rolls the change back."""
+    failure to write it raises and rolls the change back.
+
+    `must_commit_with_change` is for events that may never exist without their change, or the change without them
+    (changes to access and credentials): outside a transaction, or where the event could only be written after the
+    commit, it raises instead of recording best effort."""
     db = db if db is not None else _db
     if db is None:  # before start(): there is no trail to write to yet. Said and counted, not dropped quietly.
         HEALTH["events_lost"] += 1
@@ -402,8 +434,15 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         return
     entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
                    dealership_id=dealership_id, details=sanitize(details or {}))
+    _note_activity()
     in_transaction = docstore._TX_CONN.get() is not None
+    if must_commit_with_change and not in_transaction:
+        raise RuntimeError(f"Audit event {event} must be recorded inside the transaction that makes the change")
     if in_transaction and not db[AUDIT_COLLECTION]._ready:
+        if must_commit_with_change:
+            # Deferring would let the change commit without its event. Fail instead: the transaction rolls back.
+            raise RuntimeError(f"Audit event {event} must commit with its change, and the audit table is not open in this "
+                               "process: open it before the transaction (business_events.change() does)")
         # Inside a transaction, in a process that has not opened the audit table yet (the server's start() does; a
         # script or a test may not have). Opening it here needs a second connection, which the transaction may be
         # holding the last of (#37 RR-22). So the event is written straight after the commit, and not at all if the
@@ -518,6 +557,7 @@ async def _store_log_lines() -> Optional[str]:
             return type(e).__name__
         if _log_backlog and _log_backlog[0] is entry:
             _log_backlog.popleft()
+        _note_activity()
     return None
 
 
@@ -577,8 +617,9 @@ async def _prune() -> None:
         except Exception as exc:
             error = type(exc).__name__
             logging.getLogger("governance").exception("System log retention sweep failed")
-        ops_jobs.finish("system_log_prune", 24 * 3600, error=error)
-        await asyncio.sleep(24 * 3600)
+        wait = economy.interval(24 * 3600)  # the real next run, so the cockpit's next_run and overdue mark hold
+        ops_jobs.finish("system_log_prune", wait, error=error)
+        await asyncio.sleep(wait)
 
 
 def _loop_exception_handler(loop, context) -> None:
