@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Dict, Literal
+from typing import Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -20,20 +20,32 @@ router = APIRouter()
 
 
 # Notification preference keys. Each user document stores an optional
-# `notification_preferences` sub-doc — default is opted-IN for every
-# key (i.e. missing key or key=True → send; explicit False → skip).
+# `notification_preferences` sub-doc. A missing key takes the entry's
+# `default` (opted-IN when it has none); an explicit bool always wins.
 # Keep this list authoritative — the /notifications/preferences
-# endpoint returns exactly these keys with sensible labels.
+# endpoint returns exactly these keys, in this order (the Profile screen's
+# order, dealer portal redesign #211), with their labels.
 NOTIFICATION_PREF_KEYS = {
-    "vehicle_priced": {
-        "label": "Vehicle priced",
-        "description": "When a TradeAPP admin prices one of your submissions.",
+    "cover_offer_received": {
+        "label": "New cover on my vehicles",
+        "description": "When a dealer places a binding cover on your vehicle.",
         "roles": ["dealer"],
     },
-    "cover_offer_received": {
-        "label": "New cover offer",
-        "description": "When a pricing agent places a binding cover on your vehicle.",
+    "cover_wanted": {
+        "label": "Vehicles waiting for my cover",
+        "description": "When a new car matches one of your saved Give cover searches.",
         "roles": ["dealer"],
+    },
+    "vehicle_priced": {
+        "label": "TradeAPP valuation ready",
+        "description": "When TradeAPP has valued one of your submissions.",
+        "roles": ["dealer"],
+    },
+    "weekly_summary": {
+        "label": "Weekly trading summary",
+        "description": "Every Monday, by email and push: last week's cars, covers and deals (your dealership's for managers, your own otherwise).",
+        "roles": ["dealer"],
+        "default": False,
     },
 }
 
@@ -113,20 +125,21 @@ async def push_event(event_id: str, current: dict = Depends(get_current_user)):
 async def get_notification_preferences(current: dict = Depends(get_current_user)):
     """Return the caller's per-type push notification preferences.
 
-    Missing keys default to True (opted-IN). The response always
+    Missing keys take the catalogue default (opted-IN unless it says otherwise). The response always
     contains every key in NOTIFICATION_PREF_KEYS so the client can
     render the full toggle list without knowing the taxonomy.
     """
-    stored = current.get("notification_preferences") or {}
-    prefs = {}
-    for key in NOTIFICATION_PREF_KEYS.keys():
-        # Default = True when missing / None; only explicit False opts out.
-        val = stored.get(key)
-        prefs[key] = False if val is False else True
     return {
-        "preferences": prefs,
+        "preferences": _effective(current.get("notification_preferences")),
         "catalog": NOTIFICATION_PREF_KEYS,
     }
+
+
+def _effective(stored: Optional[dict]) -> Dict[str, bool]:
+    """Every catalogue key: the stored choice, or the key's default."""
+    stored = stored or {}
+    return {k: stored[k] if isinstance(stored.get(k), bool) else meta.get("default", True)
+            for k, meta in NOTIFICATION_PREF_KEYS.items()}
 
 
 class NotificationPreferencesUpdate(BaseModel):
@@ -138,20 +151,15 @@ async def update_notification_preferences(
     body: NotificationPreferencesUpdate,
     current: dict = Depends(get_current_user),
 ):
-    """Replace the caller's push notification preferences.
-
-    Unknown keys are silently ignored (forward-compat with older clients
-    once new pref keys ship). Only bool values are accepted.
-    """
-    clean: Dict[str, bool] = {}
-    for k, v in (body.preferences or {}).items():
-        if k in NOTIFICATION_PREF_KEYS and isinstance(v, bool):
-            clean[k] = v
-    await db.users.update_one(
-        {"id": current["id"]},
-        {"$set": {"notification_preferences": clean}},
-    )
-    return {"preferences": clean}
+    """Change the caller's notification preferences: only the keys sent, each set on its own (review of #228), so
+    two saves at once can't undo each other and stored keys this client doesn't know about are kept. Keys outside
+    the catalogue and non-bool values are ignored. Returns every key as it now stands."""
+    clean = {f"notification_preferences.{k}": v for k, v in (body.preferences or {}).items()
+             if k in NOTIFICATION_PREF_KEYS and isinstance(v, bool)}
+    if clean:
+        await db.users.update_one({"id": current["id"]}, {"$set": clean})
+    fresh = await db.users.find_one({"id": current["id"]}, {"_id": 0, "notification_preferences": 1}) or {}
+    return {"preferences": _effective(fresh.get("notification_preferences"))}
 
 
 # ============ The dealer's dealership ============
@@ -186,7 +194,12 @@ async def patch_my_dealership(
     `PATCH /admin/dealerships/{id}`. This restriction is applied by
     ignoring those keys silently instead of erroring, so the mobile
     form can still send the whole shape without special-casing.
+
+    A group manager viewing all their dealerships names none, so the change is refused (400) rather than landing on
+    their home dealership (review of #228): they choose the dealership first.
     """
+    if current.get("view_all"):
+        raise HTTPException(400, "Choose one dealership before changing its details.")
     dealership_id = current.get("dealership_id")
     if not dealership_id:
         raise HTTPException(404, "Current user has no dealership.")
