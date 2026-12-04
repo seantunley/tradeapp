@@ -31,23 +31,26 @@ export function usableDisc(d: DiscScan | null | undefined): d is DiscScan {
 }
 
 /** The barcode string read by the camera: the server's parser names the fields as Submit expects; offline, the
- * on-device parser does. */
-export async function decodeRaw(raw: string, photo: string | null): Promise<DiscScan> {
+ * on-device parser does. `generation`: the session the scan began in (src/context/authGeneration.ts); under any
+ * other the request isn't sent and this throws (no fallback: the scan is over). */
+export async function decodeRaw(raw: string, photo: string | null, generation?: number): Promise<DiscScan> {
   try {
     const json: any = await apiFetch("/api/vehicles/license-disk/decode", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raw }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raw }), generation,
     });
     if (json?.parsed) return { raw, parsed: json.parsed, photo };
-  } catch {
-    // fall through to the on-device parser
+  } catch (e: any) {
+    if (e?.cancelled) throw e; // the session changed: not "offline"
+    // otherwise fall through to the on-device parser
   }
   return { raw, parsed: decodeLicenseDisk(raw), photo };
 }
 
-/** A photo of the disc: the server reads the barcode (or the printed text). Throws when nothing usable comes back. */
-export async function decodePhoto(dataUrl: string): Promise<DiscScan> {
+/** A photo of the disc: the server reads the barcode (or the printed text). Throws when nothing usable comes back.
+ * `generation`: as for decodeRaw, the photo is sent only under the session the scan began in. */
+export async function decodePhoto(dataUrl: string, generation?: number): Promise<DiscScan> {
   const json: any = await apiFetch("/api/vehicles/license-disk/decode", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image_base64: dataUrl }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image_base64: dataUrl }), generation,
   });
   const d: DiscScan = { raw: json?.raw || "", parsed: json?.parsed ?? null, photo: dataUrl, ...(json?.source === "ocr" && { source: "ocr" }) };
   if (!usableDisc(d)) throw new Error("No VIN or registration could be read from that photo.");

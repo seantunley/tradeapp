@@ -224,14 +224,17 @@ export function ScanRedesign() {
     session.current = { ended: false, generation: session_, signedIn: !!owner, stream: session.current.stream };
     openedAt.current = Date.now();
   }, [session_, owner]);
-  // Another account: a read or send started for the last one is dropped, and a disc read for it is cleared.
+  // Another session (account, sign-in, acting dealership): a read or send started under the last one is dropped, and
+  // a disc read or sent for it is cleared. Reads and sends also check the session themselves (moment), so one that
+  // finishes before this runs lands nowhere either.
   useEffect(() => () => {
     generation.current += 1;
     reading.current = false;
     sending.current = false;
     setBusy(false);
     setDisc(null);
-  }, [owner]);
+    setSent(false);
+  }, [session_, owner]);
   // The camera mounts only once the reader is ready, so it never scans with a half-set-up decoder; until then (and if
   // it fails) Capture takes a photo.
   useEffect(() => {
@@ -275,17 +278,25 @@ export function ScanRedesign() {
     requestPermission();
   }, [possible, web, permission, requestPermission]);
 
+  /** Now, for a read or send that awaits: `auth` is the session it began in (its requests go out only under it), and
+   * `current()` stays true only while neither this scan (Re-scan, leaving) nor the session (account, sign-in, acting
+   * dealership) has changed. A result from an earlier moment never shows, is never sent on, and never ends the visit
+   * that came after. */
+  const moment = () => {
+    const gen = generation.current, auth = authGeneration();
+    return { auth, current: () => gen === generation.current && auth === authGeneration() };
+  };
   /** `how`: the camera's own barcode reads ("live"), which repeat many times a second, retry without a message. */
-  const read = async (how: "live" | "photo" | "upload", work: (current: () => boolean) => Promise<DiscScan | null>) => {
+  const read = async (how: "live" | "photo" | "upload", work: (current: () => boolean, auth: number) => Promise<DiscScan | null>) => {
     const quiet = how === "live";
     if (reading.current) return;
     reading.current = true;
-    const gen = generation.current;
+    const { auth, current } = moment();
     let shown = false;
     setBusy(true);
     try {
-      const d = await work(() => gen === generation.current);
-      if (gen !== generation.current) return;
+      const d = await work(current, auth);
+      if (!current()) return;
       if (usableDisc(d)) {
         shown = true;
         hapticSuccess(); // native; the web vibrates where it can (Android)
@@ -299,9 +310,9 @@ export function ScanRedesign() {
         toast.warning("Couldn't read the disc", "No VIN or registration was found. Try again closer to the disc, or enter the details yourself.");
       }
     } catch (e: any) {
-      if (gen === generation.current) toast.error("Couldn't read the disc", e, "Try again closer to the disc, or enter the details yourself.");
+      if (current()) toast.error("Couldn't read the disc", e, "Try again closer to the disc, or enter the details yourself.");
     } finally {
-      if (gen === generation.current) {
+      if (current()) {
         reading.current = shown;
         setBusy(false);
       }
@@ -326,31 +337,31 @@ export function ScanRedesign() {
   };
   const onBarcode = (raw: string) => {
     if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
-    read("live", async (current) => {
+    read("live", async (current, auth) => {
       const shot = await still().catch(() => null);
-      // Re-scan, the screen hidden or left, or another account while the still was taken: nothing is sent.
-      return current() ? decodeRaw(raw, dataUrl(shot ?? undefined)) : null;
+      // Re-scan, the screen hidden or left, or another session while the still was taken: nothing is sent.
+      return current() ? decodeRaw(raw, dataUrl(shot ?? undefined), auth) : null;
     });
   };
   /** Send the photo for reading, unless it is gone (cancelled) or this scan isn't current any more: Re-scan, the
-   * screen hidden or left, or another account signed in while the camera or picker was open. */
-  const decodeIfCurrent = (b64: string | null | undefined, current: () => boolean) => {
+   * screen hidden or left, or another session (account, acting dealership) while the camera or picker was open. */
+  const decodeIfCurrent = (b64: string | null | undefined, current: () => boolean, auth: number) => {
     const photo = dataUrl(b64 ?? undefined);
-    return photo && current() ? decodePhoto(photo) : Promise.resolve(null);
+    return photo && current() ? decodePhoto(photo, auth) : Promise.resolve(null);
   };
-  const capture = () => read("photo", async (current) => {
-    if (live && !web) return decodeIfCurrent(await still(), current);
+  const capture = () => read("photo", async (current, auth) => {
+    if (live && !web) return decodeIfCurrent(await still(), current, auth);
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 }));
-    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current);
+    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current, auth);
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
    * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
-  const upload = () => read("upload", async (current) => {
+  const upload = () => read("upload", async (current, auth) => {
     const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
-    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current);
+    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current, auth);
   });
   /** Open a photo picker. On the web the live camera is let go first (the phone's camera app needs it) and starts
    * again when the picker closes, chosen or cancelled. The picker opens in this same tick: a browser opens one only
@@ -374,21 +385,21 @@ export function ScanRedesign() {
   const carryOn = async () => {
     if (!usableDisc(disc) || sending.current || checkVin) return;
     sending.current = true;
-    const gen = generation.current;
+    const { auth, current } = moment(); // sent and handed over only under the session the disc was read in
     const p: any = disc.parsed ?? {};
     if (params.link) {
       setBusy(true);
       try {
-        await apiFetch(`/api/scan-links/${params.link}/disc`, { method: "POST", body: JSON.stringify({
+        await apiFetch(`/api/scan-links/${params.link}/disc`, { method: "POST", generation: auth, body: JSON.stringify({
           license_number: p.licenseNumber || p.licenceNo, vin: p.vin, engine_number: p.engineNo,
           register_number: p.registerNumber || p.vehicleRegisterNo || p.registration, disc_expiry: p.expiryDate,
           make: p.make, model: p.model, colour: p.colour, license_disk_data: disc.raw?.slice(0, 4000) || undefined,
         }) });
-        if (gen === generation.current) setSent(true);
+        if (current()) setSent(true);
       } catch (e: any) {
-        if (gen === generation.current) toast.error("Couldn't send the disc", e, "The link may have expired. Send a new one from your computer.");
+        if (current()) toast.error("Couldn't send the disc", e, "The link may have expired. Send a new one from your computer.");
       } finally {
-        if (gen === generation.current) {
+        if (current()) {
           sending.current = false;
           setBusy(false);
         }
@@ -397,12 +408,12 @@ export function ScanRedesign() {
     }
     // Written only if this scan is still current when its turn in the storage queue comes (#240).
     try {
-      const kept = await stashScan(disc, { owner, target: scanTarget(params), current: () => gen === generation.current });
-      if (kept && gen === generation.current) router.replace((scanReturnTarget(params) ?? "/submit") as never);
+      const kept = await stashScan(disc, { owner, target: scanTarget(params), current });
+      if (kept && current()) router.replace((scanReturnTarget(params) ?? "/submit") as never);
     } catch (e: any) {
-      if (gen === generation.current) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
+      if (current()) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
     } finally {
-      if (gen === generation.current) sending.current = false;
+      if (current()) sending.current = false;
     }
   };
 
