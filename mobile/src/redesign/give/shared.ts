@@ -1,7 +1,10 @@
+import type { Ping } from "./SavedSearches";
 import type { GiveCar } from "./filters";
 import type { Give, Tab } from "./useGiveCover";
 
-export type GiveScreenProps = { g: Give; open: (c: GiveCar) => void; flash?: string | null; onFlashX?: () => void };
+export type GiveScreenProps = {
+  g: Give; open: (c: GiveCar) => void; flash?: string | null; onFlashX?: () => void; onPing?: (p: Ping) => void;
+};
 
 export const TABS: [Tab, string][] = [["waiting", "Waiting"], ["given", "Given"], ["declined", "Declined"]];
 

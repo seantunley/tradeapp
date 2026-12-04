@@ -1,4 +1,4 @@
-/** Give cover filters (#6a): New arrivals only, then folding sections; folds to a 64px rail. Saved searches: step 4c. */
+/** Give cover filters (#6a): saved searches, New arrivals only, then folding sections; folds to a 64px rail. */
 import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -7,6 +7,7 @@ import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn } from "../ui";
 import { BAND_LABELS, BODY_TYPES, CONDITIONS, FUELS, TRANSMISSIONS } from "./filters";
+import { SavedSearches, type Ping } from "./SavedSearches";
 import type { Give } from "./useGiveCover";
 
 type Section = "make" | "body" | "trans" | "fuel" | "year" | "mil" | "prov" | "cond";
@@ -51,7 +52,7 @@ function Choice({ value, placeholder, options, onChange }: {
   );
 }
 
-export function FilterSidebar({ g }: { g: Give }) {
+export function FilterSidebar({ g, onPing }: { g: Give; onPing?: (p: Ping) => void }) {
   const t = useTokens();
   const [open, setOpen] = useState<Record<Section, boolean>>({
     make: true, body: true, trans: true, fuel: true, year: false, mil: true, prov: false, cond: false,
@@ -94,6 +95,7 @@ export function FilterSidebar({ g }: { g: Give }) {
           <NavIcon name="back" size={16} color={t.text} />
         </Pressable>
       </View>
+      <SavedSearches g={g} onPing={onPing ?? (() => {})} />
       <Pressable onPress={() => g.set({ newOnly: !f.newOnly })} style={[s.toggle, { borderColor: t.divider }]} testID="new-only">
         <Text style={[body(500), { flex: 1, fontSize: 14, color: t.text }]}>New arrivals only</Text>
         <View style={[s.track, { borderColor: t.divider, backgroundColor: f.newOnly ? t.accent : "transparent" }]}>

@@ -13,7 +13,7 @@ import { ListStatus } from "./ListStatus";
 import { isNew, type GiveCar } from "./filters";
 import { lastOpened, TABS, type GiveScreenProps } from "./shared";
 
-export function GiveDesktop({ g, open, flash, onFlashX }: GiveScreenProps) {
+export function GiveDesktop({ g, open, flash, onFlashX, onPing }: GiveScreenProps) {
   const t = useTokens();
   const now = useNow();
   const cols = g.sideShut ? 4 : 3;
@@ -28,7 +28,7 @@ export function GiveDesktop({ g, open, flash, onFlashX }: GiveScreenProps) {
   );
   return (
     <View style={[s.page, { backgroundColor: t.bg }]}>
-      <FilterSidebar g={g} />
+      <FilterSidebar g={g} onPing={onPing} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.main}>
         <View style={s.headRow}>
           <View style={{ flex: 1, minWidth: 240 }}>
