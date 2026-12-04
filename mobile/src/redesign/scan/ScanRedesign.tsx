@@ -129,7 +129,10 @@ export function ScanRedesign() {
       const shot = await cameraRef.current?.takePictureAsync?.({ base64: true, quality: 0.8 });
       return shot?.base64 ? decodePhoto(`data:image/jpeg;base64,${shot.base64}`) : null;
     }
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 });
+    // On the web there is no live camera here: Capture opens the phone's camera for a photo (a file picker on a
+    // computer). Native without camera access falls back to the library.
+    const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+    const res = await pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 });
     return !res.canceled && res.assets?.[0]?.base64 ? decodePhoto(`data:image/jpeg;base64,${res.assets[0].base64}`) : null;
   });
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
