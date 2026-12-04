@@ -113,6 +113,36 @@ def test_dealership_isolation_and_admin_only(monkeypatch):
     assert codes["admin audit log"] == 200
 
 
+def test_outvin_for_a_make_it_doesnt_cover_says_so_and_calls_nothing(monkeypatch):
+    import services.outvin_client as outvin
+
+    async def never(_vin):
+        raise AssertionError("OutVIN must not be called (or its quota used) for a make it doesn't cover")
+    monkeypatch.setattr(outvin, "fetch_outvin_spec", never)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Suzuki", "vin": "JSAGJB74V00164500"}})
+        r = await api.post("/api/submissions/sub-b/reports", headers=auth(tokens["b"]), json={"type": "outvin_spec"})
+        return r.status_code, r.json()["detail"], await db.report_orders.count_documents({"submission_id": "sub-b"})
+
+    status, detail, orders = run(monkeypatch, scenario)
+    assert status == 400 and orders == 0
+    assert detail == ("Factory Options isn't available for Suzuki vehicles: our data provider doesn't cover that make. "
+                      "Nothing was ordered or charged.")
+
+
+def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
+    import asyncio
+    import services.outvin_client as outvin
+
+    async def busy(_vin):
+        return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": 503}
+    monkeypatch.setattr(outvin, "_fetch_raw", busy)
+    spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
+    assert spec["status"] == "not_found"
+    assert "Nothing was charged" in spec["error"] and "make it doesn't cover" in spec["error"] and "503" in spec["error"]
+
+
 def test_every_admin_route_refuses_dealers(monkeypatch):
     async def scenario(api, tokens, db):
         import server
