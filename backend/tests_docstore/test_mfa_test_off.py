@@ -55,7 +55,15 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
         monkeypatch.setattr(core_auth, "MFA_TEST_OFF_EMAILS", frozenset({"someone@else.co"}))  # delisted
         r["delisted"] = (await api.get("/api/auth/me", headers=auth(tok))).status_code
         r["delisted_login"] = "token" in (await login(api, "admin@example.com")).json()
-        monkeypatch.setattr(core_auth, "MFA_TEST_OFF_EMAILS", frozenset({"admin@example.com"}))
+        await core_auth.load_mfa_test_since()  # the list changed (a restart with the new settings)
+        await asyncio.sleep(0.01)
+        monkeypatch.setattr(core_auth, "MFA_TEST_OFF_EMAILS", frozenset({"admin@example.com"}))  # added back, switch on
+        await core_auth.load_mfa_test_since()
+        r["relisted"] = (await api.get("/api/auth/me", headers=auth(tok))).status_code
+        relisted = (await login(api, "admin@example.com")).json()["token"]
+        await core_auth.load_mfa_test_since()  # a restart with the same settings keeps sessions
+        r["same_settings"] = (await api.get("/api/auth/me", headers=auth(relisted))).status_code
+        tok = relisted
         monkeypatch.setattr(core_auth, "MFA_TEST_OFF", False)  # turned off (a restart records it)
         await core_auth.load_mfa_test_since()
         r["off"] = (await api.get("/api/auth/me", headers=auth(tok))).status_code
@@ -72,5 +80,6 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
     assert r["amr"] == ["pwd", "tst"] and r["ttl"] == admin_ttl  # tagged, and the 12-hour privileged length
     assert r["me"] == 200 and r["strong"] and r["ops_strong"] and r["dealer_untagged"]
     assert r["delisted"] == 401 and not r["delisted_login"]
+    assert r["relisted"] == 401 and r["same_settings"] == 200  # re-adding doesn't revive; a plain restart keeps it
     assert r["off"] == 401 and not r["off_strong"]
     assert r["revived"] == 401 and r["fresh"] == 200

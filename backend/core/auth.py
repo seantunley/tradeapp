@@ -147,18 +147,27 @@ def test_session_ok(claims: dict, email: Optional[str] = None) -> bool:
 
 
 async def load_mfa_test_since() -> None:
-    """At start-up: when the switch is (re)turned on, sessions it allows start counting from now."""
+    """At start-up: when the switch is turned on, or its list of accounts changes in any way (an account removed and
+    added back included), sessions it allows start counting from now. Read and written under one lock, so two
+    servers starting together agree. Meant for one development server: a replica still running the old settings
+    keeps them until it is replaced."""
+    import hashlib
+
+    import docstore
     key = {"_id": "mfa_test_off"}
-    doc = await db.operations_settings.find_one(key) or {}
-    if not MFA_TEST_OFF:
-        if doc.get("on"):
-            await db.operations_settings.update_one(key, {"$set": {"on": False}})
-        return
-    if not doc.get("on"):
-        doc = {"on": True, "since": datetime.now(timezone.utc).timestamp()}
-        await db.operations_settings.update_one(key, {"$set": doc}, upsert=True)
-        logger.warning("MFA_TEST_OFF is on for %d listed account(s): two-factor sign-in is off for them.",
-                       len(MFA_TEST_OFF_EMAILS))
+    listed = hashlib.sha256(",".join(sorted(MFA_TEST_OFF_EMAILS)).encode()).hexdigest() if MFA_TEST_OFF else None
+    async with docstore.transaction(db):
+        await docstore.lock("mfa-test-off")
+        doc = await db.operations_settings.find_one(key) or {}
+        if not MFA_TEST_OFF:
+            if doc.get("on"):
+                await db.operations_settings.update_one(key, {"$set": {"on": False, "listed": None}})
+            return
+        if not doc.get("on") or doc.get("listed") != listed:
+            doc = {"on": True, "listed": listed, "since": datetime.now(timezone.utc).timestamp()}
+            await db.operations_settings.update_one(key, {"$set": doc}, upsert=True)
+            logger.warning("MFA_TEST_OFF is on for %d listed account(s): two-factor sign-in is off for them.",
+                           len(MFA_TEST_OFF_EMAILS))
     MFA_TEST["since"] = float(doc["since"])
 
 
