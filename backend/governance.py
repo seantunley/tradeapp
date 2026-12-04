@@ -150,27 +150,71 @@ _PHONE = re.compile(r"(?<!\d)(\+?27|0)(\d{2})\d{4}(\d{3})(?!\d)")
 _LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 
 
-def redact_text(text: str, *, tokens: bool = True) -> str:
-    """Mask personal data and credentials in free text (log messages, stacks): POPIA-safe logs."""
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_BEARER = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=\-]{8,}")
+_URL_SECRET = re.compile(r"(://[^/\s:@]+):[^@\s/]+@")  # the password in scheme://user:password@host
+
+
+def redact_text(text: str, *, tokens: bool = True, keep_ids: bool = False) -> str:
+    """Mask personal data and credentials in free text (log messages, stacks): POPIA-safe logs. `keep_ids` leaves
+    record ids (UUIDs) readable and still masks every other long token."""
+    text = _URL_SECRET.sub(r"\1:[secret]@", text)
+    text = _BEARER.sub(lambda m: f"{m.group(1)} [token]", text)
     text = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", text)
     text = _PHONE.sub(lambda m: f"{m.group(1)}{m.group(2)}****{m.group(3)}", text)
-    return _LONG_TOKEN.sub("[token]", text) if tokens else text
+    if not tokens:
+        return text
+    if keep_ids:
+        return _LONG_TOKEN.sub(lambda m: m.group(0) if _UUID.match(m.group(0)) else "[token]", text)
+    return _LONG_TOKEN.sub("[token]", text)
+
+
+def console_text(text: str) -> str:
+    """Free text made safe for the server console and stderr: what the system log masks, with record ids kept."""
+    return redact_text(text, keep_ids=True)
+
+
+def mask_query(target: str) -> str:
+    """A request target with its query values removed: `/api/x?q=a%40b.com&page=2` becomes `/api/x?q=*&page=*`.
+    Values arrive percent-encoded, so pattern masking would miss them; the names are enough to follow a request."""
+    path, sep, query = target.partition("?")
+    if not sep:
+        return target
+    return path + "?" + "&".join(part.split("=", 1)[0] + "=*" if "=" in part else "*" for part in query.split("&") if part)
 
 
 class ConsoleRedaction(logging.Filter):
-    """The server console gets the same masking of email addresses and phone numbers as the system log (#299): the
-    hosting provider keeps those lines under its own retention. Applied to the message only; a traceback printed
-    under it is not rewritten."""
+    """The server console gets the system log's masking (#299): the hosting provider keeps those lines under its
+    own retention. The message, the traceback printed under it, and the access log's query strings are all masked;
+    record ids stay readable. A line that can't be masked is replaced, never printed raw."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            message = record.getMessage()
-            masked = redact_text(message, tokens=False)  # ids stay readable on the console
-            if masked != message:
-                record.msg, record.args = masked, None
-        except Exception:  # silent-ok: a line that can't be formatted is printed as it is by the handler's own error path
-            pass
+            args = record.args
+            if record.name == "uvicorn.access" and isinstance(args, tuple) and len(args) == 5:
+                # uvicorn's access formatter reads these five arguments itself, so they keep their shape
+                record.args = (args[0], args[1], mask_query(str(args[2])), args[3], args[4])
+            else:
+                message = record.getMessage()
+                masked = console_text(message)
+                if masked != message:
+                    record.msg, record.args = masked, None
+            if record.exc_info and record.exc_info[0] is not None:
+                # logging prints exc_text when it is set, so the traceback is formatted here, masked, and reused
+                record.exc_text = console_text("".join(traceback.format_exception(*record.exc_info)).rstrip("\n"))
+            elif record.exc_text:
+                record.exc_text = console_text(record.exc_text)
+            if record.stack_info:
+                record.stack_info = console_text(record.stack_info)
+        except Exception as e:  # silent-ok: the line is replaced by a notice naming the error, so the console still shows it
+            record.msg, record.args = f"[log line withheld: it could not be masked ({type(e).__name__})]", None
+            record.exc_info = record.exc_text = record.stack_info = None
         return True
+
+
+def stderr_line(text: str) -> None:
+    """The last resort when the database can't take a line: stderr, masked like the console."""
+    print(console_text(text), file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------- audit trail
@@ -257,7 +301,8 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
 # What has gone wrong with the trail itself, per process since start (#286). Shown by
 # GET /api/admin/governance/health and read by the log scans, so a hole in the trail is never only a log line.
 HEALTH = {"event_write_failures": 0, "events_written_late": 0, "events_lost": 0, "degraded_entries": 0,
-          "early_log_records_dropped": 0, "system_log_write_failures": 0, "last_failure_at": None}
+          "early_log_records_dropped": 0, "system_log_write_failures": 0, "system_log_lines_lost": 0,
+          "last_failure_at": None}
 PENDING_MAX = 2000
 RETRY_EVERY_S = 30
 _pending: collections.deque = collections.deque()  # (database, entry) whose write failed: tried again by _retry
@@ -265,26 +310,46 @@ _pending: collections.deque = collections.deque()  # (database, entry) whose wri
 
 def health() -> dict:
     from core import edge_refusals
-    return {**HEALTH, "events_waiting": len(_pending), "refused_before_audit": edge_refusals.snapshot()}
+    return {**HEALTH, "events_waiting": len(_pending), "system_log_lines_waiting": len(_log_backlog),
+            "refused_before_audit": edge_refusals.snapshot()}
+
+
+_retry_lock: Optional[tuple] = None  # (loop, lock): one retry pass at a time, per event loop
+
+
+def _one_retry_at_a_time() -> asyncio.Lock:
+    global _retry_lock
+    loop = asyncio.get_running_loop()
+    if _retry_lock is None or _retry_lock[0] is not loop:
+        _retry_lock = (loop, asyncio.Lock())
+    return _retry_lock[1]
 
 
 async def retry_pending() -> int:
-    """Write the events whose first write failed. Returns how many were written; the rest wait for the next pass."""
+    """Write the events whose first write failed. Returns how many were written; the rest wait for the next pass.
+
+    An event leaves the queue only after its write is confirmed. If the pass is cancelled mid-write (shutdown, the
+    flush timeout) or the write fails, the event is still at the head of the queue. A write that did commit but
+    whose answer never arrived is tried again and refused as a duplicate of the entry's own id, which counts as
+    written: so a retry can't store an event twice. The retry worker and the shutdown flush share one lock."""
     written = 0
-    for _ in range(len(_pending)):
-        database, entry = _pending.popleft()
+    async with _one_retry_at_a_time():
         try:
-            await database[AUDIT_COLLECTION].insert_one(dict(entry))
-            written += 1
-        except Exception as e:  # silent-ok: the first failure was logged by record(); the event stays queued and the count shows in health()
-            if type(e).__name__ == "DuplicateKeyError":  # it did reach the trail the first time
+            while _pending:
+                item = _pending[0]
+                database, entry = item
+                try:
+                    await database[AUDIT_COLLECTION].insert_one(dict(entry))
+                except Exception as e:  # silent-ok: record() logged the first failure; the event stays queued and health() counts it
+                    if type(e).__name__ != "DuplicateKeyError":
+                        break  # the database is still failing: keep the order and try again later
+                if _pending and _pending[0] is item:  # record() may have given this one up to the cap meanwhile
+                    _pending.popleft()
                 written += 1
-                continue
-            _pending.appendleft((database, entry))
-            break  # the database is still failing: keep the order and try again later
-    if written:
-        HEALTH["events_written_late"] += written
-        logging.getLogger("governance").warning("Audit trail: %d event(s) written late after a failed write", written)
+        finally:  # also on cancellation: what was written late is still counted and said
+            if written:
+                HEALTH["events_written_late"] += written
+                logging.getLogger("governance").warning("Audit trail: %d event(s) written late after a failed write", written)
     return written
 
 
@@ -383,6 +448,8 @@ def attach_log_handlers() -> None:
     for lg in loggers:
         if _handler not in lg.handlers:
             lg.addHandler(_handler)
+    # the access log prints each request's path and query string: its console handler is masked as well (#299)
+    for lg in loggers + [logging.getLogger("uvicorn.access")]:
         for h in lg.handlers:
             if h is not _handler and not any(isinstance(f, ConsoleRedaction) for f in h.filters):
                 h.addFilter(ConsoleRedaction())
@@ -394,25 +461,69 @@ _db = None
 _tasks: list[asyncio.Task] = []
 
 
-async def _writer() -> None:
-    from core import ops_jobs
-    log = logging.getLogger("governance.writer")
-    while True:
-        ops_jobs.finish("system_log_writer", WRITER_BEAT_S)  # alive and waiting: the cockpit sees a stalled writer
+LOG_BACKLOG_MAX = 2000
+WRITER_RETRY_S = 10
+_log_backlog: collections.deque = collections.deque()  # system log lines not yet stored, oldest first
+
+
+async def _store_log_lines() -> Optional[str]:
+    """Store the waiting lines, oldest first. Returns None when all are stored, or the error's class name while the
+    database is still refusing them. A line leaves the backlog only once its write is confirmed."""
+    while _log_backlog:
+        entry = _log_backlog[0]
         try:
-            entry = await asyncio.wait_for(_handler.queue.get(), WRITER_BEAT_S)
-        except asyncio.TimeoutError:
-            continue
-        ops_jobs.start("system_log_writer", WRITER_BEAT_S)
-        try:
-            await _db[SYSTEM_LOG_COLLECTION].insert_one(entry)
-        except Exception as e:  # the database itself is failing: the console is the last place left
+            await _db[SYSTEM_LOG_COLLECTION].insert_one(dict(entry))
+        except Exception as e:  # silent-ok: counted here; _writer prints it to stderr and reports the job as failing
             HEALTH["system_log_write_failures"] += 1
             HEALTH["last_failure_at"] = now_iso()
-            print(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({e})", file=sys.stderr)
-            log.debug("system log write failed")
+            return type(e).__name__
+        if _log_backlog and _log_backlog[0] is entry:
+            _log_backlog.popleft()
+    return None
+
+
+def _hold_log_line(entry: dict, failing: Optional[str]) -> None:
+    """Put a line in the backlog. While the database is failing it is also printed (masked), so the console has it
+    even if the process dies first; over the cap the oldest line gives way and that loss is counted."""
+    if len(_log_backlog) >= LOG_BACKLOG_MAX:
+        _log_backlog.popleft()
+        HEALTH["system_log_lines_lost"] += 1
+    _log_backlog.append(entry)
+    if failing:
+        stderr_line(f"[system-log] database unavailable ({failing}); held to store later: "
+                    f"{entry['level']} {entry['scope']}: {entry['message'][:300]}")
+
+
+async def _writer() -> None:
+    """Store system log lines. A line whose write fails is kept and tried again every WRITER_RETRY_S; while that is
+    happening the job reports the error and its backlog to the operations cockpit instead of a healthy beat."""
+    from core import ops_jobs
+    failing: Optional[str] = None
+    while True:
+        # alive and waiting (the cockpit sees a stalled writer), or failing with this many lines held
+        ops_jobs.finish("system_log_writer", WRITER_BEAT_S, error=failing, backlog=len(_log_backlog) or None)
+        entry = None
+        try:
+            entry = await asyncio.wait_for(_handler.queue.get(), WRITER_RETRY_S if _log_backlog else WRITER_BEAT_S)
+        except asyncio.TimeoutError:
+            if not _log_backlog:
+                continue
+        ops_jobs.start("system_log_writer", WRITER_BEAT_S)
+        try:
+            if entry is not None:
+                _hold_log_line(entry, failing)
+            was_failing, failing = failing, await _store_log_lines()
+            if failing and not was_failing:
+                head = _log_backlog[0]
+                stderr_line(f"[system-log] could not store {head['level']} {head['scope']}: {head['message'][:300]} "
+                            f"({failing}); it is held and tried again every {WRITER_RETRY_S} s")
+            elif was_failing and not failing:
+                logging.getLogger("governance").warning(
+                    "System log: the database is taking lines again; %d line(s) were lost while it was not",
+                    HEALTH["system_log_lines_lost"])
         finally:
-            _handler.queue.task_done()
+            if entry is not None:
+                _handler.queue.task_done()
 
 
 async def _prune() -> None:
@@ -477,6 +588,18 @@ async def run_script(name: str, main):
         return await main()
     finally:
         _system_actor.reset(token)
+        if _pending:  # a named event whose write failed: one more try before the script's process ends
+            await retry_pending()
+        if _pending:
+            stderr_line(f"[audit] script {name}: {len(_pending)} audit event(s) could not be written")
+
+
+def use_database(db) -> None:
+    """Tell the trail which database a script works on, so its named events (governance.record) are stored there.
+    The server sets this in start(); a script calls it once it has opened its database. Change entries don't need
+    it: they are written on the connection that makes the change."""
+    global _db
+    _db = db
 
 
 async def flush(timeout: float = 5.0) -> None:
@@ -487,6 +610,8 @@ async def flush(timeout: float = 5.0) -> None:
         await asyncio.wait_for(_handler.queue.join(), timeout)
     except asyncio.TimeoutError:
         print(f"[system-log] {_handler.queue.qsize()} entries still unwritten at flush", file=sys.stderr)
+    if _log_backlog:
+        print(f"[system-log] {len(_log_backlog)} line(s) the database refused are still unstored at flush", file=sys.stderr)
     if _pending:  # audit events whose write failed: one last try before the process goes
         try:
             await asyncio.wait_for(retry_pending(), timeout)
@@ -499,6 +624,10 @@ async def flush(timeout: float = 5.0) -> None:
 # ----------------------------------------------------------------------------- request middleware
 
 AUDITED_GET = re.compile(r"\.(pdf|csv|xlsx)$|/export", re.I)
+# Open endpoints built to take volume, which keep their own record: an api.request row for each call would let an
+# anonymous caller fill a trail that can't be pruned. The client report endpoint stores each accepted report in the
+# system log and counts and says each refusal (routes/client_errors.py). The general case is #311.
+NOT_ON_REQUEST_TRAIL = {"/api/client-errors"}
 
 
 class GovernanceMiddleware:
@@ -543,7 +672,8 @@ class GovernanceMiddleware:
         finally:
             try:
                 code = status["code"]
-                if ctx["path"].startswith("/api") and (scope["method"] not in ("GET", "HEAD", "OPTIONS")
+                if ctx["path"].startswith("/api") and ctx["path"] not in NOT_ON_REQUEST_TRAIL and (
+                        scope["method"] not in ("GET", "HEAD", "OPTIONS")
                                                       or AUDITED_GET.search(ctx["path"]) or code in (401, 403)):
                     query = redact_text(scope.get("query_string", b"").decode("latin-1"))
                     await record("api.request", f"{scope['method']} {ctx['path']} → {code}",

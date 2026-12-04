@@ -67,11 +67,117 @@ describe("app error reports", () => {
 
   test("a report that can't be sent never throws and never reports itself", async () => {
     const fetchMock = jest.fn(async () => { throw new TypeError("offline"); });
-    const { api } = loadApi(fetchMock);
+    const { api, report } = loadApi(fetchMock);
     await expect(api.apiFetch("/api/anything")).rejects.toThrow("offline");
     await settle();
     expect(fetchMock.mock.calls.filter((c: any[]) => String(c[0]).endsWith("/api/client-errors"))).toHaveLength(1);
-    expect(warn).toHaveBeenCalled();  // the console is the last place left
+    expect(warn).toHaveBeenCalled();
+    expect(report.errorReportBacklog()).toEqual({ waiting: 1, givenUp: 0 });  // kept, not dropped
+    report.resetErrorReports();
+  });
+
+  test("a report made while offline is sent once a request gets through, with nothing sent twice", async () => {
+    let online = false;
+    const fetchMock = jest.fn(async (url: any) => {
+      if (!online) throw new TypeError("Network request failed");
+      return String(url).endsWith("/api/client-errors") ? answer(202, {}) : answer(200, { ok: true });
+    });
+    const { api, report } = loadApi(fetchMock);
+    await expect(api.apiFetch("/api/cover/queue")).rejects.toThrow("Network request failed");
+    report.reportError("crash", new Error("render failed while offline"));
+    await settle();
+    expect(report.errorReportBacklog().waiting).toBe(2);
+    online = true;
+    await api.apiFetch("/api/me");  // any request getting through is the signal that sending works again
+    await settle(); await settle();
+    const calls = fetchMock.mock.calls.filter((c: any[]) => String(c[0]).endsWith("/api/client-errors")).map((c: any[]) => JSON.parse(c[1].body).message);
+    expect(calls).toEqual(["Network request failed", "render failed while offline",   // the two failed sends
+      "Network request failed", "render failed while offline"]);                       // then each once, oldest first
+    expect(report.errorReportBacklog()).toEqual({ waiting: 0, givenUp: 0 });
+    report.resetErrorReports();
+  });
+
+  test("waiting reports go out again on a timer that backs off, and a report is given up after its tries", async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = jest.fn(async (_body?: any) => answer(503, { detail: "Busy" }));  // the report endpoint itself is failing
+      const { report } = loadApi(fetchMock);
+      report.configureErrorReports(async (body: any) => {
+        const res: any = await fetchMock(body);
+        if (!res.ok) throw Object.assign(new Error("refused"), { status: res.status });
+      }, "ios");
+      report.reportError("crash", new Error("boom"));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const waits = report.RETRY_AFTER_MS as number[];
+      await jest.advanceTimersByTimeAsync(waits[0] - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);  // not before the first wait
+      await jest.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(waits[1]);
+      expect(fetchMock).toHaveBeenCalledTimes(3);  // the second wait is longer
+      await jest.advanceTimersByTimeAsync(waits[2] + waits[3] * 3);
+      // MAX_TRIES sends of the report, one attempt to say a report was given up, and then it stops
+      expect(fetchMock).toHaveBeenCalledTimes(report.MAX_TRIES + 1);
+      expect(report.errorReportBacklog()).toEqual({ waiting: 0, givenUp: 1 });
+      await jest.advanceTimersByTimeAsync(waits[3] * 10);
+      expect(fetchMock).toHaveBeenCalledTimes(report.MAX_TRIES + 1);  // no timer left running
+      report.resetErrorReports();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a malformed report is not retried; over the cap the oldest give way; the count given up is itself reported", async () => {
+    let mode: "offline" | "refuse" | "ok" = "refuse";
+    const sent: any[] = [];
+    const { report } = loadApi(jest.fn());
+    report.configureErrorReports(async (body: any) => {
+      if (mode === "offline") throw new TypeError("offline");
+      if (mode === "refuse") throw Object.assign(new Error("refused"), { status: 422 });
+      sent.push(body);
+    }, "android");
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    try {
+      report.reportError("crash", new Error("malformed"));
+      await settle();
+      expect(report.errorReportBacklog()).toEqual({ waiting: 0, givenUp: 1 });  // a 422 would be refused again
+      mode = "offline";
+      for (let i = 0; i < report.MAX_WAITING + 3; i++) {
+        clock += 61_000;  // a new minute each time, so the per-minute limit isn't what is being tested
+        report.reportError("crash", new Error(`boom ${i}`));
+        await settle();
+      }
+      expect(report.errorReportBacklog()).toEqual({ waiting: report.MAX_WAITING, givenUp: 4 });
+      mode = "ok";
+      expect(await report.retryErrorReports()).toBe(report.MAX_WAITING);
+      expect(sent.slice(0, 2).map((b) => b.message)).toEqual(["boom 3", "boom 4"]);  // oldest kept first, in order
+      expect(sent[sent.length - 1].message).toBe("4 error report(s) could not be sent and were given up");
+      expect(report.errorReportBacklog()).toEqual({ waiting: 0, givenUp: 0 });
+    } finally {
+      Date.now = realNow;
+      report.resetErrorReports();
+    }
+  });
+
+  test("two retry passes at once send each waiting report once", async () => {
+    let online = false;
+    const sent: string[] = [];
+    const { report } = loadApi(jest.fn());
+    report.configureErrorReports(async (body: any) => {
+      if (!online) throw new TypeError("offline");
+      await settle();
+      sent.push(body.message);
+    }, "ios");
+    report.reportError("crash", new Error("one"));
+    report.reportError("unhandled", new Error("two"));
+    await settle();
+    online = true;
+    await Promise.all([report.retryErrorReports(), report.retryErrorReports()]);
+    expect(sent).toEqual(["one", "two"]);
+    report.resetErrorReports();
   });
 
   test("uncaught errors and unhandled rejections are reported, and the previous handler still runs", async () => {
