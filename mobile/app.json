@@ -48,7 +48,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Attach vehicle photos to your submissions"
+          "photosPermission": "Attach vehicle photos to your submissions and read a licence disc from a photo"
         }
       ],
       [

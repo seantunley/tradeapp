@@ -232,6 +232,19 @@ export function ScanRedesign() {
     const photo = res.canceled ? null : dataUrl(res.assets?.[0]?.base64 ?? undefined);
     return photo ? decodePhoto(photo) : null;
   });
+  /** A photo of the disc already on the phone (or computer): from the gallery or files, asked for with permission. */
+  const upload = () => read(async () => {
+    if (!web) {
+      const p = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!p.granted) {
+        toast.warning("Photos not allowed", "Allow TradeAPP to use your photos in Settings, or tap Capture to take one.");
+        return null;
+      }
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 });
+    const photo = res.canceled ? null : dataUrl(res.assets?.[0]?.base64 ?? undefined);
+    return photo ? decodePhoto(photo) : null;
+  });
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
   const carryOn = async () => {
     if (!usableDisc(disc) || sending.current) return;
@@ -295,6 +308,9 @@ export function ScanRedesign() {
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
           <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
+          <Btn label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
+            accessibilityLabel="Upload a photo of the licence disc from your gallery" style={{ minHeight: 44, borderColor: EDGE }}
+            textStyle={{ color: INK }} testID="scan-upload" />
           <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />
         </View>
