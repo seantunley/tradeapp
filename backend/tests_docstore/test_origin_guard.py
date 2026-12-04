@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+from core import origin_guard
 from core.origin_guard import (HEADER, CLIENT_IP_HEADER, CLIENT_IP_SCOPE_KEY,
                                OriginGuardMiddleware, OriginGuardSettings)
 
@@ -155,6 +156,38 @@ class OriginGuardTests(unittest.TestCase):
         self.assertEqual(seen[0]["headers"], [])
         _, seen, _ = self.run_request(kind="lifespan")
         self.assertEqual(seen[0]["type"], "lifespan")
+
+    def test_refused_visitor_ips_are_counted_and_warned_at_most_once_a_minute(self):
+        """#259 review: a visitor IP without a valid secret (a mismatch) must not be silent."""
+        with patch.dict(origin_guard.REFUSED, {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": ""}):
+            with self.assertLogs("core.origin_guard", "WARNING") as logs:
+                for _ in range(3):
+                    _, seen, _ = self.run_request(mode="off", headers=((HEADER, b"stale-secret"), (CLIENT_IP_HEADER, b"203.0.113.10")))
+                    self.assertNotIn(CLIENT_IP_SCOPE_KEY, seen[0])
+            self.assertEqual(len(logs.output), 1)  # warned once, counted every time
+            self.assertEqual(origin_guard.refused_client_ips()["count"], 3)
+            self.assertEqual(origin_guard.refused_client_ips()["reason"], "no valid origin secret")
+            self.run_request(mode="off", headers=((HEADER, SECRET),))  # no visitor IP header: nothing to count
+            self.assertEqual(origin_guard.refused_client_ips()["count"], 3)
+
+    def test_mapped_ipv6_is_its_ipv4_and_non_public_addresses_are_refused(self):
+        _, seen, _ = self.run_request(headers=((HEADER, SECRET), (CLIENT_IP_HEADER, b"::ffff:203.0.113.10")))
+        self.assertEqual(seen[0][CLIENT_IP_SCOPE_KEY], "203.0.113.10")
+        with patch.dict(origin_guard.REFUSED, {"count": 0, "first": 0.0, "last": 0.0, "warned": 0.0, "reason": ""}):
+            for addr in (b"10.0.0.5", b"127.0.0.1", b"192.168.1.2", b"100.64.1.1", b"169.254.0.1", b"fe80::1",
+                         b"fd00::1", b"::1", b"::ffff:10.0.0.5"):
+                with self.assertLogs("core.origin_guard", "WARNING"):
+                    origin_guard.REFUSED["warned"] = 0.0
+                    _, seen, _ = self.run_request(headers=((HEADER, SECRET), (CLIENT_IP_HEADER, addr)))
+                self.assertNotIn(CLIENT_IP_SCOPE_KEY, seen[0], addr)
+            self.assertEqual(origin_guard.refused_client_ips()["reason"], "not a public address")
+
+    def test_the_origin_gate_stays_the_outermost_middleware(self):
+        """It must wrap governance (audit ctx, threat scoring, request_ip), or they would never see the visitor IP:
+        Starlette runs the middleware added last first."""
+        source = open(os.path.join(os.path.dirname(__file__), "..", "server.py"), encoding="utf-8").read()
+        last = source.rsplit("app.add_middleware(", 1)[1]
+        self.assertTrue(last.startswith("OriginGuardMiddleware"), last[:80])
 
 
 if __name__ == "__main__":

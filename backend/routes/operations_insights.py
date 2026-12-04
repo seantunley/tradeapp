@@ -316,6 +316,7 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
             {"status": "not_measured", "detail": "Two-factor sign-in is not on this server yet (PR #80)"})},
         {"id": "jwt_secret", "label": "Session signing secret at least 32 characters",
          "status": "ok" if len(os.getenv("JWT_SECRET") or "") >= 32 else "fail"},
+        _visitor_ip_check(),
         *({"id": f"certificate:{c['host']}", "label": f"Certificate {c['host']}", **c} for c in certs),
         *({"id": "certificate_hosts", "label": "Certificate host list", "status": "fail",
            "detail": f"Not a host name, skipped: {', '.join(invalid)}"} for _ in invalid[:1]),
@@ -324,6 +325,20 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
         checks.append({"id": "certificates", "label": "Public certificates", "status": "not_measured",
                        "detail": "Checked in production, or set OPS_TLS_HOSTS"})
     return {"checked_at": datetime.now(timezone.utc).isoformat(), "checks": checks}
+
+
+def _visitor_ip_check() -> dict:
+    """Visitor IPs from the Cloudflare Worker (#259): any refused since start means the Worker and Railway disagree
+    (secret or address), and those visitors share the Worker's address for sign-in limits and threat scoring."""
+    from core.origin_guard import refused_client_ips
+    r = refused_client_ips()
+    if not r["count"]:
+        return {"id": "origin_visitor_ip", "label": "Visitor IPs from the Worker", "status": "ok",
+                "detail": "None refused since this server started"}
+    last = datetime.fromtimestamp(r["last"], timezone.utc).isoformat(timespec="seconds")
+    return {"id": "origin_visitor_ip", "label": "Visitor IPs from the Worker", "status": "fail",
+            "detail": f"{r['count']} refused since start, last {last} ({r['reason']}): those visitors share the "
+                      "Worker's address for sign-in limits. Check the origin secret matches on the Worker and Railway."}
 
 
 _HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")

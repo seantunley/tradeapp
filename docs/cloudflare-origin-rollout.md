@@ -59,6 +59,9 @@ body reads, CORS, audit logging or database access. WebSockets close with code 1
 3. Before changing the frontend, test the API Worker route with two distinct
    visitor IPs and confirm audit/rate-limit identities remain distinct. Confirm
    spoofed IP headers sent directly to Railway do not change client identity.
+   Then check the operations console's Encryption checks: "Visitor IPs from the Worker" must be ok, and the
+   Railway logs must show no "origin: visitor IP from the Worker refused" warning. Either means the secret (or
+   the forwarded address) is wrong and visitors are grouped under the Worker's IP; stop and fix it first.
    Test Cloudflare API login directly, then update `EXPO_PUBLIC_BACKEND_URL` and
    rebuild the Vercel frontend. Its helpers already append `/api/...` paths.
    Check the browser Network tab: calls should go to Cloudflare, not Railway.
@@ -128,7 +131,9 @@ the presence of the variables nor merging this PR proves the API is restricted.
 `X-TradeApp-Client-IP` is accepted only with one valid `X-TradeApp-Origin-Secret`,
 including when enforcement is off, so migration traffic retains correct IP-based
 limits. IPv4 and IPv6 literals are supported. Duplicates, lists, scoped IPv6,
-non-ASCII values and malformed IPs are ignored. Both custom headers are consumed
+non-ASCII values and malformed IPs are ignored, and so are non-public addresses (private, loopback,
+link-local, CGNAT, multicast, reserved). An IPv4-mapped IPv6 address counts as its IPv4 address. Every refused
+value is counted, warned about at most once a minute, and shown in the operations console. Both custom headers are consumed
 before downstream handlers. A strong configured secret is required for IP trust
 even in off mode; an empty matching header never establishes trust.
 
