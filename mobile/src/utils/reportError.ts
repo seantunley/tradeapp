@@ -13,6 +13,11 @@
  * whenever any other request succeeds (api.ts calls retryErrorReports). A report is tried MAX_TRIES times. What is
  * given up (over the cap, or out of tries) is counted, and the count is itself reported once sending works again.
  * Sending goes straight to the sender, never through reportError, so a failing report can't report itself.
+ *
+ * A report belongs to the session it happened in. It remembers that session (a number api.ts supplies, which changes
+ * at every sign-in, sign-out and switch), and the sender is told whether it is still the same one. If it is not, the
+ * report goes out with no session at all: a report from one person's screen, sent late, must never be recorded under
+ * the name of whoever signed in afterwards.
  */
 export type ErrorKind = "crash" | "unhandled" | "request";
 type Body = {
@@ -20,14 +25,19 @@ type Body = {
   action: string; status?: number; request_id: string; stack: string;
 };
 type Extra = { action?: string; status?: number; requestId?: string };
-type Waiting = { body: Body; tries: number };
+type Waiting = { body: Body; tries: number; session: number };
+/** How a report is sent. `sameSession` is false when the session has changed since the error happened: the sender
+ * must then send it with no session. */
+type Sender = (body: Body, sameSession: boolean) => Promise<unknown>;
+type Outcome = "sent" | "retry" | "gone";
 
 const MAX_A_MINUTE = 10;
 const SAME_EVERY_MS = 60_000;
 export const MAX_WAITING = 20;
 export const MAX_TRIES = 5;
 export const RETRY_AFTER_MS = [5_000, 15_000, 60_000, 300_000];
-let send: ((body: Body) => Promise<unknown>) | null = null;
+let send: Sender | null = null;
+let session: () => number = () => 0;
 const context = { platform: "web" as Body["platform"], app_version: "", screen: "" };
 const lastSent = new Map<string, number>();
 let minute = 0;
@@ -51,38 +61,36 @@ function worthRetrying(why: unknown): boolean {
   return typeof status !== "number" || status >= 500 || status === 429 || status === 408;
 }
 
-function keep(item: Waiting) {
-  waiting.push(item);
+/** Put reports in the queue, oldest first. Over the cap the oldest give way, and each one is counted. */
+function keep(...items: Waiting[]) {
+  waiting.push(...items);
   while (waiting.length > MAX_WAITING) { waiting.shift(); givenUp += 1; }
 }
 
 function schedule() {
-  if (timer || !waiting.length) return;
+  if (timer || (!waiting.length && !givenUp)) return;  // also when only the count of lost reports is left to send
   const wait = RETRY_AFTER_MS[Math.min(failuresInARow, RETRY_AFTER_MS.length) - 1] ?? RETRY_AFTER_MS[0];
   timer = setTimeout(() => { timer = null; void retryErrorReports(); }, wait);
   (timer as any)?.unref?.();  // never keeps a test or a script alive
 }
 
-function failed(item: Waiting, why: unknown) {
-  item.tries += 1;
-  if (!worthRetrying(why) || item.tries >= MAX_TRIES) {
-    givenUp += 1;
-    console.warn("[report] an error report was given up", why);
-    return;
-  }
-  keep(item);
-  console.warn("[report] an error report could not be sent; it will be sent again", why);
-}
-
-async function deliver(item: Waiting): Promise<boolean> {
+/** Try to send one report. "retry": it failed and is worth another try (the caller puts it back in the queue).
+ * "gone": it was given up (refused for good, or out of tries) and counted. */
+async function deliver(item: Waiting): Promise<Outcome> {
   try {
-    await send!(item.body);
+    await send!(item.body, item.session === session());
     failuresInARow = 0;
-    return true;
+    return "sent";
   } catch (why) {
     failuresInARow += 1;
-    failed(item, why);
-    return false;
+    item.tries += 1;
+    if (!worthRetrying(why) || item.tries >= MAX_TRIES) {
+      givenUp += 1;
+      console.warn("[report] an error report was given up", why);
+      return "gone";
+    }
+    console.warn("[report] an error report could not be sent; it will be sent again", why);
+    return "retry";
   }
 }
 
@@ -97,21 +105,26 @@ export async function retryErrorReports(): Promise<number> {
   try {
     if (timer) { clearTimeout(timer); timer = null; }
     const batch = waiting;
-    waiting = [];
+    waiting = [];  // reports made while this pass runs queue up behind the batch
     while (batch.length) {
-      const item = batch.shift() as Waiting;
-      if (await deliver(item)) { sent += 1; continue; }
-      waiting = [...batch, ...waiting].slice(-MAX_WAITING);  // the rest keep their order, behind nothing
+      const outcome = await deliver(batch[0]);
+      if (outcome !== "retry") batch.shift();
+      if (outcome === "sent") { sent += 1; continue; }
       break;
+    }
+    if (batch.length) {  // what was not sent goes back in front, in its order; anything over the cap is counted
+      const arrived = waiting;
+      waiting = [];
+      keep(...batch, ...arrived);
     }
     if (!waiting.length && givenUp) {
       const lost = givenUp;
       givenUp = 0;
-      const told = await deliver({ tries: MAX_TRIES - 1, body: {
+      const told = await deliver({ tries: MAX_TRIES - 1, session: -1, body: {
         kind: "unhandled", message: `${lost} error report(s) could not be sent and were given up`, platform: context.platform,
         app_version: context.app_version, screen: "", action: "", request_id: "", stack: "",
       } });
-      if (!told) givenUp += lost - 1;  // failed() counted the notice itself
+      if (told !== "sent") givenUp += lost - 1;  // deliver counted the notice itself; the timer tries again
     }
   } catch (why) {
     console.warn("[report] retrying error reports failed", why);
@@ -123,8 +136,9 @@ export async function retryErrorReports(): Promise<number> {
 }
 
 /** How reports are sent, and on which platform: called once by api.ts. */
-export function configureErrorReports(sender: (body: Body) => Promise<unknown>, platform: string) {
+export function configureErrorReports(sender: Sender, platform: string, currentSession: () => number = () => 0) {
   send = sender;
+  session = currentSession;
   context.platform = platform === "ios" || platform === "android" ? platform : "web";
 }
 
@@ -157,8 +171,12 @@ export function reportError(kind: ErrorKind, error: unknown, extra: Extra = {}):
       ...(extra.status === undefined ? {} : { status: extra.status }),
     };
     // A report that can't be sent now (offline, the server down) is kept and sent again: see retryErrorReports.
-    const item: Waiting = { body, tries: 0 };
-    void deliver(item).then((ok) => { if (ok) void retryErrorReports(); else schedule(); });
+    const item: Waiting = { body, tries: 0, session: session() };  // the session the error happened in
+    void deliver(item).then((outcome) => {
+      if (outcome === "sent") { void retryErrorReports(); return; }
+      if (outcome === "retry") keep(item);
+      schedule();
+    });
     return true;
   } catch (why) {
     console.warn("[report] an error report could not be built", why);
@@ -190,6 +208,7 @@ export function installGlobalErrorReports() {
 /** Tests: forget what was sent and how. */
 export function resetErrorReports() {
   send = null;
+  session = () => 0;
   lastSent.clear();
   minute = 0;
   sentThisMinute = 0;

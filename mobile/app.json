@@ -38,7 +38,13 @@
     },
     "plugins": [
       "expo-router",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#B0F800"
+        }
+      ],
       [
         "expo-camera",
         {

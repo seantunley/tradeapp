@@ -166,17 +166,17 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   {(() => {
                     const info = decodeLicenseDisk(selected.license_disk_data!);
                     const rows: [string, string | undefined][] = [
-                      ["Licence No", info.licenceNo],
-                      ["Register No", info.vehicleRegisterNo],
+                      ["Licence No", info.licenseNumber],
+                      ["Register No", info.registerNumber],
                       ["Make", info.make],
                       ["Model", info.model],
                       ["Colour", info.colour],
-                      ["Description", info.vehicleDescription],
+                      ["Description", info.description],
                       ["VIN", info.vin],
                       ["Engine No", info.engineNo],
                       ["Date of Test", info.dateOfTest],
                       ["Expires", info.expiryDate],
-                      ["Disc No", info.licenceDiscNo],
+                      ["Disc No", info.discNumber],
                     ];
                     const visible = rows.filter(([, v]) => !!v);
                     if (visible.length === 0) {

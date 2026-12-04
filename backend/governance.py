@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import collections
+
+from core import economy  # the shared wake-up in economy mode
 import contextvars
 import logging
 import os
@@ -186,6 +188,10 @@ def mask_query(target: str) -> str:
     return path + "?" + "&".join(part.split("=", 1)[0] + "=*" if "=" in part else "*" for part in query.split("&") if part)
 
 
+ANCHOR_FIELD = "audit_anchor"
+ANCHOR = re.compile(r"^\d{1,15}:[0-9a-f]{64}$")
+
+
 class ConsoleRedaction(logging.Filter):
     """The server console gets the system log's masking (#299): the hosting provider keeps those lines under its
     own retention. The message, the traceback printed under it, and the access log's query strings are all masked;
@@ -200,6 +206,13 @@ class ConsoleRedaction(logging.Filter):
             else:
                 message = record.getMessage()
                 masked = console_text(message)
+                # The audit trail's anchor is a number and a 64-character digest, which the masking above treats as a
+                # token. It has to reach the console (it is the copy of the trail's newest seal kept outside the
+                # database), so it travels as its own field, `extra={"audit_anchor": ...}`, and is printed only if it
+                # is exactly an anchor. Nothing else is exempt: the same digest written into a message is masked.
+                anchor = getattr(record, ANCHOR_FIELD, None)
+                if isinstance(anchor, str) and ANCHOR.match(anchor):
+                    masked = f"{masked} anchor={anchor}"
                 if masked != message:
                     record.msg, record.args = masked, None
             if record.exc_info and record.exc_info[0] is not None:
@@ -276,6 +289,20 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    entries = _change_entries(collection, op, pairs)
+    if entries:
+        _note_activity()
+    return entries
+
+
+def _note_activity() -> None:
+    """Something reached the trail or the system log: jobs that follow writes (sealing, the log scans) have work.
+    Only matters in economy mode, where they otherwise wait for the shared wake-up (core/job_loop.py)."""
+    from core import job_loop
+    job_loop.note_activity()
+
+
+def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     if op == "drop":  # a whole collection removed (#296): always recorded, whatever the collection
         count = (pairs[0][0] or {}).get("count") if pairs else None
         return [_entry(collection, "drop", entity_id=None, count=count,
@@ -401,6 +428,7 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         return
     entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
                    dealership_id=dealership_id, details=sanitize(details or {}))
+    _note_activity()
     try:
         await db[AUDIT_COLLECTION].insert_one(entry)
     except Exception:
@@ -499,6 +527,7 @@ async def _store_log_lines() -> Optional[str]:
             return type(e).__name__
         if _log_backlog and _log_backlog[0] is entry:
             _log_backlog.popleft()
+        _note_activity()
     return None
 
 
@@ -558,8 +587,9 @@ async def _prune() -> None:
         except Exception as exc:
             error = type(exc).__name__
             logging.getLogger("governance").exception("System log retention sweep failed")
-        ops_jobs.finish("system_log_prune", 24 * 3600, error=error)
-        await asyncio.sleep(24 * 3600)
+        wait = economy.interval(24 * 3600)  # the real next run, so the cockpit's next_run and overdue mark hold
+        ops_jobs.finish("system_log_prune", wait, error=error)
+        await asyncio.sleep(wait)
 
 
 def _loop_exception_handler(loop, context) -> None:
