@@ -402,7 +402,8 @@ class AggCursor(Cursor):
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
-PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "system_logs", "trash"))
+NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
+PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
 
@@ -910,7 +911,8 @@ class Database:
             rows = await conn.fetch(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name", self._schema
             )
-        return [r["table_name"] for r in rows]
+        # plain SQL tables kept beside the collections (the audit trigger's own record) are not collections
+        return [r["table_name"] for r in rows if r["table_name"] not in NOT_COLLECTIONS]
 
     async def drop_collection(self, name: str, **_ignored):
         await self[name].drop()
