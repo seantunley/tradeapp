@@ -1,7 +1,7 @@
 /**
  * Change password in the app (owner's decision, 4 Dec): the current password first, then the new one twice. The
- * server checks the current password (wrong guesses are limited like sign-in), signs every other device out and
- * gives this one a new session, which is kept here.
+ * server checks it is for this account and the current password (wrong guesses are limited like sign-in), then ends
+ * every session, this one too: the dealer signs in again with the new password.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -20,7 +20,7 @@ const EMPTY = { current: "", next: "", confirm: "" };
 
 export function PasswordChange({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const t = useTokens();
-  const { user, finishSignIn, logout } = useAuth();
+  const { user, logout } = useAuth();
   // The account this screen is for, as it is now: a late answer for another account (or after sign-out) is never
   // applied here. Profile is remounted per user and dealership, so leaving it also makes an answer stale.
   const live = useRef({ mounted: true, userId: user?.id });
@@ -41,23 +41,15 @@ export function PasswordChange({ visible, onClose }: { visible: boolean; onClose
     setBusy(true);
     const asked = user;
     try {
-      const r: any = await apiFetch("/api/auth/change-password", { method: "POST",
-        body: JSON.stringify({ current_password: form.current, new_password: form.next }) });
-      if (!asked || !live.current.mounted || live.current.userId !== asked.id) {
-        // Too late for this screen. In cookie mode the answer's cookie may have replaced a newer sign-in on this
-        // browser, so sign out rather than leave the wrong account signed in.
-        if (r?.session === "cookie") await logout();
-        return;
-      }
-      if (r?.sign_in_again || (!r?.token && r?.session !== "cookie")) {  // changed, but this session ended meanwhile
-        toast.success("Password changed", "Sign in again with your new password.");
-        await logout();
-        return;
-      }
-      await finishSignIn({ token: r.token ?? null, user: asked }); // this device's new session
-      toast.success("Password changed", "You're still signed in here. Other devices were signed out.");
+      await apiFetch("/api/auth/change-password", { method: "POST", body: JSON.stringify({
+        current_password: form.current, new_password: form.next, expected_user_id: asked?.id }) });
+      // Changed: every session ended, this one too, and none was issued, so nothing here can land on another
+      // account. Sign out only if this screen still belongs to the account that asked.
+      if (!asked || !live.current.mounted || live.current.userId !== asked.id) return;
+      toast.success("Password changed", "Sign in again with your new password. Other devices were signed out too.");
       flight.current = false;
       close();
+      await logout();
     } catch (e: any) {
       setError(e?.message || "Couldn't change your password. Try again.");
     } finally {
@@ -82,7 +74,7 @@ export function PasswordChange({ visible, onClose }: { visible: boolean; onClose
           <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }} keyboardShouldPersistTaps="handled">
             <Text style={[heading(700), s.title, { color: t.text }]}>Change password</Text>
             <Text style={[body(400), s.note, { color: t.muted }]}>
-              At least 12 characters. Other devices are signed out; you stay signed in here.
+              At least 12 characters. Afterwards every device is signed out, this one too: sign in with the new password.
             </Text>
             {field("current", "Current password", "current-password")}
             {field("next", "New password", "new-password")}

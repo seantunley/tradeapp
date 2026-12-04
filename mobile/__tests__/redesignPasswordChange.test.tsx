@@ -39,18 +39,20 @@ describe("passwordProblem", () => {
 });
 
 describe("PasswordChange", () => {
-  it("sends once, keeps the new session, says so and closes", async () => {
+  it("sends once, for this account, then signs out and says so", async () => {
     const onClose = jest.fn();
     const s = await render(<PasswordChange visible onClose={onClose} />);
     await fill(s, "Old-password-123", "New-password-456");
     await fireEvent.press(s.getByTestId("password-save"));
     await fireEvent.press(s.getByTestId("password-save")); // a second press while saving
     expect(mockApi).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(mockApi.mock.calls[0][1].body)).toEqual({ current_password: "Old-password-123", new_password: "New-password-456" });
-    await act(async () => { mockAnswer({ token: "fresh" }); });
-    expect(mockFinish).toHaveBeenCalledWith({ token: "fresh", user: { id: "u1", email: "d@x.co" } });
-    expect(mockToast.success).toHaveBeenCalledWith("Password changed", expect.stringMatching(/Other devices were signed out/));
+    expect(JSON.parse(mockApi.mock.calls[0][1].body)).toEqual({ current_password: "Old-password-123", new_password: "New-password-456",
+      expected_user_id: "u1" });
+    await act(async () => { mockAnswer({ changed: true, sign_in_again: true }); });
+    expect(mockToast.success).toHaveBeenCalledWith("Password changed", expect.stringMatching(/Sign in again with your new password/));
+    expect(mockLogout).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalled();
+    expect(mockFinish).not.toHaveBeenCalled(); // no new session is ever adopted
   });
 
   it("shows the server's answer and stays open when the current password is wrong", async () => {
@@ -72,29 +74,14 @@ describe("PasswordChange", () => {
     expect(s.getByTestId("password-error").props.children).toMatch(/don't match/);
   });
 
-  it("never applies a late answer to another account, and signs out in cookie mode", async () => {
-    for (const answer of [{ token: "for-u1" }, { token: null, session: "cookie" }]) {
-      mockUser = { id: "u1", email: "d@x.co" };
-      mockFinish.mockClear(); mockLogout.mockClear();
-      const s = await render(<PasswordChange visible onClose={() => {}} />);
-      await fill(s, "Old-password-123", "New-password-456");
-      await fireEvent.press(s.getByTestId("password-save"));
-      mockUser = { id: "u2", email: "other@x.co" }; // someone else signed in on this device meanwhile
-      await s.rerender(<PasswordChange visible onClose={() => {}} />);
-      await act(async () => { mockAnswer(answer); });
-      expect(mockFinish).not.toHaveBeenCalled();
-      expect(mockLogout).toHaveBeenCalledTimes(answer.session === "cookie" ? 1 : 0);
-      await s.unmount();
-    }
-  });
-
-  it("asks to sign in again when the password changed but this session couldn't be renewed", async () => {
+  it("never signs out an account that signed in meanwhile", async () => {
     const s = await render(<PasswordChange visible onClose={() => {}} />);
     await fill(s, "Old-password-123", "New-password-456");
     await fireEvent.press(s.getByTestId("password-save"));
-    await act(async () => { mockAnswer({ changed: true, token: null, sign_in_again: true }); });
+    mockUser = { id: "u2", email: "other@x.co" }; // someone else signed in on this device meanwhile
+    await s.rerender(<PasswordChange visible onClose={() => {}} />);
+    await act(async () => { mockAnswer({ changed: true, sign_in_again: true }); });
+    expect(mockLogout).not.toHaveBeenCalled();
     expect(mockFinish).not.toHaveBeenCalled();
-    expect(mockLogout).toHaveBeenCalledTimes(1);
-    expect(mockToast.success).toHaveBeenCalledWith("Password changed", "Sign in again with your new password.");
   });
 });
