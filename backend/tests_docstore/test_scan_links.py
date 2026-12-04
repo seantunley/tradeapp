@@ -109,6 +109,24 @@ def test_expired_links_are_deleted_with_their_disc(monkeypatch):
     assert kept is not None and isinstance(stored, datetime)  # a real date, which is what the TTL reads
 
 
+def test_purge_backfills_legacy_rows_without_purge_at(monkeypatch):
+    """Dev rows written before purge_at existed: an expired one is deleted by its expires_at, a live one is kept."""
+    from routes import scan_links as sl
+    soon = (datetime.now(timezone.utc) + timedelta(minutes=20)).isoformat()
+
+    async def scenario(api, tokens, db):
+        await db.scan_links.insert_many([
+            {"id": "old", "user_id": "ua", "dealership_id": "DA", "status": "scanned", "disc": {"vin": VIN},
+             "created_at": _past(hours=2), "expires_at": _past(hours=1)},
+            {"id": "live", "user_id": "ua", "dealership_id": "DA", "status": "waiting", "disc": None,
+             "created_at": _past(minutes=5), "expires_at": soon}])
+        purged = await sl.purge()
+        return purged, sorted(r["id"] for r in await db.scan_links.find({}, {"_id": 0, "id": 1}).to_list(None))
+
+    purged, left = run(monkeypatch, scenario)
+    assert purged == 1 and left == ["live"]
+
+
 def test_parallel_posts_one_wins_and_expiry(monkeypatch):
     monkeypatch.delenv("BULKSMS_TOKEN_ID", raising=False)
 
