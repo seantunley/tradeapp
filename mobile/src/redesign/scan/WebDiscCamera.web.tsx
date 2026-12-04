@@ -5,7 +5,9 @@
  * reads only the square around the circle, at the video's full resolution and enlarged so the barcode's modules are
  * about 3 px: first with the browser's own detector where it does PDF417 (quick), then with ZXing (tries harder,
  * turned 90°/180°/270° and inverted). One read at a time: the next starts EVERY_MS after the last ends.
- * The torch, where the camera has one. Every 20th read logs the stream and crop sizes and which reader read it.
+ * The torch, where the camera has one (a torch that doesn't come on is reported). A stream that won't play, or a
+ * camera that stops, is reported as a camera that couldn't start. Every 20th read logs the stream and crop sizes and
+ * which reader read it.
  */
 import React, { useEffect, useImperativeHandle, useRef } from "react";
 import type { DiscCircle, WebDiscCameraProps } from "./WebDiscCamera";
@@ -76,18 +78,24 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
     };
     navigator.mediaDevices.getUserMedia({ audio: false,
       video: { facingMode: { ideal: "environment" }, ...SIZE, advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] } })
-      .then((s) => {
+      .then(async (s) => {
         stream = s;
         if (stopped) return s.getTracks().forEach((t) => t.stop());
-        track.current = s.getVideoTracks()[0] ?? null;
+        const t = s.getVideoTracks()[0];
+        if (!t || t.readyState === "ended") throw new Error("The camera stopped as it started.");
+        track.current = t;
+        // The camera taken away later (another app, unplugged): said like a camera that couldn't start.
+        t.addEventListener?.("ended", () => { if (!stopped) latest.current.onMountError?.({ nativeEvent: new Error("The camera stopped.") }); });
         if (video.current) {
           video.current.srcObject = s;
-          Promise.resolve(video.current.play?.()).catch(() => {}); // autoplay starts it anyway
+          await video.current.play?.(); // a video that won't play is a camera that couldn't start
         }
-        latest.current.onTorchAvailable?.(!!(track.current?.getCapabilities?.() as any)?.torch);
+        if (stopped) return;
+        latest.current.onTorchAvailable?.(!!(t.getCapabilities?.() as any)?.torch);
         latest.current.onCameraReady?.();
         void tick();
-      }, (e) => { if (!stopped) latest.current.onMountError?.({ nativeEvent: e }); });
+      })
+      .catch((e) => { if (!stopped) latest.current.onMountError?.({ nativeEvent: e }); });
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -98,9 +106,13 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
 
   useEffect(() => {
     const t = track.current;
-    if (!(t?.getCapabilities?.() as any)?.torch) return;
-    // The size again: a constraint left out may fall back to the default.
-    t!.applyConstraints({ ...SIZE, advanced: [{ torch: props.torch } as MediaTrackConstraintSet] }).catch(() => {});
+    if (!t || !(t.getCapabilities?.() as any)?.torch) return;
+    const on = props.torch;
+    // The size again: a constraint left out may fall back to the default. Refused, or not taking effect where the
+    // browser says (Chrome reports the torch's state): the screen turns its light button back off.
+    t.applyConstraints({ ...SIZE, advanced: [{ torch: on } as MediaTrackConstraintSet] })
+      .then(() => { const now = (t.getSettings?.() as any)?.torch; if (now !== undefined && now !== on) throw new Error("torch unchanged"); })
+      .catch(() => { if (on && track.current === t) latest.current.onTorchFailed?.(); });
   }, [props.torch]);
 
   useImperativeHandle(ref, () => ({

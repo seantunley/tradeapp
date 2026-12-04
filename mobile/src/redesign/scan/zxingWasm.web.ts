@@ -20,10 +20,13 @@ export const barcodeReaders = () => readers;
 export async function prepareBarcodeReader(): Promise<void> {
   const found: DiscReader[] = [];
   const Native = (globalThis as any).BarcodeDetector;
-  const formats: string[] = Native ? await Native.getSupportedFormats?.().catch(() => []) ?? [] : [];
-  if (formats.includes("pdf417")) {
-    const native = new Native({ formats: ["pdf417"] });
-    found.push({ name: "native", detect: (img) => native.detect(img) });
+  try {
+    if (Native && (await Native.getSupportedFormats()).includes("pdf417")) {
+      const native = new Native({ formats: ["pdf417"] });
+      found.push({ name: "native", detect: (img) => native.detect(img) });
+    }
+  } catch (e) {
+    console.warn("[scan] the browser's barcode reader isn't usable; reading with ZXing", e); // ZXing still loads below
   }
   try {
     const { BarcodeDetector, prepareZXingModule } = await import("barcode-detector/ponyfill");
