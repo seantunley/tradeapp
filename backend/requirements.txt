@@ -36,10 +36,6 @@ charset-normalizer==3.4.9
     #   requests
 click==8.4.2
     # via uvicorn
-colorama==0.4.6
-    # via
-    #   click
-    #   tqdm
 cryptography==50.0.2
     # via
     #   -r requirements.in
@@ -65,9 +61,9 @@ et-xmlfile==2.0.0
     # via openpyxl
 fastapi==0.165.0
     # via -r requirements.in
-google-auth==2.56.0
+google-auth[requests]==2.56.0
     # via google-genai
-google-genai==2.11.0
+google-genai==3.6.1
     # via -r requirements.in
 greenlet==3.5.4
     # via playwright
@@ -89,10 +85,11 @@ httpcore2==2.17.0
 httpx==0.28.1
     # via
     #   -r requirements.in
-    #   google-genai
     #   openai
 httpx2==2.17.0
-    # via anthropic
+    # via
+    #   anthropic
+    #   google-genai
 hyperframe==6.1.0
     # via h2
 idna==3.18
@@ -187,17 +184,13 @@ truststore==0.10.5
 typing-extensions==4.16.0
     # via
     #   anthropic
-    #   anyio
     #   fastapi
     #   google-genai
-    #   httpx2
     #   openai
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   pyee
-    #   pyopenssl
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.2
     # via

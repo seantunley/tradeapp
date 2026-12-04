@@ -20,7 +20,7 @@ h2==4.4.1                # HTTP/2 for Apple push (APNs)
 http-ece==1.2.1          # web push payload encryption (RFC 8291, #178)
 openai==1.99.9
 anthropic==2.16.0       # Claude, the "anthropic_api" AI provider (services/anthropic_client.py)
-google-genai==2.11.0
+google-genai==3.6.1
 reportlab==5.0.0
 pillow==13.0.0
 pdfplumber==0.11.10
