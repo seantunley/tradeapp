@@ -54,20 +54,27 @@ async function read(): Promise<Pending | null> {
 
 const listeners = new Set<() => void>();
 
-/** A tapped notification: kept until it can be opened. True if kept (false: no id, or already noted). */
-export async function notePushTap(eventId: unknown): Promise<boolean> {
-  if (!eventId) return false;
-  const id = String(eventId);
-  const kept = await serial(async () => {
+/** Keeps a tap: "kept", "seen" (noted on this device in the last day) or "failed" (couldn't be stored). */
+async function keep(id: string): Promise<"kept" | "seen" | "failed"> {
+  const result = await serial(async () => {
     const now = Date.now();
-    const noted = ((await readJson<Noted>(NOTED_KEY)) || []).filter((n) => n && now - n.at >= 0 && now - n.at <= KEEP_MS);
-    if (noted.some((n) => n.id === id)) return false;
-    await storage.setItem(NOTED_KEY, JSON.stringify([...noted, { id, at: now }].slice(-NOTED_MAX)));
+    const stored = await readJson<unknown>(NOTED_KEY);
+    const noted: Noted = (Array.isArray(stored) ? stored : []).filter(
+      (n) => typeof n?.id === "string" && typeof n?.at === "number" && now - n.at >= 0 && now - n.at <= KEEP_MS);
+    if (noted.some((n) => n.id === id)) return "seen";
+    // The tap first: one that couldn't be stored isn't marked as noted, so it can be reported again.
     const tap = `${now}-${Math.random().toString(36).slice(2)}`;
-    return storage.setItem(KEY, JSON.stringify({ tap, id, at: now } satisfies Pending));
+    if (!(await storage.setItem(KEY, JSON.stringify({ tap, id, at: now } satisfies Pending)))) return "failed";
+    await storage.setItem(NOTED_KEY, JSON.stringify([...noted, { id, at: now }].slice(-NOTED_MAX))); // best effort
+    return "kept";
   });
-  if (kept) listeners.forEach((fn) => fn());
-  return kept;
+  if (result === "kept") listeners.forEach((fn) => fn());
+  return result;
+}
+
+/** A tapped notification: kept until it can be opened. True if kept (false: no id, already noted, or not stored). */
+export async function notePushTap(eventId: unknown): Promise<boolean> {
+  return !!eventId && (await keep(String(eventId))) === "kept";
 }
 
 type Response = { notification: { request: { content: { data?: unknown } } } } | null;
@@ -75,12 +82,16 @@ type Notifier = {
   getLastNotificationResponseAsync: () => Promise<Response>;
   clearLastNotificationResponseAsync?: () => Promise<void>;
 };
+const eventIdOf = (r: Response) => ((r?.notification.request.content.data as any) || {}).event_id;
 
-/** A notification response (the live listener, or the one that launched the app): kept on the device, then
- *  consumed, so it isn't reported again at the next start. */
+/** A notification response (the live listener, or the one that launched the app): kept on the device, then consumed
+ *  so it isn't reported again at the next start. Consumed only once kept or already noted, and only while it is still
+ *  the last response: a newer tap's response is left for its own listener. */
 export async function noteResponse(response: Response, n: Notifier): Promise<void> {
-  if (!response) return;
-  await notePushTap(((response.notification.request.content.data as any) || {}).event_id);
+  const id = eventIdOf(response);
+  if (!id || (await keep(String(id))) === "failed") return;
+  const last = await n.getLastNotificationResponseAsync().catch(() => null);
+  if (String(eventIdOf(last)) !== String(id)) return;
   await n.clearLastNotificationResponseAsync?.().catch((e) => console.warn("Couldn't clear the notification", e));
 }
 
@@ -101,21 +112,17 @@ export function safeTarget(url: unknown): string | null {
   return typeof url === "string" && SERVER_PATHS.test(url) ? url : null;
 }
 
-/** In the queue: the kept tap is still `pending`, the session is still `generation` and `ready()`: removed, true.
- *  Otherwise left as it is, false. A session change while removing puts it back. */
-const claim = (pending: Pending, generation: number, ready: () => boolean) => serial(async () => {
-  if (generation !== authGeneration() || !ready() || (await read())?.tap !== pending.tap) return false;
-  if (!(await storage.removeItem(KEY))) return false;
-  if (generation === authGeneration() && ready()) return true;
-  await storage.setItem(KEY, JSON.stringify(pending)); // nothing else writes meanwhile: the queue is ours
-  return false;
-});
-
-/** In the queue: dropped only if it is still this tap and the answer was for the current session. */
-const drop = (pending: Pending, generation: number | null) => serial(async () => {
-  if ((generation === null || generation === authGeneration()) && (await read())?.tap === pending.tap) {
-    await storage.removeItem(KEY);
+/** In the queue: removes the kept tap if it is still `pending` and `ok()` holds before the read, after it and after
+ *  the removal (a change during the removal puts it back). `then` runs in the same tick as that last check, so no
+ *  session or route change can come between them. */
+const take = (pending: Pending, ok: () => boolean, then: () => void = () => {}) => serial(async () => {
+  if (!ok() || (await read())?.tap !== pending.tap || !ok()) return;
+  if (!(await storage.removeItem(KEY))) return;
+  if (!ok()) {
+    await storage.setItem(KEY, JSON.stringify(pending)); // nothing else writes meanwhile: the queue is ours
+    return;
   }
+  then();
 });
 
 let running: Promise<void> | null = null;
@@ -143,8 +150,9 @@ async function openOnce(go: (url: string) => void, ready: () => boolean) {
   const pending = await serial(read);
   if (!pending) return;
   const age = Date.now() - pending.at;
-  if (!(age >= 0 && age <= KEEP_MS)) return drop(pending, null); // older than a day, or dated in the future
+  if (!(age >= 0 && age <= KEEP_MS)) return take(pending, () => true); // older than a day, or dated in the future
   const generation = authGeneration(); // the session this lookup, and what it opens, belong to
+  const current = () => generation === authGeneration();
   let ev: any;
   try {
     ev = await apiFetch(`/api/push/events/${encodeURIComponent(pending.id)}`, { generation });
@@ -152,16 +160,18 @@ async function openOnce(go: (url: string) => void, ready: () => boolean) {
     const status = e?.status;
     // Kept, with its first time: another session by now, signed out, offline, busy or failing. Tried again later.
     if (e?.cancelled || !status || status === 401 || status === 429 || status >= 500) return;
-    return drop(pending, generation); // 403/404 for this session: not this account's, or no longer there
+    return take(pending, current); // 403/404 for this session: not this account's, or no longer there
   }
   const target = safeTarget(ev?.action_url);
-  if (!target) return drop(pending, generation);
-  if (!(await claim(pending, generation, ready))) return; // superseded, cleared, another session, or not ready
-  try {
-    go(target);
-  } catch (e) {
-    console.warn("Couldn't open the notification", e);
-  }
+  if (!target) return take(pending, current);
+  // Opened only if still this tap, this session and ready: superseded, cleared or another session opens nothing.
+  return take(pending, () => current() && ready(), () => {
+    try {
+      go(target);
+    } catch (e) {
+      console.warn("Couldn't open the notification", e);
+    }
+  });
 }
 
 /** RootNavigation: opens the kept tap while `ready` (signed in, on an app screen), and again when another tap is kept,

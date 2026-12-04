@@ -122,6 +122,51 @@ describe("opening a tapped notification", () => {
     expect(await kept()).toEqual(before);
   });
 
+  it("navigation runs in the same tick as the claim's last check: a switch queued right after it can't come between", async () => {
+    answer(async () => ({ action_url: "/cover" }));
+    await notePushTap(ev());
+    const looked = authGeneration();
+    let armed = false;
+    const remove = storage.removeItem.bind(storage);
+    const spy = jest.spyOn(storage, "removeItem").mockImplementationOnce(async (k: string) => {
+      const done = await remove(k);
+      armed = true; // from the last check on, every check queues a switch
+      return done;
+    });
+    const ready = () => {
+      if (armed) void Promise.resolve().then(() => bumpAuthGeneration());
+      return true;
+    };
+    let seen = -1;
+    await openPendingPushEvent(() => { seen = authGeneration(); }, ready);
+    spy.mockRestore();
+    expect(seen).toBe(looked); // opened in the session that looked it up, before the switch
+    expect(authGeneration()).toBe(looked + 1);
+  });
+
+  it("a switch while a 404 reads the tap, or removes it: the tap stays for the new session", async () => {
+    answer(async () => { throw err(404); });
+    const get = storage.getItem.bind(storage) as any;
+    const remove = storage.removeItem.bind(storage) as any;
+    const switching = (fn: any) => async (...a: any[]) => {
+      const r = await fn(...a);
+      bumpAuthGeneration();
+      return r;
+    };
+    const spies = [
+      () => (jest.spyOn(storage, "getItem") as any).mockImplementationOnce(get).mockImplementationOnce(switching(get)),
+      () => (jest.spyOn(storage, "removeItem") as any).mockImplementationOnce(switching(remove)),
+    ];
+    for (const spyOn of spies) {
+      await notePushTap(ev());
+      const before = await kept();
+      const spy = spyOn();
+      await openPendingPushEvent(jest.fn());
+      spy.mockRestore();
+      expect(await kept()).toEqual(before);
+    }
+  });
+
   it("an old lookup that succeeds after a newer tap was kept opens nothing; the newer one opens once", async () => {
     await notePushTap(ev());
     const go = jest.fn();
@@ -232,13 +277,33 @@ describe("opening a tapped notification", () => {
 
   it("storage and navigation failures never throw into the app", async () => {
     const setItem = AsyncStorage.setItem as unknown as jest.Mock<any>;
-    setItem.mockRejectedValueOnce(new Error("disk full")).mockRejectedValueOnce(new Error("disk full"));
+    setItem.mockRejectedValueOnce(new Error("disk full"));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     await expect(notePushTap(ev())).resolves.toBe(false);
     answer(async () => ({ action_url: "/rewards" }));
     await notePushTap(ev());
     await expect(openPendingPushEvent(() => { throw new Error("no navigator yet"); })).resolves.toBeUndefined();
     warn.mockRestore();
+  });
+
+  it("a tap that couldn't be stored isn't marked as noted, and its response isn't consumed", async () => {
+    const setItem = AsyncStorage.setItem as unknown as jest.Mock<any>;
+    setItem.mockRejectedValueOnce(new Error("disk full"));
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const id = ev();
+    const clear = jest.fn(async () => {});
+    await noteResponse(response(id), { getLastNotificationResponseAsync: async () => response(id), clearLastNotificationResponseAsync: clear });
+    warn.mockRestore();
+    expect(clear).not.toHaveBeenCalled();
+    expect(await kept()).toBeNull();
+    expect(await notePushTap(id)).toBe(true); // reported again at the next start: kept this time
+  });
+
+  it("a damaged record of noted events is ignored", async () => {
+    await storage.setItem("tradeapp.push.noted", JSON.stringify({ not: "a list" }));
+    expect(await notePushTap(ev())).toBe(true);
+    await storage.setItem("tradeapp.push.noted", JSON.stringify([null, 3, { id: 1, at: "x" }]));
+    expect(await notePushTap(ev())).toBe(true);
   });
 });
 
@@ -269,13 +334,16 @@ describe("when it opens (RootNavigation) and taps from the notification centre",
     spy.mockRestore();
   });
 
-  it("a live tap and the launching tap are each kept once, then consumed", async () => {
+  it("a live tap and the launching tap are each kept once, then consumed; a newer tap's response is left", async () => {
     const id = ev();
     const clear = jest.fn(async () => {});
-    await noteResponse(response(id), { getLastNotificationResponseAsync: async () => null, clearLastNotificationResponseAsync: clear });
+    const lastIs = (r: any) => ({ getLastNotificationResponseAsync: async () => r, clearLastNotificationResponseAsync: clear });
+    await noteResponse(response(id), lastIs(response(id)));
     expect(clear).toHaveBeenCalledTimes(1); // the live listener's tap: consumed once it is kept
-    await noteLaunchTap({ getLastNotificationResponseAsync: async () => response(id), clearLastNotificationResponseAsync: clear });
-    expect(clear).toHaveBeenCalledTimes(2);
+    await noteLaunchTap(lastIs(response(id)));
+    expect(clear).toHaveBeenCalledTimes(2); // already noted: consumed
+    await noteResponse(response(id), lastIs(response("a-newer-tap")));
+    expect(clear).toHaveBeenCalledTimes(2); // a newer tap is the last response now: left for its own listener
     answer(async () => ({ action_url: "/history" }));
     const go = jest.fn();
     await openPendingPushEvent(go);
