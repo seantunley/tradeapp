@@ -23,6 +23,7 @@ from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
 from core.storage import store_image
 from core.vin import clean_vin, wmi_matches_make
+from routes import scan_events
 
 router = APIRouter()
 
@@ -44,6 +45,8 @@ AI_READS = 4  # text-reader calls in flight at once; one more waits DECODE_WAIT_
 _ai_slots = asyncio.Semaphore(AI_READS)
 TEXT_READER_OFF = ("No barcode was found on that photo, and reading the printed text isn't available right now. "
                    "Scan the barcode on the disc directly, or enter the details by hand.")
+NOT_A_PHOTO = "That file isn't a photo that can be read. Take or choose a photo of the disc."
+UNREADABLE_PHOTO = "That photo couldn't be read. Take or choose another photo of the disc."
 TEXT_READER_SLOW = ("No barcode was found on that photo, and reading the printed text is unavailable right now (it "
                     "took too long). Try again, scan the barcode on the disc directly, or enter the details by hand.")
 # The eNaTIS vehicle register number (barcode field 7, printed under "Vehicle register no."): 3 letters, 3 digits,
@@ -129,14 +132,14 @@ def _load_photo(img_bytes: bytes, edge: int = WORK_EDGE, info: Optional[dict] = 
     except PILImage.DecompressionBombError:
         w, h = MAX_PHOTO_PIXELS, 2
     except Exception:
-        raise HTTPException(422, "That file isn't a photo that can be read. Take or choose a photo of the disc.")
+        raise HTTPException(422, NOT_A_PHOTO)
     if w * h > MAX_PHOTO_PIXELS:
         raise HTTPException(413, "That photo is too large. Retake it with the normal camera, or choose a smaller one.")
     try:
         img.draft("RGB", (edge, edge))  # JPEG: decode straight at a reduced size where it can
         img = ImageOps.exif_transpose(img).convert("RGB")  # .convert() alone ignores EXIF: a portrait photo lay sideways
     except Exception:
-        raise HTTPException(422, "That photo couldn't be read. Take or choose another photo of the disc.")
+        raise HTTPException(422, UNREADABLE_PHOTO)
     img.thumbnail((edge, edge), PILImage.LANCZOS)
     return img
 
@@ -212,37 +215,47 @@ def _ocr_jpeg(img_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
-_recording: set = set()  # server decode events being written (held so they aren't collected mid-write)
-
-
-async def _record_decode(event: dict) -> None:
-    """Best effort: a failed write is logged, never raised."""
-    try:
-        await db.scan_events.insert_one(event)
-    except Exception:
-        logger.warning("couldn't record a disc decode event", exc_info=True)
+def _outcome(exc: Exception) -> str:
+    """How a photo decode that raised ended (routes/scan_events SERVER_RESULTS): only a photo the readers really
+    tried and couldn't read is "no_read"; refusals, overload, the text reader's time-out or absence say so."""
+    if not isinstance(exc, HTTPException):
+        return "error"
+    if exc.status_code == 413:
+        return "too_large"
+    if exc.status_code == 400 or exc.detail in (NOT_A_PHOTO, UNREADABLE_PHOTO):
+        return "invalid_image"
+    if exc.detail == TEXT_READER_OFF:
+        return "ai_unavailable"
+    if exc.detail == TEXT_READER_SLOW:
+        return "timeout"
+    if exc.status_code == 503:
+        return "busy"
+    return "no_read"
 
 
 @router.post("/vehicles/license-disk/decode")
 async def decode_license_disk_route(payload: LicenseDiskDecodeRequest, current: dict = Depends(get_current_user)):
-    """The scanner's decode. A photo's decode is also measured (#261), in scan_events with origin "server": the
-    result (barcode, ocr or none), the barcode pass that read it, the time to the answer and the photo's megapixels.
-    No VIN, plate, photo or user. Written in the background: it never slows or fails the decode."""
+    """The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the
+    outcome, the barcode pass that read it, the time to the answer and the photo's megapixels. No VIN, plate, photo
+    or user. Handed to scan_events' bounded writer: it never waits, slows or fails the decode (a request cancelled
+    by its client isn't measured)."""
     if (payload.raw or "").strip() or not payload.image_base64:
         return await decode_license_disk(payload, current)
     metrics: dict = {"pass": None, "megapixels": None}
-    started, result = time.monotonic(), "none"
-    try:
-        out = await decode_license_disk(payload, current, metrics)
-        result = "ocr" if out.get("source") == "ocr" else "barcode"
-        return out
-    finally:
-        task = asyncio.ensure_future(_record_decode({
+    started = time.monotonic()
+
+    def measure(result: str) -> None:
+        scan_events.record_decode({
             "id": uuid.uuid4().hex, "origin": "server", "at": datetime.now(timezone.utc).isoformat(), "result": result,
             "pass": metrics["pass"] if result == "barcode" else None,
-            "decode_ms": round((time.monotonic() - started) * 1000), "megapixels": metrics["megapixels"]}))
-        _recording.add(task)
-        task.add_done_callback(_recording.discard)
+            "decode_ms": round((time.monotonic() - started) * 1000), "megapixels": metrics["megapixels"]})
+    try:
+        out = await decode_license_disk(payload, current, metrics)
+    except Exception as exc:
+        measure(_outcome(exc))
+        raise
+    measure("ocr" if out.get("source") == "ocr" else "barcode")
+    return out
 
 
 async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, metrics: Optional[dict] = None):

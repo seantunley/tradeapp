@@ -6,7 +6,8 @@ import { Card, Empty, Meter, Row, Segmented, useLayout, useOpsStyles } from "../
 
 type Summary = { total: number; success_rate: number | null; median_ms: number | null };
 /** The server's photo decodes: how they ended, which barcode pass read them (most first), median decode time. */
-type Decodes = { total: number; by_result: Record<string, number>; by_pass: Record<string, number>; median_decode_ms: number | null };
+type Decodes = { total: number; by_result: Record<string, number>; by_pass: Record<string, number>; median_decode_ms: number | null;
+  dropped_since_start?: number };
 type Window = Summary & { days: number; by_result: Record<string, number>; by_platform: Record<string, Summary>;
   median_sample: number; median_capped: boolean; server?: Decodes };
 export type ScanMetrics = { windows: Window[] };
@@ -14,7 +15,10 @@ export type ScanMetrics = { windows: Window[] };
 const RESULTS: [string, string][] = [["live", "Live barcode"], ["photo", "Photo barcode"], ["upload", "Uploaded photo"],
   ["ocr", "Text reading"], ["manual", "Typed in (gave up)"], ["cancelled", "Left without a disc"]];
 const PLATFORMS: [string, string][] = [["web", "Web"], ["ios", "iPhone"], ["android", "Android"]];
-const DECODED: [string, string][] = [["barcode", "Barcode"], ["ocr", "Text reading"], ["none", "Not read"]];
+// How a photo sent to the server ended: read, genuinely not read, or never properly tried (the server says which).
+const DECODED: [string, string][] = [["barcode", "Barcode"], ["ocr", "Text reading"], ["no_read", "Not read"],
+  ["invalid_image", "Not a photo"], ["too_large", "Too large"], ["busy", "Reader busy"], ["timeout", "Text reading too slow"],
+  ["ai_unavailable", "Text reading off"], ["error", "Server error"]];
 const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 1000) / 10}%`);
 const secs = (ms: number | null) => (ms == null ? "–" : `${(ms / 1000).toFixed(1)} s`);
 
@@ -92,8 +96,14 @@ function ServerDecodes({ d }: { d: Decodes }) {
     <Card title="Photos read on the server" style={{ alignSelf: "stretch" }}>
       <View testID="scan-server" style={{ gap: 8 }}>
         <Text style={[s.meta, s.number]}>
-          {`${d.total} photos · ${DECODED.map(([id, label]) => `${label} ${d.by_result[id] ?? 0}`).join(" · ")} · median ${secs(d.median_decode_ms)}`}
+          {`${d.total} photos · ${DECODED.filter(([id], i) => i < 3 || d.by_result[id]).map(([id, label]) => `${label} ${d.by_result[id] ?? 0}`).join(" · ")}`
+            + ` · median decode ${secs(d.median_decode_ms)}`}
         </Text>
+        {d.dropped_since_start ? (
+          <Text style={s.meta} testID="scan-server-dropped">
+            {`${d.dropped_since_start} not recorded since this server started (database slow or busy): the figures may be short`}
+          </Text>
+        ) : null}
         {passes.length ? passes.map(([pass, n], i) => (
           <Row key={pass} first={i === 0}>
             <View testID={`scan-pass-${pass}`} style={{ flex: 1, gap: 4 }}>

@@ -253,6 +253,7 @@ describe("scan screen on the web", () => {
   });
 
   test("leaving without a disc is measured once as cancelled, with the camera's stream size; back is a new visit (#261)", async () => {
+    await new Promise((r) => setTimeout(r, 0)); // the last test's screen, unmounted after it, is measured a tick later
     mockRecord.mockReset();
     const view = await open();
     await act(async () => { mockCamera.onStream("1920x1080"); mockCamera.onCameraReady(); });

@@ -68,6 +68,8 @@ def test_purge_runs_without_new_events(monkeypatch):
 
 
 def test_metrics_for_admins_by_window_and_platform(monkeypatch):
+    import routes.scan_events as scan_events
+    monkeypatch.setattr(scan_events, "dropped", 7)  # server rows this process couldn't write
     now = datetime.now(timezone.utc)
 
     def ev(result, platform, ms, days_ago):
@@ -85,7 +87,7 @@ def test_metrics_for_admins_by_window_and_platform(monkeypatch):
             ev("cancelled", "android", 500, 10), ev("ocr", "android", 9000, 20), ev("live", "web", 1, 40),
             # The server's photo decodes: never in the app's figures above (no platform), only in "server".
             decoded("barcode", "turned-0", 400, 1), decoded("barcode", "middle", 1200, 2), decoded("barcode", "turned-0", 600, 3),
-            decoded("ocr", None, 5000, 4), decoded("none", None, 6100, 12)])
+            decoded("ocr", None, 5000, 4), decoded("busy", None, 3, 4), decoded("no_read", None, 6100, 12)])
         dealer = (await api.get("/api/operations/scan-metrics", headers=auth(tokens["a"]))).status_code
         got = (await api.get("/api/operations/scan-metrics", headers=auth(tokens["admin"]))).json()
         return dealer, got
@@ -100,9 +102,11 @@ def test_metrics_for_admins_by_window_and_platform(monkeypatch):
     assert week["by_platform"]["android"] == {"total": 0, "success_rate": None, "median_ms": None}
     assert (month["total"], month["success_rate"], month["median_ms"]) == (6, 0.6667, 2500)  # the 40-day-old one is out
     assert month["by_platform"]["android"] == {"total": 2, "success_rate": 0.5, "median_ms": 9000}  # cancelled's time not a read
-    assert week["server"] == {"total": 4, "by_result": {"barcode": 3, "ocr": 1, "none": 0},
-                              "by_pass": {"turned-0": 2, "middle": 1}, "median_decode_ms": 900}
-    assert (month["server"]["total"], month["server"]["by_result"]["none"]) == (5, 1)
+    none = dict.fromkeys(("no_read", "invalid_image", "too_large", "busy", "timeout", "ai_unavailable", "error"), 0)
+    assert week["server"] == {"total": 5, "by_result": {"barcode": 3, "ocr": 1, **none, "busy": 1},
+                              "by_pass": {"turned-0": 2, "middle": 1}, "median_decode_ms": 900,  # "busy" took no decoding
+                              "dropped_since_start": 7}
+    assert (month["server"]["total"], month["server"]["by_result"]["no_read"]) == (6, 1)
 
 
 def test_pass_names_are_the_decoders_views(monkeypatch):
@@ -122,41 +126,108 @@ def test_pass_names_are_the_decoders_views(monkeypatch):
     assert reported == list(ld.PASSES)
 
 
-def test_a_photo_decode_records_its_pass_time_and_size_and_never_fails_on_it(monkeypatch):
+def _photos():
     import base64
-    import types
 
     import zxingcpp
     from PIL import Image
 
+    from test_licence_disc import DISC, code_photo, jpeg, png_header
+    b64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
+    return {"disc": "data:image/jpeg;base64," + b64(code_photo(DISC, zxingcpp.BarcodeFormat.PDF417)),
+            "blank": b64(jpeg(Image.new("RGB", (2000, 1500), (200, 200, 200)))),
+            "huge": b64(png_header(9000, 6000)), "junk": b64(b"%PDF-1.4 not a photo")}, DISC
+
+
+def test_each_photo_decode_records_how_it_ended_its_pass_time_and_size(monkeypatch):
     import routes.licence_disc as ld
-    from test_licence_disc import DISC, code_photo, jpeg
-    monkeypatch.setattr(ld, "GEMINI_ENABLED", False)  # no text reader: a photo without a barcode reads nothing
-    disc = "data:image/jpeg;base64," + base64.b64encode(code_photo(DISC, zxingcpp.BarcodeFormat.PDF417)).decode()
-    blank = base64.b64encode(jpeg(Image.new("RGB", (2000, 1500), (200, 200, 200)))).decode()
+    import routes.scan_events as scan_events
+    photos, disc_raw = _photos()
+
+    async def no_text(*_a, **_k):
+        return "{}"  # the text reader found neither a VIN nor an engine number
+
+    async def slow_text(*_a, **_k):
+        await asyncio.sleep(5)
+
+    async def scenario(api, tokens, db):
+        scan_events.start_writer()
+        try:
+            a = auth(tokens["a"])
+
+            async def send(body):
+                return (await api.post("/api/vehicles/license-disk/decode", headers=a, json=body)).status_code
+            codes = [await send({"image_base64": photos[k]}) for k in ("disc", "huge", "junk")]
+            codes.append(await send({"image_base64": "%%%"}))  # not base64 (decodes leniently to nothing)
+            monkeypatch.setattr(ld, "GEMINI_ENABLED", False)
+            codes.append(await send({"image_base64": photos["blank"]}))  # no barcode, no text reader
+            monkeypatch.setattr(ld, "GEMINI_ENABLED", True)
+            monkeypatch.setattr(ld, "_read_text", no_text)
+            codes.append(await send({"image_base64": photos["blank"]}))  # tried both ways: genuinely not read
+            monkeypatch.setattr(ld, "_read_text", slow_text)
+            monkeypatch.setattr(ld, "OCR_TIMEOUT_S", 0.05)
+            codes.append(await send({"image_base64": photos["blank"]}))
+            monkeypatch.setattr(ld, "_waiting", ld.DECODE_QUEUE)  # the decoder's queue is full
+            codes.append(await send({"image_base64": photos["blank"]}))
+            monkeypatch.setattr(ld, "_waiting", 0)
+            codes.append(await send({"raw": disc_raw}))  # a barcode string: nothing to measure
+            await asyncio.wait_for(scan_events._decodes.join(), 5)
+            rows = await db.scan_events.find({}, {"_id": 0}, sort=[("at", 1)]).to_list(None)
+            return codes, rows, await db.scan_event_quota.count_documents({})
+        finally:
+            await scan_events.stop_writer()
+
+    codes, rows, quota = run(monkeypatch, scenario)
+    assert codes == [200, 413, 422, 422, 422, 422, 503, 503, 200]
+    assert [r["result"] for r in rows] == ["barcode", "too_large", "invalid_image", "invalid_image", "ai_unavailable",
+                                          "no_read", "timeout", "busy"]
+    assert quota == 0  # no user's quota
+    read = rows[0]
+    assert set(read) == {"id", "origin", "at", "result", "pass", "decode_ms", "megapixels"}  # no user, VIN, plate or photo
+    assert (read["origin"], read["pass"], read["megapixels"]) == ("server", "turned-0", 1.1)
+    assert isinstance(read["decode_ms"], int) and read["decode_ms"] >= 0
+    assert all(r["pass"] is None for r in rows[1:])
+
+
+def test_a_stalled_database_never_holds_a_decode_and_the_backlog_is_bounded(monkeypatch):
+    import types
+
+    import routes.scan_events as scan_events
+    photos, _ = _photos()
+    monkeypatch.setattr(scan_events, "SERVER_QUEUE", 3)
+    monkeypatch.setattr(scan_events, "WRITE_TIMEOUT_S", 30)
+    stalled = []
+
+    async def stall(_event):
+        stalled.append(1)
+        await asyncio.Event().wait()  # the database never answers
+
+    async def down(_event):
+        raise RuntimeError("database unavailable")
 
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
-        codes = [(await api.post("/api/vehicles/license-disk/decode", headers=a, json=body)).status_code
-                 for body in ({"image_base64": disc}, {"image_base64": blank}, {"raw": DISC})]
-        await asyncio.gather(*ld._recording)
-        rows = await db.scan_events.find({}, {"_id": 0}).to_list(None)
-        quota = await db.scan_event_quota.count_documents({})
+        before = scan_events.dropped
+        monkeypatch.setattr(scan_events, "db", types.SimpleNamespace(scan_events=types.SimpleNamespace(insert_one=stall)))
+        scan_events.start_writer()
+        started = asyncio.get_running_loop().time()
+        codes = [(await api.post("/api/vehicles/license-disk/decode", headers=a, json={"image_base64": photos["junk"]})).status_code
+                 for _ in range(8)]
+        took = asyncio.get_running_loop().time() - started
+        waiting, dropped = scan_events._decodes.qsize(), scan_events.dropped - before
+        await scan_events.stop_writer(grace_s=0.05)  # shutdown: what's still queued is dropped and counted
+        at_stop = scan_events.dropped - before
+        # A failing database: the decode still answers; the row is counted as dropped.
+        monkeypatch.setattr(scan_events, "db", types.SimpleNamespace(scan_events=types.SimpleNamespace(insert_one=down)))
+        scan_events.start_writer()
+        ok = (await api.post("/api/vehicles/license-disk/decode", headers=a, json={"image_base64": photos["disc"]})).status_code
+        await asyncio.wait_for(scan_events._decodes.join(), 5)
+        failed = scan_events.dropped - before - at_stop
+        await scan_events.stop_writer()
+        return codes, took, waiting, dropped, at_stop, ok, failed
 
-        async def down(_event):
-            raise RuntimeError("database unavailable")
-
-        monkeypatch.setattr(ld, "db", types.SimpleNamespace(scan_events=types.SimpleNamespace(insert_one=down)))
-        still = await api.post("/api/vehicles/license-disk/decode", headers=a, json={"image_base64": disc})
-        await asyncio.gather(*ld._recording)
-        return codes, rows, quota, still
-
-    codes, rows, quota, still = run(monkeypatch, scenario)
-    assert codes == [200, 422, 200]
-    assert len(rows) == 2 and quota == 0  # the two photos; a barcode string has nothing to measure; no user's quota
-    read, missed = sorted(rows, key=lambda r: r["result"])
-    assert set(read) == {"id", "origin", "at", "result", "pass", "decode_ms", "megapixels"}  # no user, VIN, plate or photo
-    assert (read["origin"], read["result"], read["pass"], read["megapixels"]) == ("server", "barcode", "turned-0", 1.1)
-    assert isinstance(read["decode_ms"], int) and read["decode_ms"] >= 0
-    assert (missed["result"], missed["pass"], missed["megapixels"]) == ("none", None, 3.0)
-    assert still.status_code == 200 and still.json()["parsed"]["vin"]  # a failed write is only logged
+    codes, took, waiting, dropped, at_stop, ok, failed = run(monkeypatch, scenario)
+    assert codes == [422] * 8 and took < 5  # every decode answered at once
+    assert stalled == [1] and waiting == 3 and dropped == 4  # one being written, three queued, the rest dropped
+    assert at_stop == 7
+    assert ok == 200 and failed == 1

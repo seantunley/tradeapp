@@ -26,8 +26,10 @@
  * A VIN the server read from the printed text, not the barcode (#266), is shown for the dealer to check against the
  * disc: Continue waits for "VIN is correct" (after an edit, if need be), and a VIN that doesn't fit the make says so.
  *
- * Each visit's outcome is measured once (#261, scanEvents): how the disc was read, or Enter details manually, or left
- * without one; the time from opening (or Re-scan) and, on the web, the camera's stream size. Never the disc itself.
+ * Each visit's outcome is measured once (#261, scanEvents, see endScan): the first disc read and how, or Enter details
+ * manually, or left without one; the time from opening (or Re-scan) and, on the web, the camera's stream size. Never
+ * the disc itself. A visit belongs to the account it began under: another account signing in starts a new one, and
+ * nothing is sent for the last.
  *
  * Losing focus unmounts the camera (its stream stopped) and, like leaving, drops any read or send in flight: a result
  * arriving while hidden is never shown. Scanning starts afresh on return.
@@ -91,12 +93,17 @@ async function sendable(p: { uri?: string; width?: number; height?: number; base
   return out.base64;
 }
 
-type Session = { ended: boolean; stream: string | null };
-/** Measure how this visit's scan ended (#261), once: a disc shown (live, photo, upload, ocr), Enter details manually,
- * or leaving without a disc. Re-scan carries on the same visit. Nothing about the disc is sent. */
-function endScan(s: Session, ms: number, result: ScanResult) {
+/** A visit to the scan screen, for the measurement (#261): whose it is (user and dealership), and whether it ended. */
+type Session = { ended: boolean; owner: string | null; stream: string | null };
+/** Measure how this visit's scan ended, once: the FIRST usable disc shown (live, photo, upload, ocr), Enter details
+ * manually, or leaving without a disc. A success is the scan reading the disc, not the dealer accepting its VIN:
+ * Continue, the VIN check, Re-scan and a later disc in the same visit record nothing more. Sent only for the account
+ * the visit began under (`now`: the signed-in account at the moment of sending), never after a switch or sign-out.
+ * Nothing about the disc is sent. */
+function endScan(s: Session, now: string | null, ms: number, result: ScanResult) {
   if (s.ended) return;
   s.ended = true;
+  if (!s.owner || s.owner !== now) return;
   recordScan({ result, ms_to_result: ms, stream: s.stream });
 }
 
@@ -142,14 +149,18 @@ export function ScanRedesign() {
   const t = useTokens();
   const router = useRouter();
   const params = useLocalSearchParams<{ link?: string; returnPath?: string; submissionId?: string }>();
-  const owner = useAuth().user?.id;
+  const user = useAuth().user;
+  const owner = user?.id;
+  const account = user ? `${user.id}:${user.dealership_id ?? ""}` : null; // whose scan visit this is (#261)
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const [disc, setDisc] = useState<DiscScan | null>(null);
   const [sent, setSent] = useState(false);
   const cameraRef = useRef<any>(null);
   const openedAt = useRef(0);
-  const session = useRef<Session>({ ended: false, stream: null }); // this visit's measurement (#261)
+  const session = useRef<Session>({ ended: false, owner: null, stream: null }); // this visit's measurement (#261)
+  const signedIn = useRef(account); // the account now, for a measurement sent later (leaving)
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reading = useRef(false); // single flight: a read is running, or its disc is on screen
   const sending = useRef(false);
   const generation = useRef(0); // bumped by Re-scan and on leaving: older results are dropped
@@ -197,12 +208,20 @@ export function ScanRedesign() {
 
   useEffect(() => {
     clearScan();
-    const gen = generation, s = session.current, opened = openedAt;
+    const gen = generation, visit = session, now = signedIn, opened = openedAt, timer = leaving;
+    clearTimeout(timer.current); // StrictMode's second run: the unmount just before wasn't a real one
     return () => {
       gen.current += 1;
-      endScan(s, Date.now() - opened.current, "cancelled"); // left (Close, back) without a disc
+      // Left (Close, back) without a disc: measured a tick later, so StrictMode's rehearsal unmount isn't counted.
+      timer.current = setTimeout(() => endScan(visit.current, now.current, Date.now() - opened.current, "cancelled"), 0);
     };
   }, []);
+  useEffect(() => { signedIn.current = account; });
+  // Another account (or signed out): a new visit, for that account; the last one's is dropped, never sent for it.
+  useEffect(() => {
+    session.current = { ended: false, owner: account, stream: session.current.stream };
+    openedAt.current = Date.now();
+  }, [account]);
   // Another account: a read or send started for the last one is dropped, and a disc read for it is cleared.
   useEffect(() => () => {
     generation.current += 1;
@@ -238,7 +257,7 @@ export function ScanRedesign() {
   }
   useEffect(() => {
     if (focused) session.current.ended = false; // opened, or back: a new scan to measure
-    else endScan(session.current, Date.now() - openedAt.current, "cancelled"); // hidden without a disc
+    else endScan(session.current, signedIn.current, Date.now() - openedAt.current, "cancelled"); // hidden without a disc
     openedAt.current = Date.now(); // opened, or back: the settle window starts again with the camera
     if (focused) return;
     generation.current += 1; // hidden: a read or send in flight is dropped (the hand-over queue is left alone)
@@ -272,7 +291,7 @@ export function ScanRedesign() {
         setVinOk(false);
         setEditVin(false);
         setDisc(d);
-        endScan(session.current, Date.now() - openedAt.current, d.source === "ocr" ? "ocr" : how);
+        endScan(session.current, signedIn.current, Date.now() - openedAt.current, d.source === "ocr" ? "ocr" : how);
         if (d.vinCheck) toast.info("Check the VIN", "It was read from the printed text, not the barcode. Compare it with the disc before you carry on.");
       } else if (d && !quiet) {
         toast.warning("Couldn't read the disc", "No VIN or registration was found. Try again closer to the disc, or enter the details yourself.");
@@ -423,7 +442,7 @@ export function ScanRedesign() {
             accessibilityLabel="Upload a photo of the licence disc from your gallery" style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-upload" />
           <Btn label="Enter details manually" onPress={() => {
-            endScan(session.current, Date.now() - openedAt.current, "manual");
+            endScan(session.current, signedIn.current, Date.now() - openedAt.current, "manual");
             router.replace("/submit" as never);
           }} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />

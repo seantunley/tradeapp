@@ -10,9 +10,13 @@ operations console's scan figures for the last 7 and 30 days.
                                         and the server's photo decodes: by result, which barcode pass read them,
                                         median decode time.
 
-The server's own rows (origin "server", written by routes/licence_disc.py for each photo decoded) sit in the same
-collection: no user (so no quota), no platform (so never in the app's figures), no VIN, plate or photo; just result
-(barcode, ocr, none), pass, decode_ms and megapixels. purge() removes them with the rest.
+The server's own rows (origin "server", one per photo the scanner's decode route takes) sit in the same collection:
+no user (so no quota), no platform (so never in the app's figures), no VIN, plate or photo; just result (one of
+SERVER_RESULTS: how the request ended, so a refused, busy or timed-out photo is never counted as "not read"), pass,
+decode_ms and megapixels. purge() removes them with the rest. They are written off the request: record_decode() puts
+one on a queue of at most SERVER_QUEUE and returns at once; one writer (start_writer(), at start-up; stop_writer() at
+shutdown) inserts them, each within WRITE_TIMEOUT_S. A full queue, a slow or failing database: the row is dropped
+and counted (dropped, shown with the figures), never waited for.
 
 Counts are SQL counts; the median is taken from the latest MEDIAN_SAMPLE reads of each window (so a request never
 loads more than that). purge() deletes events older than KEEP_DAYS and spent quota rows, every PURGE_EVERY_SECONDS
@@ -43,8 +47,61 @@ WINDOWS = (7, 30)
 RESULTS = ("live", "photo", "upload", "ocr", "manual", "cancelled")
 READS = ["live", "photo", "upload", "ocr"]  # success; manual (typed in) and cancelled (left) are not
 PLATFORMS = ("web", "ios", "android")
-SERVER_RESULTS = ("barcode", "ocr", "none")  # a photo decoded on the server: barcode, text reading, or neither
+# How a photo sent to the server's decode ended: read by barcode or text; genuinely not read; or never properly tried
+# (not an image, too large, the reader busy, the text reader too slow or switched off, an unexpected error).
+SERVER_RESULTS = ("barcode", "ocr", "no_read", "invalid_image", "too_large", "busy", "timeout", "ai_unavailable", "error")
+SERVER_QUEUE = 200
+WRITE_TIMEOUT_S = 2.0
 MAX_SIDE = 8192
+_decodes: Optional[asyncio.Queue] = None  # made by start_writer(), on the running loop
+_writer: Optional[asyncio.Task] = None
+dropped = 0  # server rows not written since this process started: queue full, database slow or failing
+
+
+def record_decode(event: dict) -> None:
+    """Queue a server decode row for the writer. Never waits and never raises: no room, or no writer, drops it."""
+    global dropped
+    try:
+        _decodes.put_nowait(event)
+    except (AttributeError, asyncio.QueueFull):
+        dropped += 1
+
+
+async def _write_decodes(queue: asyncio.Queue) -> None:
+    global dropped
+    while True:
+        event = await queue.get()
+        try:
+            await asyncio.wait_for(db.scan_events.insert_one(event), WRITE_TIMEOUT_S)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            dropped += 1
+            logger.warning("A disc decode event wasn't recorded (database slow or failing)", exc_info=True)
+        finally:
+            queue.task_done()
+
+
+def start_writer() -> None:
+    """At start-up: the queue and its one writer."""
+    global _decodes, _writer
+    _decodes = asyncio.Queue(maxsize=SERVER_QUEUE)
+    _writer = asyncio.create_task(_write_decodes(_decodes), name="scan-decode-writer")
+
+
+async def stop_writer(grace_s: float = WRITE_TIMEOUT_S) -> None:
+    """At shutdown: write what is queued for up to grace_s, then stop; anything left is dropped."""
+    global _decodes, _writer, dropped
+    queue, task, _decodes, _writer = _decodes, _writer, None, None  # new rows are dropped from here
+    if task is None:
+        return
+    try:
+        await asyncio.wait_for(queue.join(), grace_s)
+    except asyncio.TimeoutError:
+        pass
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    dropped += queue.qsize()
 
 
 class ScanEventIn(BaseModel):
@@ -88,7 +145,9 @@ async def purge(now: Optional[datetime] = None) -> int:
 
 
 def start(background: set) -> None:
-    """At start-up: purge now and every PURGE_EVERY_SECONDS."""
+    """At start-up: the server decode writer, and purge now and every PURGE_EVERY_SECONDS."""
+    start_writer()  # stopped by server.py's shutdown (stop_writer)
+
     async def run():
         while True:
             try:
@@ -130,17 +189,18 @@ async def _window(days: int, now: datetime) -> dict:
 
 async def _server(since: dict) -> dict:
     """The server's photo decodes in a window: by result, by the barcode pass that read them (most first, passes that
-    read none left out), and the median decode time of the latest MEDIAN_SAMPLE."""
+    read none left out), the median decode time of the latest MEDIAN_SAMPLE photos the reader worked on (read or
+    genuinely not read: a refusal or "busy" takes no time worth measuring), and the rows this process couldn't write."""
     from routes.licence_disc import PASSES
     mine = {**since, "origin": "server"}
     by_result = {r: await db.scan_events.count_documents({**mine, "result": r}) for r in SERVER_RESULTS}
     by_pass = {p: await db.scan_events.count_documents({**mine, "result": "barcode", "pass": p}) for p in PASSES}
-    sample = await db.scan_events.find({**mine, "decode_ms": {"$ne": None}}, {"_id": 0, "decode_ms": 1},
-                                       sort=[("at", -1)], limit=MEDIAN_SAMPLE).to_list(MEDIAN_SAMPLE)
+    sample = await db.scan_events.find({**mine, "result": {"$in": ["barcode", "ocr", "no_read"]}, "decode_ms": {"$ne": None}},
+                                       {"_id": 0, "decode_ms": 1}, sort=[("at", -1)], limit=MEDIAN_SAMPLE).to_list(MEDIAN_SAMPLE)
     times = [r["decode_ms"] for r in sample if isinstance(r.get("decode_ms"), int)]
     return {"total": sum(by_result.values()), "by_result": by_result,
             "by_pass": dict(sorted(((p, n) for p, n in by_pass.items() if n), key=lambda x: -x[1])),
-            "median_decode_ms": round(statistics.median(times)) if times else None}
+            "median_decode_ms": round(statistics.median(times)) if times else None, "dropped_since_start": dropped}
 
 
 @router.get("/operations/scan-metrics")
