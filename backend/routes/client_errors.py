@@ -8,10 +8,16 @@ scans. Nothing else is stored.
 
 Anyone can call it, signed in or not: the sign-in screen can fail too. So every field is short and typed, unknown
 fields are refused, and reports are limited per address and for the whole server (in memory, per process). A report
-over a limit is refused with 429 and counted; one line a minute says how many were dropped."""
+over a limit is refused with 429 and counted; one line a minute says how many were dropped.
+
+The caller's text is printed on one line and its stack as quoted lines (`    | ...`), so a report can't forge a
+server line in the console. Calls here are left out of the audit trail's `api.request` record
+(governance.NOT_ON_REQUEST_TRAIL): the trail can't be pruned and this endpoint is open; the system log line, or the
+refusal count, is its record."""
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections import OrderedDict
 from typing import Literal, Optional
@@ -69,6 +75,22 @@ def _note_dropped() -> None:
         _dropped["said_at"] = now
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")
+
+
+def _one_line(text: str) -> str:
+    """Caller-supplied text on one line: a line break or control character is shown as its escape, so a report
+    can't print lines that look like the server's own in the hosting console."""
+    return _CONTROL.sub(lambda m: "\\n" if m.group(0) in "\n\u2028\u2029" else "\\x%02x" % ord(m.group(0)), text)
+
+
+def _quoted(stack: str) -> str:
+    """The caller's stack, every line marked as quoted from the app."""
+    if not stack:
+        return ""
+    return "".join("\n    | " + _one_line(part) for part in stack.splitlines() if part.strip())
+
+
 @router.post("/client-errors", status_code=202)
 async def report_client_error(body: ClientError, request: Request, authorization: Optional[str] = Header(None)):
     if not _admit(governance.request_ip(request) or "unknown"):
@@ -80,10 +102,10 @@ async def report_client_error(body: ClientError, request: Request, authorization
             await _user_from_token(authorization[7:])
         except Exception:  # silent-ok: an expired or invalid session is often why the app is reporting an error
             pass
-    line = (f"App {body.kind} on {body.platform} {body.app_version or '?'}"
-            f"{' at ' + body.screen if body.screen else ''}"
-            f"{' during ' + body.action if body.action else ''}"
+    line = (f"App {body.kind} on {body.platform} {_one_line(body.app_version) or '?'}"
+            f"{' at ' + _one_line(body.screen) if body.screen else ''}"
+            f"{' during ' + _one_line(body.action) if body.action else ''}"
             f"{' (HTTP ' + str(body.status) + ')' if body.status is not None else ''}"
-            f"{' [request ' + body.request_id + ']' if body.request_id else ''}: {body.message}")
-    logging.getLogger(f"client.{body.platform}").warning("%s%s", line, ("\n" + body.stack) if body.stack else "")
+            f"{' [request ' + _one_line(body.request_id) + ']' if body.request_id else ''}: {_one_line(body.message)}")
+    logging.getLogger(f"client.{body.platform}").warning("%s%s", line, _quoted(body.stack))
     return {"ok": True}
