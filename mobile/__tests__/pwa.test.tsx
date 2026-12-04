@@ -53,6 +53,21 @@ describe("installable", () => {
     expect(manifest.icons.some((i: { purpose?: string }) => i.purpose === "maskable")).toBe(true);
   });
 
+  test("notification icons: the Android status-bar icon and the web badge are white on transparent", () => {
+    // Android paints both as a silhouette: any colour would show as a white square. The full-colour logo goes in the
+    // notification itself (web `icon`, Android push `image`).
+    const app = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "app.json"), "utf8")).expo;
+    const plugin = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-notifications");
+    expect(plugin?.[1]).toEqual({ icon: "./assets/images/notification-icon.png", color: "#B0F800" });
+    const sw = fs.readFileSync(pub("sw.js"), "utf8");
+    expect(sw).toContain('badge: "/icons/badge-96.png"');
+    for (const file of [path.join(__dirname, "..", "assets", "images", "notification-icon.png"), pub("icons/badge-96.png")]) {
+      const buf = fs.readFileSync(file);
+      expect(`${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`).toBe("96x96");
+      expect(buf[25]).toBe(6); // colour type 6: RGBA, so the background is transparent
+    }
+  });
+
   test("the page links the manifest and the Apple icon, and keeps the app root", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
