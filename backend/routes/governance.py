@@ -85,6 +85,21 @@ async def admin_audit(
                        before=before, limit=limit, time_field="at", extra=("doc ? 'error'",) if errors_only else ())
 
 
+@router.get("/admin/audit/integrity")
+async def admin_audit_integrity(current: dict = Depends(require_admin)):
+    """Is the trail append-only at the database, when was it last sealed, and what did the last verification
+    find (#284)."""
+    from core import audit_integrity
+    return dict(audit_integrity.STATE)
+
+
+@router.post("/admin/audit/verify")
+async def admin_audit_verify(limit: int = Query(50000, ge=1, le=500000), current: dict = Depends(require_admin)):
+    """Verify the newest `limit` sealed entries now: altered, missing without a maintenance record, chain breaks."""
+    from core import audit_integrity
+    return await audit_integrity.verify(db, limit)
+
+
 @router.get("/admin/governance/health")
 async def admin_governance_health(current: dict = Depends(require_admin)):
     """What has gone wrong with the trail and the logs themselves on this server since it started: audit events

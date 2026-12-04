@@ -371,7 +371,7 @@ class AggCursor(Cursor):
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
-PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "system_logs", "trash"))
+PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
 

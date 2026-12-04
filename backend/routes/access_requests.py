@@ -105,9 +105,11 @@ async def purge_expired() -> int:
         if ids:
             await db.access_requests.delete_many({"id": {"$in": ids}})
             await db.notify_outbox.delete_many({"id": {"$in": keys}})
-        await db[governance.AUDIT_COLLECTION].delete_many({"$or": [
+        from core import audit_integrity
+        await audit_integrity.remove_entries(db, {"$or": [  # the trail is append-only: retention goes through its door (#284)
             {"entity_id": {"$in": ids + keys}},
-            {"path": "/api/access-requests", "at": {"$lt": cutoff}}]})
+            {"path": "/api/access-requests", "at": {"$lt": cutoff}}]},
+            f"access requests: personal details deleted after {RETENTION_DAYS} days (#241)")
         if ids:
             await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")
     return len(ids)

@@ -67,7 +67,7 @@ def request_ip(request) -> str:
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.
 NOT_AUDITED = {
-    AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "counters",
+    AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "audit_seals", "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
     "auth_challenges",
 }
@@ -77,7 +77,10 @@ IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updat
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$)", re.I)
 MAX_VALUE_CHARS = 2000
-BULK_THRESHOLD = 50  # writes touching more documents than this are recorded as one summary entry
+BULK_THRESHOLD = 50  # writes touching more documents than this get one summary entry
+BULK_IDS_KEPT = 20000  # ids listed on the summary
+BULK_VALUES_MAX = 20000  # above this a bulk update or delete keeps the summary only, and says so on it
+BULK_VALUES_EXEMPT = {"vehicle_specs"}  # the vehicle catalogue: reference data replaced wholesale on each upload
 
 # The current request: a mutable dict so the auth dependency can name the actor and the request
 # middleware (outside it) still sees the name when it records the request.
@@ -210,12 +213,18 @@ SCRUBBED = "sec03_scrubbed"
 async def scrub_history(db) -> int:
     """SEC-03: users and dealerships entries written before ID and bank numbers were redacted can hold them.
     Re-sanitizes them in place, once each (marked). Returns how many it rewrote."""
+    from core import audit_integrity
     done = 0
     query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
-    for e in await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None):
-        fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
-        await db[AUDIT_COLLECTION].update_one({"id": e["id"]}, {"$set": {**fixed, SCRUBBED: True}})
-        done += any(fixed[k] != e[k] for k in fixed)
+    entries = await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None)
+    if not entries:
+        return 0
+    reason = "SEC-03: ID and bank numbers redacted in older entries"
+    async with audit_integrity.maintenance(db, reason):  # the trail is append-only: this is the one door (#284)
+        for e in entries:
+            fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
+            await audit_integrity.rewrite_entry(db, e["id"], {**fixed, SCRUBBED: True}, reason)
+            done += any(fixed[k] != e[k] for k in fixed)
     if done:
         logging.getLogger("governance").info("Audit trail: redacted ID/bank values in %d older entries (SEC-03)", done)
     return done
@@ -230,12 +239,23 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     if collection in NOT_AUDITED:
         return []
     try:
+        out = []
         if len(pairs) > BULK_THRESHOLD:
             ids = [_doc_id(b or a) for b, a in pairs]
             fields = sorted({k for b, a in pairs if b and a for k in _changes(b, a)}) if op == "update" else []
-            return [_entry(collection, f"bulk_{op}", entity_id=None, count=len(pairs), entity_ids=ids[:1000],
-                           changed_fields=fields, summary=f"{len(pairs)} {collection} documents ({op})")]
-        out = []
+            summary = _entry(collection, f"bulk_{op}", entity_id=None, count=len(pairs), entity_ids=ids[:BULK_IDS_KEPT],
+                             changed_fields=fields, summary=f"{len(pairs)} {collection} documents ({op})")
+            # A bulk update or delete destroys the old values, so each record's entry is kept too (#285), tied to
+            # the summary by `bulk_id`. A bulk insert destroys nothing (the documents are in the table), and
+            # reference data replaced wholesale (BULK_VALUES_EXEMPT) would bury the trail: summary only.
+            if op == "insert" or collection in BULK_VALUES_EXEMPT or len(pairs) > BULK_VALUES_MAX:
+                if op != "insert" and collection not in BULK_VALUES_EXEMPT:
+                    summary["values_not_kept"] = f"more than {BULK_VALUES_MAX} records"
+                return [summary]
+            out.append(summary)
+            bulk = {"bulk_id": summary["id"]}
+        else:
+            bulk = {}
         for before, after in pairs:
             doc = after if after is not None else before
             base = {"entity_id": _doc_id(doc), "dealership_id": doc.get("dealership_id")}
@@ -243,9 +263,9 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                 changes = _changes(before, after)
                 if not changes:
                     continue
-                out.append(_entry(collection, op, **base, changed_fields=list(changes), changes=changes))
+                out.append(_entry(collection, op, **base, **bulk, changed_fields=list(changes), changes=changes))
             else:
-                out.append(_entry(collection, op, **base, document=sanitize({k: v for k, v in doc.items() if k != "_id"})))
+                out.append(_entry(collection, op, **base, **bulk, document=sanitize({k: v for k, v in doc.items() if k != "_id"})))
         return out
     except Exception as e:  # never let a bug here block the business write: record that the entry was degraded
         HEALTH["degraded_entries"] += 1
@@ -264,8 +284,9 @@ _pending: collections.deque = collections.deque()  # (database, entry) whose wri
 
 
 def health() -> dict:
-    from core import edge_refusals
-    return {**HEALTH, "events_waiting": len(_pending), "refused_before_audit": edge_refusals.snapshot()}
+    from core import audit_integrity, edge_refusals
+    return {**HEALTH, "events_waiting": len(_pending), "refused_before_audit": edge_refusals.snapshot(),
+            "integrity": dict(audit_integrity.STATE)}
 
 
 async def retry_pending() -> int:
@@ -445,6 +466,8 @@ async def start(db) -> list[asyncio.Task]:
     _db = db
     await db[AUDIT_COLLECTION].create_index([("id", 1)], unique=True, name="uniq_id",
                                             partialFilterExpression={"id": {"$type": "string"}})
+    from core import audit_integrity
+    await audit_integrity.install_guard(db)  # append-only at the database (#284); a failure is logged and shown
     docstore.AUDIT_HOOK = change_entries
     _handler.queue, _handler.loop = asyncio.Queue(), asyncio.get_running_loop()
     attach_log_handlers()
@@ -499,6 +522,21 @@ async def flush(timeout: float = 5.0) -> None:
 # ----------------------------------------------------------------------------- request middleware
 
 AUDITED_GET = re.compile(r"\.(pdf|csv|xlsx)$|/export", re.I)
+# A response that hands out a document is recorded whatever its path is called (#279): the path rule above missed
+# /vin-reports/{id}/pdf and /kredo/cartrust/pdf/{id}. Images are not documents (every photo on a screen is one).
+DOCUMENT_TYPES = ("application/pdf", "text/csv", "application/vnd.", "application/zip", "application/octet-stream",
+                  "application/msword")
+
+
+def _hands_out_a_document(headers) -> bool:
+    for key, value in headers:
+        k = key.lower() if isinstance(key, bytes) else str(key).lower().encode()
+        v = (value if isinstance(value, bytes) else str(value).encode()).lower()
+        if k == b"content-type" and v.startswith(tuple(t.encode() for t in DOCUMENT_TYPES)):
+            return True
+        if k == b"content-disposition" and v.startswith(b"attachment"):
+            return True
+    return False
 
 
 class GovernanceMiddleware:
@@ -520,12 +558,13 @@ class GovernanceMiddleware:
             "actor": None,
         }
         token = _request.set(ctx)
-        status = {"code": 500, "sent": False}
+        status = {"code": 500, "sent": False, "document": False}
         started = time.monotonic()
 
         async def send_wrapper(message):
             if message["type"] == "http.response.start":
                 status["code"], status["sent"] = message["status"], True
+                status["document"] = _hands_out_a_document(message.get("headers") or [])
                 message.setdefault("headers", []).append((b"x-request-id", ctx["request_id"].encode()))
             await send(message)
 
@@ -544,10 +583,12 @@ class GovernanceMiddleware:
             try:
                 code = status["code"]
                 if ctx["path"].startswith("/api") and (scope["method"] not in ("GET", "HEAD", "OPTIONS")
-                                                      or AUDITED_GET.search(ctx["path"]) or code in (401, 403)):
+                                                      or AUDITED_GET.search(ctx["path"]) or status["document"]
+                                                      or code in (401, 403)):
                     query = redact_text(scope.get("query_string", b"").decode("latin-1"))
                     await record("api.request", f"{scope['method']} {ctx['path']} → {code}",
-                                 details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000)})
+                                 details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000),
+                                          **({"document": True} if status["document"] else {})})
                 if code >= 500:
                     logging.getLogger("governance.request").error("%s %s returned %s", ctx["method"], ctx["path"], code)
             finally:

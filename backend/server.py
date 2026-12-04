@@ -447,6 +447,8 @@ async def seed_data():
     _BACKGROUND_TASKS.update(await governance.start(db))
     for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
         register_job(_task.get_name().replace("-", "_"), _task)
+    from core import audit_integrity
+    audit_integrity.start(db, _BACKGROUND_TASKS)  # seals every minute, verifies daily (#284)
     trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
     _BACKGROUND_TASKS.add(trash_task)
     register_job("trash_retention", trash_task)
