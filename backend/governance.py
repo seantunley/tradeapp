@@ -150,27 +150,71 @@ _PHONE = re.compile(r"(?<!\d)(\+?27|0)(\d{2})\d{4}(\d{3})(?!\d)")
 _LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 
 
-def redact_text(text: str, *, tokens: bool = True) -> str:
-    """Mask personal data and credentials in free text (log messages, stacks): POPIA-safe logs."""
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_BEARER = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=\-]{8,}")
+_URL_SECRET = re.compile(r"(://[^/\s:@]+):[^@\s/]+@")  # the password in scheme://user:password@host
+
+
+def redact_text(text: str, *, tokens: bool = True, keep_ids: bool = False) -> str:
+    """Mask personal data and credentials in free text (log messages, stacks): POPIA-safe logs. `keep_ids` leaves
+    record ids (UUIDs) readable and still masks every other long token."""
+    text = _URL_SECRET.sub(r"\1:[secret]@", text)
+    text = _BEARER.sub(lambda m: f"{m.group(1)} [token]", text)
     text = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", text)
     text = _PHONE.sub(lambda m: f"{m.group(1)}{m.group(2)}****{m.group(3)}", text)
-    return _LONG_TOKEN.sub("[token]", text) if tokens else text
+    if not tokens:
+        return text
+    if keep_ids:
+        return _LONG_TOKEN.sub(lambda m: m.group(0) if _UUID.match(m.group(0)) else "[token]", text)
+    return _LONG_TOKEN.sub("[token]", text)
+
+
+def console_text(text: str) -> str:
+    """Free text made safe for the server console and stderr: what the system log masks, with record ids kept."""
+    return redact_text(text, keep_ids=True)
+
+
+def mask_query(target: str) -> str:
+    """A request target with its query values removed: `/api/x?q=a%40b.com&page=2` becomes `/api/x?q=*&page=*`.
+    Values arrive percent-encoded, so pattern masking would miss them; the names are enough to follow a request."""
+    path, sep, query = target.partition("?")
+    if not sep:
+        return target
+    return path + "?" + "&".join(part.split("=", 1)[0] + "=*" if "=" in part else "*" for part in query.split("&") if part)
 
 
 class ConsoleRedaction(logging.Filter):
-    """The server console gets the same masking of email addresses and phone numbers as the system log (#299): the
-    hosting provider keeps those lines under its own retention. Applied to the message only; a traceback printed
-    under it is not rewritten."""
+    """The server console gets the system log's masking (#299): the hosting provider keeps those lines under its
+    own retention. The message, the traceback printed under it, and the access log's query strings are all masked;
+    record ids stay readable. A line that can't be masked is replaced, never printed raw."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            message = record.getMessage()
-            masked = redact_text(message, tokens=False)  # ids stay readable on the console
-            if masked != message:
-                record.msg, record.args = masked, None
-        except Exception:  # silent-ok: a line that can't be formatted is printed as it is by the handler's own error path
-            pass
+            args = record.args
+            if record.name == "uvicorn.access" and isinstance(args, tuple) and len(args) == 5:
+                # uvicorn's access formatter reads these five arguments itself, so they keep their shape
+                record.args = (args[0], args[1], mask_query(str(args[2])), args[3], args[4])
+            else:
+                message = record.getMessage()
+                masked = console_text(message)
+                if masked != message:
+                    record.msg, record.args = masked, None
+            if record.exc_info and record.exc_info[0] is not None:
+                # logging prints exc_text when it is set, so the traceback is formatted here, masked, and reused
+                record.exc_text = console_text("".join(traceback.format_exception(*record.exc_info)).rstrip("\n"))
+            elif record.exc_text:
+                record.exc_text = console_text(record.exc_text)
+            if record.stack_info:
+                record.stack_info = console_text(record.stack_info)
+        except Exception as e:
+            record.msg, record.args = f"[log line withheld: it could not be masked ({type(e).__name__})]", None
+            record.exc_info = record.exc_text = record.stack_info = None
         return True
+
+
+def stderr_line(text: str) -> None:
+    """The last resort when the database can't take a line: stderr, masked like the console."""
+    print(console_text(text), file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------- audit trail
@@ -268,23 +312,42 @@ def health() -> dict:
     return {**HEALTH, "events_waiting": len(_pending), "refused_before_audit": edge_refusals.snapshot()}
 
 
+_retry_lock: Optional[tuple] = None  # (loop, lock): one retry pass at a time, per event loop
+
+
+def _one_retry_at_a_time() -> asyncio.Lock:
+    global _retry_lock
+    loop = asyncio.get_running_loop()
+    if _retry_lock is None or _retry_lock[0] is not loop:
+        _retry_lock = (loop, asyncio.Lock())
+    return _retry_lock[1]
+
+
 async def retry_pending() -> int:
-    """Write the events whose first write failed. Returns how many were written; the rest wait for the next pass."""
+    """Write the events whose first write failed. Returns how many were written; the rest wait for the next pass.
+
+    An event leaves the queue only after its write is confirmed. If the pass is cancelled mid-write (shutdown, the
+    flush timeout) or the write fails, the event is still at the head of the queue. A write that did commit but
+    whose answer never arrived is tried again and refused as a duplicate of the entry's own id, which counts as
+    written: so a retry can't store an event twice. The retry worker and the shutdown flush share one lock."""
     written = 0
-    for _ in range(len(_pending)):
-        database, entry = _pending.popleft()
+    async with _one_retry_at_a_time():
         try:
-            await database[AUDIT_COLLECTION].insert_one(dict(entry))
-            written += 1
-        except Exception as e:
-            if type(e).__name__ == "DuplicateKeyError":  # it did reach the trail the first time
+            while _pending:
+                item = _pending[0]
+                database, entry = item
+                try:
+                    await database[AUDIT_COLLECTION].insert_one(dict(entry))
+                except Exception as e:
+                    if type(e).__name__ != "DuplicateKeyError":
+                        break  # the database is still failing: keep the order and try again later
+                if _pending and _pending[0] is item:  # record() may have given this one up to the cap meanwhile
+                    _pending.popleft()
                 written += 1
-                continue
-            _pending.appendleft((database, entry))
-            break  # the database is still failing: keep the order and try again later
-    if written:
-        HEALTH["events_written_late"] += written
-        logging.getLogger("governance").warning("Audit trail: %d event(s) written late after a failed write", written)
+        finally:  # also on cancellation: what was written late is still counted and said
+            if written:
+                HEALTH["events_written_late"] += written
+                logging.getLogger("governance").warning("Audit trail: %d event(s) written late after a failed write", written)
     return written
 
 
@@ -375,6 +438,8 @@ def attach_log_handlers() -> None:
     for lg in loggers:
         if _handler not in lg.handlers:
             lg.addHandler(_handler)
+    # the access log prints each request's path and query string: its console handler is masked as well (#299)
+    for lg in loggers + [logging.getLogger("uvicorn.access")]:
         for h in lg.handlers:
             if h is not _handler and not any(isinstance(f, ConsoleRedaction) for f in h.filters):
                 h.addFilter(ConsoleRedaction())
@@ -393,7 +458,7 @@ async def _writer() -> None:
         try:
             await _db[SYSTEM_LOG_COLLECTION].insert_one(entry)
         except Exception as e:  # the database itself is failing: the console is the last place left
-            print(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({e})", file=sys.stderr)
+            stderr_line(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({type(e).__name__}: {e})")
             log.debug("system log write failed")
         finally:
             _handler.queue.task_done()

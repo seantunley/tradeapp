@@ -830,6 +830,9 @@ class Collection:
             async with conn.transaction():
                 count = None
                 if audited and await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None:
+                    # The lock DROP needs, taken before counting: writers finish or wait, so the count on the
+                    # trail is the number of documents that actually went (not a count a concurrent insert outran).
+                    await conn.execute(f"LOCK TABLE {self._tbl} IN ACCESS EXCLUSIVE MODE")
                     count = await conn.fetchval(f"SELECT count(*) FROM {self._tbl}")
                 await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
                 if count is not None:
