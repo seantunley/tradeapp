@@ -11,14 +11,16 @@ let mockAnswer: (v: unknown) => void = () => {};
 let mockFail: (e: unknown) => void = () => {};
 const mockApi = jest.fn((_path: string, _init?: any) => new Promise((resolve, reject) => { mockAnswer = resolve; mockFail = reject; }));
 const mockFinish = jest.fn(async (_d: unknown) => {});
+const mockLogout = jest.fn(async () => {});
+let mockUser: any = { id: "u1", email: "d@x.co" };
 const mockToast = { success: jest.fn(), error: jest.fn() };
 
 jest.mock("@/src/api", () => ({ apiFetch: (p: string, i?: unknown) => mockApi(p, i) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: unknown[]) => mockToast.success(...a), error: jest.fn() } }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", email: "d@x.co" }, finishSignIn: (d: unknown) => mockFinish(d) }) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser, finishSignIn: (d: unknown) => mockFinish(d), logout: () => mockLogout() }) }));
 jest.mock("@/src/components/PopupModal", () => ({ PopupModal: ({ visible, children }: any) => (visible ? children : null) }));
 
-beforeEach(() => { mockApi.mockClear(); mockFinish.mockClear(); mockToast.success.mockClear(); });
+beforeEach(() => { mockApi.mockClear(); mockFinish.mockClear(); mockLogout.mockClear(); mockToast.success.mockClear(); mockUser = { id: "u1", email: "d@x.co" }; });
 
 const fill = async (s: any, current: string, next: string, confirm = next) => {
   await fireEvent.changeText(s.getByTestId("password-current"), current);
@@ -68,5 +70,31 @@ describe("PasswordChange", () => {
     await fireEvent.press(s.getByTestId("password-save"));
     expect(mockApi).not.toHaveBeenCalled();
     expect(s.getByTestId("password-error").props.children).toMatch(/don't match/);
+  });
+
+  it("never applies a late answer to another account, and signs out in cookie mode", async () => {
+    for (const answer of [{ token: "for-u1" }, { token: null, session: "cookie" }]) {
+      mockUser = { id: "u1", email: "d@x.co" };
+      mockFinish.mockClear(); mockLogout.mockClear();
+      const s = await render(<PasswordChange visible onClose={() => {}} />);
+      await fill(s, "Old-password-123", "New-password-456");
+      await fireEvent.press(s.getByTestId("password-save"));
+      mockUser = { id: "u2", email: "other@x.co" }; // someone else signed in on this device meanwhile
+      await s.rerender(<PasswordChange visible onClose={() => {}} />);
+      await act(async () => { mockAnswer(answer); });
+      expect(mockFinish).not.toHaveBeenCalled();
+      expect(mockLogout).toHaveBeenCalledTimes(answer.session === "cookie" ? 1 : 0);
+      await s.unmount();
+    }
+  });
+
+  it("asks to sign in again when the password changed but this session couldn't be renewed", async () => {
+    const s = await render(<PasswordChange visible onClose={() => {}} />);
+    await fill(s, "Old-password-123", "New-password-456");
+    await fireEvent.press(s.getByTestId("password-save"));
+    await act(async () => { mockAnswer({ changed: true, token: null, sign_in_again: true }); });
+    expect(mockFinish).not.toHaveBeenCalled();
+    expect(mockLogout).toHaveBeenCalledTimes(1);
+    expect(mockToast.success).toHaveBeenCalledWith("Password changed", "Sign in again with your new password.");
   });
 });

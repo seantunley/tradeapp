@@ -3,7 +3,7 @@
  * server checks the current password (wrong guesses are limited like sign-in), signs every other device out and
  * gives this one a new session, which is kept here.
  */
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/src/api";
@@ -20,7 +20,12 @@ const EMPTY = { current: "", next: "", confirm: "" };
 
 export function PasswordChange({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const t = useTokens();
-  const { user, finishSignIn } = useAuth();
+  const { user, finishSignIn, logout } = useAuth();
+  // The account this screen is for, as it is now: a late answer for another account (or after sign-out) is never
+  // applied here. Profile is remounted per user and dealership, so leaving it also makes an answer stale.
+  const live = useRef({ mounted: true, userId: user?.id });
+  useEffect(() => { live.current.userId = user?.id; }, [user?.id]);
+  useEffect(() => { const l = live.current; l.mounted = true; return () => { l.mounted = false; }; }, []);
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,10 +39,22 @@ export function PasswordChange({ visible, onClose }: { visible: boolean; onClose
     if (problem) { setError(problem); return; }
     flight.current = true;
     setBusy(true);
+    const asked = user;
     try {
       const r: any = await apiFetch("/api/auth/change-password", { method: "POST",
         body: JSON.stringify({ current_password: form.current, new_password: form.next }) });
-      if (user) await finishSignIn({ token: r?.token ?? null, user }); // this device's new session
+      if (!asked || !live.current.mounted || live.current.userId !== asked.id) {
+        // Too late for this screen. In cookie mode the answer's cookie may have replaced a newer sign-in on this
+        // browser, so sign out rather than leave the wrong account signed in.
+        if (r?.session === "cookie") await logout();
+        return;
+      }
+      if (r?.sign_in_again || (!r?.token && r?.session !== "cookie")) {  // changed, but this session ended meanwhile
+        toast.success("Password changed", "Sign in again with your new password.");
+        await logout();
+        return;
+      }
+      await finishSignIn({ token: r.token ?? null, user: asked }); // this device's new session
       toast.success("Password changed", "You're still signed in here. Other devices were signed out.");
       flight.current = false;
       close();

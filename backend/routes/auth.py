@@ -761,18 +761,25 @@ async def change_password(payload: ChangePasswordRequest, request: Request, sess
     await validate_new_password(new_password)
     async with login_guard.hashing():
         new_hash = await asyncio.to_thread(hash_password, new_password)
-    # Only over the password just checked: a reset or another change at the same moment wins, and this one stops.
-    changed = await db.users.update_one({"id": user["id"], "password_hash": held.get("password_hash")},
-                                        end_sessions({"$set": {"password_hash": new_hash}}))
-    if changed.matched_count != 1:
-        raise HTTPException(409, "Your password was changed somewhere else a moment ago. Sign in again.")
+    import docstore
+    await docstore.prepare(db, mfa.COLLECTIONS)
+    async with docstore.transaction(db):
+        # Under the account's row lock, the session must still be the one that asked: same generation, password
+        # and factors, the account still allowed to act. A sign-out, reset, lock or promotion since then wins.
+        live = await mfa.hold(user["id"], {"sv": claims.get("sv"), "pwv": claims.get("pwv"), "amr": claims.get("amr") or ()})
+        if live.get("password_hash") != held.get("password_hash"):  # changed elsewhere since it was checked
+            raise HTTPException(409, "Your password was changed somewhere else a moment ago. Sign in again.")
+        await db.users.update_one({"id": user["id"]}, {"$set": {"password_hash": new_hash}})
+        mark = await mfa._end_all(user["id"])  # every session ends: one generation up from the locked one
+        await governance.record("auth.password_changed", "Changed password in the app; other sessions ended",
+                                entity_type="users", entity_id=user["id"], db=db)  # with the change, or neither
     await login_guard.clear(key)
-    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0})
-    token, fresh = await mfa.issue_token(user["id"], epoch_was=mfa.epoch(fresh), pwv=password_version(new_hash),
+    try:  # this device carries on, in exactly the generation the change made
+        token, _ = await mfa.issue_token(user["id"], epoch_was=mark, pwv=password_version(new_hash),
                                          amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"))
-    await governance.record("auth.password_changed", "Changed password in the app; other sessions ended",
-                            entity_type="users", entity_id=user["id"])
-    return {"token": token}
+    except HTTPException:  # changed, but this session couldn't be renewed (signed out again meanwhile)
+        return {"changed": True, "token": None, "sign_in_again": True}
+    return {"changed": True, "token": token}
 
 
 __all__ = ["router"]
