@@ -20,20 +20,77 @@ class LicenseDiskDecodeRequest(BaseModel):
     raw: Optional[str] = None
 
 
+HEADER = "MVL1CC"
+# Where each field sits in the standard disc string split on "%": [0] empty, [1] the MVL1CC header, [2]-[4] issuer
+# fields, then these, then an empty field at the end (16 in all). Confirmed on a real disc, 4 Dec 2026 (#262). The
+# date of test is printed on the disc but is not in the barcode.
+POSITIONS = {"discNumber": 5, "licenseNumber": 6, "registerNumber": 7, "description": 8, "make": 9, "model": 10,
+             "colour": 11, "vin": 12, "engineNo": 13, "expiryDate": 14}
+VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$", re.I)
+DATE_RE = re.compile(r"^\d{4}[-/]\d{2}[-/]\d{2}$")
+# Makes shown in capitals; every other make is title-cased ("LAND ROVER" -> "Land Rover").
+CAPITAL_MAKES = {"BMW", "VW", "GWM", "MINI", "DS", "BYD", "JAC", "BAIC", "MG", "GAC", "DAF", "MAN", "UD"}
+
+
+def _make_display(make: str) -> str:
+    make = " ".join(make.upper().split())
+    return make if make in CAPITAL_MAKES else make.title()
+
+
+def _parse_by_position(raw: str) -> dict:
+    """The fields of a standard disc string, read by position; {} when the string is not in the standard layout.
+    Format checks still apply: a VIN or expiry date in the wrong shape is left out (the pattern matching may find it)."""
+    fields = [" ".join(f.split()) for f in (raw or "").split("%")]
+    start = next((i for i, f in enumerate(fields[:2]) if f.upper().startswith(HEADER)), None)  # leading "%" or not
+    if start is None or len(fields) < start + max(POSITIONS.values()):
+        return {}
+    got = {k: fields[p + start - 1] for k, p in POSITIONS.items()}
+    if not (VIN_RE.match(got["vin"]) or DATE_RE.match(got["expiryDate"])):
+        return {}  # a header but not this layout: leave it to the pattern matching
+    out: dict = {}
+    for k, v in got.items():
+        if k == "vin" and not VIN_RE.match(v) or k == "expiryDate" and not DATE_RE.match(v):
+            continue
+        if k in ("description", "colour"):
+            v = v.split("/", 1)[0].strip().title()  # bilingual "White / Wit": the English half
+        elif k == "make":
+            v = _make_display(v)
+        elif k == "expiryDate":
+            v = v.replace("/", "-")
+        else:
+            v = v.upper()
+        if v:
+            out[k] = v
+    return out
+
+
 def _parse_license_disk_string(raw: str) -> dict:
     """Parse a decoded SA licence-disc PDF-417 string into structured fields.
 
-    Field layout is not perfectly standardised across issuers, so we use
-    positional AND heuristic detection (VIN = 17-char alnum, expiry =
-    YYYY-MM-DD, colour = known dictionary token, etc). Mirrors the
-    frontend `decodeLicenseDisk` utility used by the live-camera path so
-    both entry points return the same shape.
+    A standard string (MVL1CC header) is read by position; the pattern matching fills only the fields the positions
+    left empty, and never with a value that is already another field's. Any other string uses the pattern matching
+    alone. The app's offline parser (mobile/src/utils/licenseDisk.ts) mirrors this; both are tested against
+    tests_docstore/fixtures/licence_discs.json.
     """
+    out = _parse_by_pattern(raw)
+    pos = _parse_by_position(raw)
+    if pos:
+        taken = set(pos.values())
+        out = {k: v for k, v in out.items() if v not in taken and k != "registration"}
+        out.update(pos)
+        if out.get("registerNumber"):
+            out["registration"] = out["registerNumber"]  # legacy alias
+    return out
+
+
+def _parse_by_pattern(raw: str) -> dict:
+    """Fields found by their shape (VIN = 17-char alnum, expiry = YYYY-MM-DD, colour = known dictionary token, etc),
+    for strings not in the standard layout."""
     tokens = [t.strip() for t in (raw or "").split("%") if t.strip()]
     out: dict = {}
 
     # VIN — 17 char alphanumeric.
-    vin_re = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$", re.I)
+    vin_re = VIN_RE
     for t in tokens:
         if vin_re.match(t):
             out["vin"] = t.upper()
@@ -98,7 +155,8 @@ def _parse_license_disk_string(raw: str) -> dict:
     colours = {
         "WHITE", "BLACK", "SILVER", "GREY", "GRAY", "RED", "BLUE",
         "GREEN", "YELLOW", "GOLD", "BROWN", "BEIGE", "ORANGE",
-        "PURPLE", "MAROON", "BURGUNDY", "PINK", "BRONZE",
+        "PURPLE", "MAROON", "BURGUNDY", "PINK", "BRONZE", "NAVY",
+        "CHAMPAGNE", "CREAM", "TAN",
     }
     for t in tokens:
         head = t.split("/", 1)[0].strip().upper()
@@ -122,6 +180,9 @@ def _parse_license_disk_string(raw: str) -> dict:
         "OPEL", "CHEVROLET", "ISUZU", "DAIHATSU", "HAVAL", "GWM",
         "CHERY", "TATA", "MAHINDRA", "SEAT", "SKODA", "DODGE", "CADILLAC",
         "FERRARI", "LAMBORGHINI", "MASERATI", "BENTLEY",
+        "BYD", "OMODA", "JAECOO", "JAC", "BAIC", "FOTON", "CHANGAN", "GEELY",
+        "JETOUR", "PROTON", "MG", "GAC", "CUPRA", "SMART", "IVECO", "HINO",
+        "SCANIA", "MAN", "DAF", "UD", "FUSO",
         # Multi-word (upper-case normalised, single-space separator)
         "LAND ROVER", "RANGE ROVER", "MERCEDES BENZ", "MERCEDES-BENZ",
         "ALFA ROMEO", "GREAT WALL", "ASTON MARTIN", "ROLLS ROYCE",
@@ -132,8 +193,7 @@ def _parse_license_disk_string(raw: str) -> dict:
         # Normalise double-spaces + case for membership check.
         candidate = " ".join(t.upper().split())
         if candidate in known_makes:
-            # Title-case for display ("Land Rover"), but acronym makes stay in capitals (BMW, VW, GWM).
-            out["make"] = candidate if candidate in {"BMW", "VW", "GWM", "MINI", "DS"} else candidate.title()
+            out["make"] = _make_display(candidate)
             make_idx = i
             break
 
@@ -168,15 +228,12 @@ def _parse_license_disk_string(raw: str) -> dict:
     # rule). We prefer that positional heuristic over regex to avoid
     # misclassifying similar-looking tokens elsewhere in the payload.
     if "vin" in out:
-        try:
-            vin_idx = tokens.index(out["vin"])
-            if vin_idx + 1 < len(tokens):
-                cand = tokens[vin_idx + 1]
-                # Not a date, plate or register number that happens to follow the VIN.
-                if (4 <= len(cand) <= 20 and cand.upper() != out["vin"] and not date_re.match(cand)
-                        and cand.upper() not in (out.get("licenseNumber"), out.get("registerNumber"))):
-                    out["engineNo"] = cand.upper()
-        except ValueError:
-            pass
+        vin_idx = next(i for i, t in enumerate(tokens) if t.upper() == out["vin"])
+        if vin_idx + 1 < len(tokens):
+            cand = tokens[vin_idx + 1]
+            # Not a date, plate or register number that happens to follow the VIN.
+            if (4 <= len(cand) <= 20 and cand.upper() != out["vin"] and not date_re.match(cand)
+                    and cand.upper() not in (out.get("licenseNumber"), out.get("registerNumber"))):
+                out["engineNo"] = cand.upper()
 
     return out

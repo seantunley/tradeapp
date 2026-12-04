@@ -1,0 +1,668 @@
+{
+ "_about": "Licence disc barcode strings and the fields both parsers must read from them (#263, #264). Every value here is synthetic, built to the field order confirmed on a real disc (#262): no real disc is in this repository (it is public; POPIA). Real strings, masked, come from backend/scripts/export_disc_fixture.py. null = the field must be absent.",
+ "cases": [
+  {
+   "name": "standard GP Toyota 2019",
+   "raw": "%MVL1CC33%2806%DHWNZVQ1%5%7778630MJZPH%KY86OKGP%NFN965T%Sedan (closed top) / Sedan (toe-kap)%TOYOTA%COROLLA CROSS%White / Wit%AHT8A0GR1LT6YJYGM%XBQ451203%2019-09-20%",
+   "expected": {
+    "discNumber": "7778630MJZPH",
+    "licenseNumber": "KY86OKGP",
+    "registerNumber": "NFN965T",
+    "description": "Sedan (Closed Top)",
+    "make": "Toyota",
+    "model": "COROLLA CROSS",
+    "colour": "White",
+    "vin": "AHT8A0GR1LT6YJYGM",
+    "engineNo": "XBQ451203",
+    "expiryDate": "2019-09-20"
+   }
+  },
+  {
+   "name": "standard WC Volkswagen 2020",
+   "raw": "%MVL1CC43%6540%SA369XO3%6%0552662MJZDT%CA 553-099%GDL219G%Hatch back / Luikrug%VOLKSWAGEN%POLO VIVO%Black / Swart%AAV7AUXKE1S8FLBRZ%LHN011856%2020-10-03%",
+   "expected": {
+    "discNumber": "0552662MJZDT",
+    "licenseNumber": "CA 553-099",
+    "registerNumber": "GDL219G",
+    "description": "Hatch Back",
+    "make": "Volkswagen",
+    "model": "POLO VIVO",
+    "colour": "Black",
+    "vin": "AAV7AUXKE1S8FLBRZ",
+    "engineNo": "LHN011856",
+    "expiryDate": "2020-10-03"
+   }
+  },
+  {
+   "name": "standard WC Bmw 2021",
+   "raw": "%MVL1CC55%6228%PZYS6L0T%3%3630443JZRPZ%CY 36225%OGT544T%Station wagon / Stasiewa%BMW%320I%Silver / Silwer%WBADULCYUK3M4MBVS%WFF017111%2021-08-16%",
+   "expected": {
+    "discNumber": "3630443JZRPZ",
+    "licenseNumber": "CY 36225",
+    "registerNumber": "OGT544T",
+    "description": "Station Wagon",
+    "make": "BMW",
+    "model": "320I",
+    "colour": "Silver",
+    "vin": "WBADULCYUK3M4MBVS",
+    "engineNo": "WFF017111",
+    "expiryDate": "2021-08-16"
+   }
+  },
+  {
+   "name": "standard WC Mercedes-Benz 2022",
+   "raw": "%MVL1CC32%5617%THAU2AEN%1%8080241ELIWT%CAW 83958%GAP405N%LDV - double cab / LBV - dubbelkajuit%MERCEDES-BENZ%C 200%Grey / Grys%WDDF1E9FTANHRLAE8%KKK708586%2022-09-04%",
+   "expected": {
+    "discNumber": "8080241ELIWT",
+    "licenseNumber": "CAW 83958",
+    "registerNumber": "GAP405N",
+    "description": "Ldv - Double Cab",
+    "make": "Mercedes-Benz",
+    "model": "C 200",
+    "colour": "Grey",
+    "vin": "WDDF1E9FTANHRLAE8",
+    "engineNo": "KKK708586",
+    "expiryDate": "2022-09-04"
+   }
+  },
+  {
+   "name": "standard KZN Land Rover 2023",
+   "raw": "%MVL1CC95%0120%JL334I7D%1%8994445VHLTF%ND 208-610%TNL563L%SUV / SUV%LAND ROVER%DEFENDER 110%Red / Rooi%SAL0FY6SLF0UC490B%KFC977244%2023-09-14%",
+   "expected": {
+    "discNumber": "8994445VHLTF",
+    "licenseNumber": "ND 208-610",
+    "registerNumber": "TNL563L",
+    "description": "Suv",
+    "make": "Land Rover",
+    "model": "DEFENDER 110",
+    "colour": "Red",
+    "vin": "SAL0FY6SLF0UC490B",
+    "engineNo": "KFC977244",
+    "expiryDate": "2023-09-14"
+   }
+  },
+  {
+   "name": "standard KZN Byd 2024",
+   "raw": "%MVL1CC75%9793%I3TJ5BY3%7%4532518LLVLI%NU 4676%MBE635X%Sedan (closed top) / Sedan (toe-kap)%BYD%ATTO 3%Blue / Blou%LGXMXDWUGGTBLREKS%ROZ760689%2024-02-13%",
+   "expected": {
+    "discNumber": "4532518LLVLI",
+    "licenseNumber": "NU 4676",
+    "registerNumber": "MBE635X",
+    "description": "Sedan (Closed Top)",
+    "make": "BYD",
+    "model": "ATTO 3",
+    "colour": "Blue",
+    "vin": "LGXMXDWUGGTBLREKS",
+    "engineNo": "ROZ760689",
+    "expiryDate": "2024-02-13"
+   }
+  },
+  {
+   "name": "standard EC Omoda 2025",
+   "raw": "%MVL1CC31%1274%KOXIG33P%4%3566296QAQVO%XTJ 483 EC%BXO486L%Hatch back / Luikrug%OMODA%C5%White / Wit%LVVCR6G0PR5ALZ5MP%IRN560104%2025-03-25%",
+   "expected": {
+    "discNumber": "3566296QAQVO",
+    "licenseNumber": "XTJ 483 EC",
+    "registerNumber": "BXO486L",
+    "description": "Hatch Back",
+    "make": "Omoda",
+    "model": "C5",
+    "colour": "White",
+    "vin": "LVVCR6G0PR5ALZ5MP",
+    "engineNo": "IRN560104",
+    "expiryDate": "2025-03-25"
+   }
+  },
+  {
+   "name": "standard FS Jaecoo 2026",
+   "raw": "%MVL1CC81%4470%QMWQ7QPV%5%7964211ASWWK%HVJ 447 FS%RCC498D%Station wagon / Stasiewa%JAECOO%J7%Black / Swart%LVVBK3LAANSSV1VH2%OMB252601%2026-03-14%",
+   "expected": {
+    "discNumber": "7964211ASWWK",
+    "licenseNumber": "HVJ 447 FS",
+    "registerNumber": "RCC498D",
+    "description": "Station Wagon",
+    "make": "Jaecoo",
+    "model": "J7",
+    "colour": "Black",
+    "vin": "LVVBK3LAANSSV1VH2",
+    "engineNo": "OMB252601",
+    "expiryDate": "2026-03-14"
+   }
+  },
+  {
+   "name": "standard NW Jac 2027",
+   "raw": "%MVL1CC67%0361%3UNEE4HU%6%3901085YYUWX%ETJ 027 NW%WJX591E%LDV - double cab / LBV - dubbelkajuit%JAC%T8%Silver / Silwer%LJ1UUNLXT8696B7SY%VDI749941%2027-02-11%",
+   "expected": {
+    "discNumber": "3901085YYUWX",
+    "licenseNumber": "ETJ 027 NW",
+    "registerNumber": "WJX591E",
+    "description": "Ldv - Double Cab",
+    "make": "JAC",
+    "model": "T8",
+    "colour": "Silver",
+    "vin": "LJ1UUNLXT8696B7SY",
+    "engineNo": "VDI749941",
+    "expiryDate": "2027-02-11"
+   }
+  },
+  {
+   "name": "standard MP Baic 2019",
+   "raw": "%MVL1CC54%0576%9K9WLZ8T%1%1911291PEEBW%FPM 400 MP%HQW422H%SUV / SUV%BAIC%B40%Grey / Grys%LNBVCWHSZZMAY3XRR%DCX566372%2019-10-03%",
+   "expected": {
+    "discNumber": "1911291PEEBW",
+    "licenseNumber": "FPM 400 MP",
+    "registerNumber": "HQW422H",
+    "description": "Suv",
+    "make": "BAIC",
+    "model": "B40",
+    "colour": "Grey",
+    "vin": "LNBVCWHSZZMAY3XRR",
+    "engineNo": "DCX566372",
+    "expiryDate": "2019-10-03"
+   }
+  },
+  {
+   "name": "standard LP Foton 2020",
+   "raw": "%MVL1CC38%5166%NM1BAZWX%9%1993700NLHCS%WPA 198 L%HJZ241V%Sedan (closed top) / Sedan (toe-kap)%FOTON%TUNLAND%Red / Rooi%LVAMZYG3J0V2JGZL3%SNY319740%2020-08-15%",
+   "expected": {
+    "discNumber": "1993700NLHCS",
+    "licenseNumber": "WPA 198 L",
+    "registerNumber": "HJZ241V",
+    "description": "Sedan (Closed Top)",
+    "make": "Foton",
+    "model": "TUNLAND",
+    "colour": "Red",
+    "vin": "LVAMZYG3J0V2JGZL3",
+    "engineNo": "SNY319740",
+    "expiryDate": "2020-08-15"
+   }
+  },
+  {
+   "name": "standard NC Haval 2021",
+   "raw": "%MVL1CC70%0960%7PU9SD4T%3%6205435TNKLK%BAM 330 NC%JYR534F%Hatch back / Luikrug%HAVAL%JOLION%Blue / Blou%LGW9G2CKUM65YRBGX%CVE421590%2021-06-03%",
+   "expected": {
+    "discNumber": "6205435TNKLK",
+    "licenseNumber": "BAM 330 NC",
+    "registerNumber": "JYR534F",
+    "description": "Hatch Back",
+    "make": "Haval",
+    "model": "JOLION",
+    "colour": "Blue",
+    "vin": "LGW9G2CKUM65YRBGX",
+    "engineNo": "CVE421590",
+    "expiryDate": "2021-06-03"
+   }
+  },
+  {
+   "name": "standard GP personalised Suzuki 2022",
+   "raw": "%MVL1CC93%6866%8BM712W6%3%9318376BDOLX%BIGBOY GP%AGL973K%Station wagon / Stasiewa%SUZUKI%SWIFT%White / Wit%MA3A0DFGVEZ0RM2JX%EWO857898%2022-01-20%",
+   "expected": {
+    "discNumber": "9318376BDOLX",
+    "licenseNumber": "BIGBOY GP",
+    "registerNumber": "AGL973K",
+    "description": "Station Wagon",
+    "make": "Suzuki",
+    "model": "SWIFT",
+    "colour": "White",
+    "vin": "MA3A0DFGVEZ0RM2JX",
+    "engineNo": "EWO857898",
+    "expiryDate": "2022-01-20"
+   }
+  },
+  {
+   "name": "standard GP Ford 2023",
+   "raw": "%MVL1CC89%1884%GND6J1JU%1%0367534OUPXR%KY86OKGP%UUT719R%LDV - double cab / LBV - dubbelkajuit%FORD%RANGER%Black / Swart%AFANRG06834N79W1M%KDN089902%2023-08-17%",
+   "expected": {
+    "discNumber": "0367534OUPXR",
+    "licenseNumber": "KY86OKGP",
+    "registerNumber": "UUT719R",
+    "description": "Ldv - Double Cab",
+    "make": "Ford",
+    "model": "RANGER",
+    "colour": "Black",
+    "vin": "AFANRG06834N79W1M",
+    "engineNo": "KDN089902",
+    "expiryDate": "2023-08-17"
+   }
+  },
+  {
+   "name": "standard WC Zorvex 2024",
+   "raw": "%MVL1CC56%0631%5A8JA144%7%3347250YEYIS%CA 553-099%ZWL433P%SUV / SUV%ZORVEX%ZX5%Silver / Silwer%ZZZN70TCJY1W6K89U%XKC266138%2024-12-24%",
+   "expected": {
+    "discNumber": "3347250YEYIS",
+    "licenseNumber": "CA 553-099",
+    "registerNumber": "ZWL433P",
+    "description": "Suv",
+    "make": "Zorvex",
+    "model": "ZX5",
+    "colour": "Silver",
+    "vin": "ZZZN70TCJY1W6K89U",
+    "engineNo": "XKC266138",
+    "expiryDate": "2024-12-24"
+   }
+  },
+  {
+   "name": "standard WC Kia",
+   "raw": "%MVL1CC86%5837%EM7XECES%1%4399358JBKAO%CY 36225%MHP448I%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNAZGE39PC9Y978NR%FPK814217%2026-04-18%",
+   "expected": {
+    "discNumber": "4399358JBKAO",
+    "licenseNumber": "CY 36225",
+    "registerNumber": "MHP448I",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNAZGE39PC9Y978NR",
+    "engineNo": "FPK814217",
+    "expiryDate": "2026-04-18"
+   }
+  },
+  {
+   "name": "standard WC Kia",
+   "raw": "%MVL1CC92%9541%PPJD8DJT%3%9440088STGOH%CAW 83958%ZRN049C%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNA2UFJ00NKU6Y6FN%UWD601919%2026-10-03%",
+   "expected": {
+    "discNumber": "9440088STGOH",
+    "licenseNumber": "CAW 83958",
+    "registerNumber": "ZRN049C",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNA2UFJ00NKU6Y6FN",
+    "engineNo": "UWD601919",
+    "expiryDate": "2026-10-03"
+   }
+  },
+  {
+   "name": "standard KZN Kia",
+   "raw": "%MVL1CC29%1613%2JDIAVTY%7%3651677GPHQC%ND 208-610%PDJ907P%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNAF4DHNSZZ0PH4CP%SLO187285%2026-09-05%",
+   "expected": {
+    "discNumber": "3651677GPHQC",
+    "licenseNumber": "ND 208-610",
+    "registerNumber": "PDJ907P",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNAF4DHNSZZ0PH4CP",
+    "engineNo": "SLO187285",
+    "expiryDate": "2026-09-05"
+   }
+  },
+  {
+   "name": "standard KZN Kia",
+   "raw": "%MVL1CC35%8883%WGOIE6OE%1%2019218NHCIW%NU 4676%LIU471B%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNAB7V42SHF229LEY%DQY223245%2026-01-23%",
+   "expected": {
+    "discNumber": "2019218NHCIW",
+    "licenseNumber": "NU 4676",
+    "registerNumber": "LIU471B",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNAB7V42SHF229LEY",
+    "engineNo": "DQY223245",
+    "expiryDate": "2026-01-23"
+   }
+  },
+  {
+   "name": "standard EC Kia",
+   "raw": "%MVL1CC95%1895%L5HSX6U6%6%7383836MUDGU%XTJ 483 EC%IRZ611J%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNA9HV9GEAG6PLY8H%NHS438465%2026-02-23%",
+   "expected": {
+    "discNumber": "7383836MUDGU",
+    "licenseNumber": "XTJ 483 EC",
+    "registerNumber": "IRZ611J",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNA9HV9GEAG6PLY8H",
+    "engineNo": "NHS438465",
+    "expiryDate": "2026-02-23"
+   }
+  },
+  {
+   "name": "standard FS Kia",
+   "raw": "%MVL1CC37%6657%UUQT3Q95%6%8052431QAMHS%HVJ 447 FS%JDA664L%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNA05FNUPXGD2TPAA%UCR615258%2026-08-22%",
+   "expected": {
+    "discNumber": "8052431QAMHS",
+    "licenseNumber": "HVJ 447 FS",
+    "registerNumber": "JDA664L",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNA05FNUPXGD2TPAA",
+    "engineNo": "UCR615258",
+    "expiryDate": "2026-08-22"
+   }
+  },
+  {
+   "name": "standard NW Kia",
+   "raw": "%MVL1CC48%3229%V2WJYINB%2%1028196FJYPY%ETJ 027 NW%QSF686U%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNAVGGNFB3X9MYT6D%GPT660553%2026-09-25%",
+   "expected": {
+    "discNumber": "1028196FJYPY",
+    "licenseNumber": "ETJ 027 NW",
+    "registerNumber": "QSF686U",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNAVGGNFB3X9MYT6D",
+    "engineNo": "GPT660553",
+    "expiryDate": "2026-09-25"
+   }
+  },
+  {
+   "name": "standard MP Kia",
+   "raw": "%MVL1CC34%3779%8UN9V2RX%5%8920271ZQNAE%FPM 400 MP%TTM566Y%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNA25HHHW4VDFR2T0%XLU874135%2026-01-11%",
+   "expected": {
+    "discNumber": "8920271ZQNAE",
+    "licenseNumber": "FPM 400 MP",
+    "registerNumber": "TTM566Y",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNA25HHHW4VDFR2T0",
+    "engineNo": "XLU874135",
+    "expiryDate": "2026-01-11"
+   }
+  },
+  {
+   "name": "standard LP Kia",
+   "raw": "%MVL1CC02%7264%YEWOCBBA%3%3761088UGFOT%WPA 198 L%HGK322P%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNA5UEEPS7LETYSKC%BBH160666%2026-03-26%",
+   "expected": {
+    "discNumber": "3761088UGFOT",
+    "licenseNumber": "WPA 198 L",
+    "registerNumber": "HGK322P",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNA5UEEPS7LETYSKC",
+    "engineNo": "BBH160666",
+    "expiryDate": "2026-03-26"
+   }
+  },
+  {
+   "name": "standard NC Kia",
+   "raw": "%MVL1CC62%4407%NV3F3T14%5%1371891CGUAC%BAM 330 NC%OOS953N%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNA1ZN201XEU36CRL%LIL282366%2026-10-03%",
+   "expected": {
+    "discNumber": "1371891CGUAC",
+    "licenseNumber": "BAM 330 NC",
+    "registerNumber": "OOS953N",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNA1ZN201XEU36CRL",
+    "engineNo": "LIL282366",
+    "expiryDate": "2026-10-03"
+   }
+  },
+  {
+   "name": "standard GP personalised Kia",
+   "raw": "%MVL1CC77%2065%3HPN85C0%7%2438290NIEGD%BIGBOY GP%QXO509Z%Hatch back / Luikrug%KIA%PICANTO%Red / Rooi%KNAX122YKWRLTNB2U%UAN408240%2026-02-24%",
+   "expected": {
+    "discNumber": "2438290NIEGD",
+    "licenseNumber": "BIGBOY GP",
+    "registerNumber": "QXO509Z",
+    "description": "Hatch Back",
+    "make": "Kia",
+    "model": "PICANTO",
+    "colour": "Red",
+    "vin": "KNAX122YKWRLTNB2U",
+    "engineNo": "UAN408240",
+    "expiryDate": "2026-02-24"
+   }
+  },
+  {
+   "name": "missing model",
+   "raw": "%MVL1CC17%1519%11PDDB8V%3%7781911WNSJP%CA 712-038%YQZ648Y%LDV - single cab / LBV - enkelkajuit%NISSAN%%White / Wit%ADN19MCNRF8ZF232C%EOP302025%2025-10-13%",
+   "expected": {
+    "discNumber": "7781911WNSJP",
+    "licenseNumber": "CA 712-038",
+    "registerNumber": "YQZ648Y",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": null,
+    "colour": "White",
+    "vin": "ADN19MCNRF8ZF232C",
+    "engineNo": "EOP302025",
+    "expiryDate": "2025-10-13"
+   }
+  },
+  {
+   "name": "missing engine number",
+   "raw": "%MVL1CC99%5364%I1MGTDI4%8%4482195JFNBW%CA 558-290%KWS398V%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNFND6CJ6LN4M32L%%2025-05-21%",
+   "expected": {
+    "discNumber": "4482195JFNBW",
+    "licenseNumber": "CA 558-290",
+    "registerNumber": "KWS398V",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNFND6CJ6LN4M32L",
+    "engineNo": null,
+    "expiryDate": "2025-05-21"
+   }
+  },
+  {
+   "name": "missing VIN",
+   "raw": "%MVL1CC66%5386%QZNMLCXM%6%3139033VTWAH%CA 265-576%NYR567H%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%%HJG559036%2025-01-16%",
+   "expected": {
+    "discNumber": "3139033VTWAH",
+    "licenseNumber": "CA 265-576",
+    "registerNumber": "NYR567H",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": null,
+    "engineNo": "HJG559036",
+    "expiryDate": "2025-01-16"
+   }
+  },
+  {
+   "name": "missing plate",
+   "raw": "%MVL1CC82%9342%FWSHXEW4%0%7361658UFEOO%%OIH489B%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNE7UFFWC6VB7RFB%KAE740674%2025-03-28%",
+   "expected": {
+    "discNumber": "7361658UFEOO",
+    "licenseNumber": null,
+    "registerNumber": "OIH489B",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNE7UFFWC6VB7RFB",
+    "engineNo": "KAE740674",
+    "expiryDate": "2025-03-28"
+   }
+  },
+  {
+   "name": "missing description and colour",
+   "raw": "%MVL1CC55%6833%CZIUFCSD%8%4776077KJHAX%CA 277-618%ENN570N%%NISSAN%NP200%%ADN1AGV8VZT5186SD%FKM990864%2025-02-15%",
+   "expected": {
+    "discNumber": "4776077KJHAX",
+    "licenseNumber": "CA 277-618",
+    "registerNumber": "ENN570N",
+    "description": null,
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": null,
+    "vin": "ADN1AGV8VZT5186SD",
+    "engineNo": "FKM990864",
+    "expiryDate": "2025-02-15"
+   }
+  },
+  {
+   "name": "extra spaces",
+   "raw": "%MVL1CC38%0935%M4CN1QE4%6%2432273UMEHM%CA 655-405%VTU580P%LDV - single cab / LBV - enkelkajuit%  NISSAN %NP  200%White / Wit%ADNWC6RB69E82FW5U%XEJ608303%2025-03-07%",
+   "expected": {
+    "discNumber": "2432273UMEHM",
+    "licenseNumber": "CA 655-405",
+    "registerNumber": "VTU580P",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP 200",
+    "colour": "White",
+    "vin": "ADNWC6RB69E82FW5U",
+    "engineNo": "XEJ608303",
+    "expiryDate": "2025-03-07"
+   }
+  },
+  {
+   "name": "lower case",
+   "raw": "%mvl1cc47%5009%rt4lu116%6%1590639jjjkg%ca 626-418%exe093p%ldv - single cab / lbv - enkelkajuit%nissan%np200%white / wit%adn2kedn7gc6j43aa%rwd480777%2025-01-09%",
+   "expected": {
+    "discNumber": "1590639JJJKG",
+    "licenseNumber": "CA 626-418",
+    "registerNumber": "EXE093P",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADN2KEDN7GC6J43AA",
+    "engineNo": "RWD480777",
+    "expiryDate": "2025-01-09"
+   }
+  },
+  {
+   "name": "bilingual without spaces",
+   "raw": "%MVL1CC99%6528%3RGXBHXO%0%1939034KKHYS%CA 255-928%YJX360M%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White/Wit%ADNJDA344DNSW7A15%YMG874269%2025-02-14%",
+   "expected": {
+    "discNumber": "1939034KKHYS",
+    "licenseNumber": "CA 255-928",
+    "registerNumber": "YJX360M",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNJDA344DNSW7A15",
+    "engineNo": "YMG874269",
+    "expiryDate": "2025-02-14"
+   }
+  },
+  {
+   "name": "no leading separator",
+   "raw": "MVL1CC05%8317%GDYWRJ6S%1%4192311NHQVL%CA 843-707%NJS438C%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNHX2ZXTNB8F3LVP%WMN334362%2025-01-05%",
+   "expected": {
+    "discNumber": "4192311NHQVL",
+    "licenseNumber": "CA 843-707",
+    "registerNumber": "NJS438C",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNHX2ZXTNB8F3LVP",
+    "engineNo": "WMN334362",
+    "expiryDate": "2025-01-05"
+   }
+  },
+  {
+   "name": "slashes in the expiry date",
+   "raw": "%MVL1CC28%4504%MQOIBVOE%6%9908838BVVFC%CA 891-273%CTK309W%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNJ4NPJT6BGGM55C%XYK377732%2025/06/30%",
+   "expected": {
+    "discNumber": "9908838BVVFC",
+    "licenseNumber": "CA 891-273",
+    "registerNumber": "CTK309W",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNJ4NPJT6BGGM55C",
+    "engineNo": "XYK377732",
+    "expiryDate": "2025-06-30"
+   }
+  },
+  {
+   "name": "VIN too short: left out by the format check",
+   "raw": "%MVL1CC69%0998%18OAWEY3%5%3652317ADRUY%CA 154-546%PGZ743X%LDV - single cab / LBV - enkelkajuit%NISSAN%NP200%White / Wit%ADNACLR2P326F2VZ%MCD050416%2025-06-03%",
+   "expected": {
+    "discNumber": "3652317ADRUY",
+    "licenseNumber": "CA 154-546",
+    "registerNumber": "PGZ743X",
+    "description": "Ldv - Single Cab",
+    "make": "Nissan",
+    "model": "NP200",
+    "colour": "White",
+    "vin": null,
+    "engineNo": "MCD050416",
+    "expiryDate": "2025-06-03"
+   }
+  },
+  {
+   "name": "multi-word make with two spaces",
+   "raw": "%MVL1CC84%4670%K3A3COQL%6%9645473JDEBL%CA 384-654%YTJ662D%LDV - single cab / LBV - enkelkajuit%LAND  ROVER%NP200%White / Wit%ADNU2GVUFVC9NMZEF%LFA995535%2025-03-05%",
+   "expected": {
+    "discNumber": "9645473JDEBL",
+    "licenseNumber": "CA 384-654",
+    "registerNumber": "YTJ662D",
+    "description": "Ldv - Single Cab",
+    "make": "Land Rover",
+    "model": "NP200",
+    "colour": "White",
+    "vin": "ADNU2GVUFVC9NMZEF",
+    "engineNo": "LFA995535",
+    "expiryDate": "2025-03-05"
+   }
+  },
+  {
+   "name": "fallback: header but an older short layout",
+   "raw": "%MVL1CC24%ML37YVGP%FGX388X%Sedan%BMW%320I%White / Wit%WBA8E36070NU12345%N20B20A123%2024-01-01%2025-01-31%",
+   "expected": {
+    "licenseNumber": "ML37YVGP",
+    "registerNumber": "FGX388X",
+    "description": "Sedan",
+    "make": "BMW",
+    "model": "320I",
+    "colour": "White",
+    "vin": "WBA8E36070NU12345",
+    "engineNo": "N20B20A123",
+    "dateOfTest": "2024-01-01",
+    "expiryDate": "2025-01-31"
+   }
+  },
+  {
+   "name": "fallback: no header, Western Cape",
+   "raw": "%CA 123-456%FGX388X%VW%POLO%WVWZZZ6RZEY012345%2025-02-28%",
+   "expected": {
+    "licenseNumber": "CA 123-456",
+    "registerNumber": "FGX388X",
+    "make": "VW",
+    "model": "POLO",
+    "vin": "WVWZZZ6RZEY012345",
+    "engineNo": null,
+    "expiryDate": "2025-02-28"
+   }
+  },
+  {
+   "name": "fallback: no header, KwaZulu-Natal",
+   "raw": "%BMW%X5%ND 12345%WBA8E36070NU12345%N20B20A123%2025-02-28%",
+   "expected": {
+    "licenseNumber": "ND 12345",
+    "make": "BMW",
+    "model": "X5",
+    "vin": "WBA8E36070NU12345",
+    "engineNo": "N20B20A123",
+    "expiryDate": "2025-02-28"
+   }
+  },
+  {
+   "name": "fallback: no header, a newer make (BYD)",
+   "raw": "%GHT482Z%Hatch back / Luikrug%BYD%DOLPHIN%Blue / Blou%LGXC16DF4N0000001%BYD371QA12345%2026-09-30%",
+   "expected": {
+    "registerNumber": "GHT482Z",
+    "description": "Hatch Back",
+    "make": "BYD",
+    "model": "DOLPHIN",
+    "colour": "Blue",
+    "vin": "LGXC16DF4N0000001",
+    "engineNo": "BYD371QA12345",
+    "expiryDate": "2026-09-30"
+   }
+  }
+ ]
+}

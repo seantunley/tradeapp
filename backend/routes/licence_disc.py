@@ -20,7 +20,7 @@ from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
 from core.storage import store_image
-from core.vin import clean_vin
+from core.vin import clean_vin, wmi_matches_make
 
 router = APIRouter()
 
@@ -36,6 +36,38 @@ DECODE_WAIT_S = 3.0  # a photo waits this long for a slot before "busy, try agai
 DECODE_QUEUE = 6  # photos waiting for a slot at most; more are told "busy" at once
 _slots = asyncio.Semaphore(DECODE_SLOTS)
 _waiting = 0
+TOPUP_TIMEOUT_S = 8.0  # a barcode read waits at most this long for the register-number top-up, then returns without it
+TEXT_READER_OFF = ("No barcode was found on that photo, and reading the printed text isn't available right now. "
+                   "Scan the barcode on the disc directly, or enter the details by hand.")
+_reported_models: set = set()
+
+
+class TextReaderUnavailable(Exception):
+    """The AI provider refused the model itself (not found, no access): a setting to fix, not a bad photo."""
+
+
+async def _read_text(system: str, prompt: str, jpeg: bytes, max_tokens: Optional[int] = None) -> str:
+    """Ask the AI text reader (Gemini, the model from services/ai_settings.vision_model) about a photo. A 403/404
+    from the provider raises TextReaderUnavailable, logged as an error once per model per server: the error log
+    (system_logs) is where operations see it."""
+    from llm_compat import ImageContent
+    from services import ai_settings
+    model = await ai_settings.vision_model()
+    chat = LlmChat(session_id=f"license-disk-{uuid.uuid4()}", system_message=system).with_model("gemini", model)
+    if max_tokens:
+        chat.with_max_tokens(max_tokens)
+    try:
+        return await chat.send_message(UserMessage(
+            text=prompt, file_contents=[ImageContent(image_base64=base64.b64encode(jpeg).decode("ascii"))]))
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        if code not in (403, 404):
+            raise
+        if model not in _reported_models:
+            _reported_models.add(model)
+            logger.error("Licence-disc text reader unavailable: Gemini refused model %s (%s). Set another in "
+                         "ai_settings models.gemini or GEMINI_MODEL.", model, code)
+        raise TextReaderUnavailable(model) from None
 
 
 async def _in_decoder(fn, *args):
@@ -181,8 +213,7 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
         # ---- Stage 2: LLM vision OCR fallback ----
         if not raw and not GEMINI_ENABLED:
             # Without the AI text reader a clearer photo won't help: say what actually went wrong (CORE-21).
-            raise HTTPException(422, "No barcode was found on that photo, and reading the printed text isn't available "
-                                     "right now. Scan the barcode on the disc directly, or enter the details by hand.")
+            raise HTTPException(422, TEXT_READER_OFF)
         if not raw:
             logger.info("No PDF-417 barcode detected — falling back to LLM OCR")
             ocr_used = True
@@ -190,8 +221,6 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                 # The photo already passed _load_photo's checks; scaled down on a worker thread, in a decoder slot.
                 img_bytes_small = await _in_decoder(_ocr_jpeg, img_bytes)
 
-                b64_small = base64.b64encode(img_bytes_small).decode("ascii")
-                from llm_compat import ImageContent
                 system_prompt = (
                     "You are an expert at reading South African vehicle "
                     "license disks. The user will send a photograph of a "
@@ -233,14 +262,7 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                     "}\n"
                     "Return JSON ONLY. Nothing else."
                 )
-                chat = LlmChat(
-                    api_key=None,
-                    session_id=f"license-disk-ocr-{uuid.uuid4()}",
-                    system_message=system_prompt,
-                ).with_model("gemini", "gemini-2.5-flash")
-                reply = await chat.send_message(
-                    UserMessage(text=user_prompt, file_contents=[ImageContent(image_base64=b64_small)])
-                )
+                reply = await _read_text(system_prompt, user_prompt, img_bytes_small)
                 # The LLM may return with or without code fences — strip
                 # both defensively so `json.loads` sees pure JSON.
                 text = (reply or "").strip()
@@ -282,24 +304,26 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                     out["registerNumber"] = out["registration"]
                 if not out.get("vin") and not out.get("engineNo"):
                     raise HTTPException(422, "Could not read the VIN or engine number on the disc. Try a clearer, close-up photo.")
-                return {
-                    "raw": None,
-                    "parsed": out,
-                    "source": "ocr",
-                }
+                # A text-read VIN can be misread (8 for B, 5 for S) and still look valid: the app asks the dealer
+                # to confirm it, and its maker code is checked against the make read (#266). Nothing is blocked.
+                result = {"raw": None, "parsed": out, "source": "ocr", "vin_needs_confirmation": bool(out.get("vin"))}
+                if out.get("vin"):
+                    result["vin_checks"] = {"wmi": out["vin"][:3],
+                                            "wmi_matches_make": wmi_matches_make(out["vin"], out.get("make"))}
+                return result
             except HTTPException:
                 raise
+            except TextReaderUnavailable:
+                raise HTTPException(422, TEXT_READER_OFF)
             except Exception as exc:
                 logger.exception("LLM OCR fallback failed")
                 raise HTTPException(422, "Could not read the barcode or text on that photo. Try a clearer close-up.")
 
     parsed = _parse_license_disk_string(raw or "")
 
-    # If the barcode succeeded but the parser couldn't surface the
-    # Vehicle Register Number (printed plate), do a targeted Gemini
-    # vision call to extract ONLY that one field from the uploaded
-    # photo. Cheap, bounded prompt, best-effort — any failure is
-    # swallowed so the primary response shape is preserved.
+    # The barcode read but the parser found no Vehicle Register Number: ask the text reader for that one field.
+    # Best effort, and short: the shrunken working photo (made in a decoder slot, like the main text path), and at
+    # most TOPUP_TIMEOUT_S, after which the barcode result is returned without it (#267).
     if (
         not ocr_used
         and locals().get("img_bytes")
@@ -308,51 +332,38 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
         and GEMINI_ENABLED
     ):
         try:
-            import json as _json
-            from llm_compat import (
-                LlmChat as _LlmChat,
-                UserMessage as _UserMessage,
-                ImageContent as _ImageContent,
-            )
-            import base64 as _b64
-            img_b64 = _b64.b64encode(img_bytes).decode("ascii")
-            chat = (
-                _LlmChat(
-                    api_key=None,
-                    session_id="disc-register-" + str(uuid.uuid4())[:8],
-                    system_message=(
-                        "You read South African vehicle licence discs. "
-                        "Return STRICT JSON only, no prose. The only key "
-                        "allowed is `registerNumber`."
-                    ),
-                )
-                .with_model("gemini", "gemini-2.5-flash")
-                .with_max_tokens(50)
-            )
-            prompt = (
-                "This is a South African vehicle licence disc. Return "
-                "ONLY the Vehicle Register Number (printed plate — may "
-                "be labelled 'Vrt. register' / 'Veh. register') as a "
-                'short alphanumeric string in JSON: {"registerNumber": '
-                '"<value>"}. If not visible, return '
-                '{"registerNumber": null}. No markdown, no backticks.'
-            )
-            msg = _UserMessage(text=prompt, file_contents=[_ImageContent(image_base64=img_b64)])
-            reply = await chat.send_message(msg)
-            txt = (reply or "").strip()
-            if txt.startswith("```"):
-                txt = txt.strip("`")
-                if txt.lower().startswith("json"):
-                    txt = txt[4:].strip()
-            data = _json.loads(txt)
-            rn = data.get("registerNumber")
-            if isinstance(rn, str) and rn.strip() and rn.strip().lower() not in ("null", "none", "n/a", "unknown", "-"):
-                parsed["registerNumber"] = rn.strip().upper()
-                parsed.setdefault("registration", parsed["registerNumber"])
+            rn = await asyncio.wait_for(_register_number(img_bytes), TOPUP_TIMEOUT_S)
+            if rn:
+                parsed["registerNumber"] = rn
+                parsed.setdefault("registration", rn)
+        except asyncio.TimeoutError:
+            logger.warning("register-number top-up took over %ss; returned the barcode read without it", TOPUP_TIMEOUT_S)
         except Exception:
             logger.exception("register-number LLM top-up failed; continuing")
 
     return {"raw": raw, "parsed": parsed, "source": "ocr" if ocr_used else "barcode"}
+
+
+async def _register_number(img_bytes: bytes) -> Optional[str]:
+    """The Vehicle Register Number read off the photo by the text reader, or None."""
+    import json as _json
+    small = await _in_decoder(_ocr_jpeg, img_bytes)
+    reply = await _read_text(
+        "You read South African vehicle licence discs. Return STRICT JSON only, no prose. The only key allowed is "
+        "`registerNumber`.",
+        "This is a South African vehicle licence disc. Return ONLY the Vehicle Register Number (printed plate — may "
+        "be labelled 'Vrt. register' / 'Veh. register') as a short alphanumeric string in JSON: "
+        '{"registerNumber": "<value>"}. If not visible, return {"registerNumber": null}. No markdown, no backticks.',
+        small, max_tokens=50)
+    txt = (reply or "").strip()
+    if txt.startswith("```"):
+        txt = txt.strip("`")
+        if txt.lower().startswith("json"):
+            txt = txt[4:].strip()
+    rn = _json.loads(txt).get("registerNumber")
+    if isinstance(rn, str) and rn.strip() and rn.strip().lower() not in ("null", "none", "n/a", "unknown", "-"):
+        return rn.strip().upper()
+    return None
 
 
 class AttachLicenseDiskPayload(BaseModel):

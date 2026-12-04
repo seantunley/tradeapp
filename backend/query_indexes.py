@@ -36,6 +36,7 @@ QUERY_INDEXES = {
     "partner_api_calls": ["started_at"],
     "password_resets": ["created_at"],
     "push_tokens": ["updated_at"],
+    "scan_events": ["at"],
 }
 
 
