@@ -45,10 +45,15 @@ SYSTEM_LOG_RETENTION_DAYS = int(os.environ.get("SYSTEM_LOG_RETENTION_DAYS", "90"
 TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "1"))
 
 
-def client_ip(headers, peer: str) -> str:
+def client_ip(headers, peer: str, *, scope=None) -> str:
     """The caller's address. X-Forwarded-For grows left to right and the caller controls everything before
     our proxies' entries, so the left-most value is whatever an attacker sends: it must never feed a rate
     limit or an allowlist. Take the entry our nearest trusted proxy added instead."""
+    # Set only by the outer origin gate after credential and literal-IP validation.
+    # This is an ASGI scope field, never an HTTP header supplied by a visitor.
+    from core.origin_guard import CLIENT_IP_SCOPE_KEY
+    if scope and scope.get(CLIENT_IP_SCOPE_KEY):
+        return scope[CLIENT_IP_SCOPE_KEY]
     hops = [h.strip() for h in (headers.get("x-forwarded-for") or "").split(",") if h.strip()]
     if TRUSTED_PROXY_HOPS and len(hops) >= TRUSTED_PROXY_HOPS:
         return hops[-TRUSTED_PROXY_HOPS]
@@ -56,7 +61,7 @@ def client_ip(headers, peer: str) -> str:
 
 
 def request_ip(request) -> str:
-    return client_ip(request.headers, request.client.host if request.client else "")
+    return client_ip(request.headers, request.client.host if request.client else "", scope=request.scope)
 
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.
@@ -355,7 +360,7 @@ class GovernanceMiddleware:
         ctx = {
             "request_id": headers.get("x-request-id") or uuid.uuid4().hex[:16],
             "method": scope["method"], "path": scope["path"],
-            "ip": client_ip(headers, (scope.get("client") or ["?"])[0]), "user_agent": headers.get("user-agent", "")[:300],
+            "ip": client_ip(headers, (scope.get("client") or ["?"])[0], scope=scope), "user_agent": headers.get("user-agent", "")[:300],
             "actor": None,
         }
         token = _request.set(ctx)
