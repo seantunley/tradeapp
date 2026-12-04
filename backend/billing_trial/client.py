@@ -1,0 +1,91 @@
+"""A small Lago API client (paths and fields checked against lago-api v1.57.0).
+
+Tight timeouts, a few retries with backoff for network errors, 429 and 5xx, and never the key or a response body in a
+log or an error message. Anything Lago doesn't accept raises LagoError, which ends the pass (sync.py)."""
+from __future__ import annotations
+
+import asyncio
+
+import httpx
+
+CONNECT_S, TOTAL_S = 5.0, 15.0
+ATTEMPTS, BACKOFF_S = 3, 1.0
+BATCH_MAX = 100  # Events::CreateBatchService::MAX_LENGTH (LAGO_EVENTS_BATCH_MAX_LENGTH, default 100)
+
+
+class LagoError(Exception):
+    """Lago could not be reached, or refused a call. The message is a class or a status, never a body."""
+
+
+class Lago:
+    def __init__(self, url: str, key: str, transport: httpx.AsyncBaseTransport | None = None):
+        self._http = httpx.AsyncClient(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"},
+                                       timeout=httpx.Timeout(TOTAL_S, connect=CONNECT_S), transport=transport,
+                                       follow_redirects=False)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self._http.aclose()
+
+    async def request(self, method: str, path: str, body: dict | None = None) -> httpx.Response:
+        """One call, retried on network errors, 429 and 5xx. Any other answer is returned to the caller."""
+        error = "unknown"
+        for attempt in range(ATTEMPTS):
+            try:
+                r = await asyncio.wait_for(self._http.request(method, path, json=body), TOTAL_S)
+                if r.status_code != 429 and r.status_code < 500:
+                    return r
+                error = f"HTTP {r.status_code}"
+            except (httpx.HTTPError, asyncio.TimeoutError) as e:
+                error = type(e).__name__
+            if attempt + 1 < ATTEMPTS:
+                await asyncio.sleep(BACKOFF_S * 2 ** attempt)
+        raise LagoError(error)
+
+    async def ok(self, method: str, path: str, body: dict | None = None) -> dict:
+        r = await self.request(method, path, body)
+        if r.status_code != 200:
+            raise LagoError(f"HTTP {r.status_code}")
+        return r.json()
+
+    async def upsert_customer(self, customer: dict) -> None:
+        """POST /customers creates or updates by external_id (Customers::UpsertFromApiService)."""
+        await self.ok("POST", "/customers", {"customer": customer})
+
+    async def create_subscription(self, subscription: dict) -> None:
+        """POST /subscriptions. Sent again with the same external_id and plan, Lago returns the current one."""
+        await self.ok("POST", "/subscriptions", {"subscription": subscription})
+
+    async def send_events(self, events: list[dict]) -> tuple[int, int]:
+        """POST /events/batch (at most BATCH_MAX). Returns (accepted, rejected).
+
+        Lago rolls the whole batch back when any event is invalid, and answers 422 with error_details keyed by the
+        event's index. A transaction_id it already has (value_already_exist) was sent before: it counts as accepted.
+        Events with other errors are dropped and counted as rejected, and the rest are sent again (Lago checks
+        duplicates only once the batch is otherwise valid, so this can take two rounds)."""
+        accepted = rejected = 0
+        for _ in range(3):
+            r = await self.request("POST", "/events/batch", {"events": events})
+            if r.status_code == 200:
+                return accepted + len(events), rejected
+            details = _error_details(r) if r.status_code == 422 else None
+            bad = {i for i in details or {} if 0 <= i < len(events)}
+            if not bad:
+                raise LagoError(f"HTTP {r.status_code}")
+            seen = {i for i in bad if details[i] == {"transaction_id": ["value_already_exist"]}}
+            accepted, rejected = accepted + len(seen), rejected + len(bad) - len(seen)
+            events = [e for i, e in enumerate(events) if i not in bad]
+            if not events:
+                return accepted, rejected
+        raise LagoError("HTTP 422")
+
+
+def _error_details(r: httpx.Response) -> dict[int, dict] | None:
+    """Lago's per-event validation errors, by index, or None when the answer isn't that shape."""
+    try:
+        details = r.json().get("error_details")
+        return {int(k): v for k, v in details.items()} if isinstance(details, dict) and details else None
+    except (ValueError, AttributeError, TypeError):
+        return None
