@@ -3,9 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { apiFetch } from "@/src/api";
-import { toast } from "@/src/components/feedback/toast";
 import { PopupModal } from "@/src/components/PopupModal";
-import { useAuth } from "@/src/context/AuthContext";
 import SecuritySection from "@/src/features/profile/SecuritySection";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { popupBackdrop } from "@/src/theme/popup";
@@ -13,6 +11,7 @@ import { body, heading } from "../fonts";
 import { useTokens } from "../tokens";
 import { Btn } from "../ui";
 import { NOT_SET, passkeyLine, type Row } from "./model";
+import { PasswordChange } from "./PasswordChange";
 import { usePrefs } from "./usePrefs";
 
 export function Box({ children, style, testID }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
@@ -50,8 +49,8 @@ export function DetailCard({ title, rows, actions, testID }: {
   );
 }
 
-function Line({ label, sub, action, onPress, last, testID }: {
-  label: string; sub?: string; action: string; onPress: () => void; last?: boolean; testID?: string;
+function Line({ label, sub, action, hint, onPress, last, testID }: {
+  label: string; sub?: string; action: string; hint?: string; onPress: () => void; last?: boolean; testID?: string;
 }) {
   const t = useTokens();
   return (
@@ -60,33 +59,27 @@ function Line({ label, sub, action, onPress, last, testID }: {
         <Text style={[body(400), s.val, { color: t.text }]}>{label}</Text>
         {sub ? <Text style={[body(400), s.sub, { lineHeight: 23.25, color: t.muted }]}>{sub}</Text> : null}
       </View>
-      <Btn label={action} onPress={onPress} testID={testID} />
+      <Btn label={action} onPress={onPress} accessibilityLabel={hint} testID={testID} />
     </View>
   );
 }
 
-/** Sign-in security: change password (by an emailed link, as Forgot password does), passkeys and the authenticator
- *  app, both managed in today's security settings, opened in a pop-up. */
+/** Sign-in security: change password in the app (current password first, PasswordChange), passkeys and the
+ *  authenticator app, both managed in today's security settings, opened in a pop-up. */
 export function SecurityCard() {
   const t = useTokens();
   const colors = useThemeColors();
-  const { user } = useAuth();
   const [status, setStatus] = useState<{ totp: boolean; passkeys: number } | null>(null);
   const [open, setOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
   const load = useCallback(() => { apiFetch("/api/auth/mfa").then(setStatus, () => {}); }, []);
   useEffect(load, [load]);
-  const changePassword = async () => {
-    try {
-      await apiFetch("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email: user?.email }) });
-      toast.success("Check your email", "We've sent you a link to change your password.");
-    } catch (e: any) {
-      toast.error("Couldn't send the link", e);
-    }
-  };
   return (
     <Box testID="profile-security" style={{ gap: 4 }}>
       <Title style={{ marginBottom: 6 }}>Sign-in security</Title>
-      <Line label="Change password" action="Change" onPress={changePassword} testID="profile-password" />
+      <Line label="Change password" action="Change" hint="Change your password (your current password is needed)"
+        onPress={() => setChanging(true)} testID="profile-password" />
+      <PasswordChange visible={changing} onClose={() => setChanging(false)} />
       <Line label="Passkeys" sub={passkeyLine(status?.passkeys ?? 0)} action="Add passkey" onPress={() => setOpen(true)} testID="profile-passkeys" />
       <Line label="Authenticator app" sub={status?.totp ? "On · 6-digit code at sign-in" : "6-digit code at sign-in"}
         action={status?.totp ? "Manage" : "Set up"} onPress={() => setOpen(true)} last testID="profile-totp" />

@@ -725,4 +725,53 @@ async def delete_my_account(
     }
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
+
+
+@router.post("/auth/change-password")
+async def change_password(payload: ChangePasswordRequest, request: Request, session=Depends(current_session)):
+    """Change your password: the current password first (limited like sign-in), then the password rules. Every
+    other session ends and this device gets a new `token`.
+
+    The owner's decision: in the app, not by an emailed link. Wrong current passwords are counted and locked like a
+    sign-in (per account and address); the new session keeps how and when this device signed in."""
+    import governance
+    user, claims = session
+    ip, key = governance.request_ip(request) or "unknown", f"pwchange:{user['id']}"
+    attempt = await login_guard.reserve(key, ip)
+    held = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
+    try:
+        async with login_guard.hashing():
+            ok = await asyncio.to_thread(verify_password, payload.current_password, held.get("password_hash") or DUMMY_HASH)
+    except HTTPException:  # too busy to check: not counted
+        await login_guard.done(attempt)
+        raise
+    if not ok:
+        await login_guard.failed(key, ip, user, attempt, notify_email=user["email"])
+        await governance.record("auth.password_change_failed", "Wrong current password when changing it",
+                                entity_type="users", entity_id=user["id"])
+        raise HTTPException(400, "Your current password is wrong.")
+    await login_guard.done(attempt)
+    new_password = (payload.new_password or "").strip()
+    if new_password == payload.current_password:
+        raise HTTPException(400, "Choose a new password, different from your current one.")
+    await validate_new_password(new_password)
+    async with login_guard.hashing():
+        new_hash = await asyncio.to_thread(hash_password, new_password)
+    # Only over the password just checked: a reset or another change at the same moment wins, and this one stops.
+    changed = await db.users.update_one({"id": user["id"], "password_hash": held.get("password_hash")},
+                                        end_sessions({"$set": {"password_hash": new_hash}}))
+    if changed.matched_count != 1:
+        raise HTTPException(409, "Your password was changed somewhere else a moment ago. Sign in again.")
+    await login_guard.clear(key)
+    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    token, fresh = await mfa.issue_token(user["id"], epoch_was=mfa.epoch(fresh), pwv=password_version(new_hash),
+                                         amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"))
+    await governance.record("auth.password_changed", "Changed password in the app; other sessions ended",
+                            entity_type="users", entity_id=user["id"])
+    return {"token": token}
+
+
 __all__ = ["router"]

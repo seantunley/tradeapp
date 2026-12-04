@@ -50,4 +50,13 @@ export function cards(u: User, d: D) {
   } satisfies Record<string, Row[]>;
 }
 
+/** What stops a password change before it is sent (the server checks the same, and whether the password is breached). */
+export function passwordProblem(current: string, next: string, confirm: string): string | null {
+  if (!current) return "Enter your current password.";
+  if (next.trim().length < 12) return "Your new password needs at least 12 characters.";
+  if (next !== confirm) return "The new passwords don't match.";
+  if (next.trim() === current) return "Choose a new password, different from your current one.";
+  return null;
+}
+
 export const passkeyLine = (n: number) => (n ? `${n} passkey${n > 1 ? "s" : ""}` : "No passkeys yet");
