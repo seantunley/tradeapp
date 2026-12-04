@@ -6,10 +6,13 @@ IP address or CORS header is accepted as proof that the request used the Worker.
 """
 import hmac
 import os
+from ipaddress import ip_address
 from dataclasses import dataclass, field
 
 
 HEADER = b"x-tradeapp-origin-secret"
+CLIENT_IP_HEADER = b"x-tradeapp-client-ip"
+CLIENT_IP_SCOPE_KEY = "tradeapp.origin_client_ip"
 HEALTH_PATHS = frozenset(("/api/operations/live", "/api/operations/ready"))
 
 
@@ -33,7 +36,8 @@ class OriginGuardSettings:
                 "TRADEAPP_ORIGIN_SECRET must contain 32-512 printable ASCII "
                 "characters without spaces when origin enforcement is enabled."
             )
-        # Off mode must tolerate an unconfigured secret. It is not consulted.
+        # Off mode tolerates an unconfigured secret; a strong configured secret
+        # can still authenticate Worker-provided visitor IPs during migration.
         return cls(mode, value.encode("utf-8"))
 
 
@@ -51,13 +55,27 @@ class OriginGuardMiddleware:
         # The credential is consumed here, never exposed to downstream request
         # logging, exception handlers, route code or WebSocket handlers.
         clean_scope = dict(scope)
-        clean_scope["headers"] = [(k, v) for k, v in headers if k.lower() != HEADER]
+        clean_scope["headers"] = [(k, v) for k, v in headers
+                                  if k.lower() not in (HEADER, CLIENT_IP_HEADER)]
+        clean_scope.pop(CLIENT_IP_SCOPE_KEY, None)
 
         health = (scope["type"] == "http"
                   and scope.get("method") in ("GET", "HEAD")
                   and scope.get("path") in HEALTH_PATHS)
-        valid = (len(values) == 1
+        valid = (32 <= len(self.settings.secret) <= 512
+                 and all(33 <= c <= 126 for c in self.settings.secret)
+                 and len(values) == 1
                  and hmac.compare_digest(values[0], self.settings.secret))
+        # Trust a single literal IP only when the server-to-server credential
+        # verifies, including in off mode. Never infer this from CF-* or XFF.
+        client_ips = [v for k, v in headers if k.lower() == CLIENT_IP_HEADER]
+        if valid and len(client_ips) == 1 and len(client_ips[0]) <= 45:
+            try:
+                literal = client_ips[0].decode("ascii")
+                if "%" not in literal:  # scoped IPv6 addresses are not public client identities
+                    clean_scope[CLIENT_IP_SCOPE_KEY] = str(ip_address(literal))
+            except (ValueError, UnicodeDecodeError):
+                pass  # legacy/malformed requests retain the existing proxy-IP fallback
         if self.settings.mode == "enforce" and not health and not valid:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})

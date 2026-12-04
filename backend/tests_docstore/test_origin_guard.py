@@ -4,7 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from core.origin_guard import HEADER, OriginGuardMiddleware, OriginGuardSettings
+from core.origin_guard import (HEADER, CLIENT_IP_HEADER, CLIENT_IP_SCOPE_KEY,
+                               OriginGuardMiddleware, OriginGuardSettings)
 
 
 SECRET = b"unit-test-only-" + b"x" * 50
@@ -12,7 +13,7 @@ SECRET = b"unit-test-only-" + b"x" * 50
 
 class OriginGuardTests(unittest.TestCase):
     def run_request(self, *, mode="enforce", path="/api/auth/login", method="POST",
-                    headers=(), kind="http", downstream_status=200):
+                    headers=(), kind="http", downstream_status=200, secret=SECRET):
         sent, seen, reads = [], [], []
 
         async def receive():
@@ -30,7 +31,7 @@ class OriginGuardTests(unittest.TestCase):
                             "headers": []})
                 await send({"type": "http.response.body", "body": message["body"]})
 
-        middleware = OriginGuardMiddleware(app, OriginGuardSettings(mode, SECRET))
+        middleware = OriginGuardMiddleware(app, OriginGuardSettings(mode, secret))
         scope = {"type": kind, "path": path, "method": method, "headers": list(headers)}
         asyncio.run(middleware(scope, receive, send))
         return sent, seen, reads
@@ -87,6 +88,38 @@ class OriginGuardTests(unittest.TestCase):
     def test_secret_removed_even_when_off(self):
         _, seen, _ = self.run_request(mode="off", headers=((HEADER, SECRET),))
         self.assertEqual(seen[0]["headers"], [])
+
+    def test_authenticated_visitor_ips_remain_distinct_in_both_modes(self):
+        for mode in ("off", "enforce"):
+            for literal in (b"203.0.113.10", b"203.0.113.11", b"2001:db8::1"):
+                _, seen, _ = self.run_request(mode=mode, headers=(
+                    (HEADER, SECRET), (CLIENT_IP_HEADER, literal),
+                    (b"x-forwarded-for", b"198.51.100.1")))
+                self.assertEqual(seen[0][CLIENT_IP_SCOPE_KEY], literal.decode())
+                self.assertEqual(seen[0]["headers"], [(b"x-forwarded-for", b"198.51.100.1")])
+
+    def test_unauthenticated_forwarded_ip_never_trusted_even_when_off(self):
+        for credential in (b"", b"wrong"):
+            _, seen, _ = self.run_request(mode="off", headers=(
+                (HEADER, credential), (CLIENT_IP_HEADER, b"203.0.113.10"),
+                (b"cf-connecting-ip", b"203.0.113.20")))
+            self.assertNotIn(CLIENT_IP_SCOPE_KEY, seen[0])
+            self.assertNotIn(CLIENT_IP_HEADER, dict(seen[0]["headers"]))
+
+    def test_unconfigured_or_weak_matching_secret_cannot_authenticate_ip(self):
+        for secret in (b"", b"short", b"x" * 32 + b" "):
+            _, seen, _ = self.run_request(mode="off", secret=secret, headers=(
+                (HEADER, secret), (CLIENT_IP_HEADER, b"203.0.113.10")))
+            self.assertNotIn(CLIENT_IP_SCOPE_KEY, seen[0])
+
+    def test_invalid_or_duplicate_client_ips_fall_back_without_header_leak(self):
+        for values in ((b"not-an-ip",), (b"203.0.113.1, 203.0.113.2",),
+                       (b"203.0.113.1", b"203.0.113.2"), (b"fe80::1%eth0",),
+                       (b"\xff",), (b" 203.0.113.1",), (b"x" * 500,)):
+            _, seen, _ = self.run_request(headers=((HEADER, SECRET),) + tuple(
+                (CLIENT_IP_HEADER, v) for v in values))
+            self.assertNotIn(CLIENT_IP_SCOPE_KEY, seen[0])
+            self.assertEqual(seen[0]["headers"], [])
 
     def test_origin_secret_does_not_bypass_application_auth(self):
         sent, _, _ = self.run_request(headers=((HEADER, SECRET),), downstream_status=401)
