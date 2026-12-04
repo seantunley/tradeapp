@@ -10,6 +10,8 @@ export type WebDiscCameraProps = {
   onMountError?: (e: { nativeEvent: unknown }) => void;
   onBarcodeScanned?: (r: { data: string }) => void;
   onTorchAvailable?: (available: boolean) => void;
+  /** The light was asked for and didn't come on. */
+  onTorchFailed?: () => void;
   ref?: React.Ref<{ takePictureAsync: (o?: { quality?: number }) => Promise<{ base64: string }> }>;
 };
 

@@ -56,9 +56,9 @@ const SHOT = { base64: true, imageType: "jpg" } as const; // imageType: the web 
 
 type CameraProps = {
   onBarcode?: (raw: string) => void; onReady?: () => void; onFail?: () => void; cameraRef: React.MutableRefObject<any>; live: boolean;
-  torch: boolean; onTorchAvailable: (available: boolean) => void; hint: string;
+  torch: boolean; onTorchAvailable: (available: boolean) => void; onTorchFailed: () => void; hint: string;
 };
-function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, hint }: CameraProps) {
+function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, onTorchFailed, hint }: CameraProps) {
   const t = useTokens();
   const [box, setBox] = useState({ w: 0, h: 0 });
   const cx = box.w / 2, cy = box.h * 0.42, r = 125;
@@ -67,7 +67,7 @@ function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorc
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {live && Platform.OS === "web" ? (
-        <WebDiscCamera ref={setRef} circle={{ x: cx, y: cy, r }} torch={torch} onTorchAvailable={onTorchAvailable} onCameraReady={onReady}
+        <WebDiscCamera ref={setRef} circle={{ x: cx, y: cy, r }} torch={torch} onTorchAvailable={onTorchAvailable} onTorchFailed={onTorchFailed} onCameraReady={onReady}
           onMountError={onFail} onBarcodeScanned={scanned} />
       ) : live ? (
         <CameraView ref={setRef} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch}
@@ -107,7 +107,8 @@ export function ScanRedesign() {
   const web = Platform.OS === "web";
   const [reader, setReader] = useState<"loading" | "ok" | "failed">(web ? "loading" : "ok"); // the web barcode reader
   const possible = cameraPossible();
-  const live = possible && !!permission?.granted && focused && cam !== "failed" && reader === "ok";
+  const [picking, setPicking] = useState(false); // the web's photo picker is open: the live camera is let go meanwhile
+  const live = possible && !!permission?.granted && focused && cam !== "failed" && reader === "ok" && !picking;
   const ready = live && (!web || cam === "ready");
   const note = !web || live ? null
     : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
@@ -125,6 +126,10 @@ export function ScanRedesign() {
     return () => clearInterval(id);
   }, [ready, disc]);
   const canTorch = live && (!web || webTorch);
+  const torchFailed = () => {
+    setTorch(false);
+    toast.warning("The light didn't come on", "This phone's browser won't switch it on. Try more light, or tap Capture.");
+  };
   const hint = !ready ? "Fit the disc inside the circle"
     : busy ? "Reading the disc…"
     : slow === 0 ? "Fit the disc inside the circle and hold steady"
@@ -228,7 +233,7 @@ export function ScanRedesign() {
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-    const res = await pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 });
+    const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 }));
     const photo = res.canceled ? null : dataUrl(res.assets?.[0]?.base64 ?? undefined);
     return photo ? decodePhoto(photo) : null;
   });
@@ -241,10 +246,25 @@ export function ScanRedesign() {
         return null;
       }
     }
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 });
+    const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
     const photo = res.canceled ? null : dataUrl(res.assets?.[0]?.base64 ?? undefined);
     return photo ? decodePhoto(photo) : null;
   });
+  /** Open a photo picker. On the web the live camera is let go first (the phone's camera app needs it) and starts
+   * again when the picker closes, chosen or cancelled. The picker opens in this same tick: a browser opens one only
+   * straight from a tap. */
+  const pickPhoto = async <T,>(open: () => Promise<T>): Promise<T> => {
+    if (!web) return open();
+    setPicking(true);
+    setCam((c) => (c === "failed" ? c : "starting"));
+    setTorch(false);
+    setWebTorch(false);
+    try {
+      return await open();
+    } finally {
+      setPicking(false);
+    }
+  };
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
   const carryOn = async () => {
     if (!usableDisc(disc) || sending.current) return;
@@ -303,7 +323,7 @@ export function ScanRedesign() {
         ) : null}
       </View>
       <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} onReady={onReady} onFail={onFail}
-        torch={torch} onTorchAvailable={setWebTorch} hint={hint} />
+        torch={torch} onTorchAvailable={setWebTorch} onTorchFailed={torchFailed} hint={hint} />
       {disc ? null : (
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}

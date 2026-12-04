@@ -153,13 +153,29 @@ describe("scan screen on the web", () => {
     expect(screen.getByTestId("disc-sheet")).toBeTruthy();
   });
 
-  test("the light shows only when the web camera has a torch, and switches it", async () => {
+  test("the live camera is let go while the photo picker is open, and comes back when it closes (cancelled)", async () => {
+    const picked = deferred();
+    (ImagePicker.launchCameraAsync as any).mockImplementationOnce(() => picked.promise);
+    await open();
+    await act(async () => { mockCamera.onCameraReady(); });
+    await act(async () => { void fireEvent.press(captureLabel()); }); // not awaited: the picker is still open
+    expect(ImagePicker.launchCameraAsync).toHaveBeenCalledTimes(1);
+    expect(mockCamera).toBeNull(); // unmounted: its stream stopped, the phone's camera app can have the camera
+    await act(async () => { picked.resolve({ canceled: true }); });
+    expect(mockCamera).not.toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(screen.getByText("Capture")).toBeTruthy();
+  });
+
+  test("the light shows only when the web camera has a torch, switches it, and goes back off when it fails", async () => {
     await open();
     expect(screen.queryByTestId("scan-torch")).toBeNull();
     await act(async () => { mockCamera.onTorchAvailable(true); mockCamera.onCameraReady(); });
     expect(mockCamera.torch).toBe(false);
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-torch")); });
     expect(mockCamera.torch).toBe(true);
+    await act(async () => { mockCamera.onTorchFailed(); });
+    expect(mockCamera.torch).toBe(false);
   });
 
   test("the camera fails to start (missing or in use): no camera, the reason shown, Capture takes a photo", async () => {
@@ -242,6 +258,52 @@ describe("the web disc camera", () => {
     await render(<WebDiscCamera circle={circle} torch={false} onMountError={() => calls.push("fail")} onCameraReady={() => calls.push("ready")} />);
     await act(async () => {});
     expect(calls).toEqual(["fail"]);
+  });
+
+  /** Give the test renderer's <video> a play(): its elements have none. */
+  async function withPlay(play: () => Promise<void>, run: () => Promise<void>) {
+    let proto: any = null;
+    const probe = await render(<video ref={(v: any) => { proto ??= v && Object.getPrototypeOf(v); }} />);
+    await probe.unmount();
+    proto.play = play;
+    try { await run(); } finally { delete proto.play; }
+  }
+
+  test("a stream that won't play is a camera that couldn't start; one that plays and then ends is reported too", async () => {
+    const stream = fakeStream();
+    g.navigator.mediaDevices.getUserMedia = jest.fn(async () => stream);
+    const calls: string[] = [];
+    const props = { circle, torch: false, onMountError: () => calls.push("fail"), onCameraReady: () => calls.push("ready") };
+    await withPlay(async () => { throw Object.assign(new Error("play() failed"), { name: "NotAllowedError" }); }, async () => {
+      await render(<WebDiscCamera {...props} />);
+      await act(async () => {});
+    });
+    expect(calls).toEqual(["fail"]);
+
+    calls.length = 0;
+    const ended: (() => void)[] = [];
+    (stream.tracks[0] as any).addEventListener = (type: string, fn: () => void) => { if (type === "ended") ended.push(fn); };
+    await withPlay(async () => {}, async () => {
+      await render(<WebDiscCamera {...props} />);
+      await act(async () => {});
+      await act(async () => { ended.forEach((fn) => fn()); }); // another app took the camera
+    });
+    expect(calls).toEqual(["ready", "fail"]);
+  });
+
+  test("a torch that refuses, or doesn't come on, is reported", async () => {
+    const stream = fakeStream();
+    g.navigator.mediaDevices.getUserMedia = jest.fn(async () => stream);
+    const failed = jest.fn();
+    const view = await render(<WebDiscCamera circle={circle} torch={false} onTorchFailed={failed} />);
+    await act(async () => {});
+    stream.tracks[0].applyConstraints.mockRejectedValueOnce(new Error("NotReadableError"));
+    await act(async () => { await view.rerender(<WebDiscCamera circle={circle} torch onTorchFailed={failed} />); });
+    expect(failed).toHaveBeenCalledTimes(1);
+    await act(async () => { await view.rerender(<WebDiscCamera circle={circle} torch={false} onTorchFailed={failed} />); });
+    (stream.tracks[0] as any).getSettings = () => ({ torch: false }); // accepted, but still off
+    await act(async () => { await view.rerender(<WebDiscCamera circle={circle} torch onTorchFailed={failed} />); });
+    expect(failed).toHaveBeenCalledTimes(2);
   });
 
   test("reads the square around the circle at the video's own resolution, enlarged to at least 1400 px", () => {
