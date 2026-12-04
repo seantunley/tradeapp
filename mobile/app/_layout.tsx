@@ -259,8 +259,8 @@ export default function RootLayout() {
             <AuthProvider>
               <RootNavigation />
               <PwaBanners />
+              <DialogHost />
             </AuthProvider>
-            <DialogHost />
             <ToastHost />
             <WebTooltips />
           </ThemeProvider>

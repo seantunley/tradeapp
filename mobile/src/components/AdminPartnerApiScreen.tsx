@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Modal, Platform, Linking } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
-import { dialog } from "@/src/components/feedback/dialog";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -97,6 +97,7 @@ export default function AdminPartnerApiScreen() {
   const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const dlg = useDialog(); // closed with the screen and on a session change
   const [clients, setClients] = useState<PartnerClient[]>([]);
   const [refreshing, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -140,7 +141,7 @@ export default function AdminPartnerApiScreen() {
   }, []);
 
   const rotate = useCallback(async (client: PartnerClient) => {
-    const confirmed = await dialog.confirm({ title: "Rotate API key?",
+    const confirmed = await dlg.confirm({ title: "Rotate API key?",
       message: `${client.name}'s old key will stop working immediately. Continue?`, confirmLabel: "Rotate", destructive: true });
     if (!confirmed) return;
     try {
@@ -151,10 +152,10 @@ export default function AdminPartnerApiScreen() {
     } catch (e) {
       toast.error("Couldn't rotate the API key", e);
     }
-  }, [load]);
+  }, [load, dlg]);
 
   const revoke = useCallback(async (client: PartnerClient) => {
-    const confirmed = await dialog.confirm({ title: "Revoke access?",
+    const confirmed = await dlg.confirm({ title: "Revoke access?",
       message: `${client.name} will lose API access: every call gets HTTP 401. Continue?`, confirmLabel: "Revoke", destructive: true });
     if (!confirmed) return;
     try {
@@ -164,7 +165,7 @@ export default function AdminPartnerApiScreen() {
     } catch (e) {
       toast.error("Couldn't revoke the API key", e);
     }
-  }, [load]);
+  }, [load, dlg]);
 
   // ---------------------------------------------------------------------
   // Render

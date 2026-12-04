@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
 import { type Dealer } from "@/src/features/dealers/model";
 import { openResetPassword } from "@/src/features/dealers/ResetPasswordDialog";
 import type { useDealersData } from "@/src/features/dealers/hooks/useDealersData";
@@ -15,6 +17,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
     setResettingId,
     showError,
   } = prev;
+  const { user } = useAuth();
+  const dlg = useDialog(); // closed with the screen
   const toggleActive = async (dealer: Dealer, next: boolean) => {
     setSavingActiveId(dealer.id);
     try {
@@ -140,7 +144,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
   };
   // The themed form on every platform (#252): masked fields, the rules shown, or a generated password shown once.
   const promptResetPassword = (dealer: Dealer) => {
-    void openResetPassword(dealer, setResettingId);
+    void openResetPassword(dealer, user?.id, setResettingId, dlg);
   };
 
   return {

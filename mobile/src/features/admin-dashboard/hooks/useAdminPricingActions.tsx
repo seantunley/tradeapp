@@ -1,11 +1,12 @@
 import { apiFetch } from "@/src/api";
-import { dialog } from "@/src/components/feedback/dialog";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { formatMoneyInput, parseRand } from "@/src/utils/format";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 
 /** Pricing, updating and declining offers, AI analysis, tyre estimates and deleting. */
 export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboardData>) {
+  const dlg = useDialog(); // closed with the screen and on a session change
   const {
     counts,
     publicPendingCount,
@@ -128,7 +129,7 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
   };
   const handleDelete = async () => {
     if (!selected) return;
-    if (!(await dialog.confirm({ title: "Delete submission?", message: `Delete ${selected.reference ?? "this vehicle"}? Cannot be undone.`,
+    if (!(await dlg.confirm({ title: "Delete submission?", message: `Delete ${selected.reference ?? "this vehicle"}? Cannot be undone.`,
       confirmLabel: "Delete", destructive: true }))) return;
     setDeleting(true);
     try {

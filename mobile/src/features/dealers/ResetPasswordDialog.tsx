@@ -1,14 +1,16 @@
 /**
  * Admin: reset a dealer's password (#252), in the themed dialog. The new password is typed twice in masked fields
  * (with show/hide), or the server generates one: it is returned once and shown here once, with Copy, and never logged
- * or put in a toast. Either way the server ends every session the dealer has.
+ * or put in a toast. Either way the server ends every session the dealer has. The form closes (its secret gone) if the
+ * admin's session changes, and a late answer is dropped; the request names the admin, so the server refuses it for any
+ * other session.
  */
 import * as Clipboard from "expo-clipboard";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/src/api";
-import { dialog } from "@/src/components/feedback/dialog";
+import { dialog, dialogScope, type Dialog } from "@/src/components/feedback/dialog";
 import { DialogButton, DialogField, DialogFrame } from "@/src/components/feedback/DialogHost";
 import { toast } from "@/src/components/feedback/toast";
 import type { Dealer } from "@/src/features/dealers/model";
@@ -20,24 +22,37 @@ export function resetPasswordProblem(password: string, again: string): string | 
   return null;
 }
 
-/** Opens the form; `onBusy` marks the dealer's row while the request runs. */
-export function openResetPassword(dealer: Dealer, onBusy: (id: string | null) => void) {
-  return dialog.open<void>("Reset password", (close, hold) => (
-    <ResetPasswordForm dealer={dealer} onBusy={onBusy} close={() => close()} hold={hold} />
-  ), undefined);
+const opened = new Set<string>(); // dealers with a reset form open or queued: a second press opens nothing
+
+/** Opens the form (once per dealer at a time). `actorId` is the signed-in admin: the server refuses the reset if the
+ * session belongs to someone else by then. `onBusy` marks the dealer's row while the request runs. */
+export function openResetPassword(dealer: Dealer, actorId: string | undefined, onBusy: (id: string | null) => void,
+  d: Dialog = dialog) {
+  if (opened.has(dealer.id)) return Promise.resolve();
+  opened.add(dealer.id);
+  return d.open<void>("Reset password", (close, hold) => (
+    <ResetPasswordForm dealer={dealer} actorId={actorId} onBusy={onBusy} close={() => close()} hold={hold} />
+  ), undefined).finally(() => opened.delete(dealer.id));
 }
 
-type Props = { dealer: Dealer; onBusy: (id: string | null) => void; close: () => void; hold: (on: boolean) => void };
+type Props = {
+  dealer: Dealer; actorId?: string; onBusy: (id: string | null) => void; close: () => void; hold: (on: boolean) => void;
+};
 
-export function ResetPasswordForm({ dealer, onBusy, close, hold }: Props) {
+export function ResetPasswordForm({ dealer, actorId, onBusy, close, hold }: Props) {
   const c = useThemeColors();
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [generated, setGenerated] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const flight = useRef(false); // a second press while sending does nothing
+  const shown = useRef(true); // false once the form is closed (its screen left, or the session changed)
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
 
   /** `null` asks the server to generate the password. */
   const send = async (chosen: string | null) => {
@@ -49,15 +64,24 @@ export function ResetPasswordForm({ dealer, onBusy, close, hold }: Props) {
     setError(null);
     hold(true);
     onBusy(dealer.id);
+    const asked = dialogScope();
     try {
       const res = await apiFetch(`/api/admin/dealers/${dealer.id}/password`, {
-        method: "POST", body: JSON.stringify({ new_password: chosen }),
+        method: "POST", body: JSON.stringify({ new_password: chosen, expected_actor_id: actorId }),
       });
+      if (asked !== dialogScope()) return; // another session by now: nothing of this is shown to it
+      const secret: string | undefined = chosen === null ? res?.password : undefined;
+      if (!shown.current) {
+        toast.success("Password reset", `${dealer.email} was signed out everywhere.${chosen === null
+          ? " The generated password couldn't be shown because the form was closed: reset it again to get a new one." : ""}`);
+        return;
+      }
       toast.success("Password reset", `${dealer.email} was signed out everywhere and signs in with the new password.`);
-      if (chosen === null && res?.password) setGenerated(res.password);
+      if (secret) setGenerated(secret);
+      else if (chosen === null) setError("The password was reset, but the server didn't send the generated password. Generate another to see one.");
       else close();
     } catch (e: any) {
-      setError(e?.message || "Couldn't reset the password. Try again.");
+      if (asked === dialogScope()) setError(e?.message || "Couldn't reset the password. Try again.");
     } finally {
       flight.current = false;
       setBusy(false);
@@ -66,10 +90,10 @@ export function ResetPasswordForm({ dealer, onBusy, close, hold }: Props) {
     }
   };
 
-  const copy = async () => {
+  const copyIt = async () => {
     if (!generated) return;
-    await Clipboard.setStringAsync(generated);
-    setCopied(true);
+    const ok = await Clipboard.setStringAsync(generated).catch(() => false);
+    setCopy(ok ? "copied" : "failed");
   };
 
   if (generated) {
@@ -77,12 +101,17 @@ export function ResetPasswordForm({ dealer, onBusy, close, hold }: Props) {
       <DialogFrame title="Password reset"
         message={`The new password for ${dealer.email}. It is shown only this once: copy it now and give it to the dealer securely.`}
         actions={<>
-          <DialogButton label={copied ? "Copied" : "Copy"} onPress={() => { void copy(); }} testID="reset-copy" />
+          <DialogButton label={copy === "copied" ? "Copied" : "Copy"} onPress={() => { void copyIt(); }} testID="reset-copy" />
           <DialogButton label="Done" kind="primary" onPress={close} testID="reset-done" />
         </>}>
         <View style={[s.secret, { backgroundColor: c.inputBg, borderColor: c.border }]}>
           <Text selectable style={[s.secretText, { color: c.text }]} testID="reset-generated">{generated}</Text>
         </View>
+        {copy === "failed" ? (
+          <Text style={[s.note, { color: c.danger }]} role="alert" testID="reset-copy-failed">
+            {"Couldn't copy it. Select the password and copy it yourself."}
+          </Text>
+        ) : null}
       </DialogFrame>
     );
   }

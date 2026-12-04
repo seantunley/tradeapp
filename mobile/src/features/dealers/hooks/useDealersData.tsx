@@ -1,6 +1,6 @@
 import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
 import { useCallback, useMemo, useState } from "react";
-import { dialog } from "@/src/components/feedback/dialog";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -165,6 +165,7 @@ export function useDealersData() {
       load(showArchived);
     }, [load, showArchived])
   );
+  const dlg = useDialog(); // closed with the screen and on a session change
   const showError = (msg: string) => toast.error("Couldn't complete the dealer change", msg);
   // A destructive confirmation (the themed dialog on the web, the platform's own on phones), then `onOk`.
   const confirmAction = (
@@ -173,7 +174,7 @@ export function useDealersData() {
     okLabel: string,
     onOk: () => void | Promise<void>
   ) => {
-    void dialog.confirm({ title, message, confirmLabel: okLabel, destructive: true }).then((ok) => { if (ok) void onOk(); });
+    void dlg.confirm({ title, message, confirmLabel: okLabel, destructive: true }).then((ok) => { if (ok) void onOk(); });
   };
   const removeDealer = (dealer: Dealer) => {
     const n = dealer.submission_count || 0;

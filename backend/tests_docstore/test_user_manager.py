@@ -183,6 +183,21 @@ def test_download_grants_and_reset_links(monkeypatch):
     assert downloaded != 401 and reset_as_session == 401
 
 
+def test_password_reset_for_another_admin_is_refused_unchanged(monkeypatch):
+    """#252: a reset the app sent for one admin, arriving on another admin's session, changes nothing."""
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        url = "/api/admin/dealers/ua/password"
+        other = await api.post(url, json={"new_password": NEW, "expected_actor_id": "someone-else"}, headers=adm)
+        unchanged = (await me(api, tokens["a"]), await login(api, "a@example.com", GOOD))
+        own = await api.post(url, json={"new_password": None, "expected_actor_id": "adm"}, headers=adm)
+        return other.status_code, unchanged, own.status_code, own.json()
+
+    other, unchanged, own, body = run(monkeypatch, scenario)
+    assert other == 409 and unchanged == (200, 200)      # nothing changed: the session and the password still work
+    assert own == 200 and len(body["password"]) >= 16   # the right admin: generated and returned once
+
+
 def test_a_suspended_dealership_blocks_members_whatever_their_own_flag(monkeypatch):
     async def scenario(api, tokens, db):
         await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": False}})   # member flag still active

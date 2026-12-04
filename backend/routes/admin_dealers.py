@@ -11,7 +11,7 @@ import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
@@ -40,6 +40,8 @@ class DealerEditRequest(BaseModel):
 
 class DealerPasswordReset(BaseModel):
     new_password: Optional[str] = None  # empty: the server generates a strong one and returns it once
+    # The admin the app asked for (#252): a reset sent after the device's session changed hands is refused unchanged.
+    expected_actor_id: Optional[str] = Field(default=None, max_length=100)
 
 
 class DealerActiveToggle(BaseModel):
@@ -390,6 +392,8 @@ async def admin_reset_dealer_password(
     payload: DealerPasswordReset,
     current: dict = Depends(require_admin),
 ):
+    if payload.expected_actor_id and payload.expected_actor_id != current["id"]:
+        raise HTTPException(409, "This reset was asked for by another account, so nothing was changed.")
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")

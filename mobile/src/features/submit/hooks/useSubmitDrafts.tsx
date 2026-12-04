@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { dialog } from "@/src/components/feedback/dialog";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
@@ -9,6 +9,7 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
+  const dlg = useDialog(); // closed with the screen and on a session change
   const {
     setMake,
     setFuelType,
@@ -232,7 +233,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   }, [applyDraft, reloadDrafts]);
   /** Delete a draft from the inline card (with a lightweight confirm). */
   const deleteDraft = useCallback(async (id: string) => {
-    const proceed = await dialog.confirm({
+    const proceed = await dlg.confirm({
       title: "Delete draft?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true,
     });
     if (!proceed) return;
@@ -245,7 +246,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     } catch (e: any) {
       toast.error("Couldn't delete the draft", e);
     }
-  }, [loadedDraftId, reloadDrafts]);
+  }, [dlg, loadedDraftId, reloadDrafts]);
   /** Save the current in-progress form as a draft and then reset the form. */
   const saveAsDraft = useCallback(async () => {
     setSavingDraft(true);
