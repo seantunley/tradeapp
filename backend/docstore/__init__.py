@@ -216,8 +216,20 @@ async def transaction(db: "Database"):
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
-        async with outer.transaction():
-            yield
+        # A savepoint keeps its own after_commit callbacks and hands them to its parent only once it is released:
+        # rolled back (even if the caller catches the error and commits the rest), they never run.
+        parent, mine = _AFTER_COMMIT.get(), []
+        hooks = _AFTER_COMMIT.set(mine)
+        try:
+            async with outer.transaction():
+                yield
+        finally:
+            _AFTER_COMMIT.reset(hooks)
+        if parent is not None:
+            parent.extend(mine)
+        else:  # a connection set by hand (scripts/import_mongo_export.py), not by transaction(): nothing to wait for
+            for fn in mine:
+                after_commit(fn)
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
