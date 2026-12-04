@@ -10,7 +10,8 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/src/api";
-import { dialog, dialogScope, type Dialog } from "@/src/components/feedback/dialog";
+import { dialog, type Dialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { DialogButton, DialogField, DialogFrame } from "@/src/components/feedback/DialogHost";
 import { toast } from "@/src/components/feedback/toast";
 import type { Dealer } from "@/src/features/dealers/model";
@@ -64,12 +65,12 @@ export function ResetPasswordForm({ dealer, actorId, onBusy, close, hold }: Prop
     setError(null);
     hold(true);
     onBusy(dealer.id);
-    const asked = dialogScope();
+    const asked = authGeneration();
     try {
       const res = await apiFetch(`/api/admin/dealers/${dealer.id}/password`, {
         method: "POST", body: JSON.stringify({ new_password: chosen, expected_actor_id: actorId }),
       });
-      if (asked !== dialogScope()) return; // another session by now: nothing of this is shown to it
+      if (asked !== authGeneration()) return; // another session by now: nothing of this is shown to it
       const secret: string | undefined = chosen === null ? res?.password : undefined;
       if (!shown.current) {
         toast.success("Password reset", `${dealer.email} was signed out everywhere.${chosen === null
@@ -81,7 +82,7 @@ export function ResetPasswordForm({ dealer, actorId, onBusy, close, hold }: Prop
       else if (chosen === null) setError("The password was reset, but the server didn't send the generated password. Generate another to see one.");
       else close();
     } catch (e: any) {
-      if (asked === dialogScope()) setError(e?.message || "Couldn't reset the password. Try again.");
+      if (asked === authGeneration()) setError(e?.message || "Couldn't reset the password. Try again.");
     } finally {
       flight.current = false;
       setBusy(false);

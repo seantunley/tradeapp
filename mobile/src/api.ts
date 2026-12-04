@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -26,11 +27,13 @@ export async function withSession(init: RequestInit = {}): Promise<RequestInit> 
 /** Keeps the session token an answer carried (sign-in, step-up, factor changes). In cookie mode there is none:
  *  the server already set the cookie. */
 export async function keepSession(token?: string | null) {
+  bumpAuthGeneration(); // a new session: whatever the last one left open is stale
   if (token) await storage.secureSet(TOKEN_KEY, token);
 }
 
 /** Ends this device's session: forgets the token, and in cookie mode asks the server to expire the cookie. */
 export async function endSession() {
+  bumpAuthGeneration();
   await storage.secureRemove(TOKEN_KEY);
   if (COOKIE_SESSION) {
     await fetch(`${BASE_URL}/api/auth/logout`, await withSession({ method: "POST" })).catch(() => undefined);
@@ -54,6 +57,7 @@ export function getActingDealership() {
 }
 export function setActingDealership(id: string | null) {
   if (id === actingDealership) return;
+  bumpAuthGeneration(); // requests now act for another dealership
   actingDealership = id;
   actingListeners.forEach((l) => l());
 }

@@ -11,13 +11,10 @@ import { Alert, Platform } from "react-native";
 const mockApi = jest.fn(async (_path: string, _init?: any): Promise<any> => ({ status: "password_reset" }));
 const mockToast = { success: jest.fn(), error: jest.fn(), info: jest.fn(), warning: jest.fn() };
 const mockCopy = jest.fn(async (_s: string): Promise<boolean> => true);
-const mockAuth: { user: any; acting: string | null } = { user: null, acting: null };
 
 jest.mock("@/src/api", () => ({ apiFetch: (p: string, i?: unknown) => mockApi(p, i) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: (s: string) => mockCopy(s) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockAuth.user }) }));
-jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockAuth.acting }));
 jest.mock("@/src/components/PopupModal", () => {
   const { View: MockView } = require("react-native");
   return {
@@ -29,6 +26,8 @@ jest.mock("@/src/components/PopupModal", () => {
 const { dialog, useDialog, webAlert } = require("@/src/components/feedback/dialog");
 const { DialogHost } = require("@/src/components/feedback/DialogHost");
 const { openResetPassword, resetPasswordProblem } = require("@/src/features/dealers/ResetPasswordDialog");
+const { authGeneration, bumpAuthGeneration } = require("@/src/context/authGeneration");
+const realApi = jest.requireActual("@/src/api") as any;
 
 const ADMIN = { id: "adm", email: "admin@tradeapp.co.za" };
 const escape = async () => act(async () => { screen.getByTestId("popup").props.onAccessibilityEscape(); });
@@ -41,12 +40,8 @@ async function ask<T>(open: () => Promise<T>): Promise<{ answer: Promise<T> }> {
 }
 
 let host: { rerender: (el: any) => Promise<void> | void };
-/** Another account (or dealership) on this device: what the host sees after a sign-out and sign-in or a switch. */
-async function switchTo(user: any, acting: string | null = null) {
-  mockAuth.user = user;
-  mockAuth.acting = acting;
-  await act(async () => { await host.rerender(<DialogHost />); });
-}
+/** A new session generation: what a sign-in, sign-out, lost session or dealership switch does (src/api.ts). */
+const newSession = async () => act(async () => { bumpAuthGeneration(); });
 
 let os: { restore: () => void };
 beforeEach(async () => {
@@ -56,8 +51,6 @@ beforeEach(async () => {
   mockToast.success.mockClear();
   mockCopy.mockReset();
   mockCopy.mockImplementation(async () => true);
-  mockAuth.user = ADMIN;
-  mockAuth.acting = null;
   host = await render(<DialogHost />);
 });
 afterEach(() => os.restore());
@@ -141,34 +134,38 @@ describe("dialog", () => {
   });
 });
 
-describe("dialogs belong to the session and the screen", () => {
-  test("a sign-out or switch closes every dialog as cancelled, and nothing of Alert.alert runs", async () => {
+describe("dialogs belong to the session generation and the screen", () => {
+  test("sign-in, sign-out and a dealership switch (the real session functions) each start a new generation", async () => {
+    const start = authGeneration();
+    await act(async () => { await realApi.keepSession(null); });   // a sign-in (cookie mode: no token to store)
+    await act(async () => { realApi.setActingDealership("DB"); }); // a group manager switching dealership
+    await act(async () => { realApi.setActingDealership("DB"); }); // the same choice again: no change
+    await act(async () => { await realApi.endSession(); });       // a sign-out, or a session lost to a 401
+    expect(authGeneration()).toBe(start + 3);
+    await act(async () => { realApi.setActingDealership(null); });
+  });
+
+  test("a new session closes every dialog as cancelled, and nothing of Alert.alert runs", async () => {
     const wipe = jest.fn();
     const { answer: pending } = await ask(() => dialog.confirm({ title: "Archive dealer?", destructive: true }));
     const { answer: queued } = await ask<string | null>(() => dialog.prompt({ title: "Reason" }));
     await act(async () => { webAlert("Delete?", "Sure?", [{ text: "Cancel", style: "cancel", onPress: wipe }, { text: "Delete", onPress: wipe }]); });
-    await switchTo({ id: "other", email: "x@y.z" });
+    await newSession();
     await expect(pending).resolves.toBe(false);
     await expect(queued).resolves.toBeNull();
     expect(wipe).not.toHaveBeenCalled();
     expect(screen.queryByTestId("dialog")).toBeNull();
-
-    const { answer: dealership } = await ask(() => dialog.confirm({ title: "Record?" }));
-    await switchTo({ id: "other", email: "x@y.z" }, "DB"); // a group manager switching dealership
-    await expect(dealership).resolves.toBe(false);
-    const { answer: signedOut } = await ask(() => dialog.confirm({ title: "Record?" }));
-    await switchTo(null);
-    await expect(signedOut).resolves.toBe(false);
   });
 
-  test("native: an answer given after the session changed counts as cancelled", async () => {
+  test("native: an answer after A → B → A (or sign-out and back in) still counts as cancelled", async () => {
     os.restore();
     os = jest.replaceProperty(Platform, "OS", "ios" as any);
     let buttons: any[] = [];
     const spy = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b) => { buttons = b ?? []; });
     const { answer } = await ask(() => dialog.confirm({ title: "Rotate API key?", destructive: true }));
-    await switchTo({ id: "other", email: "x@y.z" });
-    buttons[1].onPress(); // the old Alert, answered by the next user
+    await newSession(); // B signs in
+    await newSession(); // A signs in again: the same account, a new generation
+    buttons[1].onPress(); // the old Alert, answered now
     await expect(answer).resolves.toBe(false);
     spy.mockRestore();
   });
@@ -278,19 +275,20 @@ describe("admin password reset", () => {
     const { answer: done } = await open();
     await press("reset-generate");
     expect(screen.getByText("Gen-Secret-123456")).toBeTruthy();
-    await switchTo({ id: "next", email: "next@tradeapp.co.za" });
+    await newSession(); // another admin signs in on this device
     await done;
     expect(screen.queryByText("Gen-Secret-123456")).toBeNull();
     expect(screen.queryByTestId("dialog")).toBeNull();
   });
 
-  test("a late answer after the session changed shows nothing, even while the form was held open", async () => {
+  test("a late answer after A → B → A shows nothing, even while the form was held open", async () => {
     let reply: (v: unknown) => void = () => {};
     mockApi.mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; }));
     const { answer: done } = await open();
     await press("reset-generate"); // held: Escape can't close it, a session change still does
-    await switchTo({ id: "next", email: "next@tradeapp.co.za" });
+    await newSession(); // another admin signs in on this device
     await done;
+    await newSession(); // and the first admin again: the same account, still a later session
     await act(async () => { reply({ status: "password_reset", password: "Gen-Secret-123456" }); });
     expect(screen.queryByText("Gen-Secret-123456")).toBeNull();
     expect(screen.queryByTestId("dialog")).toBeNull();

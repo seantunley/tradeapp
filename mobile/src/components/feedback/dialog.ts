@@ -8,12 +8,15 @@
  * themed pop-up (app/_layout.tsx routes Alert.alert there too). prompt and open are the themed pop-up everywhere.
  * Escape (web) and back (Android) cancel: confirm gives false, prompt null, choose -1.
  *
- * Every dialog belongs to the session it was opened in (the signed-in user and acting dealership, set by
- * DialogHost): when that changes (sign-out, a revoked session, another account or dealership) every open or queued
- * dialog is closed as cancelled, held ones too, and an answer given after the change counts as cancelled.
+ * Every dialog belongs to the session generation it was opened in (src/context/authGeneration.ts): when the
+ * credentials change (sign-in, sign-out, a revoked session, a dealership switch; also A → B → A) every open or queued
+ * dialog is closed as cancelled, held ones too, and an answer or Alert.alert callback that comes after the change
+ * counts as cancelled: nothing it would have run runs.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert, Platform } from "react-native";
+
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 
 export type DialogButton = { label: string; style?: "default" | "cancel" | "destructive" };
 export type PromptOptions = {
@@ -33,16 +36,15 @@ type Spec =
   | { kind: "custom"; title: string; render: Render<any> };
 type Owner = object;
 export type DialogEntry = Spec & {
-  id: number; cancel: unknown; held: boolean; scope: string; owner?: Owner; resolve: (value: any) => void;
+  id: number; cancel: unknown; held: boolean; generation: number; owner?: Owner; resolve: (value: any) => void;
 };
 
 let queue: DialogEntry[] = [];
 let nextId = 1;
-let scope = ""; // `${user id}|${acting dealership}`, "" when signed out
 const gone = new WeakSet<Owner>(); // screens that have unmounted
 const listeners = new Set<(entry: DialogEntry | null) => void>();
 const emit = () => listeners.forEach((fn) => fn(queue[0] ?? null));
-const live = (s: string, owner?: Owner) => s === scope && !(owner && gone.has(owner));
+const live = (g: number, owner?: Owner) => g === authGeneration() && !(owner && gone.has(owner));
 
 /** Closes every dialog matching `drop` as cancelled. */
 function dropWhere(drop: (d: DialogEntry) => boolean) {
@@ -53,19 +55,14 @@ function dropWhere(drop: (d: DialogEntry) => boolean) {
   dropped.forEach((d) => d.resolve(d.cancel));
 }
 
-/** DialogHost: the session dialogs belong to. A change closes them all, held ones too. */
-export function setDialogScope(next: string) {
-  if (next === scope) return;
-  scope = next;
-  dropWhere(() => true);
-}
-
-export const dialogScope = () => scope;
+// A new session generation (sign-in, sign-out, a lost session, a dealership switch) closes them all, held ones too,
+// at the moment the credentials change, before any request can go out with the new ones.
+subscribeAuthGeneration(() => dropWhere(() => true));
 
 function show<T>(spec: Spec, cancel: T, owner?: Owner): Promise<T> {
   if (owner && gone.has(owner)) return Promise.resolve(cancel);
   return new Promise((resolve) => {
-    queue = [...queue, { ...spec, id: nextId++, cancel, held: false, scope, owner, resolve }];
+    queue = [...queue, { ...spec, id: nextId++, cancel, held: false, generation: authGeneration(), owner, resolve }];
     emit();
   });
 }
@@ -76,7 +73,7 @@ export function closeDialog(id: number, value: unknown) {
   if (!entry) return;
   queue = queue.filter((d) => d !== entry);
   emit();
-  entry.resolve(live(entry.scope, entry.owner) ? value : entry.cancel);
+  entry.resolve(live(entry.generation, entry.owner) ? value : entry.cancel);
 }
 
 /** Escape / back: ignored while the dialog holds itself open (a request in flight). */
@@ -103,7 +100,7 @@ function bound(owner?: Owner) {
   /** The index of the button pressed, or -1 when dismissed (or answered after the session or screen changed). */
   const choose = (title: string, message: string | undefined, buttons: DialogButton[]): Promise<number> => {
     if (Platform.OS === "web") return show({ kind: "choice", title, message, buttons }, -1, owner);
-    const asked = scope;
+    const asked = authGeneration();
     return new Promise((resolve) => Alert.alert(title, message,
       buttons.map((b, i) => ({ text: b.label, style: b.style, onPress: () => resolve(live(asked, owner) ? i : -1) })),
       { cancelable: true, onDismiss: () => resolve(-1) }));
@@ -147,10 +144,10 @@ export function useDialog(): Dialog {
  * when the session changed first. */
 export const webAlert: typeof Alert.alert = (title, message, buttons, options) => {
   const list = buttons?.length ? buttons : [{ text: "OK" }];
-  const asked = scope;
+  const asked = authGeneration();
   void show({ kind: "choice", title, message, buttons: list.map((b) => ({ label: b.text ?? "OK", style: b.style })) }, -1)
     .then((i) => {
-      if (asked !== scope) return;
+      if (asked !== authGeneration()) return;
       const lone = list.length === 1 && list[0].style !== "destructive" ? list[0] : undefined;
       const pressed = i >= 0 ? list[i] : list.find((b) => b.style === "cancel") ?? lone;
       if (pressed) pressed.onPress?.();

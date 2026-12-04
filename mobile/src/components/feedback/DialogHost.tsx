@@ -1,25 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Fragment, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 
 import { PopupModal } from "@/src/components/PopupModal";
-import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
-import { cancelDialog, closeDialog, holdDialog, setDialogScope, subscribeDialog, type DialogEntry } from "./dialog";
+import { cancelDialog, closeDialog, holdDialog, subscribeDialog, type DialogEntry } from "./dialog";
 
-/** The dialogs from `dialog` (./dialog.ts), one at a time, in the theme's pop-up. Mounted once in app/_layout.tsx,
- * inside AuthProvider: a change of user or acting dealership (sign-out, a revoked session, a switch) closes them all.
+/** The dialogs from `dialog` (./dialog.ts), one at a time, in the theme's pop-up. Mounted once in app/_layout.tsx;
+ * a new session generation (sign-in, sign-out, a revoked session, a dealership switch) closes them all.
  * On the web the modal traps focus and Escape cancels; Android's back button cancels. */
 export function DialogHost() {
   const [entry, setEntry] = useState<DialogEntry | null>(null);
   useEffect(() => subscribeDialog(setEntry), []);
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = user ? `${user.id}|${acting ?? ""}` : "";
-  useLayoutEffect(() => setDialogScope(scope), [scope]);
   const colors = useThemeColors();
   return (
     <PopupModal visible={!!entry} transparent onRequestClose={() => entry && cancelDialog(entry.id)}>
