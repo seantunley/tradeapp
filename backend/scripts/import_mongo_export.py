@@ -131,6 +131,8 @@ async def main() -> int:
 
     client = AsyncIOMotorClient(url)
     live = client[name]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(live)  # its named events (governance.record) are stored here too
     pool = await client._pool.get()
     run_lock = f"import:{live._schema}"
     try:

@@ -97,17 +97,21 @@ async def admin_audit_events(current: dict = Depends(require_admin)):
 
 @router.get("/admin/audit/integrity")
 async def admin_audit_integrity(current: dict = Depends(require_admin)):
-    """Is the trail append-only at the database, when was it last sealed, and what did the last verification
-    find (#284)."""
+    """Is the trail append-only at the database (read from the triggers actually there), is sealing running, are
+    seals signed with a key, and what did the last verification find (#284)."""
     from core import audit_integrity
-    return dict(audit_integrity.STATE)
+    return audit_integrity.state()
 
 
 @router.post("/admin/audit/verify")
-async def admin_audit_verify(limit: int = Query(50000, ge=1, le=500000), current: dict = Depends(require_admin)):
-    """Verify the newest `limit` sealed entries now: altered, missing without a maintenance record, chain breaks."""
+async def admin_audit_verify(limit: Optional[int] = Query(None, ge=1, le=5000000),
+                             anchor: Optional[str] = Query(None, max_length=120, pattern=r"^\d+:[0-9a-f]{64}$"),
+                             current: dict = Depends(require_admin)):
+    """Verify the trail against its seals now. Every seal is checked unless `limit` asks for only the newest (the
+    result is then "incomplete"). `anchor` is a value saved earlier from a verification (`head.anchor`, also in the
+    daily log line): the check fails if the chain no longer contains it."""
     from core import audit_integrity
-    return await audit_integrity.verify(db, limit)
+    return await audit_integrity.verify(db, limit, anchor=anchor)
 
 
 @router.get("/admin/governance/health")

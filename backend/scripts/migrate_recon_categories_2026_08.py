@@ -92,6 +92,8 @@ async def migrate_submissions():
 
 
 async def main():
+    import governance
+    governance.use_database(db)  # its named events (governance.record) are stored here too
     print(f"Running recon-category migration ({MAPPING})...")
     await migrate_suppliers()
     await migrate_submissions()

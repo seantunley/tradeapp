@@ -39,6 +39,8 @@ def _default(o):
 async def main() -> int:
     client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ.get("DB_NAME", "fourbuy")]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     # --- Figure out which dealership IDs to KEEP ---
     keep_ids: set[str] = set()

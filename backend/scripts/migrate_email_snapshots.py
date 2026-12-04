@@ -13,6 +13,8 @@ load_dotenv("/app/backend/.env")
 async def main() -> None:
     client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ["DB_NAME"]]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     collections = ["submissions", "drafts"]
     fields = [

@@ -95,6 +95,8 @@ async def main() -> None:
     db_name = os.environ["DB_NAME"]
     client = AsyncIOMotorClient(mongo_url)
     db = client[db_name]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     # ---------- Dealership ----------
     existing = await db.dealerships.find_one({"name": DEALERSHIP["name"]})
