@@ -17,7 +17,7 @@ from typing import Optional
 
 from fastapi import Depends, Header, HTTPException
 
-from core.auth import mfa_test_off, require_admin
+from core.auth import require_admin, test_session_ok
 from core import jwt_keys
 
 STRONG_AUTH_SECONDS = 600
@@ -35,7 +35,7 @@ def claims_of(authorization: Optional[str]) -> dict:
 def strong(claims: dict) -> bool:
     """A passkey ("hwk") or authenticator code ("otp") sign-in within 10 minutes (#80's claims; as #85)."""
     fresh = time.time() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
-    return fresh and (mfa_test_off(claims.get("email")) or bool({"otp", "hwk"} & set(claims.get("amr") or [])))
+    return fresh and (test_session_ok(claims) or bool({"otp", "hwk"} & set(claims.get("amr") or [])))
 
 
 def usable(user: Optional[dict]) -> bool:

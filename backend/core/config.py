@@ -45,9 +45,11 @@ if APP_STAGE not in APP_STAGES:
 # ends at its next request.
 MFA_TEST_OFF = os.environ.get("MFA_TEST_OFF", "").strip().lower() in ("1", "true", "yes", "on")
 MFA_TEST_OFF_EMAILS = frozenset(e.strip().lower() for e in os.environ.get("MFA_TEST_OFF_EMAILS", "").split(",") if e.strip())
-if MFA_TEST_OFF and IS_PRODUCTION and APP_STAGE != "development":
+# Hosted: production mode, or any server Railway runs (whatever APP_ENV says), so a mistyped APP_ENV fails closed.
+_HOSTED = IS_PRODUCTION or any(os.environ.get(k) for k in ("RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID"))
+if MFA_TEST_OFF and _HOSTED and APP_STAGE != "development":
     raise RuntimeError("MFA_TEST_OFF is for testing only: the commercial service must have two-factor sign-in.")
-if MFA_TEST_OFF and IS_PRODUCTION and not MFA_TEST_OFF_EMAILS:
+if MFA_TEST_OFF and _HOSTED and not MFA_TEST_OFF_EMAILS:
     raise RuntimeError("On a hosted server MFA_TEST_OFF needs MFA_TEST_OFF_EMAILS: the test accounts it applies to.")
 # Cost controls are independent of security mode, and opt-in only.
 from core import economy  # noqa: E402
