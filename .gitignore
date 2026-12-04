@@ -64,3 +64,7 @@ yarn-error.log*
 # Vendor API documentation and Postman collections: kept local, never published (this repository is public;
 # collections can carry live API keys).
 api docs/
+# No PDF is ever published from here (owner's rule): proposals, reviews, client and brand documents stay local.
+# The pre-commit hook (.githooks) refuses a forced add too, and CI fails any tracked PDF.
+*.pdf
+*.PDF
