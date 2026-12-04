@@ -124,4 +124,18 @@ describe("Profile notification switches", () => {
     expect(mockToast.error).toHaveBeenCalledTimes(1);
     expect(puts()).toHaveLength(2);
   });
+
+  it("never sends a queued choice after an account switch; the new account loads its own settings", async () => {
+    const h = await load();
+    await act(async () => { h.result.current.flip("a"); });
+    await act(async () => { h.result.current.flip("a"); }); // queued behind the first save
+    await act(async () => { h.unmount(); });                // signed in as someone else (or another dealership)
+    const next = await renderHook(() => usePrefs());
+    const reload = mockCalls[mockCalls.length - 1];
+    expect(reload.init).toBeUndefined();                    // a fresh GET for the new session
+    await reply(puts()[0], {});                             // the old session's first save answers
+    expect(puts()).toHaveLength(1);                         // its queued choice is dropped, not sent
+    await reply(reload, { catalog: { a: { label: "A" } }, preferences: { a: false } });
+    expect(next.result.current.shown).toEqual({ a: false });
+  });
 });

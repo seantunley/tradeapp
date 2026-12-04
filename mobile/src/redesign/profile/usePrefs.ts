@@ -1,7 +1,8 @@
 /**
  * Profile's notification switches (review of #228). A tap shows at once; each switch saves only its own key (the
  * server sets just the keys sent), one save at a time per key, and then sends the latest choice if it changed
- * meanwhile, so replies can't arrive out of order. A failed save puts the switch back to what was last saved.
+ * meanwhile, so replies can't arrive out of order. A failed save puts the switch back to what was last saved. A
+ * switch of account or dealership remounts the card, which loads the settings afresh and stops the old queue.
  */
 import { useEffect, useRef, useState } from "react";
 
@@ -37,7 +38,9 @@ export function usePrefs() {
   const save = async (key: string) => {
     busy.current.add(key);
     try {
-      while (wanted.current[key] !== saved.current[key]) {
+      // Unmounted means the account or dealership changed (ProfileRedesign is keyed by both): a choice still queued
+      // belongs to the old session, so it is never sent with the new one's sign-in (re-review of #228).
+      while (mounted.current && wanted.current[key] !== saved.current[key]) {
         const value = wanted.current[key];
         try {
           await apiFetch(URL, { method: "PUT", body: JSON.stringify({ preferences: { [key]: value } }) });
