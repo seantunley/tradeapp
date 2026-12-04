@@ -230,9 +230,12 @@ def test_two_passes_at_once_run_one_and_skip_the_other(monkeypatch):
         scans = setup(monkeypatch, db)
         monkeypatch.setattr(gov_routes, "db", db)
         await db.users.insert_one({"id": "adm", "role": "admin", "email": "admin@example.com", "active": True})
-        await scans.scan(db, NOW - timedelta(minutes=5))
-        await db.system_logs.insert_one({"id": "l1", "at": at(1), "level": "ERROR", "scope": "kredo", "message": "TLS handshake failed",
-                                         "where": "kredo_client.py:190 in call"})
+        # the endpoint scans at the real time, so this scenario runs at the real time too: whichever of the three
+        # passes gets the lock must find the same thing
+        moment = datetime.now(timezone.utc)
+        await scans.scan(db, moment - timedelta(minutes=5))
+        await db.system_logs.insert_one({"id": "l1", "at": (moment - timedelta(minutes=1)).isoformat(), "level": "ERROR", "scope": "kredo",
+                                         "message": "TLS handshake failed", "where": "kredo_client.py:190 in call"})
         real = scans.errors
 
         async def slow_errors(p):
@@ -240,7 +243,7 @@ def test_two_passes_at_once_run_one_and_skip_the_other(monkeypatch):
             return await real(p)
         monkeypatch.setattr(scans, "RULES", (slow_errors,))
         skipped_before = scans.COUNTS["passes_skipped"]
-        results = await asyncio.gather(scans.scan(db, NOW), gov_routes.admin_scan_now(current={}), scans.scan(db, NOW))
+        results = await asyncio.gather(scans.scan(db, moment), gov_routes.admin_scan_now(current={}), scans.scan(db, moment))
         known = await db.log_scan_known_errors.find({}, {"_id": 0}).to_list(None)
         return results, await db.audit_findings.find({}, {"_id": 0}).to_list(None), known, scans.COUNTS["passes_skipped"] - skipped_before
 
