@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import collections
+
+from core import economy  # the shared wake-up in economy mode
 import contextvars
 import logging
 import os
@@ -183,6 +185,10 @@ def mask_query(target: str) -> str:
     return path + "?" + "&".join(part.split("=", 1)[0] + "=*" if "=" in part else "*" for part in query.split("&") if part)
 
 
+ANCHOR_FIELD = "audit_anchor"
+ANCHOR = re.compile(r"^\d{1,15}:[0-9a-f]{64}$")
+
+
 class ConsoleRedaction(logging.Filter):
     """The server console gets the system log's masking (#299): the hosting provider keeps those lines under its
     own retention. The message, the traceback printed under it, and the access log's query strings are all masked;
@@ -197,6 +203,13 @@ class ConsoleRedaction(logging.Filter):
             else:
                 message = record.getMessage()
                 masked = console_text(message)
+                # The audit trail's anchor is a number and a 64-character digest, which the masking above treats as a
+                # token. It has to reach the console (it is the copy of the trail's newest seal kept outside the
+                # database), so it travels as its own field, `extra={"audit_anchor": ...}`, and is printed only if it
+                # is exactly an anchor. Nothing else is exempt: the same digest written into a message is masked.
+                anchor = getattr(record, ANCHOR_FIELD, None)
+                if isinstance(anchor, str) and ANCHOR.match(anchor):
+                    masked = f"{masked} anchor={anchor}"
                 if masked != message:
                     record.msg, record.args = masked, None
             if record.exc_info and record.exc_info[0] is not None:
@@ -472,7 +485,7 @@ async def _prune() -> None:
             await _db[SYSTEM_LOG_COLLECTION].delete_many({"at": {"$lt": cutoff}})
         except Exception:
             logging.getLogger("governance").exception("System log retention sweep failed")
-        await asyncio.sleep(24 * 3600)
+        await asyncio.sleep(economy.interval(24 * 3600))
 
 
 def _loop_exception_handler(loop, context) -> None:

@@ -7,7 +7,7 @@
  * vehicle-detail file no longer duplicates these utility helpers.
  */
 
-import { Alert, Platform } from "react-native";
+import { dialog } from "@/src/components/feedback/dialog";
 
 /**
  * Pick a photo out of a `{key: base64/url}` map, falling back to a
@@ -45,31 +45,11 @@ export function formatFetched(iso: string | Date | null | undefined): string {
   }
 }
 
-/**
- * Cross-platform "OK / Cancel" confirmation.
- *
- * `Alert.alert(title, msg, buttons)` renders the buttons natively on iOS/
- * Android, but the react-native-web implementation shows the message and
- * silently drops the buttons — so on the web preview the user has no way
- * to confirm or cancel. This helper falls back to `window.confirm` on web
- * so flows like admin pricing / deletion / report ordering still work
- * there.
- */
+/** Cross-platform "OK / Cancel" confirmation: the themed dialog on the web, the platform's own on phones. */
 export function confirmAsync(
   title: string,
   message: string,
   confirmLabel = "Confirm",
 ): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (Platform.OS === "web") {
-      const combined = title ? `${title}\n\n${message}` : message;
-      const ok = typeof window !== "undefined" && window.confirm(combined);
-      resolve(ok);
-      return;
-    }
-    Alert.alert(title, message, [
-      { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-      { text: confirmLabel, style: "default", onPress: () => resolve(true) },
-    ]);
-  });
+  return dialog.confirm({ title, message, confirmLabel });
 }

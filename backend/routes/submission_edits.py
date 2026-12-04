@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import docstore
-from core import notify_outbox
+from core import cover_expiry, notify_outbox
 from core.auth import get_current_user, is_manager
 from core.db import db
 from core.tenancy import owns
@@ -264,8 +264,11 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     sub_id = sub["id"]
     at = datetime.now(timezone.utc)
     for c in await db.cover_offers.find({"submission_id": sub_id, "status": {"$in": ["accepted", "closed"]}}, {"_id": 0}).to_list(500):
+        reopened = not _expired(c, at)
         await db.cover_offers.update_one({"id": c["id"], "status": c["status"]},
-                                         {"$set": {"status": "expired" if _expired(c, at) else "active"}})
+                                         {"$set": {"status": "active" if reopened else "expired"}})
+        if reopened:  # active again with its old deadline, which may come before the expiry sweep next wakes
+            docstore.after_commit(cover_expiry.wake)
     if not now:
         return
     await db.cover_offers.update_many({"submission_id": sub_id, "status": "active", "id": {"$ne": now}},

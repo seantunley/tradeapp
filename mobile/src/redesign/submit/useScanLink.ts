@@ -59,7 +59,7 @@ export function useScanLink(vm: Vm, setLinked: (id: string | null) => void) {
       }
       const d = r?.disc ?? {};
       if (d.license_disk_data) setLicenseDisk(d.license_disk_data);
-      apply({ raw: d.license_disk_data ?? "", tokens: [], licenseNumber: d.license_number, vin: d.vin, engineNo: d.engine_number,
+      apply({ raw: d.license_disk_data ?? "", licenseNumber: d.license_number, vin: d.vin, engineNo: d.engine_number,
         registerNumber: d.register_number, expiryDate: d.disc_expiry, make: d.make, model: d.model, colour: d.colour });
       bind(r?.dealership_id ?? null);
     }, (e: any) => {

@@ -8,6 +8,10 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
  * its accessibility label (the same words a screen reader reads). Any element can also set its own text with
  * `dataSet={{ tooltip: "…" }}` (shown even when it has visible text); `dataSet={{ tooltipOff: "1" }}` turns it off
  * for an element and everything inside it. Native apps have no hover: their labels go to the screen reader.
+ *
+ * Only a mouse hover or keyboard focus shows one. On a phone a tap focuses the button too, and a tap that changes the
+ * screen removed the button before anything hid the tip, which then floated over the next screen ("Close" on Home).
+ * So touch and pen never show one, a tap or click hides it, and a button that has left the page never shows one.
  */
 const DELAY_MS = 350;
 const CLICKABLE = '[role="button"],[role="link"],[role="tab"],[role="switch"],[role="checkbox"],a,button,[data-tooltip]';
@@ -30,6 +34,7 @@ export function WebTooltips() {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let current: Element | null = null;
+    let viaKeyboard = false; // the last input was a key (Tab), not a tap or click
     const hide = () => {
       clearTimeout(timer);
       current = null;
@@ -43,17 +48,21 @@ export function WebTooltips() {
       if (!el || !label) return;
       current = el;
       timer = setTimeout(() => {
+        if (!el.isConnected) return hide(); // the screen changed meanwhile
         const r = el.getBoundingClientRect();
         const below = r.top < 48; // no room above: show it underneath
         setTip({ label, x: r.left + r.width / 2, y: below ? r.bottom + 8 : r.top - 8, below });
       }, DELAY_MS);
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
-    const over = (e: Event) => show(e.target);
-    const focus = (e: Event) => show(e.target);
+    const onKey = (e: KeyboardEvent) => { viaKeyboard = true; if (e.key === "Escape") hide(); };
+    const onPointer = () => { viaKeyboard = false; hide(); };
+    // Hover with a real mouse only; focus only when it came from the keyboard (a tap focuses the button too).
+    const over = (e: Event) => { if ((e as PointerEvent).pointerType === "mouse") show(e.target); };
+    const focus = (e: Event) => { if (viaKeyboard) show(e.target); };
     document.addEventListener("pointerover", over);
     document.addEventListener("focusin", focus);
-    document.addEventListener("pointerdown", hide, true);
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("click", hide, true);
     document.addEventListener("focusout", hide);
     document.addEventListener("scroll", hide, true);
     document.addEventListener("keydown", onKey);
@@ -61,7 +70,8 @@ export function WebTooltips() {
       clearTimeout(timer);
       document.removeEventListener("pointerover", over);
       document.removeEventListener("focusin", focus);
-      document.removeEventListener("pointerdown", hide, true);
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("click", hide, true);
       document.removeEventListener("focusout", hide);
       document.removeEventListener("scroll", hide, true);
       document.removeEventListener("keydown", onKey);

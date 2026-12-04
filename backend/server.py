@@ -257,6 +257,8 @@ from routes.access_requests import router as access_requests_router  # noqa: E40
 api_router.include_router(access_requests_router)
 from routes.support import router as support_router  # noqa: E402  (#211 step 8)
 api_router.include_router(support_router)
+from routes.scan_events import router as scan_events_router  # noqa: E402  (#261)
+api_router.include_router(scan_events_router)
 api_router.include_router(auth_router)
 api_router.include_router(mfa_router)
 api_router.include_router(passkeys_router)
@@ -511,6 +513,8 @@ async def seed_data():
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
     await governance.flush()
+    from routes import scan_events
+    await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)

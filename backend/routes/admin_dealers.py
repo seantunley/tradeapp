@@ -11,7 +11,7 @@ import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
@@ -40,6 +40,8 @@ class DealerEditRequest(BaseModel):
 
 class DealerPasswordReset(BaseModel):
     new_password: Optional[str] = None  # empty: the server generates a strong one and returns it once
+    # The admin the app asked for (#252): a reset sent after the device's session changed hands is refused unchanged.
+    expected_actor_id: Optional[str] = Field(default=None, max_length=100)
 
 
 class DealerActiveToggle(BaseModel):
@@ -390,16 +392,29 @@ async def admin_reset_dealer_password(
     payload: DealerPasswordReset,
     current: dict = Depends(require_admin),
 ):
+    if payload.expected_actor_id and payload.expected_actor_id != current["id"]:
+        raise HTTPException(409, "This reset was asked for by another account, so nothing was changed.")
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     new_password = payload.new_password or secrets.token_urlsafe(12)  # 16 characters, 96 random bits
     if payload.new_password:
         await validate_new_password(new_password)
-    await db.users.update_one(
-        {"id": dealer_id},
-        end_sessions({"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}}),
-    )
+    new_hash = await asyncio.to_thread(hash_password, new_password)
+    import governance
+    await docstore.prepare(db, ("users", "audit_events"))
+    async with docstore.transaction(db):
+        # The checks above took time (breach lookup, hashing). Under the rows' locks, as they are now: this admin's
+        # session still current and the account still an admin (recheck_admin), then the target still a dealer.
+        # A sign-out, demotion or lock of the admin, or a change of the target, either committed before and is seen
+        # here, or waits for this reset to commit.
+        await recheck_admin(current)
+        target = (await db.users.find_locked({"id": dealer_id}) or [None])[0]
+        if not target or target.get("role") != "dealer":
+            raise HTTPException(409, "This account changed while the password was being reset, so nothing was changed.")
+        await db.users.update_one({"id": dealer_id}, end_sessions({"$set": {"password_hash": new_hash}}))
+        await governance.record("admin.dealer_password_reset", "An admin reset a dealer's password; their sessions ended",
+                                entity_type="users", entity_id=dealer_id, db=db)  # with the change, or neither
     await login_guard.clear(user["email"])
     return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
 

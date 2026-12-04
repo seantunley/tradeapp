@@ -378,13 +378,18 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
         # exhaustion — helps the app show a slightly better message
         # ("try again shortly" vs "not in dataset yet").
         if raw.get("__outvin_transient__"):
-            us = raw.get("__upstream_status__") or "network"
+            us = raw.get("__upstream_status__")
+            if not isinstance(us, int) or us < 100:  # no HTTP answer at all: a timeout or a network failure
+                return {"status": "not_found",
+                        "error": "OutVIN couldn't be reached just now. Nothing was charged. Try again in a few minutes."}
             return {
                 "status": "not_found",
+                # OutVIN answers "try again later" (503) both when it is down and when the VIN belongs to a
+                # make it doesn't cover (a Suzuki, 4 December 2026), so the message covers both.
                 "error": (
-                    "No factory data available for this vehicle right now "
-                    f"(vendor upstream returned {us}). Please try again in "
-                    "a few minutes — no charge has been applied."
+                    f"OutVIN couldn't decode this VIN just now (it answered {us}). Nothing was charged. "
+                    "If OutVIN covers this make, try again in a few minutes. If the VIN is from a make it "
+                    "doesn't cover, trying again won't help."
                 ),
             }
         return {

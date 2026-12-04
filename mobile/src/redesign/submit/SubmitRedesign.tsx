@@ -4,10 +4,11 @@
  * Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
  */
 import React, { useRef, useState } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { dialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
@@ -25,9 +26,8 @@ import { useCatalogue } from "./useCatalogue";
 import { useScanLink } from "./useScanLink";
 
 function confirmReset(yes: () => void) {
-  const text = "Clear every field and start again?";
-  if (Platform.OS === "web") { if (window.confirm(text)) yes(); return; }
-  Alert.alert("Reset", text, [{ text: "Cancel", style: "cancel" }, { text: "Reset", style: "destructive", onPress: yes }]);
+  void dialog.confirm({ title: "Reset", message: "Clear every field and start again?", confirmLabel: "Reset", destructive: true })
+    .then((ok) => { if (ok) yes(); });
 }
 
 export function SubmitRedesign() {

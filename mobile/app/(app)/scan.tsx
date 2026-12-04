@@ -130,13 +130,9 @@ function ScanScreen() {
     } catch (err) {
       console.log("scan still-capture failed", err);
     }
-    // Route the raw PDF-417 string through the backend `/decode` endpoint
-    // so the parsed field names match the photo-upload path exactly
-    // (`licenseNumber`, `registerNumber`, etc. — the backend's canonical
-    // schema). This fixes the native-camera path showing the plate under
-    // the "License Number" label because the client-side parser labels
-    // the plate as `licenceNo` (semantically different from the backend).
-    // Fallback behaviour: if the backend call fails (offline, 5xx, auth
+    // Route the raw PDF-417 string through the backend `/decode` endpoint,
+    // the authority (`licenseNumber`, `registerNumber`, etc.; the offline
+    // decoder returns the same names, #264). Fallback behaviour: if the backend call fails (offline, 5xx, auth
     // expired) we pass `null` to `persistAndReturn`, which then uses the
     // local `decodeLicenseDisk()` so the dealer isn't blocked.
     let backendParsed: any = null;
