@@ -3,6 +3,7 @@
     GET  /api/admin/audit                              newest first; filter by collection, entity, actor, event, date
     GET  /api/admin/audit/{collection}/{entity_id}     the full history of one record
     GET  /api/admin/system-logs                        newest first; filter by level, scope, text
+    GET  /api/admin/governance/health                  failures of the trail and logs themselves, since start
     GET  /api/admin/trash                              deleted records, newest first
     GET  /api/admin/trash/{id}                         one entry, with a preview of what it holds
     POST /api/admin/trash/{id}/restore                 put it back
@@ -28,7 +29,9 @@ router = APIRouter(prefix="/api", tags=["governance"])
 
 
 async def _page(collection: str, equals: dict, *, since: Optional[str], until: Optional[str], text: Optional[str],
-                text_fields: tuple, before: Optional[int], limit: int, time_field: str, drop: tuple = ()) -> dict:
+                text_fields: tuple, before: Optional[int], limit: int, time_field: str, drop: tuple = (),
+                extra: tuple = ()) -> dict:
+    """`extra`: fixed SQL conditions (no parameters, never user text)."""
     coll = db[collection]
     pool = await coll._conn_pool()
     where, args = [], []
@@ -45,6 +48,7 @@ async def _page(collection: str, equals: dict, *, since: Optional[str], until: O
     if text:
         args.append(f"%{text}%")
         where.append("(" + " OR ".join(f"doc->>'{f}' ILIKE ${len(args)}" for f in text_fields) + ")")
+    where.extend(extra)
     if before:
         args.append(before)
         where.append(f"seq < ${len(args)}")
@@ -70,13 +74,23 @@ async def admin_audit(
     event: Optional[str] = None, dealership_id: Optional[str] = None, request_id: Optional[str] = None,
     since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None,
     before: Optional[int] = None, limit: int = Query(100, ge=1, le=500),
+    errors_only: bool = False,
     current: dict = Depends(require_admin),
 ):
+    """`errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286)."""
     return await _page(governance.AUDIT_COLLECTION,
                        {"collection": collection, "entity_id": entity_id, "actor_id": actor_id, "event": event,
                         "dealership_id": dealership_id, "request_id": request_id},
                        since=since, until=until, text=q, text_fields=("summary", "actor_name", "actor_email", "path", "entity_id"),
-                       before=before, limit=limit, time_field="at")
+                       before=before, limit=limit, time_field="at", extra=("doc ? 'error'",) if errors_only else ())
+
+
+@router.get("/admin/governance/health")
+async def admin_governance_health(current: dict = Depends(require_admin)):
+    """What has gone wrong with the trail and the logs themselves on this server since it started: audit events
+    whose write failed (waiting, written late, lost), degraded entries, log records dropped before start-up, and
+    requests refused before the audit layer (#280, #286). Zeros are the healthy answer."""
+    return {"scope": "this server process, since start", **governance.health()}
 
 
 @router.get("/admin/audit/{collection}/{entity_id}")

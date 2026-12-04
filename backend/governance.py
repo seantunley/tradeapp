@@ -24,6 +24,7 @@ Retention of sensitive values (SEC-03)
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextvars
 import logging
 import os
@@ -149,11 +150,27 @@ _PHONE = re.compile(r"(?<!\d)(\+?27|0)(\d{2})\d{4}(\d{3})(?!\d)")
 _LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 
 
-def redact_text(text: str) -> str:
+def redact_text(text: str, *, tokens: bool = True) -> str:
     """Mask personal data and credentials in free text (log messages, stacks): POPIA-safe logs."""
     text = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", text)
     text = _PHONE.sub(lambda m: f"{m.group(1)}{m.group(2)}****{m.group(3)}", text)
-    return _LONG_TOKEN.sub("[token]", text)
+    return _LONG_TOKEN.sub("[token]", text) if tokens else text
+
+
+class ConsoleRedaction(logging.Filter):
+    """The server console gets the same masking of email addresses and phone numbers as the system log (#299): the
+    hosting provider keeps those lines under its own retention. Applied to the message only; a traceback printed
+    under it is not rewritten."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+            masked = redact_text(message, tokens=False)  # ids stay readable on the console
+            if masked != message:
+                record.msg, record.args = masked, None
+        except Exception:  # silent-ok: a line that can't be formatted is printed as it is by the handler's own error path
+            pass
+        return True
 
 
 # ----------------------------------------------------------------------------- audit trail
@@ -206,6 +223,10 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    if op == "drop":  # a whole collection removed (#296): always recorded, whatever the collection
+        count = (pairs[0][0] or {}).get("count") if pairs else None
+        return [_entry(collection, "drop", entity_id=None, count=count,
+                       summary=f"Collection {collection} dropped ({count} documents)")]
     if collection in NOT_AUDITED:
         return []
     try:
@@ -227,14 +248,61 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                 out.append(_entry(collection, op, **base, document=sanitize({k: v for k, v in doc.items() if k != "_id"})))
         return out
     except Exception as e:  # never let a bug here block the business write: record that the entry was degraded
+        HEALTH["degraded_entries"] += 1
+        HEALTH["last_failure_at"] = now_iso()
         logging.getLogger("governance").exception("Audit entry build failed for %s.%s", collection, op)
         return [_entry(collection, op, entity_id=None, error=f"audit entry could not be built: {type(e).__name__}")]
+
+
+# What has gone wrong with the trail itself, per process since start (#286). Shown by
+# GET /api/admin/governance/health and read by the log scans, so a hole in the trail is never only a log line.
+HEALTH = {"event_write_failures": 0, "events_written_late": 0, "events_lost": 0, "degraded_entries": 0,
+          "early_log_records_dropped": 0, "last_failure_at": None}
+PENDING_MAX = 2000
+RETRY_EVERY_S = 30
+_pending: collections.deque = collections.deque()  # (database, entry) whose write failed: tried again by _retry
+
+
+def health() -> dict:
+    from core import edge_refusals
+    return {**HEALTH, "events_waiting": len(_pending), "refused_before_audit": edge_refusals.snapshot()}
+
+
+async def retry_pending() -> int:
+    """Write the events whose first write failed. Returns how many were written; the rest wait for the next pass."""
+    written = 0
+    for _ in range(len(_pending)):
+        database, entry = _pending.popleft()
+        try:
+            await database[AUDIT_COLLECTION].insert_one(dict(entry))
+            written += 1
+        except Exception as e:
+            if type(e).__name__ == "DuplicateKeyError":  # it did reach the trail the first time
+                written += 1
+                continue
+            _pending.appendleft((database, entry))
+            break  # the database is still failing: keep the order and try again later
+    if written:
+        HEALTH["events_written_late"] += written
+        logging.getLogger("governance").warning("Audit trail: %d event(s) written late after a failed write", written)
+    return written
+
+
+async def _retry() -> None:
+    while True:
+        await asyncio.sleep(RETRY_EVERY_S)
+        try:
+            if _pending:
+                await retry_pending()
+        except Exception:
+            logging.getLogger("governance").exception("Audit event retry pass failed")
 
 
 async def record(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
                  dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None) -> None:
     """A business event that isn't a single data change (an export, a login, a trash restore). Outside a
-    transaction it never raises: a failure is logged as an ERROR (system log and console). Inside
+    transaction it never raises: a failure is logged as an ERROR (system log and console), counted (HEALTH) and the
+    event is kept in memory and written again every RETRY_EVERY_S until it lands (#286). Inside
     docstore.transaction() the event is part of the change, so a failure raises and rolls the change back."""
     db = db if db is not None else _db
     if db is None:
@@ -246,7 +314,16 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
     except Exception:
         if docstore._TX_CONN.get() is not None:  # inside a transaction the event is part of the change: all or nothing
             raise
-        logging.getLogger("governance").exception("Audit event %s could not be written", event)
+        HEALTH["event_write_failures"] += 1
+        HEALTH["last_failure_at"] = now_iso()
+        entry.pop("_id", None)
+        if len(_pending) >= PENDING_MAX:  # the oldest gives way; that loss is counted and said
+            _pending.popleft()
+            HEALTH["events_lost"] += 1
+        _pending.append((db, entry))
+        logging.getLogger("governance").exception(
+            "Audit event %s could not be written; kept to write again (%d waiting, %d lost since start)",
+            event, len(_pending), HEALTH["events_lost"])
 
 
 # ----------------------------------------------------------------------------- system log
@@ -258,9 +335,11 @@ class SystemLogHandler(logging.Handler):
         super().__init__(level=logging.WARNING)
         self.queue: Optional[asyncio.Queue] = None
         self.loop: Optional[asyncio.AbstractEventLoop] = None
+        # Records logged before start() (at import, early in start-up) wait here instead of vanishing (#281).
+        self.early: list[dict] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        if self.queue is None or self.loop is None or record.name == "governance.writer":
+        if record.name == "governance.writer":
             return
         try:
             stack = "".join(traceback.format_exception(*record.exc_info)) if record.exc_info else None
@@ -273,12 +352,36 @@ class SystemLogHandler(logging.Handler):
                 "request_id": ctx.get("request_id"), "path": ctx.get("path"),
                 "actor_id": (ctx.get("actor") or {}).get("id"),
             }
+            if self.queue is None or self.loop is None:
+                if len(self.early) < EARLY_MAX:
+                    self.early.append(entry)
+                else:
+                    HEALTH["early_log_records_dropped"] += 1
+                return
             self.loop.call_soon_threadsafe(self.queue.put_nowait, entry)
         except Exception:
             self.handleError(record)
 
 
+EARLY_MAX = 200
+
+
+def attach_log_handlers() -> None:
+    """Send WARNING+ records to the system log from the root logger and from uvicorn's own loggers. Uvicorn's
+    default logging stops its records at the `uvicorn` logger (propagate off), so an error raised outside the
+    app (an outer middleware, start-up, the protocol) reached only the console (#281). Safe to call again."""
+    root = logging.getLogger()
+    loggers = [root] + [lg for lg in (logging.getLogger("uvicorn"), logging.getLogger("uvicorn.error")) if not lg.propagate]
+    for lg in loggers:
+        if _handler not in lg.handlers:
+            lg.addHandler(_handler)
+        for h in lg.handlers:
+            if h is not _handler and not any(isinstance(f, ConsoleRedaction) for f in h.filters):
+                h.addFilter(ConsoleRedaction())
+
+
 _handler = SystemLogHandler()
+attach_log_handlers()  # at import, so nothing logged before start() is lost; start() attaches again
 _db = None
 _tasks: list[asyncio.Task] = []
 
@@ -323,10 +426,16 @@ async def start(db) -> list[asyncio.Task]:
                                             partialFilterExpression={"id": {"$type": "string"}})
     docstore.AUDIT_HOOK = change_entries
     _handler.queue, _handler.loop = asyncio.Queue(), asyncio.get_running_loop()
-    if _handler not in logging.getLogger().handlers:
-        logging.getLogger().addHandler(_handler)
+    attach_log_handlers()
+    early, _handler.early = _handler.early, []
+    for entry in early:  # logged before the system log could store anything
+        _handler.queue.put_nowait(entry)
+    if HEALTH["early_log_records_dropped"]:
+        logging.getLogger("governance").warning("System log: %d record(s) logged before start-up were dropped (more than %d)",
+                                                HEALTH["early_log_records_dropped"], EARLY_MAX)
     asyncio.get_running_loop().set_exception_handler(_loop_exception_handler)
-    _tasks[:] = [asyncio.create_task(_writer(), name="system-log-writer"), asyncio.create_task(_prune(), name="system-log-prune")]
+    _tasks[:] = [asyncio.create_task(_writer(), name="system-log-writer"), asyncio.create_task(_prune(), name="system-log-prune"),
+                 asyncio.create_task(_retry(), name="audit-event-retry")]
     return _tasks
 
 
@@ -338,6 +447,13 @@ async def flush(timeout: float = 5.0) -> None:
         await asyncio.wait_for(_handler.queue.join(), timeout)
     except asyncio.TimeoutError:
         print(f"[system-log] {_handler.queue.qsize()} entries still unwritten at flush", file=sys.stderr)
+    if _pending:  # audit events whose write failed: one last try before the process goes
+        try:
+            await asyncio.wait_for(retry_pending(), timeout)
+        except Exception as e:
+            print(f"[audit] retry at flush failed: {type(e).__name__}", file=sys.stderr)
+        if _pending:
+            print(f"[audit] {len(_pending)} audit event(s) still unwritten at flush", file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------- request middleware
