@@ -39,7 +39,7 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
-                       hash_password, is_cover_agent, is_manager, needs_rehash, password_version,
+                       hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, validate_new_password, verify_password)
 from core import jwt_keys
 from core.config import logger
@@ -110,7 +110,8 @@ async def login(payload: LoginRequest, request: Request):
     await check_can_sign_in(user)
     if mfa.required(user):  # admins and managers: a password alone never gives a session
         return await mfa.second_step(user)
-    return await issue_session(user)
+    # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
+    return await issue_session(user, "password_test" if role_requires_mfa(user) else "password")
 
 
 async def check_can_sign_in(user: dict) -> None:
@@ -133,7 +134,7 @@ async def check_can_sign_in(user: dict) -> None:
             )
 
 
-AMR = {"password": ("pwd",), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
+AMR = {"password": ("pwd",), "password_test": ("pwd", "tst"), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
 
 
 async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
@@ -154,7 +155,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     await login_guard.clear(f"mfa:{user['id']}")
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"), details={"method": method})
+                            dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None
