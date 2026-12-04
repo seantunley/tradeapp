@@ -166,9 +166,6 @@ class VehicleSubmission(BaseModel):
     maintenance_plan_status: Optional[Literal["active", "expired"]] = None
     service_plan_status: Optional[Literal["active", "expired"]] = None
 
-    # Compliance
-    billing_accepted: bool = False
-
     # Live Submissions Ticker (Feb 2026) — persisted so the dealer-home
     # ticker can distinguish "for Cover" vs "for Trade" at submit time.
     # No migration needed: missing field on legacy docs reads as falsy

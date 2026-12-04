@@ -6,8 +6,8 @@ import { manualMonitoring } from "@/src/features/operations/economy";
  *   • Cars available to cover   — blind submissions the agent hasn't
  *     yet covered. Each card shows a real photo thumbnail.
  *   • Cover given               — the agent's own binding covers so
- *     far. Tap into any of them to update the cover (each update
- *     bills another R10). Ordered by most-recent update.
+ *     far. Tap into any of them to update the cover. Ordered by
+ *     most-recent update.
  *
  * List rows navigate directly to /vehicle/{id}?cover=1 so the vehicle
  * detail loads inline (no double-hop through /cover/[id] which was
@@ -370,12 +370,6 @@ export default function GiveCoverScreen() {
             <Ionicons name="shield-checkmark" size={18} color={colors.primary} />
           </View>
           <Text style={[styles.explainerTitle, { color: colors.text }]}>How Give Cover works</Text>
-        </View>
-        <View style={styles.explainerBulletRow}>
-          <Ionicons name="pricetag-outline" size={13} color={colors.textSecondary} />
-          <Text style={[styles.explainerBullet, { color: colors.textSecondary }]}>
-            <Text style={{ color: colors.text, fontWeight: "700" }}>R10</Text> billed once per submission when you place a cover. Updates are free.
-          </Text>
         </View>
         <View style={styles.explainerBulletRow}>
           <Ionicons name="lock-closed-outline" size={13} color={colors.textSecondary} />

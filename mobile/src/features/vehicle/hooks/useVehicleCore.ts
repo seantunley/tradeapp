@@ -78,7 +78,7 @@ export function useVehicleCore() {
     )
   );
   // Change 18 — Only managerial users (is_pricing_agent) on the owning
-  // dealership can place billable VIN-linked report orders. Admins are
+  // dealership can place VIN-linked report orders. Admins are
   // blocked at the API layer (`POST /submissions/{id}/reports` returns
   // 403 for role=admin) and non-managerial dealers never had a server
   // guard here, so the pre-Change-18 UX was: button spins, maybe fails
@@ -134,7 +134,7 @@ export function useVehicleCore() {
   // VIN reports & valuation PDF
   const [orderingReportType, setOrderingReportType] = useState<ReportOrder["type"] | null>(null);
   const [confirmReport, setConfirmReport] = useState<
-    { type: ReportOrder["type"]; name: string; cost_zar: number } | null
+    { type: ReportOrder["type"]; name: string } | null
   >(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [viewingReport, setViewingReport] = useState<ReportOrder | null>(null);

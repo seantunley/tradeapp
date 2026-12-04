@@ -310,7 +310,7 @@ class AttachLicenseDiskPayload(BaseModel):
     originally submitted with VIN=TBC. We extract VIN + engine number
     from the raw PDF-417 blob, upload the raw blob and (optional)
     physical photograph (core.storage), and stamp them on the sub —
-    no new invoice, no re-pricing, no touching the offer.
+    no re-pricing, no touching the offer.
     """
     license_disk_data: str
     license_disk_photo: Optional[str] = None

@@ -15,14 +15,13 @@ LEGACY = "https://res.cloudinary.com/tradeapp/image/upload/v1733000000/fourbuy/s
 async def _ready(db):
     await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                      "company_info": {"company_name": "A Motors"}}})
-    await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
 
 
 def test_photo_values_are_images_never_addresses(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
         await _ready(db)
-        post = lambda photos, **more: api.post("/api/submissions", headers=a, json={**CAR, "billing_accepted": True, "photos": photos, **more})  # noqa: E731
+        post = lambda photos, **more: api.post("/api/submissions", headers=a, json={**CAR, "photos": photos, **more})  # noqa: E731
         r = {name: (await post(photos)).status_code for name, photos in {
             "http address": {"front": "http://127.0.0.1:9/x"}, "https elsewhere": {"front": "https://example.com/x.jpg"},
             "host look-alike": {"front": "https://res.cloudinary.com.evil.example/x.jpg"},
@@ -128,7 +127,6 @@ def test_cover_rules(monkeypatch):
             pushes.append((users, data["title"]))
         monkeypatch.setattr(cover, "send_push_gated", push)
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
-        await db.dealerships.update_one({"id": "DA"}, {"$set": {"pay_in_arrears": True}})
         a = auth(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp")))
         base = {"dealership_id": "DB", "dealer_id": "ub", "year": 2020, "make_name": "VW", "model_name": "Polo"}
         await db.submissions.insert_many([
@@ -140,16 +138,17 @@ def test_cover_rules(monkeypatch):
         for name, price in {"R1": 1, "huge": 10**15, "fraction": 99.9, "true": True, "text": "50000"}.items():
             r[name] = (await cover_("s-live", price_zar=price)).status_code
         r["long note"] = (await cover_("s-live", price_zar=200000, note="x" * 1001)).status_code
-        r["charged so far"] = await db.report_orders.count_documents({"type": "cover_offer"})
+        r["covers so far"] = await db.cover_offers.count_documents({"agent_user_id": "ua"})
         r["placed"] = (await cover_("s-live", price_zar=200000, note="ok")).status_code
         r["raised"] = (await cover_("s-live", price_zar=210000)).status_code
         r["lowered"] = (await cover_("s-live", price_zar=150000)).status_code
-        r["charged"] = await db.report_orders.count_documents({"type": "cover_offer"})
+        r["covers"] = await db.cover_offers.count_documents({"agent_user_id": "ua"})
+        r["fee rows"] = await db.report_orders.count_documents({})
         return r
 
     r = run(monkeypatch, scenario)
     assert r == {"archived": 409, "retracted": 409, "R1": 400, "huge": 400, "fraction": 422, "true": 422, "text": 422, "long note": 422,
-                 "charged so far": 0, "placed": 200, "raised": 200, "lowered": 200, "charged": 1}
+                 "covers so far": 0, "placed": 200, "raised": 200, "lowered": 200, "covers": 1, "fee rows": 0}
     assert [title for _, title in pushes] == ["New Cover Offer", "Cover reduced"] and pushes[1][0] == ["ub"]
 
 
@@ -174,7 +173,7 @@ def test_pdf_text_is_not_markup_and_errors_say_nothing(monkeypatch):
         a = auth(tokens["a"])
         await _ready(db)
         made = await api.post("/api/submissions", headers=a, json={
-            **CAR, "billing_accepted": True, "colour": '<font size="30">BIG</font>', "derivative": '<img src="http://127.0.0.1:9/x"/>'})
+            **CAR, "colour": '<font size="30">BIG</font>', "derivative": '<img src="http://127.0.0.1:9/x"/>'})
         sid = made.json()["id"]
         stored = await db.submissions.find_one({"id": sid})
         typed = await api.get(f"/api/submissions/{sid}/valuation.pdf", headers=a)

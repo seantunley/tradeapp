@@ -37,7 +37,6 @@ import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 type ReportEntry = {
   id: string;
   label: string;
-  cost_zar: number;
   blurb: string;
 };
 
@@ -257,16 +256,9 @@ export default function VinReportsNewScreen() {
         return;
       }
     }
-    // Confirm the cost before anything is charged (APP-3: one tap used to order and bill immediately).
-    const cost = entry.cost_zar || 0;
-    if (cost > 0) {
-      const ok = await confirmAsync(
-        `Order ${entry.label}?`,
-        `R${cost} excl. VAT will be charged when the report is delivered. You are not charged if the provider has no data.`,
-        "Order report",
-      );
-      if (!ok) return;
-    }
+    // Confirm before ordering (APP-3: one tap used to order immediately).
+    const ok = await confirmAsync(`Order ${entry.label}?`, "TradeAPP asks the provider for this report now.", "Order report");
+    if (!ok) return;
     orderingRef.current = true;
     setOrdering(entry.id);
     try {
@@ -287,10 +279,8 @@ export default function VinReportsNewScreen() {
       const orderId = r?.order?.id;
       const isPending = !!r?.async_pending;
       const notice = isPending
-        ? "CarTrust order placed — Kredo delivers this report asynchronously (usually within 1–2 minutes). You will be billed only when the report lands."
-        : cost > 0
-        ? `Report ready — you were billed R${cost} excl. VAT.`
-        : "Report ready — no charge for this report.";
+        ? "CarTrust order placed — Kredo delivers this report asynchronously (usually within 1–2 minutes)."
+        : "Report ready.";
       // Clear the form so a fresh order can be placed immediately.
       setSelectedMake("");
       setVin("");
@@ -306,22 +296,19 @@ export default function VinReportsNewScreen() {
       }
     } catch (e: any) {
       // Two distinct error paths we want to communicate clearly:
-      //   • 404 — vendor had NO data for this VIN. Reassure the user
-      //     they were NOT billed and invite them to try a different VIN.
-      //   • Anything else — surface the vendor's message but still
-      //     highlight that they weren't billed (the backend only bills
-      //     on `status: completed`, never on failure).
+      //   • 404 — vendor had NO data for this VIN: invite them to try a different VIN.
+      //   • Anything else — surface the vendor's message.
       const raw = String(e?.message || e || "");
       const status: number | undefined = e?.status;
       const isNoData = status === 404 || /no data|not found/i.test(raw);
       const title = isNoData ? "No report available" : "Report couldn't be ordered";
-      // Only promise "not billed" when the server answered with a refusal (4xx). A timeout or network error
-      // means we don't know whether the order went through, so say that instead (APP-3).
-      const knownNotBilled = typeof status === "number" && status >= 400 && status < 500;
+      // A refusal (4xx) means no order was made. A timeout or network error means we don't know whether the
+      // order went through, so say that instead (APP-3).
+      const refused = typeof status === "number" && status >= 400 && status < 500;
       const detail = isNoData
-        ? "The vendor has no record for this VIN. You have NOT been billed for this attempt — please double-check the VIN and try again."
-        : knownNotBilled
-        ? `${raw}\n\nYou have NOT been billed — we only charge on a successful report.`
+        ? "The vendor has no record for this VIN — please double-check the VIN and try again."
+        : refused
+        ? raw
         : `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`;
       toast.error(title, detail);
     } finally {
@@ -363,10 +350,6 @@ export default function VinReportsNewScreen() {
                   <Text style={styles.kvValue}>
                     {viewOrder.ordered_at ? new Date(viewOrder.ordered_at).toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short" } as any) : "—"}
                   </Text>
-                </View>
-                <View style={styles.kvRow}>
-                  <Text style={styles.kvLabel}>Cost</Text>
-                  <Text style={styles.kvValue}>{viewOrder.cost_zar ? `R${viewOrder.cost_zar} excl. VAT` : "Free"}</Text>
                 </View>
               </View>
 
@@ -445,7 +428,7 @@ export default function VinReportsNewScreen() {
       <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
         <Text style={styles.title}>New VIN Report</Text>
         <Text style={styles.subtitle}>
-          Pick a make, scan or type the VIN, then choose the report you want to order. You&apos;ll be billed the shown fee only if the vendor returns data.
+          Pick a make, scan or type the VIN, then choose the report you want to order.
         </Text>
 
         {/* STEP 1 — Make */}
@@ -534,11 +517,6 @@ export default function VinReportsNewScreen() {
                   <Text style={styles.reportSub}>{r.blurb}</Text>
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 6, marginLeft: 8 }}>
-                  <View style={[styles.costChip, { borderColor: colors.primary + "77", backgroundColor: colors.primary + "18" }]}>
-                    <Text style={[styles.costChipTxt, { color: colors.primary }]}>
-                      {r.cost_zar > 0 ? `R${r.cost_zar} excl. VAT` : "FREE"}
-                    </Text>
-                  </View>
                   {ordering === r.id ? (
                     <ActivityIndicator color={colors.primary} size="small" />
                   ) : (
@@ -583,7 +561,7 @@ export default function VinReportsNewScreen() {
                     </View>
                   </View>
                   <Text style={{ color: colors.textSecondary, fontSize: 11, marginTop: 6, lineHeight: 15 }}>
-                    Delivered asynchronously — the PDF usually lands within 1–2 minutes and you are only billed on success.
+                    Delivered asynchronously — the PDF usually lands within 1–2 minutes.
                   </Text>
                 </View>
               ) : null}
@@ -808,17 +786,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   vinRequiredHintText: {
     fontSize: 13,
     fontStyle: "italic",
-  },
-  costChip: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  costChipTxt: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.4,
   },
 
   // Modal picker

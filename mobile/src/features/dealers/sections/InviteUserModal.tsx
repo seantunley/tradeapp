@@ -39,7 +39,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.modalHint}>
-                This user will share this dealership&apos;s submissions and monthly billing.
+                This user will share this dealership&apos;s submissions.
               </Text>
               {[
                 ["First Name", "first_name"],

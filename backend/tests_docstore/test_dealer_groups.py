@@ -82,7 +82,7 @@ def test_everyone_else_stays_isolated_and_removal_is_immediate(monkeypatch):
 
 def test_a_group_never_covers_its_own_cars(monkeypatch):
     async def scenario(api, tokens, db, g):
-        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "agreement_accepted_at": "2026-12-01T00:00:00+00:00"}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         listed = await api.get("/api/cover/submissions", headers=auth(tokens["a"]))
         own_group = (await api.post("/api/submissions/sub-b/covers", json={"price_zar": 1000},
                                     headers=auth(tokens["a"]))).status_code
@@ -120,7 +120,7 @@ def test_changes_only_touch_the_acting_dealership(monkeypatch):
         }
         before = await db.report_orders.count_documents({})
         out["paid report on B while acting A"] = (await api.post(
-            "/api/submissions/sub-b/reports", json={"type": "bmw_options", "accepted_charge": True},
+            "/api/submissions/sub-b/reports", json={"type": "bmw_options"},
             headers=acting(a, "DA"))).status_code
         out["no charge recorded"] = await db.report_orders.count_documents({}) == before
         return out
@@ -230,21 +230,20 @@ def test_reads_never_start_a_lookup_for_another_dealership(monkeypatch):
     assert looked_up == ["sub-b", "sub-a"]                 # acting as the car's own dealership: looked up
 
 
-def test_every_purchase_rechecks_who_is_buying():
-    """Every paid write goes through billing.spend_guard with the buyer, so recheck_reach runs in its transaction."""
+def test_every_dealer_write_rechecks_who_is_writing():
+    """Every dealer write goes through tenancy.write_guard with the writer, so recheck_reach runs in its transaction."""
     import ast
     import pathlib
     calls = [n for p in pathlib.Path("routes").glob("*.py") for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
-             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "spend_guard"]
-    assert len(calls) >= 5 and all(len(c.args) + len(c.keywords) == 3 for c in calls)
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "write_guard"]
+    assert len(calls) >= 5 and all(len(c.args) + len(c.keywords) == 2 for c in calls)
 
 
-def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
-    """Every revocation, by any route, is seen by a purchase or waits for it (locked rows, core.tenancy)."""
+def test_dealer_writes_recheck_reach_in_their_transaction(monkeypatch):
+    """Every revocation, by any route, is seen by a dealer's write or waits for it (locked rows, core.tenancy)."""
     async def scenario(api, tokens, db, g):
         import time
-        from routes import billing
-        await db.dealerships.update_many({}, {"$set": {"pay_in_arrears": True}})  # wallet balance is not under test
+        from core.tenancy import write_guard
         adm = auth(tokens["admin"])
         ua = await db.users.find_one({"id": "ua"})
         from core.auth import password_version
@@ -256,7 +255,7 @@ def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
 
         async def buy(user=None, dealership="DB"):
             try:
-                async with billing.spend_guard(dealership, "test", user or session()):
+                async with write_guard(dealership, user or session()):
                     return 200
             except Exception as e:  # HTTPException
                 return getattr(e, "status_code", repr(e))
@@ -298,7 +297,7 @@ def test_paid_writes_recheck_reach_in_their_transaction(monkeypatch):
         order = []
 
         async def slow_purchase():
-            async with billing.spend_guard("DB", "test", session()):
+            async with write_guard("DB", session()):
                 await asyncio.sleep(0.3)
                 order.append("charged")
 

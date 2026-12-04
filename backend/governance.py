@@ -95,7 +95,7 @@ def set_actor(user: Optional[dict], actor_type: str = "user") -> None:
 
 
 def system_actor(name: str):
-    """Attribute work done outside a request, e.g. `with system_actor("billing-scheduler"): ...`."""
+    """Attribute work done outside a request, e.g. `with system_actor("trash-retention"): ...`."""
     class _Scope:
         def __enter__(self):
             self._token = _system_actor.set(name)

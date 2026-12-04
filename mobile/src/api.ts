@@ -108,8 +108,8 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
  * Used when opening a file in a new tab / hitting a Response endpoint
  * that isn't going through the JSON `apiFetch` helper.
  *
- * Example: `buildAssetUrl("/api/admin/dealerships/xyz/statement.pdf")`
- * → `"https://api.example.com/api/admin/dealerships/xyz/statement.pdf"`
+ * Example: `buildAssetUrl("/api/submissions/xyz/valuation.pdf")`
+ * → `"https://api.example.com/api/submissions/xyz/valuation.pdf"`
  */
 /** A URL for a signed-in document that opens outside the app (in-app browser, file download), which can't send
  *  the sign-in header. It carries a five-minute grant for this one path, never the sign-in token itself. */

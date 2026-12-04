@@ -58,7 +58,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
   };
   const [savingDealershipId, setSavingDealershipId] = useState<string | null>(null);
   // Dealership groups start collapsed — the admin taps a header to reveal
-  // the users nested underneath, mirroring the billing screen's UX.
+  // the users nested underneath.
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   // ------ Grouping ------
   // Bundle dealers by dealership so the admin sees a single "team" card per

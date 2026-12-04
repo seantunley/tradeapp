@@ -58,7 +58,7 @@ export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
 
         {/* NOTE: BMW factory options used to have its own admin-only card
             here. It has been moved into "Order a VIN-Linked Report" below
-            so any dealer with a BMW-group vehicle can purchase the R10
+            so any dealer with a BMW-group vehicle can order the
             factory-options lookup like any other VIN report. The result
             still gets cached on `submission.bimmer_spec` so the valuation
             PDF continues to include it. */}

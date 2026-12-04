@@ -1,4 +1,4 @@
-"""The signed-in dealer's account: pricing agreement, push notifications and preferences, and their dealership details."""
+"""The signed-in dealer's account: push notifications and preferences, and their dealership details."""
 from __future__ import annotations
 
 import asyncio
@@ -12,9 +12,9 @@ from pydantic import BaseModel, Field
 
 from core import field_crypto
 from core.auth import get_current_user, get_user_flexible, is_manager
-from core.config import BILLING_FEE_ZAR, logger
+from core.config import logger
 from core.db import db
-from core.util import agreement_is_current, now_utc
+from core.util import now_utc
 
 router = APIRouter()
 
@@ -41,29 +41,6 @@ NOTIFICATION_PREF_KEYS = {
 class RegisterPushBody(BaseModel):
     platform: Literal["ios", "android", "web"]
     device_token: str = Field(..., min_length=1, max_length=4096)  # web: the browser's PushSubscription as JSON
-
-
-# ============ Billing agreement ============
-@router.get("/agreement/status")
-async def agreement_status(current: dict = Depends(get_current_user)):
-    user = await db.users.find_one({"id": current["id"]}, {"_id": 0, "password_hash": 0})
-    return {
-        "accepted": agreement_is_current((user or {}).get("agreement_accepted_at")),
-        "accepted_at": (user or {}).get("agreement_accepted_at"),
-        "fee_zar": BILLING_FEE_ZAR,
-    }
-
-
-@router.post("/agreement/accept")
-async def agreement_accept(current: dict = Depends(get_current_user)):
-    if current["role"] != "dealer":
-        raise HTTPException(400, "Only dealers accept the agreement")
-    ts = now_utc()
-    await db.users.update_one(
-        {"id": current["id"]},
-        {"$set": {"agreement_accepted_at": ts}},
-    )
-    return {"accepted_at": ts}
 
 
 # ============ Push registration ============
@@ -177,7 +154,7 @@ async def update_notification_preferences(
     return {"preferences": clean}
 
 
-# ============ Admin billing report ============
+# ============ The dealer's dealership ============
 @router.get("/my-dealership")
 async def get_my_dealership(current: dict = Depends(get_current_user)):
     """Return the currently-signed-in user's dealership record so the

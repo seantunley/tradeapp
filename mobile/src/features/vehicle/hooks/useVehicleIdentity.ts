@@ -240,12 +240,11 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // dealer opens them on demand.
   const [coverOffersOpen, setCoverOffersOpen] = useState(true);
   const [priceHistoryOpen, setPriceHistoryOpen] = useState(false);
-  // Cover-mode meta: the pricing agent's own placed cover (if any) and
-  // the R10 cost we bill per cover placement. Only populated when
+  // Cover-mode meta: the pricing agent's own placed cover (if any). Only populated when
   // `isCoverMode`. Kept out of `coverOffers` because that array is for
   // the OWNER's Cover Offers Received panel.
   const [coverMeta, setCoverMeta] = useState<
-    { my_cover: { price_zar: number; created_at: string; note?: string | null } | null; cover_cost_zar: number } | null
+    { my_cover: { price_zar: number; created_at: string; note?: string | null } | null } | null
   >(null);
   const [placingCover, setPlacingCover] = useState(false);
   const [decliningCover, setDecliningCover] = useState(false);

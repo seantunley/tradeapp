@@ -55,7 +55,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     variantYearRange,
     setSubmitting,
     setError,
-    setBillingConfirmOpen,
     setSubmittedModalOpen,
     setSubmittedReference,
     params,
@@ -69,6 +68,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     setModelPick,
     updateReconItem,
     resetForm,
+    validate,
   } = prev;
   const submitInFlight = useRef(false);
   const submitKey = useRef<string | null>(null);
@@ -76,15 +76,13 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
-    const forDealership = dealershipForNewRecord(); // dealer groups: which dealership this car is billed to
+    const forDealership = dealershipForNewRecord(); // dealer groups: which dealership this car is for
     if (!forDealership) {
-      setBillingConfirmOpen(false);
       setError("Choose which dealership this car is for (at the top of the form).");
       return;
     }
     submitInFlight.current = true;
     if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-    setBillingConfirmOpen(false);
     setSubmitting(true);
     setError(null);
     try {
@@ -176,7 +174,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           factory_warranty_status: unseen ? null : factoryWarrantyStatus,
           maintenance_plan_status: unseen ? null : maintenancePlanStatus,
           service_plan_status: unseen ? null : servicePlanStatus,
-          billing_accepted: true,
           // Live Submissions Ticker — persisted iff the dealer entered
           // via a "Get Cover" entry point (home hero / quick-action
           // tile). Reads /(app)/submit?intent=cover from the route.
@@ -357,10 +354,19 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     return code ? String(code) : null;
   }, [manualEntry, derivative, options.derivative_mm_codes]);
 
+  /** Submit: check the form, then send it. */
+  const handleSubmit = () => {
+    const err = validate();
+    if (err) { setError(err); return; }
+    setError(null);
+    performSubmit();
+  };
+
   return {
     submitInFlight,
     submitKey,
     performSubmit,
+    handleSubmit,
     Field,
     RatingDots,
     wheelOptionsFor,

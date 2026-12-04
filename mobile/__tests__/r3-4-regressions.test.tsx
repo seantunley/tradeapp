@@ -1,7 +1,7 @@
 /**
  * Runtime checks for the code changed to clear the TypeScript errors (#36 R3-4): zero type errors does not prove the
  * behaviour, so each change is exercised here. Report purchase and confirmation, licence-disc scan attachment, the
- * CarTrust PDF, the billing form fields, the home hero video and the cover tabs at phone width.
+ * CarTrust PDF, the home hero video and the cover tabs at phone width.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react-native";
@@ -92,40 +92,40 @@ describe("report purchase", () => {
     setDownloadingPdf: jest.fn(), fetchKredoHistory: jest.fn(async () => {}), orderCartrust: jest.fn(async () => {}),
   });
 
-  test("a confirmed report is ordered with the accepted charge and added to the list", async () => {
-    const prev = { ...base(), confirmReport: { type: "lightstone_verification", name: "Lightstone Verification", cost_zar: 150 } };
+  test("a confirmed report is ordered and added to the list", async () => {
+    const prev = { ...base(), confirmReport: { type: "lightstone_verification", name: "Lightstone Verification" } };
     mockRoute = () => ({ order: { id: "o1", type: "lightstone_verification" } });
     const { result } = await renderHook(() => useVehicleDocuments(prev as never));
     await act(() => result.current.submitReportOrder());
     expect(mockApiFetch).toHaveBeenCalledWith("/api/submissions/sub-1/reports", {
-      method: "POST", body: JSON.stringify({ type: "lightstone_verification", accepted_charge: true }),
+      method: "POST", body: JSON.stringify({ type: "lightstone_verification" }),
     });
     expect(prev.setOrderingReportType.mock.calls).toEqual([["lightstone_verification"], [null]]);
     expect(prev.setSub).toHaveBeenCalledWith({
       id: "sub-1", report_orders: [{ id: "o1", type: "lightstone_verification" }, { id: "o0", type: "car_vertical" }],
     });
-    expect(toastSuccess).toHaveBeenCalledWith("Report Ordered", expect.stringContaining("R150 plus VAT"));
+    expect(toastSuccess).toHaveBeenCalledWith("Report Ordered", expect.stringContaining("Lightstone Verification has been ordered"));
   });
 
   test("Kredo VIN history uses its live lookup, not the reports endpoint", async () => {
-    const prev = { ...base(), confirmReport: { type: "kredo_vin_history", name: "VIN history", cost_zar: 100 } };
+    const prev = { ...base(), confirmReport: { type: "kredo_vin_history", name: "VIN history" } };
     mockRoute = () => ({ submission: { id: "sub-1" } });
     const { result } = await renderHook(() => useVehicleDocuments(prev as never));
     await act(() => result.current.submitReportOrder());
-    expect(prev.fetchKredoHistory).toHaveBeenCalledWith(true, { skipConfirm: true });
+    expect(prev.fetchKredoHistory).toHaveBeenCalledWith(true);
     expect(calls("POST")).toHaveLength(0);
     expect(prev.setOrderingReportType.mock.calls).toEqual([["kredo_vin_history"], [null]]);
   });
 
-  test("the confirmation shows the name and price, and Accept orders", async () => {
+  test("the confirmation shows the name, and Accept orders", async () => {
     const { ConfirmReportModal } = require("@/src/components/vehicle/modals/ReportModals");
     const onConfirm = jest.fn();
     await render(
-      <ConfirmReportModal visible report={{ type: "car_vertical", name: "carVertical", cost_zar: 90 }} ordering={false}
+      <ConfirmReportModal visible report={{ type: "car_vertical", name: "carVertical" }} ordering={false}
         onCancel={jest.fn()} onConfirm={onConfirm} colors={{}} styles={{}} />,
     );
     expect(screen.getByText("carVertical")).toBeTruthy();
-    expect(screen.getByText(/R90 excl\. VAT/)).toBeTruthy();
+    expect(screen.queryByText(/excl\. VAT/)).toBeNull();
     await fireEvent.press(screen.getByTestId("confirm-report-order"));
     expect(onConfirm).toHaveBeenCalled();
   });
@@ -172,46 +172,6 @@ describe("vehicle actions", () => {
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
     expect(alert).not.toHaveBeenCalled();
   });
-});
-
-test("billing form fields: edited company details are saved as typed", async () => {
-  mockRoute = (path, init) => {
-    if (path === "/api/admin/billing/overview") return { dealerships: [] };
-    if (path === "/api/admin/company-settings" && !init?.method) return { settings: { trading_name: "Old Co", vat_rate_percent: 15 } };
-    return {};
-  };
-  const Cockpit = require("@/src/components/AdminBillingCockpit").default;
-  await render(<Cockpit />);
-  await fireEvent.press(screen.getByText("Company details"));
-  await fireEvent.changeText(await screen.findByDisplayValue("Old Co"), "TradeAPP (Pty) Ltd");
-  await fireEvent.changeText(screen.getByDisplayValue("15"), "15.5");
-  await fireEvent.press(screen.getByTestId("company-settings-submit"));
-  await waitFor(() => expect(calls("PUT")).toHaveLength(1));
-  expect(JSON.parse(calls("PUT")[0][1]!.body!)).toEqual({ trading_name: "TradeAPP (Pty) Ltd", vat_rate_percent: 15.5 });
-});
-
-test("billing overview: Load more follows the cursor and the notice keeps incomplete totals", async () => {
-  const row = (id: string, extra = {}) => ({ id, name: id, wallet_balance_zar: 1, wallet_usage_zar: 0, wallet_credits_zar: 0, suspended: false, ...extra });
-  mockRoute = (path) => {
-    if (path === "/api/admin/billing/overview")
-      return { dealerships: [row("A", { totals_complete: false, malformed_invoice_count: 2 })], total: 2, truncated: true,
-               next: { name: "A", id: "A" }, malformed_invoices: 2, orphan_invoices: 1 };
-    if (path === "/api/admin/billing/overview?after_name=A&after_id=A")
-      return { dealerships: [row("B")], total: 2, truncated: false, next: null, malformed_invoices: 2, orphan_invoices: 1 };
-    if (path.endsWith("/billing-summary"))
-      return { dealership: { id: "A", name: "A" }, wallet: { balance_zar: 1, credits_zar: 0, usage_zar: 0, refunds_zar: 0, suspended: false }, invoices: [], payments: [], refunds: [] };
-    return {};
-  };
-  const Cockpit = require("@/src/components/AdminBillingCockpit").default;
-  await render(<Cockpit />);
-  expect(await screen.findByText(/Showing 1 of 2 dealerships\..*2 unpaid invoice.*1 unpaid invoice/)).toBeTruthy();
-  expect(screen.getByText("Unknown  +2 invalid")).toBeTruthy();
-  await fireEvent.press(screen.getByTestId("billing-load-more"));
-  await waitFor(() => expect(screen.getByTestId("billing-row-B")).toBeTruthy());
-  expect(screen.getByTestId("billing-row-A")).toBeTruthy();                       // appended, not replaced
-  expect(screen.queryByTestId("billing-load-more")).toBeNull();
-  expect(screen.getByTestId("billing-overview-notice").props.children).not.toMatch(/Showing/);
-  expect(screen.getByTestId("billing-overview-notice").props.children).toMatch(/not in the totals/);
 });
 
 test("home hero video: no fullscreen, and it freezes on the logo frame", async () => {

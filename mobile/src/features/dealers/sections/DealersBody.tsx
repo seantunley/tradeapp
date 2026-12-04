@@ -32,9 +32,7 @@ export function DealersBody({ view }: { view: DealersVM }) {
         }}
       />
 
-      {/* Edit DEALERSHIP details (name, address, VAT, accounts contact).
-          Reused shared component — same modal shown in the Billing
-          Cockpit. */}
+      {/* Edit DEALERSHIP details (name, address, VAT, accounts contact). */}
       <EditDealershipDetailsModal
         open={!!editingDealership}
         onClose={() => setEditingDealership(null)}
@@ -45,7 +43,7 @@ export function DealersBody({ view }: { view: DealersVM }) {
       />
 
       {/* Add-user-to-existing-dealership modal (admin only). All users of a
-          dealership are equal — they share submissions & billing. */}
+          dealership are equal — they share submissions. */}
       <InviteUserModal view={view} />
 
       {/* Create-new-dealership modal — admin-only quick onboarding. On success

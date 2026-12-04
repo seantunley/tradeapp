@@ -36,12 +36,11 @@ export type CartrustState = {
 export type ConfirmReportChoice = {
   type: ReportOrder["type"] | "kredo_cartrust";
   name: string;
-  cost_zar: number;
 };
 
 export type ReportCatalog = Record<
   ReportOrder["type"] | "kredo_cartrust",
-  { name: string; cost_zar: number }
+  { name: string }
 >;
 
 export type VinLinkedReportsCardProps = {
@@ -207,7 +206,6 @@ export function VinLinkedReportsCard({
                 <View key={t} style={styles.reportCard}>
                   <View style={{ flex: 1, marginRight: spacing.sm }}>
                     <Text style={styles.reportName}>{displayName}</Text>
-                    <Text style={styles.reportCost}>R{meta.cost_zar.toFixed(0)} excl. VAT</Text>
                     {alreadyOrdered ? (
                       <View style={styles.reportStatusRow}>
                         <View
@@ -261,7 +259,7 @@ export function VinLinkedReportsCard({
                         !canOrderReports && styles.docBtnDisabled,
                       ]}
                       onPress={() =>
-                        onConfirmOrder({ type: t, name: displayName, cost_zar: meta.cost_zar })
+                        onConfirmOrder({ type: t, name: displayName })
                       }
                       disabled={busy}
                     >
@@ -286,7 +284,6 @@ export function VinLinkedReportsCard({
             <View style={styles.reportCard} testID="cartrust-card">
               <View style={{ flex: 1, marginRight: spacing.sm }}>
                 <Text style={styles.reportName}>{reportCatalog.kredo_cartrust.name}</Text>
-                <Text style={styles.reportCost}>R{reportCatalog.kredo_cartrust.cost_zar.toFixed(0)} excl. VAT</Text>
                 {cartrust ? (
                   <View style={styles.reportStatusRow}>
                     <View
@@ -450,7 +447,6 @@ export function VinLinkedReportsCard({
                     onConfirmOrder({
                       type: "kredo_cartrust",
                       name: reportCatalog.kredo_cartrust.name,
-                      cost_zar: reportCatalog.kredo_cartrust.cost_zar,
                     })
                   }
                   disabled={cartrustLoading}
@@ -475,7 +471,7 @@ export function VinLinkedReportsCard({
               The VIN-Linked report requires you to capture the license
               disk. Scan it to unlock Lightstone, Kredo accident history,
               CarTrust and factory-option reports. Won&apos;t create a
-              new billable valuation.
+              new valuation.
             </Text>
             {!isAdmin && !isCoverMode ? (
               <TouchableOpacity

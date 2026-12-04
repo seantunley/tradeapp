@@ -79,8 +79,7 @@ export function evaluateResubmitState(sub: any | null | undefined): ResubmitProm
 export function buildResubmitConfirmMessage(sub: any, state: ResubmitPromptState): string {
   const ref = sub?.reference || "this valuation";
   const base =
-    `This will retract ${ref} and open a new editable version with all details pre-filled.\n\n` +
-    `You'll still be charged R50 once TradeAPP prices the new valuation.`;
+    `This will retract ${ref} and open a new editable version with all details pre-filled.`;
   switch (state.reason.kind) {
     case "deal_done":
       return (
@@ -160,10 +159,6 @@ export default function EditResubmitCard({
           {state.canResubmit ? "Edit & Re-submit" : (state.disabledReason || "Not available")}
         </Text>
       </TouchableOpacity>
-
-      <Text style={styles.footnote}>
-        R50 will apply once TradeAPP prices the new version, on top of any R50 already invoiced.
-      </Text>
     </View>
   );
 }
@@ -247,12 +242,5 @@ const makeStyles = (colors: any) =>
       fontWeight: "700",
       fontSize: 12,
       textAlign: "center",
-    },
-    footnote: {
-      color: colors.textSecondary,
-      fontSize: 11,
-      marginTop: spacing.sm,
-      textAlign: "center",
-      lineHeight: 15,
     },
   });

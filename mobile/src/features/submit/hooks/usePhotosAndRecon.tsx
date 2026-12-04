@@ -66,7 +66,6 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     variantYearRange,
     setVariantYearRange,
     setError,
-    setBillingConfirmOpen,
     setLoadedDraftId,
     setResubmitFromId,
     setResubmitFromRef,
@@ -223,12 +222,6 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     }
     return null;
   };
-  const handleSubmit = () => {
-    const err = validate();
-    if (err) { setError(err); return; }
-    setError(null);
-    setBillingConfirmOpen(true);
-  };
   // Reset every user-editable field back to first-mount defaults.
   // Called after a successful submission so the tab-router's cached
   // submit screen shows an empty form the next time the dealer opens
@@ -265,7 +258,6 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     removeReconPhoto,
     reconTotal,
     validate,
-    handleSubmit,
     resetForm,
   };
 }

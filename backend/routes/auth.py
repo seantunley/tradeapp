@@ -45,7 +45,6 @@ from core import jwt_keys
 from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
-from core.util import agreement_is_current
 from models.registration import RegisterRequest
 from services.referral import allocate_unique_code
 
@@ -205,8 +204,6 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             "role": user["role"],
             "active": user.get("active", True),
             "archived_at": user.get("archived_at"),
-            # Only an acceptance of the current terms counts; otherwise the app asks again.
-            "agreement_accepted_at": user.get("agreement_accepted_at") if agreement_is_current(user.get("agreement_accepted_at")) else None,
             "dealer_info": user.get("dealer_info"),
             "company_info": user.get("company_info"),
             "profile_pic": user.get("profile_pic"),
@@ -528,10 +525,7 @@ async def logout():
 
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
-    # Include billing-related fields that the client uses to gate flows.
     current["active"] = current.get("active", True)
-    if not agreement_is_current(current.get("agreement_accepted_at")):
-        current["agreement_accepted_at"] = None  # accepted the old fee terms: the app asks again
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.

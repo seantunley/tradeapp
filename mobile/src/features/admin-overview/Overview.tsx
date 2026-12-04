@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import { Banknote, Car, CircleCheck, Download, Gift, Inbox, PauseCircle, RefreshCw } from "lucide-react-native";
+import { Car, CircleCheck, Download, Gift, Inbox, RefreshCw } from "lucide-react-native";
 import { apiFetch } from "@/src/api";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import {
@@ -10,40 +10,32 @@ import {
   EmptyState,
   ICON_STROKE,
   PageHeader,
-  formatRand,
   useAdminUi,
   useNow,
 } from "@/src/features/admin-shell/ui";
-import { buildTasks, waited, type BillingRow, type TaskKind } from "./tasks";
+import { buildTasks, waited, type TaskKind } from "./tasks";
 
 const TASK_ICON: Record<TaskKind, typeof Inbox> = {
   price: Inbox,
   vouchers: Gift,
-  invoices: Banknote,
-  suspended: PauseCircle,
 };
 
-/** Pending voucher requests and each dealer's billing state: the parts of the to-do list the dashboard doesn't load. */
+/** Pending voucher requests: the part of the to-do list the dashboard doesn't load. */
 function useAttentionData() {
   const [vouchers, setVouchers] = useState<number | null>(null);
-  const [billing, setBilling] = useState<BillingRow[] | null>(null);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let live = true;
-    void Promise.allSettled([
-      apiFetch("/api/admin/reward-redemptions?status=pending"),
-      apiFetch("/api/admin/billing/overview"),
-    ]).then(([v, b]) => {
-      if (!live) return;
-      if (v.status === "fulfilled") setVouchers(Number(v.value?.pending_count ?? v.value?.redemptions?.length ?? 0));
-      if (b.status === "fulfilled" && Array.isArray(b.value?.dealerships)) setBilling(b.value.dealerships);
-    });
+    void apiFetch("/api/admin/reward-redemptions?status=pending").then(
+      (v) => { if (live) setVouchers(Number(v?.pending_count ?? v?.redemptions?.length ?? 0)); },
+      () => {},
+    );
     return () => {
       live = false;
     };
   }, [version]);
   const reload = useCallback(() => setVersion((n) => n + 1), []);
-  return { vouchers, billing, reload };
+  return { vouchers, reload };
 }
 
 function today(): string {
@@ -59,7 +51,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
   const { setView, setSelectedId, incomingTotal, homeIncomingRows, mtd, mtdLoading, loadMtd, exportCsv, loading } =
     screen;
-  const { vouchers, billing, reload } = useAttentionData();
+  const { vouchers, reload } = useAttentionData();
   const nowMs = useNow();
   const oldest = useMemo(() => {
     const times = homeIncomingRows.map((r) => r.submitted_at || r.created_at).filter(Boolean) as string[];
@@ -69,7 +61,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
     incoming: incomingTotal,
     oldestIncomingAt: oldest,
     pendingVouchers: vouchers,
-    billing,
     nowMs,
   });
 
@@ -77,14 +68,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
     { label: "Cars priced", value: String(mtd?.evaluations?.priced_count ?? 0) },
     { label: "VIN reports", value: String(mtd?.reports?.count ?? 0) },
     { label: "Cars covered", value: String(mtd?.covers?.count ?? 0) },
-    { label: "Billed", value: formatRand(mtd?.billing?.total_zar ?? 0) },
   ];
-  const breakdown = [
-    ["Valuations", mtd?.billing?.submission_amount_zar],
-    ["VIN reports", mtd?.billing?.report_amount_zar],
-    ["Cover fees", mtd?.billing?.cover_fee_amount_zar],
-    ["Advertising", mtd?.billing?.advertising_amount_zar],
-  ] as const;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 56 }}>
@@ -166,14 +150,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
               ? "Since 1 " + new Date(mtd.period.start).toLocaleDateString("en-ZA", { month: "long" })
               : undefined
           }
-          actions={
-            <Button
-              label="Open billing"
-              size="small"
-              onPress={() => setView("billing")}
-              testID="cockpit-home-mtd-open-billing"
-            />
-          }
           flush
         >
           <View
@@ -203,26 +179,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
                   {f.value}
                 </Text>
               </View>
-            ))}
-          </View>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: 20,
-              paddingHorizontal: 18,
-              paddingVertical: 12,
-              borderTopWidth: 1,
-              borderTopColor: c.border,
-            }}
-          >
-            {breakdown.map(([label, v]) => (
-              <Text key={label} style={{ color: c.textSecondary, fontSize: 13 }}>
-                {label}{" "}
-                <Text style={{ color: c.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-                  {formatRand(v ?? 0)}
-                </Text>
-              </Text>
             ))}
           </View>
         </Card>

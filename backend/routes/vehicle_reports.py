@@ -18,7 +18,7 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id
 from core.report_catalog import REPORT_CATALOG, vendor_result_has_data
 from core.util import now_utc
-from core.tenancy import owns
+from core.tenancy import owns, write_guard
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()
@@ -34,10 +34,9 @@ class ReportOrderCreate(BaseModel):
     # Historical orders keep rendering; new POSTs with those types
     # are rejected at the Pydantic layer with a 422.
     type: Literal["bmw_options", "mb_options", "outvin_spec", "landrover_osh", "porsche_vin", "ferrari_vin", "kredo_vin_history"]
-    accepted_charge: bool = False
 
 
-# ============ Vehicle report orders (VIN-linked, chargeable) ============
+# ============ Vehicle report orders (VIN-linked) ============
 @router.get("/reports/catalog")
 async def report_catalog(
     submission_id: Optional[str] = None,
@@ -108,7 +107,6 @@ async def order_submission_report(
         purchase reports on behalf of a dealer.
       - Submission must have status 'priced' (offer received) so an offer exists.
       - VIN must be present (empty or 'TBC' is rejected).
-      - Explicit charge acceptance (accepted_charge=True) is mandatory.
       - Same report type cannot be ordered twice for the same submission.
     """
     if current.get("role") == "admin":
@@ -116,9 +114,6 @@ async def order_submission_report(
             403,
             "Admins cannot order reports on behalf of a dealer. The dealer must place the order themselves.",
         )
-    if not payload.accepted_charge:
-        raise HTTPException(400, "Charge must be accepted before ordering the report")
-
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
@@ -127,10 +122,10 @@ async def order_submission_report(
     # NOTE: previously this endpoint required status == "priced" so a
     # dealer could only buy a VIN report AFTER TradeAPP had made an
     # offer. Business ask (2026-08-10): the submitting dealer must be
-    # able to spend on a VIN-linked report the moment their car is in
+    # able to order a VIN-linked report the moment their car is in
     # the system — TradeAPP's pricing turnaround shouldn't block dealer
     # workflow. Access remains gated to the owning dealership + a
-    # valid VIN + explicit charge acceptance. Admins are still blocked
+    # valid VIN. Admins are still blocked
     # from ordering on behalf of a dealer.
 
     vin = (sub.get("vin") or "").strip()
@@ -159,22 +154,16 @@ async def order_submission_report(
     if existing:
         raise HTTPException(409, "This report has already been ordered for this submission")
     dealership_id = sub.get("dealership_id") or await _get_user_dealership_id(current)
-    if dealership_id:
-        from routes.billing import assert_dealership_active as _assert_active_billing
-        await _assert_active_billing(dealership_id, feature="reports")
 
     now_ts = now_utc()
     # Claim the order before calling the vendor: the unique (submission_id, type) index rejects a second
-    # tap, so a report is never fetched or charged twice. The claim is removed if the lookup fails.
+    # tap, so a report is never fetched twice. The claim is removed if the lookup fails.
     order_id = str(uuid.uuid4())
-    from routes.billing import spend_guard
     try:
-        # The claim counts against the wallet while the lookup runs (#37 RR-4), checked and written as one step.
-        async with spend_guard(dealership_id, "reports", current):
+        async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again
             await db.report_orders.insert_one({
                 "id": order_id, "submission_id": sub_id, "dealer_id": sub["dealer_id"], "dealership_id": dealership_id,
                 "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],
-                "expected_cost_cents": int(round(float(catalog["cost_zar"]) * 100)),
             })
     except DuplicateKeyError:
         raise HTTPException(409, "This report has already been ordered for this submission")
@@ -283,9 +272,8 @@ async def order_submission_report(
             note = f"Sourced live from Outvin ({mkname} OEM VIN datacard)."
             mocked = False
         elif payload.type == "landrover_osh":
-            # Live JLR Online Service History scrape. Same "on-failure don't
-            # bill" contract as bmw_options — errors bubble up as 502 and
-            # nothing is inserted / charged.
+            # Live JLR Online Service History scrape. Same failure contract
+            # as bmw_options — errors bubble up as 502 and nothing is kept.
             from services.landrover_osh import fetch_landrover_osh
 
             spec = await fetch_landrover_osh(vin)
@@ -305,9 +293,9 @@ async def order_submission_report(
             mocked = False
         elif payload.type == "porsche_vin":
             # Porsche VIN Decode — pure rule-based, zero external calls.
-            # Same "on-failure don't bill" contract as the other OEM
-            # reports: a malformed VIN or non-Porsche WMI returns a 400
-            # and no charge is incurred. Successful decodes are mirrored
+            # Same failure contract as the other OEM reports: a malformed
+            # VIN or non-Porsche WMI returns a 400 and nothing is kept.
+            # Successful decodes are mirrored
             # onto the submission so the valuation PDF and the mobile
             # Porsche card render without needing to walk the report_orders
             # collection.
@@ -362,12 +350,12 @@ async def order_submission_report(
             note = "Decoded from the Ferrari VIN structure — no external vendor call."
             mocked = False
         if not vendor_result_has_data(result_data):
-            raise HTTPException(404, "Nothing was found for this VIN. You have not been charged.")
+            raise HTTPException(404, "Nothing was found for this VIN.")
     except BaseException as exc:
         reason = getattr(exc, "detail", None) or type(exc).__name__
         await trash.move_to_trash(db, "report_orders", {"id": order_id, "status": "processing"},
                                   label=f"Failed {payload.type} order on {sub.get('reference') or sub_id}",
-                                  reason=f"Report lookup failed, not charged: {reason}"[:300],
+                                  reason=f"Report lookup failed: {reason}"[:300],
                                   dealership_id=dealership_id)
         raise
 
@@ -380,9 +368,7 @@ async def order_submission_report(
         "vin": vin,
         "type": payload.type,
         "name": catalog["name"],
-        "cost_zar": catalog["cost_zar"],
-        # Debited from the wallet and invoiced (VAT-exclusive, like the other VIN-linked reports).
-        "billing_charge_cents": int(round(float(catalog["cost_zar"]) * 100)),
+        "cost_zar": catalog["cost_zar"],  # what the vendor lookup costs TradeAPP (dealers aren't charged)
         "status": "delivered",
         "ordered_at": now_ts,
         "ordered_by": current["id"],
@@ -393,14 +379,8 @@ async def order_submission_report(
     }
     done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
     if not done.matched_count:
-        # Released uncharged while the vendor was answering (#37 RR-23): a stale completion never charges.
-        raise HTTPException(409, "This report took too long and was cancelled. You have not been charged; please order it again.")
-    if dealership_id:
-        try:
-            from routes.billing import _recompute_wallet as _bill_recompute
-            await _bill_recompute(dealership_id)
-        except Exception:
-            logger.exception("Wallet recompute after report order failed")
+        # Cancelled while the vendor was answering: a stale completion is dropped.
+        raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
     return {"order": order}
 
 

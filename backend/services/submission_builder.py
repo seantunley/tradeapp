@@ -292,7 +292,6 @@ async def _build_submission_doc(
         "market_analysis_at": None,
         "tyre_estimate": None,
         "tyre_estimate_at": None,
-        "billing_accepted_at": now_utc(),
         "created_at": now_utc(),
     }
     return doc

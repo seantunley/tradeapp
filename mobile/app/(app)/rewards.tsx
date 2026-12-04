@@ -142,7 +142,7 @@ export default function RewardsScreen() {
       >
         <Text style={styles.h1}>{data.label}</Text>
         <Text style={styles.sub}>
-          Earn 1 point for every billable valuation. Redeem {data.points_per_voucher} points for a
+          Earn 1 point for every priced valuation. Redeem {data.points_per_voucher} points for a
           R{data.voucher_value_zar} {data.voucher_provider} voucher.
         </Text>
 

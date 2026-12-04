@@ -476,12 +476,12 @@ async def admin_partner_usage(
         except Exception:
             raise HTTPException(400, "month must be YYYY-MM")
     else:
-        from routes.billing import SAST
+        from core.util import SAST
         local = datetime.now(SAST)
         y, m = local.year, local.month
-    # The month runs 00:00 SAST on the 1st to the next 1st, like invoices (RTE-18).
-    from routes.billing import _period_bounds
-    start, end = _period_bounds(y, m)
+    # The month runs 00:00 SAST on the 1st to the next 1st (RTE-18).
+    from core.util import month_bounds
+    start, end = month_bounds(y, m)
     start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
     q = {"client_id": client_id, "started_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}}

@@ -75,8 +75,7 @@ def test_the_cover_view_and_the_pdf_never_show_a_stale_result(monkeypatch, fake)
         import server
         await db.submissions.insert_one({**SUB, "dealership_id": "DB", "dealer_id": "ub", "status": "pending"})
         await db.users.insert_one({"id": "agent", "email": "agent@example.com", "role": "dealer", "dealership_id": "DA",
-                                   "is_cover_agent": True, "active": True,
-                                   "agreement_accepted_at": "2026-12-01T00:00:00+00:00"})
+                                   "is_cover_agent": True, "active": True})
         agent = auth(server.sign_token("agent", "agent@example.com", "dealer"))
         fake_api(monkeypatch, [])
         await api.post("/api/submissions/sub-6/market-analysis", headers=auth(tokens["admin"]))
