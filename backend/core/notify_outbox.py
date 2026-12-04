@@ -104,7 +104,7 @@ async def _deliver(row: dict, token: str) -> bool:
         error, payload = str(r), r.payload
     except Failed as f:
         error, refused = str(f), True
-    except Exception as e:  # noqa: BLE001 - any failure (a timeout too) is retried
+    except Exception as e:  # noqa: BLE001 - any failure (a timeout too) is retried  # silent-ok: the error is kept on the outbox row; giving up is logged and e-mailed
         error = f"{type(e).__name__}: {e}"[:300]
     attempts = int(row.get("attempts") or 0) + 1
     if ok:
@@ -139,7 +139,7 @@ async def _tell_support(key: str, error: str) -> None:
             html=f"<p>TradeAPP gave up on a notice after {MAX_ATTEMPTS} attempts.</p>"
                  f"<p><b>Key:</b> {html.escape(key)}<br><b>Last error:</b> {html.escape(error)}</p>"
                  "<p>The notice is kept in notify_outbox with status \"dead\".</p>"), SEND_TIMEOUT_S)
-    except Exception:  # noqa: BLE001 - logged below; the row is already recorded as dead
+    except Exception:  # noqa: BLE001 - logged below; the row is already recorded as dead  # silent-ok: logged just below when the notice wasn't sent
         sent = False
     if not sent:
         logger.error("notify_outbox: support could not be told that %s is dead", key)
@@ -201,19 +201,7 @@ async def _next_wait() -> float:
 async def run_forever() -> None:
     """The worker, started once at server start (server.py)."""
     global _wake
-    _wake = asyncio.Event()
-    while True:
-        _wake.clear()  # a notice queued from here on wakes the next wait
-        try:
-            await drain()
-        except Exception:  # noqa: BLE001 - keep the worker alive
-            logger.warning("notify_outbox drain failed", exc_info=True)
-        try:
-            wait = await _next_wait()
-        except Exception:  # noqa: BLE001 - the database is failing: sweep as usual until it answers
-            logger.warning("notify_outbox: next due time not read", exc_info=True)
-            wait = EVERY_S
-        try:
-            await asyncio.wait_for(_wake.wait(), wait)
-        except asyncio.TimeoutError:
-            pass
+    from core import job_loop
+    _wake = asyncio.Event()  # a notice queued while a pass runs, or after it, wakes the next wait (_nudge)
+    # A tracked job: a failed pass is logged and the worker lives on. The wait is _next_wait's answer.
+    await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)

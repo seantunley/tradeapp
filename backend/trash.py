@@ -134,7 +134,7 @@ async def retention_loop(db) -> None:
                     await purge(db, e["id"], f"older than the {TRASH_RETENTION_DAYS}-day retention period")
             try:
                 backlog = await asyncio.wait_for(db[TRASH].count_documents({"deleted_at": {"$lt": cutoff}}), timeout=2)
-            except Exception:
+            except Exception:  # silent-ok: a missing backlog measurement doesn't fail a successful sweep
                 pass  # a missing measurement does not make a successful sweep fail
         except Exception as exc:
             error = type(exc).__name__

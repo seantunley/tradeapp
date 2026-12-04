@@ -118,7 +118,7 @@ class _Pool:
             else:
                 try:  # a pool from a finished loop can't be awaited from this one; drop its sockets
                     p.terminate()
-                except Exception:
+                except Exception:  # silent-ok: closing a connection that is already gone
                     pass
         self._pools.clear()
 

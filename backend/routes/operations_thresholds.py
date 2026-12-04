@@ -83,7 +83,7 @@ async def effective(*, allow_db: bool = True) -> tuple[dict, dict]:
             doc = await asyncio.wait_for(db.operations_settings.find_one({"id": _ID}, {"_id": 0}), 1) or {}
             _effective = (time.monotonic(), merged(doc.get("values")), {"source": "stored", "revision": doc.get("revision", 0),
                                                                         "read_at": time.monotonic()})
-        except Exception:
+        except Exception:  # silent-ok: falls back to the last known thresholds and reports the source as last_known
             known = _effective and _effective[2]["source"] != "defaults"
             _effective = (time.monotonic(), _effective[1] if _effective else merged(None),
                           {**(_effective[2] if known else {"revision": None, "read_at": None}),

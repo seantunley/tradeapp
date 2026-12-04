@@ -324,7 +324,7 @@ async def transfer_to_stock(
     _dealer_offer = _deal.get("dealer_offer_zar") or sub.get("dealer_offer_zar") or 0
     try:
         _dealer_offer_int = int(_dealer_offer or 0)
-    except Exception:
+    except Exception:  # silent-ok: display fallback for a value that won't format
         _dealer_offer_int = 0
     if not sub.get("priced_at") and _dealer_offer_int <= 0:
         raise HTTPException(
@@ -494,7 +494,7 @@ async def list_stock(current: dict = Depends(get_current_user)):
         try:
             cap_int = int(cap or 0)
             total_capital += cap_int
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             cap_int = 0
         # Floorplan running total — nullable, treat missing as 0 for
         # the total but only bump when we actually have a value so the
@@ -516,7 +516,7 @@ async def list_stock(current: dict = Depends(get_current_user)):
                 row_gp = int(sell) - (int(cost) + int(recon))
                 total_gp += row_gp
                 total_gp_items += 1
-            except Exception:
+            except Exception:  # silent-ok: display fallback for a value that won't format
                 row_gp = None
         d = row.get("days_in_stock")
         if isinstance(d, int):

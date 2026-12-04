@@ -545,7 +545,7 @@ async def submission_ad_blurb(
         try:
             n = int(v)
             return f"{n:,} km"
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             return "km unknown"
 
     brief_lines = [

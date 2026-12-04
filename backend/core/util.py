@@ -76,3 +76,25 @@ class TickerEntry(BaseModel):
     derivative: str = ""
     action: Literal["cover", "trade", "evaluation"]
     created_at: str  # ISO 8601
+
+
+_WARNED: dict = {}
+WARN_ONCE_EVERY_S = 3600.0
+WARN_ONCE_KEYS = 2000
+
+
+def warn_once(log: logging.Logger, key: str, message: str, *args) -> bool:
+    """Log a WARNING for `key` at most once an hour. For a fault met on every read of the same record (a photo that
+    won't decode, a date that won't parse): it must be said (nothing fails silently), but once, not per request.
+    Bounded: the oldest keys go first. True when it logged."""
+    import time
+    now = time.monotonic()
+    last = _WARNED.get(key)
+    if last is not None and now - last < WARN_ONCE_EVERY_S:
+        return False
+    _WARNED.pop(key, None)
+    while len(_WARNED) >= WARN_ONCE_KEYS:
+        _WARNED.pop(next(iter(_WARNED)))
+    _WARNED[key] = now
+    log.warning(message, *args)
+    return True

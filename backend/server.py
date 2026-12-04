@@ -257,6 +257,8 @@ from routes.access_requests import router as access_requests_router  # noqa: E40
 api_router.include_router(access_requests_router)
 from routes.support import router as support_router  # noqa: E402  (#211 step 8)
 api_router.include_router(support_router)
+from routes.client_errors import router as client_errors_router  # noqa: E402  (#290)
+api_router.include_router(client_errors_router)
 from routes.scan_events import router as scan_events_router  # noqa: E402  (#261)
 api_router.include_router(scan_events_router)
 api_router.include_router(auth_router)
@@ -445,6 +447,8 @@ async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
+    for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
+        register_job(_task.get_name().replace("-", "_"), _task)
     trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
     _BACKGROUND_TASKS.add(trash_task)
     register_job("trash_retention", trash_task)

@@ -160,7 +160,13 @@ def _data_image(v: str) -> Optional[str]:
                 return None
             out = io.BytesIO()
             im.save(out, format=im.format)  # Pillow writes no EXIF, XMP or text chunks unless asked to
-    except Exception:
+    except Exception as e:
+        # The photo is left out of what the cover agent sees. Said once an hour per failure kind (#289): the
+        # function has no record id, so the line names the cause, not the car.
+        import logging
+        from core.util import warn_once
+        warn_once(logging.getLogger(__name__), f"cover_view.photo:{type(e).__name__}",
+                  "A vehicle photo could not be decoded (%s) and was left out of a cover view", type(e).__name__)
         return None
     if out.tell() > MAX_INLINE_BYTES:
         return None

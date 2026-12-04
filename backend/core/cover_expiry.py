@@ -129,25 +129,9 @@ def wake() -> None:
 
 def start(background: set) -> None:
     """Sweep at start-up and then every ten minutes (in economy mode, when the next cover falls due), for as long as
-    the server runs."""
-    async def run():
-        global _wake
-        _wake = asyncio.Event()
-        while True:
-            _wake.clear()
-            try:
-                await expire_covers()
-            except Exception:
-                logger.exception("Cover expiry sweep failed; it runs again shortly")
-            try:
-                wait = await next_wait()
-            except Exception:
-                logger.exception("Cover expiry: the next due time could not be read; sweeping again shortly")
-                wait = SWEEP_EVERY_SECONDS
-            try:
-                await asyncio.wait_for(_wake.wait(), wait)
-            except asyncio.TimeoutError:
-                pass
-    task = asyncio.create_task(run(), name="cover-expiry")
-    background.add(task)
-    task.add_done_callback(background.discard)
+    the server runs. A tracked job (core/job_loop.py): each pass is timed, recorded and attributed, and the wait is
+    this module's own answer (next_wait), cut short by wake()."""
+    global _wake
+    from core import job_loop
+    _wake = asyncio.Event()
+    job_loop.start("cover_expiry", SWEEP_EVERY_SECONDS, expire_covers, background, logger, next_wait=next_wait, wake=_wake)
