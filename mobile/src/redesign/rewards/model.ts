@@ -35,7 +35,8 @@ export const referralMessage = (code: string, url?: string | null) => url
   : `Join me on TradeApp, the dealer-to-dealer trade platform. Use my referral code ${code} when you register.`;
 
 /** The redeem button: pick the voucher first, then redeem it if the balance covers it. A request stays pending until an
- * admin issues the voucher. Issued is not delivered: nothing confirms an email arrived, so none is claimed (#243). */
+ * admin issues the voucher. Issued is not delivered: the code is emailed on issue (#230), but nothing confirms it arrived, so
+ * no arrival is claimed (#243). */
 export function redeemLabel(chosen: boolean, status: string | null | undefined, points: number, retry = false) {
   if (status === "fulfilled") return "Voucher issued";
   if (status === "pending") return "Request received";

@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import uuid
 
+import docstore
 from core.db import db
 from core.util import now_utc
 
@@ -33,6 +34,21 @@ def shown_balance(user_id: str, net: int) -> int:
     if net < 0:
         logger.error("Reward ledger for user %s is negative (%s); shown as 0", user_id, net)
     return max(0, net)
+
+
+async def points_already_spent(sub_id: str) -> bool:
+    """Inside a transaction, before a submission's points are removed: True when removing them would take its
+    submitter's or referrer's ledger below 0 (the point was spent on a voucher). Takes each owner's balance lock,
+    in one order, so a redemption can't spend the point between this check and the removal."""
+    owed: dict[str, int] = {}
+    async for e in db.reward_ledger.find({"sub_id": sub_id}, {"_id": 0, "user_id": 1, "delta": 1}):
+        owed[e["user_id"]] = owed.get(e["user_id"], 0) + int(e.get("delta") or 0)
+    for user_id in sorted(owed):
+        await docstore.lock(balance_lock(user_id))
+    for user_id, points in owed.items():
+        if (await ledger_totals(user_id))["net"] - points < 0:
+            return True
+    return False
 
 
 async def get_user_reward_balance(user_id: str) -> int:

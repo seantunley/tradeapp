@@ -187,7 +187,7 @@ def test_fulfil_records_and_notifies_together(monkeypatch):
         from core import notify_outbox
         monkeypatch.setattr(notify_outbox, "kick", lambda: None)
         red = (await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER))["redemption"]
-        req = rewards.RedemptionActionRequest(voucher_code="CODE-1234")
+        req = rewards.RedemptionActionRequest(voucher_code="CODE<1234>")
         real = notify_outbox.enqueue
 
         async def failing(*a, **k):
@@ -202,11 +202,36 @@ def test_fulfil_records_and_notifies_together(monkeypatch):
         monkeypatch.setattr(notify_outbox, "enqueue", real)
         done = (await rewards.admin_fulfill_redemption(red["id"], req, current=ADMIN))["redemption"]["status"]
         notice = await db.notify_outbox.find_one({"id": f"reward-voucher:{red['id']}"})
-        return after_failure, done, notice["to"], await db.reward_ledger.count_documents({"type": "fulfill"})
+        email = await db.notify_outbox.find_one({"id": f"reward-voucher-email:{red['id']}"})
+        return after_failure, done, notice["to"], await db.reward_ledger.count_documents({"type": "fulfill"}), email
 
-    after_failure, done, to, audits = run(monkeypatch, scenario)
+    after_failure, done, to, audits, email = run(monkeypatch, scenario)
     assert after_failure == ("pending", 0)
     assert done == "fulfilled" and to == ["u1"] and audits == 1
+    # #230 owner's decision: the code is emailed, durably, to the delivery address, escaped.
+    assert email["channel"] == "email" and email["to"] == "d@example.com"
+    assert "<b>CODE&lt;1234&gt;</b>" in email["payload"]["html"]
+
+
+def test_submission_with_a_spent_point_cannot_be_deleted(monkeypatch):
+    """#230 owner's decision: deleting a submission whose point was spent on a voucher is refused (409) and the
+    submission stays; with the point still unspent it is deleted and its point goes to the trash with it."""
+    async def scenario(rewards, db):
+        from routes import admin_submissions
+        await db.submissions.insert_many([{"id": s, "reference": s} for s in ("s0", "s1")])
+        await rewards.rewards_redeem(rewards.RedeemRequest(), current=DEALER)  # spends every point
+        try:
+            await admin_submissions.admin_delete_submission("s0", current=ADMIN)
+            spent = 200
+        except HTTPException as e:
+            spent = e.status_code
+        kept = await db.submissions.count_documents({"id": "s0"})
+        await _grant(rewards, 1)  # one point to spare: s1's point can go
+        deleted = (await admin_submissions.admin_delete_submission("s1", current=ADMIN))["status"]
+        from core.rewards import ledger_totals
+        return spent, kept, deleted, await db.submissions.count_documents({"id": "s1"}), (await ledger_totals("u1"))["net"]
+
+    assert run(monkeypatch, scenario) == (409, 1, "deleted", 0, 0)
 
 
 def test_referral_link_uses_the_configured_address(monkeypatch):

@@ -172,7 +172,7 @@ function RewardsPage({ scope }: { scope: string }) {
         </View>
         {status === "pending" ? (
           <Text style={[body(400), { fontSize: 13, color: t.muted }]} testID="voucher-pending">
-            {`Request received for ${r.request?.requested_email || r.to.trim()}. The voucher shows here once it's issued.`}</Text>
+            {`Request received for ${r.request?.requested_email || r.to.trim()}. Once it's issued, the code is emailed there and shows here.`}</Text>
         ) : retry ? (
           <Text style={[body(400), { fontSize: 13, color: t.muted }]} testID="voucher-unanswered">
             {`Your request for ${retry.body.desired_email} got no answer. Try again sends the same request; it can't be made twice.`}</Text>

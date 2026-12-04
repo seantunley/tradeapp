@@ -22,6 +22,7 @@ crediting, etc.) — this module late-imports them.
 
 from __future__ import annotations
 
+import html
 import uuid
 from typing import Annotated, Optional
 from urllib.parse import quote
@@ -296,8 +297,9 @@ async def admin_fulfill_redemption(
     code = (payload.voucher_code or "").strip()
     if not code:
         raise HTTPException(400, "voucher_code is required")
-    # Issued, its audit entry and the dealer's notice commit together, or none of them (#243). The notice is the
-    # durable outbox's (delivered at least once), and says the voucher is issued: nothing here emails the code.
+    # Issued, its audit entry and the dealer's notices commit together, or none of them (#243). The notices are the
+    # durable outbox's (delivered at least once): a push that it is issued, and the code by email to the address
+    # the dealer asked for (owner's decision, #230).
     async with docstore.transaction(db):
         res = await db.reward_redemptions.update_one(
             {"id": redemption_id, "status": "pending"},
@@ -325,6 +327,13 @@ async def admin_fulfill_redemption(
             "title": "Voucher issued",
             "message": f"Your R{r.get('voucher_value_zar')} {r.get('voucher_provider')} voucher has been issued. Open Rewards to see it.",
             "action_url": "/rewards",
+        })
+        voucher = f"R{r.get('voucher_value_zar')} {r.get('voucher_provider')} voucher"
+        await notify_outbox.enqueue(f"reward-voucher-email:{redemption_id}", "email",
+                                    r.get("requested_email") or r.get("user_email"), {
+            "subject": f"Your {voucher}",
+            "html": f"<p>Your TradeAPP Rewards {html.escape(voucher)} has been issued.</p>"
+                    f"<p>Voucher code: <b>{html.escape(code)}</b></p><p>You can also see it under Rewards in TradeAPP.</p>",
         })
     notify_outbox.kick()
     fresh = await db.reward_redemptions.find_one({"id": redemption_id}, {"_id": 0})
