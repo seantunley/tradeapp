@@ -10,14 +10,14 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: any) => mockFetc
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer" } }) }));
 const mockRouter = { replace: jest.fn(), back: jest.fn(), canGoBack: () => true };
 let mockParams: Record<string, string> = {};
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useIsFocused: () => true }));
 let mockPermission: any = { granted: true, canAskAgain: true };
 let mockCamera: any = {};
 jest.mock("expo-camera", () => ({
   CameraView: (props: any) => { mockCamera = props; return null; },
   useCameraPermissions: () => [mockPermission, jest.fn()],
 }));
-jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(), MediaTypeOptions: { Images: "Images" } }));
+jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(), launchCameraAsync: jest.fn(), MediaTypeOptions: { Images: "Images" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
