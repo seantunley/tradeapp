@@ -28,6 +28,7 @@ import asyncio
 import uuid
 from typing import Any, Optional
 
+import docstore
 from core.tenancy import write_guard
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -207,6 +208,9 @@ class VinReportOrderRequest(BaseModel):
     registration_number: Optional[str] = None
     mileage: Optional[int] = None
     vehicle_condition: Optional[str] = None
+    # The app's key for one press of Order (review #229, #244): a retry of the same press sends the same key and gets
+    # the order already made for it, never a second vendor call.
+    request_id: Optional[str] = Field(None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
 
 
 @router.post("/vin-reports/order")
@@ -254,10 +258,21 @@ async def order_vin_report(
         "result_data": None,
         "error": None,
         "completed_at": None,
+        "request_id": payload.request_id,
     }
-    # The right to act for the dealership, checked again under lock as the order is written.
+    # The right to act for the dealership, checked again under lock as the order is written. With a request_id, the
+    # order for that request is looked for under its own lock first: a repeat returns it as it stands now.
+    replay = None
     async with write_guard(dealer_id if current.get("role") == "dealer" else None, current):
-        await db.vin_report_orders.insert_one(base_row)
+        if payload.request_id:
+            await docstore.lock(f"vin-order:{current['id']}:{payload.request_id}")
+            replay = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": payload.request_id}, {"_id": 0})
+        if not replay:
+            await db.vin_report_orders.insert_one(base_row)
+    if replay:
+        if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
+            raise HTTPException(409, "This request was already used for a different report.")
+        return {"order": replay, "async_pending": replay.get("status") == "pending", "replayed": True}
 
     # Dispatch to the appropriate vendor.
     result: Optional[dict[str, Any]] = None
@@ -452,6 +467,17 @@ async def my_orders(
         q["user_id"] = current["id"]
     cursor = db.vin_report_orders.find(q, {"_id": 0}).sort("ordered_at", -1).limit(limit)
     return {"orders": [r async for r in cursor]}
+
+
+@router.get("/vin-reports/request/{request_id}")
+async def order_by_request(request_id: str, current: dict = Depends(get_current_user)):
+    """The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the
+    same for another user's key. How the app settles an order whose answer was lost (review #229, #244)."""
+    row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id},
+                                              {"_id": 0, "result_data": 0})
+    if not row:
+        raise HTTPException(404, "No order for this request")
+    return {"order": row}
 
 
 # ---------------------------------------------------------------------------

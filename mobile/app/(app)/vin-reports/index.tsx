@@ -21,6 +21,15 @@ import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
+
+/** Dealer portal redesign (#211): the list and the order form on one screen (#2b) while the flag is on; admins keep today's. */
+export default function VinReportsEntry() {
+  const { user } = useAuth();
+  return REDESIGN && user?.role === "dealer" ? <VinReportsRedesign /> : <VinReportsScreen />;
+}
 
 type VinReportOrder = {
   id: string;
@@ -49,7 +58,7 @@ const REPORT_TYPE_TINT: Record<string, string> = {
   outvin: "#22C55E",
 };
 
-export default function VinReportsScreen() {
+function VinReportsScreen() {
   const colors = useThemeColors();
   const router = useRouter();
   const styles = makeStyles(colors);

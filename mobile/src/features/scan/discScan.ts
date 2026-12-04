@@ -105,6 +105,21 @@ export function takeScan(owner: string | null | undefined, target: string): Prom
   });
 }
 
+/**
+ * A scan left for `owner`'s VIN report (takeScan, which removes it): the VIN, make and printed plate (the licence
+ * number, never the eNaTIS register number). Null when nothing was left for them.
+ */
+export async function takeScannedDisc(owner: string | null | undefined): Promise<{ vin: string; make: string; plate: string } | null> {
+  const scan = await takeScan(owner, "vinReports");
+  if (!scan) return null;
+  const buf = scan.raw;
+  let p: any = scan.parsed;
+  if (!p && buf) { try { p = decodeLicenseDisk(buf); } catch { p = null; } }
+  // A short string with no disc separators is a bare VIN.
+  const vin = p?.vin || (buf && buf.length >= 6 && buf.length <= 25 && !buf.includes("%") ? buf : "");
+  return { vin: String(vin).toUpperCase(), make: String(p?.make || "").trim(), plate: String(p?.licenseNumber || p?.licenceNo || p?.registration || "").toUpperCase() };
+}
+
 /** Where a finished scan goes back to: attaching a disc to a car, Submit, or a new VIN report (null: just go back). */
 export function scanReturnTarget(params: { returnPath?: string; submissionId?: string }): any {
   if (params?.returnPath === "attachDisk" && params?.submissionId) {

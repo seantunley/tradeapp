@@ -22,18 +22,17 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import * as WebBrowser from "expo-web-browser";
-import * as FileSystem from "expo-file-system/legacy";
-import * as Sharing from "expo-sharing";
-import { storage } from "@/src/utils/storage";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScan } from "@/src/features/scan/discScan";
 
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
-import { apiFetch, TOKEN_KEY, grantedUrl } from "@/src/api";
+import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
+import { openVinReportPdf } from "@/src/utils/vinReportPdf";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 
 type ReportEntry = {
   id: string;
@@ -41,7 +40,17 @@ type ReportEntry = {
   blurb: string;
 };
 
-export default function VinReportsNewScreen() {
+/**
+ * Dealer portal redesign (#211): the list and the order form are one screen (#2b), so a dealer coming back from the disc
+ * scan lands on it too. Viewing one order (orderId) and admins keep today's screen.
+ */
+export default function VinReportsNewEntry() {
+  const { user } = useAuth();
+  const { orderId } = useLocalSearchParams<{ orderId?: string }>();
+  return REDESIGN && user?.role === "dealer" && !orderId ? <VinReportsRedesign /> : <VinReportsNewScreen />;
+}
+
+function VinReportsNewScreen() {
   const owner = useAuth().user?.id;
   const colors = useThemeColors();
   const router = useRouter();
@@ -70,61 +79,7 @@ export default function VinReportsNewScreen() {
     if (!viewOrder?.id) return;
     setPdfBusy(mode);
     try {
-      const backend = process.env.EXPO_PUBLIC_BACKEND_URL || "";
-      const path = `/api/vin-reports/${viewOrder.id}/pdf`;
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
-      const filename = `vin-report_${(viewOrder.report_type || "report").replace("_", "-")}_${viewOrder.vin || viewOrder.id.slice(0, 8)}.pdf`;
-
-      if (Platform.OS === "web") {
-        const res = await fetch(`${backend}${path}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
-        if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
-        const blob = await res.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        if (mode === "download") {
-          const a = document.createElement("a");
-          a.href = objectUrl;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-        } else {
-          window.open(objectUrl, "_blank");
-        }
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-      } else {
-        const url = await grantedUrl(path);
-        if (mode === "view") {
-          await WebBrowser.openBrowserAsync(url, {
-            dismissButtonStyle: "close",
-            controlsColor: colors.text,
-            toolbarColor: colors.paper,
-            enableBarCollapsing: true,
-          });
-        } else {
-          const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-          if (!cacheDir) throw new Error("No cache directory available.");
-          const target = `${cacheDir}${filename}`;
-          const dl = await FileSystem.downloadAsync(`${backend}${path}`, target, {
-            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          });
-          if (dl.status >= 200 && dl.status < 300) {
-            const canShare = await Sharing.isAvailableAsync();
-            if (canShare) {
-              await Sharing.shareAsync(dl.uri, {
-                mimeType: "application/pdf",
-                dialogTitle: "VIN Report",
-                UTI: "com.adobe.pdf",
-              });
-            } else {
-              toast.success("Saved", `PDF saved to ${dl.uri}`);
-            }
-          } else {
-            throw new Error(`Download failed (HTTP ${dl.status})`);
-          }
-        }
-      }
+      await openVinReportPdf(viewOrder, mode, { controlsColor: colors.text, toolbarColor: colors.paper });
     } catch (e: any) {
       toast.error("Couldn't open the report PDF", e);
     } finally {
