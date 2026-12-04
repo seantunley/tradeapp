@@ -6,7 +6,6 @@ quietly. The status change is conditional, so each cover is announced once even 
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -98,13 +97,5 @@ async def expire_covers(now: Optional[datetime] = None) -> int:
 
 def start(background: set) -> None:
     """Sweep at start-up and then every ten minutes, for as long as the server runs."""
-    async def run():
-        while True:
-            try:
-                await expire_covers()
-            except Exception:
-                logger.exception("Cover expiry sweep failed; it runs again shortly")
-            await asyncio.sleep(SWEEP_EVERY_SECONDS)
-    task = asyncio.create_task(run(), name="cover-expiry")
-    background.add(task)
-    task.add_done_callback(background.discard)
+    from core import job_loop
+    job_loop.start("cover_expiry", SWEEP_EVERY_SECONDS, expire_covers, background, logger)

@@ -40,4 +40,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    import governance  # this script's writes go on the audit trail under its own name (#297)
+    asyncio.run(governance.run_script("migrate-email-snapshots", main))

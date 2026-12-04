@@ -162,4 +162,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    import governance  # this script's writes go on the audit trail under its own name (#297)
+    sys.exit(asyncio.run(governance.run_script("backfill-tu-values", main)))

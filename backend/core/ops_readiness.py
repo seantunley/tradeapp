@@ -43,7 +43,7 @@ async def _database_state() -> tuple[str, str]:
                 raise _RolledBack()
         except _RolledBack:
             pass
-        except Exception:
+        except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
             return "not_permitted", "present"
     return "writable", "present"
 
@@ -58,7 +58,7 @@ async def check() -> dict:
         checks["database"], checks["schema"] = await asyncio.wait_for(_database_state(), diagnostic_budget(TIMEOUT))
     except asyncio.TimeoutError:
         checks["database"] = "timeout"
-    except Exception:
+    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         checks["database"] = "unreachable"
     checks["draining"] = checks["draining"] or STATE["draining"]  # a drain that began while we checked
     ready = (checks["started"] and not checks["draining"] and checks["database"] == "writable"

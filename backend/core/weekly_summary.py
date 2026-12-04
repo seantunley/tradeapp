@@ -18,7 +18,6 @@ Sunday) by email and by push. It is off unless switched on (owner's decision, 3 
 """
 from __future__ import annotations
 
-import asyncio
 import html
 import logging
 from datetime import datetime, timedelta, timezone
@@ -193,13 +192,5 @@ async def queue_weekly(now: Optional[datetime] = None) -> int:
 def start(background: set) -> None:
     """Check every ten minutes; it queues only from Monday 07:00 to the end of Wednesday (SAST), once per person per
     week and channel."""
-    async def run():
-        while True:
-            try:
-                await queue_weekly()
-            except Exception:
-                logger.exception("Weekly summary run failed; it runs again shortly")
-            await asyncio.sleep(CHECK_EVERY_SECONDS)
-    task = asyncio.create_task(run(), name="weekly-summary")
-    background.add(task)
-    task.add_done_callback(background.discard)
+    from core import job_loop
+    job_loop.start("weekly_summary", CHECK_EVERY_SECONDS, queue_weekly, background, logger)

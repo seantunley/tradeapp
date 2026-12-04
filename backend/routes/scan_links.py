@@ -22,7 +22,6 @@ Rules (#238):
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import re
@@ -117,18 +116,13 @@ async def purge() -> int:
 
 def start(background: set) -> None:
     """At start-up: register the TTL and purge expired links now and every PURGE_EVERY_SECONDS."""
-    async def run():
-        while True:
-            try:
-                gone = await purge()
-                if gone:
-                    logger.info("Scan links purged: %d", gone)
-            except Exception:
-                logger.exception("Scan link purge failed; it runs again shortly")
-            await asyncio.sleep(PURGE_EVERY_SECONDS)
-    task = asyncio.create_task(run(), name="scan-link-purge")
-    background.add(task)
-    task.add_done_callback(background.discard)
+    from core import job_loop
+
+    async def once():
+        gone = await purge()
+        if gone:
+            logger.info("Scan links purged: %d", gone)
+    job_loop.start("scan_link_purge", PURGE_EVERY_SECONDS, once, background, logger)
 
 
 def _now() -> datetime:

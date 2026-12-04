@@ -103,7 +103,7 @@ async def _deliver(row: dict, token: str) -> bool:
         error, payload = str(r), r.payload
     except Failed as f:
         error, refused = str(f), True
-    except Exception as e:  # noqa: BLE001 - any failure (a timeout too) is retried
+    except Exception as e:  # noqa: BLE001 - any failure (a timeout too) is retried  # silent-ok: the error is kept on the outbox row; giving up is logged and e-mailed
         error = f"{type(e).__name__}: {e}"[:300]
     attempts = int(row.get("attempts") or 0) + 1
     if ok:
@@ -138,7 +138,7 @@ async def _tell_support(key: str, error: str) -> None:
             html=f"<p>TradeAPP gave up on a notice after {MAX_ATTEMPTS} attempts.</p>"
                  f"<p><b>Key:</b> {html.escape(key)}<br><b>Last error:</b> {html.escape(error)}</p>"
                  "<p>The notice is kept in notify_outbox with status \"dead\".</p>"), SEND_TIMEOUT_S)
-    except Exception:  # noqa: BLE001 - logged below; the row is already recorded as dead
+    except Exception:  # noqa: BLE001 - logged below; the row is already recorded as dead  # silent-ok: logged just below when the notice wasn't sent
         sent = False
     if not sent:
         logger.error("notify_outbox: support could not be told that %s is dead", key)
@@ -175,9 +175,5 @@ def kick() -> None:
 
 async def run_forever() -> None:
     """The worker, started once at server start (server.py)."""
-    while True:
-        try:
-            await drain()
-        except Exception:  # noqa: BLE001 - keep the worker alive
-            logger.warning("notify_outbox drain failed", exc_info=True)
-        await asyncio.sleep(EVERY_S)
+    from core import job_loop
+    await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger)  # a failed pass is logged; the worker lives on

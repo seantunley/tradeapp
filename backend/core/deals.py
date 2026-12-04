@@ -8,6 +8,14 @@ from typing import Optional
 from fastapi import HTTPException
 
 from core.config import ARCHIVE_AFTER_DAYS
+
+
+def _bad_date(sub: dict, value) -> None:
+    """A stored date that can't be read is treated as "priced" so the list still shows the car; say so (#289), once
+    an hour per submission, so the bad record can be found and fixed instead of staying hidden."""
+    from core.util import warn_once
+    warn_once(logging.getLogger(__name__), f"deals.date:{sub.get('id')}",
+              "Submission %s has a date that can't be read (%r); treated as priced, never archived", sub.get("id"), str(value)[:40])
 from core.db import db
 
 
@@ -62,7 +70,8 @@ def compute_bucket(sub: dict) -> str:
             anchor = datetime.fromisoformat(anchor_raw)
             if anchor.tzinfo is None:
                 anchor = anchor.replace(tzinfo=timezone.utc)
-        except Exception:
+        except Exception:  # silent-ok: said by _bad_date on the line below, once an hour per submission
+            _bad_date(sub, anchor_raw)
             return "priced"
         if datetime.now(timezone.utc) - anchor > timedelta(days=ARCHIVE_AFTER_DAYS):
             return "archived"
@@ -76,7 +85,8 @@ def compute_bucket(sub: dict) -> str:
         anchor = datetime.fromisoformat(anchor_raw)
         if anchor.tzinfo is None:
             anchor = anchor.replace(tzinfo=timezone.utc)
-    except Exception:
+    except Exception:  # silent-ok: said by _bad_date on the line below, once an hour per submission
+        _bad_date(sub, anchor_raw)
         return "priced"
     age = datetime.now(timezone.utc) - anchor
     if age > timedelta(days=ARCHIVE_AFTER_DAYS):

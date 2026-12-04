@@ -257,7 +257,7 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
 # What has gone wrong with the trail itself, per process since start (#286). Shown by
 # GET /api/admin/governance/health and read by the log scans, so a hole in the trail is never only a log line.
 HEALTH = {"event_write_failures": 0, "events_written_late": 0, "events_lost": 0, "degraded_entries": 0,
-          "early_log_records_dropped": 0, "last_failure_at": None}
+          "early_log_records_dropped": 0, "system_log_write_failures": 0, "last_failure_at": None}
 PENDING_MAX = 2000
 RETRY_EVERY_S = 30
 _pending: collections.deque = collections.deque()  # (database, entry) whose write failed: tried again by _retry
@@ -276,7 +276,7 @@ async def retry_pending() -> int:
         try:
             await database[AUDIT_COLLECTION].insert_one(dict(entry))
             written += 1
-        except Exception as e:
+        except Exception as e:  # silent-ok: the first failure was logged by record(); the event stays queued and the count shows in health()
             if type(e).__name__ == "DuplicateKeyError":  # it did reach the trail the first time
                 written += 1
                 continue
@@ -289,13 +289,18 @@ async def retry_pending() -> int:
 
 
 async def _retry() -> None:
+    from core import ops_jobs
     while True:
         await asyncio.sleep(RETRY_EVERY_S)
+        ops_jobs.start("audit_event_retry", RETRY_EVERY_S)
+        error = None
         try:
             if _pending:
                 await retry_pending()
-        except Exception:
+        except Exception as exc:
+            error = type(exc).__name__
             logging.getLogger("governance").exception("Audit event retry pass failed")
+        ops_jobs.finish("audit_event_retry", RETRY_EVERY_S, error=error)
 
 
 async def record(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
@@ -305,7 +310,9 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
     event is kept in memory and written again every RETRY_EVERY_S until it lands (#286). Inside
     docstore.transaction() the event is part of the change, so a failure raises and rolls the change back."""
     db = db if db is not None else _db
-    if db is None:
+    if db is None:  # before start(): there is no trail to write to yet. Said and counted, not dropped quietly.
+        HEALTH["events_lost"] += 1
+        logging.getLogger("governance").warning("Audit event %s was recorded before the audit trail started and is lost", event)
         return
     entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
                    dealership_id=dealership_id, details=sanitize(details or {}))
@@ -364,6 +371,7 @@ class SystemLogHandler(logging.Handler):
 
 
 EARLY_MAX = 200
+WRITER_BEAT_S = 60
 
 
 def attach_log_handlers() -> None:
@@ -387,12 +395,20 @@ _tasks: list[asyncio.Task] = []
 
 
 async def _writer() -> None:
+    from core import ops_jobs
     log = logging.getLogger("governance.writer")
     while True:
-        entry = await _handler.queue.get()
+        ops_jobs.finish("system_log_writer", WRITER_BEAT_S)  # alive and waiting: the cockpit sees a stalled writer
+        try:
+            entry = await asyncio.wait_for(_handler.queue.get(), WRITER_BEAT_S)
+        except asyncio.TimeoutError:
+            continue
+        ops_jobs.start("system_log_writer", WRITER_BEAT_S)
         try:
             await _db[SYSTEM_LOG_COLLECTION].insert_one(entry)
         except Exception as e:  # the database itself is failing: the console is the last place left
+            HEALTH["system_log_write_failures"] += 1
+            HEALTH["last_failure_at"] = now_iso()
             print(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({e})", file=sys.stderr)
             log.debug("system log write failed")
         finally:
@@ -401,12 +417,17 @@ async def _writer() -> None:
 
 async def _prune() -> None:
     """Remove system log entries older than the retention window, daily. Audit entries are never pruned."""
+    from core import ops_jobs
     while True:
+        ops_jobs.start("system_log_prune", 24 * 3600)
+        error = None
         try:
             cutoff = (datetime.now(timezone.utc) - timedelta(days=SYSTEM_LOG_RETENTION_DAYS)).isoformat()
             await _db[SYSTEM_LOG_COLLECTION].delete_many({"at": {"$lt": cutoff}})
-        except Exception:
+        except Exception as exc:
+            error = type(exc).__name__
             logging.getLogger("governance").exception("System log retention sweep failed")
+        ops_jobs.finish("system_log_prune", 24 * 3600, error=error)
         await asyncio.sleep(24 * 3600)
 
 
@@ -437,6 +458,25 @@ async def start(db) -> list[asyncio.Task]:
     _tasks[:] = [asyncio.create_task(_writer(), name="system-log-writer"), asyncio.create_task(_prune(), name="system-log-prune"),
                  asyncio.create_task(_retry(), name="audit-event-retry")]
     return _tasks
+
+
+async def run_script(name: str, main):
+    """Run a maintenance script's `main()` with its writes on the audit trail (#297): the audit hook installed and
+    every entry attributed to `script:<name>` and the operating-system user who ran it. A script run on its own
+    never calls start(), so before this its changes left no trace.
+
+        asyncio.run(governance.run_script("purge-test-dealers", main))"""
+    import getpass
+    try:
+        who = getpass.getuser()
+    except Exception:  # silent-ok: no user database in a container; the script name still identifies the run
+        who = "unknown"
+    docstore.AUDIT_HOOK = change_entries
+    token = _system_actor.set(f"script:{name} (run by {who})")
+    try:
+        return await main()
+    finally:
+        _system_actor.reset(token)
 
 
 async def flush(timeout: float = 5.0) -> None:

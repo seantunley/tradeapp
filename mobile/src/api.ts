@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
+import { configureErrorReports, reportError } from "@/src/utils/reportError";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -36,6 +37,13 @@ export async function endSession() {
     await fetch(`${BASE_URL}/api/auth/logout`, await withSession({ method: "POST" })).catch(() => undefined);
   }
 }
+
+// Error reports go straight to fetch, not through apiFetch, so a failing report can never report itself.
+configureErrorReports(async (body) => {
+  await fetch(`${BASE_URL}/api/client-errors`, await withSession({
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }));
+}, Platform.OS);
 
 // Called when the server rejects the session (401) mid-use, so the app returns to the login screen
 // instead of every call failing. Registered by AuthProvider.
@@ -84,7 +92,16 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
   const writing = (options.method || "GET").toUpperCase() !== "GET";
   const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
   if (forRequest && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = forRequest;
-  const res = await fetch(`${BASE_URL}${path}`, init);
+  // Nothing fails silently (#290): a request that got no answer, or a server error, is reported to the server's
+  // System log whatever the calling screen does with it. Never the body or the query string.
+  const action = `${(options.method || "GET").toUpperCase()} ${path.split("?")[0]}`;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, init);
+  } catch (e: any) {
+    if (e?.name !== "AbortError") reportError("request", e, { action, status: 0 });
+    throw e;
+  }
   const text = await res.text();
   let data: any = null;
   try {
@@ -94,6 +111,9 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
   }
   if (!res.ok) {
     if (res.status === 401 && signedIn && !path.startsWith("/api/auth/login")) onUnauthorized?.(data?.detail);
+    if (res.status >= 500) {
+      reportError("request", data?.detail || `HTTP ${res.status}`, { action, status: res.status, requestId: res.headers?.get?.("x-request-id") || "" });
+    }
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).data = data;

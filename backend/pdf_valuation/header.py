@@ -129,7 +129,7 @@ def add_header(ctx: PdfContext) -> None:
                 datetime.fromisoformat(str(archived_iso).replace("Z", "+00:00"))
                 .strftime("%d %b %Y")
             ) if archived_iso else ""
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             archived_display = str(archived_iso or "")
         expired_tbl = Table(
             [[

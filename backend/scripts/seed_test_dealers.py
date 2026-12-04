@@ -760,7 +760,8 @@ async def _seed_stock(db, dealership_id: str, dealer_id: str) -> None:
 
 if __name__ == "__main__":
     try:
-        asyncio.run(main())
+        import governance  # this script's writes go on the audit trail under its own name (#297)
+        asyncio.run(governance.run_script("seed-test-dealers", main))
     except Exception as e:
         print(f"Seed failed: {type(e).__name__}: {e}", file=sys.stderr)
         sys.exit(1)

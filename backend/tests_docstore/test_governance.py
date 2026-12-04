@@ -12,7 +12,9 @@ URL = os.environ.get("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
 
-def run(monkeypatch, scenario):
+def run(monkeypatch, scenario, keep_early=False):
+    """`keep_early`: keep the records logged before the system log started (governance buffers them, #281). Off by
+    default so one test's scenario doesn't receive warnings other tests logged before it."""
     os.environ.setdefault("JWT_SECRET", "test-only")
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")
@@ -27,6 +29,9 @@ def run(monkeypatch, scenario):
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
         for mod in (server, gov_routes):
             monkeypatch.setattr(mod, "db", db)
+        if not keep_early:
+            governance._handler.early.clear()
+            governance.HEALTH["early_log_records_dropped"] = 0
         tasks = await governance.start(db)
         try:
             return await scenario(db, governance)

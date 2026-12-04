@@ -19,6 +19,9 @@ import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { WebTooltips } from "@/src/components/feedback/WebTooltips";
+import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
+import { installGlobalErrorReports, setReportContext } from "@/src/utils/reportError";
+import Constants from "expo-constants";
 
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
@@ -77,6 +80,11 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
   }
 }
 
+// Uncaught errors and unhandled rejections are reported to the server's System log (#290). Installed after the
+// font-timeout filter above, which stops those harmless rejections before they reach this.
+setReportContext({ app_version: Constants.expoConfig?.version });
+installGlobalErrorReports();
+
 // -----------------------------------------------------------------------------
 // Web: react-native-web's Alert.alert does nothing, so every error, success and
 // confirmation shown with it was invisible in the browser (179 call sites). Map it
@@ -131,6 +139,10 @@ function RootNavigation() {
   const router = useRouter();
   const segments = useSegments();
   const { colors } = useTheme();
+
+  useEffect(() => {
+    setReportContext({ screen: "/" + segments.join("/") });  // an error report says which screen it came from
+  }, [segments]);
 
   useEffect(() => {
     if (loading) return;
@@ -268,7 +280,9 @@ export default function RootLayout() {
           <ThemeProvider>
             <ThemedStatusBar />
             <AuthProvider>
-              <RootNavigation />
+              <ErrorBoundary>
+                <RootNavigation />
+              </ErrorBoundary>
               <PwaBanners />
             </AuthProvider>
             <ToastHost />

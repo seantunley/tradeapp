@@ -92,7 +92,7 @@ async def render(ctx: PdfContext) -> bytes:
                         width=tgt_w, height=tgt_h,
                         preserveAspectRatio=True, mask="auto",
                     )
-                except Exception:
+                except Exception:  # silent-ok: display fallback for a value that won't format
                     self.setFillColor(HEADER_TEXT)
                     self.setFont("Helvetica-Bold", 10)
                     self.drawString(12 * mm, band_bot + 4 * mm, "TRADEAPP")

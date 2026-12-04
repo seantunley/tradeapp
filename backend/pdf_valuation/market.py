@@ -43,7 +43,7 @@ def add_market_values(ctx: PdfContext) -> None:
                 ts_txt = fetched_at.split(".")[0].replace("T", " ") + " UTC"
             else:
                 ts_txt = "—"
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             ts_txt = "—"
         story.append(Spacer(1, 2))
         # Feb 2027 — client asked to keep the source of VIN-linked

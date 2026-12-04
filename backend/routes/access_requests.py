@@ -14,7 +14,6 @@ outlives it.
 """
 from __future__ import annotations
 
-import asyncio
 import html
 import logging
 import uuid
@@ -116,9 +115,5 @@ async def purge_expired() -> int:
 
 async def purge_loop() -> None:
     """Daily, started at server start (server.py)."""
-    while True:
-        try:
-            await purge_expired()
-        except Exception:  # noqa: BLE001 - keep the job alive; tomorrow's run retries
-            logger.exception("access request retention sweep failed")
-        await asyncio.sleep(24 * 3600)
+    from core import job_loop
+    await job_loop.run_tracked("access_request_retention", 24 * 3600, purge_expired, logger)  # tomorrow's run retries

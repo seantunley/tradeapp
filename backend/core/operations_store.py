@@ -103,7 +103,7 @@ async def _independence(conn) -> str:
         async with pool.acquire(timeout=2) as biz:
             theirs = dict(await biz.fetchrow(_WHERE))
         ours = dict(await conn.fetchrow(_WHERE))
-    except Exception:
+    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         return "unknown"
     same_server = (ours["started"], ours["addr"], ours["port"]) == (theirs["started"], theirs["addr"], theirs["port"])
     if same_server and ours["db"] == theirs["db"]:
