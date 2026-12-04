@@ -160,9 +160,9 @@ function VinReportsNewScreen() {
         //     a loud "Registration required" alert in `orderReport()`.
         // `?? ""` + `prev || …` leaves the input untouched when the
         // user has already typed something.
+        // Not `registration` either: the server's legacy alias for the register number (#273).
         const scannedPlate: string =
           (parsed?.licenseNumber as string | undefined)
-          ?? (parsed?.registration as string | undefined)
           ?? "";
         if (scannedPlate) {
           setCtPlate((prev) => prev || scannedPlate.toUpperCase());

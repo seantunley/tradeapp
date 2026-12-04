@@ -19,8 +19,10 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Alert, Modal, Platform, Linking } from "react-native";
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Modal, Platform, Linking } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
+import { useDialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -96,6 +98,7 @@ export default function AdminPartnerApiScreen() {
   const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
+  const dlg = useDialog(); // closed with the screen and on a session change
   const [clients, setClients] = useState<PartnerClient[]>([]);
   const [refreshing, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -139,47 +142,33 @@ export default function AdminPartnerApiScreen() {
   }, []);
 
   const rotate = useCallback(async (client: PartnerClient) => {
-    const confirmed = Platform.OS === "web"
-      ? globalThis.confirm?.(`Rotate ${client.name}'s API key? The old key stops working immediately.`)
-      : await new Promise<boolean>((resolve) => Alert.alert(
-          "Rotate API key?",
-          `${client.name}'s old key will stop working immediately. Continue?`,
-          [
-            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-            { text: "Rotate", style: "destructive", onPress: () => resolve(true) },
-          ]
-        ));
+    const generation = authGeneration(); // the change goes out under this session or not at all
+    const confirmed = await dlg.confirm({ title: "Rotate API key?",
+      message: `${client.name}'s old key will stop working immediately. Continue?`, confirmLabel: "Rotate", destructive: true });
     if (!confirmed) return;
     try {
-      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST" });
+      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", generation });
       if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
       toast.success("API key rotated", `${client.name}'s old key stopped working. Give them the new one.`);
       await load();
     } catch (e) {
       toast.error("Couldn't rotate the API key", e);
     }
-  }, [load]);
+  }, [load, dlg]);
 
   const revoke = useCallback(async (client: PartnerClient) => {
-    const confirmed = Platform.OS === "web"
-      ? globalThis.confirm?.(`Revoke ${client.name}'s access? They will get HTTP 401 on every call.`)
-      : await new Promise<boolean>((resolve) => Alert.alert(
-          "Revoke access?",
-          `${client.name} will lose API access. Continue?`,
-          [
-            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-            { text: "Revoke", style: "destructive", onPress: () => resolve(true) },
-          ]
-        ));
+    const generation = authGeneration();
+    const confirmed = await dlg.confirm({ title: "Revoke access?",
+      message: `${client.name} will lose API access: every call gets HTTP 401. Continue?`, confirmLabel: "Revoke", destructive: true });
     if (!confirmed) return;
     try {
-      await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST" });
+      await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST", generation });
       toast.success("API access revoked", `${client.name} can no longer call the API.`);
       await load();
     } catch (e) {
       toast.error("Couldn't revoke the API key", e);
     }
-  }, [load]);
+  }, [load, dlg]);
 
   // ---------------------------------------------------------------------
   // Render
