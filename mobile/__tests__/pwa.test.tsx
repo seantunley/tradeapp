@@ -78,6 +78,20 @@ describe("installable", () => {
   });
 });
 
+describe("Android browsers that can only add a badged shortcut (#251)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { androidWithoutInstall } = require("../src/pwa/pwa");
+  const chrome = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+  test("Brave (same user agent as Chrome) and the others are sent to Chrome; Chrome and Samsung Internet install", () => {
+    expect(androidWithoutInstall(chrome, true)).toBe(true);  // Brave: navigator.brave
+    expect(androidWithoutInstall("Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0", false)).toBe(true);
+    expect(androidWithoutInstall(chrome + " EdgA/131.0", false)).toBe(true);
+    expect(androidWithoutInstall(chrome, false)).toBe(false);  // Chrome installs a real app
+    expect(androidWithoutInstall(chrome.replace("Chrome/131.0.0.0", "SamsungBrowser/27.0 Chrome/125.0.0.0"), false)).toBe(false);
+    expect(androidWithoutInstall("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1", true)).toBe(false);
+  });
+});
+
 describe("web push notifications (#178)", () => {
   test("shows the server's generic message with its event id", () => {
     const n = pushNotice({ title: "TradeAPP", body: "You have a new update. Open TradeAPP to see it.", event_id: "aB3_-x9" });
