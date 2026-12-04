@@ -427,7 +427,12 @@ async def _operations_metrics(request, call_next):
 _BACKGROUND_TASKS: set = set()
 
 
-app.add_middleware(_BodyLimit)  # added last: outermost, ahead of every other middleware
+app.add_middleware(_BodyLimit)  # before body-consuming middleware; inside the origin gate
+
+# Origin credentials are checked before CORS, admission, body reads and logging.
+# Parse at import time so invalid enforce configuration fails before serving.
+from core.origin_guard import OriginGuardMiddleware, OriginGuardSettings  # noqa: E402
+app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env())
 
 
 @app.on_event("startup")
@@ -533,3 +538,4 @@ if (_WEB_DIST / "index.html").is_file():
         if full_path and target.is_file() and _WEB_DIST in target.parents:  # no ../ escapes
             return FileResponse(target)
         return FileResponse(_WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})
+
