@@ -16,16 +16,25 @@
  * is too coarse for the server to read.
  *
  * While scanning, the hint under the circle asks for more every 5 s without a read (hold steady, move closer, the
- * light or Capture); the light toggles the torch (native, or a web camera that has one); a read buzzes.
+ * light or Capture); the light toggles the torch (native, or a web camera that has one); a read buzzes. Zoom (#268)
+ * steps 1x, 2x and, where the camera can, 3x. The app's camera focuses continuously.
+ *
+ * Photos for the server (#269): the app's Capture, and the still kept with a live read, are taken at full quality and
+ * cropped to the square around the circle; every photo sent (Upload, the photo fallbacks too) is at most 2400 px on
+ * its long edge (what the server reads at) at JPEG 0.9.
+ *
+ * A VIN the server read from the printed text, not the barcode (#266), is shown for the dealer to check against the
+ * disc: Continue waits for "VIN is correct" (after an edit, if need be), and a VIN that doesn't fit the make says so.
  *
  * Losing focus unmounts the camera (its stream stopped) and, like leaving, drops any read or send in flight: a result
  * arriving while hidden is never shown. Scanning starts afresh on return.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import Svg, { Circle, Path } from "react-native-svg";
 
@@ -39,7 +48,8 @@ import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Tag } from "../ui";
 import { hapticSuccess } from "@/src/utils/haptics";
-import { WebDiscCamera } from "./WebDiscCamera";
+import { discCrop } from "./discCrop";
+import { type DiscCircle, WebDiscCamera } from "./WebDiscCamera";
 import { prepareBarcodeReader } from "./zxingWasm";
 
 const INK = "#F4F4F2";
@@ -53,24 +63,52 @@ const cameraPossible = () => Platform.OS !== "web" || (typeof window !== "undefi
 /** A picture's base64: native gives bare base64, the web camera a whole data URL already. */
 const dataUrl = (b64?: string) => (!b64 ? null : b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}`);
 const SHOT = { base64: true, imageType: "jpg" } as const; // imageType: the web camera's format (default png)
+const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/i; // the server's own check for a VIN read from text
+// ponytail: expo-camera takes zoom as 0..1 of the device's most and doesn't say what that is (Android: linear in the
+// ratio, often 8x; iOS: exponential in videoMaxZoomFactor, often 16x), so the app's 2x and 3x are about that. A
+// per-device table if it matters.
+const NATIVE_ZOOM: Record<number, number> = { 1: 0, 2: 0.25, 3: 0.4 };
+const MAX_EDGE = 2400; // the server reads at most this, and refuses a photo over 50 MP
+
+/** A photo for the server, as base64 (#269): cropped to `crop` when given, at most MAX_EDGE on its long edge, JPEG 0.9.
+ * One already small enough and not cropped goes as it is (a photo without a file, e.g. the web camera's frame, too).
+ * Size: a 12 MP app photo was ~3 MB at quality 0.8; the circle's square of it (about 2200 px across) at 0.9 is ~1.5 MB,
+ * and a 50 MP phone's ~10 MB photo (which the server refused) becomes 2400 px across, ~2 MB. */
+async function sendable(p: { uri?: string; width?: number; height?: number; base64?: string | null } | null | undefined,
+  crop?: { x: number; y: number; w: number; h: number }) {
+  if (!p) return null;
+  const w = crop?.w ?? p.width ?? 0, h = crop?.h ?? p.height ?? 0;
+  const k = Math.min(1, MAX_EDGE / Math.max(w, h, 1));
+  if (!p.uri || (!crop && k === 1 && p.base64)) return p.base64;
+  const actions: ImageManipulator.Action[] = [];
+  if (crop) actions.push({ crop: { originX: Math.round(crop.x), originY: Math.round(crop.y), width: Math.round(w), height: Math.round(h) } });
+  if (k < 1) actions.push({ resize: { width: Math.round(w * k), height: Math.round(h * k) } });
+  const out = await ImageManipulator.manipulateAsync(p.uri, actions, { compress: 0.9, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+  return out.base64;
+}
 
 type CameraProps = {
   onBarcode?: (raw: string) => void; onReady?: () => void; onFail?: () => void; cameraRef: React.MutableRefObject<any>; live: boolean;
   torch: boolean; onTorchAvailable: (available: boolean) => void; onTorchFailed: () => void; hint: string;
+  zoom: number; onZoomMax: (max: number) => void; box: Box; onBox: (box: Box) => void;
 };
-function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, onTorchFailed, hint }: CameraProps) {
+type Box = { w: number; h: number };
+/** The circle the disc is fitted into, in the camera area w×h. */
+const circleIn = (box: Box): DiscCircle => ({ x: box.w / 2, y: box.h * 0.42, r: 125 });
+function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorchAvailable, onTorchFailed, hint, zoom, onZoomMax, box, onBox }: CameraProps) {
   const t = useTokens();
-  const [box, setBox] = useState({ w: 0, h: 0 });
-  const cx = box.w / 2, cy = box.h * 0.42, r = 125;
+  const circle = circleIn(box), { x: cx, y: cy, r } = circle;
   const setRef = (c: any) => { cameraRef.current = c; };
   const scanned = onBarcode ? ({ data }: { data: string }) => onBarcode(data) : undefined;
   return (
-    <View style={{ flex: 1 }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+    <View style={{ flex: 1, overflow: "hidden" }} testID="scan-camera-area"
+      onLayout={(e) => onBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {live && Platform.OS === "web" ? (
-        <WebDiscCamera ref={setRef} circle={{ x: cx, y: cy, r }} torch={torch} onTorchAvailable={onTorchAvailable} onTorchFailed={onTorchFailed} onCameraReady={onReady}
-          onMountError={onFail} onBarcodeScanned={scanned} />
+        <WebDiscCamera ref={setRef} circle={circle} torch={torch} zoom={zoom} onZoomMax={onZoomMax} onTorchAvailable={onTorchAvailable}
+          onTorchFailed={onTorchFailed} onCameraReady={onReady} onMountError={onFail} onBarcodeScanned={scanned} />
       ) : live ? (
-        <CameraView ref={setRef} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch}
+        // autofocus "off" is expo-camera's continuous autofocus ("on" focuses once and locks). It has no tap-to-focus.
+        <CameraView ref={setRef} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch} zoom={NATIVE_ZOOM[zoom] ?? 0} autofocus="off"
           barcodeScannerSettings={{ barcodeTypes: ["pdf417"] }} onBarcodeScanned={scanned} />
       ) : (
         <Hatch color="rgba(255,255,255,0.05)" size={14.14} />
@@ -120,6 +158,13 @@ export function ScanRedesign() {
   const [torch, setTorch] = useState(false);
   const [webTorch, setWebTorch] = useState(false); // the web camera has a torch (native: assumed, a no-op without)
   const [slow, setSlow] = useState(0); // 5 s steps of scanning without a read: the hint asks for more each step
+  const [zoom, setZoom] = useState(1);
+  const [webZoomMax, setWebZoomMax] = useState(0); // what the web camera offers (native: 3x)
+  const zoomSteps = [1, 2, 3].filter((z) => z <= (web ? webZoomMax : 3));
+  const nextZoom = zoomSteps[(zoomSteps.indexOf(zoom) + 1) % zoomSteps.length] ?? 1;
+  const [box, setBox] = useState<Box>({ w: 0, h: 0 });
+  const [vinOk, setVinOk] = useState(false); // the dealer checked a text-read VIN against the disc (#266)
+  const [editVin, setEditVin] = useState(false);
   useEffect(() => {
     if (!ready || disc) return;
     const id = setInterval(() => setSlow(Math.min(2, Math.floor((Date.now() - openedAt.current) / 5000))), 1000);
@@ -168,8 +213,10 @@ export function ScanRedesign() {
       setDisc(null);
       setCam((c) => (c === "failed" ? c : "starting"));
       setSlow(0);
-      setTorch(false); // the camera is let go, its light with it
+      setTorch(false); // the camera is let go, its light and zoom with it
       setWebTorch(false);
+      setZoom(1);
+      setWebZoomMax(0);
     }
   }
   useEffect(() => {
@@ -202,7 +249,10 @@ export function ScanRedesign() {
         shown = true;
         hapticSuccess(); // native; the web vibrates where it can (Android)
         if (web) navigator.vibrate?.(80);
+        setVinOk(false);
+        setEditVin(false);
         setDisc(d);
+        if (d.vinCheck) toast.info("Check the VIN", "It was read from the printed text, not the barcode. Compare it with the disc before you carry on.");
       } else if (d && !quiet) {
         toast.warning("Couldn't read the disc", "No VIN or registration was found. Try again closer to the disc, or enter the details yourself.");
       }
@@ -225,11 +275,19 @@ export function ScanRedesign() {
     setDisc(null);
     setSlow(0);
   };
+  /** A still from the live camera, as base64. The app's (#269): full quality, cropped to the circle's square (the
+   * preview fills the camera area like object-fit: cover), see sendable. The web camera gives its own JPEG frame. */
+  const still = async () => {
+    if (web) return (await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.7 }))?.base64 as string | undefined;
+    const shot = await cameraRef.current?.takePictureAsync?.({ quality: 1 });
+    return sendable(shot, shot?.width && box.w ? discCrop(shot.width, shot.height, box.w, box.h, circleIn(box)) : undefined);
+  };
   const onBarcode = (raw: string) => {
     if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
-    read(async () => {
-      const shot = await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.7, skipProcessing: true }).catch(() => null);
-      return decodeRaw(raw, dataUrl(shot?.base64));
+    read(async (current) => {
+      const shot = await still().catch(() => null);
+      // Re-scan, the screen hidden or left, or another account while the still was taken: nothing is sent.
+      return current() ? decodeRaw(raw, dataUrl(shot ?? undefined)) : null;
     }, true);
   };
   /** Send the photo for reading, unless it is gone (cancelled) or this scan isn't current any more: Re-scan, the
@@ -239,21 +297,18 @@ export function ScanRedesign() {
     return photo && current() ? decodePhoto(photo) : Promise.resolve(null);
   };
   const capture = () => read(async (current) => {
-    if (live && !web) {
-      const shot = await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.8 });
-      return decodeIfCurrent(shot?.base64, current);
-    }
+    if (live && !web) return decodeIfCurrent(await still(), current);
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 }));
-    return decodeIfCurrent(res.canceled ? null : res.assets?.[0]?.base64, current);
+    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current);
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
    * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
   const upload = () => read(async (current) => {
     const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
-    return decodeIfCurrent(res.canceled ? null : res.assets?.[0]?.base64, current);
+    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current);
   });
   /** Open a photo picker. On the web the live camera is let go first (the phone's camera app needs it) and starts
    * again when the picker closes, chosen or cancelled. The picker opens in this same tick: a browser opens one only
@@ -264,6 +319,8 @@ export function ScanRedesign() {
     setCam((c) => (c === "failed" ? c : "starting"));
     setTorch(false);
     setWebTorch(false);
+    setZoom(1);
+    setWebZoomMax(0);
     try {
       return await open();
     } finally {
@@ -271,8 +328,9 @@ export function ScanRedesign() {
     }
   };
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
+  const checkVin = !!disc?.vinCheck && !vinOk;
   const carryOn = async () => {
-    if (!usableDisc(disc) || sending.current) return;
+    if (!usableDisc(disc) || sending.current || checkVin) return;
     sending.current = true;
     const gen = generation.current;
     const p: any = disc.parsed ?? {};
@@ -320,6 +378,12 @@ export function ScanRedesign() {
           <NavIcon name="x" size={18} color={INK} />
         </Pressable>
         <Text style={[heading(600), { flex: 1, fontSize: 20, color: INK }]}>Scan licence disc</Text>
+        {live && zoomSteps.length > 1 ? (
+          <Pressable onPress={() => setZoom(nextZoom)} accessibilityRole="button" accessibilityLabel={`Zoom ${zoom}x. Tap for ${nextZoom}x`}
+            testID="scan-zoom" style={[s.x, zoom > 1 && { backgroundColor: t.accent, borderColor: t.accent }]}>
+            <Text style={[body(600), { fontSize: 13, color: zoom > 1 ? "#050505" : INK }]}>{zoom}x</Text>
+          </Pressable>
+        ) : null}
         {canTorch ? (
           <Pressable onPress={() => setTorch((on) => !on)} accessibilityRole="switch" accessibilityState={{ checked: torch }}
             accessibilityLabel="Light" testID="scan-torch" style={[s.x, torch && { backgroundColor: t.accent, borderColor: t.accent }]}>
@@ -328,7 +392,7 @@ export function ScanRedesign() {
         ) : null}
       </View>
       <CameraArea live={live} cameraRef={cameraRef} onBarcode={disc ? undefined : onBarcode} onReady={onReady} onFail={onFail}
-        torch={torch} onTorchAvailable={setWebTorch} onTorchFailed={torchFailed} hint={hint} />
+        torch={torch} onTorchAvailable={setWebTorch} onTorchFailed={torchFailed} hint={hint} zoom={zoom} onZoomMax={setWebZoomMax} box={box} onBox={setBox} />
       {disc ? null : (
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
@@ -359,10 +423,33 @@ export function ScanRedesign() {
                   {kv("Registration", p.licenseNumber || p.licenceNo, true)}
                   {kv("Disc expiry", monthYear(p.expiryDate))}
                 </View>
-                {kv("VIN", p.vin, true)}
+                {checkVin ? (
+                  <View style={{ gap: 6 }} testID="vin-check">
+                    <Text style={[body(600), s.k, { color: t.text }]}>Check this VIN against the disc</Text>
+                    {editVin ? (
+                      <TextInput value={p.vin ?? ""} autoCapitalize="characters" autoCorrect={false} maxLength={17} autoFocus
+                        onChangeText={(v) => setDisc((d) => d && { ...d, parsed: { ...(d.parsed as any), vin: v.toUpperCase().trim() } })}
+                        accessibilityLabel="VIN, as printed on the disc" testID="vin-input"
+                        style={[mono, s.vin, { color: t.text, borderColor: t.divider, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8 }]} />
+                    ) : (
+                      <Text style={[mono, s.vin, { color: t.text }]} testID="vin-value">{p.vin}</Text>
+                    )}
+                    {disc.vinCheck?.wmiMatchesMake === false && p.make ? (
+                      <Text style={[body(600), { fontSize: 13, color: t.danger }]} testID="vin-make-warning">
+                        {`The VIN doesn't look like a ${titleCase(p.make)} — check it`}
+                      </Text>
+                    ) : null}
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <Btn kind="primary" label="VIN is correct" onPress={() => { setEditVin(false); setVinOk(true); }} disabled={!VIN_RE.test(p.vin ?? "")}
+                        accessibilityLabel="The VIN matches the disc" style={{ flex: 1, minHeight: 44 }} testID="vin-ok" />
+                      <Btn label={editVin ? "Done" : "Edit"} onPress={() => setEditVin((e) => !e)}
+                        accessibilityLabel={editVin ? "Done editing the VIN" : "Edit the VIN"} style={{ flex: 1, minHeight: 44 }} testID="vin-edit" />
+                    </View>
+                  </View>
+                ) : kv("VIN", p.vin, true)}
               </View>
-              <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : "Continue · step 1 of 4"} onPress={() => { void carryOn(); }} disabled={busy}
-                style={{ minHeight: 52 }} testID="scan-continue" />
+              <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : "Continue · step 1 of 4"} onPress={() => { void carryOn(); }} disabled={busy || checkVin}
+                accessibilityLabel={checkVin ? "Check the VIN first, then carry on" : undefined} style={{ minHeight: 52 }} testID="scan-continue" />
               <Btn label="Re-scan" onPress={rescan} style={{ minHeight: 44 }} testID="scan-rescan" />
             </>
           )}
@@ -383,4 +470,5 @@ const s = StyleSheet.create({
   handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center" },
   title: { fontSize: 24, lineHeight: 26.4 },
   k: { fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
+  vin: { fontSize: 20, letterSpacing: 1, minHeight: 36 },
 });

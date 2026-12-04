@@ -18,7 +18,9 @@ const STASH_KEY = "app.scan.stash";
 const OLD_KEYS = ["app.scan.buffer", "app.scan.parsed", "app.scan.photo"];
 const STASH_MS = 10 * 60 * 1000;
 
-export type DiscScan = { raw: string; parsed: LicenseDiskInfo | null; photo: string | null };
+/** `vinCheck`: the VIN was read from the printed text, not the barcode (#266): the dealer checks it against the disc
+ * before carrying on. `wmiMatchesMake`: whether its first three characters fit the make (null: unknown). */
+export type DiscScan = { raw: string; parsed: LicenseDiskInfo | null; photo: string | null; vinCheck?: { wmiMatchesMake: boolean | null } };
 
 /** Something worth carrying on with: at least a VIN or a registration. */
 export function usableDisc(d: DiscScan | null | undefined): d is DiscScan {
@@ -45,8 +47,10 @@ export async function decodePhoto(dataUrl: string): Promise<DiscScan> {
   const json: any = await apiFetch("/api/vehicles/license-disk/decode", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image_base64: dataUrl }),
   });
-  const d = { raw: json?.raw || "", parsed: json?.parsed ?? null, photo: dataUrl };
+  const d: DiscScan = { raw: json?.raw || "", parsed: json?.parsed ?? null, photo: dataUrl };
   if (!usableDisc(d)) throw new Error("No VIN or registration could be read from that photo.");
+  // Only when the server asks (an older server sends neither field: nothing to confirm).
+  if (json?.vin_needs_confirmation === true && d.parsed?.vin) d.vinCheck = { wmiMatchesMake: json?.vin_checks?.wmi_matches_make ?? null };
   return d;
 }
 

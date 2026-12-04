@@ -13,10 +13,20 @@ let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useIsFocused: () => true }));
 let mockPermission: any = { granted: true, canAskAgain: true };
 let mockCamera: any = {};
-jest.mock("expo-camera", () => ({
-  CameraView: (props: any) => { mockCamera = props; return null; },
-  useCameraPermissions: () => [mockPermission, jest.fn()],
-}));
+const mockTake = jest.fn<(o?: any) => Promise<any>>();
+jest.mock("expo-camera", () => {
+  const { useEffect } = require("react");
+  return {
+    CameraView: (props: any) => {
+      mockCamera = props;
+      useEffect(() => { props.ref?.({ takePictureAsync: (o: any) => mockTake(o) }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+      return null;
+    },
+    useCameraPermissions: () => [mockPermission, jest.fn()],
+  };
+});
+const mockManipulate = jest.fn<(uri: string, actions: any[], save: any) => Promise<any>>();
+jest.mock("expo-image-manipulator", () => ({ manipulateAsync: (uri: string, a: any[], s: any) => mockManipulate(uri, a, s), SaveFormat: { JPEG: "jpeg" } }));
 const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn(),
   requestMediaLibraryPermissionsAsync: jest.fn<() => Promise<any>>(), MediaTypeOptions: { Images: "Images" } };
 jest.mock("expo-image-picker", () => ({ // read when called: the mocks above aren't set yet when this module loads
@@ -42,6 +52,9 @@ const deferred = () => { let resolve!: (v: any) => void; const promise = new Pro
 
 beforeEach(async () => {
   mockFetch.mockReset();
+  mockTake.mockReset();
+  mockManipulate.mockReset();
+  mockManipulate.mockResolvedValue({ base64: "U0hBUlA=" });
   mockRouter.replace.mockClear();
   mockParams = {};
   mockPermission = { granted: true, canAskAgain: true };
@@ -216,6 +229,107 @@ describe("scan screen", () => {
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
     expect(mockPicker.launchImageLibraryAsync).toHaveBeenCalledTimes(2);
     jest.restoreAllMocks();
+  });
+
+  test("zoom steps 1x, 2x, 3x on the camera, and the camera focuses continuously (#268)", async () => {
+    await open();
+    expect(mockCamera.zoom).toBe(0);
+    expect(mockCamera.autofocus).toBe("off"); // expo-camera's continuous autofocus ("on" focuses once and locks)
+    expect(screen.getByTestId("scan-zoom").props.accessibilityLabel).toBe("Zoom 1x. Tap for 2x");
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-zoom")); });
+    expect(mockCamera.zoom).toBe(0.25);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-zoom")); });
+    expect(mockCamera.zoom).toBe(0.4);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-zoom")); });
+    expect(mockCamera.zoom).toBe(0);
+    jest.restoreAllMocks();
+  });
+
+  test("Capture takes a full-quality photo and sends the circle's square, at most 2400 px, at JPEG 0.9 (#269)", async () => {
+    mockFetch.mockResolvedValue(GOOD);
+    await open();
+    // A 400x650 camera area: the circle is at (200, 273), 125 across.
+    await act(async () => { await fireEvent(screen.getByTestId("scan-camera-area"), "layout", { nativeEvent: { layout: { width: 400, height: 650 } } }); });
+    // A 12 MP portrait photo (~3 MB at the old quality 0.8): its circle's square is ~2171 px, sent as it is (~1.5 MB).
+    mockTake.mockResolvedValueOnce({ uri: "file:///12mp.jpg", width: 3024, height: 4032 });
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-capture")); });
+    expect(mockTake).toHaveBeenCalledWith({ quality: 1 });
+    const [uri, actions, save] = mockManipulate.mock.calls[0];
+    expect(uri).toBe("file:///12mp.jpg");
+    expect(actions).toHaveLength(1); // cropped, not resized
+    expect(actions[0].crop.width).toBeCloseTo(2171, -1);
+    expect(actions[0].crop.height).toBe(actions[0].crop.width);
+    expect(actions[0].crop.originX + actions[0].crop.width / 2).toBeCloseTo(1512, -1); // centred on the circle
+    expect(save).toEqual({ compress: 0.9, format: "jpeg", base64: true });
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ image_base64: "data:image/jpeg;base64,U0hBUlA=" });
+    // A 50 MP photo (which the server refused): its square, ~4400 px, comes down to 2400.
+    await fireEvent.press(screen.getByTestId("scan-rescan"));
+    mockTake.mockResolvedValueOnce({ uri: "file:///50mp.jpg", width: 6120, height: 8160 });
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-capture")); });
+    expect(mockManipulate.mock.calls[1][1][1]).toEqual({ resize: { width: 2400, height: 2400 } });
+    jest.restoreAllMocks();
+  });
+
+  test("an uploaded photo over 2400 px is brought down to 2400 on its long edge; a smaller one goes as it is (#269)", async () => {
+    mockFetch.mockResolvedValue(GOOD);
+    mockPicker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ uri: "file:///big.jpg", width: 4000, height: 3000, base64: "QklH" }] });
+    await open();
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(mockManipulate).toHaveBeenCalledWith("file:///big.jpg", [{ resize: { width: 2400, height: 1800 } }], expect.objectContaining({ compress: 0.9 }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ image_base64: "data:image/jpeg;base64,U0hBUlA=" });
+    await fireEvent.press(screen.getByTestId("scan-rescan"));
+    mockPicker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ uri: "file:///small.jpg", width: 2000, height: 1500, base64: "U01BTEw=" }] });
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(mockManipulate).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({ image_base64: "data:image/jpeg;base64,U01BTEw=" });
+    jest.restoreAllMocks();
+  });
+
+  describe("a VIN read from the printed text (#266)", () => {
+    const OCR = { ...GOOD, raw: null, source: "ocr", vin_needs_confirmation: true, vin_checks: { wmi_matches_make: false } };
+    const upload = async () => {
+      mockPicker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ base64: "AAAA" }] });
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    };
+
+    test("holds Continue until the dealer confirms it (after an edit), and says when it doesn't fit the make", async () => {
+      mockFetch.mockResolvedValue(OCR);
+      await open();
+      await upload();
+      expect(screen.getByText("Check this VIN against the disc")).toBeTruthy();
+      expect(screen.getByTestId("vin-value").props.children).toBe(GOOD.parsed.vin);
+      expect(screen.getByTestId("vin-make-warning").props.children).toBe("The VIN doesn't look like a Toyota — check it");
+      expect(screen.getByTestId("scan-continue").props.accessibilityState).toEqual({ disabled: true });
+      expect(screen.getByTestId("scan-continue").props.accessibilityLabel).toBe("Check the VIN first, then carry on");
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+      await flush();
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+      await act(async () => { await fireEvent.press(screen.getByTestId("vin-edit")); });
+      await act(async () => { await fireEvent.changeText(screen.getByTestId("vin-input"), "ahtkb3cd70261457"); }); // one short
+      expect(screen.getByTestId("vin-ok").props.accessibilityState).toEqual({ disabled: true });
+      await act(async () => { await fireEvent.changeText(screen.getByTestId("vin-input"), "ahtkb3cd702614574"); });
+      await act(async () => { await fireEvent.press(screen.getByTestId("vin-ok")); });
+      expect(screen.queryByTestId("vin-check")).toBeNull();
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+      await flush();
+      expect(mockRouter.replace).toHaveBeenCalledWith("/submit");
+      jest.restoreAllMocks();
+      expect((await takeScan("u1", "submit"))?.parsed?.vin).toBe("AHTKB3CD702614574"); // the corrected VIN goes on
+    });
+
+    test("no warning when the prefix fits or is unknown; nothing to confirm when the server doesn't ask", async () => {
+      mockFetch.mockResolvedValue({ ...OCR, vin_checks: { wmi_matches_make: null } });
+      await open();
+      await upload();
+      expect(screen.getByTestId("vin-check")).toBeTruthy();
+      expect(screen.queryByTestId("vin-make-warning")).toBeNull();
+      await fireEvent.press(screen.getByTestId("scan-rescan"));
+      mockFetch.mockResolvedValue({ ...GOOD, source: "ocr" }); // an older server: no vin_needs_confirmation
+      await upload();
+      expect(screen.queryByTestId("vin-check")).toBeNull();
+      expect(screen.getByTestId("scan-continue").props.accessibilityState).toEqual({ disabled: false });
+      jest.restoreAllMocks();
+    });
   });
 
   test("camera permission denied: no camera, Capture and Enter details manually remain", async () => {
