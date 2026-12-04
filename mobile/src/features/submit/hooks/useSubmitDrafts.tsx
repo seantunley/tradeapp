@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { Platform, Alert } from "react-native";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
@@ -232,21 +232,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   }, [applyDraft, reloadDrafts]);
   /** Delete a draft from the inline card (with a lightweight confirm). */
   const deleteDraft = useCallback(async (id: string) => {
-    // A single-button confirm works on web; for a destructive prompt we
-    // use window.confirm on web and Alert.alert on native.
-    const proceed = Platform.OS === "web"
-      ? (typeof window !== "undefined" ? window.confirm("Delete this draft? This cannot be undone.") : true)
-      : await new Promise<boolean>((resolve) => {
-          Alert.alert(
-            "Delete draft?",
-            "This cannot be undone.",
-            [
-              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-              { text: "Delete", style: "destructive", onPress: () => resolve(true) },
-            ],
-            { cancelable: true, onDismiss: () => resolve(false) },
-          );
-        });
+    const proceed = await dialog.confirm({
+      title: "Delete draft?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true,
+    });
     if (!proceed) return;
     try {
       await apiFetch(`/api/drafts/${id}`, { method: "DELETE" });

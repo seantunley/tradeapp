@@ -19,6 +19,8 @@ import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { WebTooltips } from "@/src/components/feedback/WebTooltips";
+import { DialogHost } from "@/src/components/feedback/DialogHost";
+import { webAlert } from "@/src/components/feedback/dialog";
 
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
@@ -79,24 +81,11 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
 
 // -----------------------------------------------------------------------------
 // Web: react-native-web's Alert.alert does nothing, so every error, success and
-// confirmation shown with it was invisible in the browser (179 call sites). Map it
-// to the browser's own dialogs once, here: one button -> window.alert, two or more ->
-// window.confirm, running the chosen button's onPress. With 3+ buttons the last
-// non-cancel button is the "OK" choice.
+// confirmation shown with it was invisible in the browser (179 call sites). Show
+// it in the themed dialog instead (never the browser's own boxes, #252).
 // -----------------------------------------------------------------------------
 if (Platform.OS === "web" && typeof window !== "undefined") {
-  Alert.alert = (title, message, buttons) => {
-    const text = [title, message].filter(Boolean).join("\n\n");
-    const list = buttons ?? [];
-    if (list.length < 2) {
-      window.alert(text);
-      list[0]?.onPress?.();
-      return;
-    }
-    const cancel = list.find((b) => b.style === "cancel") ?? list[0];
-    const ok = [...list].reverse().find((b) => b !== cancel) ?? list[list.length - 1];
-    (window.confirm(text) ? ok : cancel).onPress?.();
-  };
+  Alert.alert = webAlert;
 }
 
 // Debug logging stays out of production builds (APP-14); warnings and errors are kept.
@@ -271,6 +260,7 @@ export default function RootLayout() {
               <RootNavigation />
               <PwaBanners />
             </AuthProvider>
+            <DialogHost />
             <ToastHost />
             <WebTooltips />
           </ThemeProvider>

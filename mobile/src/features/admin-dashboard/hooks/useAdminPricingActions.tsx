@@ -1,4 +1,5 @@
 import { apiFetch } from "@/src/api";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { formatMoneyInput, parseRand } from "@/src/utils/format";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
@@ -127,7 +128,8 @@ export function useAdminPricingActions(prev: ReturnType<typeof useAdminDashboard
   };
   const handleDelete = async () => {
     if (!selected) return;
-    if (!confirm(`Delete ${selected.reference ?? "this vehicle"}? Cannot be undone.`)) return;
+    if (!(await dialog.confirm({ title: "Delete submission?", message: `Delete ${selected.reference ?? "this vehicle"}? Cannot be undone.`,
+      confirmLabel: "Delete", destructive: true }))) return;
     setDeleting(true);
     try {
       await apiFetch(`/api/admin/submissions/${selected.id}`, { method: "DELETE" });

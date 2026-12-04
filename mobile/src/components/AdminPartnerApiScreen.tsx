@@ -19,8 +19,9 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Alert, Modal, Platform, Linking } from "react-native";
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Modal, Platform, Linking } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -139,16 +140,8 @@ export default function AdminPartnerApiScreen() {
   }, []);
 
   const rotate = useCallback(async (client: PartnerClient) => {
-    const confirmed = Platform.OS === "web"
-      ? globalThis.confirm?.(`Rotate ${client.name}'s API key? The old key stops working immediately.`)
-      : await new Promise<boolean>((resolve) => Alert.alert(
-          "Rotate API key?",
-          `${client.name}'s old key will stop working immediately. Continue?`,
-          [
-            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-            { text: "Rotate", style: "destructive", onPress: () => resolve(true) },
-          ]
-        ));
+    const confirmed = await dialog.confirm({ title: "Rotate API key?",
+      message: `${client.name}'s old key will stop working immediately. Continue?`, confirmLabel: "Rotate", destructive: true });
     if (!confirmed) return;
     try {
       const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST" });
@@ -161,16 +154,8 @@ export default function AdminPartnerApiScreen() {
   }, [load]);
 
   const revoke = useCallback(async (client: PartnerClient) => {
-    const confirmed = Platform.OS === "web"
-      ? globalThis.confirm?.(`Revoke ${client.name}'s access? They will get HTTP 401 on every call.`)
-      : await new Promise<boolean>((resolve) => Alert.alert(
-          "Revoke access?",
-          `${client.name} will lose API access. Continue?`,
-          [
-            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-            { text: "Revoke", style: "destructive", onPress: () => resolve(true) },
-          ]
-        ));
+    const confirmed = await dialog.confirm({ title: "Revoke access?",
+      message: `${client.name} will lose API access: every call gets HTTP 401. Continue?`, confirmLabel: "Revoke", destructive: true });
     if (!confirmed) return;
     try {
       await apiFetch(`/api/admin/partner-clients/${client.id}/revoke`, { method: "POST" });

@@ -1,6 +1,6 @@
 import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -166,24 +166,14 @@ export function useDealersData() {
     }, [load, showArchived])
   );
   const showError = (msg: string) => toast.error("Couldn't complete the dealer change", msg);
-  // Alert.alert doesn't render on react-native-web, so on web we fall back to
-  // window.confirm which produces a native browser dialog. Same signature as
-  // Alert.alert with a destructive/OK-style callback.
+  // A destructive confirmation (the themed dialog on the web, the platform's own on phones), then `onOk`.
   const confirmAction = (
     title: string,
     message: string,
     okLabel: string,
     onOk: () => void | Promise<void>
   ) => {
-    if (Platform.OS === "web" && typeof globalThis.confirm === "function") {
-      const ok = globalThis.confirm(`${title}\n\n${message}`);
-      if (ok) onOk();
-      return;
-    }
-    Alert.alert(title, message, [
-      { text: "Cancel", style: "cancel" },
-      { text: okLabel, style: "destructive", onPress: () => onOk() },
-    ]);
+    void dialog.confirm({ title, message, confirmLabel: okLabel, destructive: true }).then((ok) => { if (ok) void onOk(); });
   };
   const removeDealer = (dealer: Dealer) => {
     const n = dealer.submission_count || 0;
