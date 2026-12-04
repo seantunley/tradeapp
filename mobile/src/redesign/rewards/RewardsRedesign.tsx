@@ -25,8 +25,9 @@ const loadRewards = (signal: AbortSignal) => apiFetch("/api/rewards/me", { signa
 
 /** Everything here belongs to one user and dealership (`scope`): the page is remounted on a switch (RewardsRedesign),
  * so the typed email and any answer still on its way stay with the session that made them. An attempt without a
- * definite answer is kept on the device for that scope, and comes back after a switch or a restart (#243). */
-function useRewards(email: string, scope: string) {
+ * definite answer is kept on the device for the user (the points are theirs, whichever dealership is acting), and
+ * comes back after a switch or a restart (#243). Redeem waits until that attempt has been looked up. */
+function useRewards(email: string, userId: string) {
   const { data, error, reload } = useScopedLoad(loadRewards);
   const [typed, setTo] = useState<string | null>(null);
   const to = typed ?? email; // the sign-in email until the dealer types another
@@ -49,16 +50,18 @@ function useRewards(email: string, scope: string) {
       }
     },
     async (key) => (await loadRewards(new AbortController().signal)).redemptions.find((x) => x.idempotency_key === key) ?? null,
-    attemptStore(scope),
+    attemptStore(userId),
   ));
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     redeemer.resume().then(({ made: m, pending }) => {
       if (!alive.current) return;
       if (m) setMade(m);
       setUnanswered(pending);
-    });
+    }, () => undefined).finally(() => { if (alive.current) setReady(true); });
   }, [redeemer]);
   const redeem = () => {
+    if (!ready) return; // the last unanswered attempt is still being looked up
     const flight = redeemer.redeem({ desired_email: to.trim().toLowerCase() });
     if (!flight) return; // already on its way
     setBusy(true);
@@ -74,7 +77,7 @@ function useRewards(email: string, scope: string) {
   };
   // The request as the server has it now: pending until an admin issues the voucher.
   const request = made ? data?.redemptions.find((x) => x.id === made.id) ?? made : null;
-  return { data, error, reload, to, setTo, chosen, choose: () => { setChosen(true); setMade(null); }, request, unanswered, busy, redeem };
+  return { data, error, reload, to, setTo, chosen, choose: () => { setChosen(true); setMade(null); }, request, unanswered, busy, ready, redeem };
 }
 
 /** The prototype leaves the voucher tile's points line in its button's own font (the browser's Arial). */
@@ -88,12 +91,12 @@ async function shareCode(code: string, url?: string | null) {
   } catch { /* cancelled */ }
 }
 
-function RewardsPage({ scope }: { scope: string }) {
+function RewardsPage() {
   const t = useTokens();
   const { user } = useAuth();
   const { width } = useWindowDimensions();
   const wide = Platform.OS === "web" && width >= COLUMN.wideFrom;
-  const r = useRewards(user?.email ?? "", scope);
+  const r = useRewards(user?.email ?? "", user?.id ?? "");
   const d = r.data;
   const box = [s.box, { borderColor: t.divider }];
   const small = [body(600), s.small, { color: t.muted }];
@@ -166,7 +169,7 @@ function RewardsPage({ scope }: { scope: string }) {
           <Field value={r.to} onChangeText={r.setTo} placeholder="Delivery email" autoCapitalize="none" keyboardType="email-address"
             style={[{ minWidth: 0, borderRadius: 8 }, wide && { flex: 1 }]} testID="voucher-email" />
           <Btn kind="primary" label={r.busy ? "Requesting…" : redeemLabel(r.chosen, status, cost, !!retry)} onPress={r.redeem} testID="voucher-redeem"
-            disabled={status === "pending" || status === "fulfilled" || r.busy
+            disabled={status === "pending" || status === "fulfilled" || r.busy || !r.ready
               || (!retry && (!r.chosen || d.balance < cost || !r.to.trim()))}
             style={{ paddingVertical: 10, paddingHorizontal: 24 }} />
         </View>
@@ -192,7 +195,7 @@ export function RewardsRedesign() {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
-  return <RewardsPage key={scope} scope={scope} />; // a new session starts with nothing of the last one's
+  return <RewardsPage key={scope} />; // a new session starts with nothing of the last one's
 }
 
 const s = StyleSheet.create({

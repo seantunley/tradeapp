@@ -46,8 +46,23 @@ export function redeemLabel(chosen: boolean, status: string | null | undefined, 
 
 export type RedeemBody = { desired_email: string };
 
-/** Where an attempt without a definite answer is kept on the device: one per user and acting dealership. */
-export const attemptStore = (scope: string) => `rewards-redeem-attempt:${scope}`;
+/** Where an attempt without a definite answer is kept on the device: one per user, whichever dealership is acting,
+ * because the points and the server's idempotency keys are the user's (re-review of #230). */
+export const attemptStore = (userId: string) => `rewards-redeem-attempt:${userId}`;
+
+const tails = new Map<string, Promise<unknown>>();
+const flying = new Set<string>();
+/** One redeem or resume at a time per stored attempt, across remounts: each waits for the one before it. */
+function serial<T>(store: string, op: () => Promise<T>): Promise<T> {
+  const next = (tails.get(store) ?? Promise.resolve()).then(op);
+  tails.set(store, next.catch(() => undefined));
+  return next;
+}
+
+/** Clears the stored attempt only if it is still this one, never a newer attempt stored since. */
+async function clearIf(store: string, key: string) {
+  if ((await loadUnconfirmed<RedeemBody>(store))?.key === key) await clearUnconfirmed(store);
+}
 
 /**
  * Redeem, one request at a time (#243). A second tap while one is in flight is ignored synchronously (returns null).
@@ -58,44 +73,43 @@ export const attemptStore = (scope: string) => `rewards-redeem-attempt:${scope}`
  */
 export function makeRedeemer(post: (key: string, body: RedeemBody) => Promise<Redemption>,
   lookup: (key: string) => Promise<Redemption | null>, store: string, newKey: () => string = newAttemptKey) {
-  let flying = false;
   const run = async (body: RedeemBody) => {
+    let a = await loadUnconfirmed<RedeemBody>(store);
+    if (!a) {
+      a = { key: newKey(), body };
+      // Unsaved, a lost answer could not be retried with this key: nothing is sent.
+      if (!(await keepUnconfirmed(store, a))) throw new Error("Couldn't keep the request on this device, so it wasn't sent. Try again.");
+    }
+    const { key } = a;
     try {
-      let a = await loadUnconfirmed<RedeemBody>(store);
-      if (!a) {
-        a = { key: newKey(), body };
-        await keepUnconfirmed(store, a);
-      }
-      try {
-        const made = await post(a.key, a.body);
-        await clearUnconfirmed(store);
-        return made;
-      } catch (e) {
-        if (!isUnconfirmed(e)) { await clearUnconfirmed(store); throw e; }
-        const found = await lookup(a.key).catch(() => null);
-        if (found) { await clearUnconfirmed(store); return found; }
-        throw e; // kept: the retry sends the same key and body
-      }
-    } finally {
-      flying = false;
+      const made = await post(key, a.body);
+      await clearIf(store, key);
+      return made;
+    } catch (e) {
+      if (!isUnconfirmed(e)) { await clearIf(store, key); throw e; }
+      const found = await lookup(key).catch(() => null);
+      if (found) { await clearIf(store, key); return found; }
+      throw e; // kept: the retry sends the same key and body
     }
   };
   return {
+    /** Null while this user's redeem is already on its way (in this mount or one before it). */
     redeem: (body: RedeemBody): Promise<Redemption> | null => {
-      if (flying) return null;
-      flying = true;
-      return run(body);
+      if (flying.has(store)) return null;
+      flying.add(store);
+      return serial(store, () => run(body)).finally(() => flying.delete(store));
     },
     /** The attempt still without an answer, if any. */
     pending: () => loadUnconfirmed<RedeemBody>(store),
-    /** On opening: an attempt left without an answer (even before a restart) is looked up; found, it is done. */
-    resume: async (): Promise<{ made: Redemption | null; pending: MoneyAttempt<RedeemBody> | null }> => {
+    /** On opening: an attempt left without an answer (even before a restart) is looked up; found, it is done. Waits
+     * for a redeem still on its way, so the two never read and clear the stored attempt at once. */
+    resume: () => serial(store, async (): Promise<{ made: Redemption | null; pending: MoneyAttempt<RedeemBody> | null }> => {
       const a = await loadUnconfirmed<RedeemBody>(store);
       if (!a) return { made: null, pending: null };
       const found = await lookup(a.key).catch(() => null);
       if (!found) return { made: null, pending: a };
-      await clearUnconfirmed(store);
+      await clearIf(store, a.key);
       return { made: found, pending: null };
-    },
+    }),
   };
 }

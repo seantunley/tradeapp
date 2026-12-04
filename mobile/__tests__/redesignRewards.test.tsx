@@ -1,6 +1,7 @@
 /** Dealer portal redesign (#211), Rewards: the wording of points, activity, redemptions and the redeem button. */
 import { describe, expect, it, jest } from "@jest/globals";
 import { activityLine, attemptStore, dayMonthYear, makeRedeemer, redeemLabel, redemptionLine, referralMessage, signedPts, voucherName } from "@/src/redesign/rewards/model";
+import { storage } from "@/src/utils/storage";
 
 const base: any = { voucher_provider: "Takealot", voucher_value_zar: 500 };
 
@@ -89,6 +90,44 @@ describe("redeem (#243)", () => {
     await expect(after.redeem(B)).resolves.toBe(made);
     expect(sent).toEqual([["k1", "a@example.com"], ["k1", "a@example.com"]]);
     expect(await after.pending()).toBeNull(); // answered: cleared
+  });
+
+  it("keeps one attempt per user: after a dealership switch the same key is sent, not a new one (#230 re-review)", async () => {
+    const mine = store();
+    const sent: string[] = [];
+    await expect(makeRedeemer(async (k) => { sent.push(k); throw uncertain(); }, async () => null, mine, keys()).redeem(A)).rejects.toThrow();
+    // Same user, now acting for another dealership: the page remounts over the same user's store.
+    const switched = makeRedeemer(async (k) => { sent.push(k); return made; }, async () => null, mine, () => "new-key");
+    expect((await switched.resume()).pending?.key).toBe("k1");
+    await expect(switched.redeem(A)).resolves.toBe(made);
+    expect(sent).toEqual(["k1", "k1"]);
+  });
+
+  it("runs a resume and a redeem one after the other, and never clears a newer attempt", async () => {
+    const mine = store();
+    let answer!: (r: any) => void;
+    const post = jest.fn(() => new Promise<any>((res) => { answer = res; }));
+    const first = makeRedeemer(post, async () => null, mine, keys());
+    const flight = first.redeem(A)!;
+    const lookup = jest.fn(async () => null);
+    const remounted = makeRedeemer(post, lookup, mine, keys());
+    expect(remounted.redeem(A)).toBeNull();         // the user's redeem is already on its way
+    const resumed = remounted.resume();
+    await Promise.resolve();
+    expect(lookup).not.toHaveBeenCalled();          // waits for the redeem
+    await new Promise((r) => setTimeout(r, 0));
+    answer(made);
+    await expect(flight).resolves.toBe(made);
+    expect(await resumed).toEqual({ made: null, pending: null });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the attempt can't be kept on the device", async () => {
+    const spy = jest.spyOn(storage, "setItem").mockResolvedValueOnce(false as never);
+    const post = jest.fn(async () => made);
+    await expect(makeRedeemer(post, async () => null, store(), keys()).redeem(A)).rejects.toThrow("wasn't sent");
+    expect(post).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it("on opening, finds a request an unanswered attempt made before the restart", async () => {
