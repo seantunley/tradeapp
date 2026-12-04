@@ -1,6 +1,6 @@
 /** Scan licence disc on the web (#211, #240): the live camera only in a secure context, camera access asked for once,
  * Capture only once the camera is ready, the photo fallback when the camera fails to start (missing, in use) or access
- * is refused, PDF417 reads going through the same single read with a JPEG frame as the photo, and losing focus removing
+ * is refused, the camera held back until the barcode reader has loaded (and the photo fallback if it can't), PDF417 reads going through the same single read with a JPEG frame as the photo, and losing focus removing
  * the camera and dropping a read in flight. Also pins the expo-camera web stream behaviour the screen relies on (tracks
  * stopped on unmount; a failed start reported, then "ready" anyway) and the self-hosted ZXing wasm. */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
@@ -43,6 +43,8 @@ jest.mock("react-native-svg", () => {
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
 });
 jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
+const mockReader = jest.fn<() => Promise<void>>();
+jest.mock("@/src/redesign/scan/zxingWasm", () => ({ prepareBarcodeReader: () => mockReader() }));
 
 // eslint-disable-next-line import/first
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
@@ -69,6 +71,8 @@ beforeEach(() => {
   mockFetch.mockReset();
   mockRequest.mockReset();
   mockShot.mockReset();
+  mockReader.mockReset();
+  mockReader.mockResolvedValue(undefined);
   (ImagePicker.launchCameraAsync as any).mockClear();
   mockFocused = true;
   mockCamera = null;
@@ -96,7 +100,31 @@ describe("scan screen on the web", () => {
     await open();
     expect(mockCamera).toBeNull();
     expect(mockRequest).not.toHaveBeenCalled();
+    expect(mockReader).not.toHaveBeenCalled(); // nothing to read with: the reader isn't loaded
     expect(screen.getByTestId("scan-note")).toBeTruthy();
+  });
+
+  test("the camera mounts only once the barcode reader is ready; until then Capture takes a photo", async () => {
+    let loaded!: () => void;
+    mockReader.mockReturnValue(new Promise<void>((r) => { loaded = r; }));
+    await open();
+    expect(mockCamera).toBeNull();
+    expect(screen.queryByTestId("scan-note")).toBeNull();
+    await act(async () => { await fireEvent.press(captureLabel()); });
+    expect(ImagePicker.launchCameraAsync).toHaveBeenCalledTimes(1);
+    await act(async () => { loaded(); });
+    expect(mockCamera).not.toBeNull();
+  });
+
+  test("the barcode reader fails to load (wasm missing or blocked): no camera, the reason shown, Capture takes a photo", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockReader.mockRejectedValue(new Error("CompileError: wasm"));
+    await open();
+    expect(mockCamera).toBeNull();
+    expect(screen.getByTestId("scan-note").props.children).toMatch(/barcode reader couldn't load/);
+    expect(warn).toHaveBeenCalledTimes(1);
+    await act(async () => { await fireEvent.press(captureLabel()); });
+    expect(ImagePicker.launchCameraAsync).toHaveBeenCalledTimes(1);
   });
 
   test("secure: camera access asked for once, even when the browser keeps saying it can ask again", async () => {
@@ -201,7 +229,7 @@ describe("expo-camera's web stream", () => {
 });
 
 describe("self-hosted ZXing wasm", () => {
-  // selfHostZxing's lazy import() can't run under Jest (no VM modules): the mapping it hands the library is checked.
+  // prepareBarcodeReader's lazy import() can't run under Jest (no VM modules): the mapping it hands the library is checked.
   test("the polyfill's wasm is loaded from this site, anything else as the library would", () => {
     expect(zxingOverrides.locateFile("zxing_reader.wasm", "https://cdn/")).toBe("/zxing_reader.wasm");
     expect(zxingOverrides.locateFile("other.js", "https://cdn/")).toBe("https://cdn/other.js");

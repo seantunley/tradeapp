@@ -4,7 +4,7 @@ Scope: one shared development instance, synthetic data only, no HA claim. Do not
 
 - Neon: PostgreSQL 18, Frankfurt, `tradeapp-dev`, default branch `development`, direct (not pooler) connection, 0.25–2 CU, suspend after five minutes.
 - Railway: Amsterdam, `tradeapp-api`, 1 replica / 2 vCPU / 4 GB limits, serverless off; project environment development.
-- Vercel: root `mobile`, Other preset, Node 22, build `npx expo export --platform web --output-dir dist --clear`, output `dist`, install from yarn lock. The browser API URL is `https://tradeapp-api-development.up.railway.app` (no slash).
+- Vercel: root `mobile`, Other preset, Node 22, build `yarn build:web` (set by `mobile/vercel.json`: `expo export --platform web --output-dir dist --clear`, then a check that fails the build unless `dist/zxing_reader.wasm`, the web barcode reader's WebAssembly that the install copies into `public/`, is real WebAssembly), output `dist`, install from yarn lock. The browser API URL is `https://tradeapp-api-development.up.railway.app` (no slash).
 - GitHub: main is the reviewed development deployment source. Preview builds must not use the shared API for destructive or billing tests.
 
 ## Railway setup

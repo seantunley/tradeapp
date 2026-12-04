@@ -9,7 +9,7 @@
  * offered: the dealer captures again or enters the details.
  *
  * On the web the same CameraView shows the live camera and reads the PDF417 itself (the browser's BarcodeDetector, or
- * expo-camera's bundled ZXing reader where there is none, e.g. iOS Safari, its wasm served by this site). Browsers give
+ * expo-camera's bundled ZXing reader where there is none, e.g. iOS Safari, its wasm served by this site and loaded before the camera mounts). Browsers give
  * the camera only over https or on localhost; without it, without access, or when the camera fails to start (missing,
  * in use), Capture takes a photo as before and a line says why. Capture uses the web camera only once it is ready.
  *
@@ -33,7 +33,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Tag } from "../ui";
-import { selfHostZxing } from "./zxingWasm";
+import { prepareBarcodeReader } from "./zxingWasm";
 
 const INK = "#F4F4F2";
 const EDGE = "rgba(255,255,255,0.25)";
@@ -90,11 +90,13 @@ export function ScanRedesign() {
   const [cam, setCam] = useState<"starting" | "ready" | "failed">("starting"); // the web camera's state
   const focused = useIsFocused();
   const web = Platform.OS === "web";
+  const [reader, setReader] = useState<"loading" | "ok" | "failed">(web ? "loading" : "ok"); // the web barcode reader
   const possible = cameraPossible();
-  const live = possible && !!permission?.granted && focused && cam !== "failed";
+  const live = possible && !!permission?.granted && focused && cam !== "failed" && reader === "ok";
   const ready = live && (!web || cam === "ready");
   const note = !web || live ? null
     : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
+    : reader === "failed" ? "The barcode reader couldn't load. Capture takes a photo of the disc instead."
     : !possible || String(permission?.status) === "denied" ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead."
     : null;
   // expo-camera's web stream reports ready even after a mount error: a failure stays.
@@ -103,10 +105,20 @@ export function ScanRedesign() {
 
   useEffect(() => {
     clearScan();
-    if (web) selfHostZxing();
     const gen = generation;
     return () => { gen.current += 1; };
-  }, [web]);
+  }, []);
+  // The camera mounts only once the reader is ready, so it never scans with a half-set-up decoder; until then (and if
+  // it fails) Capture takes a photo.
+  useEffect(() => {
+    if (reader !== "loading" || !possible) return;
+    let on = true;
+    prepareBarcodeReader().then(() => { if (on) setReader("ok"); }, (e) => {
+      console.warn("[scan] the barcode reader couldn't load; Capture takes a photo instead", e);
+      if (on) setReader("failed");
+    });
+    return () => { on = false; };
+  }, [reader, possible]);
   const [wasFocused, setWasFocused] = useState(focused);
   if (wasFocused !== focused) { // hidden: start afresh on return (state adjusted while rendering, not in an effect)
     setWasFocused(focused);

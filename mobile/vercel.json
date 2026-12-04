@@ -1,4 +1,5 @@
 {
+  "buildCommand": "yarn build:web",
   "routes": [
     {
       "src": "/(.*)",
