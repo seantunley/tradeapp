@@ -12,7 +12,8 @@ import * as ImagePicker from "expo-image-picker";
 
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: any) => mockFetch(path, init) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer" } }) }));
+let mockUser = { id: "u1", role: "dealer" };
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 let mockFocused = true;
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
@@ -37,7 +38,8 @@ jest.mock("@/src/redesign/scan/WebDiscCamera", () => {
     },
   };
 });
-jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(), launchCameraAsync: jest.fn(async () => ({ canceled: true })), MediaTypeOptions: { Images: "Images" } }));
+jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(async () => ({ canceled: true })), launchCameraAsync: jest.fn(async () => ({ canceled: true })),
+  requestMediaLibraryPermissionsAsync: jest.fn(), MediaTypeOptions: { Images: "Images" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
@@ -77,7 +79,9 @@ beforeEach(() => {
   mockReader.mockReset();
   mockReader.mockResolvedValue(undefined);
   (ImagePicker.launchCameraAsync as any).mockClear();
+  (ImagePicker.launchImageLibraryAsync as any).mockClear();
   mockFocused = true;
+  mockUser = { id: "u1", role: "dealer" };
   mockCamera = null;
   mockPermission = { granted: true, canAskAgain: true, status: "granted" };
 });
@@ -228,6 +232,56 @@ describe("scan screen on the web", () => {
     expect(screen.getByText("Capture")).toBeTruthy(); // not stuck on "Reading…"
     await view.unmount();
     expect(mockCamera).toBeNull();
+  });
+});
+
+describe("Upload photo on the web", () => {
+  const press = () => act(async () => { void fireEvent.press(screen.getByTestId("scan-upload")); }); // the picker may stay open
+  const pickWith = (base64: string) => ({ canceled: false, assets: [{ base64 }] });
+
+  test("the file picker opens (the live camera let go meanwhile), no permission asked, and the photo is read", async () => {
+    const picked = deferred();
+    (ImagePicker.launchImageLibraryAsync as any).mockImplementationOnce(() => picked.promise);
+    mockFetch.mockResolvedValue(GOOD);
+    await open();
+    await press();
+    expect(ImagePicker.requestMediaLibraryPermissionsAsync).not.toHaveBeenCalled();
+    expect(mockCamera).toBeNull();
+    await act(async () => { picked.resolve(pickWith("UEhPVE8=")); });
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ image_base64: "data:image/jpeg;base64,UEhPVE8=" });
+    expect(screen.getByTestId("disc-sheet")).toBeTruthy();
+  });
+
+  test("a photo chosen after the screen was left, or after another account signed in, is never sent", async () => {
+    for (const leave of [() => { mockFocused = false; }, () => { mockUser = { id: "u2", role: "dealer" }; }]) {
+      const picked = deferred();
+      (ImagePicker.launchImageLibraryAsync as any).mockImplementationOnce(() => picked.promise);
+      const view = await open();
+      await press();
+      leave();
+      await view.rerender(<ScanRedesign />);
+      await act(async () => { picked.resolve(pickWith("UEhPVE8=")); });
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("disc-sheet")).toBeNull();
+      await view.unmount();
+      mockFocused = true;
+      mockUser = { id: "u1", role: "dealer" };
+      jest.restoreAllMocks();
+    }
+  });
+
+  test("a photo the server refuses (too large, not an image) is said, and Upload works again", async () => {
+    (ImagePicker.launchImageLibraryAsync as any).mockResolvedValue(pickWith("UEhPVE8="));
+    mockFetch.mockRejectedValueOnce(Object.assign(new Error("That photo is too large."), { status: 413 }));
+    mockFetch.mockResolvedValueOnce(GOOD);
+    await open();
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(screen.queryByTestId("disc-sheet")).toBeNull();
+    expect(screen.getByText("Capture")).toBeTruthy(); // not stuck on "Reading…"
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("disc-sheet")).toBeTruthy();
+    (ImagePicker.launchImageLibraryAsync as any).mockReset();
   });
 });
 

@@ -106,7 +106,7 @@ function Desktop() {
         <Text style={[heading(600), { fontSize: 64, lineHeight: 64, marginTop: 8, letterSpacing: -0.96, color: t.text }]}>Get cover. Give cover.</Text>
       </View>
       <View style={{ flexDirection: "row", gap: 24 }}>
-        {door("up", "Get cover", "Scan the licence disc. TradeAPP values the car and dealers place blind covers.",
+        {door("up", "Get cover", "Scan the licence disc or upload a photo of it. TradeAPP values the car and dealers place blind covers.",
           <Btn kind="primary" size={18} label="Scan licence disc" onPress={() => router.push("/get-cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/get-cover")}
         {c.agent ? door("downArrow", "Give cover", "See cars waiting for cover and place your blind number.",
           <Btn size={18} label="Open cover queue" onPress={() => router.push("/cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/cover")
@@ -144,7 +144,7 @@ function Mobile() {
           <Label size={10} style={{ letterSpacing: 1.4 }}>{c.dealership}</Label>
           <Text style={[heading(600), { fontSize: 38, lineHeight: 38, marginTop: 4, letterSpacing: -0.57, color: t.text }]}>{"Get cover.\nGive cover."}</Text>
         </View>
-        {big("Get cover", "Scan the licence disc", <NavIcon name="getCover" size={26} color={t.onAccent} />, "/scan", true)}
+        {big("Get cover", "Scan or upload a photo", <NavIcon name="getCover" size={26} color={t.onAccent} />, "/scan", true)}
         {c.agent ? big("Give cover", c.giveLine, n(c.waiting), "/cover") : big("Give cover", NO_AGENT, null, "/cover", false, true)}
         {big("My submissions", c.decideLine, n(c.need), "/submissions")}
         <CountsError c={c} />

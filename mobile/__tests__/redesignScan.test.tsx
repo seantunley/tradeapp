@@ -17,7 +17,11 @@ jest.mock("expo-camera", () => ({
   CameraView: (props: any) => { mockCamera = props; return null; },
   useCameraPermissions: () => [mockPermission, jest.fn()],
 }));
-jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(), launchCameraAsync: jest.fn(), MediaTypeOptions: { Images: "Images" } }));
+const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn(),
+  requestMediaLibraryPermissionsAsync: jest.fn<() => Promise<any>>(), MediaTypeOptions: { Images: "Images" } };
+jest.mock("expo-image-picker", () => ({ // read when called: the mocks above aren't set yet when this module loads
+  launchImageLibraryAsync: (o?: any) => mockPicker.launchImageLibraryAsync(o), launchCameraAsync: () => mockPicker.launchCameraAsync(),
+  requestMediaLibraryPermissionsAsync: () => mockPicker.requestMediaLibraryPermissionsAsync(), MediaTypeOptions: { Images: "Images" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
@@ -188,6 +192,29 @@ describe("scan screen", () => {
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-torch")); });
     expect(mockCamera.enableTorch).toBe(true);
     expect(mockCamera.barcodeScannerSettings).toEqual({ barcodeTypes: ["pdf417"] });
+    jest.restoreAllMocks();
+  });
+
+  test("Upload photo opens the system photo picker, no photos permission asked, and reads the picked photo (owner's request)", async () => {
+    mockFetch.mockResolvedValue(GOOD);
+    mockPicker.requestMediaLibraryPermissionsAsync.mockClear();
+    mockPicker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ base64: "AAAA" }] });
+    await open();
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(mockPicker.requestMediaLibraryPermissionsAsync).not.toHaveBeenCalled(); // PHPicker / Android's photo picker need none
+    expect(mockFetch).toHaveBeenCalledWith(DECODE, expect.objectContaining({ body: JSON.stringify({ image_base64: "data:image/jpeg;base64,AAAA" }) }));
+    expect(screen.getByTestId("disc-sheet")).toBeTruthy();
+    jest.restoreAllMocks();
+  });
+
+  test("Upload photo cancelled sends nothing, and Upload works again", async () => {
+    mockPicker.launchImageLibraryAsync.mockReset();
+    mockPicker.launchImageLibraryAsync.mockResolvedValue({ canceled: true, assets: null });
+    await open();
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(decodes()).toBe(0);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(mockPicker.launchImageLibraryAsync).toHaveBeenCalledTimes(2);
     jest.restoreAllMocks();
   });
 

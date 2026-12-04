@@ -141,6 +141,14 @@ export function ScanRedesign() {
     const gen = generation;
     return () => { gen.current += 1; };
   }, []);
+  // Another account: a read or send started for the last one is dropped, and a disc read for it is cleared.
+  useEffect(() => () => {
+    generation.current += 1;
+    reading.current = false;
+    sending.current = false;
+    setBusy(false);
+    setDisc(null);
+  }, [owner]);
   // The camera mounts only once the reader is ready, so it never scans with a half-set-up decoder; until then (and if
   // it fails) Capture takes a photo.
   useEffect(() => {
@@ -181,14 +189,14 @@ export function ScanRedesign() {
   }, [possible, web, permission, requestPermission]);
 
   /** `quiet`: the camera's own barcode reads, which repeat many times a second, retry without a message. */
-  const read = async (work: () => Promise<DiscScan | null>, quiet = false) => {
+  const read = async (work: (current: () => boolean) => Promise<DiscScan | null>, quiet = false) => {
     if (reading.current) return;
     reading.current = true;
     const gen = generation.current;
     let shown = false;
     setBusy(true);
     try {
-      const d = await work();
+      const d = await work(() => gen === generation.current);
       if (gen !== generation.current) return;
       if (usableDisc(d)) {
         shown = true;
@@ -224,18 +232,28 @@ export function ScanRedesign() {
       return decodeRaw(raw, dataUrl(shot?.base64));
     }, true);
   };
-  const capture = () => read(async () => {
+  /** Send the photo for reading, unless it is gone (cancelled) or this scan isn't current any more: Re-scan, the
+   * screen hidden or left, or another account signed in while the camera or picker was open. */
+  const decodeIfCurrent = (b64: string | null | undefined, current: () => boolean) => {
+    const photo = dataUrl(b64 ?? undefined);
+    return photo && current() ? decodePhoto(photo) : Promise.resolve(null);
+  };
+  const capture = () => read(async (current) => {
     if (live && !web) {
       const shot = await cameraRef.current?.takePictureAsync?.({ ...SHOT, quality: 0.8 });
-      const photo = dataUrl(shot?.base64);
-      return photo ? decodePhoto(photo) : null;
+      return decodeIfCurrent(shot?.base64, current);
     }
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 }));
-    const photo = res.canceled ? null : dataUrl(res.assets?.[0]?.base64 ?? undefined);
-    return photo ? decodePhoto(photo) : null;
+    return decodeIfCurrent(res.canceled ? null : res.assets?.[0]?.base64, current);
+  });
+  /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
+   * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
+  const upload = () => read(async (current) => {
+    const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
+    return decodeIfCurrent(res.canceled ? null : res.assets?.[0]?.base64, current);
   });
   /** Open a photo picker. On the web the live camera is let go first (the phone's camera app needs it) and starts
    * again when the picker closes, chosen or cancelled. The picker opens in this same tick: a browser opens one only
@@ -315,6 +333,9 @@ export function ScanRedesign() {
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
           <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
+          <Btn label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
+            accessibilityLabel="Upload a photo of the licence disc from your gallery" style={{ minHeight: 44, borderColor: EDGE }}
+            textStyle={{ color: INK }} testID="scan-upload" />
           <Btn label="Enter details manually" onPress={() => router.replace("/submit" as never)} style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-manual" />
         </View>
