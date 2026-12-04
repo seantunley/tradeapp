@@ -1,6 +1,8 @@
 /** Desktop top bar (README §3, the 1180 frames): logo block, seven menu items, Help pill and avatar, in the 1280 column. */
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { Wordmark } from "@/src/components/brand/Wordmark";
 import { Link, usePathname } from "expo-router";
 
 import { useAuth, type User } from "@/src/context/AuthContext";
@@ -9,16 +11,18 @@ import { MENU, activeKey } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { COLUMN, useTokens } from "./tokens";
 
-const LOGO = { dark: require("../../assets/images/tradeapp-logo-dark.png"), light: require("../../assets/images/tradeapp-logo-light.png") };
-const LOGO_RATIO = 440 / 76;
-
-/** The logo with DEALER PORTAL centred under it: 26 high on the desktop, 22 on the phone. */
+/**
+ * The logo with DEALER PORTAL centred under it, drawn from the brand kit's vector master. Larger than the mockup at
+ * the owner's request (3 December 2026, "still too small"): the mark is 30 high on the desktop and 24 on the phone
+ * (the design had about 20 and 17).
+ */
 export function Logo({ height }: { height: 26 | 22 }) {
   const t = useTokens();
-  const size = height === 26 ? 9.5 : 8.5;
+  const desktop = height === 26;
+  const size = desktop ? 11 : 9.5;
   return (
     <View style={s.logo}>
-      <Image source={LOGO[t.mode]} style={{ height, width: height * LOGO_RATIO }} accessibilityLabel="TradeApp" />
+      <Wordmark height={desktop ? 30 : 24} tone={t.mode === "dark" ? "onDark" : "onLight"} />
       <Text style={[s.portal, { fontSize: size, lineHeight: size, letterSpacing: size * 0.22, color: t.text70 }]}>DEALER PORTAL</Text>
     </View>
   );
@@ -89,7 +93,7 @@ const s = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: COLUMN.barPadX,
   },
-  logo: { alignItems: "center", gap: 4 },
+  logo: { alignItems: "center", gap: 5 },
   portal: body(600),
   menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 15, marginLeft: 6 },
   item: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, borderBottomWidth: 2 },
