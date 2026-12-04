@@ -21,35 +21,39 @@ export function useScanLink(vm: Vm, setLinked: (id: string | null) => void) {
 
   const typed = `${reg ?? ""}|${vin ?? ""}`;
   const sent = !!vm.submittedModalOpen;
-  const [seen, setSeen] = useState({ typed: "|", sent: false, draft: undefined as string | undefined });
-  if (typed !== seen.typed || sent !== seen.sent || draft !== seen.draft) {
-    setSeen({ typed, sent, draft });
+  // `car` counts the cars this form has been given: a take answered for an older one is not applied.
+  const [seen, setSeen] = useState({ typed: "|", sent: false, draft: undefined as string | undefined, link: undefined as string | undefined, car: 0 });
+  if (typed !== seen.typed || sent !== seen.sent || draft !== seen.draft || link !== seen.link) {
+    // Another car: the one just sent, a draft opened, a registration/VIN typed in on Get cover, or a new scan link
+    // (whose old binding ends now, before its own disc arrives).
+    const another = typed !== seen.typed || (sent && !seen.sent) || (!!draft && draft !== seen.draft) || (!!link && link !== seen.link);
+    setSeen({ typed, sent, draft, link, car: seen.car + (another ? 1 : 0) });
     if (typed !== seen.typed) {
       if (reg) vm.setManualLicenseNumber(reg.toUpperCase());
       if (vin) vm.setVin(vin.toUpperCase());
     }
-    // Another car: the one just sent, a draft opened, or a registration/VIN typed in on Get cover.
-    if (typed !== seen.typed || (sent && !seen.sent) || (draft && draft !== seen.draft)) setLinked(null);
+    if (another) setLinked(null);
   }
 
   // One take per link, however often the effect runs (a re-render, React's dev double-run): the request is kept
   // and its answer applied once, by a run still current, and only to the form it was asked for (the epoch).
-  const taking = useRef<{ link: string; epoch: number; reply: Promise<any> } | null>(null);
+  const taking = useRef<{ link: string; epoch: number; car: number; reply: Promise<any> } | null>(null);
   const applied = useRef<string | null>(null);
-  const fill = useRef({ apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, epoch: vm.formEpoch, setLinked });
-  useEffect(() => { fill.current = { apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, epoch: vm.formEpoch, setLinked }; });
+  const fill = useRef({ apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, epoch: vm.formEpoch, car: seen.car, setLinked });
+  useEffect(() => { fill.current = { apply: vm.applyLicenseDiskParsed, setLicenseDisk: vm.setLicenseDisk, epoch: vm.formEpoch, car: seen.car, setLinked }; });
   useEffect(() => {
     if (!link) return;
     if (taking.current?.link !== link) {
-      taking.current = { link, epoch: fill.current.epoch.current, reply: apiFetch(`/api/scan-links/${link}/take`, { method: "POST" }) };
+      taking.current = { link, epoch: fill.current.epoch.current, car: fill.current.car,
+        reply: apiFetch(`/api/scan-links/${link}/take`, { method: "POST" }) };
     }
     const asked = taking.current;
     let live = true;
     asked.reply.then((r: any) => {
       if (!live || applied.current === link) return;
       applied.current = link;
-      const { apply, setLicenseDisk, epoch, setLinked: bind } = fill.current;
-      if (epoch.current !== asked.epoch) {
+      const { apply, setLicenseDisk, epoch, car, setLinked: bind } = fill.current;
+      if (epoch.current !== asked.epoch || car !== asked.car) {
         toast.warning("Scanned disc not filled in", "The form was cleared or replaced while it was on its way. Send a new scan link from Get cover.");
         return;
       }
