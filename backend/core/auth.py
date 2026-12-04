@@ -10,7 +10,7 @@ import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException, Query, Request
 
 from core import jwt_keys
-from core.config import JWT_EXPIRES_IN, logger
+from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
 
 
@@ -123,7 +123,12 @@ def recent_strong_auth(token: str) -> bool:
     except Exception:
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
-    return fresh and bool(SECOND_FACTORS & set(claims.get("amr") or []))
+    return fresh and (mfa_test_off(claims.get("email")) or bool(SECOND_FACTORS & set(claims.get("amr") or [])))
+
+
+def mfa_test_off(email: Optional[str]) -> bool:
+    """Testing only (core.config.MFA_TEST_OFF): this account signs in without a second factor."""
+    return MFA_TEST_OFF and (not MFA_TEST_OFF_EMAILS or (email or "").strip().lower() in MFA_TEST_OFF_EMAILS)
 
 
 def _epoch(user: dict) -> int:
@@ -289,6 +294,8 @@ def is_manager(user: dict) -> bool:
 
 def second_factor_required(user: dict) -> bool:
     """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app."""
+    if mfa_test_off(user.get("email")):
+        return False
     return user.get("role") == "admin" or is_manager(user) or bool(user.get("dealer_group_id"))
 
 

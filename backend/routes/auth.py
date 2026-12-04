@@ -39,7 +39,7 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
-                       hash_password, is_cover_agent, is_manager, needs_rehash, password_version,
+                       hash_password, is_cover_agent, is_manager, mfa_test_off, needs_rehash, password_version,
                        sign_download_grant, validate_new_password, verify_password)
 from core import jwt_keys
 from core.config import logger
@@ -154,7 +154,8 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     await login_guard.clear(f"mfa:{user['id']}")
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"), details={"method": method})
+                            dealership_id=user.get("dealership_id"),
+                            details={"method": method, **({"mfa_test_off": True} if mfa_test_off(user.get("email")) else {})})
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None
