@@ -144,8 +144,7 @@ async def order_submission_report(
         shown = (sub.get("make_name") or sub.get("make") or "").strip()
         if shown.upper() not in [s.upper() for s in supported_makes]:
             raise HTTPException(400, f"{catalog.get('name') or 'This report'} isn't available for "
-                                     f"{shown or 'this'} vehicles: our data provider doesn't cover that make. "
-                                     "Nothing was ordered or charged.")
+                                     f"{shown or 'this'} vehicles. Nothing was ordered or charged.")
 
     if payload.type not in _LIVE_SUBMISSION_REPORTS:
         # The remaining catalogue types only had a mock generator behind them: never sell mock data.

@@ -127,8 +127,29 @@ def test_outvin_for_a_make_it_doesnt_cover_says_so_and_calls_nothing(monkeypatch
 
     status, detail, orders = run(monkeypatch, scenario)
     assert status == 400 and orders == 0
-    assert detail == ("Factory Options isn't available for Suzuki vehicles: our data provider doesn't cover that make. "
-                      "Nothing was ordered or charged.")
+    assert detail == "Factory Options isn't available for Suzuki vehicles. Nothing was ordered or charged."
+
+
+def test_vin_reports_for_a_make_not_covered_say_so_and_order_nothing(monkeypatch):
+    import routes.vin_reports as vr
+
+    async def never(_vin):
+        raise AssertionError("OutVIN must not be called for a make it doesn't cover")
+    monkeypatch.setattr(vr, "fetch_outvin_spec", never)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        order = {"make": "Suzuki", "vin": "JSAGJB74V00164500", "report_type": "outvin"}
+        refused = await api.post("/api/vin-reports/order", headers=a, json=order)
+        monkeypatch.setitem(vr._catalog_entry("outvin"), "supports", lambda _make: 1 / 0)  # the check itself fails
+        unchecked = await api.post("/api/vin-reports/order", headers=a, json={**order, "make": "Toyota"})
+        return refused, unchecked, await db.vin_report_orders.count_documents({})
+
+    refused, unchecked, orders = run(monkeypatch, scenario)
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "OEM Spec Decode isn't available for Suzuki vehicles. Nothing was ordered or charged."
+    assert unchecked.status_code == 500 and "couldn't check" in unchecked.json()["detail"]  # never "not covered"
+    assert orders == 0
 
 
 def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
@@ -141,6 +162,12 @@ def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
     assert spec["status"] == "not_found"
     assert "Nothing was charged" in spec["error"] and "make it doesn't cover" in spec["error"] and "503" in spec["error"]
+
+    async def unreachable(_vin):
+        return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": -1}
+    monkeypatch.setattr(outvin, "_fetch_raw", unreachable)
+    spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
+    assert spec["error"] == "OutVIN couldn't be reached just now. Nothing was charged. Try again in a few minutes."
 
 
 def test_every_admin_route_refuses_dealers(monkeypatch):

@@ -226,16 +226,15 @@ async def order_vin_report(
     entry = _catalog_entry(payload.report_type)
     if not entry:
         raise HTTPException(400, f"Unknown report_type '{payload.report_type}'.")
-    unsupported = (f"{entry['label']} isn't available for {make} vehicles: our data provider doesn't cover that make. "
-                   "Nothing was ordered or charged.")
     try:
         if not entry["supports"](make):
-            raise HTTPException(400, unsupported)
+            raise HTTPException(400, f"{entry['label']} isn't available for {make} vehicles. Nothing was ordered or charged.")
     except HTTPException:
         raise
-    except Exception as e:
-        logger.warning("vin_reports: supports() raised for make=%s: %s", make, e)
-        raise HTTPException(400, unsupported)
+    except Exception:  # the check itself failed: say so, rather than claim the make isn't covered
+        logger.exception("vin_reports: could not check whether %s covers make=%s", payload.report_type, make)
+        raise HTTPException(500, f"TradeAPP couldn't check whether {entry['label']} is available for {make} vehicles. "
+                                 "Nothing was ordered or charged. Try again.")
 
     order_id = str(uuid.uuid4())
     now = now_utc()
