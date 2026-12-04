@@ -65,6 +65,9 @@ def test_the_notice_worker_sleeps_until_there_is_something_to_send(monkeypatch):
         from core import notify_outbox
         monkeypatch.setattr(notify_outbox, "db", db)
         monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+        # A whole six hours to the shared wake-up, whatever the clock says: run minutes before 00:00, 06:00, 12:00
+        # or 18:00 UTC, the real one would cap every wait below the 10-minute retry this test checks.
+        monkeypatch.setattr(economy, "until_shared_wake", lambda now=None: SIX_HOURS)
         await docstore.prepare(db, [notify_outbox.COLL])
         idle = await notify_outbox._next_wait()
         monkeypatch.setattr(notify_outbox, "_wake", asyncio.Event())
@@ -145,6 +148,7 @@ def test_the_worker_itself_sleeps_wakes_on_commit_and_on_a_retry(monkeypatch):
     async def scenario(db, governance):
         import docstore
         monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+        monkeypatch.setattr(economy, "until_shared_wake", lambda now=None: SIX_HOURS)  # whatever the clock says
         outbox, drains, task = _worker(monkeypatch, db, every_s=0.05)
         await docstore.prepare(db, [outbox.COLL])
         try:
