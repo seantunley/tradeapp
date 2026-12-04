@@ -86,7 +86,8 @@ To stop counting a dealership, take its id out of `LAGO_TRIAL_DEALERSHIPS` and r
   - Postgres: 1 / 1;
   - Redis: 0.5 / 0.5.
 
-  Measured idle use is about 1.25 GB of memory in total and almost no CPU: roughly USD 14 a month at Railway's usage rates.
+  Measured idle use is about 1.25 GB of memory in total and almost no CPU: roughly USD 14 a month at Railway's usage rates. At their caps all month, the services could not pass about USD 140.
+- **Pausing:** stopping each service's deployment in Railway stops the compute charges. The Postgres and Redis volumes keep Lago's data, settings and admin login; only that storage is charged (cents). To resume, redeploy Postgres and Redis first, then the API, worker, clock and web screen. While Lago is paused, this module's passes fail and are retried on the next pass; the app is unaffected, and the cursor only moves once Lago accepts the events, so nothing is lost. The trial was paused on 4 December 2026 until testing starts.
 
 **Checked live on 4 December 2026:**
 - the API's health check answers v1.57.0;
