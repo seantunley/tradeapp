@@ -195,25 +195,26 @@ describe("scan screen", () => {
     jest.restoreAllMocks();
   });
 
-  test("Upload photo asks for the photos permission, then reads the picked photo (owner's request)", async () => {
+  test("Upload photo opens the system photo picker, no photos permission asked, and reads the picked photo (owner's request)", async () => {
     mockFetch.mockResolvedValue(GOOD);
-    mockPicker.requestMediaLibraryPermissionsAsync.mockResolvedValue({ granted: true });
+    mockPicker.requestMediaLibraryPermissionsAsync.mockClear();
     mockPicker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ base64: "AAAA" }] });
     await open();
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
-    expect(mockPicker.requestMediaLibraryPermissionsAsync).toHaveBeenCalled();
+    expect(mockPicker.requestMediaLibraryPermissionsAsync).not.toHaveBeenCalled(); // PHPicker / Android's photo picker need none
     expect(mockFetch).toHaveBeenCalledWith(DECODE, expect.objectContaining({ body: JSON.stringify({ image_base64: "data:image/jpeg;base64,AAAA" }) }));
     expect(screen.getByTestId("disc-sheet")).toBeTruthy();
     jest.restoreAllMocks();
   });
 
-  test("Upload photo without the photos permission opens nothing", async () => {
-    mockPicker.requestMediaLibraryPermissionsAsync.mockResolvedValue({ granted: false });
-    mockPicker.launchImageLibraryAsync.mockClear();
+  test("Upload photo cancelled sends nothing, and Upload works again", async () => {
+    mockPicker.launchImageLibraryAsync.mockReset();
+    mockPicker.launchImageLibraryAsync.mockResolvedValue({ canceled: true, assets: null });
     await open();
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
-    expect(mockPicker.launchImageLibraryAsync).not.toHaveBeenCalled();
     expect(decodes()).toBe(0);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
+    expect(mockPicker.launchImageLibraryAsync).toHaveBeenCalledTimes(2);
     jest.restoreAllMocks();
   });
 
