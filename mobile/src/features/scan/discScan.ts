@@ -121,7 +121,9 @@ export async function takeScannedDisc(owner: string | null | undefined): Promise
   if (!p && buf) { try { p = decodeLicenseDisk(buf); } catch { p = null; } }
   // A short string with no disc separators is a bare VIN.
   const vin = p?.vin || (buf && buf.length >= 6 && buf.length <= 25 && !buf.includes("%") ? buf : "");
-  return { vin: String(vin).toUpperCase(), make: String(p?.make || "").trim(), plate: String(p?.licenseNumber || p?.licenceNo || p?.registration || "").toUpperCase() };
+  // The plate is the licence number only: `registration` is the server's legacy alias for the eNaTIS register
+  // number (#273), and a wrong plate silently fails the NaTIS lookup where an empty one asks the dealer.
+  return { vin: String(vin).toUpperCase(), make: String(p?.make || "").trim(), plate: String(p?.licenseNumber || p?.licenceNo || "").toUpperCase() };
 }
 
 /** Where a finished scan goes back to: attaching a disc to a car, Submit, or a new VIN report (null: just go back). */

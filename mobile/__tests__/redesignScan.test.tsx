@@ -39,7 +39,7 @@ jest.mock("react-native-svg", () => {
 jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
 
 // eslint-disable-next-line import/first
-import { clearScan, decodePhoto, endScanSession, stashScan, takeScan, usableDisc } from "@/src/features/scan/discScan";
+import { clearScan, decodePhoto, endScanSession, stashScan, takeScan, takeScannedDisc, usableDisc } from "@/src/features/scan/discScan";
 // eslint-disable-next-line import/first
 import { storage } from "@/src/utils/storage";
 // eslint-disable-next-line import/first
@@ -68,6 +68,17 @@ async function open() {
 }
 /** Let queued storage work (the hand-over queue) finish. */
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+describe("plate for a VIN report (#273)", () => {
+  test("is the licence number, never the register number (the server's legacy `registration`)", async () => {
+    const base = { raw: "%MVL1CC%", photo: "data:image/jpeg;base64,AA" };
+    const to = { owner: "u1", target: "vinReports" };
+    await stashScan({ ...base, parsed: { vin: "X1", registration: "CKD125X", registerNumber: "CKD125X" } as any }, to);
+    expect((await takeScannedDisc("u1"))?.plate).toBe(""); // left empty: the dealer types it
+    await stashScan({ ...base, parsed: { vin: "X1", licenseNumber: "jx52llgp", registration: "CKD125X" } as any }, to);
+    expect((await takeScannedDisc("u1"))?.plate).toBe("JX52LLGP");
+  });
+});
 
 describe("hand-over storage", () => {
   const scan = { raw: "%MVL1CC%", parsed: { vin: "X1" } as any, photo: "data:image/jpeg;base64,AA" };
