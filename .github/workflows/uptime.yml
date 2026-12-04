@@ -21,10 +21,13 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 7
     env:
       API_URL: ${{ vars.UPTIME_API_URL || 'https://tradeapp-api-development.up.railway.app' }}
       WEB_URL: ${{ vars.UPTIME_WEB_URL || 'https://tradeapp-dev.vercel.app' }}
+      # Set only once the API Worker route is deployed. This gated endpoint catches
+      # a mismatched origin secret; the exempt /live probe cannot detect that.
+      EDGE_API_URL: ${{ vars.UPTIME_EDGE_API_URL }}
       OWNER: ${{ github.repository_owner }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -33,10 +36,23 @@ jobs:
         id: probe
         run: |
           down=""
-          for url in "$API_URL/api/operations/live" "$WEB_URL/"; do
+          probe_body=$(mktemp)
+          trap 'rm -f "$probe_body"' EXIT
+          edge_probe=""
+          urls=("${API_URL%/}/api/operations/live" "${WEB_URL%/}/")
+          if [ -n "$EDGE_API_URL" ]; then
+            edge_probe="${EDGE_API_URL%/}/api/app-config"
+            urls+=("$edge_probe")
+          fi
+          for url in "${urls[@]}"; do
             code=000
             for attempt in 1 2 3; do
-              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$url" || true)
+              code=$(curl -sS -o "$probe_body" -w '%{http_code}' --max-time 20 "$url" || true)
+              if [ "$code" = 200 ] && [ "$url" = "$edge_probe" ]; then
+                # An old/misrouted Worker may serve the SPA with HTTP 200.
+                jq -e 'type == "object" and (.latest_version | type == "string") and (.min_app_version | type == "string")' \
+                  "$probe_body" >/dev/null 2>&1 || code="invalid-api-response"
+              fi
               [ "$code" = 200 ] && break
               sleep 15
             done
