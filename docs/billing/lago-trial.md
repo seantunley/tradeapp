@@ -79,7 +79,14 @@ To stop counting a dealership, take its id out of `LAGO_TRIAL_DEALERSHIPS` and r
   - `Redis` is Railway's managed Redis, password-protected.
 - **Public addresses:** only the API and the web screen have one, both HTTPS. Postgres and Redis are reachable on Railway's private network only (no TCP proxy).
 - **Settings:** public sign-up off (`LAGO_DISABLE_SIGNUP=true`); the Sidekiq web panel off; telemetry off; PDF generation off. The first organisation and its admin are created from settings at start-up (`LAGO_CREATE_ORG`). Every secret was generated once and lives only in Railway's variables.
-- **Cost cap:** each service has a CPU and memory limit (API and worker 1 vCPU / 1 GB, clock and web screen 0.5 / 0.5, Postgres 1 / 1, Redis 0.5 / 0.5).
+- **Cost cap:** each service has a CPU and memory limit:
+  - API and worker: 1 vCPU / 1 GB;
+  - clock: 0.5 vCPU / 1 GB (it peaks near 0.9 GB while starting);
+  - web screen: 0.5 / 0.5;
+  - Postgres: 1 / 1;
+  - Redis: 0.5 / 0.5.
+
+  Measured idle use is about 1.25 GB of memory in total and almost no CPU: roughly USD 14 a month at Railway's usage rates.
 
 **Checked live on 4 December 2026:**
 - the API's health check answers v1.57.0;
