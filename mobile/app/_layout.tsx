@@ -13,7 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
-import { apiFetch } from "@/src/api";
+import { openPendingPushEvent, openPushEvent } from "@/src/features/notifications/pushOpen";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
@@ -137,6 +137,15 @@ function RootNavigation() {
     }
   }, [user, loading, segments, router]);
 
+  // A notification tapped while signed out opens right after the sign-in, once the redirect above has settled.
+  useEffect(() => {
+    if (loading || !user) return;
+    const t = setTimeout(() => {
+      void openPendingPushEvent((url) => (url.startsWith("http") ? Linking.openURL(url) : router.push(url as any)));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [user?.id, loading, router]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }
 
@@ -172,18 +181,9 @@ export default function RootLayout() {
   useEffect(() => {
     // A notification carries only an event id. Its details come from the server with the current session, so a
     // notification delivered late, or to a phone or browser now signed in as someone else, opens nothing (#37 RR-7).
-    const openEvent = async (eventId: unknown) => {
-      if (!eventId) return;
-      try {
-        const ev = await apiFetch(`/api/push/events/${encodeURIComponent(String(eventId))}`);
-        const url = ev?.action_url;
-        if (typeof url !== "string" || !url) return;
-        if (url.startsWith("http")) Linking.openURL(url);
-        else router.push(url as any);
-      } catch {
-        // not for the account signed in now, or no longer available: nothing to open
-      }
-    };
+    // Signed out (or the session ran out): kept and opened right after the next sign-in (pushOpen.ts).
+    const openEvent = (eventId: unknown) =>
+      openPushEvent(eventId, (url) => (url.startsWith("http") ? Linking.openURL(url) : router.push(url as any)));
     if (Platform.OS === "web") {
       // Web push (#178): the service worker opens the app with ?push_event=<id>, or messages an open window.
       if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
