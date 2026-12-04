@@ -92,6 +92,23 @@ def _apns_jwt() -> str | None:
     return _apns["token"]
 
 
+# Android paints the status-bar icon as a white silhouette (the app's notification-icon.png, app.json); the colour
+# goes on the accent and, for the full-colour logo, the notification's image: shown as a thumbnail beside the text,
+# larger when expanded. FCM has no large-icon field. The image must be a public https URL (the Vercel address sits
+# behind its sign-in, so it is a setting of its own); unset, notifications carry no image.
+ANDROID_ACCENT = "#B0F800"
+
+
+def _push_image_url() -> str | None:
+    url = (os.environ.get("PUSH_IMAGE_URL") or "").strip()
+    return url if url.startswith("https://") and len(url) <= 500 else None
+
+
+def _android(image: str | None) -> dict:
+    notification = {"color": ANDROID_ACCENT, **({"image": image} if image else {})}
+    return {"priority": "high", "notification": notification}
+
+
 async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | str | None:
     auth = await asyncio.to_thread(_fcm_token)
     if not auth:
@@ -102,7 +119,7 @@ async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str
         "token": token,
         "notification": {"title": title, "body": body},
         "data": {k: str(v) for k, v in {**data, "title": title, "message": body, "body": json.dumps(data)}.items()},
-        "android": {"priority": "high"},
+        "android": _android(_push_image_url()),
     }}
     r = await client.post(f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
                           headers={"Authorization": f"Bearer {access}"}, json=payload)
