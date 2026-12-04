@@ -26,6 +26,8 @@ const ICONS = {
   bell: [["p", "M10.268 21a2 2 0 0 0 3.464 0"], ["p", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"]],
   x: [["p", "M18 6 6 18"], ["p", "m6 6 12 12"]],
   bookmark: [["p", "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"]],
+  up: [["p", "M12 19V5M5 12l7-7 7 7"]],
+  downArrow: [["p", "M12 5v14M19 12l-7 7-7-7"]],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICONS;
