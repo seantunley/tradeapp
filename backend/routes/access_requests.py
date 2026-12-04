@@ -33,7 +33,7 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 ROLES = ("Dealer principal", "Used car manager", "Sales executive")
 PER_ADDRESS_PER_DAY, PER_EMAIL_PER_DAY, ALL_PER_DAY = 5, 2, 200
-RETENTION_DAYS = 180  # proposed; the owner to confirm (#241)
+RETENTION_DAYS = 180  # the owner confirmed 180 days (#226)
 OUTBOX_PREFIX = "access-request:"
 
 
