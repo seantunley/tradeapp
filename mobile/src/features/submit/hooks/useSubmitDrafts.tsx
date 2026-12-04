@@ -273,8 +273,10 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       // Refresh the inline drafts list so the new entry appears immediately.
       reloadDrafts();
       toast.success("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
+      return true; // saved and the form cleared
     } catch (e: any) {
       toast.error("Couldn't save the draft", e);
+      return false;
     } finally {
       setSavingDraft(false);
     }
