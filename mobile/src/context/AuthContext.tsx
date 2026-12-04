@@ -23,10 +23,11 @@ export type User = {
   dealership_id?: string | null;
   referral_code?: string | null;
   referred_by?: string | null;
-  dealership?: { id: string; name: string; address?: string; active?: boolean } | null;
+  /** `province` is set by admin; the dealership's cars show it (#211). */
+  dealership?: { id: string; name: string; address?: string; active?: boolean; province?: string | null } | null;
   // Dealer groups: a group manager's dealerships (home first), and the group for the switcher.
   dealership_ids?: string[];
-  dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string }[] } | null;
+  dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string; province?: string | null }[] } | null;
 };
 
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */

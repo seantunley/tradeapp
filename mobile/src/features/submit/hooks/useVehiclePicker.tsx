@@ -35,6 +35,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setOptions,
     setVariantYearRange,
     params,
+    bumpForm,
   } = prev;
   // Fetch options with current filters applied. Called before opening each wheel.
   const fetchOptions = useCallback(async (partial: Partial<Record<string, any>>) => {
@@ -126,6 +127,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   // before the dealer opens Make / Fuel / Year themselves.
   const [pendingScannedMake, setPendingScannedMake] = useState<string | null>(null);
   const applyLicenseDiskParsed = useCallback((parsed: LicenseDiskInfo | null) => {
+    bumpForm();
     setLicenseDiskInfo(parsed);
     if (!parsed) return;
     // Resolve the vehicle's NUMBER PLATE off the parsed disc.
@@ -174,7 +176,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
         fetchOptions({}).catch(() => {});
       }
     }
-  }, [options.makes, fetchOptions]);
+  }, [options.makes, fetchOptions, bumpForm]);
   // Reconcile a stashed scanned make against the catalogue once it
   // loads. Runs on every `options.makes` update. If a case-insensitive
   // match is found and the user hasn't already overridden Make with

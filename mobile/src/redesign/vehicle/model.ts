@@ -37,6 +37,7 @@ export const titleOf = (sub: any) =>
 
 /** The four 1-10 condition ratings as one word, on the scale the TransUnion lookup uses (kredo_support.py). */
 export function conditionLabel(sub: any): string | null {
+  if (sub?.overall_condition) return sub.overall_condition; // the dealer's own word from Submit (#211)
   const scores = ["mechanical_condition", "cosmetic_condition", "interior_condition", "history_condition"]
     .map((k) => sub?.[k]).filter((v) => typeof v === "number");
   if (!scores.length) return null;

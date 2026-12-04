@@ -168,7 +168,7 @@ export function Recon({ sub }: { sub: any }) {
     <Section title="Reconditioning estimate" right={<Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text>}>
       {items.length ? items.map((r, i) => (
         <View key={i} style={[s.kv, { borderBottomColor: t.divider }]}>
-          <Text style={[body(400), s.l13, { color: t.text }]}>{r?.category}{r?.label && r.label !== r.category ? <Text style={{ color: t.muted }}>{` · ${r.label}`}</Text> : null}</Text>
+          <Text style={[body(400), s.l13, { color: t.text }]}>{r?.category}{r?.area || (r?.label && r.label !== r.category) ? <Text style={{ color: t.muted }}>{` · ${r.area || r.label}`}</Text> : null}</Text>
           <Text style={[body(500), s.l13, { color: t.text }]}>{rand(Number(r?.amount_zar) || 0)}</Text>
         </View>
       )) : <Text style={[body(400), s.l13, { color: t.muted }]}>No reconditioning listed.</Text>}

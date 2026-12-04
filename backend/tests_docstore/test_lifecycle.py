@@ -48,6 +48,31 @@ def test_submission_lifecycle_and_admin_pricing(monkeypatch):
     assert r["other dealer"] in (403, 404)
 
 
+def test_overall_condition_and_recon_area(monkeypatch):
+    """#211 Submit wizard: the dealer's Overall word and each recon line's area are stored and reach other dealers;
+    an area is one short line, never markup. An unseen car has no Overall word."""
+    from core import cover_view
+    seen = {**CAR, "unseen": False, "service_history": "Partial Service History", "overall_condition": "Very good",
+            "reconditioning_items": [{"category": "Bodywork", "area": " Rear <b>bumper ", "amount_zar": 3800}]}
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        sid = (await api.post("/api/submissions", headers=a, json=seen)).json()["id"]
+        long = (await api.post("/api/submissions", headers=a, json={**seen, "reconditioning_items": [
+            {"category": "Tyres", "area": "x" * 61, "amount_zar": 1}]})).status_code
+        unseen = (await api.post("/api/submissions", headers=a, json={**CAR, "overall_condition": "Fair"})).json()["id"]
+        return (await db.submissions.find_one({"id": sid}), long, await db.submissions.find_one({"id": unseen}))
+
+    stored, long, unseen = run(monkeypatch, scenario)
+    assert stored["overall_condition"] == "Very good"
+    assert stored["reconditioning_items"][0]["area"] == "Rear ‹b›bumper"
+    agent = cover_view.for_cover_agent(stored)
+    assert agent["overall_condition"] == "Very good" and agent["reconditioning_items"][0]["area"] == "Rear ‹b›bumper"
+    assert long == 422 and unseen["overall_condition"] is None
+
+
 def test_cover_offer_gating(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
