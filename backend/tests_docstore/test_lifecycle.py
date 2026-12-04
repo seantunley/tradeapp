@@ -192,6 +192,49 @@ def test_access_request_limits_hold_in_parallel(monkeypatch):
     assert r["stored"] == 200 and r["emails"] == r["before"] + 3 == 5 + 2 + 3
 
 
+def test_support_feedback(monkeypatch):
+    """#211 step 8: feedback is emailed to support with who sent it, escaped; signed-in dealers only (#242: others get
+    403); the daily quota is one database row per dealer per day, so simultaneous sends can't pass it, and old rows are
+    deleted; a failed delivery is 502."""
+    sent = []
+
+    async def fake_send(**kw):
+        sent.append(kw)
+        return kw["to"] != "fail"
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        from datetime import datetime, timezone
+        from core import util
+        from routes import support
+        monkeypatch.setattr(util, "send_email", fake_send)
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A"}}})
+
+        def post(who, message="Hello there"):
+            return api.post("/api/support/feedback", headers=auth(tokens[who]), json={"message": message})
+        r = {"anon": (await api.post("/api/support/feedback", json={"message": "Hello there"})).status_code}
+        r["ok"] = (await api.post("/api/support/feedback", headers=auth(tokens["a"]),
+                                  json={"message": "Add <dark> mode\nplease", "page": "/support"})).status_code
+        r["empty"] = (await post("a", " ")).status_code
+        r["admin"] = (await post("admin")).status_code
+        await db.support_feedback_quota.insert_one({"id": "ub:2000-01-01", "user_id": "ub", "day": "2000-01-01", "count": 3})
+        today = datetime.now(timezone.utc).date().isoformat()
+        await db.support_feedback_quota.update_one({"id": f"ua:{today}"}, {"$set": {"count": support.PER_DAY - 2}})
+        r["burst"] = sorted(p.status_code for p in await asyncio.gather(*(post("a") for _ in range(5))))
+        r["count"] = (await db.support_feedback_quota.find_one({"id": f"ua:{today}"}))["count"]
+        r["old row"] = await db.support_feedback_quota.count_documents({"day": "2000-01-01"})
+        monkeypatch.setattr(support, "SUPPORT_EMAIL", "fail")
+        r["undelivered"] = (await post("b")).status_code
+        return r
+
+    r = run(monkeypatch, scenario)
+    from routes.support import PER_DAY
+    assert (r["anon"], r["ok"], r["empty"], r["admin"]) == (401, 200, 422, 403)
+    assert r["burst"] == [200, 200, 429, 429, 429] and r["count"] == PER_DAY  # five at once, two places left
+    assert r["old row"] == 0 and r["undelivered"] == 502
+    assert sent[0]["subject"] == "App feedback from Ann A" and "Add &lt;dark&gt; mode<br>please" in sent[0]["html"]
+
+
 def test_cover_offer_gating(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
