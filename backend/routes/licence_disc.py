@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import os
 import re
 import time
@@ -272,7 +273,9 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
 
         # ---- Stage 1: PDF-417 barcode decode (on a worker thread, a bounded number at once: CPU and memory) ----
         # A photo too large or not an image is refused here (413/422), before the text reader.
-        raw = await _in_decoder(_decode_barcode, img_bytes, DECODE_BUDGET_S, metrics)
+        # Measured (the scanner's route): which pass read it and the photo's size go into `metrics`.
+        decode = _decode_barcode if metrics is None else functools.partial(_decode_barcode, info=metrics)
+        raw = await _in_decoder(decode, img_bytes)
 
         # ---- Stage 2: LLM vision OCR fallback ----
         if not raw and not GEMINI_ENABLED:

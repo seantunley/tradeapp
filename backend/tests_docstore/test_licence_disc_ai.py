@@ -44,7 +44,7 @@ def test_model_from_settings_and_a_refused_model_says_unavailable(monkeypatch):
     ld = decoder()
     from services import ai_settings
     monkeypatch.setattr(ld, "GEMINI_ENABLED", True)
-    monkeypatch.setattr(ld, "_decode_barcode", lambda b, *_: None)
+    monkeypatch.setattr(ld, "_decode_barcode", lambda b: None)
     monkeypatch.setattr(ld, "_reported_models", set())
     logged, asked = [], []
     monkeypatch.setattr(ld.logger, "error", lambda *a: logged.append(a))
@@ -78,7 +78,7 @@ def test_model_from_settings_and_a_refused_model_says_unavailable(monkeypatch):
 def test_register_top_up_uses_the_shrunken_photo_and_is_time_boxed(monkeypatch):
     from PIL import Image
     ld = decoder()
-    monkeypatch.setattr(ld, "_decode_barcode", lambda b, *_: "%raw%")
+    monkeypatch.setattr(ld, "_decode_barcode", lambda b: "%raw%")
     monkeypatch.setattr(ld, "_parse_license_disk_string", lambda raw: {"vin": "AHTFR22G406012345"})
     sizes = []
 
@@ -178,7 +178,7 @@ def test_a_text_read_vin_needs_confirmation_and_its_maker_code_is_checked(monkey
     assert wmi_matches_make("AHTFR22G406012345", None) is None
 
     ld = decoder()
-    monkeypatch.setattr(ld, "_decode_barcode", lambda b, *_: None)
+    monkeypatch.setattr(ld, "_decode_barcode", lambda b: None)
 
     def disc(make):
         async def answer(chat, message):
