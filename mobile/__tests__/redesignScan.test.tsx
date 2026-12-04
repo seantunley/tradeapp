@@ -17,7 +17,7 @@ jest.mock("expo-camera", () => ({
   CameraView: (props: any) => { mockCamera = props; return null; },
   useCameraPermissions: () => [mockPermission, jest.fn()],
 }));
-jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(), MediaTypeOptions: { Images: "Images" } }));
+jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(), launchCameraAsync: jest.fn(), MediaTypeOptions: { Images: "Images" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
