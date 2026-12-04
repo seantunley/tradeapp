@@ -41,7 +41,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
                 best={i === 0}
                 valuation={x.valuation}
                 now={now}
-                pickable={open}
+                pickable={open && c.status !== "expired"}
                 selected={open && o.draft.outcome === "done" && o.chosen?.key === c.id}
                 onPick={() => o.setDraft({ outcome: "done", buyer: c.id, final: null })}
               />

@@ -29,7 +29,7 @@ from __future__ import annotations
 import uuid
 
 from pymongo.errors import DuplicateKeyError
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -41,6 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core.cover_expiry import cover_expires_at
 from core import cover_view
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
@@ -307,21 +308,6 @@ class CoverOfferIn(BaseModel):
     note: Optional[str] = Field(default=None, max_length=COVER_NOTE_MAX)
     # The cover's terms, chosen on Give cover (dealer portal redesign #211). Older covers count as subject to view.
     terms: Literal["subject_to_view", "firm"] = "subject_to_view"
-
-
-# A cover stays open 14 days from when its dealer last placed it (README §5; #211).
-COVER_OPEN_DAYS = 14
-
-
-def cover_expires_at(cover: dict) -> Optional[str]:
-    placed = cover.get("updated_at") or cover.get("created_at")
-    try:
-        at = datetime.fromisoformat(placed)
-    except (TypeError, ValueError):
-        return None
-    if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
-    return (at + timedelta(days=COVER_OPEN_DAYS)).isoformat()
 
 
 @router.post("/submissions/{sub_id}/covers")

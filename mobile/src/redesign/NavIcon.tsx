@@ -19,6 +19,7 @@ const ICONS = {
   help: [["c", 12, 12, 10], ["p", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"], ["p", "M12 17h.01"]],
   chevron: [["p", "m9 18 6-6-6-6"]],
   back: [["p", "m15 18-6-6 6-6"]],
+  clock: [["c", 12, 12, 10], ["p", "M12 6v6l4 2"]],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICONS;

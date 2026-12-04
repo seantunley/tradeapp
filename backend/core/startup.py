@@ -222,6 +222,8 @@ async def _seed_and_migrate():
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
+    from core import cover_expiry
+    cover_expiry.start(_BACKGROUND)  # #211: covers close after 14 days, and both dealers are told
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

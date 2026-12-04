@@ -204,7 +204,7 @@ BUYER_KINDS = ("cover", "outside", "stock")
 
 
 def _expired(cover: dict, now: datetime) -> bool:
-    from routes.cover import cover_expires_at
+    from core.cover_expiry import cover_expires_at
     exp = cover_expires_at(cover)
     if not exp:
         return False
