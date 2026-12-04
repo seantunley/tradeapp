@@ -74,6 +74,10 @@ RECORDS = "sum(coalesce(nullif(doc->>'count', '')::bigint, 1))"  # a bulk or dro
 # record in a bulk change would be counted twice. A summary whose values were not kept, a drop, and an ordinary
 # single change have no such entries and count as themselves.
 NOT_BULK_DETAIL = "NOT (doc ? 'bulk_id')"
+# A bulk summary that is the only record of its changes (a bulk insert, reference data, or over the cap for keeping
+# each record): count it, by its `count`. Entries from before `per_record` existed are judged by what they carry.
+SUMMARY_ONLY = ("(doc->>'op' LIKE 'bulk\\_%' AND (doc->>'per_record' = 'false' OR (NOT (doc ? 'per_record') AND "
+                "(doc->>'op' = 'bulk_insert' OR doc ? 'values_not_kept'))))")
 OK = "coalesce(nullif(doc->'details'->>'status', '')::int, 0) < 400"  # the request was carried out
 REFUSED_OR_FAILED = "coalesce(nullif(doc->'details'->>'status', '')::int, 0) >= 400"
 
@@ -115,8 +119,14 @@ async def _activity(db, s, u) -> list[dict]:
                  note="A request is counted as carried out when the server answered below 400. One request can change "
                       "several records, or none; the records themselves are counted in the next table."),
         _section("Records changed, by dealership", ["Dealership", "Record type", "Records created, changed or deleted"],
-                 await _group(db, A, ["dealership_id", "collection"], s, u,
-                              "doc->>'op' IN ('insert','update','delete') AND coalesce(doc->>'dealership_id','') <> ''")),
+                 [[r[0] or "Several dealerships, or none", *r[1:]] for r in await _group(
+                     db, A, ["dealership_id", "collection"], s, u,
+                     f"(doc->>'op' IN ('insert','update','delete') AND coalesce(doc->>'dealership_id','') <> '') OR {SUMMARY_ONLY}",
+                     measures=(RECORDS,))],
+                 note="Each record once: a change to one record, each record of a bulk change that keeps one entry per "
+                      "record, and a bulk change kept as a summary only (a bulk insert, or more records than are kept "
+                      "one by one) by its count. A summary covering several dealerships is shown as \"Several "
+                      "dealerships, or none\"."),
         _section("Work done by background jobs and scripts", ["Job", "Record type", "Records"],
                  await _group(db, A, ["actor_name", "collection"], s, u,
                               f"doc->>'actor_type' = 'system' AND doc->>'op' <> 'event' AND {NOT_BULK_DETAIL}", measures=(RECORDS,)),

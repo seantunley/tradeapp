@@ -198,14 +198,23 @@ def test_a_bulk_change_is_counted_once_however_it_is_stored(monkeypatch):
             await db.big.delete_many({})                                 # 80 deleted: summary only, values not kept
             await db.scratch.insert_many([{"id": f"s{i}"} for i in range(5)])
             await db.scratch.drop()                                      # 5 dropped
+            await db.stock.insert_many([{"id": f"k{i}", "dealership_id": "DA"} for i in range(60)])     # one dealership, summary only
+            await db.stock.insert_many([{"id": f"m{i}", "dealership_id": "DA" if i % 2 else "DB"} for i in range(60)])  # two
+            await db.stock.update_many({"dealership_id": "DA"}, {"$set": {"n": 1}})                    # 90 records, one entry each
         stored = await db.audit_events.count_documents({"collection": "covers", "op": "delete"})
+        by_dealer = section(activity_now := await audit_reports.run(db, "activity"), "Records changed, by dealership")
         report = await audit_reports.run(db, "data_handling")
         activity = await audit_reports.run(db, "activity")
         s, u = audit_reports.period(None, None)
         weekly = await audit_reports._records(db, f"doc->>'op' IN ('delete','bulk_delete','drop') AND {audit_reports.NOT_BULK_DETAIL}", s, u)
-        return stored, section(report, "Deletions, by person and record type"), section(activity, "Work done by background jobs and scripts"), weekly
+        return stored, section(report, "Deletions, by person and record type"), section(activity, "Work done by background jobs and scripts"), \
+            weekly, by_dealer
 
-    stored, deletions, work, weekly = run(monkeypatch, scenario)
+    stored, deletions, work, weekly, by_dealer = run(monkeypatch, scenario)
+    stock = {r[0]: r[2] for r in by_dealer if r[1] == "stock"}
+    # DA: 60 inserted in a summary-only entry it is named on, and 90 updated (the per-record entries, not the summary);
+    # the 60 inserted across DA and DB are one summary for both
+    assert stock == {"DA": 60 + 90, "Several dealerships, or none": 60}
     assert stored == 60  # the per-record entries are on the trail
     by = {(r[1], r[2]): r[3] for r in deletions}
     assert by == {("covers", "bulk_delete"): 60, ("notes", "delete"): 3, ("big", "bulk_delete"): 80, ("scratch", "drop"): 5}
