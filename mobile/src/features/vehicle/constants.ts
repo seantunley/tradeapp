@@ -1,12 +1,5 @@
 
 
-// Keep in sync with SCAN_* keys in /app/frontend/app/(app)/scan.tsx.
-export const SCAN_BUFFER_KEY = "app.scan.buffer";
-
-export const SCAN_PARSED_KEY = "app.scan.parsed";
-
-export const SCAN_PHOTO_KEY = "app.scan.photo";
-
 // Fix 4 — Brand logos for the web-only Check Live Listings buttons.
 // Existing asset files; no new files added. Referenced only inside the
 // Platform === "web" && width >= 1024 branch so the native tree never

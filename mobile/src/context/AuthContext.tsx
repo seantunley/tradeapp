@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { endScanSession } from "@/src/features/scan/discScan";
 import { getPasskey } from "@/src/utils/webauthn";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
@@ -199,6 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await storage.secureRemove(PUSH_SECRET_KEY);
     if (Platform.OS === "web") await unsubscribeWebPush();
     await endSession();
+    await endScanSession(); // a scanned disc and its photo never pass to the next account on this device (#240)
     setUser(null);
   };
 
