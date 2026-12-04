@@ -77,7 +77,7 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
         return r, ADMIN_SESSION_SECONDS
 
     r, admin_ttl = run(monkeypatch, scenario)
-    assert r["amr"] == ["pwd", "tst"] and r["ttl"] == admin_ttl  # tagged, and the 12-hour privileged length
+    assert r["amr"] == ["pwd", "tst"] and abs(r["ttl"] - admin_ttl) <= 1  # tagged, 12-hour length (exp is whole seconds)
     assert r["me"] == 200 and r["strong"] and r["ops_strong"] and r["dealer_untagged"]
     assert r["delisted"] == 401 and not r["delisted_login"]
     assert r["relisted"] == 401 and r["same_settings"] == 200  # re-adding doesn't revive; a plain restart keeps it
