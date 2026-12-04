@@ -13,7 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
-import { noteLaunchTap, notePushTap, usePushOpen } from "@/src/features/notifications/pushOpen";
+import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
@@ -139,8 +139,7 @@ function RootNavigation() {
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
-  usePushOpen(!loading && !!user && segments[0] === "(app)", user?.id,
-    (url) => (url.startsWith("https://") ? Linking.openURL(url) : router.push(url as any)));
+  usePushOpen(!loading && !!user && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }
@@ -196,10 +195,9 @@ export default function RootLayout() {
       navigator.serviceWorker.addEventListener("message", onMessage);
       return () => navigator.serviceWorker.removeEventListener("message", onMessage);
     }
-    const openNotification = (response: Notifications.NotificationResponse | null) =>
-      openEvent(((response?.notification.request.content.data as any) || {}).event_id);
-    const tapSub = Notifications.addNotificationResponseReceivedListener(openNotification);
-    void noteLaunchTap(Notifications); // the tap that launched the app: kept once, then consumed
+    // A live tap and the tap that launched the app: each kept once, then consumed (not reported at the next start).
+    const tapSub = Notifications.addNotificationResponseReceivedListener((r) => { void noteResponse(r, Notifications); });
+    void noteLaunchTap(Notifications);
 
     // Denied-permission weekly nudge — when the user has denied push
     // permission and can no longer be re-prompted (`canAskAgain === false`),

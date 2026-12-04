@@ -1,6 +1,7 @@
 /** A tapped notification is kept on the device and opened once the app is ready, for the session that looked it up:
- *  never for another account, never after a sign-out or switch midway, never twice, never older than a day or dated
- *  in the future, and only to the app's own places. Transient failures are kept and tried again with the first time. */
+ *  never for another account, never after a sign-out or switch midway, never when superseded or cleared, never twice,
+ *  never older than a day or dated in the future, and only to the paths the server sends. Transient failures are kept
+ *  and tried again with the first time. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -22,7 +23,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import {
-  KEEP_MS, clearPendingPush, noteLaunchTap, notePushTap, openPendingPushEvent, safeTarget, usePushOpen,
+  KEEP_MS, clearPendingPush, noteLaunchTap, notePushTap, noteResponse, openPendingPushEvent, safeTarget, usePushOpen,
 } from "@/src/features/notifications/pushOpen";
 import { storage } from "@/src/utils/storage";
 /* eslint-enable import/first */
@@ -33,7 +34,8 @@ const answer = (fn: (path: string) => Promise<any>) => { mockAnswer = fn; };
 const kept = async () => { const raw = await storage.getItem<string>(KEY, ""); return raw ? JSON.parse(raw) : null; };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let n = 0;
-const ev = () => `e${++n}`; // a fresh event id per tap (the same id within a minute counts once)
+const ev = () => `e${++n}`; // a fresh event id per tap (an id noted in the last day isn't noted again)
+const response = (id: string) => ({ notification: { request: { content: { data: { event_id: id } } } } });
 
 beforeEach(async () => {
   mockCalls.length = 0;
@@ -60,9 +62,9 @@ describe("opening a tapped notification", () => {
     await openPendingPushEvent(go);
     expect(go).not.toHaveBeenCalled();
     bumpAuthGeneration(); // signed in
-    answer(async () => ({ action_url: "/(app)/vehicle/v1" }));
+    answer(async () => ({ action_url: "/vehicle/v1" }));
     await openPendingPushEvent(go);
-    expect(go).toHaveBeenCalledWith("/(app)/vehicle/v1");
+    expect(go).toHaveBeenCalledWith("/vehicle/v1");
     go.mockClear();
     await openPendingPushEvent(go);
     expect(go).not.toHaveBeenCalled();
@@ -77,20 +79,76 @@ describe("opening a tapped notification", () => {
     expect(await kept()).toBeNull();
   });
 
+  it("a 404 answered to the old session after a switch is not the new session's answer: kept", async () => {
+    await notePushTap(ev());
+    const opening = openPendingPushEvent(jest.fn());
+    await flush();
+    bumpAuthGeneration(); // the account it may belong to signs in
+    mockCalls[0].settle.fail(err(404));
+    await opening;
+    expect(await kept()).not.toBeNull();
+  });
+
   it("an account switch between the answer and navigating opens nothing; the new session looks it up itself", async () => {
     await notePushTap(ev());
     const go = jest.fn();
     const opening = openPendingPushEvent(go);
     await flush();
-    bumpAuthGeneration(); // signed out and another account signed in while the answer was on its way
+    bumpAuthGeneration();
     mockCalls[0].settle.ok({ action_url: "/rewards" });
     await opening;
     expect(go).not.toHaveBeenCalled();
-    expect(await kept()).not.toBeNull(); // kept: the next session asks the server again (another account's: 404)
+    expect(await kept()).not.toBeNull();
     answer(async () => { throw err(404); });
     await openPendingPushEvent(go);
     expect(mockCalls).toHaveLength(2);
     expect(go).not.toHaveBeenCalled();
+    expect(await kept()).toBeNull();
+  });
+
+  it("a switch while the claim removes the tap: nothing opens and the tap is put back", async () => {
+    answer(async () => ({ action_url: "/cover" }));
+    await notePushTap(ev());
+    const before = await kept();
+    const remove = storage.removeItem.bind(storage);
+    const spy = jest.spyOn(storage, "removeItem").mockImplementationOnce(async (k: string) => {
+      bumpAuthGeneration(); // signed out while the removal was being written
+      return remove(k);
+    });
+    const go = jest.fn();
+    await openPendingPushEvent(go);
+    spy.mockRestore();
+    expect(go).not.toHaveBeenCalled();
+    expect(await kept()).toEqual(before);
+  });
+
+  it("an old lookup that succeeds after a newer tap was kept opens nothing; the newer one opens once", async () => {
+    await notePushTap(ev());
+    const go = jest.fn();
+    const first = openPendingPushEvent(go);
+    await flush();
+    const newer = ev();
+    await notePushTap(newer);
+    mockCalls[0].settle.ok({ action_url: "/rewards" }); // the older one: fine, but superseded
+    await first;
+    expect(go).not.toHaveBeenCalled();
+    expect((await kept()).id).toBe(newer);
+    answer(async () => ({ action_url: "/covers/c1" }));
+    await openPendingPushEvent(go);
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith("/covers/c1");
+  });
+
+  it("a deliberate sign-out while the lookup is on its way: nothing opens", async () => {
+    await notePushTap(ev());
+    const go = jest.fn();
+    const opening = openPendingPushEvent(go);
+    await flush();
+    await clearPendingPush(); // AuthContext.logout
+    mockCalls[0].settle.ok({ action_url: "/rewards" });
+    await opening;
+    expect(go).not.toHaveBeenCalled();
+    expect(await kept()).toBeNull();
   });
 
   it("not ready by the answer (left the app screens): not opened, kept", async () => {
@@ -104,39 +162,28 @@ describe("opening a tapped notification", () => {
     expect(go).toHaveBeenCalledWith("/cover");
   });
 
-  it("the same tap twice (live listener and launch response) and overlapping opens: one lookup, one navigation", async () => {
+  it("the same event noted twice, even across a restart, and overlapping opens: one lookup, one navigation", async () => {
     answer(async () => ({ action_url: "/history" }));
     const id = ev();
-    await notePushTap(id);
-    await notePushTap(id); // the cold-start response for the same tap
+    expect(await notePushTap(id)).toBe(true);
+    expect(await notePushTap(id)).toBe(false); // the launch response for the same tap
     const go = jest.fn();
     await Promise.all([openPendingPushEvent(go), openPendingPushEvent(go)]);
     expect(mockCalls).toHaveLength(1);
     expect(go).toHaveBeenCalledTimes(1);
+    expect(await notePushTap(id)).toBe(false); // the record is on the device: a later launch reporting it again
   });
 
-  it("a newer tap kept while an older one is looked up is never removed by the older one", async () => {
-    await notePushTap(ev());
-    const go = jest.fn();
-    const first = openPendingPushEvent(go);
-    await flush();
-    const newer = ev();
-    await notePushTap(newer);
-    mockCalls[0].settle.fail(err(404)); // the older one: not this account's
-    await first;
-    expect((await kept()).id).toBe(newer); // still there
-    answer(async () => ({ action_url: "/covers/c1" }));
-    await openPendingPushEvent(go); // RootNavigation is told of the newer tap and opens it
-    expect(mockCalls.map((c) => c.path).pop()).toBe(`/api/push/events/${newer}`);
-    expect(go).toHaveBeenCalledWith("/covers/c1");
-    expect(await kept()).toBeNull();
+  it("the record of noted events stays small", async () => {
+    for (let i = 0; i < 25; i++) await notePushTap(ev());
+    const noted = JSON.parse((await storage.getItem<string>("tradeapp.push.noted", "")) as string);
+    expect(noted).toHaveLength(20);
   });
 
   it("signing out on purpose drops the kept tap", async () => {
     await notePushTap(ev());
     await clearPendingPush();
-    const go = jest.fn();
-    await openPendingPushEvent(go);
+    await openPendingPushEvent(jest.fn());
     expect(mockCalls).toHaveLength(0);
   });
 
@@ -161,18 +208,18 @@ describe("opening a tapped notification", () => {
       await openPendingPushEvent(jest.fn());
       expect((await kept()).at).toBe(first); // the day counts from the tap, not from the retry
     }
-    answer(async () => ({ action_url: "/submissions" }));
+    answer(async () => ({ action_url: "/rewards" }));
     const go = jest.fn();
     await openPendingPushEvent(go); // the app came back to the foreground
-    expect(go).toHaveBeenCalledWith("/submissions");
+    expect(go).toHaveBeenCalledWith("/rewards");
   });
 
-  it("only the app's own places are opened", async () => {
-    for (const url of ["https://evil.example/x", "http://app.tradeapp.co.za/", "//evil.example", "javascript:alert(1)",
-      "/(auth)/login", "https://tradeapp.co.za@evil.example/", "/rewards/../../x"]) {
+  it("only the paths the server sends are opened", async () => {
+    for (const url of ["https://evil.example/x", "https://app.tradeapp.co.za/help", "//evil.example", "javascript:alert(1)",
+      "/(auth)/login", "/rewards/../../x", "/vehicle/", "/vehicle/a/b", "/submissions", "/cover?x=1"]) {
       expect(safeTarget(url)).toBeNull();
     }
-    for (const url of ["/rewards", "/(app)/vehicle/v1", "/covers/abc-1", "/cover", "https://app.tradeapp.co.za/help"]) {
+    for (const url of ["/cover", "/history", "/rewards", "/admin/rewards", "/covers/abc-1", "/vehicle/0b9f_2"]) {
       expect(safeTarget(url)).toBe(url);
     }
     answer(async () => ({ action_url: "https://evil.example/phish" }));
@@ -182,9 +229,20 @@ describe("opening a tapped notification", () => {
     expect(go).not.toHaveBeenCalled();
     expect(await kept()).toBeNull();
   });
+
+  it("storage and navigation failures never throw into the app", async () => {
+    const setItem = AsyncStorage.setItem as unknown as jest.Mock<any>;
+    setItem.mockRejectedValueOnce(new Error("disk full")).mockRejectedValueOnce(new Error("disk full"));
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(notePushTap(ev())).resolves.toBe(false);
+    answer(async () => ({ action_url: "/rewards" }));
+    await notePushTap(ev());
+    await expect(openPendingPushEvent(() => { throw new Error("no navigator yet"); })).resolves.toBeUndefined();
+    warn.mockRestore();
+  });
 });
 
-describe("when it opens (RootNavigation) and the tap that launched the app", () => {
+describe("when it opens (RootNavigation) and taps from the notification centre", () => {
   it("only once signed in on an app screen, however slow the sign-in; again on a new tap and on the foreground", async () => {
     let foreground: (s: string) => void = () => {};
     const spy = jest.spyOn(AppState, "addEventListener").mockImplementation((_e: any, fn: any) => {
@@ -211,21 +269,20 @@ describe("when it opens (RootNavigation) and the tap that launched the app", () 
     spy.mockRestore();
   });
 
-  it("the launching tap is kept once and consumed, even when the live listener reports it too", async () => {
+  it("a live tap and the launching tap are each kept once, then consumed", async () => {
     const id = ev();
-    const response = { notification: { request: { content: { data: { event_id: id } } } } };
-    const clear = jest.fn();
-    const launch = { getLastNotificationResponseAsync: async () => response, clearLastNotificationResponse: clear };
-    await notePushTap(id); // the live listener got it first
-    await noteLaunchTap(launch);
-    expect(clear).toHaveBeenCalledTimes(1);
+    const clear = jest.fn(async () => {});
+    await noteResponse(response(id), { getLastNotificationResponseAsync: async () => null, clearLastNotificationResponseAsync: clear });
+    expect(clear).toHaveBeenCalledTimes(1); // the live listener's tap: consumed once it is kept
+    await noteLaunchTap({ getLastNotificationResponseAsync: async () => response(id), clearLastNotificationResponseAsync: clear });
+    expect(clear).toHaveBeenCalledTimes(2);
     answer(async () => ({ action_url: "/history" }));
     const go = jest.fn();
     await openPendingPushEvent(go);
     await openPendingPushEvent(go);
     expect(mockCalls).toHaveLength(1);
     expect(go).toHaveBeenCalledTimes(1);
-    await noteLaunchTap({ getLastNotificationResponseAsync: async () => null, clearLastNotificationResponse: clear });
-    expect(clear).toHaveBeenCalledTimes(1); // nothing launched it: nothing to consume
+    await noteLaunchTap({ getLastNotificationResponseAsync: async () => null, clearLastNotificationResponseAsync: clear });
+    expect(clear).toHaveBeenCalledTimes(2); // nothing launched it: nothing to consume
   });
 });

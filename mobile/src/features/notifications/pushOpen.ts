@@ -3,16 +3,17 @@
  * current session, so a notification for another account opens nothing (#37 RR-7).
  *
  * Every tap (live, or the one that launched the app) is kept on the device first, then opened once the app is ready:
- * signed in and on an app screen (RootNavigation). A tap made signed out is opened right after the next sign-in, if it
- * belongs to that account and is under a day old. One kept tap at a time: the newest wins, and the same event noted
- * twice within a minute (the live listener and the launch response) counts once. Every storage step runs in one queue
- * and a tap is removed only if it is still the one being handled, never a newer one stored meanwhile.
+ * signed in and on an app screen (usePushOpen in RootNavigation). A tap made signed out is opened right after the next
+ * sign-in, if it belongs to that account and is under a day old. One kept tap at a time: the newest wins. An event
+ * already noted on this device in the last day is not noted again (the live listener and the launch response, or a
+ * launch response seen again at the next start); the record is kept on the device, at most 20 events.
  *
- * The lookup and the navigation belong to the session that made the lookup: a sign-out or account switch before the
- * answer, or before navigating, opens nothing. Not signed in (401), offline, busy (429) or failing (5xx): kept and
- * tried again at sign-in or when the app comes back to the foreground, within the day. Not this account's, or gone:
- * dropped. Signing out on purpose drops it (AuthContext.logout). Only known app paths and the app's own https hosts
- * are ever opened.
+ * Every storage step runs in one queue. Navigating needs a claim, made in that queue: the kept tap is still this one,
+ * the session is still the one that looked it up, and the app is still ready. Only then is it removed and opened, so a
+ * superseded or cleared tap never opens, and a session change opens nothing and loses nothing. Not signed in (401),
+ * offline, busy (429) or failing (5xx): kept and tried again at sign-in or when the app returns to the foreground,
+ * within the day. Not this account's, or gone (403/404, answered to the current session): dropped. Signing out on
+ * purpose drops it (AuthContext.logout). Only the paths the server sends are ever opened.
  */
 import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -22,10 +23,12 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { storage } from "@/src/utils/storage";
 
 const KEY = "tradeapp.push.pendingOpen";
+const NOTED_KEY = "tradeapp.push.noted";
 export const KEEP_MS = 24 * 60 * 60 * 1000;
-const SAME_TAP_MS = 60 * 1000;
+const NOTED_MAX = 20;
 
 type Pending = { tap: string; id: string; at: number };
+type Noted = { id: string; at: number }[];
 
 let tail: Promise<unknown> = Promise.resolve();
 function serial<T>(op: () => Promise<T>): Promise<T> {
@@ -34,92 +37,92 @@ function serial<T>(op: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function read(): Promise<Pending | null> {
-  const raw = await storage.getItem<string>(KEY, "");
+// The storage helpers catch and log their own failures (src/utils/storage): a failure here is a miss, never a throw.
+async function readJson<T>(key: string): Promise<T | null> {
+  const raw = await storage.getItem<string>(key, "");
   try {
-    const p = raw ? JSON.parse(raw) : null;
-    return p && typeof p.tap === "string" && typeof p.id === "string" && typeof p.at === "number" ? p : null;
+    return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
 }
 
-/** Removes the kept tap only if it is still `tap`. */
-const removeIf = (tap: string) => serial(async () => {
-  if ((await read())?.tap === tap) await storage.removeItem(KEY);
-});
+async function read(): Promise<Pending | null> {
+  const p = await readJson<Pending>(KEY);
+  return p && typeof p.tap === "string" && typeof p.id === "string" && typeof p.at === "number" ? p : null;
+}
 
-const noted = new Map<string, number>(); // event id -> when noted
 const listeners = new Set<() => void>();
 
-/** A tapped notification: kept until it can be opened. Resolves once stored. */
-export async function notePushTap(eventId: unknown): Promise<void> {
-  if (!eventId) return;
+/** A tapped notification: kept until it can be opened. True if kept (false: no id, or already noted). */
+export async function notePushTap(eventId: unknown): Promise<boolean> {
+  if (!eventId) return false;
   const id = String(eventId);
-  const now = Date.now();
-  if (now - (noted.get(id) ?? -Infinity) < SAME_TAP_MS) return;
-  noted.set(id, now);
-  const tap = `${now}-${Math.random().toString(36).slice(2)}`;
-  await serial(() => storage.setItem(KEY, JSON.stringify({ tap, id, at: now } satisfies Pending)));
-  listeners.forEach((fn) => fn());
+  const kept = await serial(async () => {
+    const now = Date.now();
+    const noted = ((await readJson<Noted>(NOTED_KEY)) || []).filter((n) => n && now - n.at >= 0 && now - n.at <= KEEP_MS);
+    if (noted.some((n) => n.id === id)) return false;
+    await storage.setItem(NOTED_KEY, JSON.stringify([...noted, { id, at: now }].slice(-NOTED_MAX)));
+    const tap = `${now}-${Math.random().toString(36).slice(2)}`;
+    return storage.setItem(KEY, JSON.stringify({ tap, id, at: now } satisfies Pending));
+  });
+  if (kept) listeners.forEach((fn) => fn());
+  return kept;
 }
 
-type Launch = {
-  getLastNotificationResponseAsync: () => Promise<{ notification: { request: { content: { data?: unknown } } } } | null>;
-  clearLastNotificationResponse?: () => void;
+type Response = { notification: { request: { content: { data?: unknown } } } } | null;
+type Notifier = {
+  getLastNotificationResponseAsync: () => Promise<Response>;
+  clearLastNotificationResponseAsync?: () => Promise<void>;
 };
 
-/** The tap that launched the app (expo-notifications): kept once, then consumed so the next launch doesn't open it
- *  again. The live listener may report the same tap: noted once (notePushTap). */
-export async function noteLaunchTap(n: Launch): Promise<void> {
-  const response = await n.getLastNotificationResponseAsync().catch(() => null);
+/** A notification response (the live listener, or the one that launched the app): kept on the device, then
+ *  consumed, so it isn't reported again at the next start. */
+export async function noteResponse(response: Response, n: Notifier): Promise<void> {
   if (!response) return;
-  n.clearLastNotificationResponse?.();
   await notePushTap(((response.notification.request.content.data as any) || {}).event_id);
+  await n.clearLastNotificationResponseAsync?.().catch((e) => console.warn("Couldn't clear the notification", e));
 }
 
-/** RootNavigation: opens the kept tap while `ready` (signed in, on an app screen), and again when another tap is kept,
- *  the account changes or the app returns to the foreground. `ready` is checked again just before navigating. */
-export function usePushOpen(ready: boolean, userId: string | undefined, go: (url: string) => void) {
-  const [wake, setWake] = useState(0);
-  const isReady = useRef(false);
-  const goRef = useRef(go);
-  useEffect(() => {
-    isReady.current = ready;
-    goRef.current = go;
-  });
-  useEffect(() => {
-    const again = () => setWake((w) => w + 1);
-    listeners.add(again);
-    const foreground = AppState.addEventListener("change", (s) => { if (s === "active") again(); });
-    return () => {
-      listeners.delete(again);
-      foreground.remove();
-    };
-  }, []);
-  useEffect(() => {
-    if (ready) void openPendingPushEvent((url) => goRef.current(url), () => isReady.current);
-  }, [ready, userId, wake]);
+/** The tap that launched the app. */
+export async function noteLaunchTap(n: Notifier): Promise<void> {
+  await noteResponse(await n.getLastNotificationResponseAsync().catch(() => null), n);
 }
 
 /** A deliberate sign-out: a kept tap never opens for whoever signs in next. */
 export const clearPendingPush = () => serial(() => storage.removeItem(KEY));
 
-// The paths the server sends (backend action_url values), optionally in the (app) group; nothing else is opened.
-const IN_APP = /^\/(\(app\)\/)?(cover|covers|vehicle|history|rewards|submissions|deal-outcomes|admin)(\/[\w-]+)*\/?(\?[\w\-=&%.]*)?$/;
-const OWN_HTTPS = /^https:\/\/([a-z0-9-]+\.)*tradeapp\.co\.za(\/[\w\-./?=&%#]*)?$/i;
+// Exactly the action_url values the server sends (backend: cover_expiry, saved_searches, weekly_summary,
+// admin_submissions, cover, rewards, submission_edits). Anything else is not opened.
+const SERVER_PATHS = /^\/(cover|history|rewards|admin\/rewards|(covers|vehicle)\/[A-Za-z0-9_-]+)$/;
 
-/** The place a notification may open, or null: an app path from the list above, or an https page on the app's own
- *  hosts. */
+/** The app path a notification may open, or null. */
 export function safeTarget(url: unknown): string | null {
-  return typeof url === "string" && (IN_APP.test(url) || OWN_HTTPS.test(url)) ? url : null;
+  return typeof url === "string" && SERVER_PATHS.test(url) ? url : null;
 }
+
+/** In the queue: the kept tap is still `pending`, the session is still `generation` and `ready()`: removed, true.
+ *  Otherwise left as it is, false. A session change while removing puts it back. */
+const claim = (pending: Pending, generation: number, ready: () => boolean) => serial(async () => {
+  if (generation !== authGeneration() || !ready() || (await read())?.tap !== pending.tap) return false;
+  if (!(await storage.removeItem(KEY))) return false;
+  if (generation === authGeneration() && ready()) return true;
+  await storage.setItem(KEY, JSON.stringify(pending)); // nothing else writes meanwhile: the queue is ours
+  return false;
+});
+
+/** In the queue: dropped only if it is still this tap and the answer was for the current session. */
+const drop = (pending: Pending, generation: number | null) => serial(async () => {
+  if ((generation === null || generation === authGeneration()) && (await read())?.tap === pending.tap) {
+    await storage.removeItem(KEY);
+  }
+});
 
 let running: Promise<void> | null = null;
 let again = false;
 
-/** Opens the kept tap through `go` if there is one. `ready()` (signed in, on an app screen) is checked again just
- *  before navigating. One at a time: a call while one runs makes it run once more afterwards. */
+/** Opens the kept tap through `go` if there is one and it can be claimed. One at a time: a call while one runs makes
+ *  it run once more afterwards. */
 export function openPendingPushEvent(go: (url: string) => void, ready: () => boolean = () => true): Promise<void> {
   if (running) {
     again = true;
@@ -140,10 +143,7 @@ async function openOnce(go: (url: string) => void, ready: () => boolean) {
   const pending = await serial(read);
   if (!pending) return;
   const age = Date.now() - pending.at;
-  if (!(age >= 0 && age <= KEEP_MS)) { // older than a day, or dated in the future: dropped
-    await removeIf(pending.tap);
-    return;
-  }
+  if (!(age >= 0 && age <= KEEP_MS)) return drop(pending, null); // older than a day, or dated in the future
   const generation = authGeneration(); // the session this lookup, and what it opens, belong to
   let ev: any;
   try {
@@ -152,11 +152,38 @@ async function openOnce(go: (url: string) => void, ready: () => boolean) {
     const status = e?.status;
     // Kept, with its first time: another session by now, signed out, offline, busy or failing. Tried again later.
     if (e?.cancelled || !status || status === 401 || status === 429 || status >= 500) return;
-    await removeIf(pending.tap); // 403/404: not this account's, or no longer there
-    return;
+    return drop(pending, generation); // 403/404 for this session: not this account's, or no longer there
   }
-  if (generation !== authGeneration() || !ready()) return; // switched or left meanwhile: kept for the next session
-  await removeIf(pending.tap);
   const target = safeTarget(ev?.action_url);
-  if (target && generation === authGeneration() && ready()) go(target);
+  if (!target) return drop(pending, generation);
+  if (!(await claim(pending, generation, ready))) return; // superseded, cleared, another session, or not ready
+  try {
+    go(target);
+  } catch (e) {
+    console.warn("Couldn't open the notification", e);
+  }
+}
+
+/** RootNavigation: opens the kept tap while `ready` (signed in, on an app screen), and again when another tap is kept,
+ *  the account changes or the app returns to the foreground. `ready` is checked again in the claim. */
+export function usePushOpen(ready: boolean, userId: string | undefined, go: (url: string) => void) {
+  const [wake, setWake] = useState(0);
+  const isReady = useRef(false);
+  const goRef = useRef(go);
+  useEffect(() => {
+    isReady.current = ready;
+    goRef.current = go;
+  });
+  useEffect(() => {
+    const again = () => setWake((w) => w + 1);
+    listeners.add(again);
+    const foreground = AppState.addEventListener("change", (s) => { if (s === "active") again(); });
+    return () => {
+      listeners.delete(again);
+      foreground.remove();
+    };
+  }, []);
+  useEffect(() => {
+    if (ready) void openPendingPushEvent((url) => goRef.current(url), () => isReady.current);
+  }, [ready, userId, wake]);
 }
