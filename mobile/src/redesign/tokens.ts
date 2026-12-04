@@ -24,6 +24,11 @@ const DARK = {
   accentLink: "#DBE3C4",
   /** Selected row: accent at 12%. */
   selected: "rgba(201,214,163,0.12)",
+  /** Neutral tag (terms, badges). */
+  neutralTint: "#232323",
+  neutralText: "#D6D6D4",
+  /** Table row lines: text at 8%. */
+  rowLine: "rgba(244,244,242,0.08)",
 };
 
 const LIGHT: typeof DARK = {
@@ -41,6 +46,9 @@ const LIGHT: typeof DARK = {
   accentTagText: "#2E3519",
   accentLink: "#0C0C0C",
   selected: "rgba(86,100,58,0.12)",
+  neutralTint: "#E4E4E1",
+  neutralText: "#2A2A2A",
+  rowLine: "rgba(12,12,12,0.08)",
 };
 
 const SHARED = {

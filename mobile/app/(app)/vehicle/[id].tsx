@@ -13,6 +13,8 @@ import BrandLogo from "@/src/components/BrandLogo";
 import { useVehicleDetail, deriveVehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { VehicleDetailDesktop } from "@/src/features/vehicle/VehicleDetailDesktop";
 import { VehicleDetailMobile } from "@/src/features/vehicle/VehicleDetailMobile";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 
 
 // LayoutAnimation is opt-in on Android — enable it once at module load
@@ -209,6 +211,8 @@ export default function VehicleDetail() {
   }
 
   const view = deriveVehicleDetailView({ ...vm, sub });
+  // Dealer portal redesign (#211): the owning dealership's view. Admins and cover agents keep today's screen.
+  if (REDESIGN && vm.isOwningDealer && !vm.isAdmin && !vm.isCoverMode) return <VehicleRedesign view={view} />;
   if (Platform.OS === "web" && _winWidth >= 1024) return <VehicleDetailDesktop view={view} />;
   return <VehicleDetailMobile view={view} />;
 }

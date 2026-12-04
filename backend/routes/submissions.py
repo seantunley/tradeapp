@@ -13,7 +13,7 @@ from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
 from core.auth import get_current_user, is_cover_agent
-from core.config import logger
+from core.config import ARCHIVE_AFTER_DAYS, logger
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
@@ -168,10 +168,15 @@ async def resubmit_submission(
         raise HTTPException(500, "Original submission missing reference")
     # Claim the original first (CORE-6): only the request that flips `retracted` goes on, so a double tap
     # can't create two -vN versions. Released again if anything below fails.
-    claim = await db.submissions.update_one(
-        {"id": original["id"], "retracted": {"$ne": True}},
-        {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
-    )
+    # Under the car's cover lock, so a cover placed or an outcome recorded at the same moment is ordered with it (#231).
+    import docstore
+    from routes.submission_edits import cover_state_lock
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(original["id"]))
+        claim = await db.submissions.update_one(
+            {"id": original["id"], "retracted": {"$ne": True}},
+            {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
+        )
     if claim.matched_count == 0:
         raise HTTPException(409, "This submission is already being re-submitted.")
     try:
@@ -534,6 +539,17 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
                 sub["submitter_profile_pic"] = submitter["profile_pic"]
             if submitter.get("cover_photo"):
                 sub["submitter_cover_photo"] = submitter["cover_photo"]
+    # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
+    if sub.get("dealership_id"):
+        dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})
+        sub["dealership_province"] = (dship or {}).get("province")
+    # A valuation holds until the car archives: ARCHIVE_AFTER_DAYS from submission (core.deals.compute_bucket).
+    try:
+        made = datetime.fromisoformat(sub.get("created_at") or sub.get("submitted_at"))
+        made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+        sub["valuation_valid_until"] = (made + timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat()
+    except (TypeError, ValueError):
+        sub["valuation_valid_until"] = None
     # If a pricing agent (from a different dealership) is reading the
     # submission via the standard endpoint, strip the TradeAPP admin
     # offer/pricing so their cover isn't anchored by our number.

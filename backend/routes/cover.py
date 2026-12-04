@@ -29,8 +29,8 @@ from __future__ import annotations
 import uuid
 
 from pymongo.errors import DuplicateKeyError
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
@@ -42,6 +42,7 @@ from core.auth import is_manager, is_cover_agent, get_current_user, require_admi
 from core.config import logger
 from core.db import db
 from core import cover_view
+import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
 from core.util import now_utc
@@ -304,6 +305,23 @@ class CoverOfferIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
     price_zar: StrictInt
     note: Optional[str] = Field(default=None, max_length=COVER_NOTE_MAX)
+    # The cover's terms, chosen on Give cover (dealer portal redesign #211). Older covers count as subject to view.
+    terms: Literal["subject_to_view", "firm"] = "subject_to_view"
+
+
+# A cover stays open 14 days from when its dealer last placed it (README §5; #211).
+COVER_OPEN_DAYS = 14
+
+
+def cover_expires_at(cover: dict) -> Optional[str]:
+    placed = cover.get("updated_at") or cover.get("created_at")
+    try:
+        at = datetime.fromisoformat(placed)
+    except (TypeError, ValueError):
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return (at + timedelta(days=COVER_OPEN_DAYS)).isoformat()
 
 
 @router.post("/submissions/{sub_id}/covers")
@@ -336,34 +354,68 @@ async def place_cover_offer(
     if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
         raise HTTPException(400, f"Enter a cover between R{COVER_MIN_ZAR:,} and R{COVER_MAX_ZAR:,}.")
     # A cover is an offer on a car still on offer (#161): not one withdrawn for an edit, nor one past its
-    # window.
-    from core.deals import compute_bucket
-    if compute_bucket(sub) in ("archived", "retracted"):
+    # window, nor one whose outcome is recorded. Checked here for a quick answer, and again under the lock below.
+    from core.deals import open_for_cover
+    if not open_for_cover(sub):
         raise HTTPException(409, "This vehicle is no longer open for cover.")
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     note = (payload.note or "").strip() or None
-    existing = await db.cover_offers.find_one(
-        {"submission_id": sub_id, "agent_user_id": current["id"]}
-    )
+    # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and expiring its
+    # covers), so a sale, an expiry and a renewal never interleave (#231, #232).
+    from routes.submission_edits import cover_state_lock
+    try:
+        async with write_guard(current.get("dealership_id"), current):  # the right to act for it, checked again
+            await docstore.lock(cover_state_lock(sub_id))
+            # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
+            # means no cover, new or renewed (#231).
+            if not open_for_cover(await db.submissions.find_one({"id": sub_id}, {"_id": 0})):  # gone, decided or withdrawn
+                raise HTTPException(409, "This vehicle is no longer open for cover.")
+            existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
+            if existing:
+                if existing.get("status") in ("accepted", "closed"):
+                    raise HTTPException(409, "This car's outcome has been recorded, so your cover can't change.")
+                # UPDATE path — push previous price to history, replace price/note; renewing reopens an expired
+                # cover. Cover remains binding subject to inspection.
+                prev_history = list(existing.get("history") or [])
+                prev_history.append({
+                    "price_zar": existing.get("price_zar"),
+                    "note": existing.get("note"),
+                    "at": existing.get("updated_at") or existing.get("created_at"),
+                })
+                res = await db.cover_offers.update_one(
+                    {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
+                    {"$set": {"price_zar": price, "note": note, "terms": payload.terms, "status": "active",
+                              "updated_at": now_iso, "history": prev_history},
+                     "$unset": {"expired_at": ""}},  # a renewed cover is no longer expired (#232 review)
+                )
+                if not res.modified_count:
+                    raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
+            else:
+                cover_id = str(uuid.uuid4())
+                offer = {
+                    "id": cover_id,
+                    "submission_id": sub_id,
+                    "agent_user_id": current["id"],
+                    "agent_dealership_id": current.get("dealership_id"),
+                    "price_zar": price,
+                    "note": note,
+                    "terms": payload.terms,
+                    "status": "active",
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                    "history": [],
+                    "binding_caveat": (
+                        "Cover is binding subject to physical inspection of the vehicle "
+                        "and confirmation that all details in the submission (mileage, "
+                        "condition, service history, accident/claim status, warranty and "
+                        "reconditioning) are accurate."
+                    ),
+                }
+                await db.cover_offers.insert_one(offer)
+    except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
+        raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
     if existing:
-        # UPDATE path — push previous price to history, replace price/note.
-        # Cover remains binding subject to inspection.
-        prev_history = existing.get("history") or []
-        prev_history.append({
-            "price_zar": existing.get("price_zar"),
-            "note": existing.get("note"),
-            "at": existing.get("updated_at") or existing.get("created_at"),
-        })
-        await db.cover_offers.update_one(
-            {"id": existing["id"]},
-            {"$set": {
-                "price_zar": price,
-                "note": note,
-                "updated_at": now_iso,
-                "history": prev_history,
-            }},
-        )
         cover_id = existing["id"]
         # A binding cover that drops is news to the owner (#161): they may be relying on the higher figure.
         was = existing.get("price_zar")
@@ -377,33 +429,7 @@ async def place_cover_offer(
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
         fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
         return {"ok": True, "cover": fresh}
-    else:
-        # First-time cover.
-        cover_id = str(uuid.uuid4())
-        offer = {
-            "id": cover_id,
-            "submission_id": sub_id,
-            "agent_user_id": current["id"],
-            "agent_dealership_id": current.get("dealership_id"),
-            "price_zar": price,
-            "note": note,
-            "status": "active",
-            "created_at": now_iso,
-            "updated_at": now_iso,
-            "history": [],
-            "binding_caveat": (
-                "Cover is binding subject to physical inspection of the vehicle "
-                "and confirmation that all details in the submission (mileage, "
-                "condition, service history, accident/claim status, warranty and "
-                "reconditioning) are accurate."
-            ),
-        }
-    try:
-        async with write_guard(current.get("dealership_id"), current):  # the right to act for it, checked again
-            await db.cover_offers.insert_one(offer)
-    except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
-        raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
-    # Return the fresh cover doc so the UI can refresh without re-fetching.
+    # First-time cover. Return the fresh cover doc so the UI can refresh without re-fetching.
     fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
     # Notify the owning dealer that a new binding cover has landed on
     # their submission. Only fires on first-time placement (update path
@@ -526,18 +552,22 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             }
     # Attach dealership names in one batch.
     dship_ids = list({a["dealership_id"] for a in agents.values() if a.get("dealership_id")})
-    dship_map: dict[str, str] = {}
+    dship_map: dict[str, dict] = {}
     if dship_ids:
         async for d in db.dealerships.find(
-            {"id": {"$in": dship_ids}}, {"_id": 0, "id": 1, "name": 1},
+            {"id": {"$in": dship_ids}}, {"_id": 0, "id": 1, "name": 1, "province": 1},
         ):
-            dship_map[d["id"]] = d.get("name") or ""
+            dship_map[d["id"]] = d
     for c in covers:
         a = agents.get(c["agent_user_id"], {})
+        d = dship_map.get(a.get("dealership_id") or "") or {}
         c["agent_name"] = a.get("name")
         c["agent_phone"] = a.get("phone")
-        c["agent_dealership_name"] = dship_map.get(a.get("dealership_id") or "")
+        c["agent_dealership_name"] = d.get("name") or ""
+        c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
+        c["terms"] = c.get("terms") or "subject_to_view"
+        c["expires_at"] = cover_expires_at(c)
     return {"covers": covers}
 
 
