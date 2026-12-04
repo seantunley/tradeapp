@@ -71,7 +71,7 @@ async def admin_toggle_pricing_agent(
 ):
     """Legacy single toggle: grants or removes BOTH manager and cover-agent permissions."""
     enabled = bool(payload.get("enabled"))
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         result = await db.users.update_one(
             {"id": user_id, "role": "dealer"},
             {"$set": {"is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}},
@@ -94,7 +94,7 @@ async def admin_set_permissions(user_id: str, payload: dict, current: dict = Dep
         raise HTTPException(404, "Dealer user not found")
     merged = {"is_manager": is_manager(user), "is_cover_agent": is_cover_agent(user), **updates}
     merged["is_pricing_agent"] = merged["is_manager"] or merged["is_cover_agent"]  # kept for older app builds
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one({"id": user_id}, {"$set": merged})
         await business_events.emit("user.permissions_changed", "Permissions changed", "users", user_id,
                                    dealership_id=user.get("dealership_id"), is_manager=merged["is_manager"],

@@ -37,7 +37,7 @@ export type ResubmitPromptState = {
  * Evaluate a submission and return whether Edit & Re-submit is allowed
  * plus the extra warning copy to render. Pure — exported so the vehicle
  * detail screen can pass the resulting message straight into a native
- * `Alert.alert` / web `window.confirm` prompt.
+ * confirmation dialog.
  */
 export function evaluateResubmitState(sub: any | null | undefined): ResubmitPromptState {
   if (!sub) return { canResubmit: false, reason: { kind: "clean" }, disabledReason: "Loading valuation…" };

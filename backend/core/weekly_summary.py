@@ -193,4 +193,4 @@ def start(background: set) -> None:
     """Check every ten minutes; it queues only from Monday 07:00 to the end of Wednesday (SAST), once per person per
     week and channel."""
     from core import job_loop
-    job_loop.start("weekly_summary", CHECK_EVERY_SECONDS, queue_weekly, background, logger)
+    job_loop.start("weekly_summary", CHECK_EVERY_SECONDS, queue_weekly, background, logger)  # economy: the shared wake-up

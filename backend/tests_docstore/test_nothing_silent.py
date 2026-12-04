@@ -120,6 +120,19 @@ def test_the_console_keeps_record_ids_and_masks_a_line_it_cannot_format():
     assert "log line withheld" in printed and "dealer@example.com" not in printed
 
 
+def test_only_a_real_anchor_in_its_own_field_gets_past_the_masking():
+    logger, out = _console("t.console3")
+    anchor = "1234:" + "9f2c" * 16
+    logger.info("Audit trail verified: 1234 seals checked", extra={"audit_anchor": anchor})   # how the anchor is logged
+    logger.info("the same digest written into a message: %s", anchor)                       # masked like any token
+    logger.info("a credential dressed up as an anchor", extra={"audit_anchor": "sk_live_" + "a1B2c3D4" * 7})
+    logger.info("not an anchor at all", extra={"audit_anchor": "1234:" + "9f2c" * 16 + " and dealer@example.com"})
+    lines = out.getvalue().splitlines()
+    assert lines[0] == f"Audit trail verified: 1234 seals checked anchor={anchor}"
+    assert anchor not in lines[1] and "[token]" in lines[1]
+    assert lines[2] == "a credential dressed up as an anchor" and lines[3] == "not an anchor at all"
+
+
 def test_the_access_log_prints_no_query_values():
     import governance
     from uvicorn.logging import AccessFormatter

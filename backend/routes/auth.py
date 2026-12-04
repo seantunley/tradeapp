@@ -80,6 +80,11 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
     )
 
 
+# One answer for an unknown e-mail, a wrong password and a deleted account (owner, 4 December 2026): saying which
+# was wrong would let anyone test which addresses have a TradeAPP account.
+WRONG_DETAILS = "That email and password don't match. Check both, or reset your password."
+
+
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request):
     import governance
@@ -97,7 +102,7 @@ async def login(payload: LoginRequest, request: Request):
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
         await login_guard.failed(email, ip, user, attempt)
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, WRONG_DETAILS)
     await login_guard.done(attempt)  # the right password: not a guess to count (failures clear at issue_session)
     if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
         try:
@@ -121,7 +126,7 @@ async def check_can_sign_in(user: dict) -> None:
     """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, WRONG_DETAILS)
     # Suspended or archived dealers cannot log in. Admins are always allowed.
     if user.get("role") == "dealer":
         if user.get("archived_at"):
@@ -490,7 +495,7 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
         raise HTTPException(400, "This reset link has already been used. Please request a new one.")
 
     new_hash = await asyncio.to_thread(hash_password, new_password)
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one(
             {"id": user_id},
             # A reset signs the account out everywhere (a stolen session stops working).
@@ -735,7 +740,7 @@ async def delete_my_account(
     import trash
     reason = (payload.reason or "").strip()
     await docstore.prepare(db, ("users", "trash"))
-    async with docstore.transaction(db):  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
                                   reason="Deleted by the user" + (f": {reason}" if reason else ""))
         await business_events.emit("account.deleted", "User deleted their own account (moved to the trash)", "users",

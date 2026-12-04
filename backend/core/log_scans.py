@@ -18,11 +18,22 @@ One pass at a time, and a pass is one transaction. A database lock lets one pass
 (another server, or "Scan now") is skipped and says so. Findings, the e-mails queued for them, and how far each rule
 has read commit together or not at all: there is no moment where a finding exists and its e-mail was never queued.
 
-Each rule keeps its own place (`cursors` in the state row), moved on only when the rule ran and its findings were
-stored. After downtime a rule reads on from where it stopped, oldest first, however long ago that was; if there is
-more than one pass can read, it stops at the last event it read and continues next pass, and the pass reports that
-rule as behind. A count over a fixed window (the last hour, the last day) that hits its read limit is reported as
-capped. Both are in the pass result and in the findings summary, so incomplete coverage is shown.
+Each rule keeps its own place in each stream of events it reads (`cursors` in the state row), moved on only when
+the rule ran and its findings were stored. A place is a time and a record id, so events with the same timestamp are
+never read twice or skipped, however many there are. Each event is read once: there is no overlap between passes, so
+nothing is counted twice. To leave room for a transaction that commits a little late, a pass reads only events at
+least SETTLE_S old; newer ones wait for the next pass (and the job comes back for them). After downtime a rule reads
+on from where it stopped, oldest first; if there is more than one pass can read, it stops at the last event it read
+and continues next pass, and the pass reports that rule as behind.
+
+Rules that look at a fixed window (failed sign-ins in the last 15 minutes, errors in the last hour, downloads in
+the last day) would miss an incident that came and went while scans were not running. So after a gap they are run
+once for each window they missed, oldest first (up to MAX_CATCH_UP windows; more than that is reported). A count
+that hits its read limit is reported as capped. All of this is in the pass result and the findings summary, so
+incomplete coverage is shown.
+
+Limit: an event whose transaction takes longer than SETTLE_S to commit after its time was set can be read past. The
+audit trail's own seals have the same limit and an hourly pass that picks such entries up; the scans do not.
 
 Counters kept in a server's memory (lost audit events, refusals before the audit layer) are compared with the
 previous reading in the same server's memory, never with a stored one: a stored reading would be another server's,
@@ -66,8 +77,13 @@ REFUSALS_A_PASS = 50
 DOWNLOADS_A_DAY, DOWNLOAD_RISE_FACTOR = 30, 3.0
 WORK_HOURS = os.environ.get("AUDIT_WORK_HOURS", "6-20")  # local hours admins normally work, start-end
 TIMEZONE = os.environ.get("AUDIT_TIMEZONE", "Africa/Johannesburg")
-OVERLAP_S = 120  # each rule re-reads this much before its place, for events committed late; findings are keyed, so re-reading is harmless
+SETTLE_S = 30  # a pass reads events at least this old, so one that commits a little late is not read past
 READ_LIMIT, WINDOW_LIMIT = 5000, 20000  # rows one rule reads from its place in one pass; rows a fixed-window count reads
+# Rules that look at a fixed window, and how wide it is: after a gap they are run once per missed window.
+WINDOW_STEP_S = {"failed_signins": 900, "errors": 3600, "unusual_downloads": 24 * 3600}
+MAX_CATCH_UP = 48
+NOTICE_PAGE, NOTICE_PASS_LIMIT, DIGEST_MAX = 200, 2000, 50  # findings read per page and per pass; findings per e-mail
+FROM_PLACE = object()  # `p.since`: read on from this rule's place
 VERIFY_STALE_S = 49 * 3600  # the trail is verified daily: twice that with no result is a finding
 BOOT = uuid.uuid4().hex[:8]  # this server process, named on findings that come from its own counters
 _STARTED = time.monotonic()
@@ -79,12 +95,12 @@ PRIVILEGE_EVENTS = {
     "security.operator_granted": ("medium", "Security operator rights were granted"),
     "auth.mfa_reset": ("high", "A user's second sign-in factor was reset by an admin"),
     "user.permissions_changed": ("low", "A user's permissions changed"),
-    "user.password_set": ("medium", "An admin set a user's password"),
+    "admin.dealer_password_reset": ("medium", "An admin reset a dealer's password"),
     "partner.client_created": ("medium", "A partner API client was created"),
     "partner.key_rotated": ("low", "A partner API key was replaced"),
 }
 COUNTS = {"store_failures": 0, "rule_failures": 0, "passes_skipped": 0, "notice_failures": 0, "last_pass_at": None,
-          "raised_last_pass": 0, "coverage": None}
+          "raised_last_pass": 0, "coverage": None, "unsettled": 0}
 
 
 def _iso(dt: datetime) -> str:
@@ -109,48 +125,76 @@ def _finding(rule: str, category: str, severity: str, key: str, title: str, deta
 
 
 class Pass:
-    """One scan pass: the database, the moment, each rule's place, and what the pass could not fully read."""
+    """One scan pass: the database, the moment, each rule's places, and what the pass could not fully read."""
 
-    def __init__(self, db, now: datetime, cursors: Optional[dict], resuming=()):
+    def __init__(self, db, now: datetime, cursors: Optional[dict]):
         self.db, self.now = db, now
-        self.resuming = set(resuming)  # rules that stopped at their read limit last pass: they carry on exactly there
+        self.bound = _iso(now - timedelta(seconds=SETTLE_S))  # nothing newer than this is read from a place
         self.first_run = cursors is None  # nothing stored yet: the first pass learns what is already there
-        self.cursors: dict[str, datetime] = dict(cursors or {})
+        self.cursors: dict[str, dict] = {k: dict(v) for k, v in (cursors or {}).items() if isinstance(v, dict)}
         self.rule = ""
-        self.reached: Optional[str] = None  # where the current rule had to stop reading, if it hit its limit
+        self.places: dict[str, dict] = {}  # the current rule's new places, kept only if the rule succeeds
+        self.behind = False  # the current rule hit its read limit on some stream
         self.capped: set[str] = set()  # rules whose fixed-window count hit its limit: their numbers are lower bounds
         self.readings: dict = {}  # this process's counter readings, kept as the baseline once the pass commits
 
     def begin(self, rule: str) -> None:
-        self.rule, self.reached = rule, None
+        self.rule, self.places, self.behind = rule, {}, False
 
     @property
-    def since(self) -> datetime:
-        """Where the current rule reads from: a little before its place, or one interval back the first time."""
-        place = self.cursors.get(self.rule)
-        if place is None:
-            return self.now - timedelta(seconds=SCAN_EVERY_S)
-        return place if self.rule in self.resuming else place - timedelta(seconds=OVERLAP_S)
+    def since(self):
+        """Read on from this rule's place (pass it as `since` to audit(), logs() or rows())."""
+        return FROM_PLACE
 
-    async def rows(self, collection: str, flt: dict, since: datetime, limit: Optional[int] = None, time_field: str = "at") -> list[dict]:
-        """Rows from `since`, oldest first. Reading from the rule's own place (`p.since`) and hitting the limit means
-        there is more: the rule's place moves only to the last row read, and the next pass carries on from there.
-        Hitting the limit on any other window means a count is incomplete: the rule is reported as capped."""
-        from_place = since == self.since
-        limit = limit or (READ_LIMIT if from_place else WINDOW_LIMIT)
-        found = await self.db[collection].find({**flt, time_field: {"$gte": _iso(since)}}, {"_id": 0}).sort(time_field, 1).to_list(limit)
-        if len(found) >= limit:
-            if from_place:
-                last = str(found[-1].get(time_field))
-                self.reached = min(self.reached, last) if self.reached else last
-            else:
+    def _start(self) -> dict:
+        """Where a stream with no place of its own starts: where the rule last got to, or one interval back."""
+        mine = self.cursors.get(self.rule) or {}
+        return mine.get("*") or {"at": _iso(self.now - timedelta(seconds=SETTLE_S + SCAN_EVERY_S)), "id": None}
+
+    def keep_places(self) -> None:
+        """The rule ran and its findings are stored: its places move."""
+        mine = self.cursors.setdefault(self.rule, {})
+        mine.update(self.places)
+        mine["*"] = {"at": self.bound, "id": None}
+
+    def keep_start(self) -> None:
+        """The rule failed: its places stay. If it had none yet, the start of the window it just failed on is kept,
+        so the next pass reads from there and not from one interval before itself."""
+        self.cursors.setdefault(self.rule, {}).setdefault("*", self._start())
+
+    async def rows(self, collection: str, flt: dict, since, limit: Optional[int] = None, time_field: str = "at") -> list[dict]:
+        """Rows oldest first: from the rule's place (since=p.since), or from a fixed time.
+
+        From a place, each stream (collection, filter and time field) has its own (time, id), read strictly after
+        it and up to the settle bound, in (time, id) order: stable when many rows share a timestamp. Hitting the
+        limit means there is more, so the place moves only to the last row read and the rule is reported as behind.
+        From a fixed time, hitting the limit means the count is incomplete: the rule is reported as capped."""
+        if since is not FROM_PLACE:
+            limit = limit or WINDOW_LIMIT
+            found = await self.db[collection].find({**flt, time_field: {"$gte": _iso(since), "$lte": _iso(self.now)}},
+                                                   {"_id": 0}).sort(time_field, 1).to_list(limit)
+            if len(found) >= limit:
                 self.capped.add(self.rule)
+            return found
+        limit = limit or READ_LIMIT
+        stream = f"{collection}:{time_field}:{hashlib.sha256(repr(sorted(flt.items(), key=str)).encode()).hexdigest()[:12]}"
+        place = self.places.get(stream) or (self.cursors.get(self.rule) or {}).get(stream) or self._start()
+        after = ({time_field: {"$gt": place["at"]}} if place.get("id") is None else
+                 {"$or": [{time_field: {"$gt": place["at"]}}, {time_field: place["at"], "id": {"$gt": place["id"]}}]})
+        found = await self.db[collection].find({"$and": [flt, after, {time_field: {"$lte": self.bound}}]}, {"_id": 0}) \
+            .sort([(time_field, 1), ("id", 1)]).to_list(limit)
+        if len(found) >= limit:
+            last = found[-1]
+            self.places[stream] = {"at": str(last.get(time_field)), "id": last.get("id")}
+            self.behind = True
+        else:
+            self.places[stream] = {"at": self.bound, "id": None}
         return found
 
-    async def audit(self, flt: dict, since: datetime, limit: Optional[int] = None) -> list[dict]:
+    async def audit(self, flt: dict, since, limit: Optional[int] = None) -> list[dict]:
         return await self.rows(governance.AUDIT_COLLECTION, flt, since, limit)
 
-    async def logs(self, flt: dict, since: datetime, limit: Optional[int] = None) -> list[dict]:
+    async def logs(self, flt: dict, since, limit: Optional[int] = None) -> list[dict]:
         return await self.rows(governance.SYSTEM_LOG_COLLECTION, flt, since, limit)
 
 
@@ -264,6 +308,11 @@ async def trail_integrity(p: Pass) -> list[dict]:
     if state["guard"] != "installed":
         out.append(_finding("trail_unguarded", "security", "high", day, "The audit trail is not append-only at the database",
                             f"The trigger that refuses changes to audit entries is {state['guard']}.", guard=state["guard"]))
+    if state.get("in_production") and state.get("production_gaps"):
+        # one standing finding, not one a day: it stays open until someone acknowledges it or the gaps are closed
+        out.append(_finding("trail_not_production_ready", "security", "high", "standing",
+                            "The audit trail is not yet protected as production needs",
+                            "; ".join(state["production_gaps"]) + ".", gaps=state["production_gaps"]))
     if str(state.get("sealing") or "").startswith("stopped"):
         out.append(_finding("trail_sealing_stopped", "security", "critical", day, "Sealing of the audit trail has stopped",
                             f"Sealing {state['sealing']}. New entries are not being sealed.", sealing=state["sealing"]))
@@ -365,7 +414,8 @@ async def errors(p: Pass) -> list[dict]:
                             f"{len(hour)} errors in the last hour against an hourly average of {average:.1f} over the 7 days before.",
                             last_hour=len(hour), hourly_average=round(average, 1)))
     client = await p.db[governance.SYSTEM_LOG_COLLECTION].count_documents(
-        {"scope": {"$in": ["client.web", "client.ios", "client.android"]}, "at": {"$gte": _iso(p.now - timedelta(hours=1))}})
+        {"scope": {"$in": ["client.web", "client.ios", "client.android"]},
+         "at": {"$gte": _iso(p.now - timedelta(hours=1)), "$lte": _iso(p.now)}})
     if client >= CLIENT_ERRORS_AN_HOUR:
         out.append(_finding("app_errors", "system", "medium", _bucket(p.now, 1), f"The app reported {client} errors in an hour",
                             "Phones or browsers are reporting crashes or failed requests. Filter the System log by scope client.",
@@ -508,7 +558,8 @@ async def raise_finding(db, finding: dict, now: datetime) -> bool:
             async with docstore.transaction(db):  # a savepoint: a duplicate must not undo the rest of the pass
                 await coll.insert_one({"_id": fid, "id": fid, **finding, "status": "open", "first_seen": _iso(now), "last_seen": _iso(now),
                                        "count": 1, "acknowledged_at": None, "acknowledged_by": None, "note": None,
-                                       "emailed": False, "notified": [], "notice_keys": [], "notice_state": "none"})
+                                       "emailed": False, "notices": [], "notices_open": False, "notice_complete": False,
+                                       "notice_state": "none"})
                 await governance.record("finding.raised", f"{finding['severity'].upper()}: {finding['title']}", entity_type=FINDINGS,
                                         entity_id=fid, details={"rule": finding["rule"], "category": finding["category"]}, db=db)
             return True
@@ -548,76 +599,124 @@ async def recipients(db) -> list[str]:
     return sorted(set(admins + extra))
 
 
-async def queue_notices(db, now: datetime) -> dict:
-    """Queue the e-mail for every open serious finding that has not been queued for every recipient yet.
+def notice_summary(notices: list) -> str:
+    """One word for what became of a finding's e-mails, from each recipient's own state."""
+    states = [n.get("state") for n in notices or []]
+    if not states:
+        return "none"
+    if all(x == "delivered" for x in states):
+        return "delivered"
+    if any(x == "queued" for x in states):
+        return "partly delivered" if any(x == "delivered" for x in states) else "queued"
+    if any(x == "delivered" for x in states):
+        return "partly delivered"
+    return "undeliverable" if any(x == "undeliverable" for x in states) else "unknown"
 
-    Not "this pass's new findings": anything still owed is found again on every pass until it is queued, so a pass
-    that failed part-way, a recipient whose e-mail could not be queued, or an admin added later loses nothing. Each
-    finding records who it has been queued for; one recipient's success never marks another's as done. The outbox
-    key is made from the findings and the recipient, so the same digest can't be queued twice, whenever and wherever
-    a pass runs. Queuing rides on the pass's transaction; the outbox then delivers and retries."""
+
+async def _owed(db) -> list[dict]:
+    """Serious findings not yet queued for every recipient, oldest first, whatever their status: an acknowledged
+    finding is still owed to someone it was never sent to. Read page by page (time and id), up to NOTICE_PASS_LIMIT a
+    pass; a finding leaves this list once it is complete, so the oldest are never starved by newer ones."""
+    out, place = [], None
+    while len(out) < NOTICE_PASS_LIMIT:
+        flt: dict = {"severity": {"$in": list(EMAILED)}, "notice_complete": {"$ne": True}}
+        if place:
+            flt = {"$and": [flt, {"$or": [{"first_seen": {"$gt": place[0]}}, {"first_seen": place[0], "id": {"$gt": place[1]}}]}]}
+        page = await db[FINDINGS].find(flt, {"_id": 0}).sort([("first_seen", 1), ("id", 1)]).to_list(NOTICE_PAGE)
+        out.extend(page)
+        if len(page) < NOTICE_PAGE:
+            break
+        place = (page[-1]["first_seen"], page[-1]["id"])
+    return out[:NOTICE_PASS_LIMIT]
+
+
+async def queue_notices(db, now: datetime) -> dict:
+    """Queue the e-mail for every serious finding that has not been queued for every recipient yet.
+
+    What is owed is recorded on the finding: `notices` holds one entry per recipient it has been queued for (the
+    outbox key and what became of it), and `notice_complete` is set once every current recipient has one. Until
+    then the finding is found again on every pass, so a pass that failed, a recipient whose e-mail could not be
+    queued, or a finding acknowledged before its e-mail went loses nothing. One recipient's success never marks
+    another's. The outbox key is made from the findings and the recipient, so the same e-mail can't be queued twice.
+    Queuing rides on the pass's transaction; the outbox then delivers and retries."""
     from core import notify_outbox
-    owed = await db[FINDINGS].find({"status": "open", "severity": {"$in": list(EMAILED)}}, {"_id": 0}).sort("first_seen", -1).to_list(200)
+    owed = await _owed(db)
     to = await recipients(db)
     result = {"queued": 0, "failed": 0, "owed": 0}
     if not owed:
         return result
     if not to:
-        waiting = sorted(f["id"] for f in owed if not f.get("notified"))
+        waiting = tuple(sorted(f["id"] for f in owed if not f.get("notices")))
         result["owed"] = len(waiting)
-        if waiting and tuple(waiting) not in _SAID:
-            _SAID.add(tuple(waiting))
+        if waiting and waiting not in _SAID:
+            _SAID.add(waiting)
             logger.error("Log scans: %d serious finding(s) and nobody to e-mail (no active admin has an address, and "
                          "AUDIT_ALERT_EMAILS is empty)", len(waiting))
         return result
+    notices = {f["id"]: list(f.get("notices") or []) for f in owed}
+    failed_for: set[str] = set()
     for address in to:
-        mine = [f for f in owed if address not in (f.get("notified") or [])]
-        if not mine:
-            continue
+        mine = [f for f in owed if not any(n.get("to") == address for n in notices[f["id"]])]
         mine.sort(key=lambda f: (SEVERITIES.index(f["severity"]), f["first_seen"]))
-        rows = "".join(f"<tr><td><b>{html.escape(f['severity'].upper())}</b></td><td>{html.escape(CATEGORIES[f['category']])}</td>"
-                       f"<td>{html.escape(f['title'])}<br><small>{html.escape(f['detail'][:300])}</small></td></tr>" for f in mine)
-        payload = {"subject": f"TradeAPP: {len(mine)} serious finding(s) in the logs"[:120],
-                   "html": f"<p>The log scan at {now.strftime('%Y-%m-%d %H:%M')} UTC found:</p><table cellpadding='6'>{rows}</table>"
-                           "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
-        ids = sorted(f["id"] for f in mine)
-        key = (f"finding-digest:{hashlib.sha256('|'.join(ids).encode()).hexdigest()[:20]}:"
-               f"{hashlib.sha256(address.encode()).hexdigest()[:12]}")
-        try:
-            async with docstore.transaction(db):  # a savepoint: one recipient failing leaves the others queued
-                await notify_outbox.enqueue(key, "email", address, payload)  # False means already queued: also done
-                for f in mine:
-                    await db[FINDINGS].update_one({"id": f["id"]}, {
-                        "$addToSet": {"notified": address, "notice_keys": key},
-                        "$set": {"emailed": True, **({"notice_state": "queued"} if f.get("notice_state") in (None, "none") else {})}})
-            result["queued"] += 1
-        except Exception:
-            result["failed"] += 1
-            result["owed"] += len(mine)
-            COUNTS["notice_failures"] += 1
-            logger.exception("Log scans: the findings e-mail for one recipient could not be queued; it is tried again next pass")
+        for i in range(0, len(mine), DIGEST_MAX):
+            part = mine[i:i + DIGEST_MAX]
+            rows = "".join(
+                f"<tr><td><b>{html.escape(f['severity'].upper())}</b></td><td>{html.escape(CATEGORIES[f['category']])}</td>"
+                f"<td>{html.escape(f['title'])}{' (already acknowledged)' if f.get('status') != 'open' else ''}<br>"
+                f"<small>{html.escape(f['detail'][:300])}</small></td></tr>" for f in part)
+            payload = {"subject": f"TradeAPP: {len(part)} serious finding(s) in the logs"[:120],
+                       "html": f"<p>The log scan at {now.strftime('%Y-%m-%d %H:%M')} UTC found:</p><table cellpadding='6'>{rows}</table>"
+                               "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
+            key = (f"finding-digest:{hashlib.sha256('|'.join(sorted(f['id'] for f in part)).encode()).hexdigest()[:20]}:"
+                   f"{hashlib.sha256(address.encode()).hexdigest()[:12]}")
+            try:
+                async with docstore.transaction(db):  # a savepoint: one e-mail failing leaves the others queued
+                    await notify_outbox.enqueue(key, "email", address, payload)  # False means already queued: also done
+                    for f in part:
+                        mine_now = notices[f["id"]] + [{"to": address, "key": key, "state": "queued", "at": _iso(now)}]
+                        await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {
+                            "notices": mine_now, "notices_open": True, "emailed": True, "notice_state": notice_summary(mine_now)}})
+                        notices[f["id"]] = mine_now
+                result["queued"] += 1
+            except Exception:
+                result["failed"] += 1
+                failed_for.update(f["id"] for f in part)
+                COUNTS["notice_failures"] += 1
+                logger.exception("Log scans: the findings e-mail for one recipient could not be queued; it is tried again next pass")
+    for f in owed:  # complete once every current recipient has it queued
+        if all(any(n.get("to") == address for n in notices[f["id"]]) for address in to):
+            await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {"notice_complete": True}})
+    result["owed"] = len(failed_for)
     return result
 
 
 async def refresh_notice_states(db, now: datetime) -> None:
-    """Queued is not delivered: copy what the outbox says became of each finding's e-mails onto the finding
-    (`notice_state`: queued, delivered, partly delivered, undeliverable)."""
+    """Queued is not delivered: copy what the outbox says became of each e-mail onto the finding, per recipient
+    (queued, delivered, undeliverable, or unknown when the outbox row is gone). Every finding with an e-mail still
+    queued is looked at, however old, page by page; `notice_state` is the summary across its recipients."""
     from core import notify_outbox
-    waiting = await db[FINDINGS].find({"notice_state": {"$in": ["queued", "partly delivered"]},
-                                       "first_seen": {"$gte": _iso(now - timedelta(days=14))}},
-                                      {"_id": 0, "id": 1, "notice_keys": 1, "notice_state": 1}).to_list(500)
-    keys = sorted({k for f in waiting for k in f.get("notice_keys") or []})
-    if not keys:
-        return
-    status = {r["id"]: r.get("status") for r in
-              await db[notify_outbox.COLL].find({"id": {"$in": keys}}, {"_id": 0, "id": 1, "status": 1}).to_list(len(keys))}
-    for f in waiting:
-        got = [status.get(k) for k in f.get("notice_keys") or []]
-        sent, given_up = sum(1 for x in got if x == "sent"), sum(1 for x in got if x in ("dead", "failed"))
-        state = ("delivered" if got and sent == len(got) else "undeliverable" if got and given_up == len(got)
-                 else "partly delivered" if sent else "queued")
-        if state != f.get("notice_state"):
-            await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {"notice_state": state}})
+    last = ""
+    while True:
+        page = await db[FINDINGS].find({"notices_open": True, "id": {"$gt": last}}, {"_id": 0, "id": 1, "notices": 1}) \
+            .sort("id", 1).to_list(NOTICE_PAGE)
+        if not page:
+            return
+        last = page[-1]["id"]
+        keys = sorted({n["key"] for f in page for n in f.get("notices") or [] if n.get("state") == "queued"})
+        rows = await db[notify_outbox.COLL].find({"id": {"$in": keys}}, {"_id": 0, "id": 1, "status": 1}).to_list(len(keys)) if keys else []
+        status = {r["id"]: r.get("status") for r in rows}
+        for f in page:
+            updated = []
+            for n in f.get("notices") or []:
+                if n.get("state") == "queued":
+                    got = status.get(n["key"], "gone")
+                    n = {**n, "state": {"sent": "delivered", "dead": "undeliverable", "failed": "undeliverable",
+                                        "gone": "unknown"}.get(got, "queued")}
+                updated.append(n)
+            if updated != (f.get("notices") or []):
+                await db[FINDINGS].update_one({"id": f["id"]}, {"$set": {
+                    "notices": updated, "notices_open": any(n["state"] == "queued" for n in updated),
+                    "notice_state": notice_summary(updated)}})
 
 
 def _skipped(now: datetime) -> dict:
@@ -626,51 +725,68 @@ def _skipped(now: datetime) -> dict:
             "rules_capped": [], "emails_queued": 0, "emails_failed": 0}
 
 
+def _windows(rule: str, last: Optional[datetime], now: datetime) -> tuple[list[datetime], int]:
+    """The moments a rule is run at in this pass: now, and before it one per window it missed since it last ran
+    (oldest first, at most MAX_CATCH_UP). Returns them and how many missed windows were left out."""
+    step = WINDOW_STEP_S.get(rule)
+    if not step or last is None or (now - last).total_seconds() <= step * 1.5:
+        return [now], 0
+    missed = []
+    t = last + timedelta(seconds=step)
+    while t < now - timedelta(seconds=step / 2):
+        missed.append(t)
+        t += timedelta(seconds=step)
+    left_out = max(0, len(missed) - MAX_CATCH_UP)
+    return missed[left_out:] + [now], left_out
+
+
 async def scan(db, now: Optional[datetime] = None) -> dict:
     """One pass of every rule. Returns what happened (for the job log, the admin endpoint and tests)."""
     from core import notify_outbox
     now = now or datetime.now(timezone.utc)
     await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE, "audit_events", "system_logs", "users", "dealer_groups", "notify_outbox"])
-    new, failed, behind = [], [], []
+    new, failed, behind, windows_skipped = [], [], [], {}
     async with docstore.transaction(db):
         conn = docstore._TX_CONN.get()
         if not await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", f"log-scan:{db._schema}"):
             return _skipped(now)
         state = await db[STATE].find_one({"id": "state"}, {"_id": 0}) or {}
-        cursors = None
-        if isinstance(state.get("cursors"), dict):
-            cursors = {}
-            for name, value in state["cursors"].items():
-                try:
-                    cursors[name] = datetime.fromisoformat(value)
-                except (ValueError, TypeError):
-                    logger.warning("Log scans: the stored place for %s can't be read; it starts again from one interval back", name)
-        p = Pass(db, now, cursors, (state.get("coverage") or {}).get("behind") or ())
+        p = Pass(db, now, state.get("cursors") if isinstance(state.get("cursors"), dict) else None)
+        ran_at: dict = dict(state.get("ran_at") or {})
         for rule in RULES:
             name = rule.__name__
             p.begin(name)
             try:
+                last = datetime.fromisoformat(ran_at[name]) if ran_at.get(name) else None
+            except (ValueError, TypeError):
+                logger.warning("Log scans: the stored last run of %s can't be read; no missed windows are replayed for it", name)
+                last = None
+            moments, left_out = _windows(name, last, now)
+            try:
                 async with docstore.transaction(db):  # a savepoint: a rule that fails undoes only what it stored itself
                     fresh = []
-                    for f in await rule(p):
-                        try:
-                            if await raise_finding(db, f, now):
-                                fresh.append(f)
-                        except Exception:
-                            COUNTS["store_failures"] += 1
-                            logger.error("Log scans: a finding could not be stored: %s", f.get("title"))
-                            raise
+                    for moment in moments:  # the windows it missed since it last ran, oldest first, then now
+                        p.now = moment
+                        for f in await rule(p):
+                            try:
+                                if await raise_finding(db, f, now):
+                                    fresh.append(f)
+                            except Exception:
+                                COUNTS["store_failures"] += 1
+                                logger.error("Log scans: a finding could not be stored: %s", f.get("title"))
+                                raise
                 new.extend(fresh)
-                # the rule's place moves only now: it ran, and what it found is stored
-                p.cursors[name] = datetime.fromisoformat(p.reached) if p.reached else now
-                if p.reached:
+                p.keep_places()  # the rule's places move only now: it ran, and what it found is stored
+                ran_at[name] = _iso(now)
+                if p.behind:
                     behind.append(name)
+                if left_out:
+                    windows_skipped[name] = left_out
             except Exception as e:
                 COUNTS["rule_failures"] += 1
                 failed.append(name)
                 p.capped.discard(name)
-                # its place does not move. A rule with no place yet keeps the start of the window it just failed on.
-                p.cursors.setdefault(name, now - timedelta(seconds=SCAN_EVERY_S))
+                p.keep_start()
                 logger.exception("Log scan rule %s failed", name)
                 f = _finding("scan_rule_failed", "system", "high", f"{name}:{_bucket(now)}",
                              f"A log scan rule failed: {name.replace('_', ' ')}",
@@ -678,34 +794,55 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
                              "It will read the same events again on the next pass.", rule_name=name)
                 if await raise_finding(db, f, now):
                     new.append(f)
+            finally:
+                p.now = now
         for name in behind:
             f = _finding("scan_behind", "system", "medium", f"{name}:{_bucket(now, 1)}",
                          f"A log scan rule is behind: {name.replace('_', ' ')}",
-                         f"There were more events than one pass reads ({READ_LIMIT}). It has read up to {p.cursors[name].isoformat()} "
-                         "and carries on from there next pass; until it catches up, newer events are not yet checked.",
-                         rule_name=name, read_up_to=p.cursors[name].isoformat())
+                         f"There were more events than one pass reads ({READ_LIMIT}). It carries on from where it stopped "
+                         "next pass; until it catches up, newer events are not yet checked.", rule_name=name)
+            if await raise_finding(db, f, now):
+                new.append(f)
+        for name, n in windows_skipped.items():
+            f = _finding("scan_windows_skipped", "system", "medium", f"{name}:{_bucket(now)}",
+                         f"A log scan rule could not look back over everything it missed: {name.replace('_', ' ')}",
+                         f"Scans had not run for so long that {n} of its windows were left out (it replays at most "
+                         f"{MAX_CATCH_UP}). An incident that came and went inside them was not checked for.", rule_name=name, windows=n)
             if await raise_finding(db, f, now):
                 new.append(f)
         notices = await queue_notices(db, now)
         await refresh_notice_states(db, now)
+        # events too new to read this pass: the job comes back for them even if nothing else is written
+        unsettled = sum([await db[c].count_documents({"at": {"$gt": p.bound}}) for c in ("audit_events", "system_logs")])
         coverage = {"at": _iso(now), "rules": len(RULES), "failed": failed, "behind": behind, "capped": sorted(p.capped),
-                    "complete": not (failed or behind or p.capped), "notices_owed": notices["owed"], "server": BOOT}
+                    "windows_skipped": windows_skipped, "complete": not (failed or behind or p.capped or windows_skipped),
+                    "notices_owed": notices["owed"], "server": BOOT}
         await db[STATE].update_one({"id": "state"}, {"$set": {
-            "last_run_at": _iso(now), "cursors": {k: _iso(v) for k, v in p.cursors.items()}, "coverage": coverage}}, upsert=True)
+            "last_run_at": _iso(now), "cursors": p.cursors, "ran_at": ran_at, "coverage": coverage}}, upsert=True)
     # committed: only now does this server's counter baseline move
     _BASELINE.update(p.readings)
     if notices["queued"]:
         notify_outbox.kick()
-    COUNTS.update(last_pass_at=_iso(now), raised_last_pass=len(new), coverage=coverage)
+    COUNTS.update(last_pass_at=_iso(now), raised_last_pass=len(new), coverage=coverage, unsettled=unsettled)
     if new or not coverage["complete"]:
         logger.log(logging.INFO if coverage["complete"] else logging.WARNING,
                    "Log scans: %d new finding(s), %d e-mail(s) queued%s", len(new), notices["queued"],
-                   "" if coverage["complete"] else f"; coverage incomplete (failed {failed}, behind {behind}, capped {sorted(p.capped)})")
+                   "" if coverage["complete"] else f"; coverage incomplete (failed {failed}, behind {behind}, "
+                   f"capped {sorted(p.capped)}, windows skipped {windows_skipped})")
     return {"at": _iso(now), "new": [{"key": f["key"], "severity": f["severity"], "title": f["title"]} for f in new],
             "rules_failed": failed, "rules_behind": behind, "rules_capped": sorted(p.capped),
-            "emails_queued": notices["queued"], "emails_failed": notices["failed"], "coverage": coverage}
+            "emails_queued": notices["queued"], "emails_failed": notices["failed"], "coverage": coverage, "unsettled": unsettled}
 
 
 def start(db, background: set) -> None:
+    """The scan is a tracked job that follows writes (core/job_loop.py). Outside economy mode it runs every
+    SCAN_EVERY_S. In economy mode it sleeps while nothing is written and runs one interval after something is, so an
+    alert is never held back until the shared wake-up six hours away, and an idle system is left to sleep."""
     from core import job_loop
-    job_loop.start("log_scan", SCAN_EVERY_S, lambda: scan(db), background, logger)
+
+    async def once():
+        result = await scan(db)
+        if result.get("unsettled") or result.get("rules_behind"):
+            job_loop.note_activity()  # events too new to read yet, or more to catch up on: come back in one interval
+
+    job_loop.start("log_scan", SCAN_EVERY_S, once, background, logger, schedule="activity")

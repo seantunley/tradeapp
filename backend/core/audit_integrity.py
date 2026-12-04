@@ -70,7 +70,7 @@ LOOKBACK = 5000  # how far below the newest sealed entry the quick pass looks fo
 BATCH = 2000
 GENESIS = "0" * 64
 STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None, "sealing": "not started",
-               "last_seal_at": None, "sealed_last_pass": 0, "last_reconcile_at": None, "last_verify": None}
+               "last_seal_at": None, "sealed_last_pass": 0, "waiting_to_age": 0, "last_reconcile_at": None, "last_verify": None}
 _SEEN: dict = {}  # per database schema: the highest seal this process has seen (number, chain)
 _SAID: set = set()  # problems already logged by the sealer, so a standing one is said once, not every minute
 _SETTING = "tradeapp.audit_maintenance"
@@ -141,13 +141,35 @@ def anchor_of(n: int, chain: str) -> str:
     return f"{n}:{chain}"
 
 
-def state() -> dict:
-    """What the admin health screen shows: the guard, sealing, whether seals are keyed, and the last verification."""
+def production_gaps() -> list[str]:
+    """What still stands between this trail and one that can be relied on in production. None of these is optional
+    hardening there: without the key anyone with database access can recompute the seals, and while the app's own
+    role owns the audit tables it can remove their trigger (#325)."""
+    gaps = []
     try:
-        keyed = bool(current_kid())
-    except RuntimeError:
-        keyed = False
-    return {**STATE, "guard_problems": list(STATE.get("guard_problems") or []), "keyed": keyed}
+        if not current_kid():
+            gaps.append("AUDIT_SEAL_KEY is not set: seals are plain digests that someone with database access could recompute")
+    except RuntimeError as e:
+        gaps.append(str(e))
+    if STATE.get("app_role_can_remove_guard"):
+        gaps.append("the application's database role owns the audit tables, so it could remove their append-only trigger (#325)")
+    if os.environ.get("AUDIT_GUARD_REQUIRED", "").strip().lower() not in ("1", "true", "yes"):
+        gaps.append("AUDIT_GUARD_REQUIRED is not set: the server would start without the append-only trigger")
+    return gaps
+
+
+def in_production() -> bool:
+    return os.environ.get("APP_ENV", "production").strip().lower() == "production"
+
+
+def state() -> dict:
+    """What the admin health screen shows: the guard, sealing, whether seals are keyed, what production still needs,
+    how sealing is scheduled, and the last verification."""
+    from core import economy
+    gaps = production_gaps()
+    return {**STATE, "guard_problems": list(STATE.get("guard_problems") or []), "keyed": not any("AUDIT_SEAL_KEY" in g for g in gaps),
+            "production_gaps": gaps, "production_ready": not gaps, "in_production": in_production(),
+            "seal_every_seconds": SEAL_EVERY_S, "verify_every_seconds": VERIFY_EVERY_S, "economy_mode": economy.enabled()}
 
 
 # ----------------------------------------------------------------------------- the trigger
@@ -385,6 +407,8 @@ async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconc
         problem = _checkpoint_problem(head, cp)
         if problem is None and cp is not None and (cp.get("kid") or "") and not kid:
             problem = "the chain is signed with a key but AUDIT_SEAL_KEY is not set"
+        if problem is None:  # never build on a chain that has lost what this server already saw
+            problem = await _contradicts_known(db, conn, head)
         if problem:
             STATE["sealing"] = f"stopped: {problem}"
             _say_once(f"{db._schema}:{problem}", "AUDIT TRAIL: sealing has stopped because %s", problem)
@@ -427,8 +451,13 @@ async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconc
                       "unkeyed_through": unkeyed_through}
             new_cp["mac"] = _checkpoint_mac(new_cp)
             await db[CHECKPOINT].update_one({"_id": "head"}, {"$set": new_cp}, upsert=True)
-            _remember(db, head_n, chain)
+            # only once this transaction has committed: a rolled-back pass must leave no memory of seals that never were
+            docstore.after_commit(lambda n=head_n, c=chain: _remember(db, n, c))
             sealed = len(docs)
+        # entries too new to seal yet: the job must come back for them even if nothing else is written (economy mode)
+        STATE["waiting_to_age"] = await conn.fetchval(
+            f"SELECT count(*) FROM {audit._tbl} a WHERE a.doc->>'at' >= $1 AND NOT EXISTS "
+            f"(SELECT 1 FROM {seals._tbl} s WHERE s._id = $2 || (a.doc->>'id'))", horizon, _KEY_PREFIX)
     STATE.update(last_seal_at=now.isoformat(), sealed_last_pass=sealed, sealing="running")
     if reconcile:
         STATE["last_reconcile_at"] = now.isoformat()
@@ -436,9 +465,29 @@ async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconc
 
 
 def _remember(db, n: int, chain: str) -> None:
+    """Keep the newest seal this process knows, as evidence held outside the database. It only moves forward. A seal
+    with a number already known and a different chain value is a contradiction: the earlier one is kept, because it
+    is the evidence, and verification and the sealer both report it."""
     seen = _SEEN.get(db._schema)
-    if seen is None or n >= seen[0]:
+    if seen is None or n > seen[0]:
         _SEEN[db._schema] = (n, chain)
+    elif n == seen[0] and chain != seen[1]:
+        _say_once(f"{db._schema}:contradiction:{n}", "AUDIT TRAIL: seal %s now has a different chain value from the one this "
+                  "server saw earlier; the earlier value is kept as evidence", n)
+
+
+async def _contradicts_known(db, conn, head: Optional[dict]) -> Optional[str]:
+    """Does the chain in the database still contain the newest seal this process has seen? None when it does (or
+    nothing is known yet)."""
+    seen = _SEEN.get(db._schema)
+    if seen is None or seen[0] <= 0:
+        return None
+    n, chain = seen
+    if head is None or int(head.get("n") or 0) < n:
+        return f"this server has seen seal {n}, and the chain now ends at {int((head or {}).get('n') or 0)}"
+    there = head.get("chain") if int(head.get("n") or 0) == n else await conn.fetchval(
+        f"SELECT doc->>'chain' FROM {db[SEALS]._tbl} WHERE (doc->>'n')::bigint = $1 LIMIT 1", n)
+    return None if there == chain else f"seal {n} no longer has the chain value this server saw"
 
 
 async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = None) -> dict:
@@ -459,9 +508,14 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     known = set(_keys()) | {""}
     altered, missing, forged, breaks, checked, other_key, downgraded = [], [], [], 0, 0, 0, 0
     failed, incomplete = [], []
-    cp = await db[CHECKPOINT].find_one({"_id": "head"})
-    unkeyed_through = int((cp or {}).get("unkeyed_through") or 0) if (cp or {}).get("kid") else None
-    async with docstore._pooled(pool) as conn:
+    # Everything is read on one connection inside one REPEATABLE READ transaction: one snapshot of the checkpoint,
+    # the seals, the entries, the trigger's record and the maintenance events. The sealer and maintenance can commit
+    # while this runs without it ever seeing half of what they did (a seal without its checkpoint, an entry removed
+    # but its seal not yet marked), which would read as tampering that never happened.
+    async with docstore._pooled(pool) as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+        raw_cp = await conn.fetchval(f"SELECT raw FROM {db[CHECKPOINT]._tbl} WHERE _id = $1", _KEY_PREFIX + "head")
+        cp = docstore._load(raw_cp) if raw_cp is not None else None
+        unkeyed_through = int((cp or {}).get("unkeyed_through") or 0) if (cp or {}).get("kid") else None
         total = await conn.fetchval(f"SELECT count(*) FROM {seals._tbl}")
         previous, expected_n, after_seq = GENESIS, 1, 0
         if limit is not None and total > limit:  # the seal just before the window anchors its first link
@@ -514,9 +568,11 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
         if await conn.fetchval("SELECT to_regclass($1)", f"{docstore._ident(db._schema)}.{BYPASS}") is not None:
             let_through = await conn.fetch(
                 f"SELECT txid::text AS txid, tbl, op, at, usr, reason FROM {docstore._ident(db._schema)}.{BYPASS} ORDER BY at")
+        maintenance_events = [docstore._load(r["raw"]) for r in await conn.fetch(
+            f"SELECT raw FROM {audit._tbl} WHERE doc->>'event' = 'audit.maintenance'")]
     # every change the trigger let through must belong to a signed maintenance event
     signed = set()
-    for e in await audit.find({"event": "audit.maintenance"}, {"_id": 0, "details": 1}).to_list(None):
+    for e in maintenance_events:
         d = e.get("details") or {}
         # an unsigned event counts only where a signature could not be expected: no key set, or from before the key
         expected_plain = not kid_now or (unkeyed_through or 0) > 0
@@ -563,6 +619,10 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
         incomplete.append(f"{unsealed} entr{'y is' if unsealed == 1 else 'ies are'} overdue for a seal")
     if other_key:
         incomplete.append(f"{other_key} seal(s) were made with a key this server doesn't have")
+    gaps = production_gaps()
+    if in_production() and not kid_now:
+        # in production an unsigned chain proves nothing against someone with database access: never "verified"
+        incomplete.append("the seals are not signed (AUDIT_SEAL_KEY is not set), so this check cannot rule out a rewrite")
     if STATE["sealing"].startswith("stopped"):
         incomplete.append("sealing has " + STATE["sealing"])
     status = "failed" if failed else "incomplete" if incomplete else "ok"
@@ -575,7 +635,7 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
               "other_key": other_key, "unsealed_overdue": unsealed, "checkpoint": checkpoint or "matches",
               "rolled_back": rolled_back, "anchor": anchor_result,
               "unrecorded_maintenance": unrecorded[:200], "unrecorded_maintenance_count": len(unrecorded),
-              "guard": STATE["guard"], "keyed": bool(kid_now),
+              "guard": STATE["guard"], "keyed": bool(kid_now), "production_gaps": gaps, "production_ready": not gaps,
               "head": {"n": head.get("n"), "chain": head["chain"], "entry_seq": head["entry_seq"], "sealed_at": head["sealed_at"],
                        "anchor": anchor_of(head.get("n"), head["chain"])} if head else None}
     STATE["last_verify"] = result
@@ -604,8 +664,14 @@ async def verify_and_say(db) -> dict:
     elif result["status"] == "incomplete":
         logger.warning("Audit trail could not be fully verified: %s (%d seals checked)", "; ".join(result["problems"]), result["checked"])
     if result["head"] and result["status"] != "failed":
-        logger.info("Audit trail verified: %d seals checked, %s; anchor %s", result["checked"],
-                    "signed with the seal key" if result["keyed"] else "NOT keyed (AUDIT_SEAL_KEY is not set)", result["head"]["anchor"])
+        # The anchor goes out as its own field: the console masking treats a 64-character digest in a message as a
+        # token, and lets through only a value that is exactly an anchor (governance.ConsoleRedaction).
+        import governance
+        logger.info("Audit trail verified: %d seals checked, %s, sealed up to %s.", result["checked"],
+                    "signed with the seal key" if result["keyed"] else "NOT keyed (AUDIT_SEAL_KEY is not set)",
+                    result["head"]["sealed_at"], extra={governance.ANCHOR_FIELD: result["head"]["anchor"]})
+    if in_production() and result["production_gaps"]:
+        logger.warning("Audit trail: not ready for production: %s", "; ".join(result["production_gaps"]))
     return result
 
 
@@ -616,11 +682,15 @@ def start(db, background: set) -> None:
     async def seal_all():
         while await seal(db) >= BATCH:
             pass
+        if STATE.get("waiting_to_age"):
+            job_loop.note_activity()  # entries written too recently to seal: come back for them in one interval
 
     async def reconcile_all():
         while await seal(db, reconcile=True) >= BATCH:
             pass
 
-    job_loop.start("audit_seal", SEAL_EVERY_S, seal_all, background, logger)
+    # Sealing follows writes: in economy mode it sleeps while nothing is written, and runs a minute after something
+    # is. The hourly pass and the daily verification are routine: in economy mode they share the wake-up.
+    job_loop.start("audit_seal", SEAL_EVERY_S, seal_all, background, logger, schedule="activity")
     job_loop.start("audit_seal_reconcile", RECONCILE_EVERY_S, reconcile_all, background, logger)
     job_loop.start("audit_verify", VERIFY_EVERY_S, lambda: verify_and_say(db), background, logger)

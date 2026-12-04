@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from "react";
-import { Platform, Alert } from "react-native";
+import { useDialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
@@ -9,6 +10,7 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
+  const dlg = useDialog(); // closed with the screen and on a session change
   const {
     setMake,
     setFuelType,
@@ -232,24 +234,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   }, [applyDraft, reloadDrafts]);
   /** Delete a draft from the inline card (with a lightweight confirm). */
   const deleteDraft = useCallback(async (id: string) => {
-    // A single-button confirm works on web; for a destructive prompt we
-    // use window.confirm on web and Alert.alert on native.
-    const proceed = Platform.OS === "web"
-      ? (typeof window !== "undefined" ? window.confirm("Delete this draft? This cannot be undone.") : true)
-      : await new Promise<boolean>((resolve) => {
-          Alert.alert(
-            "Delete draft?",
-            "This cannot be undone.",
-            [
-              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-              { text: "Delete", style: "destructive", onPress: () => resolve(true) },
-            ],
-            { cancelable: true, onDismiss: () => resolve(false) },
-          );
-        });
+    const generation = authGeneration(); // the delete goes out under this session or not at all
+    const proceed = await dlg.confirm({
+      title: "Delete draft?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true,
+    });
     if (!proceed) return;
     try {
-      await apiFetch(`/api/drafts/${id}`, { method: "DELETE" });
+      await apiFetch(`/api/drafts/${id}`, { method: "DELETE", generation });
       // If the currently-loaded draft was deleted, drop the tracking id
       // so the next save creates a fresh document.
       if (loadedDraftId === id) setLoadedDraftId(null);
@@ -257,7 +248,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     } catch (e: any) {
       toast.error("Couldn't delete the draft", e);
     }
-  }, [loadedDraftId, reloadDrafts]);
+  }, [dlg, loadedDraftId, reloadDrafts]);
   /** Save the current in-progress form as a draft and then reset the form. */
   const saveAsDraft = useCallback(async () => {
     setSavingDraft(true);
