@@ -32,12 +32,15 @@ def run(monkeypatch, scenario):
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
         use_test_db(monkeypatch, db)
         await db.users.insert_one({"id": "adm", "email": "admin@example.com", "role": "admin", "active": True})
+        monkeypatch.setenv("KREDO_API_KEY", "test-key")  # configured: without a key callbacks get 503 (#189)
         monkeypatch.setattr(cartrust, "_verify_cartrust_signature", lambda *a, **k: True)
         monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fake_fetch)
         api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t")
 
         async def callback(**payload):
-            r = await api.post("/api/kredo/cartrust/callback", content=json.dumps(payload))
+            # Each a separate delivery: the same signed callback twice is applied once (#185).
+            headers = {cartrust.CARTRUST_HMAC_HEADER: uuid.uuid4().hex, cartrust.CARTRUST_TIMESTAMP_HEADER: "1"}
+            r = await api.post("/api/kredo/cartrust/callback", content=json.dumps(payload), headers=headers)
             return r.json()
 
         try:

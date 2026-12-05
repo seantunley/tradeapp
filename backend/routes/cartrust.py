@@ -13,8 +13,10 @@ from typing import Any, Optional
 import httpx as _httpx
 import uuid
 import docstore
+import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from pymongo.errors import DuplicateKeyError
 from services.cartrust_ownership import _derive_ownership_status, _derive_ownership_summary, _pdf_extract_ownership_summary
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
@@ -221,6 +223,58 @@ def _callback_age_seconds(timestamp: str) -> Optional[float]:
     return datetime.now(timezone.utc).timestamp() - sent
 
 
+def _learn_mode() -> bool:
+    """KREDO_CARTRUST_SKIP_HMAC=1: signatures not checked, for first-time callback activation. Never in production."""
+    return os.environ.get("KREDO_CARTRUST_SKIP_HMAC") == "1" and not IS_PRODUCTION
+
+
+def _callback_secret() -> Optional[bytes]:
+    """The key callbacks are signed with: KREDO_CALLBACK_SECRET when Kredo issues a separate one (#187), otherwise
+    the API key, as Kredo's callback docs say. None when neither is set."""
+    secret = os.environ.get("KREDO_CALLBACK_SECRET") or os.environ.get("KREDO_API_KEY")
+    return secret.encode("utf-8") if secret else None
+
+
+def _legacy_signatures() -> bool:
+    """KREDO_CARTRUST_LEGACY_SIGNATURES=true: also accept Kredo's pre-WZ body-only signatures (#184). Not in
+    production, where the timestamp must always be signed."""
+    return os.environ.get("KREDO_CARTRUST_LEGACY_SIGNATURES", "").lower() == "true" and not IS_PRODUCTION
+
+
+def _callback_ips() -> set[str]:
+    """KREDO_CALLBACK_IPS: the addresses Kredo's callbacks come from (#188), comma-separated. Empty: any address."""
+    return {a.strip() for a in (os.environ.get("KREDO_CALLBACK_IPS") or "").split(",") if a.strip()}
+
+
+_warned_unconfigured = False
+
+
+def _refuse_unconfigured() -> None:
+    """No key to check callbacks with (#189): 503, warned once per process, nothing read or stored."""
+    global _warned_unconfigured
+    if not _warned_unconfigured:
+        _warned_unconfigured = True
+        logger.warning("cartrust_callback: neither KREDO_CALLBACK_SECRET nor KREDO_API_KEY is set; callbacks refused (503)")
+    raise HTTPException(503, "CarTrust callbacks are not configured on this server")
+
+
+# Accepted callbacks, remembered so the same signed delivery is applied once (#185). A timestamp passes while within
+# CARTRUST_MAX_AGE_SECONDS either side of our clock, so a delivery is kept for twice that, plus a margin; the docstore
+# TTL on `at` then deletes it.
+DELIVERY_KEEP_SECONDS = 2 * CARTRUST_MAX_AGE_SECONDS + 300
+
+
+async def _remember_delivery(body: bytes, signature: str, timestamp: str) -> Optional[str]:
+    """Record this delivery: its key, or None when the same signed callback was already accepted."""
+    key = _hashlib.sha256(f"{timestamp}\n{signature}\n".encode("utf-8") + body).hexdigest()
+    await db.cartrust_callback_deliveries.create_index("at", expireAfterSeconds=DELIVERY_KEEP_SECONDS)  # in-process
+    try:
+        await db.cartrust_callback_deliveries.insert_one({"_id": key, "id": key, "at": datetime.now(timezone.utc)})
+    except DuplicateKeyError:
+        return None
+    return key
+
+
 def _verify_cartrust_signature(
     body: bytes,
     provided_signature: str,
@@ -237,45 +291,51 @@ def _verify_cartrust_signature(
         reserialisation, no whitespace trim).
       * Encoding: base64 of the raw digest (NOT hex).
 
-    We keep legacy hex + raw-body-only comparisons as additional
-    accepted schemes for backwards compatibility — Kredo had an older
-    pre-WZ callback that signed `body` directly and emitted hex. The
-    live scheme is the first comparison; the others fire only if the
-    first fails, so swapping schemes without re-deploying us is safe.
+    The signing key is ``KREDO_CALLBACK_SECRET`` when Kredo issues a
+    separate one, else the API key (#187, `_callback_secret`).
+
+    The timestamp is required and signed (#184): a callback without one, or
+    with one we can't read or more than CARTRUST_MAX_AGE_SECONDS from our
+    clock, is refused. Kredo's older pre-WZ schemes (the raw body alone,
+    hex or base64) don't sign the timestamp, so a captured callback could
+    be resent under any time: they are accepted only while
+    ``KREDO_CARTRUST_LEGACY_SIGNATURES=true`` is set, and never in
+    production.
 
     While ``KREDO_CARTRUST_SKIP_HMAC=1`` is set, verification is bypassed
     entirely — "learn mode" for first-time callback activation.
     """
-    if os.environ.get("KREDO_CARTRUST_SKIP_HMAC") == "1" and not IS_PRODUCTION:  # never in production
+    if _learn_mode():
         logger.warning(
             "cartrust_callback: HMAC verification BYPASSED via KREDO_CARTRUST_SKIP_HMAC=1"
         )
         return True
-    secret = os.environ["KREDO_API_KEY"].encode("utf-8")
+    secret = _callback_secret()
+    if secret is None:  # the callback route answers 503 before it gets here (#189)
+        return False
     provided = (provided_signature or "").strip()
     if provided.lower().startswith("sha256="):
         provided = provided.split("=", 1)[1].strip()
     if not provided:
         return False
 
-    # Primary (current Kredo scheme): sign "<timestamp>.<raw_body>", base64.
+    # Kredo's scheme: sign "<timestamp>.<raw_body>", base64.
     if timestamp:
         ts_body = f"{timestamp}.".encode("utf-8") + body
         mac_ts = _hmac.new(secret, ts_body, _hashlib.sha256)
         wz_b64 = _base64.b64encode(mac_ts.digest()).decode("ascii")
         if _hmac.compare_digest(provided, wz_b64):
-            # Signed, but when? A captured callback replayed later carries an old timestamp (#162). Only a
-            # timestamp we can read is judged, so a change of format on their side can't lock real callbacks out.
+            # Signed, but when? A captured callback replayed later carries an old timestamp (#162).
             age = _callback_age_seconds(timestamp)
-            if age is not None and abs(age) > CARTRUST_MAX_AGE_SECONDS:
-                logger.warning("cartrust_callback: signature valid but timestamp is %d s old; refused", int(age))
+            if age is None or abs(age) > CARTRUST_MAX_AGE_SECONDS:
+                logger.warning("cartrust_callback: signature valid but timestamp %s; refused",
+                               "unreadable" if age is None else f"{int(age)} s old")
                 return False
             return True
 
-    # Legacy schemes we've seen Kredo use on the pre-WZ callback: raw
-    # body signed, hex-encoded; raw body signed, base64-encoded. These
-    # stay in as fallbacks so a one-off switch of scheme by Kredo
-    # doesn't take us down between their notice and our redeploy.
+    if not _legacy_signatures():
+        return False
+    # Kredo's pre-WZ callback: the raw body signed, hex-encoded or base64-encoded (no timestamp signed).
     mac_raw = _hmac.new(secret, body, _hashlib.sha256)
     hex_sig = mac_raw.hexdigest()
     b64_sig = _base64.b64encode(mac_raw.digest()).decode("ascii")
@@ -283,6 +343,63 @@ def _verify_cartrust_signature(
         _hmac.compare_digest(provided.lower(), hex_sig)
         or _hmac.compare_digest(provided, b64_sig)
     )
+
+
+CARTRUST_PDF_MAX_BYTES = 10 * 1024 * 1024  # a CarTrust PDF is ~50 KB
+CARTRUST_PDF_TIMEOUT_S = 30.0  # the whole download
+_PDF_TYPES = {"application/pdf", "application/octet-stream", "binary/octet-stream"}  # S3 sends binary/octet-stream
+_PDF_TRANSPORT: Optional[_httpx.AsyncBaseTransport] = None  # tests put a mock transport here
+
+
+class CartrustPdfRefused(Exception):
+    """The report link, or what it returned, was refused (#186). The message is the reason shown on the report."""
+
+
+def _pdf_hosts() -> list[str]:
+    """KREDO_CARTRUST_PDF_HOSTS: hosts the report may be downloaded from, comma-separated; `*.example.com` matches
+    any subdomain. Default: Amazon S3, where Kredo's presigned report links point."""
+    raw = os.environ.get("KREDO_CARTRUST_PDF_HOSTS") or "*.amazonaws.com"
+    return [h.strip().lower() for h in raw.split(",") if h.strip()]
+
+
+def _pdf_link_refusal(url: str) -> Optional[str]:
+    """Why the report link may not be fetched, or None when it may."""
+    try:
+        u = _httpx.URL(url)
+    except Exception:
+        return "The report link isn't a valid address."
+    if u.scheme != "https":
+        return "The report link isn't https."
+    if u.port not in (None, 443):
+        return "The report link uses an unexpected port."
+    host = (u.host or "").lower().rstrip(".")
+    if not host or not any(host == p or (p.startswith("*.") and host.endswith(p[1:])) for p in _pdf_hosts()):
+        return "The report link isn't on Kredo's report storage."
+    return None
+
+
+async def _download_pdf(url: str) -> bytes:
+    """The PDF at `url`: no redirects, streamed with a size cap, a PDF content type and the %PDF header."""
+    async with _httpx.AsyncClient(timeout=CARTRUST_PDF_TIMEOUT_S, follow_redirects=False, transport=_PDF_TRANSPORT) as http:
+        async with http.stream("GET", url) as r:
+            if r.is_redirect:
+                raise CartrustPdfRefused("The report link redirects elsewhere.")
+            if r.status_code != 200:
+                raise CartrustPdfRefused(f"Kredo's report storage answered {r.status_code}.")
+            if r.headers.get("content-type", "").split(";")[0].strip().lower() not in _PDF_TYPES:
+                raise CartrustPdfRefused("The report link didn't return a PDF.")
+            too_big = CartrustPdfRefused("The report is larger than 10 MB.")
+            length = r.headers.get("content-length") or ""
+            if length.isdigit() and int(length) > CARTRUST_PDF_MAX_BYTES:
+                raise too_big
+            data = bytearray()
+            async for chunk in r.aiter_bytes():
+                data += chunk
+                if len(data) > CARTRUST_PDF_MAX_BYTES:
+                    raise too_big
+    if not data.startswith(b"%PDF"):
+        raise CartrustPdfRefused("The report link didn't return a PDF.")
+    return bytes(data)
 
 
 async def _fetch_and_host_cartrust_pdf(
@@ -299,11 +416,17 @@ async def _fetch_and_host_cartrust_pdf(
     inline storage lets us serve authenticated downloads through our own
     backend without leaning on any third-party delivery config.
 
+    The link comes from the callback body, so it is checked first (#186): https on a host in
+    KREDO_CARTRUST_PDF_HOSTS, no redirects, at most CARTRUST_PDF_TIMEOUT_S in all, at most CARTRUST_PDF_MAX_BYTES,
+    and it must be a PDF. Anything else raises CartrustPdfRefused with a plain reason; nothing it returned is kept.
     """
-    async with _httpx.AsyncClient(timeout=60.0) as http:
-        r = await http.get(download_url)
-        r.raise_for_status()
-        pdf_bytes = r.content
+    why = _pdf_link_refusal(download_url)
+    if why:
+        raise CartrustPdfRefused(why)
+    try:
+        pdf_bytes = await asyncio.wait_for(_download_pdf(download_url), CARTRUST_PDF_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        raise CartrustPdfRefused("The report took too long to download.") from None
 
     result: dict[str, Any] = {
         "pdf_b64": _base64.b64encode(pdf_bytes).decode("ascii"),
@@ -331,8 +454,21 @@ async def kredo_cartrust_callback(request: Request):
     report record as completed.
 
     NOTE: this endpoint is intentionally unauthenticated (no Bearer). It
-    is protected by the HMAC signature only.
+    is protected by the HMAC signature, and before the body is read by
+    Kredo's addresses when KREDO_CALLBACK_IPS is set (#188) and by a key
+    being configured at all (#189). An accepted delivery is applied once
+    (#185): the same signed callback again is answered 200 "duplicate"
+    and changes nothing, so a genuine retry by Kredo isn't treated as an
+    error and a replay gains nothing.
     """
+    allowed = _callback_ips()
+    if allowed:
+        ip = governance.request_ip(request)  # the address our proxy saw, never a caller-supplied header
+        if ip not in allowed:  # an unknown address fails closed
+            logger.warning("cartrust_callback: refused from %s, not in KREDO_CALLBACK_IPS", ip or "unknown")
+            raise HTTPException(403, "This address may not send CarTrust callbacks.")
+    if _callback_secret() is None and not _learn_mode():
+        _refuse_unconfigured()
     body = await request.body()
 
     # Header names only: values (signatures) and the body (personal data) are never written to a file or log.
@@ -344,9 +480,8 @@ async def kredo_cartrust_callback(request: Request):
         CARTRUST_HMAC_HEADER.title()
     ) or ""
     # Timestamp (header name configurable via KREDO_CARTRUST_TIMESTAMP_HEADER)
-    # feeds into the HMAC string-to-sign per Kredo's current spec.
-    # Missing/empty timestamp falls back to the legacy raw-body schemes
-    # inside `_verify_cartrust_signature`.
+    # feeds into the HMAC string-to-sign per Kredo's current spec. Without
+    # one the callback is refused (#184), unless the legacy schemes are on.
     timestamp = (
         request.headers.get(CARTRUST_TIMESTAMP_HEADER)
         or request.headers.get(CARTRUST_TIMESTAMP_HEADER.title())
@@ -356,6 +491,23 @@ async def kredo_cartrust_callback(request: Request):
         logger.warning("cartrust_callback: HMAC verification failed")
         raise HTTPException(status_code=401, detail="signature verification failed")
 
+    delivery = await _remember_delivery(body, provided, timestamp)
+    if delivery is None:
+        logger.info("cartrust_callback: the same signed callback again; nothing changed")
+        return {"ok": True, "duplicate": True}
+    try:
+        return await _apply_callback(body)
+    except BaseException:
+        # Not applied (e.g. a crash mid-way): forget the delivery, so Kredo's retry of it is applied.
+        try:
+            await db.cartrust_callback_deliveries.delete_one({"_id": delivery})
+        except Exception:
+            logger.exception("cartrust_callback: couldn't forget an unapplied delivery")
+        raise
+
+
+async def _apply_callback(body: bytes) -> dict:
+    """Apply a verified, first-time callback: match it to its order and record the report (or quarantine it)."""
     try:
         payload = _json.loads(body.decode("utf-8"))
     except Exception:
@@ -438,6 +590,9 @@ async def kredo_cartrust_callback(request: Request):
     if download_url:
         try:
             fetched = await _fetch_and_host_cartrust_pdf(sub_id or vin_order_id, download_url)
+        except CartrustPdfRefused as e:  # the link or its answer refused (#186): the plain reason, nothing kept
+            fetch_error = str(e)
+            logger.warning("cartrust_callback: report download refused (sub=%s order=%s): %s", sub_id, vin_order_id, e)
         except Exception as e:
             fetch_error = f"{type(e).__name__}: {e}"
             logger.exception("cartrust_callback: fetch/host failed")
