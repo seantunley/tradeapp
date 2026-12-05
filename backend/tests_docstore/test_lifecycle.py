@@ -368,7 +368,7 @@ def test_production_requires_a_real_pdf_link_secret():
     import subprocess
     import sys
     base = {**os.environ, "APP_ENV": "production", "DATABASE_URL": "postgresql://u?sslmode=verify-full", "DB_NAME": "x",
-            "JWT_SECRET": "x",
+            "JWT_SECRET": "k" * 20 + "abcdefghij12",
             "ADMIN_PASSWORD": "x" * 12, "PUBLIC_PDF_SECRET": "", "SECRET_KEY": "", "TURNSTILE_TEST_BYPASS_TOKEN": "",
             "WEBAUTHN_RP_ID": "tradeapp.co.za", "WEBAUTHN_ORIGINS": "https://www.tradeapp.co.za",
             "MFA_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",

@@ -95,6 +95,27 @@ JWT_EXPIRES_IN = int(os.environ.get('JWT_EXPIRES_IN', '604800'))
 # Earlier signing keys, still accepted (never used to sign) while their tokens run out after a rotation (SEC-05,
 # core/jwt_keys.py). Comma-separated; empty normally.
 JWT_PREVIOUS_SECRETS = [s.strip() for s in os.environ.get("JWT_PREVIOUS_SECRETS", "").split(",") if s.strip()]
+# DS-05 (5 December 2026 audit): production refuses a signing key that is short, a placeholder or one repeated
+# character, and two keys with the same key id. Length can't prove randomness: generate keys with
+# `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+_PLACEHOLDERS = ("changeme", "change-me", "change_me", "replace-me", "replace_me", "your-secret", "your_secret",
+                 "placeholder", "example", "secret-key", "secret_key", "jwt_secret", "jwt-secret", "test-only")
+
+
+def _weak_signing_key(key: str) -> bool:
+    low = key.lower()
+    return len(key) < 32 or len(set(key)) < 8 or any(p in low for p in _PLACEHOLDERS)
+
+
+if IS_PRODUCTION:
+    import hashlib
+    _signing = [JWT_SECRET, *JWT_PREVIOUS_SECRETS]
+    if any(_weak_signing_key(k) for k in _signing):  # never says which value, or any part of it
+        raise RuntimeError("In production JWT_SECRET and every JWT_PREVIOUS_SECRETS entry must be a random value of at "
+                           "least 32 characters, not a placeholder.")
+    if len({hashlib.sha256(k.encode()).hexdigest()[:8] for k in _signing}) != len(_signing):  # core.jwt_keys.kid
+        raise RuntimeError("In production JWT_SECRET and JWT_PREVIOUS_SECRETS must all be different keys (two share a "
+                           "key id).")
 # Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
 ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
