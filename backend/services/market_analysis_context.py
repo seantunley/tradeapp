@@ -65,12 +65,18 @@ def live_listings_lines(live: Optional[list]) -> list[str]:
     return out
 
 
-def market_disclaimer(live: Optional[list]) -> str:
-    """The analysis's disclaimer, set by the server: an AI estimate, and which live listings (if any) it weighed."""
-    if not live:
-        return "AI estimate from the vehicle's details and values, not live adverts. Trade = retail − 15%."
-    used = ", ".join(f"{r['summary']['count']} live listings from {r['site']}" for r in live)
-    return f"AI estimate, not live adverts; it weighs {used}. Trade = retail − 15%."
+MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values, not live adverts."
+
+
+def market_disclaimer(comparables: Optional[list]) -> str:
+    """The estimate's disclaimer, said by the server (never the model's own, which older analyses claimed was read
+    from AutoTrader), with the live listings it used (`comparables`: site and count). Dealers see it on screen and
+    in the PDF, so it never mentions AI (owner's rule, 5 December 2026); mobile MarketAnalysisCard says the same."""
+    used = [c for c in comparables or [] if isinstance(c, dict) and c.get("count")]
+    if not used:
+        return MARKET_NOTE
+    n = " and ".join(f"{c['count']} live listing{'' if c['count'] == 1 else 's'} from {c.get('site')}" for c in used)
+    return f"{MARKET_NOTE} Based on {n}."
 
 
 def _market_analysis_context(sub: dict, live: Optional[list] = None) -> str:

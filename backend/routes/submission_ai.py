@@ -293,15 +293,15 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         pass
 
     # Said by the server, not the model: what the estimate is and the live listings it weighed (#122).
-    analysis["disclaimer"] = market_disclaimer(live)
+    comparables = [{"site": r["site"], "count": r["summary"]["count"], "fetched_at": r["fetched_at"]} for r in live]
+    analysis["disclaimer"] = market_disclaimer(comparables)
     payload = {
         "analysis": analysis,
         "generated_at": now_utc(),
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
         "input_fp": fp,
-        "comparables": [{"site": r["site"], "count": r["summary"]["count"], "fetched_at": r["fetched_at"]}
-                        for r in live],
+        "comparables": comparables,
     }
     await _store(sub, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}, fp)
     return payload

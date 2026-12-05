@@ -111,9 +111,23 @@ def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, 
     if cached:
         assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC" in user
         assert body["comparables"] == [{"site": "AutoTrader", "count": 2, "fetched_at": READ_AT}]
-        assert body["analysis"]["disclaimer"].startswith("AI estimate, not live adverts; it weighs 2 live listings "
-                                                         "from AutoTrader")
+        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, not live "
+                                                  "adverts. Based on 2 live listings from AutoTrader.")
     else:
         assert "no observed adverts" in user
         assert body["comparables"] == []
-        assert body["analysis"]["disclaimer"].startswith("AI estimate from the vehicle's details and values, not live")
+        assert body["analysis"]["disclaimer"] == "Estimate from the vehicle's details and TransUnion values, not live adverts."
+
+
+def test_the_disclaimer_dealers_see_never_mentions_ai():
+    """Owner's rule (5 December 2026): nothing a dealer sees mentions AI. The server's disclaimer is what the PDF
+    prints for every analysis, old ones included (their stored one claimed AutoTrader search results)."""
+    _context([])  # sets the config the module needs when this test runs alone
+    from services.market_analysis_context import market_disclaimer
+    for comparables in (None, [], [{"site": "AutoTrader", "count": 1}],
+                        [{"site": "AutoTrader", "count": 3}, {"site": "WeBuyCars", "count": 0}]):
+        text = market_disclaimer(comparables)
+        assert text.startswith("Estimate from the vehicle's details and TransUnion values, not live adverts.")
+        for word in ("AI", "GPT", "model", "generated", "AutoTrader.co.za"):
+            assert word not in text, (word, text)
+    assert market_disclaimer([{"site": "AutoTrader", "count": 1}]).endswith("Based on 1 live listing from AutoTrader.")
