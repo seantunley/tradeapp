@@ -19,6 +19,9 @@ CAR = "https://www.cars.co.za/for-sale/used/2019-toyota-corolla/"
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "1")
+    # These limit tests use Cars.co.za's page shape as their synthetic sample; in the app it is link-only and never
+    # fetched (test_live_listings.py::test_carscoza_is_never_read), so here every site is read.
+    monkeypatch.setattr(ll, "LINK_ONLY", frozenset())
     for mod, name, value in ((ll, "_cache", OrderedDict()), (ll, "_inflight", {}), (ll, "_waiters", {}),
                              (ll, "_failed", {}), (net, "_budgets", {}), (net, "_blocked_until", {}),
                              (net, "_global", deque()), (net, "_sems", {})):

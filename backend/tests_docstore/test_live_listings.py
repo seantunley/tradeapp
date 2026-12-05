@@ -5,8 +5,33 @@ import asyncio
 from collections import OrderedDict
 import json
 
+import pytest
+
 from services import live_listings as ll
 from test_api_core import auth, run
+
+
+@pytest.fixture(autouse=True)
+def _read_every_site(monkeypatch):
+    """The pipeline tests below use Cars.co.za's page shape as their sample. In the app Cars.co.za is link-only
+    (test_carscoza_is_never_read), so these tests read every site."""
+    monkeypatch.setattr(ll, "LINK_ONLY", frozenset())
+
+
+def test_carscoza_is_never_read(monkeypatch):
+    """Cars.co.za refuses our servers (#341): it is offered as a link to its own search, and never requested, even
+    with live listings switched on or off."""
+    monkeypatch.setattr(ll, "LINK_ONLY", frozenset({"carscoza"}))
+
+    async def never(*_a, **_k):
+        raise AssertionError("Cars.co.za was requested")
+    monkeypatch.setitem(ll._FETCH, "carscoza", never)
+    c = ll.Criteria(year_from=2018, year_to=2026, fuel=None, transmission="Manual")
+    for on in ("true", "false"):
+        monkeypatch.setenv("LIVE_LISTINGS_ENABLED", on)
+        out = asyncio.run(ll.search("carscoza", "Suzuki", "Jimny", c))
+        assert out["status"] == "link" and out["search_url"].startswith("https://www.cars.co.za/usedcars/")
+        assert "listings" not in out
 
 NBSP = " "
 
