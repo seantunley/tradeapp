@@ -264,8 +264,8 @@ export function LiveListingsResults({
       <Text style={styles.note}>
         Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
-        public adverts, not sold prices or a valuation. The figures cover only the adverts shown. The trim is read from
-        each advert's wording (engine size and trim words, whole words only), so check the adverts themselves.
+        public adverts, not sold prices or a valuation. The figures cover only the adverts shown.
+        {" The trim is read from each advert's wording (engine size and trim words, whole words only), so check the adverts themselves."}
       </Text>
     </View>
   );
