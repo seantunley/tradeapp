@@ -129,7 +129,7 @@ function GetCover() {
       <View style={{ flex: 1, minWidth: 0, gap: 20 }}>
         <View>
           <Text style={[heading(600), { fontSize: 52, lineHeight: 52, letterSpacing: -0.78, color: t.text }]}>Get cover</Text>
-          <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, marginTop: 6, color: t.text70 }]}>Scan the disc. TradeAPP values the car and the network places blind covers.</Text>
+          <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, marginTop: 6, color: t.text70 }]}>Scan the disc. The car is valued at its TransUnion trade value and the network places blind covers.</Text>
         </View>
         <Card style={{ padding: 28, gap: 16 }}>
           <View style={[s.strip, { borderColor: t.divider }]}>

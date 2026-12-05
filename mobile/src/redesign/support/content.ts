@@ -9,7 +9,7 @@ export const CONTACT = {
 /** The prototype's questions and answers; "What does a submission cost?" is left out while there are no fees (#209). */
 export const FAQ: [string, string][] = [
   ["How does blind cover work?", "Dealers place a number on your vehicle without seeing anyone else's. You see every cover and choose one, or decline all."],
-  ["Does TradeAPP buy my vehicle?", "No. TradeAPP values the vehicle. Buyers are always other dealers who place cover."],
+  ["Does TradeAPP buy my vehicle?", "No. The vehicle is valued at its TransUnion trade value. Buyers are always other dealers who place cover."],
   ["How long do covers stay open?", "14 days from when each dealer places it. We warn you before they expire."],
   ["Who can give cover?", "Managers and pricing agents at verified dealerships."],
 ];
