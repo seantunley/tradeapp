@@ -1,11 +1,13 @@
 """Creates the trial's billable metrics and its no-charge plan in Lago. Safe to run again: what exists is left as is,
 but an existing plan that breaks the no-charge contract is reported and refused (exit 1), never used.
 
-    cd backend && LAGO_API_URL=https://... LAGO_API_KEY=... python -m billing_trial.setup_lago
+    cd backend && LAGO_API_URL=https://... LAGO_API_KEY=... LAGO_TRIAL_ORGANIZATION_ID=... python -m billing_trial.setup_lago
 
-Reads LAGO_API_URL (the same https-only check as the server, config.api_url) and LAGO_API_KEY from the environment and
-prints only names, statuses and the organisation's Lago id (for LAGO_TRIAL_ORGANIZATION_ID). The plan is monthly, in
-ZAR, with amount_cents 0 and a zero-priced standard charge per metric (so Lago shows usage per metric). No prices."""
+Nothing is written until the key's organisation is confirmed: run it first without LAGO_TRIAL_ORGANIZATION_ID and it
+only prints the organisation's name and Lago id (exit 1); check that this is the trial's own organisation, then run it
+again with that id. Reads LAGO_API_URL (the same https-only check as the server, config.api_url) and LAGO_API_KEY, and
+prints only names, statuses and that id. The plan is monthly, in ZAR, with amount_cents 0 and a zero-priced standard
+charge per metric (so Lago shows usage per metric). No prices."""
 from __future__ import annotations
 
 import asyncio
@@ -19,22 +21,20 @@ PLAN = {"name": "TradeAPP trial (no charge)", "code": config.PLAN_CODE, "interva
         "description": "Usage trial (#328). No charges: billing rules are undecided (#47)."}
 
 
-async def _find(lago: Lago, path: str, root: str) -> dict | None:
-    r = await lago.request("GET", path)
-    if r.status_code == 404:
-        return None
-    if r.status_code != 200:
-        raise LagoError(f"HTTP {r.status_code}")
-    return r.json()[root]
-
-
 async def setup(lago: Lago) -> bool:
     """True when the metrics and a no-charge plan are in place."""
     org = (await lago.ok("GET", "/organizations")).get("organization") or {}
     print(f"organisation {org.get('name')!r}: LAGO_TRIAL_ORGANIZATION_ID={org.get('lago_id')}")
+    if not config.organization_id():
+        print("Nothing written. Check this is the trial's own organisation, then run again with that"
+              " LAGO_TRIAL_ORGANIZATION_ID.")
+        return False
+    if org.get("lago_id") != config.organization_id():
+        print("Nothing written: the key is not LAGO_TRIAL_ORGANIZATION_ID's.")
+        return False
     metric_ids = []
     for code in config.METRIC_CODES:
-        metric = await _find(lago, f"/billable_metrics/{code}", "billable_metric")
+        metric = await lago.find(f"/billable_metrics/{code}", "billable_metric")
         status = "exists"
         if metric is None:
             metric = (await lago.ok("POST", "/billable_metrics", {"billable_metric": {
@@ -43,7 +43,7 @@ async def setup(lago: Lago) -> bool:
             status = "created"
         metric_ids.append(metric["lago_id"])
         print(f"billable metric {code}: {status}")
-    plan = await _find(lago, f"/plans/{config.PLAN_CODE}", "plan")
+    plan = await lago.find(f"/plans/{config.PLAN_CODE}", "plan")
     if plan is not None:
         problems = contract.plan_problems(plan)
         print(f"plan {config.PLAN_CODE}: exists, " + ("REFUSED: " + "; ".join(problems) if problems else "no charge"))

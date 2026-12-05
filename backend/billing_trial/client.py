@@ -50,13 +50,23 @@ class Lago:
             raise LagoError(f"HTTP {r.status_code}")
         return r.json()
 
-    async def upsert_customer(self, customer: dict) -> None:
-        """POST /customers creates or updates by external_id (Customers::UpsertFromApiService)."""
-        await self.ok("POST", "/customers", {"customer": customer})
+    async def find(self, path: str, root: str) -> dict | None:
+        """GET one object, or None when Lago has none (404)."""
+        r = await self.request("GET", path)
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise LagoError(f"HTTP {r.status_code}")
+        return r.json().get(root) or {}
 
-    async def create_subscription(self, subscription: dict) -> None:
+    async def upsert_customer(self, customer: dict) -> dict:
+        """POST /customers creates or updates by external_id (Customers::UpsertFromApiService). Returns what Lago
+        stored."""
+        return (await self.ok("POST", "/customers", {"customer": customer})).get("customer") or {}
+
+    async def create_subscription(self, subscription: dict) -> dict:
         """POST /subscriptions. Sent again with the same external_id and plan, Lago returns the current one."""
-        await self.ok("POST", "/subscriptions", {"subscription": subscription})
+        return (await self.ok("POST", "/subscriptions", {"subscription": subscription})).get("subscription") or {}
 
     async def send_events(self, events: list[dict]) -> tuple[int, int, list[tuple[dict, str]]]:
         """POST /events/batch (at most BATCH_MAX). Returns (new, already there, [(rejected event, reason)]).

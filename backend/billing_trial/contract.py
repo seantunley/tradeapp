@@ -5,9 +5,12 @@ anyone, whatever was changed by hand in Lago.
 - The API key belongs to the trial organisation (LAGO_TRIAL_ORGANIZATION_ID).
 - The plan charges nothing: amount 0, one zero-priced standard charge per trial metric and nothing else (no fixed
   charges, minimum commitment, usage thresholds, filters or taxes).
-- Each trial customer has no email (Lago's invoice mailer has no one to send to) and no payment provider (nothing can
-  be collected and no dunning can start).
-- Each trial subscription is on that plan, and its current usage comes to 0.
+- Each trial customer (external id `trial-<dealership id>`) has no email (Lago's invoice mailer has no one to send to)
+  and no payment provider (nothing can be collected and no dunning can start).
+- Each trial subscription belongs to that customer, is active on that plan, and its current usage comes to 0.
+
+These are checks at a point in time: they can't stop someone changing Lago by hand between two passes. That is why the
+trial runs in its own Lago organisation with no payment provider connected (docs/billing/lago-trial.md).
 """
 from __future__ import annotations
 
@@ -62,17 +65,41 @@ async def check_lago(lago: Lago) -> None:
         raise Refused("; ".join(problems))
 
 
-async def check_dealership(lago: Lago, dealership_id: str, subscription_id: str) -> None:
-    """One trial customer and its subscription: before any of its usage is sent."""
-    cid, sid = quote(dealership_id, safe=""), quote(subscription_id, safe="")
-    customer = (await lago.ok("GET", f"/customers/{cid}")).get("customer") or {}
+def check_customer(customer: dict, customer_id: str) -> None:
+    if customer.get("external_id") != customer_id:
+        raise Refused(f"customer {customer_id} is not the one asked for")
     if customer.get("email"):
-        raise Refused(f"customer {dealership_id} has an email address")
+        raise Refused(f"customer {customer_id} has an email address")
     if (customer.get("billing_configuration") or {}).get("payment_provider"):
-        raise Refused(f"customer {dealership_id} has a payment provider")
-    sub = (await lago.ok("GET", f"/subscriptions/{sid}")).get("subscription") or {}
+        raise Refused(f"customer {customer_id} has a payment provider")
+
+
+def check_subscription(sub: dict, customer_id: str, subscription_id: str) -> None:
+    if sub.get("external_id") != subscription_id or sub.get("external_customer_id") != customer_id:
+        raise Refused(f"subscription {subscription_id} is not the trial customer's")
     if sub.get("plan_code") != config.PLAN_CODE or sub.get("plan_amount_cents") != 0:
         raise Refused(f"subscription {subscription_id} is not on the no-charge plan")
+    if sub.get("status") != "active":
+        raise Refused(f"subscription {subscription_id} is not active")
+
+
+async def preflight(lago: Lago, customer_id: str, subscription_id: str) -> None:
+    """Before a dealership is set up, nothing is changed: whatever Lago already has under the trial's ids must meet
+    the contract as it is."""
+    customer = await lago.find(f"/customers/{quote(customer_id, safe='')}", "customer")
+    if customer is not None:
+        check_customer(customer, customer_id)
+    sub = await lago.find(f"/subscriptions/{quote(subscription_id, safe='')}", "subscription")
+    if sub is not None:
+        check_subscription(sub, customer_id, subscription_id)
+
+
+async def check_dealership(lago: Lago, customer_id: str, subscription_id: str) -> None:
+    """One trial customer and its subscription, as Lago has them now: before any of its usage is sent."""
+    cid, sid = quote(customer_id, safe=""), quote(subscription_id, safe="")
+    check_customer((await lago.ok("GET", f"/customers/{cid}")).get("customer") or {}, customer_id)
+    check_subscription((await lago.ok("GET", f"/subscriptions/{sid}")).get("subscription") or {}, customer_id,
+                       subscription_id)
     usage = (await lago.ok("GET", f"/customers/{cid}/current_usage?external_subscription_id={sid}")
              ).get("customer_usage") or {}
     if not (_zero(usage.get("amount_cents", 1)) and _zero(usage.get("total_amount_cents", 1))):

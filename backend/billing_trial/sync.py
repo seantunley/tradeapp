@@ -2,15 +2,17 @@
 `billing_trial_state` (the cursor, the lease, counters, reconciliation marks and which dealerships are set up in
 Lago) and `billing_trial_rejected` (events Lago refused, with its reason).
 
-A pass, under a lease so only one server runs it at a time:
+A pass, under a lease so only one server runs it at a time (renewed before every step that writes; lost, the pass
+stops at once):
 1. check the no-charge contract against Lago (contract.py); any mismatch sends nothing;
-2. set up any allowlisted dealership not yet in Lago, and check each one's customer and subscription;
+2. check every allowlisted dealership already set up, and what Lago already has under the ids of the ones not set up
+   yet; only then set those up, checking what Lago answers for each;
 3. read new insert entries in pages by `seq`, map them to Lago events (MAPPING) and send them in batches. The cursor
    only moves forward, and only after Lago answered for the page. Events Lago refuses go to the ledger;
 4. once a day, reconcile: send again every mapped entry of the last two days (Lago keeps each transaction_id once,
    so only what it never got is new: late commits behind the cursor), and retry the ledger's open events.
 A failed call ends the pass with the circuit open: no more calls until the next pass, the cursor where it was,
-nothing raised.
+nothing raised. Old webhook summaries are pruned every pass, whatever Lago's state.
 """
 from __future__ import annotations
 
@@ -43,6 +45,7 @@ MAX_PAGES = 20  # at most 10,000 entries a pass; the rest wait for the next one
 SETTLE_S = 300
 RECONCILE_EVERY_S = 24 * 3600
 LEASE_S = 600
+RETRY_BATCHES = 10  # ledger retries a reconciliation: at most 1,000 events, oldest attempt first
 HOLDER = uuid.uuid4().hex  # this server, for the lease
 LOG_EVERY_S = 3600
 MAPPING = config.MAPPING
@@ -54,7 +57,16 @@ STATUS = {"last_pass_at": None, "last_pass_ok": None, "circuit": "closed", "last
 _last_log = {"at": 0.0}
 
 
+class LeaseLost(Exception):
+    """Another server took the lease: this pass stops."""
+
+
 def subscription_id(dealership_id: str) -> str:
+    return f"trial-{dealership_id}"
+
+
+def customer_id(dealership_id: str) -> str:
+    """The trial's own customer id, so it can't land on a customer made in Lago for anything else."""
     return f"trial-{dealership_id}"
 
 
@@ -160,6 +172,14 @@ async def _lease() -> bool:
     return True
 
 
+async def _hold() -> None:
+    """Renew the lease before a step that writes (a Lago call, the cursor), or stop the pass. A step is bounded by the
+    client's timeouts (a few minutes at most), well inside LEASE_S, so it ends before the lease can pass to another
+    server."""
+    if not await _lease():
+        raise LeaseLost()
+
+
 async def _release() -> None:
     await db[STATE].update_one({"_id": "lease", "holder": HOLDER}, {"$set": {"until": ""}})
 
@@ -188,6 +208,7 @@ async def _ledger(rejected: list[tuple[dict, str]]) -> None:
 
 async def _send(lago: Lago, events: list[dict], counter: str = "sent") -> None:
     for i in range(0, len(events), BATCH_MAX):
+        await _hold()
         new, seen, rejected = await lago.send_events(events[i:i + BATCH_MAX])
         await _count(**{counter: new, "duplicates": seen, "rejected": len(rejected)})
         await _ledger(rejected)
@@ -202,32 +223,42 @@ async def _since(at: int) -> str:
 
 
 async def _ready_dealerships(lago: Lago, allow: list[str], at: int) -> set[str]:
-    """Allowlisted dealerships with a Lago customer and subscription, setting up the missing ones, each checked
-    against the contract. Only the id and the trading name go to Lago: no email, phone, people's names or VAT
-    numbers."""
+    """Allowlisted dealerships with a Lago customer and subscription, each checked against the contract. Every check
+    comes before any change: the dealerships already set up, then whatever Lago already has under the ids of the new
+    ones (one that breaks the contract stops the pass with nothing changed, for any of them). Only then are the new
+    ones set up, each checked as Lago answers. Only the id and the trading name go to Lago: no email, phone, people's
+    names or VAT numbers."""
     done = {r["dealership_id"] for r in await db[STATE].find(
         {"kind": "customer", "dealership_id": {"$in": allow}}, {"_id": 0, "dealership_id": 1}).to_list(None)}
+    for dealership_id in sorted(done):
+        await contract.check_dealership(lago, customer_id(dealership_id), subscription_id(dealership_id))
+    new = []
     for dealership_id in allow:
-        if dealership_id in done:
-            continue
-        d = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "name": 1})
-        if not d:
-            continue
-        await lago.upsert_customer(customer_payload(dealership_id, d.get("name")))
-        await lago.create_subscription({"external_customer_id": dealership_id, "plan_code": config.PLAN_CODE,
-                                        "external_id": subscription_id(dealership_id),
-                                        "subscription_at": await _since(at)})
+        if dealership_id not in done:
+            d = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "name": 1})
+            if d:
+                new.append((dealership_id, d.get("name")))
+    for dealership_id, _ in new:
+        await contract.preflight(lago, customer_id(dealership_id), subscription_id(dealership_id))
+    for dealership_id, name in new:
+        cid, sid = customer_id(dealership_id), subscription_id(dealership_id)
+        await _hold()
+        contract.check_customer(await lago.upsert_customer(customer_payload(dealership_id, name)), cid)
+        await _hold()
+        contract.check_subscription(await lago.create_subscription(
+            {"external_customer_id": cid, "plan_code": config.PLAN_CODE, "external_id": sid,
+             "subscription_at": await _since(at)}), cid, sid)
+        await contract.check_dealership(lago, cid, sid)
         await db[STATE].update_one({"id": f"customer:{dealership_id}"},
                                    {"$set": {"kind": "customer", "dealership_id": dealership_id,
                                              "subscribed_at": governance.now_iso()}}, upsert=True)
         done.add(dealership_id)
-    for dealership_id in sorted(done):
-        await contract.check_dealership(lago, dealership_id, subscription_id(dealership_id))
     return done
 
 
 def customer_payload(dealership_id: str, name) -> dict:
-    return {"external_id": dealership_id, "name": str(name or dealership_id)[:200], "currency": "ZAR", "country": "ZA"}
+    return {"external_id": customer_id(dealership_id), "name": str(name or dealership_id)[:200], "currency": "ZAR",
+            "country": "ZA"}
 
 
 async def _reconcile(lago: Lago, ready: set[str], at: int) -> None:
@@ -238,12 +269,10 @@ async def _reconcile(lago: Lago, ready: set[str], at: int) -> None:
     last = mark.get("at")
     if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(seconds=RECONCILE_EVERY_S):
         return
-    marks = mark.get("marks") or []
+    marks = mark.get("marks") or []  # the first pass leaves the starting cursor here (run_pass)
     if marks:
         after = marks[0]
         while after < at:
-            if not await _lease():
-                return
             rows = await _page(after, at)
             events = await _events(rows, ready)
             # Events already in the ledger are retried below, once, not again here.
@@ -253,9 +282,17 @@ async def _reconcile(lago: Lago, ready: set[str], at: int) -> None:
             if len(rows) < PAGE:
                 break
             after = rows[-1]["seq"]
-    open_ = [r for r in await db[REJECTED].find({"status": "open"}, {"_id": 0}).to_list(BATCH_MAX)
-             if (r.get("event") or {}).get("external_subscription_id") in {subscription_id(d) for d in ready}]
-    if open_:
+    # The ledger's open events of ready dealerships, oldest attempt first. Each one tried is resolved or gets a new
+    # last_at, so a pass tries each at most once and the ones refused for good go to the back of the queue.
+    started = governance.now_iso()
+    for _ in range(RETRY_BATCHES):
+        open_ = await db[REJECTED].find(
+            {"status": "open", "last_at": {"$lt": started},
+             "event.external_subscription_id": {"$in": [subscription_id(d) for d in ready]}},
+            {"_id": 0}).sort("last_at", 1).to_list(BATCH_MAX)
+        if not open_:
+            break
+        await _hold()
         new, seen, rejected = await lago.send_events([r["event"] for r in open_])
         await _count(retried=new, duplicates=seen)
         await _ledger(rejected)
@@ -271,6 +308,10 @@ async def _reconcile(lago: Lago, ready: set[str], at: int) -> None:
 async def run_pass(lago: Lago) -> None:
     """One pass. Never raises: a failure is recorded in STATUS and logged at most once an hour."""
     STATUS["last_pass_at"] = governance.now_iso()
+    try:  # local, so retention holds through a Lago outage or a refused contract
+        await webhooks.prune()
+    except Exception as e:  # noqa: BLE001 - never into the app
+        logger.warning("Lago trial: webhook prune failed (%s)", type(e).__name__)
     if not await _lease():
         STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)")
         return
@@ -280,7 +321,11 @@ async def run_pass(lago: Lago) -> None:
         if at is None:  # first pass: the trial counts from now, not from the whole history
             rows = await _fetch("SELECT coalesce(max(seq), 0) AS seq FROM {tbl}")
             at = rows[0]["seq"]
+            await _hold()
             await _save_cursor(at)
+            # The first reconciliation starts here: an entry that commits behind the cursor during this first pass
+            # is still sent.
+            await db[STATE].update_one({"id": "reconcile"}, {"$set": {"marks": [at]}}, upsert=True)
         # The cursor moves on even with an empty allowlist, so a dealership added later counts from then.
         ready = await _ready_dealerships(lago, config.dealerships(), at)
         upto = await _settled_seq(at)
@@ -289,13 +334,15 @@ async def run_pass(lago: Lago) -> None:
             await _send(lago, await _events(rows, ready))
             nxt = rows[-1]["seq"] if len(rows) == PAGE else upto
             if nxt != at:
+                await _hold()
                 await _save_cursor(nxt)
                 at = nxt
-            if len(rows) < PAGE or not await _lease():
+            if len(rows) < PAGE:
                 break
         await _reconcile(lago, ready, at)
-        await webhooks.prune()
         STATUS.update(last_pass_ok=True, circuit="closed", last_error=None)
+    except LeaseLost:  # another server took over: it carries on from the stored cursor
+        STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server took over this pass)")
     except Exception as e:  # noqa: BLE001 - never into the app; LagoError and Refused open the circuit until next pass
         # A LagoError's message is a status or an exception class (client.py), never a body or the key; a Refused
         # names the broken rule.

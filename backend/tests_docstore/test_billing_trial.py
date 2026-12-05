@@ -49,15 +49,27 @@ def no_charge_plan() -> dict:
                          "min_amount_cents": 0, "filters": [], "taxes": []} for c in config.METRIC_CODES]}
 
 
+def _customer(cid: str, **extra) -> dict:
+    return {"external_id": cid, "email": None, "billing_configuration": {"payment_provider": None}, **extra}
+
+
+def _subscription(sid: str, cid: str, **extra) -> dict:
+    return {"external_id": sid, "external_customer_id": cid, "plan_code": "tradeapp_trial", "plan_amount_cents": 0,
+            "status": "active", **extra}
+
+
 class FakeLago:
-    """A Lago that keeps each transaction_id once (as Lago does), answers the contract reads with a no-charge set-up
-    unless told otherwise, refuses the events in `reject`, and raises ConnectError while `down`."""
+    """A Lago that keeps each transaction_id once (as Lago does), holds customers and subscriptions by external id
+    (404 when it has none; DA's are there, as after its set-up) and a no-charge plan unless told otherwise, refuses
+    the events in `reject`, answers 503 under `fail_prefix`, and raises ConnectError while `down`."""
 
     def __init__(self):
-        self.calls, self.down, self.events, self.reject = [], False, {}, set()
+        self.calls, self.down, self.events, self.reject, self.fail_prefix = [], False, {}, set(), None
         self.org_id, self.plan = ORG, no_charge_plan()
-        self.customer = {"email": None, "billing_configuration": {"payment_provider": None}}
-        self.sub = {"plan_code": "tradeapp_trial", "plan_amount_cents": 0}
+        self.customers = {"trial-DA": _customer("trial-DA")}
+        self.subs = {"trial-DA": _subscription("trial-DA", "trial-DA")}
+        self.customer, self.sub = self.customers["trial-DA"], self.subs["trial-DA"]
+        self.created_customer_extra = {}  # what Lago adds to a customer it stores (e.g. an organisation default)
         self.usage = {"amount_cents": 0, "total_amount_cents": 0}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -65,6 +77,8 @@ class FakeLago:
             raise httpx.ConnectError("refused")
         path, body = request.url.path.removeprefix("/api/v1"), json.loads(request.content or b"{}")
         self.calls.append((request.method, path, body, request.headers.get("authorization")))
+        if self.fail_prefix and path.startswith(self.fail_prefix):
+            return httpx.Response(503, json={})
         if request.method == "GET":
             if path == "/organizations":
                 return httpx.Response(200, json={"organization": {"lago_id": self.org_id, "name": "Trial"}})
@@ -72,10 +86,20 @@ class FakeLago:
                 return httpx.Response(200, json={"plan": self.plan})
             if path.endswith("/current_usage"):
                 return httpx.Response(200, json={"customer_usage": self.usage})
-            if path.startswith("/customers/"):
-                return httpx.Response(200, json={"customer": self.customer})
-            if path.startswith("/subscriptions/"):
-                return httpx.Response(200, json={"subscription": self.sub})
+            for prefix, store, root in (("/customers/", self.customers, "customer"),
+                                        ("/subscriptions/", self.subs, "subscription")):
+                if path.startswith(prefix):
+                    found = store.get(path.removeprefix(prefix))
+                    return httpx.Response(200, json={root: found}) if found else httpx.Response(404, json={})
+        if path == "/customers":
+            c = body["customer"]
+            stored = self.customers.setdefault(c["external_id"], _customer(c["external_id"]))
+            stored.update({**c, **self.created_customer_extra})
+            return httpx.Response(200, json={"customer": stored})
+        if path == "/subscriptions":
+            s = body["subscription"]
+            stored = self.subs.setdefault(s["external_id"], _subscription(s["external_id"], s["external_customer_id"]))
+            return httpx.Response(200, json={"subscription": stored})
         if path == "/events/batch":
             events = body["events"]
             bad = {str(i): {"code": ["does_not_exist"]} for i, e in enumerate(events) if e["transaction_id"] in self.reject}
@@ -183,10 +207,10 @@ def test_usage_counts_delivered_orders_once_each_for_allowlisted_dealerships(mon
     assert fake.posts() == ["/customers", "/subscriptions", "/events/batch"] and posts == posts_later
     assert all(a == "Bearer test-api-key" for *_, a in fake.calls)
     customer = next(b for m, p, b, _ in fake.calls if p == "/customers")["customer"]
-    assert customer == {"external_id": "DA", "name": "A Motors", "currency": "ZAR", "country": "ZA"}  # nothing personal
+    assert customer == {"external_id": "trial-DA", "name": "A Motors", "currency": "ZAR", "country": "ZA"}  # nothing personal
     subscription = next(b for m, p, b, _ in fake.calls if p == "/subscriptions")["subscription"]
     started = subscription.pop("subscription_at")
-    assert subscription == {"external_customer_id": "DA", "plan_code": "tradeapp_trial", "external_id": "trial-DA"}
+    assert subscription == {"external_customer_id": "trial-DA", "plan_code": "tradeapp_trial", "external_id": "trial-DA"}
     # It starts no later than any event sent for it: Lago ignores events dated before a subscription's start.
     assert all(datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp() <= e["timestamp"]
                for e in fake.events.values())
@@ -276,6 +300,8 @@ def test_a_lago_set_up_that_could_charge_sends_nothing(monkeypatch):
         "customer email": lambda f: f.customer.update(email="boss@a.example"),
         "payment provider": lambda f: f.customer["billing_configuration"].update(payment_provider="stripe"),
         "other plan": lambda f: f.sub.update(plan_code="pro"),
+        "another customer's subscription": lambda f: f.sub.update(external_customer_id="someone-else"),
+        "subscription ended": lambda f: f.sub.update(status="terminated"),
         "usage amount": lambda f: f.usage.update(amount_cents=500, total_amount_cents=575),
     }
 
@@ -284,20 +310,97 @@ def test_a_lago_set_up_that_could_charge_sends_nothing(monkeypatch):
         await _pass(FakeLago())  # set up, cursor placed
         start = await sync.cursor()
         await db.submissions.insert_one({"id": "s1", "dealership_id": "DA", "dealer_id": "ua"})
+        old = (datetime.now(timezone.utc) - timedelta(days=webhooks.RETAIN_DAYS + 1)).isoformat()
+        await db[webhooks.COLL].insert_one({"id": "old-webhook", "received_at": old})
         seen = {}
         for name, breaking in breaks.items():
             fake = FakeLago()
             breaking(fake)
             await _pass(fake)
             seen[name] = (fake.posts(), sync.STATUS["circuit"], sync.STATUS["last_error"], await sync.cursor())
+        pruned = await db[webhooks.COLL].count_documents({}) == 0  # retention holds while refused
         good = FakeLago()
         await _pass(good)
-        return start, seen, list(good.events)
+        return start, seen, list(good.events), pruned
 
-    start, seen, sent_when_good = run(monkeypatch, scenario)
+    start, seen, sent_when_good, pruned = run(monkeypatch, scenario)
     for name, (posts, circuit, error, cursor) in seen.items():
         assert posts == [] and circuit == "refused" and error.startswith("Refused: ") and cursor == start, name
-    assert sent_when_good == ["submissions:s1"]
+    assert sent_when_good == ["submissions:s1"] and pruned
+
+
+def test_nothing_in_lago_is_changed_unless_every_new_dealership_meets_the_contract_first(monkeypatch):
+    """A customer or subscription already in Lago under a trial id, made by hand with an email, a payment provider or
+    for another customer: nothing is set up for any dealership of the allowlist, not even the good one. And what Lago
+    answers when a customer is set up is checked before its subscription is made."""
+    _env(monkeypatch, LAGO_TRIAL_DEALERSHIPS="DA,DB")
+    _fresh_status(monkeypatch)
+    existing = {
+        "customer with an email": lambda f: f.customers.update({"trial-DB": _customer("trial-DB", email="b@b.example")}),
+        "customer with a payment provider": lambda f: f.customers.update(
+            {"trial-DB": _customer("trial-DB", billing_configuration={"payment_provider": "stripe"})}),
+        "subscription of another customer": lambda f: f.subs.update({"trial-DB": _subscription("trial-DB", "paying")}),
+        "subscription on a priced plan": lambda f: f.subs.update(
+            {"trial-DB": _subscription("trial-DB", "trial-DB", plan_code="pro", plan_amount_cents=9900)}),
+    }
+
+    async def scenario(api, tokens, db):
+        seen = {}
+        for name, setting in existing.items():
+            fake = FakeLago()
+            fake.customers.clear()
+            fake.subs.clear()
+            setting(fake)
+            await _pass(fake)
+            seen[name] = (fake.posts(), sync.STATUS["circuit"],
+                          await db[sync.STATE].count_documents({"kind": "customer"}))
+        fake = FakeLago()
+        fake.customers.clear()
+        fake.subs.clear()
+        fake.created_customer_extra = {"email": "billing@org-default.example"}
+        await _pass(fake)
+        answered = (fake.posts(), sync.STATUS["last_error"], await db[sync.STATE].count_documents({"kind": "customer"}))
+        return seen, answered
+
+    seen, (posts, error, marked) = run(monkeypatch, scenario)
+    for name, (posts_, circuit, marked_) in seen.items():
+        assert posts_ == [] and circuit == "refused" and marked_ == 0, name
+    assert posts == ["/customers"] and marked == 0  # no subscription for a customer Lago could email
+    assert error == "Refused: customer trial-DA has an email address"
+
+
+def test_a_pass_stops_at_once_when_another_server_takes_the_lease(monkeypatch):
+    _env(monkeypatch)
+    _fresh_status(monkeypatch)
+    monkeypatch.setattr(sync, "PAGE", 1)
+    fake = FakeLago()
+    real = sync._lease
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
+
+        async def lease():  # a slow first batch: the lease ran out and another server took it
+            if fake.posts().count("/events/batch") == 1 and not stolen:
+                stolen.append(1)
+                soon = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+                await db[sync.STATE].update_one({"_id": "lease"}, {"$set": {"holder": "another-server", "until": soon}})
+            return await real()
+        stolen = []
+        await _pass(fake)
+        start = await sync.cursor()
+        mark = await db[sync.STATE].find_one({"id": "reconcile"}, {"_id": 0})
+        for i in range(3):
+            await db.submissions.insert_one({"id": f"s{i}", "dealership_id": "DA", "dealer_id": "ua"})
+        monkeypatch.setattr(sync, "_lease", lease)
+        await _pass(fake)
+        return (start, await sync.cursor(), mark, await db[sync.STATE].find_one({"id": "reconcile"}, {"_id": 0}),
+                await db[sync.STATE].find_one({"_id": "lease"}, {"_id": 0}), dict(sync.STATUS))
+
+    start, cursor, mark, mark_after, lease, status = run(monkeypatch, scenario)
+    assert fake.posts().count("/events/batch") == 1  # no batch, cursor or reconciliation after the lease was lost
+    assert cursor == start and mark_after == mark
+    assert lease["holder"] == "another-server"  # not released: it isn't this server's
+    assert status["circuit"] == "closed (another server took over this pass)"
 
 
 def test_one_server_at_a_time_and_the_cursor_only_moves_forward(monkeypatch):
@@ -357,6 +460,76 @@ def test_an_entry_that_commits_behind_the_cursor_is_sent_by_the_reconciliation(m
     assert seqs["late"] < seqs["early"] <= cursor  # it really did commit behind the cursor
     assert sent_before == ["submissions:early"]
     assert sent == ["submissions:early", "submissions:late"] and counts["reconciled"] == 1
+
+
+def test_an_entry_that_commits_behind_the_first_cursor_is_still_sent(monkeypatch):
+    """The first reconciliation starts from where the trial started, not from where the first passes got to."""
+    _env(monkeypatch)
+    _fresh_status(monkeypatch)
+    monkeypatch.setattr(sync, "RECONCILE_EVERY_S", 0)
+    fake = FakeLago()
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
+        fake.fail_prefix = "/customers/"  # the first pass places the cursor, then Lago fails
+        await _pass(fake)
+        start = await sync.cursor()
+        fake.fail_prefix = None
+        inserted, gate = asyncio.Event(), asyncio.Event()
+
+        async def slow():
+            async with docstore.transaction(db):
+                await db.submissions.insert_one({"id": "late", "dealership_id": "DA", "dealer_id": "ua"})
+                inserted.set()
+                await gate.wait()
+        task = asyncio.create_task(slow())
+        await inserted.wait()
+        await db.submissions.insert_one({"id": "early", "dealership_id": "DA", "dealer_id": "ua"})
+        await _pass(fake)  # the first pass that sends: its cursor passes `late`, still open
+        before_commit = (list(fake.events), await sync.cursor())
+        gate.set()
+        await task
+        seqs = {r["entity_id"]: r["seq"] for r in await sync._fetch(
+            "SELECT seq, doc->>'entity_id' AS entity_id FROM {tbl} WHERE doc->>'collection' = 'submissions'"
+            " AND doc->>'op' = 'insert'")}
+        await _pass(fake)
+        return start, before_commit, seqs, list(fake.events)
+
+    start, (sent_before, cursor), seqs, sent = run(monkeypatch, scenario)
+    assert start < seqs["late"] < seqs["early"] <= cursor
+    assert sent_before == ["submissions:early"]
+    assert sent == ["submissions:early", "submissions:late"]
+
+
+def test_retries_reach_every_open_event_of_the_trial_oldest_attempt_first(monkeypatch):
+    """Events of dealerships no longer in the trial, and events Lago refuses for good, never hold back the rest."""
+    _env(monkeypatch)
+    _fresh_status(monkeypatch)
+    fake = FakeLago()
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    def row(tid, sub, minute):
+        at = (base + timedelta(minutes=minute)).isoformat()
+        return {"_id": tid, "id": tid, "status": "open", "attempts": 1, "first_at": at, "last_at": at, "reason": "x",
+                "event": {"transaction_id": tid, "code": "submission_created", "external_subscription_id": sub,
+                          "timestamp": 1.0}}
+
+    async def scenario(api, tokens, db):
+        await _pass(fake)  # set up; the first reconciliation done
+        rows = [row(f"submissions:x{i}", "trial-DX", i) for i in range(101)]  # not in the trial: never sent
+        rows += [row(f"submissions:p{i}", "trial-DA", 200 + i) for i in range(110)]  # refused for good
+        rows += [row(f"submissions:f{i}", "trial-DA", 400 + i) for i in range(10)]  # fixed in Lago since
+        await db[sync.REJECTED].insert_many(rows)
+        fake.reject = {r["id"] for r in rows if ":p" in r["id"]}
+        monkeypatch.setattr(sync, "RECONCILE_EVERY_S", 0)  # a day later
+        await _pass(fake)
+        return {r["id"]: (r["status"], r["attempts"]) for r in await db[sync.REJECTED].find({}, {"_id": 0}).to_list(None)}
+
+    ledger = run(monkeypatch, scenario)
+    assert all(ledger[f"submissions:f{i}"][0] == "resolved" for i in range(10))
+    assert all(ledger[f"submissions:p{i}"] == ("open", 2) for i in range(110))  # each tried once this pass
+    assert all(ledger[f"submissions:x{i}"] == ("open", 1) for i in range(101))
+    assert not [t for t in fake.events if t.startswith("submissions:x")]
 
 
 def test_refused_events_are_kept_and_retried_and_bulk_writes_are_not_lost_silently(monkeypatch):
@@ -434,7 +607,7 @@ def test_a_retry_whose_first_answer_was_lost_counts_once(monkeypatch):
     assert asyncio.run(go()) == (0, 2, [])
 
 
-def test_setup_creates_metrics_and_a_no_charge_plan_once_and_refuses_a_priced_one(capsys):
+def test_setup_creates_metrics_and_a_no_charge_plan_once_and_refuses_a_priced_one(monkeypatch, capsys):
     from billing_trial import setup_lago
     have, posts = {"/organizations": {"organization": {"lago_id": ORG, "name": "Trial"}}}, []
 
@@ -456,15 +629,22 @@ def test_setup_creates_metrics_and_a_no_charge_plan_once_and_refuses_a_priced_on
 
     async def go():
         results = []
-        for _ in range(2):
+        # Nothing is written until the organisation is confirmed: first unset, then another one's id.
+        for org in (None, "org-other", ORG, ORG):
+            if org:
+                monkeypatch.setenv("LAGO_TRIAL_ORGANIZATION_ID", org)
+            else:
+                monkeypatch.delenv("LAGO_TRIAL_ORGANIZATION_ID", raising=False)
             async with _lago(handler) as lago:
                 results.append(await setup_lago.setup(lago))
+            if org == "org-other":
+                results.append(len(posts))
         have["/plans/tradeapp_trial"]["plan"]["amount_cents"] = 9900  # priced by hand in Lago
         async with _lago(handler) as lago:
             results.append(await setup_lago.setup(lago))
         return results
 
-    assert asyncio.run(go()) == [True, True, False]
+    assert asyncio.run(go()) == [False, False, 0, True, True, False]
     assert [p for p, _ in posts] == ["/billable_metrics"] * 4 + ["/plans"]  # later runs create nothing
     assert all(b["billable_metric"]["aggregation_type"] == "count_agg" for _, b in posts[:4])
     plan = posts[4][1]["plan"]
