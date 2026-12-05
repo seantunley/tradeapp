@@ -240,7 +240,7 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # built from (saved and reused only while it matches), and each feature's required fields are enforced.
 # vehicle-only-6 (#108 round 5): the fingerprint includes the delivered and OEM reports the prompts read.
 # vehicle-only-7 (#122): the market analysis says it is an estimate and never claims to have seen adverts; it gets
-# the TransUnion values and the adverts that are exactly the car on AutoTrader and WeBuyCars (figures only: counts,
+# the TransUnion values and the adverts for the car's trim (±3 years) on AutoTrader and WeBuyCars (figures only: counts,
 # prices, mileages, site and time).
 AI_PROMPT_VERSION = "vehicle-only-7"
 VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", "vehicle-only-5",

@@ -459,8 +459,8 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
 
 
 async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None) -> list[dict]:
-    """Adverts that are exactly this car (trim, generation and year: comparables()) for the market estimate (#371,
-    owner's Option A), per site, AutoTrader and WeBuyCars only. A recent search is reused from the cache; otherwise
+    """Adverts for this car (same trim and generation, within 3 years: comparables()) for the market estimate
+    (#371, owner's Option A), per site, AutoTrader and WeBuyCars only. A recent search is reused from the cache; otherwise
     the site is read now, through search(), so the dealer's own Live Listings rules apply (cache, failed-search
     pause, budgets, per-site limits). A site that can't be read, or has no exact advert, is left out: the estimate
     then goes ahead without it."""
@@ -471,8 +471,8 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
 
     async def one(source):
         make, model = site_names(sub, source, c)
-        # The car's own year only (year_window=0) until the owner decides on ±1.
-        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=0,
+        # Adverts within ±3 years of the car's own year (owner's decision, #371).
+        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3,
                                  user_id=user_id, dealership_id=dealership_id)
 
     out = []

@@ -1,5 +1,5 @@
-"""#122: the market estimate can't browse, so its prompt never says it saw adverts. The owner's Option A: adverts that
-are exactly the car (trim, generation and year) on AutoTrader and WeBuyCars go into the dossier as real figures with
+"""#122: the market estimate can't browse, so its prompt never says it saw adverts. The owner's Option A: adverts for
+the car's trim and generation within 3 years of its year on AutoTrader and WeBuyCars go into the dossier as figures with
 their site and time, from a recent search or read now through the dealer's own live-listings rules; Cars.co.za is
 never read. When no site can be read, the estimate still goes ahead and says it is not based on live adverts."""
 import json
@@ -17,9 +17,9 @@ from test_api_core import URL, auth, run
 
 SUB = {"id": "sub-h", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VOLKSWAGEN", "model_name": "POLO (AW)",
        "derivative_name": "1.0 TSI COMFORTLINE", "year": 2020, "mileage": 60000, "fuel_type": "Petrol",
-       "transmission": "Manual", "variant_manufacture_range": {"min": 2018, "max": 2021},
+       "transmission": "Manual", "variant_manufacture_range": {"min": 2014, "max": 2021},
        "tu_values_trade": 180000, "tu_values_retail": 215000}
-CRITERIA = ll.Criteria(2018, 2021, "Petrol", "Manual")
+CRITERIA = ll.Criteria(2014, 2021, "Petrol", "Manual")
 READ_AT = 1764936000.0  # 2025-12-05 12:00 UTC
 
 
@@ -32,9 +32,10 @@ def _advert(variant, year, price, km, n, site="autotrader"):
 def _adverts(site):
     return [_advert("1.0 TSI Comfortline", 2020, 190000, 50000, 1, site),
             _advert("1.0 TSI Comfortline", 2020, 210000, 70000, 2, site),
-            _advert("1.0 TSI Comfortline", 2019, 150000, 90000, 3, site),   # another year: not this car
-            _advert("1.0 TSI Highline", 2020, 260000, 30000, 4, site),      # another trim: not this car
-            _advert("1.4 Comfortline", 2020, 230000, 40000, 5, site)]       # another engine: not this car
+            _advert("1.0 TSI Comfortline", 2017, 150000, 90000, 3, site),   # 3 years older: within the window
+            _advert("1.0 TSI Comfortline", 2016, 120000, 110000, 6, site),  # 4 years older: left out
+            _advert("1.0 TSI Highline", 2020, 260000, 30000, 4, site),      # another trim: left out
+            _advert("1.4 Comfortline", 2020, 230000, 40000, 5, site)]       # another engine: left out
 
 
 @pytest.fixture
@@ -68,17 +69,19 @@ def _context(live):
     return _market_analysis_context(SUB, live)
 
 
-def test_with_no_cache_each_site_is_read_once_and_only_exact_adverts_count(sites):
+def test_with_no_cache_each_site_is_read_once_and_only_this_trim_within_3_years_counts(sites):
     import asyncio
     reads, _ = sites
     first = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))
     again = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))  # the search is cached now
     assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0}
-    assert [(r["site"], r["summary"]["count"]) for r in first] == [("AutoTrader", 2), ("WeBuyCars", 2)]
-    assert first[0]["summary"]["price"]["median"] == 200000 and again == first
+    # 2020, 2020 and 2017 (3 years older) count; 2016, another trim and another engine don't.
+    assert [(r["site"], r["summary"]["count"]) for r in first] == [("AutoTrader", 3), ("WeBuyCars", 3)]
+    assert first[0]["summary"]["price"]["median"] == 190000 and again == first
     prompt = _context(first)
-    assert "Live listings read from AutoTrader at" in prompt and "2 adverts (same trim, generation and year)" in prompt
-    assert "min R190 000, median R200 000, max R210 000" in prompt
+    assert "Live listings read from AutoTrader at" in prompt
+    assert "3 adverts (same trim and generation, within 3 years of this car's year)" in prompt
+    assert "min R150 000, median R190 000, max R210 000" in prompt
     assert "TransUnion values" in prompt and "trade R180 000, retail R215 000" in prompt
 
 
@@ -142,9 +145,9 @@ def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, 
     body, user = res.json(), json.dumps(sent[0])
     if not fail:
         assert "Live listings read from AutoTrader at" in user and "Live listings read from WeBuyCars at" in user
-        assert [(c["site"], c["count"]) for c in body["comparables"]] == [("AutoTrader", 2), ("WeBuyCars", 2)]
+        assert [(c["site"], c["count"]) for c in body["comparables"]] == [("AutoTrader", 3), ("WeBuyCars", 3)]
         assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values. Based on "
-                                                  "2 live listings from AutoTrader and 2 live listings from WeBuyCars.")
+                                                  "3 live listings from AutoTrader and 3 live listings from WeBuyCars.")
     else:
         assert "no observed adverts" in user
         assert body["comparables"] == []

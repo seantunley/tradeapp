@@ -199,7 +199,7 @@ export function MarketAnalysisCard({
           <Ionicons name="analytics-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
             Tap Analyse for an estimate of this car&apos;s market value from its details, TransUnion values and
-            live adverts for its exact trim and year on AutoTrader and WeBuyCars.
+            live adverts for the same trim, within three years of its year, on AutoTrader and WeBuyCars.
           </Text>
         </View>
       )}
