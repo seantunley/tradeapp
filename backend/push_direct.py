@@ -126,10 +126,10 @@ async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str
     if r.status_code in (404, 410) or (r.status_code == 400 and "registration token" in r.text.lower()):
         return False  # token no longer valid
     if _transient(r.status_code):
-        logger.warning("FCM send to retry: %s %s", r.status_code, r.text[:200])
+        logger.warning("FCM send to retry: %s %s", r.status_code, _reason(r))
         return "retry"
     if r.status_code >= 400:
-        logger.warning("FCM send refused: %s %s", r.status_code, r.text[:200])
+        logger.warning("FCM send refused: %s %s", r.status_code, _reason(r))
         return "refused"
     return True
 
@@ -150,10 +150,10 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
     if r.status_code == 410 or (r.status_code == 400 and "BadDeviceToken" in r.text):
         return False
     if _transient(r.status_code):
-        logger.warning("APNs send to retry: %s %s", r.status_code, r.text[:200])
+        logger.warning("APNs send to retry: %s %s", r.status_code, _reason(r))
         return "retry"
     if r.status_code >= 400:
-        logger.warning("APNs send refused: %s %s", r.status_code, r.text[:200])
+        logger.warning("APNs send refused: %s %s", r.status_code, _reason(r))
         return "refused"
     return True
 
@@ -161,6 +161,15 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
 def _transient(status: int) -> bool:
     """Worth trying again later: the provider is throttling us or failing itself (#231)."""
     return status == 429 or status >= 500
+
+
+def _reason(r: httpx.Response) -> str:
+    """The provider's error code only (APNs `reason`, FCM `error.status`), never the body it came in (DS-03)."""
+    try:
+        j = r.json()
+        return str(j.get("reason") or (j.get("error") or {}).get("status") or "")[:40]
+    except Exception:  # silent-ok: no parsable code, the status is logged alone
+        return ""
 
 
 # A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets

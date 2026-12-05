@@ -137,6 +137,10 @@ if IS_PRODUCTION and not FIELD_ENCRYPTION_KEYS:
 
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+# httpx logs every outbound request's full URL at INFO, and some URLs are secrets: a web-push endpoint is the
+# device's capability, and vendor URLs can carry keys (DS-03). Their warnings and errors still come through.
+for _noisy in ("httpx", "httpcore"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 logger = logging.getLogger("server")  # the name every log line has always carried
 
 # ============ Helpers ============

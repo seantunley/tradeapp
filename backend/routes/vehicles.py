@@ -419,7 +419,7 @@ async def admin_upload_flatfile(
 
     logger.info(
         "Admin flat-file upload by %s: file=%s size=%d KB deleted=%d inserted=%d",
-        current.get("email"), file.filename, len(payload) // 1024, deleted, inserted,
+        current.get("id"), file.filename, len(payload) // 1024, deleted, inserted,
     )
     return {
         "filename": file.filename,
@@ -456,6 +456,6 @@ async def admin_vehicle_specs_reseed(current: dict = Depends(require_admin)):
     deleted, inserted = await _replace_kredo_specs(rows)
     logger.info(
         "Admin reseed of vehicle_specs by %s: removed %s, inserted %s",
-        current.get("email"), deleted, inserted,
+        current.get("id"), deleted, inserted,
     )
     return {"deleted": deleted, "inserted": inserted}
