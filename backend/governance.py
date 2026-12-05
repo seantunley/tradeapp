@@ -209,8 +209,12 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
-    if collection in live_changes.WATCHED and pairs:
-        docstore.after_commit(live_changes.bump)  # the lists' "anything new?" (#332), once committed
+    if collection in live_changes.WATCHED and pairs:  # the lists' "anything new?" (#332), once committed
+        scopes = set().union(*(live_changes.scopes_of_write(collection, a or b or {}) for b, a in pairs))
+        docstore.after_commit(lambda: live_changes.bump(scopes))
+    elif collection == "users" and pairs:  # a suspension, sign-out everywhere or password change: no more signal
+        ids = [str((a or b or {}).get("id") or "") for b, a in pairs]
+        docstore.after_commit(lambda: live_changes.forget(ids))
     if collection in NOT_AUDITED:
         return []
     try:

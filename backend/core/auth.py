@@ -244,6 +244,9 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         await attach_group(user, acting, writing)
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv")}
     governance.set_actor(user)
+    if decoded.get("typ") != "download":
+        from core import live_changes
+        live_changes.remember(user, decoded["sv"])  # what GET /api/changes may answer this user, without the database
     return user, decoded
 
 
