@@ -426,35 +426,59 @@ def criteria_for(sub: dict) -> Optional[Criteria]:
                     normalise_transmission(sub.get("transmission")))
 
 
+ESTIMATE_SOURCES = ("autotrader", "webuycars")  # the market estimate never reads Cars.co.za (link only, #341)
+_UNBRACKETED = re.compile(r"\([^)]*\)")
+
+
 def _alnum(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
-def cached_for(sub: dict) -> list[dict]:
-    """Live listings already read for this vehicle's search, per site: the cache only, never a new site read (the
-    AI market analysis, #122). The cache is keyed by each site's own make and model names, which the app resolves
-    from its site catalogues, so a cached search counts when its criteria are the vehicle's, its make is the
-    vehicle's and every word of its model is in the vehicle's model or derivative; the most specific one wins."""
-    c = criteria_for(sub)
+def _words(s: str) -> set[str]:
+    return set(re.findall(r"\d+\.\d+|[a-z0-9]+", (s or "").lower())) - _NOISE
+
+
+def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
+    """The site's own make and model for the car. The app resolves them from its site catalogues, so a search it
+    made recently (cached: same criteria, the same make, every word of its model in our model or derivative, the
+    most specific first) names them. Otherwise our own names, title-cased without their bracketed codes, as the
+    app falls back to ("COROLLA (E210)" -> "Corolla")."""
     make = _alnum(sub.get("make_name") or "")
-    words = _tokens(f"{re.sub(r'[(][^)]*[)]', ' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
-    if not c or not make or not words:
+    ours = _words(f"{_UNBRACKETED.sub(' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
+    now, best = time.monotonic(), None
+    for (src, site_make, site_model, crit), (at, _) in list(_cache.items()):
+        theirs = _words(site_model)
+        if (src == source and now - at < CACHE_TTL_S and crit == c and _alnum(site_make) == make and theirs
+                and theirs <= ours and (best is None or len(theirs) > len(_words(best[1])))):
+            best = (site_make, site_model)
+    if best:
+        return best
+    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", sub.get(k) or "").split()).title()
+                             for k in ("make_name", "model_name"))
+    return make_name, model_name
+
+
+async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None) -> list[dict]:
+    """Adverts that are exactly this car (trim, generation and year: comparables()) for the market estimate (#371,
+    owner's Option A), per site, AutoTrader and WeBuyCars only. A recent search is reused from the cache; otherwise
+    the site is read now, through search(), so the dealer's own Live Listings rules apply (cache, failed-search
+    pause, budgets, per-site limits). A site that can't be read, or has no exact advert, is left out: the estimate
+    then goes ahead without it."""
+    c = criteria_for(sub)
+    year = _year(sub.get("year_of_production") or sub.get("year"))
+    if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
         return []
-    best: dict[str, tuple[int, dict]] = {}
-    now = time.monotonic()
-    for (source, site_make, site_model, crit), (at, fetched) in list(_cache.items()):
-        theirs = _tokens(site_model)
-        if (now - at >= CACHE_TTL_S or crit != c or _alnum(site_make) != make or not theirs or not theirs <= words
-                or len(theirs) <= best.get(source, (0, {}))[0]):
-            continue
-        best[source] = (len(theirs), fetched)
+
+    async def one(source):
+        make, model = site_names(sub, source, c)
+        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c,
+                                 user_id=user_id, dealership_id=dealership_id)
+
     out = []
-    for source, (_, fetched) in sorted(best.items()):
-        exact = [x for x in fetched["listings"] if matches_derivative(x["variant"], sub.get("derivative_name") or "")]
-        summary = summarise(exact or fetched["listings"])
-        if summary["count"]:
-            out.append({"source": source, "site": SITE_NAMES[source], "fetched_at": fetched["fetched_at"],
-                        "closest_match": bool(exact), "summary": summary})
+    for r in await asyncio.gather(*(one(s) for s in ESTIMATE_SOURCES), return_exceptions=True):
+        if isinstance(r, dict) and r.get("status") == "ok" and r["summary"]["count"]:
+            out.append({"source": r["source"], "site": r["site"], "fetched_at": r["fetched_at"],
+                        "summary": r["summary"]})
     return out
 
 

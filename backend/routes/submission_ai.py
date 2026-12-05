@@ -210,8 +210,10 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     # The delivered report orders (Kredo VIN history, accident data), from the one snapshot the fingerprint hashed.
     sub["report_orders_snapshot"] = ai_reports["report_orders"]
 
-    # Live listings already read for this car's search (cache only: the AI path never reads a site, #122).
-    live = live_listings.cached_for(sub)
+    # Adverts that are exactly this car on AutoTrader and WeBuyCars: a recent search from the cache, else read now
+    # under the dealer's own live-listings rules (owner's Option A, #122). None readable: the estimate goes ahead.
+    live = await live_listings.estimate_comparables(sub, user_id=current.get("id") or "",
+                                                    dealership_id=current.get("dealership_id"))
     system_prompt = (
         "You are a South African used-car market analyst giving an ESTIMATE. You cannot browse the web, open "
         "links or see adverts. Your only facts are the ones in the dossier: the vehicle (make, model, "

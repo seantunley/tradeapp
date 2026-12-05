@@ -1,6 +1,7 @@
-"""#122: the AI market analysis can't browse, so its prompt never says it saw adverts. Live listings already read
-for the car (the cache only, never a new site read) go into the dossier as real figures with their site and time;
-without them, the dossier and the stored disclaimer say there were none."""
+"""#122: the market estimate can't browse, so its prompt never says it saw adverts. The owner's Option A: adverts that
+are exactly the car (trim, generation and year) on AutoTrader and WeBuyCars go into the dossier as real figures with
+their site and time, from a recent search or read now through the dealer's own live-listings rules; Cars.co.za is
+never read. When no site can be read, the estimate still goes ahead and says it is not based on live adverts."""
 import json
 import os
 import time
@@ -9,31 +10,54 @@ from collections import OrderedDict
 import pytest
 
 from services import live_listings as ll
+from services.live_listings_net import SiteUnavailable
 from test_ai_hardening import fake_api
 from test_ai_provider import fake  # noqa: F401
 from test_api_core import URL, auth, run
 
 SUB = {"id": "sub-h", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VOLKSWAGEN", "model_name": "POLO (AW)",
        "derivative_name": "1.0 TSI COMFORTLINE", "year": 2020, "mileage": 60000, "fuel_type": "Petrol",
-       "transmission": "Manual", "tu_values_trade": 180000, "tu_values_retail": 215000}
+       "transmission": "Manual", "variant_manufacture_range": {"min": 2018, "max": 2021},
+       "tu_values_trade": 180000, "tu_values_retail": 215000}
+CRITERIA = ll.Criteria(2018, 2021, "Petrol", "Manual")
 READ_AT = 1764936000.0  # 2025-12-05 12:00 UTC
 
 
-def _listing(variant, price, km, n):
-    return {"variant": variant, "price": price, "mileage_km": km, "colour": "White", "verified": True,
-            "url": f"https://www.autotrader.co.za/car-for-sale/volkswagen/polo/x/{n}"}
+def _advert(variant, year, price, km, n, site="autotrader"):
+    host = {"autotrader": "www.autotrader.co.za", "webuycars": "www.webuycars.co.za"}[site]
+    return {"variant": variant, "year": year, "price": price, "mileage_km": km, "colour": "White",
+            "url": f"https://{host}/car-for-sale/volkswagen/polo/x/{n}", "fuel": None, "transmission": None}
 
 
-def _cache_polo(monkeypatch, criteria=None, model="Polo", at=None):
-    key = ("autotrader", "volkswagen", model.lower(), criteria or ll.criteria_for(SUB))
-    fetched = {"listings": [_listing("1.0 TSI Comfortline", 190000, 50000, 1),
-                            _listing("1.0 TSI Comfortline", 210000, 70000, 2),
-                            _listing("1.4 Highline", 260000, 30000, 3)], "fetched_at": READ_AT}
-    monkeypatch.setattr(ll, "_cache", OrderedDict({key: (at if at is not None else time.monotonic(), fetched)}))
+def _adverts(site):
+    return [_advert("1.0 TSI Comfortline", 2020, 190000, 50000, 1, site),
+            _advert("1.0 TSI Comfortline", 2020, 210000, 70000, 2, site),
+            _advert("1.0 TSI Comfortline", 2019, 150000, 90000, 3, site),   # another year: not this car
+            _advert("1.0 TSI Highline", 2020, 260000, 30000, 4, site),      # another trim: not this car
+            _advert("1.4 Comfortline", 2020, 230000, 40000, 5, site)]       # another engine: not this car
 
-    async def never(*a, **kw):
-        raise AssertionError("the AI path must not read a site")
-    monkeypatch.setattr(ll.net, "fetch", never)
+
+@pytest.fixture
+def sites(monkeypatch):
+    """Fresh caches; each site's read faked and counted (Cars.co.za must never be read)."""
+    monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "1")
+    for name in ("_cache", "_failed", "_inflight", "_waiters"):
+        monkeypatch.setattr(ll, name, OrderedDict() if name == "_cache" else {})
+    reads = {"autotrader": 0, "webuycars": 0, "carscoza": 0}
+    state = {"fail": False}
+
+    def reader(source):
+        async def read(make, model, c):
+            reads[source] += 1
+            if source == "carscoza":
+                raise AssertionError("Cars.co.za must never be read")
+            if state["fail"]:
+                raise SiteUnavailable(f"{source} answered 403")
+            assert (make, model, c) == ("Volkswagen", "Polo", CRITERIA)
+            return _adverts(source), 5
+        return read
+    monkeypatch.setattr(ll, "_FETCH", {s: reader(s) for s in reads})
+    return reads, state
 
 
 def _context(live):
@@ -44,33 +68,42 @@ def _context(live):
     return _market_analysis_context(SUB, live)
 
 
-def test_a_cached_search_gives_real_figures_with_their_source(monkeypatch):
-    _cache_polo(monkeypatch)
-    live = ll.cached_for(SUB)
-    assert [(r["site"], r["closest_match"], r["summary"]["count"]) for r in live] == [("AutoTrader", True, 2)]
-    prompt = _context(live)
-    assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC: 2 adverts (closest derivative match)" in prompt
+def test_with_no_cache_each_site_is_read_once_and_only_exact_adverts_count(sites):
+    import asyncio
+    reads, _ = sites
+    first = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))
+    again = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))  # the search is cached now
+    assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0}
+    assert [(r["site"], r["summary"]["count"]) for r in first] == [("AutoTrader", 2), ("WeBuyCars", 2)]
+    assert first[0]["summary"]["price"]["median"] == 200000 and again == first
+    prompt = _context(first)
+    assert "Live listings read from AutoTrader at" in prompt and "2 adverts (same trim, generation and year)" in prompt
     assert "min R190 000, median R200 000, max R210 000" in prompt
     assert "TransUnion values" in prompt and "trade R180 000, retail R215 000" in prompt
 
 
-@pytest.mark.parametrize("change", ["other year", "other make", "expired", "other model"])
-def test_only_this_cars_fresh_search_counts(monkeypatch, change):
-    if change == "other year":
-        _cache_polo(monkeypatch, criteria=ll.Criteria(2018, 2018, "Petrol", "Manual"))
-    elif change == "other make":
-        monkeypatch.setitem(SUB, "make_name", "TOYOTA")
-        _cache_polo(monkeypatch)
-    elif change == "expired":
-        _cache_polo(monkeypatch, at=time.monotonic() - ll.CACHE_TTL_S - 1)
-    else:
-        _cache_polo(monkeypatch, model="Golf")
-    assert ll.cached_for(SUB) == []
+def test_cars_co_za_is_never_read():
+    assert "carscoza" not in ll.ESTIMATE_SOURCES and "carscoza" in ll.LINK_ONLY
 
 
-def test_without_a_cached_search_the_dossier_says_so(monkeypatch):
-    monkeypatch.setattr(ll, "_cache", OrderedDict())
-    assert ll.cached_for(SUB) == []
+def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
+    import asyncio
+    reads, _ = sites
+    fetched = {"listings": _adverts("autotrader"), "fetched_at": READ_AT, "total_on_site": 5}
+    ll._cache[("autotrader", "volkswagen", "polo", CRITERIA)] = (time.monotonic(), fetched)
+    assert ll.site_names(SUB, "autotrader", CRITERIA) == ("volkswagen", "polo")
+    assert ll.site_names(SUB, "webuycars", CRITERIA) == ("Volkswagen", "Polo")  # none cached: our own names
+    live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-cached"))
+    assert reads["autotrader"] == 0 and live[0]["fetched_at"] == READ_AT
+    assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC" in _context(live)
+
+
+def test_a_failed_read_leaves_the_estimate_without_adverts(sites):
+    import asyncio
+    reads, state = sites
+    state["fail"] = True
+    assert asyncio.run(ll.estimate_comparables(SUB, user_id="u-fail")) == []
+    assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0}
     prompt = _context([])
     assert "no observed adverts" in prompt and "Live listings read from" not in prompt
     assert "autotrader.co.za" not in prompt.lower()  # no search link the model could claim to have opened
@@ -80,16 +113,14 @@ BROWSING = ("opened", "scan the entire", "scanned", "search url", "autotrader.co
 
 
 @pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
-@pytest.mark.parametrize("cached", [True, False])
-def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, fake, cached):
+@pytest.mark.parametrize("fail", [False, True])
+def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, fake, sites, fail):
+    reads, state = sites
+    state["fail"] = fail
     sent = []
 
     async def scenario(api, tokens, db):
         await db.submissions.insert_one(dict(SUB))
-        if cached:
-            _cache_polo(monkeypatch)
-        else:
-            monkeypatch.setattr(ll, "_cache", OrderedDict())
         fake_api(monkeypatch, [])
         import openai
         base = openai.AsyncOpenAI
@@ -103,20 +134,22 @@ def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, 
 
     res = run(monkeypatch, scenario)
     assert res.status_code == 200, res.text
+    assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0}
     system = json.dumps(sent[0][0]).lower()
     for claim in BROWSING:
         assert claim not in system, claim
     assert "cannot browse" in system
     body, user = res.json(), json.dumps(sent[0])
-    if cached:
-        assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC" in user
-        assert body["comparables"] == [{"site": "AutoTrader", "count": 2, "fetched_at": READ_AT}]
-        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, not live "
-                                                  "adverts. Based on 2 live listings from AutoTrader.")
+    if not fail:
+        assert "Live listings read from AutoTrader at" in user and "Live listings read from WeBuyCars at" in user
+        assert [(c["site"], c["count"]) for c in body["comparables"]] == [("AutoTrader", 2), ("WeBuyCars", 2)]
+        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values. Based on "
+                                                  "2 live listings from AutoTrader and 2 live listings from WeBuyCars.")
     else:
         assert "no observed adverts" in user
         assert body["comparables"] == []
-        assert body["analysis"]["disclaimer"] == "Estimate from the vehicle's details and TransUnion values, not live adverts."
+        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, not based "
+                                                  "on live adverts.")
 
 
 def test_the_disclaimer_dealers_see_never_mentions_ai():
@@ -127,7 +160,8 @@ def test_the_disclaimer_dealers_see_never_mentions_ai():
     for comparables in (None, [], [{"site": "AutoTrader", "count": 1}],
                         [{"site": "AutoTrader", "count": 3}, {"site": "WeBuyCars", "count": 0}]):
         text = market_disclaimer(comparables)
-        assert text.startswith("Estimate from the vehicle's details and TransUnion values, not live adverts.")
+        assert text.startswith("Estimate from the vehicle's details and TransUnion values")
         for word in ("AI", "GPT", "model", "generated", "AutoTrader.co.za"):
             assert word not in text, (word, text)
-    assert market_disclaimer([{"site": "AutoTrader", "count": 1}]).endswith("Based on 1 live listing from AutoTrader.")
+    assert market_disclaimer(None).endswith(", not based on live adverts.")
+    assert market_disclaimer([{"site": "AutoTrader", "count": 1}]).endswith(". Based on 1 live listing from AutoTrader.")

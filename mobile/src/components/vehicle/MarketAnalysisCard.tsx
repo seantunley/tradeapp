@@ -18,12 +18,12 @@ import type { MarketAnalysisPayload } from "@/src/types/vehicle";
 
 /** What the market estimate rests on (#122), shown in place of any stored disclaimer: always an estimate, and the
  * live listings it used, if any. Dealers never see AI wording (owner's rule, 5 December 2026). */
-export const MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values, not live adverts.";
+export const MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values";
 export function marketSourceLabel(p?: { comparables?: { site: string; count: number }[] } | null): string {
   const used = (p?.comparables ?? []).filter((c) => c.count > 0);
-  if (!used.length) return MARKET_NOTE;
+  if (!used.length) return `${MARKET_NOTE}, not based on live adverts.`;
   const n = used.map((c) => `${c.count} live listing${c.count === 1 ? "" : "s"} from ${c.site}`).join(" and ");
-  return `${MARKET_NOTE} Based on ${n}.`;
+  return `${MARKET_NOTE}. Based on ${n}.`;
 }
 
 export type MarketAnalysisCardProps = {
@@ -198,8 +198,8 @@ export function MarketAnalysisCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="analytics-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Analyse for an estimate of this car&apos;s market value from its details and TransUnion values.
-            It is not a read of live adverts.
+            Tap Analyse for an estimate of this car&apos;s market value from its details, TransUnion values and
+            live adverts for its exact trim and year on AutoTrader and WeBuyCars.
           </Text>
         </View>
       )}

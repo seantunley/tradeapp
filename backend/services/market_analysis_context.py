@@ -44,9 +44,9 @@ def _read_at(epoch) -> str:
 
 
 def live_listings_lines(live: Optional[list]) -> list[str]:
-    """The live listings already read for this car (services.live_listings.cached_for), as observed figures with
-    their site and the time they were read; or a plain statement that there are none (#122: the AI can't browse,
-    so it is never told it has seen adverts it hasn't)."""
+    """The adverts read for exactly this car (services.live_listings.estimate_comparables: same trim, generation and
+    year), as observed figures with their site and the time they were read; or a plain statement that there are none
+    (#122: the AI can't browse, so it is never told it has seen adverts it hasn't)."""
     if not live:
         return ["- Live listings: none read for this vehicle, so there are no observed adverts. "
                 "Estimate from the facts above only."]
@@ -54,8 +54,7 @@ def live_listings_lines(live: Optional[list]) -> list[str]:
     for r in live:
         s = r["summary"]
         p, km = s.get("price") or {}, s.get("mileage_km") or {}
-        scope = "closest derivative match" if r.get("closest_match") else "same model and criteria"
-        bits = [f"{s['count']} adverts ({scope})"]
+        bits = [f"{s['count']} adverts (same trim, generation and year)"]
         if p:
             bits.append(f"asking price min {_zar(p.get('min'))}, median {_zar(p.get('median'))}, "
                         f"max {_zar(p.get('max'))} ({s.get('priced')} priced)")
@@ -65,7 +64,7 @@ def live_listings_lines(live: Optional[list]) -> list[str]:
     return out
 
 
-MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values, not live adverts."
+MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values"
 
 
 def market_disclaimer(comparables: Optional[list]) -> str:
@@ -74,9 +73,9 @@ def market_disclaimer(comparables: Optional[list]) -> str:
     in the PDF, so it never mentions AI (owner's rule, 5 December 2026); mobile MarketAnalysisCard says the same."""
     used = [c for c in comparables or [] if isinstance(c, dict) and c.get("count")]
     if not used:
-        return MARKET_NOTE
+        return f"{MARKET_NOTE}, not based on live adverts."
     n = " and ".join(f"{c['count']} live listing{'' if c['count'] == 1 else 's'} from {c.get('site')}" for c in used)
-    return f"{MARKET_NOTE} Based on {n}."
+    return f"{MARKET_NOTE}. Based on {n}."
 
 
 def _market_analysis_context(sub: dict, live: Optional[list] = None) -> str:
