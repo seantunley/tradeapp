@@ -1,6 +1,8 @@
 /** #331: TransUnion is asked once per car (VIN, registration, mileage, year), and only when it can answer. */
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { quoteKey } from "@/src/features/submit/useTuQuote";
+
+jest.mock("@/src/api", () => ({ apiFetch: () => Promise.resolve({}) }));
 
 describe("TransUnion quote key", () => {
   it("is the same for the same car however it was typed", () => {
