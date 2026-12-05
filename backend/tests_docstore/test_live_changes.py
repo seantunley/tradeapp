@@ -65,7 +65,8 @@ def test_the_check_needs_a_current_session_and_never_touches_the_database(monkey
         live_changes.forget(["ua", "ub", "adm"])
         url, a = "/api/changes", auth(tokens["a"])
         before = (await api.get(url, headers=a)).json()  # no ordinary request yet: no signal
-        await api.get("/api/auth/me", headers=a)  # an ordinary request leaves the session's copy
+        await api.get("/api/auth/me", headers=a)  # its first call fills in a referral code: a user write, copy dropped
+        await api.get("/api/submissions/my", headers=a)  # an ordinary request leaves the session's copy
         opened = []
         real = docstore._pooled
 
