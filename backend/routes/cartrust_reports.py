@@ -143,6 +143,10 @@ async def kredo_cartrust_status(
                 {"id": submission_id},
                 {"$set": {"reports.kredo_cartrust.ownership_summary": legacy_summary}},
             )
+    if report.get("status") == "completed":  # the answer carries the report (#283); the app's polling is one view
+        from core import business_events
+        await business_events.viewed("viewed.paid_report", "Opened a paid report: CarTrust", "submissions", submission_id,
+                                     dealership_id=sub.get("dealership_id"), reports=["kredo_cartrust"])
     return {"status": report.get("status", "unknown"), "report": report}
 
 
@@ -194,6 +198,9 @@ async def kredo_cartrust_pdf(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report or report.get("status") != "completed":
         raise HTTPException(404, "No completed CarTrust report for this submission")
+    from core import business_events
+    await business_events.viewed("viewed.paid_report", "Opened a paid report as a PDF: CarTrust", "submissions", submission_id,
+                                 view="pdf:kredo_cartrust", dealership_id=sub.get("dealership_id"), reports=["kredo_cartrust"])
 
     # v3: Prefer Kredo's own PDF — it contains sections (Owner history,
     # Requested-By metadata, Mileage-over-time) that the callback JSON

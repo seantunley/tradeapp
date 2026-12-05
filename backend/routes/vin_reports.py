@@ -495,6 +495,10 @@ async def get_order(
         raise HTTPException(404, "Order not found")
     if current.get("role") != "admin" and row.get("user_id") != current["id"]:
         raise HTTPException(403, "You cannot access this order")
+    if (row.get("status") or "") == "completed":  # the order carries the report's contents (#283)
+        await business_events.viewed("viewed.paid_report", f"Opened a paid VIN report: {row.get('report_type') or 'report'}",
+                                     "vin_report_orders", order_id, dealership_id=row.get("dealership_id"),
+                                     reports=[row.get("report_type")])
     return {"order": row}
 
 
@@ -518,6 +522,9 @@ async def get_order_pdf(
         raise HTTPException(403, "You cannot access this order")
     if (row.get("status") or "") != "completed":
         raise HTTPException(400, "Report is not ready yet.")
+    await business_events.viewed("viewed.paid_report", f"Opened a paid VIN report as a PDF: {row.get('report_type') or 'report'}",
+                                 "vin_report_orders", order_id, view="pdf", dealership_id=row.get("dealership_id"),
+                                 reports=[row.get("report_type")])
 
     # CarTrust is a vendor-hosted PDF — Kredo delivers a fully-formatted
     # NaTIS report we cannot recreate. Serve those bytes directly rather
