@@ -24,7 +24,8 @@ type Summary = {
   colours: { colour: string; count: number }[];
 };
 type Result = {
-  status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
+  // "link": a site TradeAPP doesn't read (Cars.co.za, #341); its own search opens in the in-app browser.
+  status: "ok" | "unavailable" | "disabled" | "link"; site: string; search_url: string; message?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null };
   fetched_at?: number;
@@ -108,6 +109,18 @@ export function LiveListingsResults({
     );
   }
   const r = current.result;
+  const siteUrl = safeListingUrl(r?.search_url, site) || SITE_SEARCH[site];
+  if (r?.status === "link") {
+    return (
+      <View style={styles.block} testID="live-listings-link-only">
+        {header(meta.label)}
+        <Text style={styles.note}>
+          {meta.label}'s results open on their own site, for this car's search. TradeAPP doesn't read or keep them.
+        </Text>
+        <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />
+      </View>
+    );
+  }
   if (current.error || !r || r.status !== "ok") {
     return (
       <View style={styles.block} testID="live-listings-unavailable">
@@ -132,6 +145,7 @@ export function LiveListingsResults({
     <View style={styles.block} testID="live-listings-results">
       {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
         site === "autotrader" ? "dealers rated 3+" : null, "asking prices"].filter(Boolean).join(" · "))}
+      <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />{/* the site itself, in-app (#341) */}
       <View style={styles.scopeRow}>
         <Chip label={`Closest match (${exactCount})`} active={useExact} disabled={!exactCount}
           onPress={() => setExactOnly(true)} styles={styles} testID="live-listings-scope-exact" />
@@ -174,7 +188,6 @@ export function LiveListingsResults({
         public adverts, not sold prices or a valuation. {"\"Closest match\""} compares engine size and trim words in each
         advert, so treat it as a guide.
       </Text>
-      <SiteLink url={safeListingUrl(r.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
     </View>
   );
 }
@@ -247,6 +260,19 @@ function Chip({ label, active, disabled, onPress, styles, testID }: {
   );
 }
 
+/** "View on <site>": the site's own search for this car, in the in-app browser on a phone (Done returns to the
+ * app) and a new tab on the web. Ordinary browsing: TradeAPP reads nothing from it. */
+function ViewOnSite({ url, site, styles, colors }: { url: string; site: ListingsSite; styles: Styles; colors: any }) {
+  return (
+    <TouchableOpacity style={[styles.viewOnSite, { borderColor: SITE_META[site].accent }]} onPress={() => openSafe(url, site)}
+      testID="live-listings-view-on-site" accessibilityRole="link" accessibilityLabel={`View on ${SITE_META[site].label}`}>
+      <RNImage source={SITE_META[site].logo} style={styles.viewOnSiteLogo} resizeMode="contain" />
+      <Text style={styles.viewOnSiteTxt}>View on {SITE_META[site].label}</Text>
+      <Ionicons name="open-outline" size={15} color={colors.text} />
+    </TouchableOpacity>
+  );
+}
+
 function SiteLink({ url, site, styles, colors }: { url: string; site: ListingsSite; styles: Styles; colors: any }) {
   return (
     <TouchableOpacity style={styles.siteLink} onPress={() => openSafe(url, site)} testID="live-listings-open-site">
@@ -264,6 +290,10 @@ const makeStyles = (colors: any, wide: boolean) => {
     loading: { alignItems: "center", gap: 8, paddingVertical: spacing.xl },
     header: { flexDirection: "row", alignItems: "center", gap: 12 },
     headerLogo: { width: 44, height: 44, borderRadius: 10, backgroundColor: "#FFFFFF" },
+    viewOnSite: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 10,
+      paddingHorizontal: 14, borderRadius: radius.md, borderWidth: 1, backgroundColor: colors.card, alignSelf: "flex-start" },
+    viewOnSiteLogo: { width: 20, height: 20, borderRadius: 4, backgroundColor: "#FFFFFF" },
+    viewOnSiteTxt: { color: colors.text, fontSize: 14, fontWeight: "700" },
     heading: { color: colors.text, fontSize: wide ? 18 : 16, fontWeight: "800" },
     sub: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
     sectionTitle: { color: colors.text, fontSize: 13, fontWeight: "800", marginTop: spacing.sm, letterSpacing: 0.3 },

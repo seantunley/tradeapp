@@ -32,6 +32,9 @@ from services.live_listings_net import Busy, SiteUnavailable
 
 SOURCES = ("autotrader", "webuycars", "carscoza")
 SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
+# Sites TradeAPP never reads: Cars.co.za refuses requests from our servers (403 from Railway, 5 December 2026), and
+# getting round that would evade its access control. The app opens its search in the in-app browser instead (#341).
+LINK_ONLY = frozenset({"carscoza"})
 MAX_PAGES = 3          # up to ~75 listings per site; enough for a summary, light on the sites
 MAX_ROWS = 25 * MAX_PAGES  # per site, after the pages are put together
 MAX_SEARCHES_IN_FLIGHT = 12  # fresh site searches running at once, all users: more wait for a cached answer
@@ -423,6 +426,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     derivative. Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
     url = _SEARCH_URL[source](make, model, c)
     down = {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url}
+    if source in LINK_ONLY:  # never read: the dealer opens the site's own search (owner's decision, #341)
+        return {**down, "status": "link", "message": f"{SITE_NAMES[source]}'s results open on their own site."}
     if not enabled():
         return {**down, "status": "disabled", "message": "Live listings are switched off on this server "
                 f"(LIVE_LISTINGS_ENABLED). Open the search on {SITE_NAMES[source]} instead."}
