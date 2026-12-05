@@ -1,5 +1,13 @@
 # HA plan: HA-02 to HA-07 and the active PR dependency map
 
+**Revision 5** (5 December 2026, `main` at `abf2c0d`): status refreshed. #32 (#37's findings) merged on 30 November,
+so section 1.2's register is closed. Billing was removed on 3 December, which takes HA-05b's billing work and every
+billing input out of scope. What exists now, against each PR below: HA-03 is largely in (`/live`, `/ready`,
+draining); HA-06 has a container build in CI; HA-05a has one adopter (the e-mail outbox). Nothing of HA-02, HA-04's
+reader contract, job leases, the shared Kredo token or HA-07 exists yet. The current gaps are in
+[the gap matrix, delta at `abf2c0d`](ha-gap-matrix.md#delta-at-abf2c0d-5-december-2026). Sections 3 and 4 are
+rewritten for today.
+
 **Revision 4** (issue #40, HA-R16 to HA-R19): accepted as a documentation foundation only. Baseline:
 `fix/audit-findings` at `156a0be`; PR #32 is accepted for integration, release gates remain (section 1.2). **Revision 3** (HA-R9 to HA-R15).
 #37 RR-1 to RR-21 are fixed; RR-22 to RR-27, from the re-review of `edf391a`, are fixed and **awaiting re-review**
@@ -222,42 +230,53 @@ for PR #38, from HA-R2:
 
 ---
 
-## 3. Client inputs needed (consolidated)
+## 3. Decisions and client inputs needed (refreshed 5 December 2026)
+
+**Decisions that can be accepted now** (the owner, as the non-author reviewer for scope):
+
+| Decision | Why now | What accepting it commits to |
+|---|---|---|
+| ADR-HA-6 health checks | Built for one server (`/live`, `/ready`, draining) | The writer epoch and schema manifest (#112) before a second server |
+| ADR-HA-3 jobs and queues | The outbox already follows it | A lease row per background job before a second server (gap row 33), job health stored per instance (row 34) |
+| ADR-HA-5 expand/contract | Every change so far fits it | Unique indexes under the start-up lock; a migration ledger before the first contract step |
+
+**Decisions that still wait on an input:**
 
 | Topic | Question | Blocks |
 |---|---|---|
-| Data residency | South African users, EU hosting planned: the lawful basis for cross-border transfer, and whether the primary or DR copy must be in South Africa | Region choice |
-| RPO for financial data | Is zero acknowledged loss required for payments, invoices and the wallet? | ADR-HA-1, database phase |
-| Neon plan | HA behaviour, read replicas, PITR window, pooler mode, connection limit, direct endpoint, what independent DR copy is possible | HA-04, ADR-HA-1 |
-| Railway plan | Replicas, regions, health checks, private networking, proxy chain | HA-02, HA-06 |
-| Standby provider and routing | Which provider; DNS or traffic manager; TLS on the shared hostname | HA-06, infrastructure phases |
-| Kredo | Token policy, webhook retry policy, timestamp window, callback IP ranges, **whether order creation is idempotent** (by `client_guid` or another key) | HA-05a/b |
-| Resend | Idempotency-key support on the plan, and how long a key is honoured | HA-05a outbox |
-| Late reports | Liability policy for reports delivered after their order was released and held (RR-23): who decides, and whether the dealer is charged | HA-05b, billing |
-| Monitoring and on-call | An independent provider, alert routing, named people | PR #38, HA-03 |
-| Secrets | Custody and rotation per provider; `PUBLIC_PDF_SECRET` set in production | Deployment |
-| Migrations | Approval of new collections (`job_leases`, `outbox`, `vendor_tokens`, `schema_migrations`) | HA-05/HA-06 |
-| Readiness policy | Confirm "degraded, not unready" for the catalogue and paused invoicing. Proposed only on the basis of RR-26 (missing marker fails closed in production) and RR-24 (the pause lifts only after verified reconciliation), both awaiting re-review | HA-03 |
+| Data residency | South African users, EU hosting planned: the lawful basis for cross-border transfer, and whether the primary or a DR copy must be in South Africa | ADR-HA-1, region choice |
+| Recovery point | With billing gone: how much of covers, submissions and the audit trail may be lost in a disaster (minutes, or none acknowledged)? | ADR-HA-1, ADR-HA-5's DR topology, #277 |
+| Hosting | Confirm where production runs (Neon for the database and Railway for the backend were planned; #325 assumes Railway's PostgreSQL). Then: pooler mode and whether `DATABASE_URL` is pooled, connection limit, read replicas, point-in-time recovery window, replicas and health checks on the backend host | ADR-HA-1, ADR-HA-4, gap rows 4 and 37 |
+| Standby provider and routing | Which provider; DNS or traffic manager; TLS on the shared hostname | ADR-HA-4, ADR-HA-7 |
+| Kredo | Token policy (one active token?), webhook retry policy and timestamp window, callback IP ranges, whether order creation is idempotent | Gap rows 1, 10, 11 |
+| Monitoring and on-call | An independent provider, alert routing, named people | HA-03 |
+| Secrets | Custody and rotation per provider | ADR-HA-7 |
+| New tables | Approval of `job_leases`, `vendor_tokens` and `schema_migrations` (the e-mail outbox already exists) | HA-05a, HA-06 |
 
-## 4. Release gate for more than one backend replica (HA-R6)
+Removed with billing: the RPO for payments and the wallet, the late-report liability policy, and the readiness
+policy for paused invoicing.
+
+## 4. Release gate for more than one backend replica (refreshed 5 December 2026)
 
 Production runs **one** backend replica until **all** of the following are merged, deployed and tested together.
 There is no partial gate.
 
-1. **HA-02:** deployment identity, `DEPLOYMENT_MODE` with the single-instance jobs guard and the deploy preflight,
-   and key ids.
-2. **HA-03:** readiness that checks the writer role, plus draining on shutdown.
-3. **HA-04:** bounded pools and timeouts, the connection budget, and DDL on a direct connection.
-4. **HA-05a and HA-05b:** every background loop under a database lease with fencing, the shared Kredo token, the
-   outbox, and the picker cache keyed on the shared marker.
-5. **HA-07:** the two-process failure drills passed, with evidence in `ha-acceptance.md`.
-6. **#37 closed by the reviewer**, including every finding in the section 1.2 register (RR-22 to RR-40).
-7. **Provider features and lease semantics validated in implementation (HA-R19):** the HA-04 and HA-05a tests run
-   against the actual provider plan (pooler mode, connection limits, `clock_timestamp()` and row-lock behaviour,
-   replica and DR features), not only a local PostgreSQL.
+1. **One server does each job** (gap row 33): a database lease per background job, renewed while it runs, so a
+   second server waits instead of repeating the work.
+2. **Shared state that is per process today is shared or keyed:** the Kredo token (row 1), the vehicle picker cache
+   (row 15), job health (row 34).
+3. **Start-up is safe behind the pooler** (row 4): the start-up lock and index builds on a direct connection, unique
+   indexes under the lock (row 7).
+4. **The connection budget fits** (rows 5 and 37): servers × `DB_POOL_SIZE` plus the operations store under the
+   provider's limit, written down per plan.
+5. **Readiness proves write authority after a failover** (row 6, #112), and logs carry the instance (rows 18, 20).
+6. **Two-server tests and drills** (row 25, HA-07): two processes against one database, a job lease taken over after
+   a crash, a rolling deploy with both versions running.
+7. **Provider features validated on the actual plan** (HA-R19): the pooler mode, connection limit and lock
+   behaviour of the real database, not only a local PostgreSQL.
 
-**Enforced, not just written down:** until all of the above, the deploy preflight rejects a second replica and the
-single-instance guard stops a rollout overlap from running jobs twice (HA-02).
+**Enforced, not just written down:** until all of the above, the deploy configuration keeps one replica, and HA-02's
+single-instance switch (not built yet) must stop a rollout overlap from running jobs on two servers at once.
 
 The same gate applies to a second region and to the standby provider. Each of those also needs the ADR-HA-1 failover
 procedure rehearsed **and the HA-06 portability gate passed** on the exact image digest to be deployed there.
