@@ -365,7 +365,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     if not sub:
         raise HTTPException(404, "Submission not found")
     # The submission and everything that belongs to it move to the trash together, so a restore brings
-    # back its report orders, cover offers, stock record and reward points as they were. A point already
+    # back its report orders, cover offers, stock record, reward points and stored PDFs (#383) as they were. A point already
     # spent on a voucher can't be taken back, so that submission stays (owner's decision, #230).
     async with docstore.transaction(db):
         if await points_already_spent(sub_id):
@@ -377,7 +377,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
             reason="Deleted by an admin",
             related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
                      ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
-                     ("reward_ledger", {"sub_id": sub_id})],
+                     ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id})],
         )
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
