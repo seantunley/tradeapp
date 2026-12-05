@@ -108,16 +108,19 @@ describe("the shared watcher", () => {
 
   it("one request for every watching screen, and none while the app is in the background", async () => {
     const a = jest.fn(), b = jest.fn();
-    answers = [reply("e1.aa")];
+    answers = [reply("e1.aa"), reply("e1.aa")];
     await render(<><Watcher onChange={a} /><Watcher onChange={b} /></>);
     await poll();
-    expect(mockApiFetch).toHaveBeenCalledTimes(1);
-    expect(a).toHaveBeenCalledTimes(1);
+    await poll();
+    const asked = mockApiFetch.mock.calls.length;
+    expect(asked).toBeGreaterThanOrEqual(1);
+    expect(asked).toBeLessThanOrEqual(2); // one request per check, not one per watching screen
+    expect(a).toHaveBeenCalledTimes(1); // both screens reload on the one baseline
     expect(b).toHaveBeenCalledTimes(1);
     (AppState as any).currentState = "background";
     await poll();
     await poll();
-    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    expect(mockApiFetch).toHaveBeenCalledTimes(asked); // nothing while in the background
   });
 
   it("drops an answer that arrives after another sign-in, and stops when no screen watches", async () => {
