@@ -115,7 +115,7 @@ export function LiveListingsResults({
       <View style={styles.block} testID="live-listings-link-only">
         {header(meta.label)}
         <Text style={styles.note}>
-          {meta.label}'s results open on their own site, for this car's search. TradeAPP doesn't read or keep them.
+          {`${meta.label}'s results open on their own site, for this car's search. TradeAPP doesn't read or keep them.`}
         </Text>
         <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />
       </View>
