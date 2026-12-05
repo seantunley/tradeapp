@@ -20,6 +20,7 @@ import { Btn, Card, Field, Label, Tag } from "../ui";
 import { SHORT_STAGE } from "../submissions/board";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
+import { fullUrl } from "./scanLinkUrl";
 
 const STEPS = ["Vehicle · scan or type", "Service history & plans", "Condition & photos", "Recon & submit"];
 export const POLL_MS = 3000;
@@ -102,7 +103,7 @@ function useLists() {
   return { cars: (data?.cars ?? []) as any[], drafts: data?.drafts ?? [] };
 }
 
-const maskPhone = (p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };
+const maskPhone =(p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };
 const draftTitle = (d: any) => d?.title || [d?.data?.year_registered, d?.data?.make, d?.data?.model].filter(Boolean).join(" ") || "your draft";
 
 /** Keyed by user and acting dealership: another one starts a fresh screen (no link, typing or lists carried over). */
@@ -156,7 +157,7 @@ function GetCover() {
                 ) : (
                   <View style={{ gap: 6, alignItems: "center" }}>
                     <Text style={quiet}>{"No SMS was sent. Open this link on your phone, signed in:"}</Text>
-                    <Text selectable style={[mono, { fontSize: 12, textAlign: "center", color: t.text }]}>{link.url}</Text>
+                    <Text selectable style={[mono, { fontSize: 12, textAlign: "center", color: t.text }]}>{fullUrl(link.url)}</Text>
                   </View>
                 )
               ) : (
