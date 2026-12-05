@@ -214,6 +214,87 @@ def test_records_past_retention_are_deleted(monkeypatch):
     assert run(monkeypatch, scenario) == (1, ["NEW"])
 
 
+def test_a_record_seen_again_during_the_purge_is_kept(monkeypatch):
+    from services import market_listings as ml
+    now = datetime.now(timezone.utc)
+    old = now - timedelta(days=ml.RETAIN_DAYS + 1)
+
+    async def scenario(api, tokens, db):
+        await _store(["SEEN", "STALE"], when=old)
+        cutoff = ml._retain_cutoff(now)
+        ids = await ml._expired_ids(cutoff)                          # both selected for deletion...
+        await _store(["SEEN"], when=now)                             # ...then SEEN is read again,
+        await _store(["STALE"], when=old - timedelta(days=1))        # and a late, older read of STALE arrives
+        deleted = await ml._delete_expired(ids, cutoff)
+        return len(ids), deleted, [r["listing_id"] for r in await _all(db)]
+
+    assert run(monkeypatch, scenario) == (2, 1, ["SEEN"])                                 # the fresh one survives
+
+
+def test_retention_runs_with_storage_switched_off(monkeypatch):
+    from services import market_listings as ml
+    monkeypatch.setenv("MARKET_LISTINGS_STORE", "")
+    monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "false")
+    now = datetime.now(timezone.utc)
+
+    async def scenario(api, tokens, db):
+        await _store(["OLD"], when=now - timedelta(days=ml.RETAIN_DAYS + 1))  # kept while storing was on
+        await _store(["NEW"], when=now - timedelta(days=1))
+        return await ml.run_pass(now), [r["listing_id"] for r in await _all(db)]
+
+    assert run(monkeypatch, scenario) == ({"searched": 0, "dropped": 0, "expired": 1}, ["NEW"])
+
+
+def test_only_an_authoritative_full_read_counts_as_complete(monkeypatch):
+    from services import live_listings as ll
+    seen = []
+    monkeypatch.setattr(ll, "on_fresh_read", lambda *a, **kw: seen.append(kw))
+    other = _row("webuycars", "https://www.webuycars.co.za/car-for-sale/Toyota/Yaris/X9")
+    cases = {
+        "full": (_wbc("A1", "B2"), 2, True),
+        "fallback total": (_wbc("A1", "B2"), 2),                    # the site gave no total: a parsed count
+        "parser dropped a row": (_wbc("A1", "B2"), 3, True),        # 3 results, 2 parsed
+        "more than read": (_wbc("A1", "B2"), 200, True),
+        "another vehicle": ([*_wbc("A1"), other], 2, True),
+    }
+
+    async def go():
+        out = {}
+        for name, answer in cases.items():
+            async def fetch(make, model, c, answer=answer):
+                return answer
+            monkeypatch.setitem(ll._FETCH, "webuycars", fetch)
+            ll._cache.clear()
+            result = await ll.search("webuycars", "Toyota", "Corolla", _criteria())
+            out[name] = (seen[-1]["complete"], seen[-1]["observed_at"] == result["fetched_at"], result["cached"])
+        return out
+
+    out = asyncio.run(go())
+    assert out == {"full": (True, True, False), "fallback total": (False, True, False),
+                   "parser dropped a row": (False, True, False), "more than read": (False, True, False),
+                   "another vehicle": (False, True, False)}
+
+
+def test_the_site_total_is_authoritative_only_when_the_site_gave_one(monkeypatch):
+    import json as _json
+    from services import live_listings as ll
+    from services import live_listings_net as net
+    item = {"Make": "Toyota", "Model": "Corolla", "StockNumber": "A1", "Year": 2019, "Price": 200000}
+    assert ll.parse_webuycars({"data": [item]}) == (ll.parse_webuycars({"data": [item]})[0], 1)  # display: a fallback
+    assert ll.parse_webuycars({"data": [item]}, exact=True)[1] is None                          # exact: no total given
+    answers = []
+
+    async def fake_fetch(site, method, url, **kw):
+        return _json.dumps(answers.pop(0)).encode()
+    monkeypatch.setattr(net, "fetch", fake_fetch)
+
+    async def go():
+        answers.extend([{"total": {"value": 1}, "data": [item]}, {"data": [item]}])
+        return [(await ll._webuycars("Toyota", "Corolla", _criteria()))[1:] for _ in range(2)]
+
+    assert asyncio.run(go()) == [(1, True), (1, False)]
+
+
 def test_the_recheck_adds_only_new_adverts_and_records_successful_reads(monkeypatch):
     from services import live_listings as ll
     from services import market_listings as ml
@@ -221,7 +302,7 @@ def test_the_recheck_adds_only_new_adverts_and_records_successful_reads(monkeypa
     adverts = _wbc("A1")
 
     async def wbc(make, model, c):
-        return list(adverts), len(adverts)
+        return list(adverts), len(adverts), True
 
     async def down(make, model, c):
         raise ll.SiteUnavailable("the site answered 503")
@@ -240,18 +321,27 @@ def test_the_recheck_adds_only_new_adverts_and_records_successful_reads(monkeypa
         adverts.extend(_wbc("B2", price=210000))
         ll._cache.clear()  # past the 30-minute cache: the next pass reads the site again
         second = await ml.recheck_pass()
+        after_fresh = {s["id"]: s for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)}
+        rows = await _all(db)
+        third = await ml.recheck_pass()                     # within the 30 minutes: answered from the cache
         searches = {s["id"]: s for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)}
-        return first, second, before, await _all(db), searches
+        return first, second, third, before, rows, after_fresh, searches
 
-    first, second, before, rows, searches = run(monkeypatch, scenario)
-    assert (first["searched"], first["dropped"], second["searched"]) == (2, 1, 2)
+    first, second, third, before, rows, after_fresh, searches = run(monkeypatch, scenario)
+    assert (first["searched"], first["dropped"], second["searched"], third["searched"]) == (2, 1, 2, 2)
     assert sorted(r["listing_id"] for r in rows) == ["A1", "B2"]                           # one new, none duplicated
     old = next(r for r in rows if r["listing_id"] == "A1")
     assert old["first_seen_at"] == before["first_seen_at"] and old["last_seen_at"] > before["last_seen_at"]
     assert old["submission_ids"] == ["sub-a"]
     assert set(searches) == {"sub-a:webuycars", "sub-a:autotrader"}                       # the closed car's search dropped
-    assert searches["sub-a:webuycars"]["observed_at"] == searches["sub-a:webuycars"]["checked_at"]
-    assert searches["sub-a:autotrader"]["checked_at"] and "observed_at" not in searches["sub-a:autotrader"]
+    fresh, cached = after_fresh["sub-a:webuycars"], searches["sub-a:webuycars"]
+    # observed_at is when the site was read (the fetch), the same time the adverts were stored as seen.
+    assert fresh["last_result"] == "fresh" and fresh["observed_at"] == old["last_seen_at"] < fresh["checked_at"]
+    # A cached answer is an attempt, not a new observation: observed_at keeps the fetch time.
+    assert cached["last_result"] == "cached" and cached["observed_at"] == fresh["observed_at"]
+    assert cached["checked_at"] > fresh["checked_at"]
+    down = searches["sub-a:autotrader"]
+    assert down["checked_at"] and down["last_result"] == "unavailable" and "observed_at" not in down
 
 
 def test_the_recheck_is_bounded_and_takes_the_least_recently_checked_first(monkeypatch):
@@ -310,7 +400,7 @@ def test_a_link_only_site_is_never_fetched_or_stored(monkeypatch):
         return passed, pending, r.status_code, await db.market_searches.count_documents({}), await _all(db)
 
     passed, pending, code, searches, rows = run(monkeypatch, scenario)
-    assert passed == {"searched": 0, "dropped": 1, "expired": 0}
+    assert passed == {"searched": 0, "dropped": 1}
     assert pending == 0 and code == 200 and searches == 0 and rows == []
     # Without LINK_ONLY (before #367) the route's own search may still read the site; with it, the job never does.
 
@@ -338,7 +428,7 @@ def test_nothing_is_stored_unless_both_switches_are_on(monkeypatch, live, keep):
         return passed, r.status_code, len(await _all(db)), await db.market_searches.count_documents({})
 
     passed, code, listings, searches = run(monkeypatch, scenario)
-    assert passed == {"searched": 0, "dropped": 0, "expired": 0} and code == 200
+    assert passed == {"searched": 0, "dropped": 0} and code == 200
     assert listings == 0 and searches == 1                                                # only the row put there by hand
 
 

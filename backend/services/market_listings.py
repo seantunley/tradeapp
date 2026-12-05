@@ -15,6 +15,7 @@ can be followed per make, model and year.
   advert's own search no longer shows it and it hasn't been seen for GONE_AFTER_DAYS. An advert nobody is searching for
   is "unobserved" (its last_seen_at says since when), never "gone".
 - `fingerprint` links the same car advertised on two sites as "probably the same vehicle"; the adverts stay separate.
+- Retention: records unseen for RETAIN_DAYS are deleted by the job, in batches, whatever the storage switch says.
 
 Stored on fresh site reads only (live_listings hands them over through `on_fresh_read`; cache hits and link-only
 sites store nothing), in the background and bounded, so storage never slows or breaks the answer the dealer sees. The
@@ -133,8 +134,10 @@ def _merged(cur: Optional[dict], x: dict, make: str, model: str, c: "ll.Criteria
 async def store(source: str, make: str, model: str, c: "ll.Criteria", listings: list[dict],
                 submission_id: Optional[str] = None, now: Optional[datetime] = None, complete: bool = False) -> int:
     """Record one successful read of a search. Each advert is merged in its own transaction (see the module notes).
-    `complete`: the read covered every result the site has, so an advert of this search that is missing from it
-    really wasn't there: if also unseen for GONE_AFTER_DAYS, it is marked gone. Returns how many adverts were stored."""
+    `now`: when the site was read (live_listings passes its fetch time). `complete`: live_listings has proof the read
+    covered all the site's results (its own total, all read and parsed, none another vehicle), so an advert of this
+    search missing from it really wasn't there: if also unseen for GONE_AFTER_DAYS, it is marked gone. Returns how
+    many adverts were in the read."""
     at_time = now or datetime.now(timezone.utc)
     at, key = _ts(at_time), search_key(source, make, model, c)
     await docstore.prepare(db, [COLL])
@@ -172,16 +175,20 @@ async def _store_logged(*args, **kw) -> None:
 
 
 def store_soon(source: str, make: str, model: str, c: "ll.Criteria", listings: list[dict],
-               submission_id: Optional[str] = None, complete: bool = False) -> None:
-    """Store a fresh read in the background (live_listings.on_fresh_read). Never raises; when MAX_PENDING stores are
-    already running the read is skipped, not queued, so storage can't pile up behind slow writes."""
+               submission_id: Optional[str] = None, complete: bool = False,
+               observed_at: Optional[float] = None) -> None:
+    """Store a fresh read in the background (live_listings.on_fresh_read). `observed_at`: when the site answered (epoch
+    seconds), recorded as the observation's time however late the store runs. Never raises; when MAX_PENDING stores
+    are already running the read is skipped, not queued, so storage can't pile up behind slow writes."""
     if not storing() or source in link_only():
         return
     if len(_pending) >= MAX_PENDING:
         stats["skipped"] += 1
         logger.warning("Market listings: storage is behind, a %s read was not stored", source)
         return
-    task = asyncio.ensure_future(_store_logged(source, make, model, c, listings, submission_id, complete=complete))
+    now = datetime.fromtimestamp(observed_at, timezone.utc) if observed_at else None
+    task = asyncio.ensure_future(_store_logged(source, make, model, c, listings, submission_id, now=now,
+                                               complete=complete))
     _pending.add(task)
     task.add_done_callback(_pending.discard)
 
@@ -214,23 +221,38 @@ async def remember_search(submission_id: str, source: str, make: str, model: str
         upsert=True)
 
 
-async def expire_old(now: Optional[datetime] = None) -> int:
-    """Delete records not seen for RETAIN_DAYS, at most DELETE_BATCH per pass."""
-    cutoff = _ts((now or datetime.now(timezone.utc)) - timedelta(days=RETAIN_DAYS))
+def _retain_cutoff(now: Optional[datetime] = None) -> str:
+    return _ts((now or datetime.now(timezone.utc)) - timedelta(days=RETAIN_DAYS))
+
+
+async def _expired_ids(cutoff: str) -> list[str]:
     old = await db[COLL].find({"last_seen_at": {"$lt": cutoff}}, {"_id": 0, "id": 1},
                               limit=DELETE_BATCH).to_list(DELETE_BATCH)
-    if not old:
-        return 0
-    return (await db[COLL].delete_many({"id": {"$in": [r["id"] for r in old]}})).deleted_count
+    return [r["id"] for r in old]
+
+
+async def _delete_expired(ids: list[str], cutoff: str) -> int:
+    # The cutoff again: a record seen again between the selection and this delete is kept.
+    return (await db[COLL].delete_many({"id": {"$in": ids}, "last_seen_at": {"$lt": cutoff}})).deleted_count
+
+
+async def expire_old(now: Optional[datetime] = None) -> int:
+    """Retention: delete records not seen for RETAIN_DAYS, at most DELETE_BATCH per pass. Runs whatever the storage
+    switch says, so data kept while storing was on still ages out after it is switched off."""
+    cutoff = _retain_cutoff(now)
+    ids = await _expired_ids(cutoff)
+    return await _delete_expired(ids, cutoff) if ids else 0
 
 
 async def recheck_pass(now: Optional[datetime] = None) -> dict:
     """One bounded pass: saved searches, least recently checked first, a page at a time. A closed car's search (or one
     on a link-only site) is dropped; an open car's is run through live_listings.search, with its cache, failed-search
-    pause, budgets and per-site limits. `checked_at` records each attempt and `observed_at` only a successful read.
-    Then the stores are awaited and expired records deleted. Nothing at all while storing() is off."""
+    pause, budgets and per-site limits. `checked_at` records each attempt; `observed_at` the time the site was actually
+    read for the last successful answer (a cached answer's own fetch time, never moved back); `last_result` whether
+    this attempt read the site ("fresh"), was answered from the cache ("cached"), or neither (its status). Then the
+    stores are awaited. Nothing at all while storing() is off."""
     if not storing():
-        return {"searched": 0, "dropped": 0, "expired": 0}
+        return {"searched": 0, "dropped": 0}
     started = _ts(now)
     searched = dropped = examined = 0
     while searched < SEARCHES_PER_PASS and examined < EXAMINE_PER_PASS:
@@ -250,12 +272,20 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
             result = await ll.search(r["source"], r["make"], r["model"], ll.Criteria(**r["criteria"]),
                                      r.get("derivative") or "", user_id=JOB_USER, submission_id=r["submission_id"])
             searched += 1
-            done = {"checked_at": _ts()}
-            if result.get("status") == "ok":
-                done["observed_at"] = done["checked_at"]
+            ok = result.get("status") == "ok" and isinstance(result.get("fetched_at"), (int, float))
+            done = {"checked_at": _ts(), "last_result": ("cached" if result.get("cached") else "fresh") if ok
+                    else result.get("status") or "unavailable"}
+            if ok:
+                done["observed_at"] = max(r.get("observed_at") or "",
+                                          _ts(datetime.fromtimestamp(result["fetched_at"], timezone.utc)))
             await db[SEARCHES].update_one({"id": r["id"]}, {"$set": done})
     await drain()
-    return {"searched": searched, "dropped": dropped, "expired": await expire_old(now)}
+    return {"searched": searched, "dropped": dropped}
+
+
+async def run_pass(now: Optional[datetime] = None) -> dict:
+    """One pass of the job: the re-check (only while storing() is on), then retention (always)."""
+    return {**await recheck_pass(now), "expired": await expire_old(now)}
 
 
 def start(background: set) -> asyncio.Task:
@@ -268,7 +298,7 @@ def start(background: set) -> asyncio.Task:
             ops_jobs.start(JOB, RECHECK_EVERY_S)
             error = None
             try:
-                done = await recheck_pass()
+                done = await run_pass()
                 if any(done.values()):
                     logger.info("Market listings re-check: %s", done)
             except Exception as exc:
