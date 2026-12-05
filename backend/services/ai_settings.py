@@ -163,12 +163,14 @@ def model_ids(provider: str) -> list[str]:
 
 
 async def check_deployment() -> Optional[str]:
-    """At startup: in production the provider must be the API key. A settings document carried over from a test
-    database with "chatgpt" chosen would refuse its owner's requests, so say so loudly (cockpit > AI fixes it)."""
+    """At startup: on the commercial service the provider must be the API key. A settings document carried over
+    from a test database with "chatgpt" chosen would refuse its owner's requests, so say so loudly (cockpit > AI fixes
+    it). The hosted development server (APP_STAGE=development) may use the subscription: it is allowed there
+    (subscription_enabled), so it is no fault; only the API key that everyone else's requests use is checked."""
     if not config.IS_PRODUCTION:
         return None
     doc = await load()
-    if doc["provider"] == "chatgpt":
+    if doc["provider"] == "chatgpt" and not subscription_enabled():
         return ("AI provider is set to the ChatGPT subscription, which production refuses: choose the OpenAI API key "
                 "in cockpit > AI.")
     if doc["provider"] == "anthropic_api":
@@ -176,5 +178,8 @@ async def check_deployment() -> Optional[str]:
             return "AI provider is Claude but no Anthropic API key is loaded: load one in cockpit > AI."
         return None
     if not os.environ.get("OPENAI_API_KEY"):
+        if doc["provider"] == "chatgpt":
+            return ("AI provider is the ChatGPT subscription, which serves only the admin who connected it: everyone "
+                    "else's AI requests use OPENAI_API_KEY, which is not set.")
         return "OPENAI_API_KEY is not set: the AI features report unavailable until it is."
     return None
