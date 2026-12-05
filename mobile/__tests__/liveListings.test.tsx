@@ -59,7 +59,7 @@ describe("live listings results", () => {
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // same derivative only
     expect(screen.getByText("White (1)")).toBeTruthy();
     expect(screen.getByText("2019 Toyota Corolla 1.8 Prestige")).toBeTruthy(); // the card: title, specs, seller, note
-    expect(screen.getByText("83 115 km")).toBeTruthy();
+    expect(screen.getAllByText("83 115 km")).toHaveLength(4);                  // the card, and lowest/highest/average of the one shown
     expect(screen.getByText("Automatic")).toBeTruthy();
     expect(screen.getByText("A Motors · Durban")).toBeTruthy();
     expect(screen.getByText("Good deal")).toBeTruthy();
