@@ -27,6 +27,7 @@ import asyncio
 
 from core import economy  # the shared wake-up in economy mode
 import contextvars
+import json
 import logging
 import os
 import re
@@ -76,7 +77,9 @@ NOT_AUDITED = {
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease"}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
-SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$)", re.I)
+# owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
+# PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
+SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$)", re.I)
 MAX_VALUE_CHARS = 2000
 BULK_THRESHOLD = 50  # writes touching more documents than this are recorded as one summary entry
 
@@ -139,11 +142,28 @@ def sanitize(value: Any, depth: int = 0) -> Any:
         return items + ([f"[{len(value) - 200} more items]"] if len(value) > 200 else [])
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+        value = _sanitize_json_text(value, depth)
     if isinstance(value, str) and len(value) > MAX_VALUE_CHARS:
         return value[:200] + f"… [{len(value)} characters]"
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
+
+
+_JSON_PAIR = re.compile(r'"([^"\\]{1,64})"(\s*:\s*)("(?:[^"\\]|\\.)*"|[^,{}\[\]\s"]+)')
+
+
+def _sanitize_json_text(text: str, depth: int) -> str:
+    """JSON kept as a string (a vendor callback, a report payload) gets the same key rules as a dict, so an owner's
+    ID inside it isn't kept either (DS-01). Text that doesn't parse (cut short) has its "key": value pairs checked."""
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return _JSON_PAIR.sub(lambda m: f'"{m.group(1)}"{m.group(2)}"[REDACTED]"' if SENSITIVE_KEY.search(m.group(1))
+                              else m.group(0), text)
+    clean = sanitize(parsed, depth + 1)
+    return text if clean == parsed else json.dumps(clean)
 
 
 _EMAIL = re.compile(r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
