@@ -78,12 +78,24 @@ async def admin_audit(
     errors_only: bool = False,
     current: dict = Depends(require_admin),
 ):
-    """`errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286)."""
-    return await _page(governance.AUDIT_COLLECTION,
-                       {"collection": collection, "entity_id": entity_id, "actor_id": actor_id, "event": event,
-                        "dealership_id": dealership_id, "request_id": request_id},
+    """`errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286).
+    Reading it is itself recorded (#283), once per set of filters (paging on is the same view)."""
+    equals = {"collection": collection, "entity_id": entity_id, "actor_id": actor_id, "event": event,
+              "dealership_id": dealership_id, "request_id": request_id}
+    page = await _page(governance.AUDIT_COLLECTION, equals,
                        since=since, until=until, text=q, text_fields=("summary", "actor_name", "actor_email", "path", "entity_id"),
                        before=before, limit=limit, time_field="at", extra=("doc ? 'error'",) if errors_only else ())
+    await _viewed("viewed.audit_trail", "Read the audit trail", governance.AUDIT_COLLECTION,
+                  {**equals, "since": since, "until": until, "q": q, "errors_only": errors_only or None})
+    return page
+
+
+async def _viewed(event: str, summary: str, collection: str, filters: dict) -> None:
+    from core import business_events
+    used = {k: v for k, v in filters.items() if v}
+    view = "&".join(f"{k}={used[k]}" for k in sorted(used))
+    await business_events.viewed(event, summary + (f" ({', '.join(sorted(used))})" if used else ""), collection, None,
+                                 view=view, filters=used)
 
 
 EXPORT_MAX = 10000
@@ -260,8 +272,11 @@ async def admin_governance_health(current: dict = Depends(require_admin)):
 @router.get("/admin/audit/{collection}/{entity_id}")
 async def admin_record_history(collection: str, entity_id: str, before: Optional[int] = None,
                                limit: int = Query(200, ge=1, le=500), current: dict = Depends(require_admin)):
-    return await _page(governance.AUDIT_COLLECTION, {"collection": collection, "entity_id": entity_id},
+    page = await _page(governance.AUDIT_COLLECTION, {"collection": collection, "entity_id": entity_id},
                        since=None, until=None, text=None, text_fields=(), before=before, limit=limit, time_field="at")
+    await _viewed("viewed.audit_trail", "Read a record's audit history", governance.AUDIT_COLLECTION,
+                  {"collection": collection, "entity_id": entity_id})
+    return page
 
 
 @router.get("/admin/system-logs")
@@ -271,9 +286,13 @@ async def admin_system_logs(
     before: Optional[int] = None, limit: int = Query(100, ge=1, le=500),
     current: dict = Depends(require_admin),
 ):
-    return await _page(governance.SYSTEM_LOG_COLLECTION, {"level": level and level.upper(), "scope": scope, "request_id": request_id},
+    equals = {"level": level and level.upper(), "scope": scope, "request_id": request_id}
+    page = await _page(governance.SYSTEM_LOG_COLLECTION, equals,
                        since=since, until=until, text=q, text_fields=("message", "scope", "where"),
                        before=before, limit=limit, time_field="at")
+    await _viewed("viewed.system_log", "Read the system log", governance.SYSTEM_LOG_COLLECTION,
+                  {**equals, "since": since, "until": until, "q": q})
+    return page
 
 
 @router.get("/admin/trash")

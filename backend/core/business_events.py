@@ -76,7 +76,14 @@ EVENTS: dict[str, tuple[str, str]] = {
     "auth.logout": ("Sign-in", "A user signed out"),
     "audit.report_run": ("Audit and logs", "An admin ran an audit or log report"),
     "audit.exported": ("Audit and logs", "An admin exported audit entries or log lines"),
+    # Reads of sensitive records (#283, owner's decision 5 December 2026: option 1, a short list only)
+    "viewed.user_details": ("Views", "An admin opened a user's, dealer's or dealership's details"),
+    "viewed.audit_trail": ("Views", "An admin read the audit trail"),
+    "viewed.system_log": ("Views", "An admin read the system log"),
+    "viewed.paid_report": ("Views", "Someone opened a paid vehicle report"),
 }
+
+VIEW_REPEAT_S = 600  # the same person opening the same thing again within this is one view, not one per refresh
 
 
 # Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
@@ -112,6 +119,32 @@ async def emit(event: str, summary: str, collection: str, entity_id: Optional[st
     await governance.record(event, summary[:300], entity_type=collection, entity_id=entity_id,
                             dealership_id=dealership_id, details=details, db=db,
                             must_commit_with_change=event in SAME_TRANSACTION)
+
+
+async def viewed(event: str, summary: str, collection: str, entity_id: Optional[str], *, view: str = "",
+                 dealership_id: Optional[str] = None, **details) -> None:
+    """Record that someone read a sensitive record (#283): who, what, when, from the request. Called after the read
+    succeeded and never raises, so recording a view can't stop the person seeing the record; a failed write takes
+    governance.record's path (logged, counted, retried).
+
+    One entry per person per thing per VIEW_REPEAT_S: a screen that refreshes or a poll that repeats is not a new
+    view. `view` says what was looked at beyond the record (the filters on a list), so a different question is a new
+    view. The check reads the trail itself, so it holds across servers; if it fails, the view is recorded anyway."""
+    import governance
+    from datetime import datetime, timedelta, timezone
+    actor_id = governance._actor().get("id")
+    key = f"{collection}:{entity_id or ''}:{view}"
+    try:
+        since = (datetime.now(timezone.utc) - timedelta(seconds=VIEW_REPEAT_S)).isoformat()
+        if actor_id and await db[governance.AUDIT_COLLECTION].find_one(
+                {"event": event, "actor_id": actor_id, "details.view_key": key, "at": {"$gte": since}}, {"_id": 0, "id": 1}):
+            return
+    except Exception:
+        logger.exception("Could not check for a repeat of view %s; recording it anyway", event)
+    try:
+        await emit(event, summary, collection, entity_id, dealership_id=dealership_id, view_key=key, **details)
+    except Exception:  # emit outside a transaction does not raise; this is the last guard for a read
+        logger.exception("Could not record view %s of %s %s", event, collection, entity_id)
 
 
 def rand(value) -> str:

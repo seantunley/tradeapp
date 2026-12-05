@@ -92,6 +92,10 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     if not await owns(current, sub):  # a cover agent pricing the car: the allowlisted view (core/cover_view)
         from core import cover_view
         reports = cover_view.report_orders(reports, current["id"])
+    delivered = sorted({r.get("type") for r in reports if (r.get("status") or "") == "delivered" and r.get("type")})
+    if delivered:  # the list carries the delivered reports' contents: opening it is opening them (#283)
+        await business_events.viewed("viewed.paid_report", f"Opened the paid reports on a submission: {', '.join(delivered)}",
+                                     "submissions", sub_id, dealership_id=sub.get("dealership_id"), reports=delivered)
     return {"reports": reports}
 
 
@@ -416,6 +420,8 @@ async def download_report_pdf(
         raise HTTPException(404, "Report has not been ordered for this submission")
     if (order.get("status") or "") != "delivered":
         raise HTTPException(400, "Report has not been delivered yet")
+    await business_events.viewed("viewed.paid_report", f"Opened a paid report as a PDF: {report_type}", "submissions", sub_id,
+                                 view=f"pdf:{report_type}", dealership_id=sub.get("dealership_id"), reports=[report_type])
     if not await owns(current, sub):  # a cover agent's PDF is built from the allowlisted view (core/cover_view)
         from core import cover_view
         sub = cover_view.for_cover_agent(sub, current["id"])

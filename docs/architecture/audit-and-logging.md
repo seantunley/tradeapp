@@ -8,11 +8,18 @@ Tracking issue: #294. Built in six pull requests (#301, #302, #303, #306, #309 a
 
 | Store | Holds | Kept |
 | --- | --- | --- |
-| `audit_events` | Every database change (who, what, before and after, when, from where), every request that changes something, every document handed out, every refusal, and named business events | Indefinitely |
+| `audit_events` | Every database change (who, what, before and after, when, from where), every request that changes something, every document handed out, every refusal, named business events, and views of sensitive records | Indefinitely |
 | `system_logs` | Every warning and error, unhandled exceptions, the web server's own errors, and errors the phone and web app report | 90 days |
 | `audit_seals` | A digest of each audit entry, chained to the one before | Indefinitely |
 | `audit_findings` | What the log scans found, open until acknowledged | Indefinitely (no retention yet) |
 | `trash` | Deleted records, restorable | `TRASH_RETENTION_DAYS` |
+
+### Views of sensitive records (#283)
+
+Reading is recorded for a short list only (owner's decision, 5 December 2026): an admin opening a user's, dealer's or dealership's details (`viewed.user_details`), reading the audit trail or a record's history (`viewed.audit_trail`), reading the system log (`viewed.system_log`), and anyone, dealers included, opening a paid vehicle report's contents or PDF (`viewed.paid_report`). Lists of users, findings, reports and exports are not views (reports and exports have their own events).
+
+- One entry per person per thing per 10 minutes (`VIEW_REPEAT_S`): a refresh, a poll or the next page is the same view. A different set of filters is a new one. The check reads the trail, so it holds across servers.
+- A view is recorded after the read succeeds, best effort: a failed write is logged, counted and retried like any event outside a transaction, and never stops the person seeing the record.
 
 ## How a change reaches the trail
 
@@ -108,7 +115,6 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 
 ## Not built
 
-- Recording who **viewed** sensitive records (#283, awaiting a decision).
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
 - A separate database owner role for the audit tables (a deployment change; see "What only the deployment can close").
