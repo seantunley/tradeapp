@@ -25,7 +25,7 @@ def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
     from core import notify_outbox
     from core.deals import open_for_cover
     vin = "WVWZZZ6RZEY000001"
-    car = {**CAR, "vin": vin}
+    car = {**CAR, "vin": vin, "license_number": "CA 123456"}  # the plate the dealer typed: the quote must match it
 
     async def scenario(api, tokens, db):
         a, admin = auth(tokens["a"]), auth(tokens["admin"])
@@ -40,7 +40,8 @@ def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
         bad = {"q-b": {"user_id": "ub"}, "q-dealer": {"dealership_id": "DB"}, "q-old": {"timestamp": now - timedelta(hours=25)},
                "q-future": {"timestamp": now + timedelta(hours=1)}, "q-km": {"mileage": 60000},
                "q-car": {"vin": "WVWZZZ6RZEY000002"}, "q-year": {"manufacture_year": 2018}, "q-guide": {"guide_year": 2024},
-               "q-cond": {"condition": "F"}, "q-none": {"trade": None}, "q-zero": {"trade": 0}}
+               "q-cond": {"condition": "F"}, "q-none": {"trade": None}, "q-zero": {"trade": 0},
+               "q-plate": {"plate": "ZZ999GP"}}
         await db.tu_lookup_log.insert_many([quote("q-ok")] + [quote(k, **v) for k, v in bad.items()])
         r = {}
         first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**car, "tu_quote_id": "q-ok"})
@@ -111,18 +112,50 @@ def test_a_transunion_lookup_is_paid_once_per_car_and_capped(monkeypatch):
     body = {"vin": "WVWZZZ6RZEY000001", "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020}
 
     async def scenario(api, tokens, db):
+        import asyncio
         a = auth(tokens["a"])
-        first = (await api.post("/api/kredo/tu-values", headers=a, json=body)).json()
-        again = (await api.post("/api/kredo/tu-values", headers=a, json=body)).json()
+        # Two identical lookups at once (two tabs): one paid call, the second gets the first's quote.
+        first, again = [r.json() for r in await asyncio.gather(
+            api.post("/api/kredo/tu-values", headers=a, json=body), api.post("/api/kredo/tu-values", headers=a, json=body))]
         other = (await api.post("/api/kredo/tu-values", headers=a, json={**body, "mileage": 51000})).json()
         capped = await api.post("/api/kredo/tu-values", headers=a, json={**body, "mileage": 52000})
         return first, again, other, capped.status_code
 
     first, again, other, capped = run(monkeypatch, scenario)
-    assert first["trade"] == 100000 and first["quote_id"]
-    assert again["quote_id"] == first["quote_id"] and again.get("reused") is True  # reused, not paid again
+    assert first["trade"] == 100000 and first["quote_id"] and first["dealership_id"] == "DA"
+    assert {first["quote_id"]} == {again["quote_id"]}  # the same quote: one paid
     assert other["quote_id"] != first["quote_id"]  # another mileage: a new lookup
     assert len(calls) == 2 and capped == 429  # two paid lookups, then the hourly cap
+
+
+def test_a_lookup_whose_quote_cant_be_recorded_shows_no_value(monkeypatch):
+    """#331 (re-review of #340): a value is never returned without a recorded quote: the dealer would accept a value
+    the submission can't carry. The lookup says so instead (503)."""
+    from routes import market_values
+    from services import tu_valuation
+
+    class FakeKredo:
+        async def tu_values(self, **kw):
+            return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {"TradePrice": "100000", "RetailPrice": "120000"}}}}
+
+    monkeypatch.setattr(market_values, "get_kredo_client", lambda: FakeKredo())
+    monkeypatch.setattr(tu_valuation, "_lookups", __import__("collections").defaultdict(__import__("collections").deque))
+
+    async def scenario(api, tokens, db):
+        coll_type = type(db.tu_lookup_log)
+        original = coll_type.insert_one
+
+        async def failing(self, document, **kw):
+            if self.name == "tu_lookup_log":
+                raise RuntimeError("database unavailable")
+            return await original(self, document, **kw)
+        monkeypatch.setattr(coll_type, "insert_one", failing)
+        r = await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]),
+                           json={"vin": "WVWZZZ6RZEY000001", "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020})
+        return r.status_code, r.json()
+
+    status, body = run(monkeypatch, scenario)
+    assert status == 503 and "trade" not in body and "Couldn't record" in body.get("detail", "")
 
 
 def test_overall_condition_and_recon_area(monkeypatch):

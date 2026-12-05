@@ -26,6 +26,8 @@ The rewards point for a valued car is queued in the same transaction as the car 
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import math
 import os
 import time
@@ -77,16 +79,18 @@ def _fresh(q: dict, now: datetime) -> bool:
 
 
 def _disc_numbers(doc: dict) -> set[str]:
-    """The car's licence-disc numbers (plate and register number), when its disc was scanned."""
+    """The car's registration numbers: the plate the dealer typed, and the disc's plate and register number when
+    its disc was scanned."""
     from core.licence_disc_parser import _parse_license_disk_string
+    out = {_plate(doc["license_number"])} if doc.get("license_number") else set()
     raw = doc.get("license_disk_data")
     if not (isinstance(raw, str) and "%" in raw):
-        return set()
+        return out
     try:
         parsed = _parse_license_disk_string(raw) or {}
     except Exception:
-        return set()
-    return {_plate(parsed.get(k)) for k in ("licenseNumber", "registerNumber", "registration") if parsed.get(k)}
+        return out
+    return out | {_plate(parsed.get(k)) for k in ("licenseNumber", "registerNumber", "registration") if parsed.get(k)}
 
 
 def quote_problem(q: Optional[dict], doc: dict, user_id: str, now: Optional[datetime] = None) -> Optional[str]:
@@ -169,6 +173,30 @@ async def recent_quote(canonical: dict) -> Optional[dict]:
                                                                      "guide_month"))
             and _fresh(r, now) and _valid_trade(r.get("trade"))]
     return max(same, key=lambda r: _at(r.get("timestamp"))) if same else None
+
+
+_locks: dict[tuple, list] = {}  # key -> [lock, users]
+
+
+@contextlib.asynccontextmanager
+async def lookup_lock(user_id, dealership_id, payload):
+    """One pre-submit lookup at a time per person, dealership and car (the request's own inputs, normalised as the
+    lookup does), so a second identical request waits and then finds the first's quote (recent_quote) instead of
+    paying again. Per process; the reuse in recent_quote still covers other servers.
+    ponytail: per-process lock; a shared lock (advisory lock) if the backend runs more than one replica."""
+    key = (user_id, dealership_id, clean_vin(getattr(payload, "vin", "") or ""),
+           (getattr(payload, "reg", "") or "").strip().upper(), int(getattr(payload, "mileage", 0) or 0),
+           getattr(payload, "manufacture_year", None), (getattr(payload, "condition", "") or "G").strip().upper(),
+           getattr(payload, "guide_year", None), getattr(payload, "guide_month", None))
+    entry = _locks.setdefault(key, [asyncio.Lock(), 0])
+    entry[1] += 1
+    try:
+        async with entry[0]:
+            yield
+    finally:
+        entry[1] -= 1
+        if entry[1] <= 0:
+            _locks.pop(key, None)
 
 
 async def charge_lookup(user_id: Optional[str]) -> None:

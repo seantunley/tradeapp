@@ -32,6 +32,9 @@ class VehicleSubmission(BaseModel):
     # The TransUnion lookup the dealer saw before submitting (POST /kredo/tu-values, `quote_id`): submitting accepts
     # its trade value as the valuation (#331, services/tu_valuation.py).
     tu_quote_id: Optional[str] = Field(default=None, max_length=64)
+    # The registration plate the dealer typed (or the disc's), as the app sends it: kept so the TransUnion quote can
+    # be checked against it (#331) and the TU refresh can find a plate without a scanned disc.
+    license_number: Optional[str] = Field(default=None, max_length=20)
 
     # Auto-filled from the license disc scan (may be "TBC")
     colour: str
