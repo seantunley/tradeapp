@@ -190,6 +190,7 @@ from core.startup import (  # noqa: E402,F401  (re-exported for `from server imp
 )
 from pdf_valuation import _build_valuation_pdf  # noqa: E402  (ARCH-5: the valuation PDF package, one module per section)
 from routes.stats import router as stats_router
+from routes.changes import router as changes_router
 from routes.admin_dealers import router as admin_dealers_router
 from routes.licence_disc import router as licence_disc_router, decode_license_disk  # noqa: F401  (used above)
 from routes.vehicles import router as vehicles_router
@@ -226,6 +227,7 @@ from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
 from routes.admin_ai import router as admin_ai_router
 api_router.include_router(stats_router)
+api_router.include_router(changes_router)
 api_router.include_router(admin_dealers_router)
 from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
 api_router.include_router(dealer_groups_router)

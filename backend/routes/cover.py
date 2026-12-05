@@ -43,7 +43,7 @@ from core.config import logger
 from core.db import db
 from core.cover_expiry import cover_expires_at
 from core.deals import open_for_cover
-from core import cover_view
+from core import cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
@@ -486,8 +486,12 @@ async def place_cover_offer(
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
+        owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the changed cover, once committed (#332)
+        docstore.after_commit(lambda: live_changes.bump(owner))
         fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
         return {"ok": True, "cover": fresh}
+    owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the new cover, once committed (#332)
+    docstore.after_commit(lambda: live_changes.bump(owner))
     # First-time cover. Return the fresh cover doc so the UI can refresh without re-fetching.
     fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
     # Notify the owning dealer that a new binding cover has landed on
