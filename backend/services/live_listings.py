@@ -414,6 +414,75 @@ def _cached(key) -> dict | None:
     return None
 
 
+def criteria_for(sub: dict) -> Optional[Criteria]:
+    """The criteria the app searches with for a submission (mobile useMarket / LiveListingsResults): the
+    derivative's production years when known, else its year; its fuel and gearbox."""
+    rng = sub.get("variant_manufacture_range") or {}
+    yf, yt = _year(rng.get("min")), _year(rng.get("max"))
+    year = yf if yf and yt else _year(sub.get("year_of_production") or sub.get("year")) or yf
+    if not year:
+        return None
+    return Criteria(year, yt if yf and yt else year, normalise_fuel(sub.get("fuel_type")),
+                    normalise_transmission(sub.get("transmission")))
+
+
+ESTIMATE_SOURCES = ("autotrader", "webuycars")  # the market estimate never reads Cars.co.za (link only, #341)
+_UNBRACKETED = re.compile(r"\([^)]*\)")
+
+
+def _alnum(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def _words(s: str) -> set[str]:
+    return set(re.findall(r"\d+\.\d+|[a-z0-9]+", (s or "").lower())) - _NOISE
+
+
+def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
+    """The site's own make and model for the car. The app resolves them from its site catalogues, so a search it
+    made recently (cached: same criteria, the same make, every word of its model in our model or derivative, the
+    most specific first) names them. Otherwise our own names, title-cased without their bracketed codes, as the
+    app falls back to ("COROLLA (E210)" -> "Corolla")."""
+    make = _alnum(sub.get("make_name") or "")
+    ours = _words(f"{_UNBRACKETED.sub(' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
+    now, best = time.monotonic(), None
+    for (src, site_make, site_model, crit), (at, _) in list(_cache.items()):
+        theirs = _words(site_model)
+        if (src == source and now - at < CACHE_TTL_S and crit == c and _alnum(site_make) == make and theirs
+                and theirs <= ours and (best is None or len(theirs) > len(_words(best[1])))):
+            best = (site_make, site_model)
+    if best:
+        return best
+    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", sub.get(k) or "").split()).title()
+                             for k in ("make_name", "model_name"))
+    return make_name, model_name
+
+
+async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None) -> list[dict]:
+    """Adverts for this car (same trim and generation, within 3 years: comparables()) for the market estimate
+    (#371, owner's Option A), per site, AutoTrader and WeBuyCars only. A recent search is reused from the cache; otherwise
+    the site is read now, through search(), so the dealer's own Live Listings rules apply (cache, failed-search
+    pause, budgets, per-site limits). A site that can't be read, or has no exact advert, is left out: the estimate
+    then goes ahead without it."""
+    c = criteria_for(sub)
+    year = _year(sub.get("year_of_production") or sub.get("year"))
+    if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
+        return []
+
+    async def one(source):
+        make, model = site_names(sub, source, c)
+        # Adverts within ±3 years of the car's own year (owner's decision, #371).
+        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3,
+                                 user_id=user_id, dealership_id=dealership_id)
+
+    out = []
+    for r in await asyncio.gather(*(one(s) for s in ESTIMATE_SOURCES), return_exceptions=True):
+        if isinstance(r, dict) and r.get("status") == "ok" and r["summary"]["count"]:
+            out.append({"source": r["source"], "site": r["site"], "fetched_at": r["fetched_at"],
+                        "summary": r["summary"]})
+    return out
+
+
 def _remember(key, fetched: dict) -> None:
     _cache[key] = (time.monotonic(), fetched)
     _cache.move_to_end(key)

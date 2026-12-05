@@ -36,71 +36,58 @@ def _zar(n: Optional[float]) -> str:
         return "—"
 
 
-def _autotrader_search_url_for_sub(sub: dict) -> str | None:
-    """Build the same AutoTrader.co.za deep-link the frontend "Compare Live
-    Listings" card generates. We inject this URL into the AI market
-    analysis prompt so GPT reasons against exactly the same set of
-    listings the dealer can open in a browser — same make, derivative
-    keywords, year range, fuel, transmission and dealerrating=3 filter.
-    Returns `None` if there's not enough identifying data to build a
-    meaningful URL.
-    """
-    import re as _re
-    import urllib.parse as _up
-
-    make = (sub.get("make_name") or "").strip()
-    if not make:
-        return None
-    make_slug = _re.sub(r"[^a-z0-9]+", "-", make.lower()).strip("-")
-
-    # Derivative keywords — split on non-alphanumerics, keep tokens ≥ 2
-    # chars, upper-case for AutoTrader's search UI.
-    derivative = (sub.get("derivative_name") or sub.get("model_name") or "").strip()
-    tokens = [
-        t.upper() for t in _re.split(r"[^A-Za-z0-9]+", derivative)
-        if len(t) >= 2
-    ]
-
-    range_ = sub.get("variant_manufacture_range") or {}
-    y_from = range_.get("min") or sub.get("year") or sub.get("year_registered")
-    y_to = range_.get("max") or sub.get("year") or sub.get("year_registered")
-
-    fuel = (sub.get("fuel_type") or "").strip().capitalize()
-    trans = (sub.get("transmission") or "").strip().capitalize()
-
-    qs: list[tuple[str, str]] = []
-    for t in tokens:
-        qs.append(("keyword", t))
-    if y_from and y_to:
-        qs.append(("year", f"{y_from}-to-{y_to}"))
-    if fuel:
-        qs.append(("fueltype", fuel))
-    if trans:
-        qs.append(("transmission", trans))
-    qs.append(("dealerrating", "3"))
-
-    return f"https://www.autotrader.co.za/cars-for-sale/{make_slug}?{_up.urlencode(qs)}"
+def _read_at(epoch) -> str:
+    try:
+        return datetime.fromtimestamp(float(epoch), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "an unknown time"
 
 
-def _market_analysis_context(sub: dict) -> str:
+def live_listings_lines(live: Optional[list]) -> list[str]:
+    """The adverts read for exactly this car (services.live_listings.estimate_comparables: same trim, generation and
+    year), as observed figures with their site and the time they were read; or a plain statement that there are none
+    (#122: the AI can't browse, so it is never told it has seen adverts it hasn't)."""
+    if not live:
+        return ["- Live listings: none read for this vehicle, so there are no observed adverts. "
+                "Estimate from the facts above only."]
+    out = []
+    for r in live:
+        s = r["summary"]
+        p, km = s.get("price") or {}, s.get("mileage_km") or {}
+        bits = [f"{s['count']} adverts (same trim and generation, within 3 years of this car's year)"]
+        if p:
+            bits.append(f"asking price min {_zar(p.get('min'))}, median {_zar(p.get('median'))}, "
+                        f"max {_zar(p.get('max'))} ({s.get('priced')} priced)")
+        if km:
+            bits.append(f"mileage min {km.get('min'):,} km, average {km.get('avg'):,} km, max {km.get('max'):,} km")
+        out.append(f"- Live listings read from {r['site']} at {_read_at(r.get('fetched_at'))}: {'; '.join(bits)}")
+    return out
+
+
+MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values"
+
+
+def market_disclaimer(comparables: Optional[list]) -> str:
+    """The estimate's disclaimer, said by the server (never the model's own, which older analyses claimed was read
+    from AutoTrader), with the live listings it used (`comparables`: site and count). Dealers see it on screen and
+    in the PDF, so it never mentions AI (owner's rule, 5 December 2026); mobile MarketAnalysisCard says the same."""
+    used = [c for c in comparables or [] if isinstance(c, dict) and c.get("count")]
+    if not used:
+        return f"{MARKET_NOTE}, not based on live adverts."
+    n = " and ".join(f"{c['count']} live listing{'' if c['count'] == 1 else 's'} from {c.get('site')}" for c in used)
+    return f"{MARKET_NOTE}. Based on {n}."
+
+
+def _market_analysis_context(sub: dict, live: Optional[list] = None) -> str:
     """Build the enriched Vehicle-context block sent to GPT-5.2 for the
     market analysis. Combines everything the app already knows about the
-    car — Kredo trade/retail values, VIN accident history, BMW/JLR
-    factory data, service history, paint & recon — into a compact,
-    prompt-friendly report so the model can ground its answer instead of
-    guessing from make/model/year alone. Missing pieces are omitted
-    silently so the prompt stays tight for cars with limited data.
+    car — TransUnion and Kredo values, VIN accident history, BMW/JLR
+    factory data, service history, paint & recon, and any live listings
+    already read (`live`) — into a compact report so the model can ground
+    its estimate. Missing pieces are omitted silently so the prompt stays
+    tight for cars with limited data.
     """
     lines: list[str] = ["Vehicle:"]
-
-    # -- AutoTrader reference URL (drives the analysis) -------------------
-    # This is the *only* market data source we ask GPT to consider —
-    # exactly the same deep-link the dealer sees in the Compare Live
-    # Listings card. Filters: same make, same derivative keywords, model-
-    # year run, fuel type, transmission, dealerrating >= 3.
-    at_url = _autotrader_search_url_for_sub(sub)
-    if at_url:
-        lines.append(f"- AutoTrader reference search: {at_url}")
 
     # -- Core identity & condition ---------------------------------------
     lines.append(f"- Make: {sub.get('make_name')}")
@@ -195,6 +182,12 @@ def _market_analysis_context(sub: dict) -> str:
         lines.append(
             f"- Reconditioning required: total {_zar(recon_total)} ({cat_str})"
         )
+
+    # -- TransUnion values (the lookup the car is valued at) ---------------
+    if sub.get("tu_values_trade") or sub.get("tu_values_retail"):
+        when = f" (looked up {str(sub['tu_values_fetched_at'])[:10]})" if sub.get("tu_values_fetched_at") else ""
+        lines.append(f"- TransUnion values{when}: trade {_zar(sub.get('tu_values_trade'))}, "
+                     f"retail {_zar(sub.get('tu_values_retail'))}")
 
     # -- Kredo TrueTrade values (SA industry benchmark) -------------------
     mv = sub.get("market_values") or {}
@@ -373,4 +366,5 @@ def _market_analysis_context(sub: dict) -> str:
             parts.append(f"{len(alerts)} active alert(s)")
         lines.append(f"- JLR Online Service History: {'; '.join(parts)}")
 
+    lines += live_listings_lines(live)
     return "\n".join(lines) + "\n\nProvide the JSON market analysis for the South African market."

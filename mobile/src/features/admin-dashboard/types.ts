@@ -84,6 +84,7 @@ export type SubmissionFull = Submission & {
       confidence?: string;
       disclaimer?: string;
     };
+    comparables?: { site: string; count: number; fetched_at: number }[];
     generated_at: string;
   } | null;
   tyre_estimate?: {

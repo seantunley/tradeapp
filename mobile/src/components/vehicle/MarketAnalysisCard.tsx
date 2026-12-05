@@ -16,6 +16,16 @@ import { spacing } from "@/src/theme";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import type { MarketAnalysisPayload } from "@/src/types/vehicle";
 
+/** What the market estimate rests on (#122), shown in place of any stored disclaimer: always an estimate, and the
+ * live listings it used, if any. Dealers never see AI wording (owner's rule, 5 December 2026). */
+export const MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values";
+export function marketSourceLabel(p?: { comparables?: { site: string; count: number }[] } | null): string {
+  const used = (p?.comparables ?? []).filter((c) => c.count > 0);
+  if (!used.length) return `${MARKET_NOTE}, not based on live adverts.`;
+  const n = used.map((c) => `${c.count} live listing${c.count === 1 ? "" : "s"} from ${c.site}`).join(" and ");
+  return `${MARKET_NOTE}. Based on ${n}.`;
+}
+
 export type MarketAnalysisCardProps = {
   analysis: MarketAnalysisPayload | null | undefined;
   open: boolean;
@@ -43,7 +53,7 @@ export function MarketAnalysisCard({
 
   return (
     <CollapsibleSection
-      title="AI Market Analysis"
+      title="Market estimate"
       open={open}
       onToggle={onToggle}
       summary={summary}
@@ -72,12 +82,13 @@ export function MarketAnalysisCard({
     >
       {analysis?.generated_at ? (
         <Text style={[styles.analysisTs, { marginBottom: spacing.sm }]}>
-          Generated {new Date(analysis.generated_at).toLocaleString()}
+          Updated {new Date(analysis.generated_at).toLocaleString()}
         </Text>
       ) : null}
 
       {analysis?.analysis ? (
         <View style={styles.analysisCard} testID="market-analysis-card">
+          <Text style={styles.disclaimer} testID="market-analysis-source">{marketSourceLabel(analysis)}</Text>
           {analysis.analysis.estimated_market_range_zar ? (
             <View style={styles.rangeBox}>
               <View style={styles.rangeCol}>
@@ -180,18 +191,15 @@ export function MarketAnalysisCard({
           ) : null}
 
           {analysis.inputs_unverified ? (
-            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.</Text>
-          ) : null}
-          {analysis.analysis.disclaimer ? (
-            <Text style={styles.disclaimer}>{analysis.analysis.disclaimer}</Text>
+            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.</Text>
           ) : null}
         </View>
       ) : (
         <View style={styles.analysisEmpty}>
           <Ionicons name="analytics-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Analyse for a GPT-5.2 market overview comparing this car against typical
-            autotrader.co.za and cars.co.za listings.
+            Tap Analyse for an estimate of this car&apos;s market value from its details, TransUnion values and
+            live adverts for the same trim, within three years of its year, on AutoTrader and WeBuyCars.
           </Text>
         </View>
       )}

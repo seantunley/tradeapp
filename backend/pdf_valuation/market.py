@@ -10,6 +10,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table
 
 from core.pdf_support import _fmt_zar
+from services.market_analysis_context import market_disclaimer
 from .theme import MUTED, body, row_style, section_title, small, val_style, value_cell
 from .context import PdfContext
 
@@ -69,17 +70,15 @@ def add_insights(ctx: PdfContext) -> None:
     ma_wrap = sub.get("market_analysis") or {}
     ma = ma_wrap.get("analysis") if isinstance(ma_wrap.get("analysis"), dict) else {}
     if ma:
-        story.append(Paragraph("AI MARKET ANALYSIS", section_title))
-        # Model / generated stamp — small caption on top.
+        story.append(Paragraph("MARKET ESTIMATE", section_title))
+        # When it was made, as a small caption on top (dealers never see AI wording: owner's rule, 5 Dec 2026).
         stamp_bits: list[str] = []
         if ma_wrap.get("generated_at"):
-            stamp_bits.append(f"Generated {str(ma_wrap['generated_at'])[:19].replace('T', ' ')} UTC")
-        if ma_wrap.get("model"):
-            stamp_bits.append(f"Model: {ma_wrap['model']}")
+            stamp_bits.append(f"Updated {str(ma_wrap['generated_at'])[:19].replace('T', ' ')} UTC")
         if ma.get("confidence"):
             stamp_bits.append(f"Confidence: {str(ma['confidence']).upper()}")  # AI may return a non-string
         if ma_wrap.get("inputs_unverified"):
-            stamp_bits.append("Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.")
+            stamp_bits.append("Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.")
         if stamp_bits:
             story.append(Paragraph(" · ".join(stamp_bits), small))
             story.append(Spacer(1, 3))
@@ -141,13 +140,12 @@ def add_insights(ctx: PdfContext) -> None:
             story.append(Paragraph(pdf_safety.white_label(ma.get("kredo_alignment")), body))
             story.append(Spacer(1, 3))
 
-        # Disclaimer — tiny grey text so admins know how the estimate was
-        # derived.
-        if ma.get("disclaimer"):
-            disc_style = ParagraphStyle(
-                "disc", parent=small, textColor=MUTED, fontSize=6.5, leading=8,
-            )
-            story.append(Paragraph(str(ma.get("disclaimer")), disc_style))
+        # Disclaimer — tiny grey text saying what the estimate rests on: the server's wording, never the stored one
+        # (older analyses claimed AutoTrader search results, #122).
+        disc_style = ParagraphStyle(
+            "disc", parent=small, textColor=MUTED, fontSize=6.5, leading=8,
+        )
+        story.append(Paragraph(market_disclaimer(ma_wrap.get("comparables")), disc_style))
 
     # ============ TYRE ESTIMATE ============
     tyre_wrap = sub.get("tyre_estimate") or {}

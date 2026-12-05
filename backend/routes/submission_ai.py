@@ -19,7 +19,8 @@ from core.config import logger
 from core.db import db
 from core.tenancy import require_owner
 from core.util import now_utc
-from services.market_analysis_context import _market_analysis_context
+from services import live_listings
+from services.market_analysis_context import _market_analysis_context, market_disclaimer
 from core.vin import clean_vin
 
 router = APIRouter()
@@ -204,64 +205,54 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     # The delivered report orders (Kredo VIN history, accident data), from the one snapshot the fingerprint hashed.
     sub["report_orders_snapshot"] = ai_reports["report_orders"]
 
+    # Adverts that are exactly this car on AutoTrader and WeBuyCars: a recent search from the cache, else read now
+    # under the dealer's own live-listings rules (owner's Option A, #122). None readable: the estimate goes ahead.
+    live = await live_listings.estimate_comparables(sub, user_id=current.get("id") or "",
+                                                    dealership_id=current.get("dealership_id"))
     system_prompt = (
-        "You are a South African used-car market analyst. Your ONLY reference market is autotrader.co.za "
-        "(South Africa). Do not use cars.co.za, Kredo TrueTrade, dealer trade-guides, or any other source when "
-        "deriving retail — those may be listed in the dossier for context only. You reason as if you have "
-        "just opened the exact AutoTrader search URL provided in the dossier (same make, same derivative "
-        "keywords, same model-year run, same fuel type, same transmission, dealerrating>=3) and scanned the "
-        "full result set.\n\n"
-        "PRICING METHOD — follow this exactly:\n"
-        "1. Scan the ENTIRE AutoTrader result set for the search. This spans the full model-year run because "
-        "   the same derivative was produced across several years — you'll see cars from several years, at "
-        "   different mileages, all at once.\n"
-        "2. YEAR is a first-class pricing driver. Group the listings by year of production and understand the "
-        "   year-band price ladder before doing anything else — a same-derivative car one year newer is "
-        "   typically 8-12 % more expensive at the same mileage; one year older, 8-12 % cheaper. Extremes "
-        "   (5+ years apart) widen further. Use your knowledge of SA depreciation curves for this specific "
-        "   segment and make.\n"
-        "3. Find the sub-set of listings that share THIS vehicle's exact year of production — those are the "
-        "   PRIMARY comparables. If there are few or none in that year, extend one year in either direction "
-        "   and adjust upward/downward using the year ladder from step 2.\n"
-        "4. Within the primary-year comparables, apply mileage adjustment: listings whose mileage is within "
-        "   ±25 % of this vehicle's mileage are the closest competitors. Higher-mileage listings sit lower "
-        "   in the year's distribution, lower-mileage listings sit higher — a rough SA rule is R0.70–R1.20 "
-        "   per additional km beyond a same-year median, scaled by segment.\n"
-        "5. Set `retail_price_estimate_zar` = the market-appropriate retail for THIS car at THIS year and "
-        "   THIS mileage on AutoTrader — i.e. what the average AutoTrader dealer would list this exact car at "
-        "   today, positioned correctly in its year-and-mileage cell. Round to R1 000.\n"
-        "6. Compute `trade_price_estimate_zar` = round(retail * 0.85 / 1000) * 1000 — a strict 15 % margin "
-        "   below your retail estimate. This is what a TradeAPP dealer should pay.\n"
-        "7. Set `estimated_market_range_zar.low` and `.high` to the 10th and 90th percentile of the "
-        "   FULL AutoTrader distribution across the model-year run (not just the primary year), so the "
-        "   dealer sees the wider market context; `.typical` = your retail estimate for THIS year/mileage.\n"
-        "8. `recon_impact_zar` should be the reconditioning total from the dossier if present, otherwise 0. "
-        "   Deduct this from retail only if the dossier indicates the car is being sold as-is; otherwise the "
-        "   dealer absorbs it separately and retail is unchanged.\n\n"
+        "You are a South African used-car market analyst giving an ESTIMATE. You cannot browse the web, open "
+        "links or see adverts. Your only facts are the ones in the dossier: the vehicle (make, model, "
+        "derivative, year, mileage, condition, history), its TransUnion and Kredo values when present, and "
+        "live-listing figures when present (each labelled with the site and the time it was read). Never "
+        "claim or imply that you looked at listings, searched a site or saw adverts that are not in the "
+        "dossier, and never invent listing counts or prices.\n\n"
+        "METHOD:\n"
+        "1. Start from the TransUnion retail value when present; otherwise from your general knowledge of SA "
+        "   used-car prices for this make, derivative and year.\n"
+        "2. If the dossier has live-listing figures, weigh them as the observed asking-price spread and say so. "
+        "   If it has none, say that no live adverts were available.\n"
+        "3. Adjust for this car's year of production (a same-derivative car one year newer is typically "
+        "   8-12 % dearer at the same mileage), its mileage against the SA norm (~20 000 km a year), its "
+        "   condition and its history.\n"
+        "4. `retail_price_estimate_zar` = your estimated retail for THIS car, rounded to R1 000.\n"
+        "5. `trade_price_estimate_zar` = round(retail * 0.85 / 1000) * 1000: a strict 15 % margin below retail.\n"
+        "6. `estimated_market_range_zar`: `.low` and `.high` the plausible retail range for this derivative "
+        "   across its years (the live-listing min and max when present); `.typical` = your retail estimate.\n"
+        "7. `recon_impact_zar` = the reconditioning total from the dossier if present, otherwise 0. Deduct it "
+        "   from retail only if the dossier indicates the car is sold as-is.\n\n"
         "OUTPUT — return ONLY valid JSON (no markdown, no code fences) in this exact shape:\n"
         "{\n"
         '  "estimated_market_range_zar": {"low": <int>, "high": <int>, "typical": <int>},\n'
         '  "trade_price_estimate_zar": <int>,   // retail * 0.85, rounded to R1 000\n'
         '  "retail_price_estimate_zar": <int>,\n'
-        '  "year_positioning": "<1-2 sentences on how this vehicle\'s year of production sits inside the model-year run\'s AutoTrader price ladder — e.g. \'2020 examples list around R780k, our 2018 is 2 years older and typically 18 % lower which lands it near R640k before mileage\'>",\n'
-        '  "mileage_positioning": "<1-2 sentences on how this vehicle\'s mileage compares to the median for its year on AutoTrader, and the rand adjustment applied>",\n'
-        '  "listings_summary": "<2-3 sentences about how many similar vehicles are typically listed on autotrader.co.za for these filters and how price varies by year and mileage across the result set>",\n'
+        '  "year_positioning": "<1-2 sentences on how this vehicle\'s year of production affects its value>",\n'
+        '  "mileage_positioning": "<1-2 sentences on how this vehicle\'s mileage compares to the norm for its age, and the rand adjustment applied>",\n'
+        '  "listings_summary": "<1-2 sentences: the live-listing figures from the dossier with their site, or that no live adverts were available>",\n'
         '  "key_factors": ["<factor 1>", "<factor 2>", "<factor 3>", "<factor 4>"],\n'
         '  "margin_pct": 15,\n'
         '  "recon_impact_zar": <int>,\n'
         '  "confidence": "low|medium|high",\n'
-        '  "disclaimer": "Retail benchmarked against the AutoTrader.co.za search results for the same derivative, positioned inside its year-of-production band and adjusted for mileage. Trade = retail − 15%."\n'
+        '  "disclaimer": "<one sentence>"\n'
         "}\n"
-        "Do NOT include a `kredo_alignment` field or reference Kredo values in the answer. If the dossier "
-        "contains Kredo trade/retail lines, treat them as advisory context only — they must not shift your "
-        "estimate away from what AutoTrader listings support for this year and mileage."
+        "Do NOT include a `kredo_alignment` field. Confidence is low when the dossier has neither TransUnion "
+        "values nor live-listing figures."
     )
-    prompt = _market_analysis_context(sub)
+    prompt = _market_analysis_context(sub, live)
 
     try:
         chat = LlmChat(
@@ -284,7 +275,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     if not isinstance(retail, (int, float)) or not MIN_VALUATION <= retail <= MAX_RAND:
         # A valuation without a believable retail figure is not stored or shown: it would print on the PDF.
         logger.warning("market_analysis: the AI's answer had no usable retail estimate; not stored")
-        raise HTTPException(502, "Market analysis unavailable: the AI's answer did not contain a usable valuation. "
+        raise HTTPException(502, "Market analysis unavailable: the answer did not contain a usable valuation. "
                                  "Try again.")
 
     # ---- Server-side enforcement of the 15% margin ----------------------
@@ -303,12 +294,16 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         logger.warning("market_analysis: handled failure, continuing with: pass", exc_info=True)
         pass
 
+    # Said by the server, not the model: what the estimate is and the live listings it weighed (#122).
+    comparables = [{"site": r["site"], "count": r["summary"]["count"], "fetched_at": r["fetched_at"]} for r in live]
+    analysis["disclaimer"] = market_disclaimer(comparables)
     payload = {
         "analysis": analysis,
         "generated_at": now_utc(),
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
         "input_fp": fp,
+        "comparables": comparables,
     }
     await _store(sub, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}, fp)
     return payload
@@ -332,7 +327,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     system_prompt = (
         "You are a South African automotive parts pricing expert who tracks retail "
@@ -415,7 +410,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     system_prompt = (
         "You are a South African vehicle industry expert who tracks OEM safety recalls, "
@@ -499,7 +494,7 @@ async def submission_ad_blurb(
         raise HTTPException(404, "Submission not found")
     await _require_ai_access(sub, current)  # whole owning dealership, not just the submitter
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     # Return cached if fresh & caller didn't force refresh; a forced refresh is still limited by the cooldown.
     cached = sub.get("ad_blurb")
