@@ -74,7 +74,7 @@ def test_maintenance_is_the_one_door_and_is_itself_recorded(monkeypatch):
         removed = await audit_integrity.remove_entries(db, {"entity_id": "t2"}, "retention: test")
         entry = await db.audit_events.find_one({"entity_id": "t1"})
         async with audit_integrity.maintenance(db, "redaction: test"):
-            await audit_integrity.rewrite_entry(db, entry["id"], {"note": "redacted"}, "redaction: test")
+            await audit_integrity.rewrite_entry(db, entry["id"], {"summary": "redacted"}, "redaction: test")
         events = await db.audit_events.find({"event": "audit.maintenance"}, {"_id": 0}).to_list(None)
         await audit_integrity.seal(db, LATER)
         result = await audit_integrity.verify(db)
@@ -528,11 +528,11 @@ def test_in_production_an_unsigned_trail_is_never_reported_as_verified(monkeypat
     assert elsewhere["status"] == "ok" and elsewhere["production_ready"] is False   # fine for development, and said
     assert production["status"] == "incomplete" and production["ok"] is False
     assert any("not signed" in p for p in production["problems"])
-    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 3
+    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 2
     assert [g.split(":")[0] for g in state["production_gaps"]] == [
-        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)",
-        "AUDIT_GUARD_REQUIRED is not set"]
-    assert len(gaps_with_guard) == 2   # setting it closes that one; the other two need the key and the separate role
+        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)"]
+    # the owner chose to warn, not refuse to start (#325): AUDIT_GUARD_REQUIRED is not a gap either way
+    assert gaps_with_guard == state["production_gaps"]
 
 
 def test_sealing_says_when_entries_are_still_too_new_so_the_job_comes_back_for_them(monkeypatch):
@@ -693,3 +693,84 @@ def test_with_the_separate_owner_role_of_325_the_database_itself_refuses_a_chang
     assert refused == [True, True, True] and inserted
     assert not any("database role" in g for g in gaps)   # that gap is closed under this role
     assert before is True and after is True              # the test's own (owner) role is reported as able to change rows
+
+
+def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_the_narrow_functions(monkeypatch):
+    """#325, owner's decision (5 December 2026): the app's role holds SELECT and INSERT, and EXECUTE on two functions
+    owned by the owner role. Through them it can delete an entry and blank its personal fields, inside maintenance,
+    with the seal marked and signed again; it can't change what happened, who did it or when, can't touch the record
+    of maintenance, can't re-chain a seal, and can't use them outside maintenance."""
+    import json as _json
+    import uuid as _uuid
+
+    async def scenario(db, governance):
+        from core import audit_integrity
+        await db.things.insert_one({"id": "t1"})
+        await db.things.insert_one({"id": "t2"})
+        await audit_integrity.seal(db, LATER)
+        entries = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2"]}}).to_list(None)}
+        seals = {s["id"]: s for s in await db.audit_seals.find({}).to_list(None)}
+        e1, e2 = entries["t1"], entries["t2"]
+        schema = f'"{db._schema}"'
+        role = f"tradeapp_rt_{_uuid.uuid4().hex[:8]}"
+        pool = await db.client._pool.get()
+        async with pool.acquire() as admin:
+            await admin.execute(f'CREATE ROLE "{role}" NOLOGIN')
+            await admin.execute(f'GRANT USAGE ON SCHEMA {schema} TO "{role}"')
+            for t in (db.audit_events._tbl, db.audit_seals._tbl):
+                await admin.execute(f'GRANT SELECT, INSERT ON {t} TO "{role}"')
+            for sig in ("tradeapp_audit_remove(text[], text[])", "tradeapp_audit_redact(text, text, text)"):
+                await admin.execute(f'GRANT EXECUTE ON FUNCTION {schema}.{sig} TO "{role}"')
+        removed_seal = audit_integrity._resigned(seals[e2["id"]], {"removed": {"at": LATER.isoformat(), "reason": "retention: test"}})
+        redacted = {**e1, "summary": "[redacted]"}
+        good_seal = audit_integrity._resigned(seals[e1["id"]], {"digest": audit_integrity.digest(redacted),
+                                                                 "rewritten": {"at": LATER.isoformat(), "reason": "redaction: test"}})
+        rechained = audit_integrity._resigned(seals[e1["id"]], {"chain": "0" * 64, "rewritten": {"at": "x", "reason": "x"}})
+        import docstore
+        raw = docstore.values._dump
+
+        async def attempt(conn, sql, *args, door=True):
+            try:
+                async with conn.transaction():
+                    if door:
+                        await conn.execute("SELECT set_config('tradeapp.audit_maintenance', 'test of the functions', true)")
+                    await conn.fetchval(sql, *args)
+                    return "done"
+            except Exception as e:
+                return "refused" if ("42501" in repr(getattr(e, "sqlstate", "")) or "permission denied" in str(e)
+                                     or "never" in str(e) or "may only" in str(e) or "only inside" in str(e)
+                                     or "may change only" in str(e)) else f"error: {e}"
+
+        out = {}
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(f'SET ROLE "{role}"')
+                rm = f"SELECT {schema}.tradeapp_audit_remove($1::text[], $2::text[])"
+                rd = f"SELECT {schema}.tradeapp_audit_redact($1, $2, $3)"
+                out["plain delete"] = await attempt(conn, f"DELETE FROM {db.audit_events._tbl}")
+                out["remove outside maintenance"] = await attempt(conn, rm, [e2["id"]], [removed_seal], door=False)
+                out["redact who did it"] = await attempt(conn, rd, e1["id"], raw({**e1, "actor_id": "someone-else"}), good_seal)
+                out["re-chain a seal"] = await attempt(conn, rd, e1["id"], raw(redacted), rechained)
+                out["redact the summary"] = await attempt(conn, rd, e1["id"], raw(redacted), good_seal)
+                out["remove an entry"] = await attempt(conn, rm, [e2["id"]], [removed_seal])
+                await conn.execute("RESET ROLE")
+        finally:
+            async with pool.acquire() as admin:
+                await admin.execute(f'DROP OWNED BY "{role}"')
+                await admin.execute(f'DROP ROLE "{role}"')
+        async with audit_integrity.maintenance(db, "trying to remove the record of maintenance"):
+            m = await db.audit_events.find_one({"event": "audit.maintenance"})
+            try:
+                await docstore._TX_CONN.get().fetchval(rm, [m["id"]], [None])
+                out["remove maintenance record"] = "done"
+            except Exception as e:
+                out["remove maintenance record"] = "refused" if "never removed" in str(e) else f"error: {e}"
+        left = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2"]}}, {"_id": 0}).to_list(None)}
+        return out, left, _json.loads(_json.dumps(await db.audit_seals.find_one({"id": e2["id"]}, {"_id": 0}), default=str))
+
+    out, left, seal2 = run(monkeypatch, scenario)
+    assert out == {"plain delete": "refused", "remove outside maintenance": "refused", "redact who did it": "refused",
+                   "re-chain a seal": "refused", "redact the summary": "done", "remove an entry": "done",
+                   "remove maintenance record": "refused"}
+    assert list(left) == ["t1"] and left["t1"]["summary"] == "[redacted]"
+    assert seal2["removed"]["reason"] == "retention: test"
