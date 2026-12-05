@@ -203,6 +203,13 @@ def test_bad_rows_and_payloads_never_break_the_search(monkeypatch):
     monkeypatch.setitem(ll._FETCH, "carscoza", odd)
     out = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", Y))
     assert out["status"] == "unavailable" and out["search_url"].startswith("https://www.cars.co.za/")
+    assert "page couldn't be read" in out["message"]
+
+    async def refused(make, model, c):
+        raise ll.SiteUnavailable("the site answered 403")
+    monkeypatch.setitem(ll._FETCH, "autotrader", refused)
+    out = asyncio.run(ll.search("autotrader", "Toyota", "Corolla", Y))
+    assert "refused our request" in out["message"]                               # a block, told apart from a layout change
 
 
 def test_other_years_are_left_out(monkeypatch):
@@ -255,6 +262,7 @@ def test_user_budget_deadline_and_kill_switch(monkeypatch):
     monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "false")
     off = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", Y))
     assert off["status"] == "disabled" and off["search_url"].startswith("https://www.cars.co.za/")
+    assert "switched off" in off["message"]                                      # says why, not just "open the site"
     monkeypatch.delenv("LIVE_LISTINGS_ENABLED")
     monkeypatch.setenv("APP_ENV", "production")
     assert not ll.enabled()                                                      # off in production unless switched on

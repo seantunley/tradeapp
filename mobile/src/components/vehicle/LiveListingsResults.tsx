@@ -24,7 +24,7 @@ type Summary = {
   colours: { colour: string; count: number }[];
 };
 type Result = {
-  status: "ok" | "unavailable"; site: string; search_url: string; message?: string;
+  status: "ok" | "unavailable" | "disabled"; site: string; search_url: string; message?: string;
   total_on_site?: number; summary?: Summary; derivative_summary?: Summary; listings?: Listing[];
   criteria?: { fuel?: string | null; transmission?: string | null };
   fetched_at?: number;
@@ -113,10 +113,10 @@ export function LiveListingsResults({
       <View style={styles.block} testID="live-listings-unavailable">
         {header(meta.label)}
         <Text style={styles.note}>{current.error || r?.message}</Text>
-        <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
+        {r?.status === "disabled" ? null : <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
           onPress={() => { setLoaded(null); setAttempt((n) => n + 1); }}>
           Try again
-        </Text>
+        </Text>}
         <SiteLink url={safeListingUrl(r?.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
       </View>
     );

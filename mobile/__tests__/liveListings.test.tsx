@@ -77,6 +77,15 @@ describe("live listings results", () => {
     expect(screen.getByTestId("live-listings-open-site")).toBeTruthy();
   });
 
+  test("switched off on the server: says so and offers the site, with no pointless retry", async () => {
+    mockApiFetch.mockResolvedValue({ status: "disabled", site: "AutoTrader", search_url: "https://at/x",
+      message: "Live listings are switched off on this server (LIVE_LISTINGS_ENABLED). Open the search on AutoTrader instead." });
+    await render(<LiveListingsResults site="autotrader" {...props} />);
+    expect(await screen.findByText(/switched off on this server/)).toBeTruthy();
+    expect(screen.getByTestId("live-listings-open-site")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+  });
+
   test("no year means no search", async () => {
     await render(<LiveListingsResults site="webuycars" {...props} year={null} />);
     expect(screen.getByText(/no make, model or year/)).toBeTruthy();

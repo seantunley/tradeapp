@@ -424,7 +424,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     url = _SEARCH_URL[source](make, model, c)
     down = {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url}
     if not enabled():
-        return {**down, "status": "disabled", "message": f"Open the search on {SITE_NAMES[source]}."}
+        return {**down, "status": "disabled", "message": "Live listings are switched off on this server "
+                f"(LIVE_LISTINGS_ENABLED). Open the search on {SITE_NAMES[source]} instead."}
     key = (source, make.lower(), model.lower(), c)
     fetched = _cached(key)
     if fetched is None:
@@ -457,7 +458,10 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         except asyncio.CancelledError:
             raise
         except Exception as e:  # a site's failure (refusal, timeout, odd page) must never become a 500
-            reason = "it took too long" if isinstance(e, asyncio.TimeoutError) else "its page couldn't be read"
+            # A refusal (403/429/503, often bot protection on datacenter IPs) is told apart from a changed page.
+            refused = isinstance(e, SiteUnavailable) and re.search(r"answered (403|429|503)|resting", str(e))
+            reason = ("it took too long" if isinstance(e, asyncio.TimeoutError)
+                      else "the site refused our request" if refused else "its page couldn't be read")
             message = f"Couldn't read {SITE_NAMES[source]}'s results right now ({reason})."
             _failed[key] = (time.monotonic(), message)
             while len(_failed) > CACHE_MAX:
