@@ -28,11 +28,12 @@ Each row is read once, so nothing is counted twice. After downtime a rule reads 
 is more than one pass can read, it stops at the last row it read and continues next pass, and the pass reports that
 rule as behind.
 
-Rules that look at a fixed window (failed sign-ins in the last 15 minutes, errors in the last hour, downloads in
-the last day) would miss an incident that came and went while scans were not running. So after a gap they are run
-once for each window they missed, oldest first (up to MAX_CATCH_UP windows; more than that is reported). A count
-that hits its read limit is reported as capped. All of this is in the pass result and the findings summary, so
-incomplete coverage is shown.
+Rules that count over a window of time (failed sign-ins within 15 minutes, the same error within an hour, downloads
+within a day) are driven by the same reading, not by the clock. Every event a pass reads is checked in every window
+that contains it, against the events around it in time, whenever they were committed (`_windows_with`). So a burst
+is found however late its events commit, and whether or not scans were running when it happened: the window is
+checked when its last event to commit is read. A neighbourhood larger than one pass reads is reported as capped.
+All of this is in the pass result and the findings summary, so incomplete coverage is shown.
 
 The outbox's given-up notices are not read by position: each is marked as reported, in the same savepoint as its
 finding.
@@ -81,8 +82,6 @@ WORK_HOURS = os.environ.get("AUDIT_WORK_HOURS", "6-20")  # local hours admins no
 TIMEZONE = os.environ.get("AUDIT_TIMEZONE", "Africa/Johannesburg")
 READ_LIMIT, WINDOW_LIMIT = 5000, 20000  # rows one rule reads from its place in one pass; rows a fixed-window count reads
 # Rules that look at a fixed window, and how wide it is: after a gap they are run once per missed window.
-WINDOW_STEP_S = {"failed_signins": 900, "errors": 3600, "unusual_downloads": 24 * 3600}
-MAX_CATCH_UP = 48
 NOTICE_PAGE, NOTICE_PASS_LIMIT, DIGEST_MAX = 200, 2000, 50  # findings read per page and per pass; findings per e-mail
 FROM_PLACE = object()  # `p.since`: read on from this rule's place
 VERIFY_STALE_S = 49 * 3600  # the trail is verified daily: twice that with no result is a finding
@@ -205,29 +204,101 @@ class Pass:
 
 # ----------------------------------------------------------------------------- security
 
+def _when(e: dict) -> Optional[datetime]:
+    try:
+        t = datetime.fromisoformat(str(e.get("at")))
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        logger.warning("Log scans: entry %s has a time that can't be read (%r)", e.get("id"), e.get("at"))
+        return None
+
+
+async def _windows_with(p: Pass, fresh: list[dict], collection: str, flt: dict, window: timedelta, key, value=None
+                        ) -> list[tuple[str, datetime, list[dict]]]:
+    """Every window of length `window` that contains a newly read event, checked against all the events around it.
+
+    `fresh` are the events this pass read from its place (in commit order: some may be hours older than others). For
+    each, the windows that contain it are the ones ending at an event between its time and its time + `window`; the
+    largest set for a key always ends at one of that key's events, so checking those ends is exact. The events
+    around them are read by time, whenever they were committed, so a window whose events committed in several
+    passes is checked in full by the pass that reads the last of them.
+
+    `key(e)` groups the events (an address, an account, an error signature); only keys of fresh events are checked,
+    since a window with no new event in it was checked when its last event was read. `value(e)` says what to count
+    distinct (an account, an address); without it each event counts. Returns, per key and per hour the window ends
+    in, the window with the most: (key, end, events), for the caller's threshold. Reading more than WINDOW_LIMIT
+    events around them marks the rule as capped."""
+    timed = [(t, e) for e in fresh if (t := _when(e)) is not None and key(e) is not None]
+    if not timed:
+        return []
+    keys = {key(e) for _, e in timed}
+    first, last = min(t for t, _ in timed), max(t for t, _ in timed)
+    hi = min(last + window, p.now)
+    around = await p.db[collection].find({**flt, "at": {"$gte": _iso(first - window), "$lte": _iso(hi)}}, {"_id": 0}) \
+        .sort("at", 1).to_list(WINDOW_LIMIT)
+    if len(around) >= WINDOW_LIMIT:
+        p.capped.add(p.rule)
+    by_key: dict = {}
+    for e in around:
+        k, t = key(e), _when(e)
+        if k in keys and t is not None:
+            by_key.setdefault(k, []).append((t, e))
+    reach: dict = {}  # per key: the periods in which a window's end makes it contain a fresh event
+    for t, e in timed:
+        reach.setdefault(key(e), []).append((t, min(t + window, hi)))
+    best: dict = {}
+    for k, events in by_key.items():
+        events.sort(key=lambda x: x[0])
+        counts: dict = {}
+        lo = 0
+        for i, (end, e) in enumerate(events):  # each event is a possible end; slide the start along with it
+            v = value(e) if value else e.get("id") or i
+            counts[v] = counts.get(v, 0) + 1
+            while events[lo][0] < end - window:
+                old = value(events[lo][1]) if value else events[lo][1].get("id") or lo
+                counts[old] -= 1
+                if not counts[old]:
+                    del counts[old]
+                lo += 1
+            if not any(a <= end <= b for a, b in reach.get(k, ())):
+                continue
+            slot = (k, _bucket(end, 1))
+            if slot not in best or len(counts) > best[slot][0]:
+                best[slot] = (len(counts), end, [x for _, x in events[lo:i + 1]])
+    return [(k, end, es) for (k, _), (_, end, es) in best.items()]
+
+
+def _late_note(p: Pass, end: datetime, window: timedelta) -> str:
+    """Said on a finding whose window ended well before this pass: its events were recorded late, or scans were not
+    running at the time."""
+    if end >= p.now - window:
+        return ""
+    return (f" The window ended at {end.strftime('%Y-%m-%d %H:%M')} UTC: its events reached the trail late, or scans "
+            "were not running then.")
+
+
 async def failed_signins(p: Pass) -> list[dict]:
-    out = []
-    quarter = await p.audit({"event": "auth.login_failed"}, p.now - timedelta(minutes=15))
-    by_ip: dict[str, set] = {}
-    for e in quarter:
-        by_ip.setdefault(e.get("ip") or "unknown", set()).add((e.get("details") or {}).get("email") or e.get("entity_id"))
-    for ip, accounts in by_ip.items():
+    out, flt = [], {"event": "auth.login_failed"}
+    fresh = await p.audit(flt, p.since)
+    quarter, hour = timedelta(minutes=15), timedelta(hours=1)
+    for ip, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, quarter,
+                                           key=lambda e: e.get("ip") or "unknown",
+                                           value=lambda e: (e.get("details") or {}).get("email") or e.get("entity_id")):
+        accounts = {(e.get("details") or {}).get("email") or e.get("entity_id") for e in es}
         if len(accounts) >= FAILED_SIGNIN_ACCOUNTS_PER_ADDRESS:
-            out.append(_finding("signin_spray", "security", "high", f"{ip}:{_bucket(p.now, 1)}",
+            out.append(_finding("signin_spray", "security", "high", f"{ip}:{_bucket(end, 1)}",
                                 f"Failed sign-ins on {len(accounts)} accounts from one address",
                                 f"{len(accounts)} different accounts failed to sign in from {ip} in 15 minutes: "
-                                "someone may be trying one password on many accounts.", ip=ip, accounts=len(accounts)))
-    hour = await p.audit({"event": "auth.login_failed"}, p.now - timedelta(hours=1))
-    by_account: dict[str, set] = {}
-    for e in hour:
-        if e.get("entity_id"):
-            by_account.setdefault(e["entity_id"], set()).add(e.get("ip") or "unknown")
-    for user_id, ips in by_account.items():
+                                "someone may be trying one password on many accounts." + _late_note(p, end, quarter),
+                                ip=ip, accounts=len(accounts), window_end=_iso(end)))
+    for user_id, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, hour,
+                                                key=lambda e: e.get("entity_id"), value=lambda e: e.get("ip") or "unknown"):
+        ips = {e.get("ip") or "unknown" for e in es}
         if len(ips) >= FAILED_SIGNIN_ADDRESSES_PER_ACCOUNT:
-            out.append(_finding("signin_many_addresses", "security", "medium", f"{user_id}:{_bucket(p.now, 1)}",
+            out.append(_finding("signin_many_addresses", "security", "medium", f"{user_id}:{_bucket(end, 1)}",
                                 f"Failed sign-ins on one account from {len(ips)} addresses",
-                                f"User {user_id} had failed sign-ins from {len(ips)} different addresses in an hour.",
-                                user_id=user_id, addresses=len(ips)))
+                                f"User {user_id} had failed sign-ins from {len(ips)} different addresses in an hour." + _late_note(p, end, hour),
+                                user_id=user_id, addresses=len(ips), window_end=_iso(end)))
     return out
 
 
@@ -402,29 +473,31 @@ async def errors(p: Pass) -> list[dict]:
         out.append(_finding("new_error", "system", "medium", key, "An error never seen before",
                             f"{sig} ({row['count']} time(s) so far). At {first.get('where') or 'unknown'}.",
                             log_id=first.get("id"), scope=row["scope"], request_id=first.get("request_id"), count=row["count"]))
-    hour = await p.logs({"level": {"$in": ["ERROR", "CRITICAL"]}}, p.now - timedelta(hours=1))
-    by_sig: dict[str, int] = {}
-    for e in hour:
-        sig = signature(e.get("scope") or "", e.get("message") or "")
-        by_sig[sig] = by_sig.get(sig, 0) + 1
-    for sig, n in by_sig.items():
-        if n >= SAME_ERROR_AN_HOUR:
-            out.append(_finding("repeated_error", "system", "high", f"{hashlib.sha256(sig.encode()).hexdigest()[:16]}:{_bucket(p.now, 1)}",
-                                f"The same error {n} times in an hour", sig, count=n))
-    week = await p.db[governance.SYSTEM_LOG_COLLECTION].count_documents(
-        {"level": {"$in": ["ERROR", "CRITICAL"]}, "at": {"$gte": _iso(p.now - timedelta(days=7, hours=1)), "$lt": _iso(p.now - timedelta(hours=1))}})
-    average = week / (7 * 24)
-    if len(hour) >= ERROR_RISE_MIN and len(hour) > ERROR_RISE_FACTOR * max(average, 1.0):
-        out.append(_finding("error_rise", "system", "high", _bucket(p.now, 1), f"Errors are up: {len(hour)} in the last hour",
-                            f"{len(hour)} errors in the last hour against an hourly average of {average:.1f} over the 7 days before.",
-                            last_hour=len(hour), hourly_average=round(average, 1)))
-    client = await p.db[governance.SYSTEM_LOG_COLLECTION].count_documents(
-        {"scope": {"$in": ["client.web", "client.ios", "client.android"]},
-         "at": {"$gte": _iso(p.now - timedelta(hours=1)), "$lte": _iso(p.now)}})
-    if client >= CLIENT_ERRORS_AN_HOUR:
-        out.append(_finding("app_errors", "system", "medium", _bucket(p.now, 1), f"The app reported {client} errors in an hour",
-                            "Phones or browsers are reporting crashes or failed requests. Filter the System log by scope client.",
-                            count=client))
+    hour, errors_flt = timedelta(hours=1), {"level": {"$in": ["ERROR", "CRITICAL"]}}
+    for sig, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour,
+                                            key=lambda e: signature(e.get("scope") or "", e.get("message") or "")):
+        if len(es) >= SAME_ERROR_AN_HOUR:
+            out.append(_finding("repeated_error", "system", "high", f"{hashlib.sha256(sig.encode()).hexdigest()[:16]}:{_bucket(end, 1)}",
+                                f"The same error {len(es)} times in an hour", sig + _late_note(p, end, hour), count=len(es),
+                                window_end=_iso(end)))
+    for _, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour, key=lambda e: "all"):
+        if len(es) < ERROR_RISE_MIN:
+            continue
+        week = await p.db[governance.SYSTEM_LOG_COLLECTION].count_documents(
+            {**errors_flt, "at": {"$gte": _iso(end - timedelta(days=7, hours=1)), "$lt": _iso(end - hour)}})
+        average = week / (7 * 24)
+        if len(es) > ERROR_RISE_FACTOR * max(average, 1.0):
+            out.append(_finding("error_rise", "system", "high", _bucket(end, 1), f"Errors are up: {len(es)} in an hour",
+                                f"{len(es)} errors in the hour to {end.strftime('%H:%M')} UTC against an hourly average of "
+                                f"{average:.1f} over the 7 days before." + _late_note(p, end, hour),
+                                last_hour=len(es), hourly_average=round(average, 1), window_end=_iso(end)))
+    client_flt = {"scope": {"$in": ["client.web", "client.ios", "client.android"]}}
+    client = await p.logs(client_flt, p.since)
+    for _, end, es in await _windows_with(p, client, governance.SYSTEM_LOG_COLLECTION, client_flt, hour, key=lambda e: "all"):
+        if len(es) >= CLIENT_ERRORS_AN_HOUR:
+            out.append(_finding("app_errors", "system", "medium", _bucket(end, 1), f"The app reported {len(es)} errors in an hour",
+                                "Phones or browsers are reporting crashes or failed requests. Filter the System log by scope "
+                                "client." + _late_note(p, end, hour), count=len(es), window_end=_iso(end)))
     return out
 
 
@@ -513,24 +586,22 @@ async def bulk_and_destructive_changes(p: Pass) -> list[dict]:
 
 
 async def unusual_downloads(p: Pass) -> list[dict]:
-    out = []
-    day = await p.audit({"event": "api.request", "method": "GET", "actor_type": "user"}, p.now - timedelta(hours=24))
-    by_actor: dict[str, list] = {}
-    for e in day:
-        if (e.get("details") or {}).get("status", 500) < 400 and e.get("actor_id"):
-            by_actor.setdefault(e["actor_id"], []).append(e)
-    for actor_id, es in by_actor.items():
+    out, day = [], timedelta(hours=24)
+    flt = {"event": "api.request", "method": "GET", "actor_type": "user"}
+    fresh = [e for e in await p.audit(flt, p.since) if (e.get("details") or {}).get("status", 500) < 400]
+    for actor_id, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, day,
+                                                 key=lambda e: e.get("actor_id") if (e.get("details") or {}).get("status", 500) < 400 else None):
+        es = [e for e in es if (e.get("details") or {}).get("status", 500) < 400]
         if len(es) < DOWNLOADS_A_DAY:
             continue
         earlier = await p.db[governance.AUDIT_COLLECTION].count_documents(
-            {"event": "api.request", "method": "GET", "actor_id": actor_id,
-             "at": {"$gte": _iso(p.now - timedelta(days=15)), "$lt": _iso(p.now - timedelta(hours=24))}})
+            {**flt, "actor_id": actor_id, "at": {"$gte": _iso(end - timedelta(days=15)), "$lt": _iso(end - day)}})
         usual = earlier / 14
         if len(es) > DOWNLOAD_RISE_FACTOR * max(usual, 1.0):
-            out.append(_finding("downloads", "data", "medium", f"{actor_id}:{_bucket(p.now)}",
+            out.append(_finding("downloads", "data", "medium", f"{actor_id}:{_bucket(end)}",
                                 f"{es[0].get('actor_name') or 'A user'} downloaded {len(es)} documents in 24 hours",
-                                f"Their usual is about {usual:.0f} a day. Reports, exports and PDFs are counted.",
-                                actor_id=actor_id, count=len(es), usual=round(usual, 1)))
+                                f"Their usual is about {usual:.0f} a day. Reports, exports and PDFs are counted." + _late_note(p, end, day),
+                                actor_id=actor_id, count=len(es), usual=round(usual, 1), window_end=_iso(end)))
     return out
 
 
@@ -745,27 +816,12 @@ def _skipped(now: datetime) -> dict:
             "rules_capped": [], "emails_queued": 0, "emails_failed": 0}
 
 
-def _windows(rule: str, last: Optional[datetime], now: datetime) -> tuple[list[datetime], int]:
-    """The moments a rule is run at in this pass: now, and before it one per window it missed since it last ran
-    (oldest first, at most MAX_CATCH_UP). Returns them and how many missed windows were left out."""
-    step = WINDOW_STEP_S.get(rule)
-    if not step or last is None or (now - last).total_seconds() <= step * 1.5:
-        return [now], 0
-    missed = []
-    t = last + timedelta(seconds=step)
-    while t < now - timedelta(seconds=step / 2):
-        missed.append(t)
-        t += timedelta(seconds=step)
-    left_out = max(0, len(missed) - MAX_CATCH_UP)
-    return missed[left_out:] + [now], left_out
-
-
 async def scan(db, now: Optional[datetime] = None) -> dict:
     """One pass of every rule. Returns what happened (for the job log, the admin endpoint and tests)."""
     from core import notify_outbox
     now = now or datetime.now(timezone.utc)
     await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE, "audit_events", "system_logs", "users", "dealer_groups", "notify_outbox"])
-    new, failed, behind, windows_skipped = [], [], [], {}
+    new, failed, behind = [], [], []
     async with docstore.transaction(db):
         conn = docstore._TX_CONN.get()
         if not await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", f"log-scan:{db._schema}"):
@@ -781,36 +837,24 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
         state = await db[STATE].find_one({"id": "state"}, {"_id": 0}) or {}
         p = Pass(db, now, state.get("cursors") if isinstance(state.get("cursors"), dict) else None)
         p.horizon = int(snap["horizon"])
-        ran_at: dict = dict(state.get("ran_at") or {})
         for rule in RULES:
             name = rule.__name__
             p.begin(name)
             try:
-                last = datetime.fromisoformat(ran_at[name]) if ran_at.get(name) else None
-            except (ValueError, TypeError):
-                logger.warning("Log scans: the stored last run of %s can't be read; no missed windows are replayed for it", name)
-                last = None
-            moments, left_out = _windows(name, last, now)
-            try:
                 async with docstore.transaction(db):  # a savepoint: a rule that fails undoes only what it stored itself
                     fresh = []
-                    for moment in moments:  # the windows it missed since it last ran, oldest first, then now
-                        p.now = moment
-                        for f in await rule(p):
-                            try:
-                                if await raise_finding(db, f, now):
-                                    fresh.append(f)
-                            except Exception:
-                                COUNTS["store_failures"] += 1
-                                logger.error("Log scans: a finding could not be stored: %s", f.get("title"))
-                                raise
+                    for f in await rule(p):
+                        try:
+                            if await raise_finding(db, f, now):
+                                fresh.append(f)
+                        except Exception:
+                            COUNTS["store_failures"] += 1
+                            logger.error("Log scans: a finding could not be stored: %s", f.get("title"))
+                            raise
                 new.extend(fresh)
                 p.keep_places()  # the rule's places move only now: it ran, and what it found is stored
-                ran_at[name] = _iso(now)
                 if p.behind:
                     behind.append(name)
-                if left_out:
-                    windows_skipped[name] = left_out
             except Exception as e:
                 COUNTS["rule_failures"] += 1
                 failed.append(name)
@@ -823,8 +867,6 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
                              "It will read the same events again on the next pass.", rule_name=name)
                 if await raise_finding(db, f, now):
                     new.append(f)
-            finally:
-                p.now = now
         for name in behind:
             f = _finding("scan_behind", "system", "medium", f"{name}:{_bucket(now, 1)}",
                          f"A log scan rule is behind: {name.replace('_', ' ')}",
@@ -840,26 +882,19 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
                          "is lost, but alerts are delayed. Find and end the transaction.", open_since=held_since.isoformat())
             if await raise_finding(db, f, now):
                 new.append(f)
-        for name, n in windows_skipped.items():
-            f = _finding("scan_windows_skipped", "system", "medium", f"{name}:{_bucket(now)}",
-                         f"A log scan rule could not look back over everything it missed: {name.replace('_', ' ')}",
-                         f"Scans had not run for so long that {n} of its windows were left out (it replays at most "
-                         f"{MAX_CATCH_UP}). An incident that came and went inside them was not checked for.", rule_name=name, windows=n)
-            if await raise_finding(db, f, now):
-                new.append(f)
         notices = await queue_notices(db, now)
         pending_delivery = await refresh_notice_states(db, now)
         # Work this pass could not finish, so the job knows to come back (start()) and the cockpit can show it:
         # rows whose transactions were still running when the pass began (some may hold events it has to read),
         # e-mails still owed, and e-mails queued but not yet delivered.
         coverage = {"at": _iso(now), "rules": len(RULES), "failed": failed, "behind": behind, "capped": sorted(p.capped),
-                    "windows_skipped": windows_skipped, "complete": not (failed or behind or p.capped or windows_skipped),
+                    "complete": not (failed or behind or p.capped),
                     "notices_owed": notices["owed"], "notices_failed": notices["failed"], "notices_more_owed": notices["more_owed"],
                     "notices_nobody_to_send_to": notices["nobody"], "notices_pending_delivery": pending_delivery,
                     "transactions_running_at_start": int(snap["running"]), "held_back_seconds": int(held), "server": BOOT}
         unsettled = int(snap["running"])
         await db[STATE].update_one({"id": "state"}, {"$set": {
-            "last_run_at": _iso(now), "cursors": p.cursors, "ran_at": ran_at, "coverage": coverage}}, upsert=True)
+            "last_run_at": _iso(now), "cursors": p.cursors, "coverage": coverage}}, upsert=True)
     # committed: only now does this server's counter baseline move
     _BASELINE.update(p.readings)
     if notices["queued"]:
@@ -869,7 +904,7 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
         logger.log(logging.INFO if coverage["complete"] else logging.WARNING,
                    "Log scans: %d new finding(s), %d e-mail(s) queued%s", len(new), notices["queued"],
                    "" if coverage["complete"] else f"; coverage incomplete (failed {failed}, behind {behind}, "
-                   f"capped {sorted(p.capped)}, windows skipped {windows_skipped})")
+                   f"capped {sorted(p.capped)})")
     return {"at": _iso(now), "new": [{"key": f["key"], "severity": f["severity"], "title": f["title"]} for f in new],
             "rules_failed": failed, "rules_behind": behind, "rules_capped": sorted(p.capped),
             "emails_queued": notices["queued"], "emails_failed": notices["failed"], "coverage": coverage, "unsettled": unsettled}
