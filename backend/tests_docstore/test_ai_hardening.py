@@ -85,7 +85,7 @@ def test_the_subscription_serves_every_user_where_it_is_allowed(monkeypatch, fak
     assert mine == "chatgpt" and theirs == "chatgpt" and still == "openai_api"
     assert status["serves"] == "admin@example.com"
     assert "switched off" in str(off)  # the owner's own request is refused, never sent to another provider
-    assert len(fake.requests_to("/codex/responses")) == 1  # only the owner's request reached the subscription
+    assert len(fake.requests_to("/codex/responses")) == 2  # the admin's and the dealer's, nothing once switched off
 
 
 # ----------------------------------------------------------------------------- P1-2: who may act
