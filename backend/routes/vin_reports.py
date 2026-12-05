@@ -82,20 +82,21 @@ REPORT_CATALOG: list[dict[str, Any]] = [
     {
         "id": "vin_history",
         "label": "Accident & Claim History",
-        "blurb": "Kredo VIN-based accident and insurance claim history.",
+        # Blurbs are shown to dealers: what the report holds, never who supplies it (owner, 5 December 2026).
+        "blurb": "VIN-based accident and insurance claim history.",
         "supports": lambda make: True,
     },
     {
         "id": "kredo_service_history",
         "label": "Service History",
-        "blurb": "Kredo Service History (via /vehicle/outvin) — ownership, maintenance and OEM spec records.",
+        "blurb": "Ownership, maintenance and factory specification records.",
         # Service History is VIN-based across all SA-registered makes.
         "supports": lambda make: True,
     },
     {
         "id": "outvin",
         "label": "OEM Spec Decode",
-        "blurb": "Outvin multi-make OEM datacard — supports 30+ marques.",
+        "blurb": "Factory specification and options decoded from the VIN, for 30+ makes.",
         "supports": is_outvin_supported_make,
     },
     {

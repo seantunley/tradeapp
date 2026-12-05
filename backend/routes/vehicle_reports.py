@@ -196,7 +196,7 @@ async def order_submission_report(
                 {"$set": {"bimmer_spec": spec}},
             )
             result_data = spec
-            note = "Sourced live from Bimmervin (BMW factory order data)."
+            note = "BMW factory order data, decoded from the VIN."  # never the data source (owner, 5 December 2026)
             mocked = False
         elif payload.type == "mb_options":
             # Mercedes-family VIN-linked report — LIVE mbtools.com lookup.
@@ -212,7 +212,7 @@ async def order_submission_report(
                 raise HTTPException(
                     404,
                     spec.get("error")
-                    or "No Mercedes factory data available for this VIN on mbtools yet.",
+                    or "No Mercedes factory data is available for this VIN yet.",
                 )
             if spec.get("status") != "ok":
                 raise HTTPException(
@@ -228,7 +228,7 @@ async def order_submission_report(
                 {"$set": {"mb_spec": spec}},
             )
             result_data = spec
-            note = "Sourced live from mbtools.com (Mercedes-Benz factory build data)."
+            note = "Mercedes-Benz factory build data, decoded from the VIN."
             mocked = False
         elif payload.type == "outvin_spec":
             # Multi-make Outvin datacard (30+ manufacturers). Same
@@ -254,13 +254,12 @@ async def order_submission_report(
                 raise HTTPException(
                     404,
                     spec.get("error")
-                    or "No factory data available for this VIN on Outvin. "
-                    "Not all models are in their dataset yet — please try again in a few weeks.",
+                    or "No factory options are on file for this VIN yet. Nothing was charged.",
                 )
             if spec.get("status") != "ok":
                 raise HTTPException(
                     502,
-                    spec.get("error") or "Could not fetch Outvin vehicle specification — please try again.",
+                    spec.get("error") or "The factory options report couldn't be fetched. Please try again.",
                 )
 
             # Mirror onto the submission so the valuation PDF and the mobile
@@ -272,7 +271,7 @@ async def order_submission_report(
             )
             result_data = spec
             mkname = (spec.get("make") or sub.get("make_name") or "Vehicle").strip()
-            note = f"Sourced live from Outvin ({mkname} OEM VIN datacard)."
+            note = f"{mkname} factory options, decoded from the VIN."
             mocked = False
         elif payload.type == "landrover_osh":
             # Live JLR Online Service History scrape. Same failure contract
@@ -292,7 +291,7 @@ async def order_submission_report(
                 {"$set": {"landrover_osh": spec}},
             )
             result_data = spec
-            note = "Sourced live from osh.landrover.com (JLR Online Service History)."
+            note = "Online service history for this VIN."
             mocked = False
         elif payload.type == "porsche_vin":
             # Porsche VIN Decode — pure rule-based, zero external calls.

@@ -169,7 +169,9 @@ def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": -1}
     monkeypatch.setattr(outvin, "_fetch_raw", unreachable)
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
-    assert spec["error"] == "OutVIN couldn't be reached just now. Nothing was charged. Try again in a few minutes."
+    assert spec["error"] == ("The factory options report couldn't be fetched just now. Nothing was charged. "
+                             "Try again in a few minutes.")
+    assert "outvin" not in spec["error"].lower()  # dealers never see the vendor's name
 
 
 def test_every_admin_route_refuses_dealers(monkeypatch):
