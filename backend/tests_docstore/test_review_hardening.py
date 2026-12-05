@@ -187,6 +187,8 @@ def test_pdf_text_is_not_markup_and_errors_say_nothing(monkeypatch):
             raise RuntimeError("<para>secret internals</para>")
         from routes import submission_pdfs
         monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", boom)
+        # Changed, so a new version is built (an unchanged car is served its stored copy, #383).
+        await db.submissions.update_one({"id": sid}, {"$set": {"mileage": 12345}})
         failed = await api.get(f"/api/submissions/{sid}/valuation.pdf", headers=a)
         return stored["colour"], typed.status_code, "‹font" in text, legacy.status_code, failed.status_code, failed.text
 
