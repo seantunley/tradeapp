@@ -12,7 +12,7 @@ import { FontGate, useWide } from "./parts";
 
 const CELLS: [string, string, string][] = [
   ["01", "Verified dealers", "Every dealership is checked before it can trade."],
-  ["02", "TradeAPP valuation", "A trade range on every car, with TransUnion values alongside."],
+  ["02", "TransUnion valuation", "Every car is valued at its TransUnion trade value when you submit it."],
   ["03", "Blind cover", "Dealers bid without seeing each other. You see them all."],
   ["04", "Know the vehicle", "VIN-linked accident, ownership and recall checks."],
 ];
@@ -37,7 +37,7 @@ function Why() {
             Trade with confidence.
           </Text>
           <Text style={[body(400), { fontSize: 17, lineHeight: 26.35, maxWidth: 620, color: t.muted }]}>
-            {"A valuation from TradeAPP, then blind covers from verified dealers. You see every number; they never see each other's."}
+            {"A TransUnion trade value, then blind covers from verified dealers. You see every number; they never see each other's."}
           </Text>
         </View>
         <View style={[s.cells, { borderColor: t.divider, flexDirection: wide ? "row" : "column", marginTop: 24, marginHorizontal: pad, marginBottom: pad }]}>

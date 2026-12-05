@@ -115,6 +115,7 @@ def test_cold_start_budget_and_production_reversal(monkeypatch):
         state = AsyncMock(return_value=("writable", "present"))
         monkeypatch.setattr(ops_readiness, "_database_state", state)
         monkeypatch.setattr(ops_readiness, "STATE", {"started": True, "draining": False})
+        monkeypatch.setattr(ops_readiness, "CACHE_S", 0)  # each check asks the database (no reuse)
         budgets = []
         async def wait_for(coro, timeout):
             budgets.append(timeout)

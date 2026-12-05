@@ -21,6 +21,7 @@ from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, co
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
 from models.submission import VehicleSubmission
+from services import tu_valuation
 from services.submission_builder import _build_submission_doc, next_version_reference
 
 router = APIRouter()
@@ -73,6 +74,8 @@ async def create_submission(
     )
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
+    # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
+    doc.update(await _valued(doc, payload.tu_quote_id, current))
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -81,6 +84,7 @@ async def create_submission(
             await db.submissions.insert_one(doc)
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
+            await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
     except DuplicateKeyError:
         if not idempotency_key:
             raise
@@ -89,6 +93,15 @@ async def create_submission(
     doc.pop("_id", None)
     notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
+
+
+async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
+    """The TransUnion valuation fields (services/tu_valuation), or 409 when the quote the dealer accepted can't be
+    used for this car: they were shown a value, so the car is never saved without one behind their back."""
+    try:
+        return await tu_valuation.value(doc, quote_id, current["id"])
+    except tu_valuation.QuoteRefused as e:
+        raise HTTPException(409, str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -209,6 +222,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc["replaces_id"] = original["id"]
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
+    doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
     async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
 

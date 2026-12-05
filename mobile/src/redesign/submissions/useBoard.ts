@@ -8,6 +8,7 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useChangeWatch } from "../useChangeWatch";
 import { card, quickBody, quickQuestion, type Row } from "./board";
 
 const confirm = (question: string) => dialog.confirm({ title: "Record the outcome", message: question, confirmLabel: "Record" });
@@ -43,6 +44,7 @@ export function useBoard() {
   }, []);
   useEffect(() => { ctxRef.current = ctx; }, [ctx]); // before the reload below, which reads it
   useFocusEffect(useCallback(() => { load(); return () => { loads.current++; }; }, [load]));
+  useChangeWatch(load); // covers and changes show without a refresh (#332)
   const seen = useRef(false);
   useEffect(() => {
     if (seen.current) load(); // another user or acting dealership: the focus load above covered the first one

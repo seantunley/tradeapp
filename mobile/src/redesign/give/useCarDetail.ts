@@ -1,10 +1,8 @@
-/** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, its terms, give or decline. */
+/** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
 import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-
-export type Terms = "subject_to_view" | "firm";
 
 /** Where a cover sits against the TransUnion values (the prototype's hint, with one trade value). */
 export function coverHint(val: number | null, trade: number | null, retail: number | null) {
@@ -26,7 +24,6 @@ export function useCarDetail(id: string | null, session = "") {
   const key = id ? `${session}#${id}` : null;
   const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any } | null>(null);
   const [val, setVal] = useState<number | null>(null);
-  const [terms, setTerms] = useState<Terms>("subject_to_view");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -42,7 +39,6 @@ export function useCarDetail(id: string | null, session = "") {
         if (!live) return;
         setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null });
         setVal(r?.my_cover?.price_zar ?? null);
-        setTerms(r?.my_cover?.terms ?? "subject_to_view");
       })
       .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car" }); });
     return () => { live = false; };
@@ -74,11 +70,11 @@ export function useCarDetail(id: string | null, session = "") {
     sub, reports: current?.reports ?? [], mine: current?.mine ?? null, loading: !!id && !current && !error, error,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? sub?.tu_values_trade ?? 0) + n)),
-    terms, setTerms, busy,
+    busy,
     /** A write is in flight (read synchronously, before `busy` has rendered). */
     pending: () => inflight.current,
     hint: coverHint(val, sub?.tu_values_trade ?? null, sub?.tu_values_retail ?? null),
-    give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val), terms }, "Couldn't give the cover") : Promise.resolve(false)),
+    give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val) }, "Couldn't give the cover") : Promise.resolve(false)),
     decline: () => write(`/api/cover/submissions/${id}/decline`, undefined, "Couldn't decline"),
   };
 }

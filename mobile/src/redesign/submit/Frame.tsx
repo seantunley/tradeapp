@@ -1,4 +1,4 @@
-/** Submit's frame (#5a): the step rail, the live summary, the phone's step strip and "Submitted for valuation" (#5a-5). */
+/** Submit's frame (#5a): the step rail, the live summary, the phone's step strip and "Submitted for cover" (#5a-5). */
 import React from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -100,9 +100,9 @@ export function Done({ model, onBack, onAnother }: { model: string | null; onBac
   return (
     <View style={s.done}>
       <View style={[s.tick, { backgroundColor: t.accent }]}><NavIcon name="check" size={30} color={t.onAccent} /></View>
-      <Text style={[heading(600), { fontSize: 44, lineHeight: 48.4, letterSpacing: -0.66, textAlign: "center", color: t.text }]}>Submitted for valuation</Text>
+      <Text style={[heading(600), { fontSize: 44, lineHeight: 48.4, letterSpacing: -0.66, textAlign: "center", color: t.text }]}>Submitted for cover</Text>
       <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, maxWidth: 480, textAlign: "center", color: t.text70 }]}>
-        {`TradeAPP is valuing your ${model || "car"} and the network can now place covers. We'll notify you as covers land.`}
+        {`Your ${model || "car"} is valued at its TransUnion trade value and the network can now place covers. We'll notify you as covers land.`}
       </Text>
       <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
         <Btn kind="primary" label="Back to Get cover" onPress={onBack} style={s.doneBtn} testID="done-back" />
