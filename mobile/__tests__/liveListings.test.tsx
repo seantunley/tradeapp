@@ -13,7 +13,7 @@ jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 const row = (variant: string, price: number, km: number, colour: string | null, exact: boolean) => ({
   year: 2019, variant, price, mileage_km: km, colour, location: "Durban", url: `https://x/${variant}/${price}`, exact,
   photo: `https://img/${price}.jpg`, transmission: "Automatic", fuel: "Petrol", body: "Sedan", seller: "A Motors",
-  note: exact ? "Good deal" : null,
+  note: exact ? "Good deal" : null, trim: variant, trim_key: variant.toLowerCase(), generation: null,
 });
 const summary = (count: number, min: number, max: number, colours: { colour: string; count: number }[]) => ({
   count, price: { min, max, avg: (min + max) / 2, median: (min + max) / 2 },
@@ -25,6 +25,7 @@ const OK = {
   derivative_summary: summary(1, 206900, 206900, [{ colour: "White", count: 1 }]),
   listings: [row("1.8 Prestige", 206900, 83115, "White", true), row("1.6 Esteem", 150000, 150000, "Silver", false),
     row("2.0 XR", 260000, 50000, "White", false)],
+  car: { trim: "1.8 Prestige", trim_key: "1.8 prestige", generation: null },
 };
 
 const { LiveListingsResults } = require("@/src/components/vehicle/LiveListingsResults");
@@ -58,12 +59,12 @@ describe("live listings results", () => {
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // same derivative only
     expect(screen.getByText("White (1)")).toBeTruthy();
     expect(screen.getByText("2019 Toyota Corolla 1.8 Prestige")).toBeTruthy(); // the card: title, specs, seller, note
-    expect(screen.getByText("83 115 km")).toBeTruthy();
+    expect(screen.getAllByText("83 115 km")).toHaveLength(4);                  // the card, and lowest/highest/average of the one shown
     expect(screen.getByText("Automatic")).toBeTruthy();
     expect(screen.getByText("A Motors · Durban")).toBeTruthy();
     expect(screen.getByText("Good deal")).toBeTruthy();
 
-    await fireEvent.press(screen.getByTestId("live-listings-scope-all"));
+    await fireEvent.press(screen.getByTestId("live-listings-trim-all"));
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(3);
     expect(screen.getByText("White (2)")).toBeTruthy();                       // most common colour, all listings
     expect(screen.getByText(/Colours: White 2 · Silver 1/)).toBeTruthy();
@@ -184,5 +185,78 @@ describe("view on site (#341)", () => {
     await fireEvent.press(await screen.findByTestId("live-listings-view-on-site"));
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(url);
     expect(screen.getByTestId("live-listings-results")).toBeTruthy();
+  });
+});
+
+describe("exact model, filters and figures (#377)", () => {
+  const { formatZAR } = require("@/src/utils/format");
+  const { applyFilters, defaultFilters, filterOptions, summarise } = require("@/src/components/vehicle/LiveListingsResults");
+  // The owner's example: a 2021 Suzuki Jimny 1.5 GLX, with GA and GL trims, a Gen 3 and a 2026 in the results.
+  const jimny = (year: number, trim: string, price: number, generation: string | null = null, n = 0) => ({
+    year, variant: trim, price, mileage_km: 40000 + n, colour: "White", location: "Durban", photo: null,
+    url: `https://www.autotrader.co.za/car-for-sale/suzuki/jimny/x/${price}`, transmission: "Manual", fuel: "Petrol",
+    body: null, seller: "A Motors", note: null, trim, trim_key: trim.toLowerCase(), generation,
+    exact: trim === "1.5 GLX" && generation === null,
+  });
+  const LISTINGS = [jimny(2021, "1.5 GLX", 300000), jimny(2021, "1.5 GLX", 320000, null, 1), jimny(2026, "1.5 GLX", 420000),
+    jimny(2021, "1.5 GL", 260000), jimny(2021, "1.5 GA", 240000), jimny(2016, "1.3", 150000, "Gen 3")];
+  const CAR = { trim: "1.5 GLX", trim_key: "1.5 glx", generation: null };
+  const JIMNY = { status: "ok", site: "AutoTrader", search_url: "https://www.autotrader.co.za/cars-for-sale/suzuki/jimny",
+    total_on_site: 6, listings: LISTINGS, car: CAR };
+  const jprops = { make: "SUZUKI", model: "JIMNY", derivative: "1.5 GLX", year: 2018, yearTo: 2026, carYear: 2021, colors: {} };
+
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+  });
+
+  test("the default view counts only this car's year, trim and generation", () => {
+    const f = defaultFilters(CAR, 2021);
+    expect(f).toEqual({ year: "2021", trim: "1.5 glx", gen: "" });
+    const shown = applyFilters(LISTINGS, f);
+    expect(shown.map((l: any) => l.price)).toEqual([300000, 320000]);          // no GL, GA, Gen 3 or 2026
+    expect(summarise(shown).price).toEqual({ min: 300000, max: 320000, avg: 310000, median: 310000 });
+  });
+
+  test("each filter lists its options with counts, given the others", () => {
+    const f = defaultFilters(CAR, 2021);
+    const label = (d: string) => filterOptions(LISTINGS, f, d).map((o: any) => `${o.label} (${o.count})`).join(" · ");
+    expect(label("year")).toBe("2026 (1) · 2021 (2) · 2016 (0)");
+    expect(label("trim")).toBe("1.5 GLX (2) · 1.5 GL (1) · 1.5 GA (1) · 1.3 (0)");
+    expect(label("gen")).toBe("Not stated (2) · Gen 3 (0)");
+  });
+
+  test("the figures are recalculated on every filter change", async () => {
+    mockApiFetch.mockResolvedValue(JIMNY);
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(2);
+    expect(screen.getAllByText(formatZAR(310000))).toHaveLength(2);              // average and median of the two
+    for (const d of ["year", "trim", "gen"]) expect(screen.getByTestId(`live-listings-filter-${d}`)).toBeTruthy();
+    expect(screen.getByText("2021 (2)")).toBeTruthy();
+    expect(screen.getByText("2026 (1)")).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("live-listings-year-all"));        // 2021 and 2026 GLX
+    expect(screen.getAllByTestId("live-listings-row")).toHaveLength(3);
+    expect(screen.getAllByText(formatZAR(420000))).toHaveLength(2);              // highest now the 2026 (band and card)
+    expect(screen.getAllByText(formatZAR(346667))).toHaveLength(1);              // average of 300, 320 and 420 thousand
+    expect(screen.queryAllByText(formatZAR(310000))).toHaveLength(0);           // the old figures are gone
+
+    await fireEvent.press(screen.getByTestId("live-listings-year-2021"));
+    await fireEvent.press(screen.getByTestId("live-listings-trim-1.5 gl"));     // GL only: never the GLX
+    expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);
+    expect(screen.getAllByText(formatZAR(260000)).length).toBeGreaterThan(0);
+
+    await fireEvent.press(screen.getByTestId("live-listings-trim-all"));
+    await fireEvent.press(screen.getByTestId("live-listings-gen-all"));
+    await fireEvent.press(screen.getByTestId("live-listings-year-all"));
+    expect(screen.getAllByTestId("live-listings-row")).toHaveLength(6);         // everything read
+    expect(screen.queryByText(/\bAI\b/)).toBeNull();
+  });
+
+  test("when no advert is this car's trim, it says so and offers the others", async () => {
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: LISTINGS.filter((l) => l.trim !== "1.5 GLX") });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findByText(/No adverts match these filters/)).toBeTruthy();
+    expect(screen.getByTestId("live-listings-trim-own")).toBeTruthy();          // "1.5 GLX (0)"
+    expect(screen.queryByTestId("live-listings-row")).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
+import { applyFilters, defaultFilters, summarise } from "@/src/components/vehicle/LiveListingsResults";
 import { siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 
 export const SITES: { site: ListingsSite; label: string }[] = [
@@ -36,8 +37,10 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
       if (!qs) continue;
       apiFetch(`/api/live-listings?${qs}`)
         .then((r: any) => {
-          const exact = r?.derivative_summary?.count ? r.derivative_summary : null;
-          const s = exact ?? r?.summary;
+          // The same default view as the listings pop-up: only this car's year, trim and generation (#377).
+          const s = r?.status === "ok" && r.car
+            ? summarise(applyFilters(r.listings || [], defaultFilters(r.car, sub?.year_of_production ?? sub?.year)))
+            : r?.summary;
           if (live) setFound((f) => ({ ...f, [site]: { price: s?.price?.median ?? null, count: r?.status === "ok" ? s?.count ?? 0 : null } }));
         })
         .catch(() => live && setFound((f) => ({ ...f, [site]: { price: null, count: null } })));
