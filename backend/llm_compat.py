@@ -132,10 +132,11 @@ class LlmChat:
         conn = chosen.get("chatgpt") or {}
         owner = conn.get("connected_by")
         expect = None
-        if chosen["provider"] == "chatgpt" and self.user_id and owner and self.user_id == owner:
-            # A subscription serves only the person who holds it (OpenAI's Sign in with ChatGPT terms): the admin
-            # who connected it, for their own requests. Everyone else stays on the API key, by design and as the
-            # cockpit says. Switched off on this server: refused plainly, never sent to another provider.
+        if chosen["provider"] == "chatgpt" and owner and (self.user_id == owner or ai_settings.subscription_enabled()):
+            # Where the subscription is allowed (development and local servers, never the commercial service,
+            # subscription_enabled), it serves every user's requests, so the owner can test every screen (owner's
+            # decision, 5 December 2026). Where it isn't, the admin who connected it is refused plainly, never sent
+            # to another provider, and everyone else stays on the API key.
             if not ai_settings.subscription_enabled():
                 raise AiUnavailable("ChatGPT subscription mode is switched off on this server. Choose the OpenAI API "
                                     "key (cockpit > AI).")
