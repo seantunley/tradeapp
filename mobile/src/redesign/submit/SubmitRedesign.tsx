@@ -61,7 +61,7 @@ export function SubmitRedesign() {
   const [sentModel, setSentModel] = useState<string | null>(null);
   const [forId, setForId] = useState(submitDealershipId);
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
-    mileage: vm.mileage, year: vm.yearOfProduction }, step === 4);
+    mileage: vm.mileage, year: vm.yearOfProduction }, step === 4, linked ?? forId ?? null); // a quote is per dealership
 
   const scroller = useRef<ScrollView>(null);
   const go = (n: Step) => { vm.setError(null); setStep(n); scroller.current?.scrollTo({ y: 0, animated: false }); };

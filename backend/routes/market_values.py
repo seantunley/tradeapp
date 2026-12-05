@@ -227,6 +227,21 @@ async def fetch_tu_values(
     if condition not in ("G", "F", "P"):
         condition = "G"
 
+    if sub is None:
+        # A pre-submit lookup (#331): the same car asked again by the same person and dealership, within the quote's
+        # life, gets the lookup already paid for; and each person has an hourly cap on fresh (paid) lookups.
+        from services import tu_valuation
+        canonical = {"user_id": current.get("id"), "dealership_id": current.get("dealership_id"), "vin": vin,
+                     "plate": reg, "mileage": mileage, "manufacture_year": manufacture_year, "condition": condition,
+                     "guide_year": payload.guide_year, "guide_month": payload.guide_month}
+        reused = await tu_valuation.recent_quote(canonical)
+        if reused:
+            return {**{k: reused.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
+                                                   "result_description", "make", "model", "derivative", "year")},
+                    "raw": None, "source": "kredo-tu-values", "fetched_at": reused.get("fetched_at"),
+                    "quote_id": reused["id"], "reused": True}
+        await tu_valuation.charge_lookup(current.get("id"))
+
     kredo = get_kredo_client()
     try:
         envelope = await kredo.tu_values(
@@ -422,7 +437,13 @@ async def fetch_tu_values(
                 "dealership_id": current.get("dealership_id"),
                 "vin": vin,
                 "plate": reg,
-                "mileage": mileage,  # a submission's quote must match it (services/tu_valuation.py, #331)
+                # The lookup's canonical inputs: a submission's quote must match them (services/tu_valuation.py, #331).
+                "mileage": mileage,
+                "manufacture_year": manufacture_year,
+                "condition": condition,
+                "guide_year": payload.guide_year,
+                "guide_month": payload.guide_month,
+                "fetched_at": fetched_at,
                 "timestamp": datetime.now(timezone.utc),
                 "result_code": result_code,
                 "result_description": result_description,

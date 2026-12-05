@@ -75,7 +75,7 @@ async def create_submission(
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
-    doc.update(await tu_valuation.value(doc, payload.tu_quote_id, current["id"]))
+    doc.update(await _valued(doc, payload.tu_quote_id, current))
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -84,6 +84,7 @@ async def create_submission(
             await db.submissions.insert_one(doc)
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
+            await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
     except DuplicateKeyError:
         if not idempotency_key:
             raise
@@ -91,19 +92,16 @@ async def create_submission(
         return {"submission": prior, "id": prior["id"], "duplicate": True}
     doc.pop("_id", None)
     notify_outbox.kick()
-    await _reward(doc)
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
 
 
-async def _reward(doc: dict) -> None:
-    """The rewards point for a valued car, which TradeAPP's pricing used to award (#331)."""
-    if doc.get("price") is None:
-        return
+async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
+    """The TransUnion valuation fields (services/tu_valuation), or 409 when the quote the dealer accepted can't be
+    used for this car: they were shown a value, so the car is never saved without one behind their back."""
     try:
-        from routes.admin_submissions import award_reward_point_for_submission
-        await award_reward_point_for_submission(doc)
-    except Exception as e:  # never fails the submit
-        logger.warning("Reward point award failed (non-blocking): %s", e)
+        return await tu_valuation.value(doc, quote_id, current["id"])
+    except tu_valuation.QuoteRefused as e:
+        raise HTTPException(409, str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +222,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc["replaces_id"] = original["id"]
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
-    doc.update(await tu_valuation.value(doc, payload.tu_quote_id, current["id"]))  # as a new car (#331)
+    doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
     async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
 
