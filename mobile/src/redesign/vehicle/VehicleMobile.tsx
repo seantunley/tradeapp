@@ -30,7 +30,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   const recon = (x.sub?.reconditioning_items || []).reduce((a: number, r: any) => a + (Number(r?.amount_zar) || 0), 0);
   const trade = x.sub?.tu_values_trade;
   const modules: { k: string; v: string; panel: Panel; onPress?: () => void }[] = [
-    { k: "TradeAPP valuation", v: x.valuation != null ? rand(x.valuation) : x.sub?.status === "declined" ? "None" : "Valuing…", panel: "valuation" },
+    { k: "Valuation", v: x.valuation != null ? rand(x.valuation) : x.sub?.status === "declined" ? "None" : "Valuing…", panel: "valuation" },
     { k: "My buy-in", v: x.buyIn.saved != null ? rand(x.buyIn.saved) : "Add", panel: "buyin" },
     { k: "Market & live listings", v: typeof trade === "number" ? randK(trade) : "—", panel: "market" },
     { k: "Condition & recon", v: rand(recon), panel: "recon" },
@@ -116,7 +116,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
 }
 
 const PANEL_TITLE: Record<Panel, string> = {
-  valuation: "TradeAPP valuation", buyin: "My buy-in", market: "Market & live listings", recon: "Condition & recon",
+  valuation: "Valuation", buyin: "My buy-in", market: "Market & live listings", recon: "Condition & recon",
   photos: "Photos", reports: "VIN reports", history: "Offer history",
 };
 

@@ -252,6 +252,26 @@ def test_hosted_development_stage_allows_the_subscription(monkeypatch):
     assert ai_settings.subscription_enabled() is False
 
 
+def test_the_startup_check_follows_the_stage(monkeypatch):
+    """The development server may use the subscription, and it serves every user there, so its startup check reports
+    nothing (it was a false "refused" on the operations dashboard). The commercial service refuses it."""
+    import asyncio
+
+    from core import config
+    from services import ai_settings
+
+    async def chatgpt():
+        return {"provider": "chatgpt"}
+    monkeypatch.setattr(ai_settings, "load", chatgpt)
+    monkeypatch.setattr(config, "IS_PRODUCTION", True)
+    monkeypatch.delenv("AI_CHATGPT_SUBSCRIPTION", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(config, "APP_STAGE", "development")
+    assert asyncio.run(ai_settings.check_deployment()) is None  # development: nothing wrong, even with no API key
+    monkeypatch.setattr(config, "APP_STAGE", "production")
+    assert "production refuses" in asyncio.run(ai_settings.check_deployment())
+
+
 def test_refreshes_before_expiry_and_reports_a_dead_sign_in(monkeypatch, fake):
     from llm_compat import UserMessage
     from services import ai_settings

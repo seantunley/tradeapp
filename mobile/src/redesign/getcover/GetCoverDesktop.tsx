@@ -20,6 +20,7 @@ import { Btn, Card, Field, Label, Tag } from "../ui";
 import { SHORT_STAGE } from "../submissions/board";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
+import { fullUrl } from "./scanLinkUrl";
 
 const STEPS = ["Vehicle · scan or type", "Service history & plans", "Condition & photos", "Recon & submit"];
 export const POLL_MS = 3000;
@@ -98,11 +99,11 @@ function useLists() {
       cars: (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && ["await", "decide"].includes(stageOf(s))),
       drafts: (drafts?.drafts ?? []) as any[],
     };
-  });
+  }, { watch: true }); // covers arriving show without a refresh (#332)
   return { cars: (data?.cars ?? []) as any[], drafts: data?.drafts ?? [] };
 }
 
-const maskPhone = (p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };
+const maskPhone =(p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };
 const draftTitle = (d: any) => d?.title || [d?.data?.year_registered, d?.data?.make, d?.data?.model].filter(Boolean).join(" ") || "your draft";
 
 /** Keyed by user and acting dealership: another one starts a fresh screen (no link, typing or lists carried over). */
@@ -129,7 +130,7 @@ function GetCover() {
       <View style={{ flex: 1, minWidth: 0, gap: 20 }}>
         <View>
           <Text style={[heading(600), { fontSize: 52, lineHeight: 52, letterSpacing: -0.78, color: t.text }]}>Get cover</Text>
-          <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, marginTop: 6, color: t.text70 }]}>Scan the disc. TradeAPP values the car and the network places blind covers.</Text>
+          <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, marginTop: 6, color: t.text70 }]}>Scan the disc. The car is valued at its TransUnion trade value and the network places blind covers.</Text>
         </View>
         <Card style={{ padding: 28, gap: 16 }}>
           <View style={[s.strip, { borderColor: t.divider }]}>
@@ -156,7 +157,7 @@ function GetCover() {
                 ) : (
                   <View style={{ gap: 6, alignItems: "center" }}>
                     <Text style={quiet}>{"No SMS was sent. Open this link on your phone, signed in:"}</Text>
-                    <Text selectable style={[mono, { fontSize: 12, textAlign: "center", color: t.text }]}>{link.url}</Text>
+                    <Text selectable style={[mono, { fontSize: 12, textAlign: "center", color: t.text }]}>{fullUrl(link.url)}</Text>
                   </View>
                 )
               ) : (

@@ -14,6 +14,7 @@ import httpx
 
 from core import economy, ops_lifecycle as lifecycle, ops_outbox
 from core.ops_telemetry import bucket_ms
+from docstore import _tls_options
 
 INSTANCE = uuid.uuid4().hex
 STARTED = datetime.now(timezone.utc)
@@ -86,8 +87,10 @@ def _url_problem(url: str) -> Optional[str]:
         ops_host, app_host = urlsplit(url), urlsplit(os.environ["DATABASE_URL"])
         if (ops_host.hostname or "").lower() == (app_host.hostname or "").lower():
             return "Economy mode requires an operations store on separate compute, not another database on the primary host."
-    if os.getenv("APP_ENV", "production").strip().lower() == "production" and "sslmode=verify-full" not in url:
-        return "In production OPS_DATABASE_URL must use sslmode=verify-full (TLS with the certificate checked)."
+    from core.config import _verified_tls  # the business database's rule: one sslmode, verify-full, no overrides
+    if os.getenv("APP_ENV", "production").strip().lower() == "production" and not _verified_tls(url):
+        return ("In production OPS_DATABASE_URL must use sslmode=verify-full (TLS with the certificate checked), once, "
+                "with no ssl, sslcert, sslkey or sslrootcert parameters.")
     return None
 
 
@@ -168,7 +171,10 @@ class OperationsStore:
             if self._economy_rejected:
                 raise SchemaOutdated(self._economy_rejected)
             if self.pool is None:
-                self.pool = await asyncpg.create_pool(url, min_size=1, max_size=2, timeout=3, command_timeout=3)
+                # In production the connection itself verifies certificate and host name, as the business database's
+                # does (docstore._tls_options): the ssl argument wins over anything the URL says.
+                self.pool = await asyncpg.create_pool(url, min_size=1, max_size=2, timeout=3, command_timeout=3,
+                                                      **_tls_options(url))
                 self.schema_problem, self.schema_checked_at = "unchecked", float("-inf")
                 async with self.pool.acquire(timeout=2) as conn:
                     self.clock_offset = await conn.fetchval("SELECT now()") - datetime.now(timezone.utc)

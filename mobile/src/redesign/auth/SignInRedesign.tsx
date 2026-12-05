@@ -38,7 +38,8 @@ function useSignIn() {
       setBusy(false);
     }
   };
-  const home = () => router.replace("/(app)");
+  // Signed in: the root layout navigates, to a scan link opened while signed out or home (one owner, #337).
+  const home = () => undefined;
   const signIn = () => {
     if (inFlight.current) return;
     if (!email.trim() || !password) return setError("Enter your email and password.");

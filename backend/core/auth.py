@@ -217,6 +217,8 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
         raise HTTPException(401, "Invalid token")
+    from core import live_changes
+    fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
@@ -244,6 +246,8 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         await attach_group(user, acting, writing)
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv")}
     governance.set_actor(user)
+    if decoded.get("typ") != "download":
+        live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
     return user, decoded
 
 
