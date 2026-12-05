@@ -21,6 +21,6 @@ def test_every_api_response_is_private_and_not_stored(monkeypatch):
         }
 
     out = run(monkeypatch, scenario)
-    assert out["cookie"].status_code == 200 and out["cookie"].json()["id"] == "sub-b"  # really the dealer's record
+    assert out["cookie"].status_code == 200 and out["cookie"].json()["submission"]["id"] == "sub-b"  # really the dealer's record
     for name, res in out.items():
         assert res.headers.get("cache-control") == NO_STORE, (name, res.status_code, res.headers.get("cache-control"))
