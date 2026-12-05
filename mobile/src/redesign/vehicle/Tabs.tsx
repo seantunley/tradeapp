@@ -131,7 +131,7 @@ export function ReportsTab({ rows }: { rows: ReportRow[] }) {
 
 export function HistoryTab({ history }: { history: any[] }) {
   const t = useTokens();
-  const rows = history.length ? history : [{ at: null, comment: "No TradeAPP offer history yet", new_price: null }];
+  const rows = history.length ? history : [{ at: null, comment: "No valuation history yet", new_price: null }];
   return (
     <View>
       {rows.map((h, i) => (

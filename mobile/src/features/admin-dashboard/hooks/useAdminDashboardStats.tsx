@@ -7,10 +7,10 @@ import { useAuth } from "@/src/context/AuthContext";
 import { formatZAR } from "@/src/utils/format";
 import { type Submission } from "@/src/features/admin-dashboard/types";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
-import type { useAdminPricingActions } from "@/src/features/admin-dashboard/hooks/useAdminPricingActions";
+import type { useAdminSubmissionActions } from "@/src/features/admin-dashboard/hooks/useAdminSubmissionActions";
 
 /** Month-to-date figures and dealer deal outcomes. */
-export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboardData> & ReturnType<typeof useAdminPricingActions>) {
+export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboardData> & ReturnType<typeof useAdminSubmissionActions>) {
   const {
     view,
     subs,

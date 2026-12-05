@@ -20,8 +20,8 @@ export const STAGE_LABEL: Record<Stage, string> = { await: "Awaiting valuation",
 export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other"];
 
 /**
- * Stages as the prototype draws them (#1e: a car still being valued stays under Awaiting valuation even with a
- * cover in): awaiting while TradeAPP values it, your call once valued or declined, then the outcome.
+ * Stages as the prototype draws them. A car is valued at its TransUnion trade value when it is submitted (#331), so
+ * it starts at your call; only a legacy pending car shows Awaiting valuation (even with a cover in, #1e). Then the outcome.
  */
 export function stageOf(sub: any, _coverCount?: number): Stage {
   if (sub?.deal?.done === true) return "done";
@@ -59,15 +59,15 @@ export const metaLine = (sub: any) =>
 /** TransUnion gives one trade and one retail value. */
 export function marketLine(sub: any) {
   const v = valuationOf(sub);
-  const parts = [v != null ? `TradeAPP valuation ${rand(v)}` : null,
+  const parts = [v != null ? `Valuation ${rand(v)}` : null,
     typeof sub?.tu_values_trade === "number" ? `trade ${rand(sub.tu_values_trade)}` : null,
     typeof sub?.tu_values_retail === "number" ? `retail ${rand(sub.tu_values_retail)}` : null];
   return parts.filter(Boolean).join(" · ");
 }
 
 export function validLine(sub: any, now = Date.now()) {
-  if (sub?.status === "declined") return "TradeAPP could not value this vehicle";
-  if (sub?.status !== "priced") return "TradeAPP is still valuing it";
+  if (sub?.status === "declined") return "No valuation for this vehicle";
+  if (sub?.status !== "priced") return "Awaiting valuation";
   const n = daysLeft(sub?.valuation_valid_until, now);
   if (n == null) return "";
   return n > 0 ? `Valuation valid ${n} more day${n === 1 ? "" : "s"}` : "Valuation has expired";
@@ -85,7 +85,7 @@ export function steps(sub: any, covers: Cover[], stage: Stage) {
 
 /** "+R 8 000 vs valuation" (long) or "+R 8k" (short). */
 export function versus(price: number, valuation: number | null, short = false) {
-  if (valuation == null) return short ? "" : "No TradeAPP valuation";
+  if (valuation == null) return short ? "" : "No TransUnion valuation";
   const d = price - valuation;
   const sign = d >= 0 ? "+" : "−";
   return short ? `${sign}${randK(Math.abs(d))}` : `${sign}${rand(Math.abs(d))} vs valuation`;

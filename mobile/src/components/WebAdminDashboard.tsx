@@ -24,7 +24,6 @@ import { type Bucket, type CockpitView } from "@/src/features/admin-dashboard/ty
 import { _resolveSubMmCode, PHOTO_ORDER, fmtZar, formatReportName } from "@/src/features/admin-dashboard/helpers";
 import { HeroPill, DetailRow } from "@/src/features/admin-dashboard/DetailCells";
 import { useWebAdminDashboard } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import { PriceUpdateModal } from "@/src/features/admin-dashboard/sections/PriceUpdateModal";
 import { SubmissionRightRail } from "@/src/features/admin-dashboard/sections/SubmissionRightRail";
 import { SubmissionActions } from "@/src/features/admin-dashboard/sections/SubmissionActions";
 import { SubmissionCoversAndPricing } from "@/src/features/admin-dashboard/sections/SubmissionCoversAndPricing";
@@ -128,10 +127,6 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
         current={selected as any}
         matches={vinMatches}
       />
-
-      {/* Update-Price modal — REQUIRES a rationale comment so every
-          price change is properly audit-logged in price_history. */}
-      <PriceUpdateModal screen={screen} />
 
       <ConditionRatingInfoModal
         visible={conditionInfoOpen}

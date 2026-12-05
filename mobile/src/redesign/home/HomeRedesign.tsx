@@ -106,7 +106,7 @@ function Desktop() {
         <Text style={[heading(600), { fontSize: 64, lineHeight: 64, marginTop: 8, letterSpacing: -0.96, color: t.text }]}>Get cover. Give cover.</Text>
       </View>
       <View style={{ flexDirection: "row", gap: 24 }}>
-        {door("up", "Get cover", "Scan the licence disc or upload a photo of it. TradeAPP values the car and dealers place blind covers.",
+        {door("up", "Get cover", "Scan the licence disc or upload a photo of it. The car is valued at its TransUnion trade value and dealers place blind covers.",
           <Btn kind="primary" size={18} label="Scan licence disc" onPress={() => router.push("/get-cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/get-cover")}
         {c.agent ? door("downArrow", "Give cover", "See cars waiting for cover and place your blind number.",
           <Btn size={18} label="Open cover queue" onPress={() => router.push("/cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/cover")

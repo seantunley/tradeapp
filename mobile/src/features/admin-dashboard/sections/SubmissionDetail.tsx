@@ -76,7 +76,7 @@ export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
           </Card>
         )
       ) : null}
-      {/* Narrow layouts have no right rail, so the price offer sits at the end here. */}
+      {/* Narrow layouts have no right rail, so the valuation sits at the end here. */}
       <SubmissionActions screen={screen} />
     </View>
   );
