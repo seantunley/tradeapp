@@ -142,7 +142,7 @@ def sanitize(value: Any, depth: int = 0) -> Any:
         return items + ([f"[{len(value) - 200} more items]"] if len(value) > 200 else [])
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
-    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+    if isinstance(value, str) and _JSON_LIKE.match(value):
         value = _sanitize_json_text(value, depth)
     if isinstance(value, str) and len(value) > MAX_VALUE_CHARS:
         return value[:200] + f"… [{len(value)} characters]"
@@ -151,17 +151,22 @@ def sanitize(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
-_JSON_PAIR = re.compile(r'"([^"\\]{1,64})"(\s*:\s*)("(?:[^"\\]|\\.)*"|[^,{}\[\]\s"]+)')
+MAX_JSON_TEXT = 1_000_000  # characters parsed at most; a longer JSON-looking string is withheld whole
+# An object or a list of objects, strings or lists: text that can carry keys. "[draft] see {ref}" or "[1, 2]" can't.
+# A Python dict written as text ({'OwnerID': ...}) looks the same and, not being JSON, is withheld.
+_JSON_LIKE = re.compile(r'''\s*(\{\s*["'}]|\[\s*[\[{"'])''')
 
 
 def _sanitize_json_text(text: str, depth: int) -> str:
     """JSON kept as a string (a vendor callback, a report payload) gets the same key rules as a dict, so an owner's
-    ID inside it isn't kept either (DS-01). Text that doesn't parse (cut short) has its "key": value pairs checked."""
+    ID inside it isn't kept either (DS-01). Fails closed: text that looks like JSON but doesn't parse (cut short,
+    broken, too deep) or is too long to parse is withheld whole, since its keys can't be checked."""
+    if len(text) > MAX_JSON_TEXT:
+        return f"[JSON text withheld: {len(text)} characters]"
     try:
         parsed = json.loads(text)
-    except ValueError:
-        return _JSON_PAIR.sub(lambda m: f'"{m.group(1)}"{m.group(2)}"[REDACTED]"' if SENSITIVE_KEY.search(m.group(1))
-                              else m.group(0), text)
+    except (ValueError, RecursionError):
+        return f"[unparsed JSON text withheld: {len(text)} characters]"
     clean = sanitize(parsed, depth + 1)
     return text if clean == parsed else json.dumps(clean)
 
@@ -214,12 +219,23 @@ SCRUBBED = "sec03_scrubbed"
 
 async def scrub_history(db) -> int:
     """SEC-03: users and dealerships entries written before ID and bank numbers were redacted can hold them.
-    Re-sanitizes them in place, once each (marked). Returns how many it rewrote."""
+    Re-sanitizes them in place, once each (marked). Returns how many it rewrote.
+
+    Never stops start-up: where the trail refuses the rewrite (the append-only guard of #284, a role without UPDATE),
+    it warns once and leaves the rest unmarked for a maintenance run (core.audit_integrity.maintenance, #303)."""
     done = 0
     query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
-    for e in await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None):
+    entries = await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None)
+    for i, e in enumerate(entries):
         fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
-        await db[AUDIT_COLLECTION].update_one({"id": e["id"]}, {"$set": {**fixed, SCRUBBED: True}})
+        try:
+            await db[AUDIT_COLLECTION].update_one({"id": e["id"]}, {"$set": {**fixed, SCRUBBED: True}})
+        except Exception as exc:  # the warning below says so; start-up goes on
+            logging.getLogger("governance").warning(
+                "Audit trail: the trail refused the SEC-03 re-redaction of older entries (%s); %d left as they are "
+                "until a maintenance run redacts them (core.audit_integrity.maintenance, #303).",
+                type(exc).__name__, len(entries) - i)
+            break
         done += any(fixed[k] != e[k] for k in fixed)
     if done:
         logging.getLogger("governance").info("Audit trail: redacted ID/bank values in %d older entries (SEC-03)", done)
