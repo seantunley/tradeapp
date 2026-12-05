@@ -46,7 +46,7 @@ export function useCounts() {
     // The queue is cut at the server's limit (#218): then the count is "at least", shown as N+.
     return { need, waiting: agent ? ((queue?.submissions ?? []).length as number) : null, cut: !!queue?.truncated,
       needCut: !!mine?.truncated };
-  });
+  }, { watch: true }); // the counts follow new cars and covers (#332)
   const acting = useActingDealership();
   const n = data?.need ?? null, w = data?.waiting ?? null;
   // A list cut at the server's limit gives "at least": N+, and an empty cut list is incomplete, never "none".
@@ -106,7 +106,7 @@ function Desktop() {
         <Text style={[heading(600), { fontSize: 64, lineHeight: 64, marginTop: 8, letterSpacing: -0.96, color: t.text }]}>Get cover. Give cover.</Text>
       </View>
       <View style={{ flexDirection: "row", gap: 24 }}>
-        {door("up", "Get cover", "Scan the licence disc or upload a photo of it. TradeAPP values the car and dealers place blind covers.",
+        {door("up", "Get cover", "Scan the licence disc or upload a photo of it. The car is valued at its TransUnion trade value and dealers place blind covers.",
           <Btn kind="primary" size={18} label="Scan licence disc" onPress={() => router.push("/get-cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/get-cover")}
         {c.agent ? door("downArrow", "Give cover", "See cars waiting for cover and place your blind number.",
           <Btn size={18} label="Open cover queue" onPress={() => router.push("/cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/cover")

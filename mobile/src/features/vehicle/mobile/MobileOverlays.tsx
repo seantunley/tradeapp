@@ -3,12 +3,11 @@ import { toast } from "@/src/components/feedback/toast";
 import CoverPlacementBar from "@/src/components/vehicle/CoverPlacementBar";
 import AssignSuppliersModal from "@/src/components/vehicle/modals/AssignSuppliersModal";
 import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
-import { PriceModal, DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
+import { DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
 import { apiFetch } from "@/src/api";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
 import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal";
 import LiveListingsModal from "@/src/components/vehicle/modals/LiveListingsModal";
-import { formatZAR } from "@/src/utils/format";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
@@ -29,10 +28,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     orderingReportType,
     setViewingReport,
     setConfirmReport,
-    setPriceInput,
-    setNotesInput,
-    setChangeCommentInput,
-    setPriceModal,
     setDeclineModal,
     declining,
     setAssignSuppliersOpen,
@@ -50,12 +45,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     kbHeight,
     carouselIdx,
     conditionInfoOpen,
-    priceModal,
-    priceInput,
-    notesInput,
-    changeCommentInput,
-    submittingPrice,
-    handleOfferPrice,
     declineModal,
     declineNote,
     setDeclineNote,
@@ -179,25 +168,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
       <ConditionRatingInfoModal
         visible={conditionInfoOpen}
         onClose={() => setConditionInfoOpen(false)}
-      />
-
-      {/* Admin price / update-price modal */}
-      <PriceModal
-        visible={priceModal}
-        sub={sub}
-        priceInput={priceInput}
-        notesInput={notesInput}
-        changeCommentInput={changeCommentInput}
-        submitting={submittingPrice}
-        onPriceInputChange={setPriceInput}
-        onNotesInputChange={setNotesInput}
-        onChangeCommentInputChange={setChangeCommentInput}
-        onClose={() => setPriceModal(false)}
-        onSubmit={handleOfferPrice}
-        formatZAR={formatZAR}
-        formatMoneyString={formatMoneyString}
-        colors={colors}
-        styles={styles}
       />
 
       {/* Admin decline modal */}

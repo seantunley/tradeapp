@@ -5,7 +5,7 @@ import { stageOf, titleOf, type Stage } from "../vehicle/model";
 export type Row = Record<string, any>;
 
 export const COLUMNS: { key: Stage; label: string; hint: string }[] = [
-  { key: "await", label: "Awaiting valuation", hint: "TradeAPP is valuing" },
+  { key: "await", label: "Awaiting valuation", hint: "Not valued yet" },
   { key: "decide", label: "Your call", hint: "Offers are in. Record what happened." },
   { key: "done", label: "Deal done", hint: "Sold to a dealer" },
   { key: "nodeal", label: "No deal", hint: "Closed without a trade" },
@@ -30,7 +30,7 @@ export function card(s: Row) {
   const open = stage === "await" || stage === "decide";
   const best = open ? s.top_cover_zar : s.highest_cover_zar;
   const by = open ? s.top_cover_by : s.highest_cover_by;
-  const line2 = stage === "await" ? (n ? `${plural(n, "cover")} in · TradeAPP valuing` : "TradeAPP valuing")
+  const line2 = stage === "await" ? (n ? `${plural(n, "cover")} in · Awaiting valuation` : "Awaiting valuation")
     : stage === "decide" ? `${price ? `Valuation ${rand(price)}` : "No valuation"} · ${plural(n, "cover")}`
       : stage === "done" ? `Sold to ${soldTo(s)}${s.deal?.sale_price_zar ? ` · ${rand(s.deal.sale_price_zar)}` : ""}`
         : s.deal?.no_deal_reason || "No deal";

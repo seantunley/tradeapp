@@ -1,0 +1,93 @@
+"""Readiness is public, so a burst of calls must not become a burst of database work (5 December 2026 assessment,
+item 1): concurrent calls share one check, a recent answer is reused for CACHE_S, a caller that goes away doesn't
+cancel the check for the others, and draining is never answered from the cache. /live never touches the database."""
+import asyncio
+
+import pytest
+
+
+@pytest.fixture
+def r(monkeypatch):
+    from core import ops_readiness
+    monkeypatch.setattr(ops_readiness, "STATE", {"started": True, "draining": False})
+    monkeypatch.setattr(ops_readiness, "_last", None)
+    monkeypatch.setattr(ops_readiness, "_inflight", None)
+    monkeypatch.setattr(ops_readiness, "CACHE_S", 60)
+    calls = []
+
+    async def state():
+        calls.append(1)
+        await asyncio.sleep(0.05)
+        return "writable", "present"
+    monkeypatch.setattr(ops_readiness, "_database_state", state)
+    monkeypatch.setattr(ops_readiness, "calls", calls, raising=False)
+    return ops_readiness
+
+
+def test_a_burst_shares_one_database_check_and_reuses_it(r):
+    async def go():
+        burst = await asyncio.gather(*(r.check() for _ in range(50)))
+        again = await r.check()
+        return burst, again
+
+    burst, again = asyncio.run(go())
+    assert all(b["ready"] for b in burst) and again["ready"]
+    assert len(r.calls) == 1
+
+
+def test_the_answer_expires_and_a_failure_is_not_kept_forever(r, monkeypatch):
+    monkeypatch.setattr(r, "CACHE_S", 0.1)
+
+    async def down():
+        r.calls.append(1)
+        raise ConnectionError("database down")
+
+    async def go():
+        first = await r.check()
+        monkeypatch.setattr(r, "_database_state", down)
+        cached = await r.check()        # within CACHE_S: the earlier answer
+        await asyncio.sleep(0.15)
+        failed = await r.check()        # expired: asked again, and the failure is reported
+        return first, cached, failed
+
+    first, cached, failed = asyncio.run(go())
+    assert first["ready"] and cached["ready"]
+    assert not failed["ready"] and failed["checks"]["database"] == "unreachable"
+    assert len(r.calls) == 2
+
+
+def test_a_cancelled_caller_does_not_cancel_the_shared_check(r):
+    async def go():
+        leaving = asyncio.ensure_future(r.check())
+        staying = asyncio.ensure_future(r.check())
+        await asyncio.sleep(0.01)
+        leaving.cancel()
+        return await staying, leaving.cancelled()
+
+    stayed, cancelled = asyncio.run(go())
+    assert cancelled and stayed["ready"] and len(r.calls) == 1
+
+
+def test_draining_and_startup_override_a_cached_success(r):
+    async def go():
+        assert (await r.check())["ready"]
+        r.STATE["draining"] = True
+        draining = await r.check()
+        r.STATE.update(draining=False, started=False)
+        starting = await r.check()
+        return draining, starting
+
+    draining, starting = asyncio.run(go())
+    assert not draining["ready"] and draining["checks"]["draining"] is True
+    assert not starting["ready"] and starting["checks"]["started"] is False
+    assert len(r.calls) == 1
+
+
+def test_live_answers_while_the_database_is_down(r, monkeypatch):
+    from fastapi import Response
+    from routes import operations
+
+    async def down():
+        raise ConnectionError("database down")
+    monkeypatch.setattr(r, "_database_state", down)
+    assert asyncio.run(operations.live(Response())) == {"status": "alive"}

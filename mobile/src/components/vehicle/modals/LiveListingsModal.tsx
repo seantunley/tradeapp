@@ -46,6 +46,7 @@ export function LiveListingsModal({
 }: LiveListingsModalProps) {
   const { width, height } = useWindowDimensions();
   const wide = width >= 900;
+  const phone = width < 600; // phone width: the site tabs show their logos only, no truncated names
   const styles = useMemo(() => makeStyles(colors, wide), [colors, wide]);
   const maxBodyHeight = Math.round(height * (wide ? 0.8 : 0.78));
   const tab = TABS.find((t) => t.site === brand) ?? TABS[0];
@@ -65,12 +66,15 @@ export function LiveListingsModal({
                   onPress={() => onBrandChange(t.site)}
                   activeOpacity={0.85}
                   accessibilityRole="tab"
+                  accessibilityLabel={t.label}
                   accessibilityState={{ selected: brand === t.site }}
                 >
-                  <Image source={SITE_META[t.site].logo} style={styles.tabLogo} resizeMode="contain" />
-                  <Text numberOfLines={1} style={[styles.brandTabTxt, brand === t.site && styles.brandTabTxtActive]}>
-                    {t.label}
-                  </Text>
+                  <Image source={SITE_META[t.site].logo} style={[styles.tabLogo, phone && styles.tabLogoPhone]} resizeMode="contain" />
+                  {phone ? null : (
+                    <Text numberOfLines={1} style={[styles.brandTabTxt, brand === t.site && styles.brandTabTxtActive]}>
+                      {t.label}
+                    </Text>
+                  )}
                 </TouchableOpacity>
               ))}
             </View>
@@ -165,6 +169,7 @@ const makeStyles = (colors: any, wide: boolean) =>
       borderRadius: 5,
       backgroundColor: "#FFFFFF",
     },
+    tabLogoPhone: { width: 28, height: 28, borderRadius: 6 },
     brandTabTxt: {
       color: colors.textSecondary,
       fontSize: 12,

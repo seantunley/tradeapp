@@ -27,6 +27,7 @@ export type Submission = {
   status: "pending" | "priced" | "declined";
   bucket?: "incoming" | "priced" | "archived";
   price: number | null;
+  price_source?: string | null; // "transunion" for a car valued at submit (#331)
   priced_at?: string | null;
   created_at: string;
   factory_warranty?: boolean;

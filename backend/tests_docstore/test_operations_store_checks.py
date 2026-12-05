@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `
 
 def test_ready_proves_a_write_and_rechecks_a_drain(monkeypatch):
     from core import ops_readiness as r
+    monkeypatch.setattr(r, "CACHE_S", 0)  # each check asks the database (reuse: test_readiness_shared.py)
 
     async def scenario(api, tokens, db):
         monkeypatch.setitem(r.STATE, "started", True)

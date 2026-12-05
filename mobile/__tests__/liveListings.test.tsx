@@ -158,3 +158,31 @@ describe("live listings: review hardening (PR #60)", () => {
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://www.cars.co.za/usedcars/");
   });
 });
+
+describe("view on site (#341)", () => {
+  const WebBrowser = require("expo-web-browser");
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+    WebBrowser.openBrowserAsync.mockClear();
+  });
+
+  test("Cars.co.za is link-only: no results or retry, its own search opens in the in-app browser", async () => {
+    const url = "https://www.cars.co.za/usedcars/?make_model=Suzuki%5BJimny%5D&year=2018-2026";
+    mockApiFetch.mockResolvedValue({ status: "link", site: "Cars.co.za", search_url: url });
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    await fireEvent.press(await screen.findByTestId("live-listings-view-on-site"));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(url);
+    expect(screen.getByTestId("live-listings-link-only")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+    expect(screen.queryByTestId("live-listings-results")).toBeNull();
+  });
+
+  test("a site that is read keeps its results and adds View on site", async () => {
+    const url = "https://www.autotrader.co.za/cars-for-sale/toyota/corolla";
+    mockApiFetch.mockResolvedValue({ ...OK, site: "AutoTrader", search_url: url });
+    await render(<LiveListingsResults site="autotrader" {...props} />);
+    await fireEvent.press(await screen.findByTestId("live-listings-view-on-site"));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(url);
+    expect(screen.getByTestId("live-listings-results")).toBeTruthy();
+  });
+});
