@@ -517,7 +517,8 @@ async def shutdown_db_client():
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
-    from services import live_listings_net
+    from services import live_listings_net, market_listings
+    await market_listings.shutdown()  # stores under way cancelled and joined: each advert rolls back whole (#345)
     await live_listings_net.aclose()
     await client._pool.close()
 

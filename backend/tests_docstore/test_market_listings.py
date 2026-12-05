@@ -1,7 +1,11 @@
-"""#345: the vehicle market database. One record per advert however often it is read, price and mileage history only
-on change, the same car on two sites kept as two records linked by a fingerprint, the gone sweep, the re-check adding
-only new adverts, nothing stored while live listings are off, and no seller details stored. Never calls the sites."""
-from collections import OrderedDict, deque
+"""#345: the vehicle market database. One record per advert however often (and however concurrently) it is read, with
+price and mileage history only on change; an older observation never overwrites a newer one and a failure leaves no
+half-written advert; the same car on two sites is two records linked by a fingerprint; "gone" only when a complete
+read no longer shows the advert; the re-check adds only new adverts, a bounded page at a time, never on a link-only
+site; nothing is stored unless both switches are on; only the car's own dealership saves its search; no seller details,
+bounded histories, retention; stores are cancelled and joined at shutdown. Never calls the sites."""
+import asyncio
+from collections import Counter, OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,6 +16,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `
 CZ = "https://www.cars.co.za/for-sale/used/2019-Toyota-Corolla-1.8-Prestige-Durban/{}/"
 WBC = "https://www.webuycars.co.za/car-for-sale/Toyota/Corolla/{}"
 AT = "https://www.autotrader.co.za/car-for-sale/toyota/corolla/1.8-prestige/{}"
+Q = {"source": "webuycars", "make": "Toyota", "model": "Corolla", "year": 2019}
 
 
 @pytest.fixture(autouse=True)
@@ -21,9 +26,10 @@ def _fresh(monkeypatch):
     from services import market_listings as ml
     for mod, name, value in ((ll, "_cache", OrderedDict()), (ll, "_inflight", {}), (ll, "_failed", {}),
                              (ll, "_waiters", {}), (net, "_budgets", {}), (net, "_blocked_until", {}),
-                             (net, "_global", deque()), (ml, "_pending", set())):
+                             (net, "_global", deque()), (ml, "_pending", set()), (ml, "stats", Counter())):
         monkeypatch.setattr(mod, name, value)
     monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "true")
+    monkeypatch.setenv("MARKET_LISTINGS_STORE", "true")
 
 
 def _row(site, url, **kw):
@@ -33,9 +39,24 @@ def _row(site, url, **kw):
     return ll._listing(**{**base, **kw, "url": url, "site": site})
 
 
+def _wbc(*ids, **kw):
+    return [_row("webuycars", WBC.format(i), **kw) for i in ids]
+
+
 def _criteria():
     from services import live_listings as ll
     return ll.Criteria(2019, 2019)
+
+
+async def _store(ids_or_rows, when=None, complete=False, submission_id=None):
+    from services import market_listings as ml
+    rows = _wbc(*ids_or_rows) if all(isinstance(i, str) for i in ids_or_rows) else ids_or_rows
+    return await ml.store("webuycars", "Toyota", "Corolla", _criteria(), rows, submission_id=submission_id, now=when,
+                          complete=complete)
+
+
+async def _all(db):
+    return await db.market_listings.find({}, {"_id": 0}).to_list(None)
 
 
 def test_listing_id_per_site():
@@ -49,12 +70,10 @@ def test_listing_id_per_site():
 
 
 def test_the_same_advert_read_three_times_is_one_record(monkeypatch):
-    from services import market_listings as ml
-
     async def scenario(api, tokens, db):
         for _ in range(3):
-            await ml.store("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1))])
-        return await db.market_listings.find({}, {"_id": 0}).to_list(None)
+            await _store(["A1"])
+        return await _all(db)
 
     rows = run(monkeypatch, scenario)
     assert len(rows) == 1
@@ -68,15 +87,60 @@ def test_a_price_change_is_added_to_the_history(monkeypatch):
 
     async def scenario(api, tokens, db):
         for hours, price in ((0, 200000), (1, 200000), (2, 190000)):
-            await ml.store("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1), price=price)],
-                           now=t0 + timedelta(hours=hours))
-        return await db.market_listings.find_one({}, {"_id": 0})
+            await _store(_wbc("A1", price=price), when=t0 + timedelta(hours=hours))
+        return (await _all(db))[0]
 
     r = run(monkeypatch, scenario)
     assert r["price"] == 190000
-    assert r["price_history"] == [{"at": t0.isoformat(), "price": 200000},
-                                  {"at": (t0 + timedelta(hours=2)).isoformat(), "price": 190000}]
-    assert r["first_seen_at"] == t0.isoformat() and r["last_seen_at"] == (t0 + timedelta(hours=2)).isoformat()
+    assert r["price_history"] == [{"at": ml._ts(t0), "price": 200000},
+                                  {"at": ml._ts(t0 + timedelta(hours=2)), "price": 190000}]
+    assert r["first_seen_at"] == ml._ts(t0) and r["last_seen_at"] == ml._ts(t0 + timedelta(hours=2))
+
+
+def test_concurrent_and_late_reads_of_one_advert_keep_one_consistent_record(monkeypatch):
+    from services import market_listings as ml
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    seen = [(3, 190000), (0, 200000), (5, 185000), (1, 200000), (4, 190000), (2, 195000)]  # (hour, price), out of order
+
+    async def scenario(api, tokens, db):
+        await asyncio.gather(*[_store(_wbc("A1", price=p), when=t0 + timedelta(hours=h)) for h, p in seen])
+        return await _all(db)
+
+    rows = run(monkeypatch, scenario)
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["last_seen_at"] == ml._ts(t0 + timedelta(hours=5)) and r["price"] == 185000   # the newest observation wins
+    ats = [h["at"] for h in r["price_history"]]
+    prices = [h["price"] for h in r["price_history"]]
+    assert ats == sorted(set(ats))                                                        # in time order, no duplicates
+    assert prices[-1] == 185000 and all(a != b for a, b in zip(prices, prices[1:]))       # an entry only on change
+    assert r["first_seen_at"] <= r["last_seen_at"]
+
+
+def test_a_failed_write_leaves_no_half_written_advert(monkeypatch):
+    from services import market_listings as ml
+    real = ml._merged
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+    def flaky(cur, x, *a, **kw):
+        if x["url"].endswith("/B2"):
+            raise RuntimeError("write failed")
+        return real(cur, x, *a, **kw)
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(ml, "_merged", flaky)
+        with pytest.raises(RuntimeError):
+            await _store(["A1", "B2", "C3"], when=t0)
+        after_failure = sorted(r["listing_id"] for r in await _all(db))
+        monkeypatch.setattr(ml, "_merged", real)
+        await _store(["A1", "B2", "C3"], when=t0 + timedelta(hours=1))                  # the same read, retried
+        return after_failure, await _all(db)
+
+    after_failure, rows = run(monkeypatch, scenario)
+    assert after_failure == ["A1"]                                                         # B2 rolled back, C3 not reached
+    assert sorted(r["listing_id"] for r in rows) == ["A1", "B2", "C3"]
+    a1 = next(r for r in rows if r["listing_id"] == "A1")
+    assert len(a1["price_history"]) == 1 and a1["first_seen_at"] == ml._ts(t0)             # the retry added no duplicate
 
 
 def test_the_same_car_on_two_sites_is_two_records_linked_by_fingerprint(monkeypatch):
@@ -84,10 +148,9 @@ def test_the_same_car_on_two_sites_is_two_records_linked_by_fingerprint(monkeypa
 
     async def scenario(api, tokens, db):
         await ml.store("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1), mileage=81000)])
-        await ml.store("webuycars", "Toyota", "Corolla", _criteria(), [_row("webuycars", WBC.format("A1"), mileage=82500)])
-        await ml.store("webuycars", "Toyota", "Corolla", _criteria(), [_row("webuycars", WBC.format("B2"), mileage=150000)])
-        return {r["source"] + ":" + r["listing_id"]: r["fingerprint"]
-                for r in await db.market_listings.find({}, {"_id": 0}).to_list(None)}
+        await _store(_wbc("A1", mileage=82500))
+        await _store(_wbc("B2", mileage=150000))
+        return {r["source"] + ":" + r["listing_id"]: r["fingerprint"] for r in await _all(db)}
 
     prints = run(monkeypatch, scenario)
     assert len(prints) == 3
@@ -95,119 +158,229 @@ def test_the_same_car_on_two_sites_is_two_records_linked_by_fingerprint(monkeypa
     assert prints["webuycars:B2"] != prints["carscoza:1"]                                 # another mileage band
 
 
-def test_no_seller_details_are_stored(monkeypatch):
+def test_only_vehicle_facts_are_stored_and_histories_are_bounded(monkeypatch):
     from services import market_listings as ml
+    monkeypatch.setattr(ml, "HISTORY_MAX", 3)
+    monkeypatch.setattr(ml, "SUBMISSIONS_MAX", 2)
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
     async def scenario(api, tokens, db):
-        await ml.store("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1))], submission_id="s1")
-        return await db.market_listings.find_one({}, {"_id": 0})
+        for i in range(5):
+            await _store(_wbc("A1", price=200000 - i * 1000, photo="https://photos.webuycars.co.za/p.jpg",
+                              note="Call Jane on 082 000 0000"),
+                         when=t0 + timedelta(hours=i), submission_id=f"s{i % 3}")
+        return (await _all(db))[0]
 
     r = run(monkeypatch, scenario)
     assert set(r) == {"id", "source", "listing_id", "url", "year", "variant", "price", "mileage_km", "colour",
-                      "location", "photo", "transmission", "fuel", "body", "note", "make", "model", "fingerprint",
-                      "search", "first_seen_at", "last_seen_at", "status", "price_history", "mileage_history",
+                      "location", "transmission", "fuel", "body", "make", "model", "fingerprint", "search",
+                      "search_key", "first_seen_at", "last_seen_at", "status", "price_history", "mileage_history",
                       "submission_ids"}
-    assert "Jane" not in str(r)
+    assert "Jane" not in str(r) and "photos." not in str(r)                               # no seller, note or photo
+    assert [h["price"] for h in r["price_history"]] == [198000, 197000, 196000]           # the latest HISTORY_MAX
+    assert r["submission_ids"] == ["s0", "s1"]                                            # the latest SUBMISSIONS_MAX
 
 
-def test_adverts_not_seen_for_14_days_are_marked_gone(monkeypatch):
+def test_gone_only_when_a_complete_read_no_longer_shows_it(monkeypatch):
+    now = datetime.now(timezone.utc)
+
+    async def scenario(api, tokens, db):
+        status = lambda rows: {r["listing_id"]: r["status"] for r in rows}  # noqa: E731
+        await _store(["A1", "B2", "C3"], when=now - timedelta(days=20))
+        await _store(["D4"], when=now - timedelta(days=5))
+        await _store(["B2"], when=now)                                      # incomplete: proves nothing missing
+        partial = status(await _all(db))
+        await _store(["B2", "C3"], when=now + timedelta(seconds=1), complete=True)
+        complete = status(await _all(db))
+        await _store(["A1"], when=now + timedelta(seconds=2))
+        back = status(await _all(db))["A1"]
+        return partial, complete, back
+
+    partial, complete, back = run(monkeypatch, scenario)
+    assert set(partial.values()) == {"active"}
+    assert complete == {"A1": "gone", "B2": "active", "C3": "active", "D4": "active"}     # D4: missing, but seen 5 days ago
+    assert back == "active"                                                              # seen again: on sale again
+
+
+def test_records_past_retention_are_deleted(monkeypatch):
     from services import market_listings as ml
     now = datetime.now(timezone.utc)
 
     async def scenario(api, tokens, db):
-        await ml.store("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1))],
-                       now=now - timedelta(days=20))
-        await ml.store("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(2))],
-                       now=now - timedelta(days=1))
-        gone = await ml.gone_sweep(now)
-        after = {r["listing_id"]: r["status"] for r in await db.market_listings.find({}, {"_id": 0}).to_list(None)}
-        await ml.store("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1))], now=now)
-        back = (await db.market_listings.find_one({"listing_id": "1"}, {"_id": 0}))["status"]
-        return gone, after, back
+        await _store(["OLD"], when=now - timedelta(days=ml.RETAIN_DAYS + 1))
+        await _store(["NEW"], when=now - timedelta(days=1))
+        return await ml.expire_old(now), [r["listing_id"] for r in await _all(db)]
 
-    gone, after, back = run(monkeypatch, scenario)
-    assert gone == 1 and after == {"1": "gone", "2": "active"}
-    assert back == "active"                                                              # seen again: on sale again
+    assert run(monkeypatch, scenario) == (1, ["NEW"])
 
 
-def test_the_recheck_adds_only_new_adverts(monkeypatch):
+def test_the_recheck_adds_only_new_adverts_and_records_successful_reads(monkeypatch):
     from services import live_listings as ll
     from services import market_listings as ml
     monkeypatch.setattr(ll, "on_fresh_read", ml.store_soon)
-    adverts = [_row("carscoza", CZ.format(1))]
+    adverts = _wbc("A1")
 
-    async def fetch(make, model, c):
+    async def wbc(make, model, c):
         return list(adverts), len(adverts)
-    monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
+
+    async def down(make, model, c):
+        raise ll.SiteUnavailable("the site answered 503")
+    monkeypatch.setitem(ll._FETCH, "webuycars", wbc)
+    monkeypatch.setitem(ll._FETCH, "autotrader", down)
     now = datetime.now(timezone.utc).isoformat()
 
     async def scenario(api, tokens, db):
         await db.submissions.insert_many([
             {"id": "sub-a", "dealership_id": "DA", "status": "pending", "created_at": now},
             {"id": "sub-done", "dealership_id": "DA", "status": "declined", "created_at": now}])
-        await ml.remember_search("sub-a", "carscoza", "Toyota", "Corolla", _criteria(), "1.8 Prestige")
-        await ml.remember_search("sub-done", "carscoza", "Toyota", "Corolla", _criteria())
+        for sub, source in (("sub-a", "webuycars"), ("sub-a", "autotrader"), ("sub-done", "webuycars")):
+            await ml.remember_search(sub, source, "Toyota", "Corolla", _criteria(), "1.8 Prestige")
         first = await ml.recheck_pass()
-        before = await db.market_listings.find_one({"listing_id": "1"}, {"_id": 0})
-        adverts.append(_row("carscoza", CZ.format(2), price=210000))
+        before = await db.market_listings.find_one({"listing_id": "A1"}, {"_id": 0})
+        adverts.extend(_wbc("B2", price=210000))
         ll._cache.clear()  # past the 30-minute cache: the next pass reads the site again
         second = await ml.recheck_pass()
-        rows = await db.market_listings.find({}, {"_id": 0}).to_list(None)
-        searches = [s["id"] for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)]
-        return first, second, before, rows, searches
+        searches = {s["id"]: s for s in await db.market_searches.find({}, {"_id": 0}).to_list(None)}
+        return first, second, before, await _all(db), searches
 
     first, second, before, rows, searches = run(monkeypatch, scenario)
-    assert first["searched"] == 1 and second["searched"] == 1
-    assert sorted(r["listing_id"] for r in rows) == ["1", "2"]                          # one new, none duplicated
-    old = next(r for r in rows if r["listing_id"] == "1")
+    assert (first["searched"], first["dropped"], second["searched"]) == (2, 1, 2)
+    assert sorted(r["listing_id"] for r in rows) == ["A1", "B2"]                           # one new, none duplicated
+    old = next(r for r in rows if r["listing_id"] == "A1")
     assert old["first_seen_at"] == before["first_seen_at"] and old["last_seen_at"] > before["last_seen_at"]
     assert old["submission_ids"] == ["sub-a"]
-    assert searches == ["sub-a:carscoza"]                                                # a closed car's search is dropped
+    assert set(searches) == {"sub-a:webuycars", "sub-a:autotrader"}                       # the closed car's search dropped
+    assert searches["sub-a:webuycars"]["observed_at"] == searches["sub-a:webuycars"]["checked_at"]
+    assert searches["sub-a:autotrader"]["checked_at"] and "observed_at" not in searches["sub-a:autotrader"]
 
 
-def test_nothing_is_stored_while_live_listings_are_off(monkeypatch):
+def test_the_recheck_is_bounded_and_takes_the_least_recently_checked_first(monkeypatch):
     from services import live_listings as ll
     from services import market_listings as ml
-    monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "false")
+    monkeypatch.setattr(ml, "SEARCHES_PER_PASS", 3)
+    monkeypatch.setattr(ml, "PAGE", 2)
+    asked = []
+
+    async def fake_search(source, make, model, c, derivative="", **kw):
+        asked.append(kw["submission_id"])
+        return {"status": "ok"}
+    monkeypatch.setattr(ll, "search", fake_search)
+    now = datetime.now(timezone.utc).isoformat()
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": f"s{i}", "dealership_id": "DA", "status": "pending", "created_at": now}
+                                          for i in range(7)])
+        for i in range(7):
+            await ml.remember_search(f"s{i}", "webuycars", "Toyota", "Corolla", _criteria())
+        passes = []
+        for _ in range(3):
+            before = len(asked)
+            await ml.recheck_pass()
+            passes.append(asked[before:])
+        return passes
+
+    passes = run(monkeypatch, scenario)
+    assert [len(p) for p in passes] == [3, 3, 3]                                          # never more than the cap
+    assert len(set(passes[0] + passes[1])) == 6 and passes[2][0] not in passes[0] + passes[1]  # unchecked first
+
+
+def test_a_link_only_site_is_never_fetched_or_stored(monkeypatch):
+    from services import live_listings as ll
+    from services import market_listings as ml
+    monkeypatch.setattr(ll, "LINK_ONLY", {"carscoza"}, raising=False)
     monkeypatch.setattr(ll, "on_fresh_read", ml.store_soon)
+    fetched = []
 
     async def fetch(make, model, c):
+        fetched.append(1)
         return [_row("carscoza", CZ.format(1))], 1
     monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
 
     async def scenario(api, tokens, db):
         await db.market_searches.insert_one({"id": "sub-b:carscoza", "submission_id": "sub-b", "source": "carscoza",
-                                             "make": "Toyota", "model": "Corolla",
+                                             "make": "Toyota", "model": "Corolla", "checked_at": "",
                                              "criteria": _criteria()._asdict(), "derivative": ""})
         passed = await ml.recheck_pass()
-        direct = await ll.search("carscoza", "Toyota", "Corolla", _criteria())
-        r = await api.get("/api/live-listings", headers=auth(tokens["b"]), params={
-            "source": "carscoza", "make": "Toyota", "model": "Corolla", "year": 2019, "submission_id": "sub-b"})
+        assert fetched == []                                                             # the job never reads the site
+        ml.store_soon("carscoza", "Toyota", "Corolla", _criteria(), [_row("carscoza", CZ.format(1))])
+        pending = len(ml._pending)
+        r = await api.get("/api/live-listings", headers=auth(tokens["b"]),
+                          params={**Q, "source": "carscoza", "submission_id": "sub-b"})
         await ml.drain()
-        return (passed, direct["status"], r.status_code, await db.market_listings.count_documents({}),
-                await db.market_searches.count_documents({}))
+        return passed, pending, r.status_code, await db.market_searches.count_documents({}), await _all(db)
 
-    passed, direct, code, listings, searches = run(monkeypatch, scenario)
-    assert passed == {"searched": 0, "gone": 0} and direct == "disabled" and code == 200
-    assert listings == 0 and searches == 1                                               # only the row put there by hand
+    passed, pending, code, searches, rows = run(monkeypatch, scenario)
+    assert passed == {"searched": 0, "dropped": 1, "expired": 0}
+    assert pending == 0 and code == 200 and searches == 0 and rows == []
+    # Without LINK_ONLY (before #367) the route's own search may still read the site; with it, the job never does.
 
 
-def test_a_dealer_saves_the_search_only_for_a_car_they_may_see(monkeypatch):
+@pytest.mark.parametrize("live, keep", [("false", "true"), ("true", "false"), ("true", "")])
+def test_nothing_is_stored_unless_both_switches_are_on(monkeypatch, live, keep):
+    from services import live_listings as ll
+    from services import market_listings as ml
+    monkeypatch.setenv("LIVE_LISTINGS_ENABLED", live)
+    monkeypatch.setenv("MARKET_LISTINGS_STORE", keep)
+    monkeypatch.setattr(ll, "on_fresh_read", ml.store_soon)
+
+    async def fetch(make, model, c):
+        return _wbc("A1"), 1
+    monkeypatch.setitem(ll._FETCH, "webuycars", fetch)
+
+    async def scenario(api, tokens, db):
+        await db.market_searches.insert_one({"id": "sub-b:autotrader", "submission_id": "sub-b", "source": "autotrader",
+                                             "make": "Toyota", "model": "Corolla", "checked_at": "",
+                                             "criteria": _criteria()._asdict(), "derivative": ""})
+        passed = await ml.recheck_pass()
+        await ll.search("webuycars", "Toyota", "Corolla", _criteria())
+        r = await api.get("/api/live-listings", headers=auth(tokens["b"]), params={**Q, "submission_id": "sub-b"})
+        await ml.drain()
+        return passed, r.status_code, len(await _all(db)), await db.market_searches.count_documents({})
+
+    passed, code, listings, searches = run(monkeypatch, scenario)
+    assert passed == {"searched": 0, "dropped": 0, "expired": 0} and code == 200
+    assert listings == 0 and searches == 1                                                # only the row put there by hand
+
+
+def test_only_the_cars_own_dealership_saves_its_search(monkeypatch):
     from services import live_listings as ll
 
     async def fetch(make, model, c):
         return [], 0
-    monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
-    q = {"source": "carscoza", "make": "Toyota", "model": "Corolla", "year": 2019}
+    monkeypatch.setitem(ll._FETCH, "webuycars", fetch)
 
     async def scenario(api, tokens, db):
-        other = await api.get("/api/live-listings", headers=auth(tokens["a"]), params={**q, "submission_id": "sub-b"})
-        missing = await api.get("/api/live-listings", headers=auth(tokens["b"]), params={**q, "submission_id": "nope"})
-        bad = await api.get("/api/live-listings", headers=auth(tokens["b"]), params={**q, "submission_id": "a;b"})
-        own = await api.get("/api/live-listings", headers=auth(tokens["b"]), params={**q, "submission_id": "sub-b"})
+        get = lambda who, sub: api.get("/api/live-listings", headers=auth(tokens[who]),  # noqa: E731
+                                       params={**Q, "submission_id": sub})
+        other = (await get("a", "sub-b")).status_code
+        missing = (await get("b", "nope")).status_code
+        bad = (await get("b", "a;b")).status_code
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        agent = await get("a", "sub-b")                                                  # may read, may not save
+        saved_by_agent = await db.market_searches.count_documents({})
+        own = (await get("b", "sub-b")).status_code
         saved = await db.market_searches.find({}, {"_id": 0}).to_list(None)
-        return other.status_code, missing.status_code, bad.status_code, own.status_code, saved
+        return other, missing, bad, agent.status_code, saved_by_agent, own, saved
 
-    other, missing, bad, own, saved = run(monkeypatch, scenario)
-    assert (other, missing, bad, own) == (403, 404, 422, 200)
-    assert [(s["id"], s["make"], s["model"]) for s in saved] == [("sub-b:carscoza", "Toyota", "Corolla")]
+    other, missing, bad, agent, saved_by_agent, own, saved = run(monkeypatch, scenario)
+    assert (other, missing, bad, agent, own) == (403, 404, 422, 200, 200)
+    assert saved_by_agent == 0
+    assert [(s["id"], s["make"], s["model"]) for s in saved] == [("sub-b:webuycars", "Toyota", "Corolla")]
+
+
+def test_shutdown_cancels_and_joins_the_stores_under_way(monkeypatch):
+    from services import market_listings as ml
+
+    async def slow(*a, **kw):
+        await asyncio.sleep(30)
+    monkeypatch.setattr(ml, "store", slow)
+
+    async def go():
+        ml.store_soon("webuycars", "Toyota", "Corolla", _criteria(), _wbc("A1"))
+        ml.store_soon("webuycars", "Toyota", "Corolla", _criteria(), _wbc("B2"))
+        ml.store_soon("webuycars", "Toyota", "Corolla", _criteria(), _wbc("C3"))  # past MAX_PENDING: skipped
+        running = len(ml._pending)
+        await ml.shutdown()
+        return running, len(ml._pending), dict(ml.stats)
+
+    assert asyncio.run(go()) == (2, 0, {"skipped": 1, "cancelled": 2})

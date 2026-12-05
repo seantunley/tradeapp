@@ -47,7 +47,7 @@ _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
 _inflight: dict[tuple, asyncio.Task] = {}
 _waiters: dict[tuple, int] = {}  # callers awaiting each in-flight search: the last to leave cancels it
 _failed: dict[tuple, tuple[float, str]] = {}  # key: (when, message)
-# Each fresh, validated site read is handed here (source, make, model, criteria, listings, submission_id): the
+# Each fresh, validated site read is handed here (source, make, model, criteria, listings, submission_id, complete=): the
 # vehicle market database sets it at start-up (services.market_listings.start, #345). It must not raise or block.
 on_fresh_read: Optional[Callable[..., None]] = None
 
@@ -418,7 +418,8 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
             kept.append({**x, "verified": criteria_verified(x, c)})
     if on_fresh_read is not None:
         try:  # storing is best effort: it never costs the dealer this answer
-            on_fresh_read(source, make, model, c, kept, submission_id)
+            # complete: every result the site has was read, so an advert missing from it really is missing
+            on_fresh_read(source, make, model, c, kept, submission_id, complete=len(read) >= total)
         except Exception:
             logging.getLogger(__name__).exception("A fresh %s read could not be handed to storage", source)
     # The site's own total is reported as the site gave it; what we read, kept and left out is said beside it.

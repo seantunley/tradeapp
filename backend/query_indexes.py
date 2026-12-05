@@ -37,7 +37,8 @@ QUERY_INDEXES = {
     "password_resets": ["created_at"],
     "push_tokens": ["updated_at"],
     "scan_events": ["at"],
-    "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; the gone sweep (#345)
+    "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; retention (#345)
+    "market_searches": ["checked_at"],  # the re-check's least-recently-checked page (#345)
 }
 
 
