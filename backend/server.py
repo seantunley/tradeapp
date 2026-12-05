@@ -317,22 +317,16 @@ app.add_middleware(
 )
 
 
-# Phase 4c preflight (2026-10-20): block downstream caches from storing
-# authenticated API responses. Backstop for the Cloudflare Cache-Control
-# rule Dave is applying at the edge — if a bypass rule is misconfigured
-# or missing, the origin now stamps `Cache-Control: private, no-store,
-# max-age=0` on every authenticated `/api/*` response so a dealer's
-# private payload (e.g. stock CSV, submissions list) is never served
-# cross-tenant from a CDN cache. Unauthenticated endpoints (openapi
-# docs, public valuation, etc.) are intentionally untouched so their
-# existing caching behaviour is preserved.
+# No cache may keep an API response: every `/api/*` response is stamped `private, no-store, max-age=0`, whoever
+# asked and however they signed in. Deciding by the Authorization header missed the web session cookie (it becomes
+# the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
+# PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
+# cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
 @app.middleware("http")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    has_auth = any(k.lower() == "authorization" for k in request.headers.keys())
-    # Sign-in responses carry sessions, tickets, authenticator secrets and recovery codes, often without a header.
-    if path.startswith("/api/") and has_auth or path.startswith("/api/auth/"):
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.
