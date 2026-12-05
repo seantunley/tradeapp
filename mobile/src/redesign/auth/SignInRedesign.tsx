@@ -10,7 +10,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import SecondStepForm from "@/src/features/auth/SecondStepForm";
 import { signInError } from "@/src/features/auth/signInError";
-import { afterLogin } from "@/src/navigation/returnTo";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { body, heading } from "../fonts";
@@ -39,7 +38,8 @@ function useSignIn() {
       setBusy(false);
     }
   };
-  const home = () => router.replace(afterLogin() as never); // back to a link opened while signed out (#337)
+  // Signed in: the root layout navigates, to a scan link opened while signed out or home (one owner, #337).
+  const home = () => undefined;
   const signIn = () => {
     if (inFlight.current) return;
     if (!email.trim() || !password) return setError("Enter your email and password.");
