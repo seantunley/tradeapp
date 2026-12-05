@@ -471,7 +471,8 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
 
     async def one(source):
         make, model = site_names(sub, source, c)
-        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c,
+        # The car's own year only (year_window=0) until the owner decides on ±1.
+        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=0,
                                  user_id=user_id, dealership_id=dealership_id)
 
     out = []
