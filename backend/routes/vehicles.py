@@ -418,7 +418,7 @@ async def admin_upload_flatfile(
     deleted, inserted = await _replace_kredo_specs(rows)
 
     logger.info(
-        "Admin flat-file upload by %s: file=%s size=%d KB deleted=%d inserted=%d",
+        "Admin flat-file upload by %s: file=%r size=%d KB deleted=%d inserted=%d",
         current.get("id"), file.filename, len(payload) // 1024, deleted, inserted,
     )
     return {

@@ -112,7 +112,7 @@ async def admin_create_dealership(
         "created_by_admin_id": current["id"],
     }
     await db.dealerships.insert_one(doc)
-    logger.info("Admin %s created dealership %s (%s)", current.get("id"), dealership_id, name)
+    logger.info("Admin %s created dealership %s (%r)", current.get("id"), dealership_id, name)
     doc.pop("_id", None)
     # Return a payload consistent with the list endpoint so the client can
     # optimistically prepend the row without a re-fetch.

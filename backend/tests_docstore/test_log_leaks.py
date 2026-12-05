@@ -31,6 +31,22 @@ def test_outbound_request_urls_are_not_logged():
         assert not logging.getLogger(name).isEnabledFor(logging.INFO), name
 
 
+def test_push_errors_log_only_documented_codes():
+    from push_direct import _reason
+
+    def reply(body):
+        return httpx.Response(400, json=body) if not isinstance(body, str) else httpx.Response(400, text=body)
+
+    assert _reason(reply({"reason": "BadDeviceToken"})) == "BadDeviceToken"                      # APNs
+    assert _reason(reply({"error": {"code": 404, "status": "UNREGISTERED", "message": "x"}})) == "UNREGISTERED"  # FCM
+    for hostile in ({"reason": "BadTopic\nINFO forged line"}, {"reason": "canary.person@example.com"},
+                    {"reason": {"token": "abc"}}, {"reason": ["BadTopic"]}, {"error": {"status": {"nested": 1}}},
+                    {"error": {"status": "x" * 500}}):
+        assert _reason(reply(hostile)) == "unknown", hostile
+    for no_code in ({}, {"error": "flat string"}, [1, 2], "not json"):
+        assert _reason(reply(no_code)) == "", no_code
+
+
 def test_a_failed_email_logs_neither_the_recipient_nor_the_body(monkeypatch, caplog):
     import email_direct
     real = httpx.AsyncClient

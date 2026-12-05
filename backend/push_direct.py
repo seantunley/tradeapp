@@ -163,13 +163,32 @@ def _transient(status: int) -> bool:
     return status == 429 or status >= 500
 
 
+# The error codes the providers document: APNs `reason` and FCM `error.status`. Anything else is logged as "unknown",
+# so nothing the provider sends (a value, a newline) reaches the log as it is (DS-03).
+_APNS_REASONS = frozenset((
+    "BadCollapseId", "BadDeviceToken", "BadExpirationDate", "BadMessageId", "BadPriority", "BadTopic",
+    "DeviceTokenNotForTopic", "DuplicateHeaders", "IdleTimeout", "InvalidPushType", "MissingDeviceToken",
+    "MissingTopic", "PayloadEmpty", "TopicDisallowed", "BadCertificate", "BadCertificateEnvironment",
+    "ExpiredProviderToken", "Forbidden", "InvalidProviderToken", "MissingProviderToken", "UnrelatedKeyIdInToken",
+    "BadPath", "MethodNotAllowed", "ExpiredToken", "Unregistered", "PayloadTooLarge", "TooManyProviderTokenUpdates",
+    "TooManyRequests", "InternalServerError", "ServiceUnavailable", "Shutdown"))
+_FCM_STATUSES = frozenset((
+    "INVALID_ARGUMENT", "UNREGISTERED", "SENDER_ID_MISMATCH", "QUOTA_EXCEEDED", "UNAVAILABLE", "INTERNAL",
+    "THIRD_PARTY_AUTH_ERROR", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED"))
+
+
 def _reason(r: httpx.Response) -> str:
-    """The provider's error code only (APNs `reason`, FCM `error.status`), never the body it came in (DS-03)."""
+    """The provider's documented error code (APNs `reason`, FCM `error.status`), "unknown" for anything else, and
+    never the body it came in (DS-03)."""
     try:
         j = r.json()
-        return str(j.get("reason") or (j.get("error") or {}).get("status") or "")[:40]
-    except Exception:  # silent-ok: no parsable code, the status is logged alone
+        error = j.get("error")
+        code = j.get("reason") or (error.get("status") if isinstance(error, dict) else None)
+    except Exception:  # silent-ok: no JSON body, the status is logged alone
         return ""
+    if code is None:
+        return ""
+    return code if isinstance(code, str) and code in _APNS_REASONS | _FCM_STATUSES else "unknown"
 
 
 # A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets
