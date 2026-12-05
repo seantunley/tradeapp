@@ -66,7 +66,7 @@ async def _database_checks() -> tuple[str, str]:
         got = await asyncio.wait_for(_database_state(), diagnostic_budget(TIMEOUT))
     except asyncio.TimeoutError:
         got = ("timeout", "unknown")
-    except Exception:
+    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         got = ("unreachable", "unknown")
     _last = (time.monotonic(), got)
     return got
