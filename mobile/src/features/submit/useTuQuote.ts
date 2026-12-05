@@ -32,7 +32,7 @@ export function useTuQuote(inputs: QuoteInputs, on: boolean): TuQuote {
     if (!key || held?.key === key) return;
     let live = true;
     const [vin, reg, mileage, year] = key.split("|");
-    setHeld({ key, quote: { state: "loading", trade: null, id: null } });
+    // "loading" is derived below (no answer held for this key yet), not set here.
     apiFetch("/api/kredo/tu-values", {
       method: "POST",
       body: JSON.stringify({ vin, reg, mileage: Number(mileage), ...(year ? { manufacture_year: Number(year) } : {}) }),
