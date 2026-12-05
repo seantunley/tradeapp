@@ -20,6 +20,7 @@ import { darkPalette, type Palette } from "@/src/theme/ThemeContext";
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import SecondStepForm from "@/src/features/auth/SecondStepForm";
 import { signInError } from "@/src/features/auth/signInError";
+import { afterLogin } from "@/src/navigation/returnTo";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { SignInRedesign } from "@/src/redesign/auth/SignInRedesign";
@@ -79,7 +80,7 @@ function Login() {
     try {
       const next = await login(email.trim(), password);
       if (next) setSecond(next);
-      else router.replace("/(app)");
+      else router.replace(afterLogin() as never);
     } catch (e: any) {
       setError(signInError(e));
     } finally {
@@ -92,7 +93,7 @@ function Login() {
     setError(null);
     try {
       await passkeyLogin();
-      router.replace("/(app)");
+      router.replace(afterLogin() as never);
     } catch (e: any) {
       if (!passkeyCancelled(e)) setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     } finally {
@@ -152,7 +153,7 @@ function Login() {
             step={second}
             colors={colors}
             onCancel={() => { setSecond(null); setPassword(""); }}
-            onDone={() => router.replace("/(app)")}
+            onDone={() => router.replace(afterLogin() as never)}
           />
         ) : (
         <>

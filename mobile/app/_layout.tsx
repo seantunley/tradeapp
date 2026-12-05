@@ -1,6 +1,6 @@
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Alert, LogBox, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
@@ -13,6 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { afterLogin, clearReturn, rememberReturn } from "@/src/navigation/returnTo";
 import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
@@ -119,10 +120,15 @@ function RootNavigation() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const segments = useSegments();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
   const { colors } = useTheme();
+  const opened = useRef(true); // the link the app was opened at; a sign-out later is not one
 
   useEffect(() => {
     if (loading) return;
+    const first = opened.current;
+    opened.current = false;
     const inAuthGroup = segments[0] === "(auth)";
     const inAppGroup = segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin");
     // Public, unauthenticated routes that are always accessible.
@@ -130,12 +136,15 @@ function RootNavigation() {
     const inPublic = PUBLIC_ROUTES.has(segments[0] || "");
     if (inPublic) return; // never bounce a public visitor
     if (!user && !inAuthGroup) {
+      if (first) rememberReturn(pathname, params as Record<string, string>); // back there after login (#337)
       router.replace("/(auth)/login");
     } else if (user && !inAppGroup) {
       // Covers both /(auth)/* AND the bare root "/" splash landing
-      router.replace("/(app)");
+      router.replace(afterLogin() as never);
+    } else if (user) {
+      clearReturn();
     }
-  }, [user, loading, segments, router]);
+  }, [user, loading, segments, router, pathname, params]);
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }
