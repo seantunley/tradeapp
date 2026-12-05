@@ -94,7 +94,8 @@ def test_failures_reach_the_system_log_redacted(monkeypatch):
             logging.getLogger("kredo").warning("lookup failed for dealer d@example.com on 0821234567", exc_info=True)
         await asyncio.sleep(0.1)
         await governance.flush()
-        return await db.system_logs.find({}, {"_id": 0}).to_list(None)
+        # this logger's lines only: start-up may log its own warnings (no seal key in a test, say) in the same table
+        return await db.system_logs.find({"scope": "kredo"}, {"_id": 0}).to_list(None)
 
     logs = run(monkeypatch, scenario)
     assert len(logs) == 1

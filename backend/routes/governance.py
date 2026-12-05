@@ -85,6 +85,56 @@ async def admin_audit(
                        before=before, limit=limit, time_field="at", extra=("doc ? 'error'",) if errors_only else ())
 
 
+class AcknowledgeBody(BaseModel):
+    note: str = Field(..., min_length=3, max_length=1000)
+
+
+@router.get("/admin/findings")
+async def admin_findings(status: Optional[str] = "open", severity: Optional[str] = None, category: Optional[str] = None,
+                         rule: Optional[str] = None, q: Optional[str] = None, before: Optional[int] = None,
+                         limit: int = Query(100, ge=1, le=500), current: dict = Depends(require_admin)):
+    """What the log scans found (#293), newest first. `status`: open (the default), acknowledged, or all."""
+    from core import log_scans
+    return await _page(log_scans.FINDINGS, {"status": None if status == "all" else status, "severity": severity,
+                                            "category": category, "rule": rule},
+                       since=None, until=None, text=q, text_fields=("title", "detail", "rule"),
+                       before=before, limit=limit, time_field="first_seen")
+
+
+@router.get("/admin/findings/summary")
+async def admin_findings_summary(current: dict = Depends(require_admin)):
+    """Open findings counted by severity and by kind, and when the scan last ran: the cockpit's badge."""
+    from core import log_scans
+    by_severity, by_category = {s: 0 for s in log_scans.SEVERITIES}, {c: 0 for c in log_scans.CATEGORIES}
+    async for f in db[log_scans.FINDINGS].find({"status": "open"}, {"_id": 0, "severity": 1, "category": 1}):
+        by_severity[f.get("severity")] = by_severity.get(f.get("severity"), 0) + 1
+        by_category[f.get("category")] = by_category.get(f.get("category"), 0) + 1
+    return {"open": sum(by_severity.values()), "by_severity": by_severity, "by_category": by_category,
+            "categories": log_scans.CATEGORIES, "scan": dict(log_scans.COUNTS), "scan_every_seconds": log_scans.SCAN_EVERY_S,
+            # the last pass by any server: which rules failed, are behind or were capped, and e-mails still owed
+            "coverage": (await db[log_scans.STATE].find_one({"id": "state"}, {"_id": 0, "coverage": 1}) or {}).get("coverage")}
+
+
+@router.post("/admin/findings/{finding_id}/acknowledge")
+async def admin_acknowledge_finding(finding_id: str, body: AcknowledgeBody, current: dict = Depends(require_admin)):
+    """A finding stays open until an admin acknowledges it with a note saying what was checked or done."""
+    from core import log_scans
+    try:
+        fresh = await log_scans.acknowledge(db, finding_id, body.note, current)
+    except ValueError as e:  # spaces are not a note
+        raise HTTPException(422, str(e))
+    if not fresh:
+        raise HTTPException(404, "No open finding with that id (already acknowledged?)")
+    return {"finding": fresh}
+
+
+@router.post("/admin/findings/scan")
+async def admin_scan_now(current: dict = Depends(require_admin)):
+    """Run the log scans now instead of waiting for the next pass."""
+    from core import log_scans
+    return await log_scans.scan(db)
+
+
 @router.get("/admin/audit/events")
 async def admin_audit_events(current: dict = Depends(require_admin)):
     """The named business events (#282), grouped, for the audit screen's filter."""

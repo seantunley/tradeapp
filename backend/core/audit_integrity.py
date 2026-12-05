@@ -685,6 +685,19 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     return result
 
 
+async def overdue(db, now: Optional[datetime] = None, days: int = 7) -> int:
+    """How many entries from the last `days` are overdue for a seal: the cheap check the log scans run between
+    verifications (verification itself counts over the whole trail)."""
+    now = now or datetime.now(timezone.utc)
+    await docstore.prepare(db, list(GUARDED))
+    pool = await db.client._pool.get()
+    async with docstore._acquire(pool) as conn:
+        return await conn.fetchval(
+            f"SELECT count(*) FROM {db[docstore.AUDIT_COLLECTION]._tbl} a WHERE a.doc->>'at' >= $1 AND a.doc->>'at' < $2 AND NOT EXISTS "
+            f"(SELECT 1 FROM {db[SEALS]._tbl} s WHERE s._id = $3 || (a.doc->>'id'))",
+            (now - timedelta(days=days)).isoformat(), (now - timedelta(seconds=OVERDUE_S)).isoformat(), _KEY_PREFIX)
+
+
 async def verify_and_say(db) -> dict:
     """The scheduled check. A failure is an ERROR and an incomplete check a WARNING (system log, and from there the
     log scans). The newest seal is logged as an anchor, so a copy of it exists outside the database."""
