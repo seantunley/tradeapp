@@ -658,18 +658,59 @@ def test_in_production_a_trail_that_is_not_yet_protected_is_one_standing_finding
     assert len(findings[0]["evidence"]["gaps"]) == 3 and "#325" in findings[0]["detail"]
 
 
-def test_a_count_that_hits_its_read_limit_is_reported_as_capped(monkeypatch):
+def test_old_arrivals_using_up_the_window_budget_leave_a_spray_pending_and_a_quiet_pass_still_finds_it(monkeypatch):
+    """The reviewer's case: a pass's window reads are used up by unrelated old events that arrived late, ahead of a
+    new sign-in spray. The spray's window is saved, coverage says so, and the next pass, with nothing new, reads it."""
     async def scenario(db, governance):
         scans = setup(monkeypatch, db)
-        monkeypatch.setattr(scans, "WINDOW_LIMIT", 6)
+        monkeypatch.setattr(scans, "WINDOW_BUDGET", 7)
+        monkeypatch.setattr(scans, "PAGE", 3)
         await scans.scan(db, NOW - timedelta(minutes=5))
+        old = NOW - timedelta(days=60)
+        for i in range(10):  # late arrivals from long ago: one account, another address
+            await plant(db, event="auth.login_failed", ip="198.51.100.4", entity_id="u-old",
+                        details={"email": "old@example.com"}, at=(old + timedelta(seconds=i)).isoformat())
         for i in range(8):
             await plant(db, event="auth.login_failed", ip="203.0.113.9", entity_id=f"u{i}", details={"email": f"d{i}@example.com"})
-        return await scans.scan(db, NOW)
+        passes = [await scans.scan(db, NOW)]
+        for n in range(1, 5):  # nothing new from here on
+            passes.append(await scans.scan(db, NOW + timedelta(minutes=n)))
+            if passes[-1]["coverage"]["complete"]:
+                break
+        return passes, await db.log_scan_pending.count_documents({})
 
-    result = run(monkeypatch, scenario)
-    assert result["rules_capped"] == ["failed_signins"] and result["coverage"]["complete"] is False
-    assert [f["title"] for f in result["new"]] == ["Failed sign-ins on 6 accounts from one address"]  # still raised, as a lower bound
+    passes, left = run(monkeypatch, scenario)
+    first = passes[0]
+    assert first["coverage"]["windows_pending"] > 0 and first["coverage"]["complete"] is False
+    assert scans_come_back(first)
+    assert "Failed sign-ins on 8 accounts from one address" not in [f["title"] for f in first["new"]]
+    later = [f["title"] for p in passes[1:] for f in p["new"]]
+    assert "Failed sign-ins on 8 accounts from one address" in later  # found by a pass that read nothing new
+    assert passes[-1]["coverage"]["complete"] is True and left == 0
+
+
+def test_a_late_arrival_reads_only_its_own_key_around_it(monkeypatch):
+    """Other addresses' events in the same hours are not read for a key's window, so they can't crowd it out."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        await scans.scan(db, NOW - timedelta(minutes=5))
+        for i in range(40):  # busy hours on other addresses, already scanned
+            await plant(db, event="auth.login_failed", ip=f"192.0.2.{i}", entity_id=f"o{i}", details={"email": f"o{i}@example.com"})
+        await scans.scan(db, NOW - timedelta(minutes=4))
+        reads = []
+        real = scans._slide
+
+        async def counting(p, *a, **k):
+            n = await real(p, *a, **k)
+            reads.append(n)
+            return n
+        monkeypatch.setattr(scans, "_slide", counting)
+        await plant(db, event="auth.login_failed", ip="203.0.113.50", entity_id="solo", details={"email": "solo@example.com"})
+        await scans.scan(db, NOW)
+        return reads
+
+    reads = run(monkeypatch, scenario)
+    assert reads and max(reads) == 1  # each window read its key's one event, not the 40 around it
 
 
 def test_acknowledging_needs_a_real_note_and_does_not_hide_the_same_thing_coming_back(monkeypatch):

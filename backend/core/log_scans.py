@@ -24,6 +24,9 @@ that inserted it (docstore.COMMIT_ORDERED), and a place is a position in the ord
 pass reads only rows from transactions that had finished when it began (below the oldest one still running). So a
 row is never passed over because its transaction committed late: a slow transaction, a database that was down, or
 an audit event written later by the retry queue with its original time, is read by the first pass after it lands.
+Every new row is stamped with its transaction by a trigger, whatever the writer sends; while the stamp is missing
+(the column or trigger removed or disabled), the rules that read these tables fail and stay where they are, and rows
+written meanwhile are read by row number once it is back.
 Each row is read once, so nothing is counted twice. After downtime a rule reads on from where it stopped; if there
 is more than one pass can read, it stops at the last row it read and continues next pass, and the pass reports that
 rule as behind.
@@ -32,7 +35,9 @@ Rules that count over a window of time (failed sign-ins within 15 minutes, the s
 within a day) are driven by the same reading, not by the clock. Every event a pass reads is checked in every window
 that contains it, against the events around it in time, whenever they were committed (`_windows_with`). So a burst
 is found however late its events commit, and whether or not scans were running when it happened: the window is
-checked when its last event to commit is read. A neighbourhood larger than one pass reads is reported as capped.
+checked when its last event to commit is read. The events around are read per key (an address, an account, an error
+signature) and per stretch of time, page by page, with nothing capped; stretches a pass has no time for are saved
+(log_scan_pending) and read first by the next pass, which comes soon, and coverage is incomplete until they are.
 All of this is in the pass result and the findings summary, so incomplete coverage is shown.
 
 The outbox's given-up notices are not read by position: each is marked as reported, in the same savepoint as its
@@ -49,6 +54,7 @@ hides tomorrow's.
 Thresholds are starting values, at the top of this file, to tune against real traffic."""
 from __future__ import annotations
 
+import collections
 import hashlib
 import html
 import logging
@@ -65,6 +71,8 @@ import governance
 
 logger = logging.getLogger("audit.scans")
 FINDINGS, KNOWN_ERRORS, STATE = "audit_findings", "log_scan_known_errors", "log_scan_state"
+PENDING = "log_scan_pending"  # windows a pass could not reach, read first by the next one (_windows_with)
+WINDOW_BUDGET, PAGE = 20000, 2000  # rows the window checks read in one pass; rows per page
 SCAN_EVERY_S = 300
 SEVERITIES = ("critical", "high", "medium", "low")
 EMAILED = ("critical", "high")
@@ -136,6 +144,7 @@ class Pass:
         self.places: dict[str, dict] = {}  # the current rule's new places, kept only if the rule succeeds
         self.behind = False  # the current rule hit its read limit on some stream
         self.capped: set[str] = set()  # rules whose fixed-window count hit its limit: their numbers are lower bounds
+        self.pending_windows = 0  # windows this pass could not reach and saved for the next one
         self.readings: dict = {}  # this process's counter readings, kept as the baseline once the pass commits
 
     def begin(self, rule: str) -> None:
@@ -186,13 +195,20 @@ class Pass:
         place = self.places.get(stream) or (self.cursors.get(self.rule) or {}).get(stream) or self._start()
         if not isinstance(place.get("pos"), list):  # a place stored by an older version (a time): start from its time
             place = {"pos": [0, -1], "since": place.get("at") or self._start().get("since")}
-        rows = await self.db[collection].committed_after(flt, tuple(place["pos"]), self.horizon, limit, since=place.get("since"),
-                                                         time_field=time_field)
+        # unstamped rows: from the start of the first read's window, then after the last one taken
+        unstamped = place.get("unstamped", -1 if place.get("since") else None)
+        rows, seq_high = await self.db[collection].committed_after(
+            flt, tuple(place["pos"]), self.horizon, limit, since=place.get("since"), time_field=time_field, unstamped_after=unstamped)
+        stamped = [pos for pos, _ in rows if pos[0] > 0]
         if len(rows) >= limit:
-            self.places[stream] = {"pos": list(rows[-1][0]), **({"since": place["since"]} if place.get("since") else {})}
+            # Unstamped rows come first. Stopping among them keeps the stamped position; stopping among stamped ones
+            # means every unstamped row up to seq_high was taken.
+            self.places[stream] = {"pos": list(stamped[-1]) if stamped else list(place["pos"]),
+                                   "unstamped": seq_high if stamped else rows[-1][0][1],
+                                   **({"since": place["since"]} if place.get("since") else {})}
             self.behind = True
-        else:
-            self.places[stream] = {"pos": [self.horizon, -1]}  # caught up: everything before the horizon is read
+        else:  # caught up: everything before the horizon is read
+            self.places[stream] = {"pos": [self.horizon, -1], "unstamped": seq_high}
         return [doc for _, doc in rows if doc is not None]
 
     async def audit(self, flt: dict, since, limit: Optional[int] = None) -> list[dict]:
@@ -213,59 +229,107 @@ def _when(e: dict) -> Optional[datetime]:
         return None
 
 
-async def _windows_with(p: Pass, fresh: list[dict], collection: str, flt: dict, window: timedelta, key, value=None
-                        ) -> list[tuple[str, datetime, list[dict]]]:
+async def _windows_with(p: Pass, fresh: list[dict], collection: str, flt: dict, window: timedelta, key, value=None, *,
+                        check: str, narrow=lambda e: {}) -> list[tuple[str, datetime, list[dict]]]:
     """Every window of length `window` that contains a newly read event, checked against all the events around it.
 
-    `fresh` are the events this pass read from its place (in commit order: some may be hours older than others). For
+    `fresh` are the events this pass read from its place (in commit order: some may be months older than others). For
     each, the windows that contain it are the ones ending at an event between its time and its time + `window`; the
-    largest set for a key always ends at one of that key's events, so checking those ends is exact. The events
-    around them are read by time, whenever they were committed, so a window whose events committed in several
-    passes is checked in full by the pass that reads the last of them.
+    largest set for a key always ends at one of that key's events, so checking those ends is exact.
 
-    `key(e)` groups the events (an address, an account, an error signature); only keys of fresh events are checked,
-    since a window with no new event in it was checked when its last event was read. `value(e)` says what to count
-    distinct (an account, an address); without it each event counts. Returns, per key and per hour the window ends
-    in, the window with the most: (key, end, events), for the caller's threshold. Reading more than WINDOW_LIMIT
-    events around them marks the rule as capped."""
-    timed = [(t, e) for e in fresh if (t := _when(e)) is not None and key(e) is not None]
-    if not timed:
-        return []
-    keys = {key(e) for _, e in timed}
-    first, last = min(t for t, _ in timed), max(t for t, _ in timed)
-    hi = min(last + window, p.now)
-    around = await p.db[collection].find({**flt, "at": {"$gte": _iso(first - window), "$lte": _iso(hi)}}, {"_id": 0}) \
-        .sort("at", 1).to_list(WINDOW_LIMIT)
-    if len(around) >= WINDOW_LIMIT:
-        p.capped.add(p.rule)
-    by_key: dict = {}
-    for e in around:
-        k, t = key(e), _when(e)
-        if k in keys and t is not None:
-            by_key.setdefault(k, []).append((t, e))
-    reach: dict = {}  # per key: the periods in which a window's end makes it contain a fresh event
-    for t, e in timed:
-        reach.setdefault(key(e), []).append((t, min(t + window, hi)))
+    The events around them are read per key and per stretch of time: for each key (an address, an account, an error
+    signature), the stretches around its new events are merged and each is read on its own, page by page, with
+    nothing capped. `narrow(e)` narrows the query to e's key (it may be wider; every row's key is checked again).
+    So a very old arrival and a recent burst are two short reads, and other keys' events are never read for them.
+
+    A pass reads at most WINDOW_BUDGET rows here. Stretches it doesn't reach are saved (PENDING, by `check`) and read
+    first by the next pass, which comes back for them soon (come_back_in): nothing is dropped, and the pass reports
+    them as pending, so coverage is not shown as complete until they are done. `value(e)` says what to count distinct
+    (an account, an address); without it each event counts. Returns, per key and per hour the window ends in, the
+    window with the most: (key, end, events), for the caller's threshold."""
+    stretches: dict = {}  # key -> {"narrow": ..., "spans": [(lo, hi, reach_from, reach_to)]}
+    for e in fresh:
+        t, k = _when(e), key(e)
+        if t is None or k is None:
+            continue
+        reach_to = min(t + window, p.now)
+        stretches.setdefault(k, {"narrow": narrow(e), "spans": []})["spans"].append((t - window, reach_to, t, reach_to))
+    queue = []  # (lo, hi, key, narrow, reach, pending id)
+    for row in await p.db[PENDING].find({"check": check}, {"_id": 0}).sort("created_at", 1).to_list(None):
+        queue.append((_parse(row["lo"]), _parse(row["hi"]), row["key"], row.get("narrow") or {},
+                      [(_parse(a), _parse(b)) for a, b in row["reach"]], row["id"]))
+    fresh_work = []
+    for k, d in stretches.items():
+        cur = None
+        for lo, hi, ra, rb in sorted(d["spans"], key=lambda x: x[0]):
+            if cur and lo <= cur[1]:
+                cur[1], cur[2] = max(cur[1], hi), cur[2] + [(ra, rb)]
+            else:
+                if cur:
+                    fresh_work.append((cur[0], cur[1], k, d["narrow"], cur[2], None))
+                cur = [lo, hi, [(ra, rb)]]
+        if cur:
+            fresh_work.append((cur[0], cur[1], k, d["narrow"], cur[2], None))
+    queue += sorted(fresh_work, key=lambda x: x[0])
     best: dict = {}
-    for k, events in by_key.items():
-        events.sort(key=lambda x: x[0])
-        counts: dict = {}
-        lo = 0
-        for i, (end, e) in enumerate(events):  # each event is a possible end; slide the start along with it
-            v = value(e) if value else e.get("id") or i
+    spent, done, left = 0, [], []
+    for i, item in enumerate(queue):
+        if spent >= WINDOW_BUDGET and i > 0:  # at least one stretch a pass, so the work always moves on
+            left = queue[i:]
+            break
+        lo, hi, k, extra, reach, pid = item
+        spent += await _slide(p, collection, {**flt, **extra}, lo, hi, window, key, k, value, reach, best)
+        if pid:
+            done.append(pid)
+    if done:
+        await p.db[PENDING].delete_many({"id": {"$in": done}})
+    new_rows = [{"_id": (pid := uuid.uuid4().hex), "id": pid, "check": check, "key": k, "narrow": extra, "lo": _iso(lo), "hi": _iso(hi),
+                 "reach": [[_iso(a), _iso(b)] for a, b in reach], "created_at": _iso(p.now), "rule": p.rule}
+                for lo, hi, k, extra, reach, old in left if old is None]
+    if new_rows:
+        await p.db[PENDING].insert_many(new_rows)
+    if left:
+        p.pending_windows += len(left)
+    return [(k, end, es) for (k, _), (_, end, es) in best.items()]
+
+
+def _parse(value: str) -> datetime:
+    t = datetime.fromisoformat(value)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+async def _slide(p: Pass, collection: str, flt: dict, lo: datetime, hi: datetime, window: timedelta, key, k, value, reach,
+                 best: dict) -> int:
+    """Read one key's events from lo to hi, page by page in time order, sliding the window along them; keep the
+    biggest window per hour that ends where it contains a new event. Returns the rows read."""
+    read, after = 0, None
+    held: collections.deque = collections.deque()
+    counts: dict = {}
+    span = {"at": {"$gte": _iso(lo), "$lte": _iso(hi)}}
+    while True:
+        q = {**flt, **span} if after is None else \
+            {"$and": [flt, span, {"$or": [{"at": {"$gt": after[0]}}, {"at": after[0], "id": {"$gt": after[1]}}]}]}
+        page = await p.db[collection].find(q, {"_id": 0}).sort([("at", 1), ("id", 1)]).to_list(PAGE)
+        read += len(page)
+        for e in page:
+            t = _when(e)
+            if t is None or key(e) != k:
+                continue
+            v = value(e) if value else e.get("id")
+            held.append((t, v, e))
             counts[v] = counts.get(v, 0) + 1
-            while events[lo][0] < end - window:
-                old = value(events[lo][1]) if value else events[lo][1].get("id") or lo
+            while held[0][0] < t - window:
+                _, old, _ = held.popleft()
                 counts[old] -= 1
                 if not counts[old]:
                     del counts[old]
-                lo += 1
-            if not any(a <= end <= b for a, b in reach.get(k, ())):
-                continue
-            slot = (k, _bucket(end, 1))
-            if slot not in best or len(counts) > best[slot][0]:
-                best[slot] = (len(counts), end, [x for _, x in events[lo:i + 1]])
-    return [(k, end, es) for (k, _), (_, end, es) in best.items()]
+            if any(a <= t <= b for a, b in reach):
+                slot = (k, _bucket(t, 1))
+                if slot not in best or len(counts) > best[slot][0]:
+                    best[slot] = (len(counts), t, [x for _, _, x in held])
+        if len(page) < PAGE:
+            return read
+        after = (page[-1].get("at"), page[-1].get("id"))
 
 
 def _late_note(p: Pass, end: datetime, window: timedelta) -> str:
@@ -281,7 +345,8 @@ async def failed_signins(p: Pass) -> list[dict]:
     out, flt = [], {"event": "auth.login_failed"}
     fresh = await p.audit(flt, p.since)
     quarter, hour = timedelta(minutes=15), timedelta(hours=1)
-    for ip, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, quarter,
+    for ip, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, quarter, check="signin_spray",
+                                           narrow=lambda e: {"ip": e["ip"]} if e.get("ip") else {},
                                            key=lambda e: e.get("ip") or "unknown",
                                            value=lambda e: (e.get("details") or {}).get("email") or e.get("entity_id")):
         accounts = {(e.get("details") or {}).get("email") or e.get("entity_id") for e in es}
@@ -291,7 +356,8 @@ async def failed_signins(p: Pass) -> list[dict]:
                                 f"{len(accounts)} different accounts failed to sign in from {ip} in 15 minutes: "
                                 "someone may be trying one password on many accounts." + _late_note(p, end, quarter),
                                 ip=ip, accounts=len(accounts), window_end=_iso(end)))
-    for user_id, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, hour,
+    for user_id, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, hour, check="signin_many_addresses",
+                                                narrow=lambda e: {"entity_id": e["entity_id"]} if e.get("entity_id") else {},
                                                 key=lambda e: e.get("entity_id"), value=lambda e: e.get("ip") or "unknown"):
         ips = {e.get("ip") or "unknown" for e in es}
         if len(ips) >= FAILED_SIGNIN_ADDRESSES_PER_ACCOUNT:
@@ -474,13 +540,15 @@ async def errors(p: Pass) -> list[dict]:
                             f"{sig} ({row['count']} time(s) so far). At {first.get('where') or 'unknown'}.",
                             log_id=first.get("id"), scope=row["scope"], request_id=first.get("request_id"), count=row["count"]))
     hour, errors_flt = timedelta(hours=1), {"level": {"$in": ["ERROR", "CRITICAL"]}}
-    for sig, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour,
+    for sig, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour, check="repeated_error",
+                                            narrow=lambda e: {"scope": e["scope"]} if e.get("scope") else {},
                                             key=lambda e: signature(e.get("scope") or "", e.get("message") or "")):
         if len(es) >= SAME_ERROR_AN_HOUR:
             out.append(_finding("repeated_error", "system", "high", f"{hashlib.sha256(sig.encode()).hexdigest()[:16]}:{_bucket(end, 1)}",
                                 f"The same error {len(es)} times in an hour", sig + _late_note(p, end, hour), count=len(es),
                                 window_end=_iso(end)))
-    for _, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour, key=lambda e: "all"):
+    for _, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour, check="error_rise",
+                                          key=lambda e: "all"):
         if len(es) < ERROR_RISE_MIN:
             continue
         week = await p.db[governance.SYSTEM_LOG_COLLECTION].count_documents(
@@ -493,7 +561,8 @@ async def errors(p: Pass) -> list[dict]:
                                 last_hour=len(es), hourly_average=round(average, 1), window_end=_iso(end)))
     client_flt = {"scope": {"$in": ["client.web", "client.ios", "client.android"]}}
     client = await p.logs(client_flt, p.since)
-    for _, end, es in await _windows_with(p, client, governance.SYSTEM_LOG_COLLECTION, client_flt, hour, key=lambda e: "all"):
+    for _, end, es in await _windows_with(p, client, governance.SYSTEM_LOG_COLLECTION, client_flt, hour, check="app_errors",
+                                          key=lambda e: "all"):
         if len(es) >= CLIENT_ERRORS_AN_HOUR:
             out.append(_finding("app_errors", "system", "medium", _bucket(end, 1), f"The app reported {len(es)} errors in an hour",
                                 "Phones or browsers are reporting crashes or failed requests. Filter the System log by scope "
@@ -589,7 +658,8 @@ async def unusual_downloads(p: Pass) -> list[dict]:
     out, day = [], timedelta(hours=24)
     flt = {"event": "api.request", "method": "GET", "actor_type": "user"}
     fresh = [e for e in await p.audit(flt, p.since) if (e.get("details") or {}).get("status", 500) < 400]
-    for actor_id, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, day,
+    for actor_id, end, es in await _windows_with(p, fresh, governance.AUDIT_COLLECTION, flt, day, check="downloads",
+                                                 narrow=lambda e: {"actor_id": e["actor_id"]} if e.get("actor_id") else {},
                                                  key=lambda e: e.get("actor_id") if (e.get("details") or {}).get("status", 500) < 400 else None):
         es = [e for e in es if (e.get("details") or {}).get("status", 500) < 400]
         if len(es) < DOWNLOADS_A_DAY:
@@ -820,7 +890,8 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
     """One pass of every rule. Returns what happened (for the job log, the admin endpoint and tests)."""
     from core import notify_outbox
     now = now or datetime.now(timezone.utc)
-    await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE, "audit_events", "system_logs", "users", "dealer_groups", "notify_outbox"])
+    await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE, PENDING, "audit_events", "system_logs", "users", "dealer_groups",
+                                "notify_outbox"])
     new, failed, behind = [], [], []
     async with docstore.transaction(db):
         conn = docstore._TX_CONN.get()
@@ -887,8 +958,10 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
         # Work this pass could not finish, so the job knows to come back (start()) and the cockpit can show it:
         # rows whose transactions were still running when the pass began (some may hold events it has to read),
         # e-mails still owed, and e-mails queued but not yet delivered.
+        # windows saved for later: this pass's, plus any a failed rule left (they stay until a pass reads them)
+        pending_windows = await db[PENDING].count_documents({})
         coverage = {"at": _iso(now), "rules": len(RULES), "failed": failed, "behind": behind, "capped": sorted(p.capped),
-                    "complete": not (failed or behind or p.capped),
+                    "windows_pending": pending_windows, "complete": not (failed or behind or p.capped or pending_windows),
                     "notices_owed": notices["owed"], "notices_failed": notices["failed"], "notices_more_owed": notices["more_owed"],
                     "notices_nobody_to_send_to": notices["nobody"], "notices_pending_delivery": pending_delivery,
                     "transactions_running_at_start": int(snap["running"]), "held_back_seconds": int(held), "server": BOOT}
@@ -918,15 +991,15 @@ def come_back_in(result: dict) -> Optional[float]:
     """When the next pass is needed, from what this one left unfinished; None when nothing is (the job's schedule then
     decides: in economy mode, sleep until something is written).
 
-    Soon (one interval): transactions were running when the pass began, a rule is behind, an e-mail could not be
-    queued, or there are more e-mails owed than one pass handles. Later (DELIVERY_CHECK_S): e-mails are queued but
+    Soon (one interval): transactions were running when the pass began, a rule is behind, windows are pending, an
+    e-mail could not be queued, or there are more e-mails owed than one pass handles. Later (DELIVERY_CHECK_S): e-mails are queued but
     not yet delivered. Not at all: findings owed to nobody, because no admin has an address. Adding one is a write,
     which wakes the scan by itself; polling for it would keep an idle database awake for nothing."""
     if result.get("skipped"):
         return float(SCAN_EVERY_S)  # another pass held the lock: look again after it
     cov = result.get("coverage") or {}
     if (result.get("unsettled") or result.get("rules_behind") or result.get("emails_failed") or cov.get("notices_more_owed")
-            or cov.get("failed")):
+            or cov.get("failed") or cov.get("windows_pending")):
         return float(SCAN_EVERY_S)
     if cov.get("notices_pending_delivery"):
         return float(DELIVERY_CHECK_S)
