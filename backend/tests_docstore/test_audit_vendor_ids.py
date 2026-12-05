@@ -41,13 +41,26 @@ def test_json_text_that_does_not_parse_is_withheld_whole():
     cut_inside_the_id = '{"vin": "WVW", "OwnerID": "' + CANARY[:9]                    # no closing quote
     escaped_key = '{"\\u004fwnerID": "' + CANARY + '", "vin": "WVW"'                  # O is "O"; cut short
     nested_broken = '{"payload": "{\\"OwnerID\\": \\"' + CANARY + '\\", \\"vin\\": \\"W'   # escaped JSON in broken JSON
-    deep = "[" * 100_000 + "]" * 100_000                                                  # parses only with deep recursion
+    deep = "[" * 100_000 + '{"OwnerID": "' + CANARY + '"}' + "]" * 100_000              # too deep for the parser
     python_repr = str({"OwnerID": CANARY})                                              # {'OwnerID': ...}: not JSON
-    for text in (cut_inside_the_id, escaped_key, nested_broken, deep, python_repr):
+    unquoted = "{OwnerID: " + CANARY + "}"                                              # a key without quotes
+    java_map = "  {OwnerID=" + CANARY + "}"                                             # Map.toString, leading spaces
+    for text in (cut_inside_the_id, escaped_key, nested_broken, deep, python_repr, unquoted, java_map):
         out = governance.sanitize({"raw": text})["raw"]
         assert CANARY[:6] not in out and out.startswith("[unparsed JSON text withheld"), out[:80]
     valid_escaped = '{"\\u004fwnerID": "' + CANARY + '"}'                                # parses: the key rule applies
     assert json.loads(governance.sanitize(valid_escaped)) == {"OwnerID": "[REDACTED]"}
+
+
+def test_arrays_that_start_with_a_number_null_or_boolean_are_checked_too():
+    import governance
+    for first in ("1", "-2.5", "null", "true", "false", '"x"', "[]", "{}"):
+        valid = " [" + first + ', {"OwnerID": "' + CANARY + '", "vin": "WVW"}]'
+        out = governance.sanitize(valid)
+        assert CANARY not in out and json.loads(out)[1] == {"OwnerID": "[REDACTED]", "vin": "WVW"}, valid
+        cut = valid[:-12]                                                                 # cut inside the object
+        out = governance.sanitize({"raw": cut})["raw"]
+        assert CANARY[:6] not in out and out.startswith("[unparsed JSON text withheld"), cut
 
 
 def test_large_json_text_is_withheld_without_parsing(monkeypatch):
@@ -61,8 +74,9 @@ def test_large_json_text_is_withheld_without_parsing(monkeypatch):
 
 def test_ordinary_ids_and_json_text_are_left_alone():
     import governance
-    plain = {"id": "u1", "dealership_id": "D1", "dealer_id": "u2", "note": "[draft] see {ref}", "list": "[1, 2]"}
-    assert governance.sanitize(plain) == plain
+    plain = {"id": "u1", "dealership_id": "D1", "dealer_id": "u2", "note": "[draft] see {ref}", "list": "[1, 2]",
+             "cut": "[1, 2, 3", "empty": "", "spaces": "   "}
+    assert governance.sanitize(plain) == plain                    # no quote, colon or equals sign: can't hold a key
 
 
 class _RefusingTrail:

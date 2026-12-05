@@ -142,7 +142,7 @@ def sanitize(value: Any, depth: int = 0) -> Any:
         return items + ([f"[{len(value) - 200} more items]"] if len(value) > 200 else [])
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
-    if isinstance(value, str) and _JSON_LIKE.match(value):
+    if isinstance(value, str) and _json_like(value):
         value = _sanitize_json_text(value, depth)
     if isinstance(value, str) and len(value) > MAX_VALUE_CHARS:
         return value[:200] + f"… [{len(value)} characters]"
@@ -152,21 +152,26 @@ def sanitize(value: Any, depth: int = 0) -> Any:
 
 
 MAX_JSON_TEXT = 1_000_000  # characters parsed at most; a longer JSON-looking string is withheld whole
-# An object or a list of objects, strings or lists: text that can carry keys. "[draft] see {ref}" or "[1, 2]" can't.
-# A Python dict written as text ({'OwnerID': ...}) looks the same and, not being JSON, is withheld.
-_JSON_LIKE = re.compile(r'''\s*(\{\s*["'}]|\[\s*[\[{"'])''')
+# Text that starts with [ or { (after spaces) is parsed. If it doesn't parse, it is kept only when it can't hold a
+# key and its value: no quote, colon or equals sign anywhere ("[draft] see {ref}"). Otherwise it is withheld.
+_KEY_MARKS = re.compile(r"[\"':=]")
+
+
+def _json_like(text: str) -> bool:
+    return text.lstrip()[:1] in ("[", "{")
 
 
 def _sanitize_json_text(text: str, depth: int) -> str:
     """JSON kept as a string (a vendor callback, a report payload) gets the same key rules as a dict, so an owner's
-    ID inside it isn't kept either (DS-01). Fails closed: text that looks like JSON but doesn't parse (cut short,
-    broken, too deep) or is too long to parse is withheld whole, since its keys can't be checked."""
+    ID inside it isn't kept either (DS-01). Fails closed: bracketed text that doesn't parse (cut short, broken, too
+    deep, a Python dict written as text) or is too long to parse is withheld whole, since its keys can't be checked,
+    unless it can't carry a key at all."""
     if len(text) > MAX_JSON_TEXT:
-        return f"[JSON text withheld: {len(text)} characters]"
+        return text if not _KEY_MARKS.search(text) else f"[JSON text withheld: {len(text)} characters]"
     try:
         parsed = json.loads(text)
     except (ValueError, RecursionError):
-        return f"[unparsed JSON text withheld: {len(text)} characters]"
+        return text if not _KEY_MARKS.search(text) else f"[unparsed JSON text withheld: {len(text)} characters]"
     clean = sanitize(parsed, depth + 1)
     return text if clean == parsed else json.dumps(clean)
 
