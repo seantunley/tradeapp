@@ -15,10 +15,11 @@ confirmation that reading these sites is permitted.
 """
 from __future__ import annotations
 
-from typing import NamedTuple, Optional
+from typing import Callable, NamedTuple, Optional
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -46,6 +47,9 @@ _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
 _inflight: dict[tuple, asyncio.Task] = {}
 _waiters: dict[tuple, int] = {}  # callers awaiting each in-flight search: the last to leave cancels it
 _failed: dict[tuple, tuple[float, str]] = {}  # key: (when, message)
+# Each fresh, validated site read is handed here (source, make, model, criteria, listings, submission_id): the
+# vehicle market database sets it at start-up (services.market_listings.start, #345). It must not raise or block.
+on_fresh_read: Optional[Callable[..., None]] = None
 
 
 def enabled() -> bool:
@@ -397,7 +401,7 @@ def _remember(key, fetched: dict) -> None:
         _cache.popitem(last=False)
 
 
-async def _fetch(source: str, make: str, model: str, c: Criteria) -> dict:
+async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id: Optional[str] = None) -> dict:
     listings, total = await asyncio.wait_for(_FETCH[source](make, model, c), DEADLINE_S)
     read = listings[:MAX_ROWS]  # the cap applies to the site as a whole, after its pages are put together
     unique = list({x["url"]: x for x in read}.values())  # the advert link is its identity; repeats count once
@@ -412,13 +416,18 @@ async def _fetch(source: str, make: str, model: str, c: Criteria) -> dict:
             left_out["fuel_or_gearbox"] += 1
         else:
             kept.append({**x, "verified": criteria_verified(x, c)})
+    if on_fresh_read is not None:
+        try:  # storing is best effort: it never costs the dealer this answer
+            on_fresh_read(source, make, model, c, kept, submission_id)
+        except Exception:
+            logging.getLogger(__name__).exception("A fresh %s read could not be handed to storage", source)
     # The site's own total is reported as the site gave it; what we read, kept and left out is said beside it.
     return {"listings": kept, "total_on_site": total, "read": len(read), "left_out": left_out,
             "fetched_at": time.time()}
 
 
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
-                 dealership_id: Optional[str] = None) -> dict:
+                 dealership_id: Optional[str] = None, submission_id: Optional[str] = None) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them and for our
     derivative. Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
     url = _SEARCH_URL[source](make, model, c)
@@ -438,7 +447,7 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                 if len(_inflight) >= MAX_SEARCHES_IN_FLIGHT:  # admission before any work is started
                     raise Busy("Live listings are busy. Please try again shortly.")
                 net.charge_search(user_id or "anonymous", dealership_id)
-                task = _inflight[key] = asyncio.ensure_future(_fetch(source, make, model, c))
+                task = _inflight[key] = asyncio.ensure_future(_fetch(source, make, model, c, submission_id))
                 task.add_done_callback(lambda _t, k=key: _inflight.pop(k, None))
             _waiters[key] = _waiters.get(key, 0) + 1
             try:

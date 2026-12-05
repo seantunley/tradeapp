@@ -86,6 +86,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
         year={sub.year_of_production ?? sub.year}
         yearFrom={sub.variant_manufacture_range?.min ?? null}
         yearTo={sub.variant_manufacture_range?.max ?? null}
+        submissionId={sub.id}
       />
 
       {/* Floating footer removed — pricing is now inline at the bottom

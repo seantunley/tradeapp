@@ -316,6 +316,7 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
           year={sub.year_of_production ?? sub.year}
           yearFrom={sub.variant_manufacture_range?.min ?? null}
           yearTo={sub.variant_manufacture_range?.max ?? null}
+          submissionId={sub.id}
         />
         <PhotoCarousel
           photos={carouselPhotos}

@@ -489,6 +489,8 @@ async def seed_data():
     purge_task = asyncio.create_task(_access_request_purge(), name="access-request-retention")
     _BACKGROUND_TASKS.add(purge_task)
     register_job("access_request_retention", purge_task)
+    from services import market_listings  # the vehicle market database: fresh reads stored, open cars re-checked (#345)
+    register_job(market_listings.JOB, market_listings.start(_BACKGROUND_TASKS))
 
     _report_configuration()
 

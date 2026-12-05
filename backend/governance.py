@@ -71,6 +71,9 @@ NOT_AUDITED = {
     AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
     "auth_challenges",
+    # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
+    # personal data in them; each record carries its own first/last seen and price history.
+    "market_listings", "market_searches",
 }
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
