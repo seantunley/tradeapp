@@ -78,7 +78,7 @@ def add_insights(ctx: PdfContext) -> None:
         if ma.get("confidence"):
             stamp_bits.append(f"Confidence: {str(ma['confidence']).upper()}")  # AI may return a non-string
         if ma_wrap.get("inputs_unverified"):
-            stamp_bits.append("Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.")
+            stamp_bits.append("Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.")
         if stamp_bits:
             story.append(Paragraph(" · ".join(stamp_bits), small))
             story.append(Spacer(1, 3))

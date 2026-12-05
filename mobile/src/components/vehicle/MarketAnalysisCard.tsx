@@ -191,7 +191,7 @@ export function MarketAnalysisCard({
           ) : null}
 
           {analysis.inputs_unverified ? (
-            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.</Text>
+            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.</Text>
           ) : null}
         </View>
       ) : (

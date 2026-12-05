@@ -273,7 +273,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     if not isinstance(retail, (int, float)) or not MIN_VALUATION <= retail <= MAX_RAND:
         # A valuation without a believable retail figure is not stored or shown: it would print on the PDF.
         logger.warning("market_analysis: the AI's answer had no usable retail estimate; not stored")
-        raise HTTPException(502, "Market analysis unavailable: the AI's answer did not contain a usable valuation. "
+        raise HTTPException(502, "Market analysis unavailable: the answer did not contain a usable valuation. "
                                  "Try again.")
 
     # ---- Server-side enforcement of the 15% margin ----------------------
