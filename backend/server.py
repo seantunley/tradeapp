@@ -519,6 +519,11 @@ async def shutdown_db_client():
     await client._pool.close()
 
 
+if os.environ.get("LAGO_TRIAL_ENABLED", "").strip().lower() == "true" and os.environ.get("LAGO_API_URL") and os.environ.get("LAGO_API_KEY"):
+    from billing_trial import install as _billing_trial  # noqa: E402  Lago trial (#328); strip: docs/billing/lago-trial.md
+    _billing_trial(app, _BACKGROUND_TASKS)
+
+
 # ============ Web app ============
 # Serves the Expo web export (mobile/dist, built by `npm run build:web`) on the same origin as
 # /api, so the site and its API share one domain. Registered last, so every
