@@ -10,12 +10,17 @@ from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.deals import _compute_deal_profit, compute_bucket
-from core.pdf_support import _fmt_zar, _pdf_http, _prefetch_pdf_images
+from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
+from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from pdf_documents.profit import _build_profit_pdf
 
 router = APIRouter()
+# Bump when the builder changes what it renders, so stored copies from older code are rebuilt (#383). The valuation
+# PDF's is core.pdf_support.VALUATION_PDF_VERSION.
+PROFIT_PDF_VERSION = "2026-12-05"
+RECONDITIONING_PDF_VERSION = "2026-12-05"
 
 
 @router.get("/submissions/{sub_id}/profit-analysis.pdf")
@@ -36,8 +41,9 @@ async def download_profit_analysis_pdf(
     profit = _compute_deal_profit(deal)
     if profit.get("profit_zar") is None:
         raise HTTPException(400, "Enter the purchase, recon and sale figures first.")
-    try:
-        pdf_bytes = await _build_profit_pdf(sub, deal)
+    try:  # stored and reused like the valuation (#383)
+        pdf_bytes = await stored_pdf(sub, "profit", "owner", fingerprint(PROFIT_PDF_VERSION, sub=sub), requested_by=current,
+                                     build=lambda: _build_profit_pdf(sub, deal))
     except Exception:
         logger.exception("Profit PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
@@ -83,14 +89,24 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
         {"_id": 0},
     ).sort("created_at", -1).to_list(50)
 
-    # Always built fresh: PDFs aren't stored (nothing is stored), and a legacy `pdf_cache_url` (an externally
-    # hosted copy from before) is never followed.
+    # Stored on the car's record, versioned (#383): the latest copy is served while nothing it was built from has
+    # changed, otherwise a new version is built and kept beside it. A legacy `pdf_cache_url` (an externally hosted
+    # copy from before) is never followed.
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # never print an AI result whose inputs changed since it was made
+    # The submitter's and dealership's details the PDF prints (pdf_valuation/vehicle.py) are part of what it's built from.
+    submitter_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
+    submitter = submitter_id and await db.users.find_one(
+        {"id": submitter_id}, {"_id": 0, "email": 1, "dealer_info": 1, "profile_pic": 1, "role": 1})
+    dealership = sub.get("dealership_id") and await db.dealerships.find_one(
+        {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1})
+    fp = _compute_valuation_pdf_etag(sub, reports, cover_offers, expired=expired,
+                                     submitter=submitter or None, dealership=dealership or None)
 
     try:
-        pdf_bytes = await _build_valuation_pdf(
-            sub, reports, expired=expired, cover_offers=cover_offers,
+        pdf_bytes = await stored_pdf(
+            sub, "valuation", "owner", fp, requested_by=current,
+            build=lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_offers=cover_offers),
         )
     except Exception:
         logger.exception("PDF generation failed")
@@ -134,8 +150,9 @@ async def download_reconditioning_pdf(sub_id: str, current: dict = Depends(get_u
             "Reconditioning sheet is available only after the deal has been marked as done.",
         )
 
-    try:
-        pdf_bytes = await _build_reconditioning_pdf(sub)
+    try:  # stored and reused like the valuation (#383)
+        pdf_bytes = await stored_pdf(sub, "reconditioning", "owner", fingerprint(RECONDITIONING_PDF_VERSION, sub=sub),
+                                     requested_by=current, build=lambda: _build_reconditioning_pdf(sub))
     except Exception:
         logger.exception("Reconditioning PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
