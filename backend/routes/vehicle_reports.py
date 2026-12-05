@@ -248,6 +248,8 @@ async def order_submission_report(
             from services.outvin_client import fetch_outvin_spec
 
             spec = await fetch_outvin_spec(vin)
+            if spec.get("not_set_up"):
+                raise HTTPException(503, spec["error"])
             if spec.get("status") == "not_found":
                 raise HTTPException(
                     404,

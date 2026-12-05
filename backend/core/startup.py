@@ -32,6 +32,7 @@ def _report_configuration() -> None:
         "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),
         "AI vision / OCR (Gemini)": ("GEMINI_API_KEY",),
         "Kredo market values and reports": ("KREDO_API_KEY",),
+        "Factory options reports (OutVIN)": ("OUTVIN_USERNAME", "OUTVIN_PASSWORD"),
         "Anti-bot check on public forms (Turnstile)": ("TURNSTILE_SECRET",),
         "Android push (FCM)": ("FCM_SERVICE_ACCOUNT_FILE",),
         "iOS push (APNs)": ("APNS_KEY_FILE", "APNS_KEY_ID", "APNS_TEAM_ID"),

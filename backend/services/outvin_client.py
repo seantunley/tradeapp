@@ -68,6 +68,14 @@ logger = logging.getLogger("outvin")
 OUTVIN_API_BASE = os.environ.get("OUTVIN_API_BASE", "https://www.outvin.com/api/v1").rstrip("/")
 OUTVIN_USERNAME = os.environ.get("OUTVIN_USERNAME", "")
 OUTVIN_PASSWORD = os.environ.get("OUTVIN_PASSWORD", "")
+# What a dealer is told when this server has no OutVIN account (#368). OUTVIN_API_BASE has a default, so the
+# username and password are what "set up" means.
+NOT_SET_UP = ("Factory options reports aren't available on this server: OutVIN isn't set up. "
+              "Nothing was ordered or charged.")
+
+
+def configured() -> bool:
+    return bool(OUTVIN_USERNAME and OUTVIN_PASSWORD)
 
 # The 30+ marques Outvin's homepage lists as "Active brands". Kept in
 # TITLE-case here so we can compare case-insensitively at the call
@@ -365,6 +373,8 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
     vin = vin.strip().upper()
     if len(vin) < 11:
         return {"status": "error", "error": f"VIN {vin!r} looks too short."}
+    if not configured():  # expected on a server without the account: a plain answer, not a logged failure
+        return {"status": "error", "not_set_up": True, "error": NOT_SET_UP}
 
     try:
         raw = await _fetch_raw(vin)

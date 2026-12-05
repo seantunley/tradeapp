@@ -41,6 +41,8 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 # service modules remain on disk so the integration can be re-enabled
 # by restoring both the imports and the matching catalog entries.
 from services.outvin_client import (
+    NOT_SET_UP as OUTVIN_NOT_SET_UP,
+    configured as outvin_configured,
     fetch_outvin_spec,
     is_outvin_supported_make,
     OUTVIN_SUPPORTED_MAKES,
@@ -235,6 +237,8 @@ async def order_vin_report(
         logger.exception("vin_reports: could not check whether %s covers make=%s", payload.report_type, make)
         raise HTTPException(500, f"TradeAPP couldn't check whether {entry['label']} is available for {make} vehicles. "
                                  "Nothing was ordered or charged. Try again.")
+    if entry["id"] == "outvin" and not outvin_configured():  # no account on this server: say so, order nothing (#368)
+        raise HTTPException(503, OUTVIN_NOT_SET_UP)
 
     order_id = str(uuid.uuid4())
     now = now_utc()
