@@ -36,6 +36,8 @@ export type LiveListingsResultsProps = {
   make?: string | null; model?: string | null; derivative?: string | null; year?: number | null;
   /** The original buttons' criteria: the derivative's production years (year to yearTo), fuel and gearbox. */
   yearTo?: number | null; fuel?: string | null; transmission?: string | null;
+  /** The car being viewed, sent so the backend can keep re-checking its search while it is open for cover (#345). */
+  submissionId?: string | null;
   colors: any;
   /** Desktop-width layout: bigger photos and a wider summary grid. */
   wide?: boolean;
@@ -49,7 +51,7 @@ const openSafe = (url: unknown, site: ListingsSite) => {
 const asAt = (t?: number) => (t ? new Date(t * 1000).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
 
 export function LiveListingsResults({
-  site, make, model, derivative, year, yearTo, fuel, transmission, colors, wide,
+  site, make, model, derivative, year, yearTo, fuel, transmission, submissionId, colors, wide,
 }: LiveListingsResultsProps) {
   const styles = React.useMemo(() => makeStyles(colors, !!wide), [colors, wide]);
   const meta = SITE_META[site];
@@ -73,6 +75,7 @@ export function LiveListingsResults({
       source: site, make: names.make, model: names.model, year: String(year), year_to: String(toYear ?? year),
       fuel: fuel || "", transmission: transmission || "", derivative: derivative || "",
     });
+    if (submissionId) qs.set("submission_id", submissionId);
     apiFetch(`/api/live-listings?${qs}`)
       .then((r: Result) => live && setLoaded({ key, result: r }))
       .catch((e: Error) => live && setLoaded({ key, error: e?.message || "Could not load listings" }));

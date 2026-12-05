@@ -86,6 +86,14 @@ describe("live listings results", () => {
     expect(screen.queryByTestId("live-listings-retry")).toBeNull();
   });
 
+  test("the car being viewed is sent, so its search can be re-checked (#345)", async () => {
+    mockApiFetch.mockReset();
+    mockApiFetch.mockResolvedValue(OK);
+    await render(<LiveListingsResults site="carscoza" {...props} submissionId="sub-1" />);
+    await screen.findAllByTestId("live-listings-row");
+    expect(mockApiFetch.mock.calls[0][0]).toContain("submission_id=sub-1");
+  });
+
   test("no year means no search", async () => {
     await render(<LiveListingsResults site="webuycars" {...props} year={null} />);
     expect(screen.getByText(/no make, model or year/)).toBeTruthy();

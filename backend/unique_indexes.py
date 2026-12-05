@@ -24,6 +24,7 @@ UNIQUE_FIELDS = [
     ("stock_items", "submission_id"),  # one stock item per car: a double-click can't create two (RTE-14)
     ("submissions", "idempotency_key"),  # one submission per submit attempt: a repeat can't create two (APP-4)
     ("push_tokens", "device_token"),  # one binding per device: concurrent first registrations can't duplicate (#37 RR-21)
+    ("market_searches", "id"),  # one saved search per car and site (services.market_listings, #345)
 ]
 
 
@@ -38,6 +39,8 @@ UNIQUE_RULES = [
     ("users", [("referral_code", 1)], "uniq_referral_code", "sparse"),
     # one voucher request per redeem attempt: a retry with the same Idempotency-Key can't create a second (#243)
     ("reward_redemptions", [("user_id", 1), ("idempotency_key", 1)], "uniq_redeem_idempotency_key", {"idempotency_key": _STRING}),
+    # one record per advert in the vehicle market database, however often it is read (#345)
+    ("market_listings", [("source", 1), ("listing_id", 1)], "uniq_market_listing", {"listing_id": _STRING}),
 ]
 
 

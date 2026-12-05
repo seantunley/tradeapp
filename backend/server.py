@@ -485,6 +485,8 @@ async def seed_data():
     purge_task = asyncio.create_task(_access_request_purge(), name="access-request-retention")
     _BACKGROUND_TASKS.add(purge_task)
     register_job("access_request_retention", purge_task)
+    from services import market_listings  # the vehicle market database: fresh reads stored, open cars re-checked (#345)
+    register_job(market_listings.JOB, market_listings.start(_BACKGROUND_TASKS))
 
     _report_configuration()
 
@@ -511,7 +513,8 @@ async def shutdown_db_client():
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
-    from services import live_listings_net
+    from services import live_listings_net, market_listings
+    await market_listings.shutdown()  # stores under way cancelled and joined: each advert rolls back whole (#345)
     await live_listings_net.aclose()
     await client._pool.close()
 
