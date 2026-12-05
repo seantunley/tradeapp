@@ -20,22 +20,39 @@ import { authGeneration } from "@/src/context/authGeneration";
 
 export const WATCH_MS = 5000;
 
-type Seen = { epoch: string | null; digest: string | null };
+const MAX_EPOCHS = 4;
+/** A baseline per server epoch (several servers alternate without reloading every check), and whether the last
+ * reading had a version at all. */
+type Seen = { digests: Map<string, string>; signal: boolean };
+const fresh = (): Seen => ({ digests: new Map(), signal: false });
 
-/** True when this reading means "reload" (updates `seen`). The first reading, a new epoch or a new digest do. */
+/** True when this reading means "reload" (updates `seen`):
+ * - the first reading of a server epoch (a commit between the list's own load and the baseline is never missed);
+ * - a new digest for a known epoch (something in this account's lists changed);
+ * - `null` right after a version: the server dropped this session's copy (account change, expiry), and one ordinary
+ *   reload re-establishes it. Further `null`s don't reload again. */
 export function changed(seen: Seen, version: unknown): boolean {
   const m = typeof version === "string" ? /^([0-9a-f]+)\.([0-9a-f]+)$/.exec(version) : null;
-  if (!m) return false;
-  const same = seen.epoch === m[1] && seen.digest === m[2];
-  seen.epoch = m[1];
-  seen.digest = m[2];
-  return !same;
+  if (!m) {
+    const lost = version === null && seen.signal;
+    seen.signal = false;
+    if (lost) seen.digests.clear();
+    return lost;
+  }
+  seen.signal = true;
+  const before = seen.digests.get(m[1]);
+  seen.digests.delete(m[1]);
+  seen.digests.set(m[1], m[2]);
+  while (seen.digests.size > MAX_EPOCHS) seen.digests.delete(seen.digests.keys().next().value as string);
+  return before !== m[2];
 }
 
 const subscribers = new Set<() => void>();
-let seen: Seen = { epoch: null, digest: null };
+let seen: Seen = fresh();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
+let visit = 0; // bumped whenever nobody watches: an answer from an earlier visit is dropped
+let running = false; // single flight: one check at a time
 
 function visible(): boolean {
   if (Platform.OS === "web") return typeof document === "undefined" || document.visibilityState !== "hidden";
@@ -43,22 +60,30 @@ function visible(): boolean {
 }
 
 function schedule() {
-  if (!subscribers.size || timer) return;
+  if (!subscribers.size || timer || running) return;
   timer = setTimeout(tick, WATCH_MS * (0.8 + Math.random() * 0.4)); // jitter: clients don't poll in step
 }
 
 async function tick() {
   timer = undefined;
-  if (!subscribers.size) return;
-  if (visible()) {
-    const g = authGeneration();
-    if (g !== session) { session = g; seen = { epoch: null, digest: null }; } // another sign-in: a fresh baseline
-    try {
-      const r: any = await apiFetch("/api/changes");
-      if (g === authGeneration() && subscribers.size && changed(seen, r?.version)) subscribers.forEach((fn) => fn());
-    } catch {
-      // offline or signed out: the next tick tries again; the screens report their own load errors
+  if (!subscribers.size || running) return;
+  running = true;
+  try {
+    if (visible()) {
+      const g = authGeneration();
+      if (g !== session) { session = g; seen = fresh(); } // another sign-in: a fresh baseline
+      const mine = visit;
+      try {
+        const r: any = await apiFetch("/api/changes", { generation: g });
+        if (g === authGeneration() && mine === visit && subscribers.size && changed(seen, r?.version)) {
+          subscribers.forEach((fn) => fn());
+        }
+      } catch {
+        // offline or signed out: the next tick tries again; the screens report their own load errors
+      }
     }
+  } finally {
+    running = false;
   }
   schedule();
 }
@@ -68,8 +93,10 @@ export function resetChangeWatch() {
   subscribers.clear();
   if (timer) clearTimeout(timer);
   timer = undefined;
-  seen = { epoch: null, digest: null };
+  seen = fresh();
   session = authGeneration();
+  visit += 1;
+  running = false;
 }
 
 export function useChangeWatch(onChange: () => void, on = true) {
@@ -85,7 +112,8 @@ export function useChangeWatch(onChange: () => void, on = true) {
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
         if (timer) clearTimeout(timer);
         timer = undefined;
-        seen = { epoch: null, digest: null };
+        seen = fresh();
+        visit += 1; // a check still in flight belongs to this visit: its answer is dropped
       }
     };
   }, [on]));

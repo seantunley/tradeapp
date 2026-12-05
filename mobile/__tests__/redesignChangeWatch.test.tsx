@@ -29,13 +29,35 @@ async function poll() {
 }
 
 describe("reading the version", () => {
-  it("reloads on the first reading, a new digest or a new epoch; never on the same, null or garbage", () => {
-    const seen = { epoch: null, digest: null };
+  const fresh = () => ({ digests: new Map<string, string>(), signal: false });
+
+  it("reloads on a server's first reading and on a new digest; never on the same or garbage", () => {
+    const seen = fresh();
     expect(changed(seen, "ab12.cd34")).toBe(true); // first reading: once, so nothing between load and baseline is lost
     expect(changed(seen, "ab12.cd34")).toBe(false);
     expect(changed(seen, "ab12.ef56")).toBe(true);
-    expect(changed(seen, "ff00.ef56")).toBe(true); // restarted server
-    for (const v of [null, undefined, 3, "", "x.y", "ab12"]) expect(changed(seen, v)).toBe(false);
+    expect(changed(seen, "ff00.ef56")).toBe(true); // restarted, or another server: its first reading
+    for (const v of [undefined, 3, "", "x.y", "ab12"]) expect(changed(seen, v)).toBe(false);
+  });
+
+  it("two servers alternating don't reload every check: a baseline per epoch", () => {
+    const seen = fresh();
+    expect(changed(seen, "e1.aa")).toBe(true);
+    expect(changed(seen, "e2.bb")).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      expect(changed(seen, "e1.aa")).toBe(false);
+      expect(changed(seen, "e2.bb")).toBe(false);
+    }
+    expect(changed(seen, "e2.cc")).toBe(true); // a real change on one of them
+  });
+
+  it("null right after a version reloads once (the server dropped this session's copy); more nulls don't", () => {
+    const seen = fresh();
+    expect(changed(seen, null)).toBe(false); // no signal yet
+    changed(seen, "e1.aa");
+    expect(changed(seen, null)).toBe(true);
+    expect(changed(seen, null)).toBe(false);
+    expect(changed(seen, "e1.aa")).toBe(true); // a fresh baseline after the reload
   });
 });
 
@@ -52,19 +74,32 @@ describe("the shared watcher", () => {
     jest.useRealTimers();
   });
 
-  it("reloads on the baseline and on a change, not on the same version or null", async () => {
+  it("reloads on the baseline, a change, and once when the signal is lost; not on the same version", async () => {
     const onChange = jest.fn();
-    answers = [reply("e1.aa"), reply("e1.aa"), reply("e1.bb"), reply(null), reply("e1.bb")];
+    answers = [reply("e1.aa"), reply("e1.aa"), reply("e1.bb"), reply(null), reply(null), reply("e1.bb")];
     await render(<Watcher onChange={onChange} />);
+    const counts: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      await poll();
+      counts.push(onChange.mock.calls.length);
+    }
+    // baseline, same, changed, signal lost (one reload re-establishes it), still none, fresh baseline
+    expect(counts).toEqual([1, 1, 2, 3, 3, 4]);
+  });
+
+  it("an answer from an earlier visit is dropped when the screen is left and opened again meanwhile", async () => {
+    const onChange = jest.fn();
+    let release: (v: unknown) => void = () => undefined;
+    answers = [() => new Promise((r) => { release = r; }), reply("e1.aa")];
+    const first = await render(<Watcher onChange={onChange} />);
+    await poll(); // a check is in flight
+    first.unmount();
+    await render(<Watcher onChange={onChange} />); // the list is opened again before the answer arrives
+    await act(async () => { release({ version: "e9.zz" }); });
+    expect(onChange).not.toHaveBeenCalled(); // the earlier visit's answer is dropped
     await poll();
-    expect(onChange).toHaveBeenCalledTimes(1); // baseline
-    await poll();
-    expect(onChange).toHaveBeenCalledTimes(1);
-    await poll();
-    expect(onChange).toHaveBeenCalledTimes(2); // a car or cover changed for this account
-    await poll();
-    await poll();
-    expect(onChange).toHaveBeenCalledTimes(2); // null (no signal) and the same version again
+    expect(onChange).toHaveBeenCalledTimes(1); // this visit's own baseline
+    expect(mockApiFetch).toHaveBeenCalledTimes(2); // never two checks at once
   });
 
   it("one request for every watching screen, and none while the app is in the background", async () => {
