@@ -23,6 +23,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
+from pymongo.errors import DuplicateKeyError
 
 import docstore
 from core.config import logger
@@ -125,8 +126,12 @@ async def failed(key: str, ip: str, user: dict | None, attempt: str | None = Non
     bucket = int(datetime.now(timezone.utc).timestamp() // WINDOW.total_seconds())
     try:  # the unique notice id makes "once per window" hold however many requests race here
         await db.login_lock_notices.insert_one({"id": f"{key}:{bucket}", "at": datetime.now(timezone.utc)})
+    except DuplicateKeyError:
+        return  # another request in this window has already recorded the lock and told the owner
     except Exception:
-        return
+        # The notice row couldn't be stored (a timeout, the database down). The lock is still real: record and
+        # tell the owner anyway (#287). At worst the owner is told twice in one window.
+        logger.exception("login_guard: lock notice row not stored; recording the lock anyway")
     import governance
     await governance.record("auth.locked", "Sign-in locked after repeated failures", entity_type="users",
                             entity_id=user.get("id"), details={"email": email, "ip": ip})
@@ -153,6 +158,7 @@ async def clear(key: str, attempt: str | None = None) -> None:
 async def _tell_owner(email: str) -> None:
     from email_direct import resend_configured, send_via_resend
     if not resend_configured():
+        logger.warning("login_guard: lock notice e-mail not sent (e-mail is not configured)")
         return
     html = ("<p>Someone tried to sign in to your TradeAPP account with the wrong password several times, so sign-in "
             "is paused for 15 minutes.</p><p>If this was you, wait and try again, or reset your password. If it "

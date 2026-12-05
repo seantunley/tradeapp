@@ -24,6 +24,7 @@ Retention of sensitive values (SEC-03)
 from __future__ import annotations
 
 import asyncio
+import collections
 
 from core import economy  # the shared wake-up in economy mode
 import contextvars
@@ -151,11 +152,82 @@ _PHONE = re.compile(r"(?<!\d)(\+?27|0)(\d{2})\d{4}(\d{3})(?!\d)")
 _LONG_TOKEN = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 
 
-def redact_text(text: str) -> str:
-    """Mask personal data and credentials in free text (log messages, stacks): POPIA-safe logs."""
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_BEARER = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=\-]{8,}")
+_URL_SECRET = re.compile(r"(://[^/\s:@]+):[^@\s/]+@")  # the password in scheme://user:password@host
+
+
+def redact_text(text: str, *, tokens: bool = True, keep_ids: bool = False) -> str:
+    """Mask personal data and credentials in free text (log messages, stacks): POPIA-safe logs. `keep_ids` leaves
+    record ids (UUIDs) readable and still masks every other long token."""
+    text = _URL_SECRET.sub(r"\1:[secret]@", text)
+    text = _BEARER.sub(lambda m: f"{m.group(1)} [token]", text)
     text = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", text)
     text = _PHONE.sub(lambda m: f"{m.group(1)}{m.group(2)}****{m.group(3)}", text)
+    if not tokens:
+        return text
+    if keep_ids:
+        return _LONG_TOKEN.sub(lambda m: m.group(0) if _UUID.match(m.group(0)) else "[token]", text)
     return _LONG_TOKEN.sub("[token]", text)
+
+
+def console_text(text: str) -> str:
+    """Free text made safe for the server console and stderr: what the system log masks, with record ids kept."""
+    return redact_text(text, keep_ids=True)
+
+
+def mask_query(target: str) -> str:
+    """A request target with its query values removed: `/api/x?q=a%40b.com&page=2` becomes `/api/x?q=*&page=*`.
+    Values arrive percent-encoded, so pattern masking would miss them; the names are enough to follow a request."""
+    path, sep, query = target.partition("?")
+    if not sep:
+        return target
+    return path + "?" + "&".join(part.split("=", 1)[0] + "=*" if "=" in part else "*" for part in query.split("&") if part)
+
+
+ANCHOR_FIELD = "audit_anchor"
+ANCHOR = re.compile(r"^\d{1,15}:[0-9a-f]{64}$")
+
+
+class ConsoleRedaction(logging.Filter):
+    """The server console gets the system log's masking (#299): the hosting provider keeps those lines under its
+    own retention. The message, the traceback printed under it, and the access log's query strings are all masked;
+    record ids stay readable. A line that can't be masked is replaced, never printed raw."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            args = record.args
+            if record.name == "uvicorn.access" and isinstance(args, tuple) and len(args) == 5:
+                # uvicorn's access formatter reads these five arguments itself, so they keep their shape
+                record.args = (args[0], args[1], mask_query(str(args[2])), args[3], args[4])
+            else:
+                message = record.getMessage()
+                masked = console_text(message)
+                # The audit trail's anchor is a number and a 64-character digest, which the masking above treats as a
+                # token. It has to reach the console (it is the copy of the trail's newest seal kept outside the
+                # database), so it travels as its own field, `extra={"audit_anchor": ...}`, and is printed only if it
+                # is exactly an anchor. Nothing else is exempt: the same digest written into a message is masked.
+                anchor = getattr(record, ANCHOR_FIELD, None)
+                if isinstance(anchor, str) and ANCHOR.match(anchor):
+                    masked = f"{masked} anchor={anchor}"
+                if masked != message:
+                    record.msg, record.args = masked, None
+            if record.exc_info and record.exc_info[0] is not None:
+                # logging prints exc_text when it is set, so the traceback is formatted here, masked, and reused
+                record.exc_text = console_text("".join(traceback.format_exception(*record.exc_info)).rstrip("\n"))
+            elif record.exc_text:
+                record.exc_text = console_text(record.exc_text)
+            if record.stack_info:
+                record.stack_info = console_text(record.stack_info)
+        except Exception as e:
+            record.msg, record.args = f"[log line withheld: it could not be masked ({type(e).__name__})]", None
+            record.exc_info = record.exc_text = record.stack_info = None
+        return True
+
+
+def stderr_line(text: str) -> None:
+    """The last resort when the database can't take a line: stderr, masked like the console."""
+    print(console_text(text), file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------- audit trail
@@ -208,6 +280,10 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    if op == "drop":  # a whole collection removed (#296): always recorded, whatever the collection
+        count = (pairs[0][0] or {}).get("count") if pairs else None
+        return [_entry(collection, "drop", entity_id=None, count=count,
+                       summary=f"Collection {collection} dropped ({count} documents)")]
     if collection in NOT_AUDITED:
         return []
     try:
@@ -229,14 +305,80 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                 out.append(_entry(collection, op, **base, document=sanitize({k: v for k, v in doc.items() if k != "_id"})))
         return out
     except Exception as e:  # never let a bug here block the business write: record that the entry was degraded
+        HEALTH["degraded_entries"] += 1
+        HEALTH["last_failure_at"] = now_iso()
         logging.getLogger("governance").exception("Audit entry build failed for %s.%s", collection, op)
         return [_entry(collection, op, entity_id=None, error=f"audit entry could not be built: {type(e).__name__}")]
+
+
+# What has gone wrong with the trail itself, per process since start (#286). Shown by
+# GET /api/admin/governance/health and read by the log scans, so a hole in the trail is never only a log line.
+HEALTH = {"event_write_failures": 0, "events_written_late": 0, "events_lost": 0, "degraded_entries": 0,
+          "early_log_records_dropped": 0, "last_failure_at": None}
+PENDING_MAX = 2000
+RETRY_EVERY_S = 30
+_pending: collections.deque = collections.deque()  # (database, entry) whose write failed: tried again by _retry
+
+
+def health() -> dict:
+    from core import edge_refusals
+    return {**HEALTH, "events_waiting": len(_pending), "refused_before_audit": edge_refusals.snapshot()}
+
+
+_retry_lock: Optional[tuple] = None  # (loop, lock): one retry pass at a time, per event loop
+
+
+def _one_retry_at_a_time() -> asyncio.Lock:
+    global _retry_lock
+    loop = asyncio.get_running_loop()
+    if _retry_lock is None or _retry_lock[0] is not loop:
+        _retry_lock = (loop, asyncio.Lock())
+    return _retry_lock[1]
+
+
+async def retry_pending() -> int:
+    """Write the events whose first write failed. Returns how many were written; the rest wait for the next pass.
+
+    An event leaves the queue only after its write is confirmed. If the pass is cancelled mid-write (shutdown, the
+    flush timeout) or the write fails, the event is still at the head of the queue. A write that did commit but
+    whose answer never arrived is tried again and refused as a duplicate of the entry's own id, which counts as
+    written: so a retry can't store an event twice. The retry worker and the shutdown flush share one lock."""
+    written = 0
+    async with _one_retry_at_a_time():
+        try:
+            while _pending:
+                item = _pending[0]
+                database, entry = item
+                try:
+                    await database[AUDIT_COLLECTION].insert_one(dict(entry))
+                except Exception as e:
+                    if type(e).__name__ != "DuplicateKeyError":
+                        break  # the database is still failing: keep the order and try again later
+                if _pending and _pending[0] is item:  # record() may have given this one up to the cap meanwhile
+                    _pending.popleft()
+                written += 1
+        finally:  # also on cancellation: what was written late is still counted and said
+            if written:
+                HEALTH["events_written_late"] += written
+                logging.getLogger("governance").warning("Audit trail: %d event(s) written late after a failed write", written)
+    return written
+
+
+async def _retry() -> None:
+    while True:
+        await asyncio.sleep(RETRY_EVERY_S)
+        try:
+            if _pending:
+                await retry_pending()
+        except Exception:
+            logging.getLogger("governance").exception("Audit event retry pass failed")
 
 
 async def record(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
                  dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None) -> None:
     """A business event that isn't a single data change (an export, a login, a trash restore). Outside a
-    transaction it never raises: a failure is logged as an ERROR (system log and console). Inside
+    transaction it never raises: a failure is logged as an ERROR (system log and console), counted (HEALTH) and the
+    event is kept in memory and written again every RETRY_EVERY_S until it lands (#286). Inside
     docstore.transaction() the event is part of the change, so a failure raises and rolls the change back."""
     db = db if db is not None else _db
     if db is None:
@@ -248,7 +390,16 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
     except Exception:
         if docstore._TX_CONN.get() is not None:  # inside a transaction the event is part of the change: all or nothing
             raise
-        logging.getLogger("governance").exception("Audit event %s could not be written", event)
+        HEALTH["event_write_failures"] += 1
+        HEALTH["last_failure_at"] = now_iso()
+        entry.pop("_id", None)
+        if len(_pending) >= PENDING_MAX:  # the oldest gives way; that loss is counted and said
+            _pending.popleft()
+            HEALTH["events_lost"] += 1
+        _pending.append((db, entry))
+        logging.getLogger("governance").exception(
+            "Audit event %s could not be written; kept to write again (%d waiting, %d lost since start)",
+            event, len(_pending), HEALTH["events_lost"])
 
 
 # ----------------------------------------------------------------------------- system log
@@ -260,9 +411,11 @@ class SystemLogHandler(logging.Handler):
         super().__init__(level=logging.WARNING)
         self.queue: Optional[asyncio.Queue] = None
         self.loop: Optional[asyncio.AbstractEventLoop] = None
+        # Records logged before start() (at import, early in start-up) wait here instead of vanishing (#281).
+        self.early: list[dict] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        if self.queue is None or self.loop is None or record.name == "governance.writer":
+        if record.name == "governance.writer":
             return
         try:
             stack = "".join(traceback.format_exception(*record.exc_info)) if record.exc_info else None
@@ -275,12 +428,38 @@ class SystemLogHandler(logging.Handler):
                 "request_id": ctx.get("request_id"), "path": ctx.get("path"),
                 "actor_id": (ctx.get("actor") or {}).get("id"),
             }
+            if self.queue is None or self.loop is None:
+                if len(self.early) < EARLY_MAX:
+                    self.early.append(entry)
+                else:
+                    HEALTH["early_log_records_dropped"] += 1
+                return
             self.loop.call_soon_threadsafe(self.queue.put_nowait, entry)
         except Exception:
             self.handleError(record)
 
 
+EARLY_MAX = 200
+
+
+def attach_log_handlers() -> None:
+    """Send WARNING+ records to the system log from the root logger and from uvicorn's own loggers. Uvicorn's
+    default logging stops its records at the `uvicorn` logger (propagate off), so an error raised outside the
+    app (an outer middleware, start-up, the protocol) reached only the console (#281). Safe to call again."""
+    root = logging.getLogger()
+    loggers = [root] + [lg for lg in (logging.getLogger("uvicorn"), logging.getLogger("uvicorn.error")) if not lg.propagate]
+    for lg in loggers:
+        if _handler not in lg.handlers:
+            lg.addHandler(_handler)
+    # the access log prints each request's path and query string: its console handler is masked as well (#299)
+    for lg in loggers + [logging.getLogger("uvicorn.access")]:
+        for h in lg.handlers:
+            if h is not _handler and not any(isinstance(f, ConsoleRedaction) for f in h.filters):
+                h.addFilter(ConsoleRedaction())
+
+
 _handler = SystemLogHandler()
+attach_log_handlers()  # at import, so nothing logged before start() is lost; start() attaches again
 _db = None
 _tasks: list[asyncio.Task] = []
 
@@ -292,7 +471,7 @@ async def _writer() -> None:
         try:
             await _db[SYSTEM_LOG_COLLECTION].insert_one(entry)
         except Exception as e:  # the database itself is failing: the console is the last place left
-            print(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({e})", file=sys.stderr)
+            stderr_line(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({type(e).__name__}: {e})")
             log.debug("system log write failed")
         finally:
             _handler.queue.task_done()
@@ -325,10 +504,16 @@ async def start(db) -> list[asyncio.Task]:
                                             partialFilterExpression={"id": {"$type": "string"}})
     docstore.AUDIT_HOOK = change_entries
     _handler.queue, _handler.loop = asyncio.Queue(), asyncio.get_running_loop()
-    if _handler not in logging.getLogger().handlers:
-        logging.getLogger().addHandler(_handler)
+    attach_log_handlers()
+    early, _handler.early = _handler.early, []
+    for entry in early:  # logged before the system log could store anything
+        _handler.queue.put_nowait(entry)
+    if HEALTH["early_log_records_dropped"]:
+        logging.getLogger("governance").warning("System log: %d record(s) logged before start-up were dropped (more than %d)",
+                                                HEALTH["early_log_records_dropped"], EARLY_MAX)
     asyncio.get_running_loop().set_exception_handler(_loop_exception_handler)
-    _tasks[:] = [asyncio.create_task(_writer(), name="system-log-writer"), asyncio.create_task(_prune(), name="system-log-prune")]
+    _tasks[:] = [asyncio.create_task(_writer(), name="system-log-writer"), asyncio.create_task(_prune(), name="system-log-prune"),
+                 asyncio.create_task(_retry(), name="audit-event-retry")]
     return _tasks
 
 
@@ -340,6 +525,13 @@ async def flush(timeout: float = 5.0) -> None:
         await asyncio.wait_for(_handler.queue.join(), timeout)
     except asyncio.TimeoutError:
         print(f"[system-log] {_handler.queue.qsize()} entries still unwritten at flush", file=sys.stderr)
+    if _pending:  # audit events whose write failed: one last try before the process goes
+        try:
+            await asyncio.wait_for(retry_pending(), timeout)
+        except Exception as e:
+            print(f"[audit] retry at flush failed: {type(e).__name__}", file=sys.stderr)
+        if _pending:
+            print(f"[audit] {len(_pending)} audit event(s) still unwritten at flush", file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------- request middleware

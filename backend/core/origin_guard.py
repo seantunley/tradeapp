@@ -179,6 +179,8 @@ class OriginGuardMiddleware:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
                 return
+            from core import edge_refusals
+            edge_refusals.note("origin_gate", 403)
             body = b'{"detail":"Forbidden"}'
             await send({"type": "http.response.start", "status": 403, "headers": [
                 (b"content-type", b"application/json"),
