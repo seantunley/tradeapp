@@ -57,7 +57,8 @@ def test_an_existing_table_gets_the_column_without_a_rewrite_and_old_rows_sort_f
             valid = await c.fetchval("SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
                                      "WHERE c.relname LIKE '%audit_events__commit'")
             horizon = await c.fetchval("SELECT txid_snapshot_xmin(txid_current_snapshot())")
-        rows = await db.audit_events.committed_after({"event": "auth.login_failed"}, (0, -1), horizon + 1, 100)
+        rows, _ = await db.audit_events.committed_after({"event": "auth.login_failed"}, (0, -1), horizon + 1, 100,
+                                                          unstamped_after=-1)
         return before, after, txids, valid, rows
 
     before, after, txids, valid, rows = asyncio.run(_with_db(scenario))
@@ -117,13 +118,51 @@ def test_a_migration_that_cannot_get_its_lock_gives_up_quickly_and_the_app_keeps
         later = db.audit_events
         later._ready = False                           # as the next start sees it, with nothing in the way
         await later._conn_pool()
-        rows = await later.committed_after({}, (0, -1), 10 ** 12, 10)
+        rows, _ = await later.committed_after({}, (0, -1), 10 ** 12, 10, unstamped_after=-1)
         await docstore.index_builds_done()
         return waited, said, len(rows)
 
     with caplog.at_level(logging.ERROR, logger="docstore"):
         waited, said, rows = asyncio.run(_with_db(scenario))
     assert waited < 3                                     # gave up on the lock instead of holding every query up
-    assert said and "no txid column yet" in said          # the scans say why, as a rule failure
+    assert said and "not being stamped" in said          # the scans say why, as a rule failure
     assert any("could not add the txid column" in r.getMessage() for r in caplog.records)
     assert rows == 4                                      # the next start added it; nothing written meanwhile was lost
+
+
+def test_every_new_row_is_stamped_and_the_reader_refuses_while_stamping_is_off():
+    """A writer can't leave txid empty or set it, and with the trigger gone the reader stops instead of moving on;
+    rows written meanwhile are read, by row number, once it is back."""
+    import docstore
+
+    async def scenario(client, name):
+        db = client[name]
+        coll = db.audit_events
+        await coll.insert_one({"id": "first", "at": "2026-12-05T08:00:00+00:00"})
+        pool = await client._pool.get()
+        async with pool.acquire() as c:
+            await c.execute(f"INSERT INTO {coll._tbl} (_id, raw, doc, txid) VALUES ('x0', '{{\"id\": \"zero\"}}', "
+                            "'{\"id\": \"zero\"}', 0)")
+            zero = await c.fetchval(f"SELECT txid FROM {coll._tbl} WHERE _id = 'x0'")
+        rows, high = await coll.committed_after({}, (0, -1), 10 ** 12, 10)  # a reader that has read everything so far
+        place = (max(p for p, _ in rows), high)
+        async with pool.acquire() as c:
+            await c.execute(f"ALTER TABLE {coll._tbl} DISABLE TRIGGER {docstore.TXID_TRIGGER}")
+            await c.execute(f"ALTER TABLE {coll._tbl} ALTER COLUMN txid DROP DEFAULT")
+        await coll.insert_one({"id": "unstamped", "at": "2026-12-05T08:01:00+00:00"})
+        try:
+            await coll.committed_after({}, place[0], 10 ** 12, 10, unstamped_after=place[1])
+            refused = None
+        except RuntimeError as e:
+            refused = str(e)
+        coll._ready = False                              # the next start puts stamping back
+        await coll._conn_pool()
+        await coll.insert_one({"id": "after", "at": "2026-12-05T08:02:00+00:00"})
+        rows, _ = await coll.committed_after({}, place[0], 10 ** 12, 10, unstamped_after=place[1])
+        await docstore.index_builds_done()
+        return zero, refused, [d["id"] for _, d in rows]
+
+    zero, refused, read = asyncio.run(_with_db(scenario))
+    assert zero and zero > 0                             # a writer sending 0 is stamped anyway
+    assert refused and "not being stamped" in refused    # no reading past rows it can't place
+    assert read == ["unstamped", "after"]                # the row written meanwhile is not passed over
