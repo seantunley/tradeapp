@@ -97,13 +97,14 @@ describe("the shared watcher", () => {
     answers = [() => new Promise((r) => { release = r; }), reply("e1.aa")];
     const first = await render(<Watcher onChange={onChange} />);
     await poll(); // a check is in flight
-    first.unmount();
-    await render(<Watcher onChange={onChange} />); // the list is opened again before the answer arrives
+    await first.unmount(); // render and unmount are async in this testing library: always awaited
+    const again = await render(<Watcher onChange={onChange} />); // opened again before the answer arrives
     await act(async () => { release({ version: "e9.zz" }); });
     expect(onChange).not.toHaveBeenCalled(); // the earlier visit's answer is dropped
     await poll();
     expect(onChange).toHaveBeenCalledTimes(1); // this visit's own baseline
     expect(mockApiFetch).toHaveBeenCalledTimes(2); // never two checks at once
+    await again.unmount();
   });
 
   it("one request for every watching screen, and none while the app is in the background", async () => {
@@ -113,8 +114,7 @@ describe("the shared watcher", () => {
     await poll();
     await poll();
     const asked = mockApiFetch.mock.calls.length;
-    expect(asked).toBeGreaterThanOrEqual(1);
-    expect(asked).toBeLessThanOrEqual(2); // one request per check, not one per watching screen
+    expect(asked).toBe(2); // one request per check (two checks), not one per watching screen
     expect(a).toHaveBeenCalledTimes(1); // both screens reload on the one baseline
     expect(b).toHaveBeenCalledTimes(1);
     (AppState as any).currentState = "background";
@@ -132,7 +132,7 @@ describe("the shared watcher", () => {
     bumpAuthGeneration(); // signed out and in as someone else while the request was out
     await act(async () => { release({ version: "e1.aa" }); });
     expect(onChange).not.toHaveBeenCalled();
-    view.unmount();
+    await view.unmount();
     mockApiFetch.mockClear();
     await poll();
     await poll();
