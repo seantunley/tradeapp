@@ -20,6 +20,7 @@ import { Btn, Card, Field, Label, Tag } from "../ui";
 import { SHORT_STAGE } from "../submissions/board";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
+import { fullUrl } from "./scanLinkUrl";
 
 const STEPS = ["Vehicle · scan or type", "Service history & plans", "Condition & photos", "Recon & submit"];
 export const POLL_MS = 3000;
@@ -101,12 +102,6 @@ function useLists() {
   });
   return { cars: (data?.cars ?? []) as any[], drafts: data?.drafts ?? [] };
 }
-
-/** The link as a phone can open it: the server gives a bare /scan?link=… when APP_BASE_URL isn't set (#337). */
-export const fullUrl = (url: string) => {
-  const origin = (globalThis as any).location?.origin;
-  return url.startsWith("/") && origin ? `${origin}${url}` : url;
-};
 
 const maskPhone =(p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };
 const draftTitle = (d: any) => d?.title || [d?.data?.year_registered, d?.data?.make, d?.data?.model].filter(Boolean).join(" ") || "your draft";

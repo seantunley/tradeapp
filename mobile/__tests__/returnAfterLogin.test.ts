@@ -1,7 +1,7 @@
 /** #337: a link opened while signed out (the texted scan link) is where the login lands, once; only in-app paths. */
 import { beforeEach, describe, expect, it } from "@jest/globals";
 import { afterLogin, clearReturn, rememberReturn } from "@/src/navigation/returnTo";
-import { fullUrl } from "@/src/redesign/getcover/GetCoverDesktop";
+import { fullUrl } from "@/src/redesign/getcover/scanLinkUrl";
 
 describe("return after login", () => {
   beforeEach(() => clearReturn());
