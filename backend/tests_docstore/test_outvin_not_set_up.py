@@ -24,7 +24,8 @@ def test_client_answers_not_set_up_without_calling_or_logging(no_outvin, monkeyp
     monkeypatch.setattr(outvin_client, "_fetch_raw", never)
     got = asyncio.run(outvin_client.fetch_outvin_spec("WBA12345678901234"))
     assert got == {"status": "error", "not_set_up": True, "error": outvin_client.NOT_SET_UP}
-    assert "isn't set up" in got["error"] and "Nothing was ordered or charged" in got["error"]
+    assert "aren't available" in got["error"] and "Nothing was ordered or charged" in got["error"]
+    assert "outvin" not in got["error"].lower()  # dealers never learn the data source (owner, 5 December 2026)
     assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
 
 
