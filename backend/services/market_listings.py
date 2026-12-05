@@ -166,10 +166,7 @@ async def _store_logged(*args, **kw) -> None:
     try:
         await asyncio.wait_for(store(*args, **kw), STORE_DEADLINE_S)
         stats["stored"] += 1
-    except asyncio.CancelledError:
-        stats["cancelled"] += 1  # shutdown: the advert being written rolls back whole
-        raise
-    except Exception:
+    except Exception:  # cancellation (shutdown) is not caught here: shutdown() counts it
         stats["failed"] += 1
         logger.exception("Market listings: a %s read was not stored", args[0])
 
@@ -196,9 +193,11 @@ async def drain() -> None:
 
 async def shutdown() -> None:
     """At server shutdown: cancel the stores under way and wait for them (each advert rolls back whole)."""
-    for task in list(_pending):
+    tasks = list(_pending)
+    for task in tasks:
         task.cancel()
     await drain()
+    stats["cancelled"] += sum(1 for t in tasks if t.cancelled())  # also those cancelled before they started
     if stats:
         logger.info("Market listings stores since start-up: %s", dict(stats))
 
