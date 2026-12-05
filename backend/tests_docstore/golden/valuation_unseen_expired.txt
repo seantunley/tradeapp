@@ -6,7 +6,7 @@ A Motors
 2019 Toyota Corolla
 SUBMISSION EXPIRED — Snapshot of the record as it was at archival (20 Nov 2026). The live valuation is no longer
 accessible; re-submit the vehicle for a fresh offer.
-2019 Toyota Corolla Generated
+2019 Toyota Corolla Issued
 <now>
 1.8 Prestige CVT
 84,500 km · Automatic · Petrol · White
@@ -37,6 +37,6 @@ EMAIL a@example.com
 REQUESTED
 2026-11-19
 ON
-This document is generated for the dealer's internal record. Offer prices are indicative and subject to a physical inspection at TradeAPP premises. TradeAPP —
+This document is prepared for the dealer's internal record. Offer prices are indicative and subject to a physical inspection at TradeAPP premises. TradeAPP —
 Quality Used Cars at Wholesale Prices.
 TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 1 of 1

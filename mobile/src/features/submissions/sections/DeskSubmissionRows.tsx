@@ -432,7 +432,7 @@ export function DeskSubmissionRows({ view }: { view: DashboardScreenVM }) {
                               value="Open vehicle to view"
                             />
                             <WebQuickKV
-                              label="AI analysis"
+                              label="Market estimate"
                               value="Open vehicle to view"
                             />
                           </View>

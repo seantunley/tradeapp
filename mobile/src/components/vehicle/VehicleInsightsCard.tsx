@@ -111,7 +111,7 @@ export default function VehicleInsightsCard({
   );
 
   const summary = insights?.generated_at
-    ? `Generated ${new Date(insights.generated_at).toLocaleString()}`
+    ? `Updated ${new Date(insights.generated_at).toLocaleString()}`
     : "Recalls & known-issue check for this make/model/year";
 
   return (
@@ -228,7 +228,7 @@ export default function VehicleInsightsCard({
 
           {data?.verified === false ? (
             <Text testID="ai-insights-unverified" style={{ color: colors.textSecondary, fontSize: 11, fontWeight: "600", marginTop: 4 }}>
-              {"From the AI model's general knowledge, not an official recall or service-bulletin check. Confirm with the manufacturer."}
+              {"General guidance, not an official recall or service-bulletin check. Confirm with the manufacturer."}
             </Text>
           ) : null}
           {data?.disclaimer ? (
@@ -245,7 +245,7 @@ export default function VehicleInsightsCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="warning-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Check now for a GPT-5.2 rundown of published recalls, common failure modes,
+            Tap Check now for a rundown of published recalls, common failure modes,
             and a pre-purchase checklist tuned to this specific make/model/year.
           </Text>
         </View>
