@@ -76,7 +76,7 @@ We use the following third-party processors. Each handles only the data strictly
 | **Kredo (Pty) Ltd** | VIN reports (CarTrust, VIN History, Vehicle Values) | VIN, plate, make, model, year | South Africa |
 | **Outvin** | VIN OEM factory decode | VIN | Netherlands |
 | **Jaguar Land Rover (OSH portal)** | Land Rover service history lookups | VIN | United Kingdom |
-| **Emergent LLM Platform** (GPT, Gemini, Sora) | Licence disc OCR, text/image generation | Licence disc photos, make/model text | USA |
+| **Text and image processing providers** | Licence disc text reading, vehicle descriptions | Licence disc photos, vehicle details (make, model, year, mileage, condition) | USA |
 | **MongoDB (via Emergent cloud infrastructure)** | Primary database | All operational data | Google Cloud Platform, us-central1 region (Council Bluffs, Iowa, USA) |
 
 ### 5.2 Legal disclosures
@@ -87,7 +87,7 @@ If TradeAPP is sold or restructured, data may transfer to the new entity under t
 
 ## 6. International transfers of personal information
 
-Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:
+Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, our text and image processing providers) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:
 - Have substantially similar data protection laws, OR
 - Where the processor is bound by binding corporate rules / adequate safeguards, OR
 - Where you have consented to the transfer (by using the service)

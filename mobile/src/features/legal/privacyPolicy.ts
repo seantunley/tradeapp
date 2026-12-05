@@ -126,7 +126,7 @@ export const BLOCKS: Block[] = [
       ["Kredo (Pty) Ltd", "VIN reports (CarTrust, VIN History, Vehicle Values)", "VIN, plate, make, model, year", "South Africa"],
       ["Outvin", "VIN OEM factory decode", "VIN", "Netherlands"],
       ["Jaguar Land Rover (OSH portal)", "Land Rover service history lookups", "VIN", "United Kingdom"],
-      ["Emergent LLM Platform (GPT, Gemini, Sora)", "Licence disc OCR, text/image generation", "Licence disc photos, make/model text", "USA"],
+      ["Text and image processing providers", "Licence disc text reading, vehicle descriptions", "Licence disc photos, vehicle details (make, model, year, mileage, condition)", "USA"],
       ["MongoDB (via Emergent cloud infrastructure)", "Primary database", "All operational data", "Google Cloud Platform, us-central1 (Council Bluffs, Iowa, USA)"],
     ],
   },
@@ -144,7 +144,7 @@ export const BLOCKS: Block[] = [
   { kind: "h2", text: "6. International transfers of personal information" },
   {
     kind: "p",
-    text: "Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:",
+    text: "Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, our text and image processing providers) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:",
   },
   {
     kind: "ul",
