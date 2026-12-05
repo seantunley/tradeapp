@@ -197,7 +197,9 @@ describe("exact model, filters and figures (#377)", () => {
     total_on_site: 6, listings: LISTINGS, car: CAR };
   const jprops = { make: "SUZUKI", model: "JIMNY", derivative: "1.5 GLX", year: 2018, yearTo: 2026, carYear: 2021, colors: {} };
 
-  beforeEach(() => mockApiFetch.mockReset());
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+  });
 
   test("the default view counts only this car's year, trim and generation", () => {
     const f = defaultFilters(CAR, 2021);
