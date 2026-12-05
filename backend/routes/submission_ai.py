@@ -205,7 +205,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     # The delivered report orders (Kredo VIN history, accident data), from the one snapshot the fingerprint hashed.
     sub["report_orders_snapshot"] = ai_reports["report_orders"]
@@ -325,7 +325,7 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     system_prompt = (
         "You are a South African automotive parts pricing expert who tracks retail "
@@ -408,7 +408,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     system_prompt = (
         "You are a South African vehicle industry expert who tracks OEM safety recalls, "
@@ -492,7 +492,7 @@ async def submission_ad_blurb(
         raise HTTPException(404, "Submission not found")
     await _require_ai_access(sub, current)  # whole owning dealership, not just the submitter
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     # Return cached if fresh & caller didn't force refresh; a forced refresh is still limited by the cooldown.
     cached = sub.get("ad_blurb")
