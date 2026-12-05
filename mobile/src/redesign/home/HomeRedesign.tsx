@@ -46,7 +46,7 @@ export function useCounts() {
     // The queue is cut at the server's limit (#218): then the count is "at least", shown as N+.
     return { need, waiting: agent ? ((queue?.submissions ?? []).length as number) : null, cut: !!queue?.truncated,
       needCut: !!mine?.truncated };
-  });
+  }, { watch: true }); // the counts follow new cars and covers (#332)
   const acting = useActingDealership();
   const n = data?.need ?? null, w = data?.waiting ?? null;
   // A list cut at the server's limit gives "at least": N+, and an empty cut list is incomplete, never "none".

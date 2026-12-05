@@ -38,6 +38,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import docstore
+from core import live_changes
 
 AUDIT_COLLECTION = docstore.AUDIT_COLLECTION
 SYSTEM_LOG_COLLECTION = "system_logs"
@@ -208,6 +209,8 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    if collection in live_changes.WATCHED and pairs:
+        docstore.after_commit(live_changes.bump)  # the lists' "anything new?" (#332), once committed
     if collection in NOT_AUDITED:
         return []
     try:

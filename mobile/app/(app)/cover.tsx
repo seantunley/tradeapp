@@ -33,6 +33,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { spacing, radius, fonts } from "@/src/theme";
 import { type CoverSub, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
 import { styles } from "@/src/features/cover/styles";
+import { useChangeWatch } from "@/src/redesign/useChangeWatch";
 
 /** Dealer portal redesign (#211): the new browse when the flag is on; otherwise today's screen. */
 export default function GiveCoverScreen() {
@@ -151,6 +152,8 @@ function LegacyGiveCover() {
       };
     }, [load])
   );
+  // Economy mode skips the poll above; the change check reads no database, so new cars still show (#332).
+  useChangeWatch(() => { void load({ silent: true }); }, process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true");
 
   const available = useMemo(() => subs.filter((s) => !s.my_cover), [subs]);
   const given = useMemo(

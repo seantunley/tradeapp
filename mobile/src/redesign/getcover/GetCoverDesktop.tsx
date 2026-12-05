@@ -98,7 +98,7 @@ function useLists() {
       cars: (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && ["await", "decide"].includes(stageOf(s))),
       drafts: (drafts?.drafts ?? []) as any[],
     };
-  });
+  }, { watch: true }); // covers arriving show without a refresh (#332)
   return { cars: (data?.cars ?? []) as any[], drafts: data?.drafts ?? [] };
 }
 
