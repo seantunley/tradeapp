@@ -8,6 +8,7 @@ import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type R
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
+import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
@@ -231,6 +232,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       setSubmitting(false);
       setSubmittedModalOpen(true);
     } catch (e: any) {
+      // The TransUnion value the dealer accepted can't be used (409, #331): forget the kept quotes, so going back to
+      // the last step looks the car up again instead of offering the refused one.
+      if (e?.status === 409 && tuQuoteId) forgetQuotes();
       // FastAPI 422 returns `detail: [{loc, msg, type, ctx}, ...]` — an
       // array of objects. `apiFetch` passes that to `new Error(detail)`
       // which stringifies via Array.prototype.toString() -> every item

@@ -4,25 +4,30 @@
  * accepts it as the valuation. With no VIN, registration or mileage, or no value from TransUnion, the car still goes
  * straight to cover, without a valuation.
  *
- * TransUnion is paid, so a lookup is asked once per car (VIN, registration, mileage, year), sign-in and dealership:
- * answers are kept for the session (not just the last one), a request already in flight is shared (StrictMode, going
- * back and forth), and an answer older than the quote's life (24 h on the server) is asked again. The server also
- * reuses a fresh identical lookup and caps lookups per hour (services/tu_valuation).
+ * - A value is shown ("ok") only with a recorded quote id: a value the submission couldn't carry is never offered.
+ * - The lookup is made for the dealership the car is for (X-Dealership-Id, as the submit sends it), pinned to the
+ *   session it started in (apiFetch `generation`), and its answer must name that dealership.
+ * - TransUnion is paid: answers are kept per car, sign-in and dealership (at most MAX_KEPT, forgotten at any change
+ *   of session and after a refused submit), a request already in flight is shared, and an answer older than the
+ *   quote's life (24 h on the server) is asked again. The server also reuses identical lookups, serialises them and
+ *   caps them per hour (services/tu_valuation).
  */
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
-import { authGeneration } from "@/src/context/authGeneration";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 
 export type TuQuote =
   | { state: "missing" | "loading" | "none" | "error"; trade: null; id: null }
-  | { state: "ok"; trade: number; id: string | null };
+  | { state: "ok"; trade: number; id: string };
 
 export type QuoteInputs = { vin?: string | null; plate?: string | null; mileage?: string | number | null; year?: number | null };
 
 const FRESH_MS = 23 * 3600 * 1000; // under the server's 24 h quote life
+const MAX_KEPT = 50;
 const answers = new Map<string, { quote: TuQuote; at: number }>();
 const inFlight = new Map<string, Promise<TuQuote>>();
+const ERROR: TuQuote = { state: "error", trade: null, id: null };
 
 /** The lookup's key, or null when TransUnion can't be asked (no VIN, registration or mileage). */
 export function quoteKey({ vin, plate, mileage, year }: QuoteInputs): string | null {
@@ -33,9 +38,24 @@ export function quoteKey({ vin, plate, mileage, year }: QuoteInputs): string | n
   return [v, p, km, year ?? ""].join("|");
 }
 
-/** One lookup per key, shared by everyone asking for it meanwhile. */
-export function lookUp(key: string, scope: string): Promise<TuQuote> {
-  const full = `${scope}#${key}`;
+/** Forget every kept answer: a change of session, or a submit refused because its quote no longer fits. */
+export function forgetQuotes() {
+  answers.clear();
+  inFlight.clear();
+}
+
+subscribeAuthGeneration(forgetQuotes);
+
+function keep(full: string, quote: TuQuote) {
+  answers.delete(full);
+  answers.set(full, { quote, at: Date.now() });
+  while (answers.size > MAX_KEPT) answers.delete(answers.keys().next().value as string);
+}
+
+/** One lookup per car, session and dealership, shared by everyone asking for it meanwhile. */
+export function lookUp(key: string, dealership: string | null): Promise<TuQuote> {
+  const generation = authGeneration();
+  const full = `${generation}|${dealership ?? ""}#${key}`;
   const kept = answers.get(full);
   if (kept && Date.now() - kept.at < FRESH_MS) return Promise.resolve(kept.quote);
   const going = inFlight.get(full);
@@ -43,24 +63,24 @@ export function lookUp(key: string, scope: string): Promise<TuQuote> {
   const [vin, reg, mileage, year] = key.split("|");
   const p = apiFetch("/api/kredo/tu-values", {
     method: "POST",
+    generation,
+    headers: dealership ? { "X-Dealership-Id": dealership } : undefined,
     body: JSON.stringify({ vin, reg, mileage: Number(mileage), ...(year ? { manufacture_year: Number(year) } : {}) }),
   })
     .then((r: any): TuQuote => {
+      if (generation !== authGeneration()) return ERROR; // answered for another session: never shown
+      if (dealership && r?.dealership_id && r.dealership_id !== dealership) return ERROR; // another dealership's
       const trade = typeof r?.trade === "number" && Number.isFinite(r.trade) && r.trade > 0 ? r.trade : null;
-      const quote: TuQuote = trade ? { state: "ok", trade, id: r?.quote_id ?? null } : { state: "none", trade: null, id: null };
-      answers.set(full, { quote, at: Date.now() });
+      const quote: TuQuote = !trade ? { state: "none", trade: null, id: null }
+        : typeof r?.quote_id === "string" && r.quote_id ? { state: "ok", trade, id: r.quote_id }
+          : ERROR; // a value without a recorded quote can't be accepted: not offered
+      if (quote.state !== "error") keep(full, quote);
       return quote;
     })
-    .catch((): TuQuote => ({ state: "error", trade: null, id: null })) // not kept: asked again next time
+    .catch((): TuQuote => ERROR) // not kept: asked again next time
     .finally(() => inFlight.delete(full));
   inFlight.set(full, p);
   return p;
-}
-
-/** For tests: forget every answer. */
-export function forgetQuotes() {
-  answers.clear();
-  inFlight.clear();
 }
 
 const MISSING: TuQuote = { state: "missing", trade: null, id: null };
@@ -73,9 +93,9 @@ export function useTuQuote(inputs: QuoteInputs, on: boolean, dealership: string 
   useEffect(() => {
     if (!key) return;
     let live = true;
-    void lookUp(key, scope).then((quote) => { if (live) setHeld({ key, scope, quote }); });
+    void lookUp(key, dealership).then((quote) => { if (live) setHeld({ key, scope, quote }); });
     return () => { live = false; };
-  }, [key, scope]);
+  }, [key, scope]); // eslint-disable-line react-hooks/exhaustive-deps -- dealership is part of scope
   if (!key) return MISSING;
   return held?.key === key && held.scope === scope ? held.quote : { state: "loading", trade: null, id: null };
 }
