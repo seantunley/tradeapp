@@ -79,6 +79,12 @@ async function open() {
   await act(async () => {});
   jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5000); // past the settle window after opening
 }
+/** Take photo (#334), and the wait for the live camera to be let go before the phone's camera opens. */
+const pressTake = () => act(async () => {
+  void fireEvent.press(screen.getByTestId("scan-take-photo"));
+  await new Promise((r) => setTimeout(r, 0));
+});
+const released = () => act(async () => { await new Promise((r) => setTimeout(r, 400)); });
 /** Let queued storage work (the hand-over queue) finish. */
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
@@ -259,17 +265,18 @@ describe("scan screen", () => {
     mockFetch.mockResolvedValue(GOOD);
     mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
     const taken = deferred();
-    mockPicker.launchCameraAsync.mockImplementationOnce(() => taken.promise);
+    let liveAtOpen: boolean | null = null;
+    mockPicker.launchCameraAsync.mockImplementationOnce(() => { liveAtOpen = !!screen.queryByTestId("scan-torch"); return taken.promise; });
     await open();
-    await act(async () => { // the camera stays open
-      void fireEvent.press(screen.getByTestId("scan-take-photo"));
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await pressTake();
     expect(mockPicker.requestCameraPermissionsAsync).toHaveBeenCalled();
+    expect(screen.queryByTestId("scan-torch")).toBeNull(); // the live camera is let go
+    expect(mockPicker.launchCameraAsync).not.toHaveBeenCalled(); // ...and its session given time to stop first
+    await released(); // the camera stays open
     expect(mockPicker.launchCameraAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaTypes: "Images" }));
-    expect(screen.queryByTestId("scan-torch")).toBeNull(); // the live camera is let go meanwhile
-    // An iPhone's 12 MP portrait photo: brought down to 2400 px on its long edge, as JPEG.
-    await act(async () => { taken.resolve({ canceled: false, assets: [{ uri: "file:///taken.heic", width: 3024, height: 4032, base64: "VEFLRU4=" }] }); });
+    expect(liveAtOpen).toBe(false);
+    // An iPhone's 48 MP portrait photo: brought down to 2400 px on its long edge, as JPEG.
+    await act(async () => { taken.resolve({ canceled: false, assets: [{ uri: "file:///taken.heic", width: 6048, height: 8064, base64: "VEFLRU4=" }] }); });
     expect(mockManipulate).toHaveBeenCalledWith("file:///taken.heic", [{ resize: { width: 1800, height: 2400 } }], { compress: 0.9, format: "jpeg", base64: true });
     expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ image_base64: "data:image/jpeg;base64,U0hBUlA=" });
     expect(screen.getByTestId("disc-sheet")).toBeTruthy();
@@ -283,20 +290,53 @@ describe("scan screen", () => {
     mockPicker.launchCameraAsync.mockClear();
     mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: false });
     await open();
-    await act(async () => { await fireEvent.press(screen.getByTestId("scan-take-photo")); });
+    await pressTake();
     expect(mockPicker.launchCameraAsync).not.toHaveBeenCalled();
     said(/camera access/);
     mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
     mockPicker.launchCameraAsync.mockResolvedValueOnce({ canceled: true, assets: null });
-    await act(async () => { await fireEvent.press(screen.getByTestId("scan-take-photo")); });
+    await pressTake();
+    await released();
+    expect(mockPicker.launchCameraAsync).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledTimes(1); // cancelled: nothing to say
     mockPicker.launchCameraAsync.mockResolvedValueOnce({ canceled: false, assets: [{}] }); // no file, no picture
-    await act(async () => { await fireEvent.press(screen.getByTestId("scan-take-photo")); });
+    await pressTake();
+    await released();
     said(/couldn't be opened/);
     mockTake.mockResolvedValueOnce(undefined);
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-capture")); });
     said(/didn't take the photo/);
     expect(decodes()).toBe(0);
+    jest.restoreAllMocks();
+  });
+
+  test("Take photo: a second tap does nothing, and another session while iOS asks or the camera is open sends nothing (#334)", async () => {
+    mockFetch.mockResolvedValue(GOOD);
+    mockPicker.launchCameraAsync.mockClear();
+    mockPicker.requestCameraPermissionsAsync.mockReset();
+    const asked = deferred();
+    mockPicker.requestCameraPermissionsAsync.mockImplementationOnce(() => asked.promise);
+    await open();
+    await act(async () => {
+      void fireEvent.press(screen.getByTestId("scan-take-photo"));
+      void fireEvent.press(screen.getByTestId("scan-take-photo"));
+    });
+    expect(mockPicker.requestCameraPermissionsAsync).toHaveBeenCalledTimes(1);
+    await act(async () => { bumpAuthGeneration(); }); // the acting dealership switched while iOS asked
+    await act(async () => { asked.resolve({ granted: true }); });
+    await released();
+    expect(mockPicker.launchCameraAsync).not.toHaveBeenCalled();
+
+    mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
+    const taken = deferred();
+    mockPicker.launchCameraAsync.mockImplementationOnce(() => taken.promise);
+    await pressTake();
+    await released();
+    expect(mockPicker.launchCameraAsync).toHaveBeenCalledTimes(1);
+    await act(async () => { bumpAuthGeneration(); }); // and again while the camera was open
+    await act(async () => { taken.resolve({ canceled: false, assets: [{ uri: "file:///t.jpg", width: 3024, height: 4032 }] }); });
+    expect(decodes()).toBe(0);
+    expect(screen.queryByTestId("disc-sheet")).toBeNull();
     jest.restoreAllMocks();
   });
 

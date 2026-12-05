@@ -77,6 +77,7 @@ const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/i; // the server's own check for a VIN rea
 // per-device table if it matters.
 const NATIVE_ZOOM: Record<number, number> = { 1: 0, 2: 0.25, 3: 0.4 };
 const MAX_EDGE = 2400; // the server reads at most this, and refuses a photo over 50 MP
+const CAMERA_RELEASE_MS = 300; // after the live camera's unmount, for its capture session to stop (useCameraRelease)
 
 /** A photo for the server, as base64 (#269): cropped to `crop` when given, at most MAX_EDGE on its long edge, JPEG 0.9.
  * One already small enough and not cropped goes as it is (a photo without a file, e.g. the web camera's frame, too).
@@ -93,6 +94,30 @@ export async function sendable(p: { uri?: string; width?: number; height?: numbe
   if (k < 1) actions.push({ resize: { width: Math.round(w * k), height: Math.round(h * k) } });
   const out = await ImageManipulator.manipulateAsync(p.uri, actions, { compress: 0.9, format: ImageManipulator.SaveFormat.JPEG, base64: true });
   return out.base64;
+}
+/** For opening the phone's camera over a live CameraView (#334): the returned function resolves once `live` has gone
+ * false in a committed render (the CameraView removed: expo-camera then stops its capture session) and
+ * CAMERA_RELEASE_MS more have passed; at once (after the same wait) when nothing is live, or when the screen unmounts.
+ * ponytail: expo-camera tells JS nothing when its session has actually stopped, so the last step is a fixed wait; a
+ * native "stopped" event if a real iPhone still shows the camera failing to open. */
+export function useCameraRelease(live: boolean) {
+  const shown = useRef(false); // `live` as last committed
+  const waiting = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    shown.current = live;
+    if (live) return;
+    waiting.current?.();
+    waiting.current = null;
+  }, [live]);
+  useEffect(() => { // leaving: a wait ends (the caller finds its scan no longer current and opens nothing)
+    const w = waiting;
+    return () => { w.current?.(); };
+  }, []);
+  return () => new Promise<void>((resolve) => {
+    const settle = () => { setTimeout(resolve, CAMERA_RELEASE_MS); };
+    if (!shown.current) settle();
+    else waiting.current = settle;
+  });
 }
 const NO_PHOTO = "That photo couldn't be opened. Take or choose another photo of the disc.";
 /** A picked or taken photo for the server, or null when the dealer cancelled. One that can't be opened says so
@@ -184,6 +209,7 @@ export function ScanRedesign() {
   const [picking, setPicking] = useState(false); // the web's photo picker is open: the live camera is let go meanwhile
   const live = possible && !!permission?.granted && focused && cam !== "failed" && reader === "ok" && !picking;
   const ready = live && (!web || cam === "ready");
+  const cameraReleased = useCameraRelease(live);
   const note = !web || live ? null
     : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
     : reader === "failed" ? "The barcode reader couldn't load. Capture takes a photo of the disc instead."
@@ -381,13 +407,18 @@ export function ScanRedesign() {
    * is let go while it is open: the phone's camera needs it. */
   const takePhoto = () => read("photo", async (current, auth) => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!current()) return null; // Re-scan, left, or another session while iOS asked
     if (!perm.granted) throw new Error("Allow camera access in Settings to take a photo, or use Upload photo.");
-    const res = await pickPhoto(() => ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }), true);
+    // Checked again just before the camera opens: the live camera's release is waited for first.
+    const res = await pickPhoto(() => (current()
+      ? ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 })
+      : Promise.resolve<ImagePicker.ImagePickerResult>({ canceled: true, assets: null })), true);
     return decodeIfCurrent(await photoFrom(res), current, auth);
   });
   /** Open a photo picker. On the web (and for the app's camera) the live camera is let go first (the phone's camera
-   * app needs it) and starts again when the picker closes, chosen or cancelled. The picker opens in this same tick: a
-   * browser opens one only straight from a tap. */
+   * app needs it) and starts again when the picker closes, chosen or cancelled. On the web the picker opens in this
+   * same tick: a browser opens one only straight from a tap. In the app it opens once the live camera is gone
+   * (useCameraRelease). */
   const pickPhoto = async <T,>(open: () => Promise<T>, letGo = web): Promise<T> => {
     if (!letGo) return open();
     setPicking(true);
@@ -397,6 +428,7 @@ export function ScanRedesign() {
     setZoom(1);
     setWebZoomMax(0);
     try {
+      if (!web) await cameraReleased();
       return await open();
     } finally {
       setPicking(false);

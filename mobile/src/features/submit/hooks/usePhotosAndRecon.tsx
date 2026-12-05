@@ -142,14 +142,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
             text: "Choose from Library",
             onPress: async () => {
               await afterAlert();
-              const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-              if (!perm.granted) {
-                toast.warning(
-                  "Photo library access needed",
-                  "Enable photo library access in Settings to pick an image.",
-                );
-                return done(null);
-              }
+              // No photos permission: the system picker shows only what the dealer chooses (#334 review).
               const res = await ImagePicker.launchImageLibraryAsync({
                 base64: true,
                 quality: 0.5,
