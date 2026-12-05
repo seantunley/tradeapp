@@ -6,7 +6,7 @@ import { ago, expiry, rand } from "../format";
 import { body, heading } from "../fonts";
 import { useTokens } from "../tokens";
 import { Btn, Card, Tag } from "../ui";
-import { coverPlace, TERMS_LABEL, versus, type Cover } from "./model";
+import { coverPlace, versus, type Cover } from "./model";
 
 const digits = (p: string) => p.replace(/[^\d+]/g, "");
 /** South African numbers for WhatsApp: 082… → 2782…. */
@@ -23,7 +23,6 @@ export function CoverCard({ cover, best, valuation, selected, onPick, pickable, 
         <View style={s.nameRow}>
           <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{cover.agent_name || "Dealer"}</Text>
           {best ? <Tag label="Highest" /> : null}
-          <Tag label={TERMS_LABEL[cover.terms ?? "subject_to_view"]} tone="neutral" />
         </View>
         <Text style={[s.line13, { color: t.text65 }]}>{[coverPlace(cover), ago(cover.updated_at || cover.created_at, now)].filter(Boolean).join(" · ")}</Text>
         {exp.text ? (

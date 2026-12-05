@@ -30,7 +30,7 @@ import uuid
 
 from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
@@ -379,8 +379,7 @@ class CoverOfferIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
     price_zar: StrictInt
     note: Optional[str] = Field(default=None, max_length=COVER_NOTE_MAX)
-    # The cover's terms, chosen on Give cover (dealer portal redesign #211). Older covers count as subject to view.
-    terms: Literal["subject_to_view", "firm"] = "subject_to_view"
+    # No terms (#335): the Subject to view / Firm choice is gone. An older app's `terms` is ignored (extra="ignore").
 
 
 @router.post("/submissions/{sub_id}/covers")
@@ -444,7 +443,7 @@ async def place_cover_offer(
                 })
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
-                    {"$set": {"price_zar": price, "note": note, "terms": payload.terms, "status": "active",
+                    {"$set": {"price_zar": price, "note": note, "status": "active",
                               "updated_at": now_iso, "history": prev_history},
                      "$unset": {"expired_at": ""}},  # a renewed cover is no longer expired (#232 review)
                 )
@@ -459,7 +458,6 @@ async def place_cover_offer(
                     "agent_dealership_id": current.get("dealership_id"),
                     "price_zar": price,
                     "note": note,
-                    "terms": payload.terms,
                     "status": "active",
                     "created_at": now_iso,
                     "updated_at": now_iso,
@@ -623,7 +621,6 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
         c["agent_dealership_name"] = d.get("name") or ""
         c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
-        c["terms"] = c.get("terms") or "subject_to_view"
         c["expires_at"] = cover_expires_at(c)
     return {"covers": covers}
 

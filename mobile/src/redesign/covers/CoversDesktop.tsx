@@ -9,7 +9,7 @@ import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Tag } from "../ui";
-import { coverPlace, expiryBanner, marketLine, TERMS_LABEL, titleOf } from "../vehicle/model";
+import { coverPlace, expiryBanner, marketLine, titleOf } from "../vehicle/model";
 import { call, Radio, Thumb, whatsapp } from "./parts";
 import type { CoversScreen } from "./useCoversScreen";
 
@@ -59,7 +59,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
                     <Text style={[heading(600), { fontSize: 20, color: t.text }]}>{c.agent_name}</Text>
                     {/* Inside the prototype's <button>, text keeps the normal line height (buttons don't inherit 1.55). */}
                     <Text style={[body(400), { fontSize: 13, color: t.text65 }]}>
-                      {[coverPlace(c), TERMS_LABEL[c.terms ?? "subject_to_view"], ago(c.updated_at || c.created_at, now)].filter(Boolean).join(" · ")}
+                      {[coverPlace(c), ago(c.updated_at || c.created_at, now)].filter(Boolean).join(" · ")}
                     </Text>
                     <Text style={[exp.warn ? body(700) : body(400), { fontSize: 12, marginTop: 2, color: exp.warn ? t.warning : t.muted }]}>{exp.text}</Text>
                   </View>

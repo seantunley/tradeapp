@@ -5,7 +5,6 @@ export type Cover = {
   id: string;
   price_zar: number;
   status?: string;
-  terms?: "subject_to_view" | "firm";
   created_at?: string;
   updated_at?: string;
   expires_at?: string | null;
@@ -19,8 +18,6 @@ export type Stage = "await" | "decide" | "done" | "nodeal";
 export const STAGE_LABEL: Record<Stage, string> = { await: "Awaiting valuation", decide: "Your call", done: "Deal done", nodeal: "No deal" };
 
 export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other"];
-
-export const TERMS_LABEL = { subject_to_view: "Subject to view", firm: "Firm" } as const;
 
 /**
  * Stages as the prototype draws them (#1e: a car still being valued stays under Awaiting valuation even with a
