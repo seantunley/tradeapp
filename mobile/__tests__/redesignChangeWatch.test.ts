@@ -1,7 +1,10 @@
 /** #332: a list reloads when the server's change count moves, never on a restart or for another server behind a
  * balancer, and never on an answer it can't read. */
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { changed } from "@/src/redesign/useChangeWatch";
+
+jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
+jest.mock("@/src/api", () => ({ apiFetch: () => Promise.resolve({}) }));
 
 describe("change watch", () => {
   it("reloads when a server already seen counts up, not on the first reading", () => {
