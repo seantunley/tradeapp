@@ -18,12 +18,18 @@ UNIQUE_FIELDS = [
     *((c, "id") for c in (
         "users", "dealerships", "submissions", "stock_items", "vin_report_orders", "report_orders", "reward_redemptions", "reward_ledger",
         "cover_offers", "suppliers", "partner_api_clients", "public_submissions", "notify_outbox",
+        "cover_outcomes", "dealer_rating_events", "dealer_scores",
     )),
     ("users", "email"),
     ("submissions", "reference"),
     ("stock_items", "submission_id"),  # one stock item per car: a double-click can't create two (RTE-14)
     ("submissions", "idempotency_key"),  # one submission per submit attempt: a repeat can't create two (APP-4)
     ("push_tokens", "device_token"),  # one binding per device: concurrent first registrations can't duplicate (#37 RR-21)
+    # Dealer rating (core/dealer_rating.py): a cover is taken once, a scored fact is stored once (so recording
+    # it may be retried), and a dealership has one score snapshot.
+    ("cover_outcomes", "cover_offer_id"),
+    ("dealer_rating_events", "event_key"),
+    ("dealer_scores", "dealership_id"),
 ]
 
 
