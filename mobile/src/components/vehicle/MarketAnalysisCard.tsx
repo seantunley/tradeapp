@@ -16,6 +16,14 @@ import { spacing } from "@/src/theme";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import type { MarketAnalysisPayload } from "@/src/types/vehicle";
 
+/** What an AI market analysis rests on (#122): always an estimate, and the live listings it used, if any. */
+export function marketSourceLabel(p?: { comparables?: { site: string; count: number }[] } | null): string {
+  const used = (p?.comparables ?? []).filter((c) => c.count > 0);
+  if (!used.length) return "AI estimate, not live adverts.";
+  const n = used.map((c) => `${c.count} live listing${c.count === 1 ? "" : "s"} from ${c.site}`).join(" and ");
+  return `AI estimate, not live adverts. Based on ${n}.`;
+}
+
 export type MarketAnalysisCardProps = {
   analysis: MarketAnalysisPayload | null | undefined;
   open: boolean;
@@ -78,6 +86,7 @@ export function MarketAnalysisCard({
 
       {analysis?.analysis ? (
         <View style={styles.analysisCard} testID="market-analysis-card">
+          <Text style={styles.disclaimer} testID="market-analysis-source">{marketSourceLabel(analysis)}</Text>
           {analysis.analysis.estimated_market_range_zar ? (
             <View style={styles.rangeBox}>
               <View style={styles.rangeCol}>
@@ -190,8 +199,8 @@ export function MarketAnalysisCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="analytics-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Analyse for a GPT-5.2 market overview comparing this car against typical
-            autotrader.co.za and cars.co.za listings.
+            Tap Analyse for an AI estimate of this car&apos;s market value from its details, its TransUnion
+            values and any live listings already read. It is not a read of live adverts.
           </Text>
         </View>
       )}

@@ -239,9 +239,11 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # vehicle-only-5 (#108 round 4): same prompt text; results carry the fingerprint of the submission they were
 # built from (saved and reused only while it matches), and each feature's required fields are enforced.
 # vehicle-only-6 (#108 round 5): the fingerprint includes the delivered and OEM reports the prompts read.
-AI_PROMPT_VERSION = "vehicle-only-6"
+# vehicle-only-7 (#122): the market analysis says it is an estimate and never claims to have seen adverts; it gets
+# the TransUnion values and any live listings already read (figures only: counts, prices, mileages, site and time).
+AI_PROMPT_VERSION = "vehicle-only-7"
 VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", "vehicle-only-5",
-                              AI_PROMPT_VERSION})
+                              "vehicle-only-6", AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.

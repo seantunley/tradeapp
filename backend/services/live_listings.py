@@ -414,6 +414,50 @@ def _cached(key) -> dict | None:
     return None
 
 
+def criteria_for(sub: dict) -> Optional[Criteria]:
+    """The criteria the app searches with for a submission (mobile useMarket / LiveListingsResults): the
+    derivative's production years when known, else its year; its fuel and gearbox."""
+    rng = sub.get("variant_manufacture_range") or {}
+    yf, yt = _year(rng.get("min")), _year(rng.get("max"))
+    year = yf if yf and yt else _year(sub.get("year_of_production") or sub.get("year")) or yf
+    if not year:
+        return None
+    return Criteria(year, yt if yf and yt else year, normalise_fuel(sub.get("fuel_type")),
+                    normalise_transmission(sub.get("transmission")))
+
+
+def _alnum(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def cached_for(sub: dict) -> list[dict]:
+    """Live listings already read for this vehicle's search, per site: the cache only, never a new site read (the
+    AI market analysis, #122). The cache is keyed by each site's own make and model names, which the app resolves
+    from its site catalogues, so a cached search counts when its criteria are the vehicle's, its make is the
+    vehicle's and every word of its model is in the vehicle's model or derivative; the most specific one wins."""
+    c = criteria_for(sub)
+    make = _alnum(sub.get("make_name") or "")
+    words = _tokens(f"{re.sub(r'[(][^)]*[)]', ' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
+    if not c or not make or not words:
+        return []
+    best: dict[str, tuple[int, dict]] = {}
+    now = time.monotonic()
+    for (source, site_make, site_model, crit), (at, fetched) in list(_cache.items()):
+        theirs = _tokens(site_model)
+        if (now - at >= CACHE_TTL_S or crit != c or _alnum(site_make) != make or not theirs or not theirs <= words
+                or len(theirs) <= best.get(source, (0, {}))[0]):
+            continue
+        best[source] = (len(theirs), fetched)
+    out = []
+    for source, (_, fetched) in sorted(best.items()):
+        exact = [x for x in fetched["listings"] if matches_derivative(x["variant"], sub.get("derivative_name") or "")]
+        summary = summarise(exact or fetched["listings"])
+        if summary["count"]:
+            out.append({"source": source, "site": SITE_NAMES[source], "fetched_at": fetched["fetched_at"],
+                        "closest_match": bool(exact), "summary": summary})
+    return out
+
+
 def _remember(key, fetched: dict) -> None:
     _cache[key] = (time.monotonic(), fetched)
     _cache.move_to_end(key)

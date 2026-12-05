@@ -2,6 +2,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
+import { marketSourceLabel } from "@/src/components/vehicle/MarketAnalysisCard";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 
 /** AI market analysis and tyre estimate. */
@@ -43,6 +44,9 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
 
                 {selected.market_analysis?.analysis ? (
                   <>
+                    <Text style={styles.disclaimer} testID="admin-market-analysis-source">
+                      {marketSourceLabel(selected.market_analysis)}
+                    </Text>
                     {selected.market_analysis.analysis.estimated_market_range_zar ? (
                       <View style={styles.rangeBox}>
                         {(["low", "typical", "high"] as const).map((k, i) => (
