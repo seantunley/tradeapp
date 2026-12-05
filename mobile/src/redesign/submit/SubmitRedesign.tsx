@@ -12,7 +12,9 @@ import { dialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
+import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { body, heading } from "../fonts";
+import { rand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { COLUMN, useTokens } from "../tokens";
 import { Btn, Label } from "../ui";
@@ -24,6 +26,15 @@ import { StepService } from "./StepService";
 import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
 import { useScanLink } from "./useScanLink";
+
+/** What the last step says about the valuation (#331): TradeAPP doesn't value cars, TransUnion's trade value does. */
+const QUOTE_TEXT: Record<TuQuote["state"], (trade: number | null) => string> = {
+  ok: (trade) => `TransUnion trade value: ${rand(trade)}. Submitting accepts it as this car's valuation, and the car goes straight to cover.`,
+  loading: () => "Getting the TransUnion trade value…",
+  none: () => "TransUnion has no trade value for this car. It goes straight to cover without a valuation.",
+  error: () => "Couldn't reach TransUnion. Submitting sends the car straight to cover without a valuation.",
+  missing: () => "TransUnion needs the VIN, registration and mileage. Without them the car goes straight to cover without a valuation.",
+};
 
 function confirmReset(yes: () => void) {
   void dialog.confirm({ title: "Reset", message: "Clear every field and start again?", confirmLabel: "Reset", destructive: true })
@@ -49,6 +60,8 @@ export function SubmitRedesign() {
   const [step, setStep] = useState<Step>(1);
   const [sentModel, setSentModel] = useState<string | null>(null);
   const [forId, setForId] = useState(submitDealershipId);
+  const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
+    mileage: vm.mileage, year: vm.yearOfProduction }, step === 4);
 
   const scroller = useRef<ScrollView>(null);
   const go = (n: Step) => { vm.setError(null); setStep(n); scroller.current?.scrollTo({ y: 0, animated: false }); };
@@ -71,7 +84,7 @@ export function SubmitRedesign() {
       checking.current = false;
     }
     setSentModel(vm.model);
-    vm.handleSubmit();
+    vm.handleSubmit(quote.id); // submitting accepts the TransUnion trade value shown (#331)
   };
   const home = wide ? "/get-cover" : "/";
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
@@ -86,7 +99,8 @@ export function SubmitRedesign() {
       {step < 4 ? (
         <Btn kind="primary" size={16} label="Continue" onPress={next} style={s.next} testID="continue" />
       ) : (
-        <Btn kind="primary" size={16} label={vm.submitting ? "Submitting…" : "Submit for valuation"} onPress={submit} disabled={vm.submitting} style={s.next} testID="submit" />
+        <Btn kind="primary" size={16} label={vm.submitting ? "Submitting…" : "Submit for cover"} onPress={submit}
+          disabled={vm.submitting || quote.state === "loading"} style={s.next} testID="submit" />
       )}
     </View>
   );
@@ -105,6 +119,12 @@ export function SubmitRedesign() {
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
       {step === 4 ? <StepRecon vm={vm} narrow={cols === 1} /> : null}
+      {step === 4 ? (
+        <View style={[s.quote, { borderColor: t.divider }]} testID="tu-quote">
+          <Label size={10}>Valuation</Label>
+          <Text style={[body(400), { fontSize: 14, lineHeight: 21, color: t.text }]}>{QUOTE_TEXT[quote.state](quote.trade)}</Text>
+        </View>
+      ) : null}
       {vm.error ? <Text style={[body(400), { fontSize: 13, color: t.danger }]} testID="submit-error">{vm.error}</Text> : null}
       {footer}
     </>
@@ -155,4 +175,5 @@ const s = StyleSheet.create({
   next: { paddingVertical: 11, paddingHorizontal: 24 },
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
   phone: { padding: 16, paddingBottom: 32, gap: 20 },
+  quote: { borderWidth: 1, borderRadius: 10, padding: 14, gap: 4 },
 });

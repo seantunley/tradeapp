@@ -400,6 +400,7 @@ async def fetch_tu_values(
     # value checks that need an audit trail (Dave Feb 2026). Vehicle-
     # detail refreshes already persist on the submission doc, so we
     # skip those to keep the audit collection clean.
+    quote_id: Optional[str] = None
     if sub is None:
         try:
             dealer_info = (current.get("dealer_info") or {})
@@ -412,14 +413,16 @@ async def fetch_tu_values(
                 or current.get("email")
                 or None
             )
+            log_id = str(uuid.uuid4())
             await db.tu_lookup_log.insert_one({
-                "id": str(uuid.uuid4()),
+                "id": log_id,
                 "user_id": current.get("id"),
                 "user_email": current.get("email"),
                 "user_name": user_name,
                 "dealership_id": current.get("dealership_id"),
                 "vin": vin,
                 "plate": reg,
+                "mileage": mileage,  # a submission's quote must match it (services/tu_valuation.py, #331)
                 "timestamp": datetime.now(timezone.utc),
                 "result_code": result_code,
                 "result_description": result_description,
@@ -433,6 +436,7 @@ async def fetch_tu_values(
                 "derivative": catalogue_derivative,
                 "source": "tu-values-guide",
             })
+            quote_id = log_id  # submitting with it values the car at this trade value (#331)
         except Exception:
             logger.exception("tu_lookup_log write failed vin=%s reg=%s", vin, reg)
 
@@ -450,4 +454,5 @@ async def fetch_tu_values(
         "raw": data,
         "source": "kredo-tu-values",
         "fetched_at": fetched_at,
+        "quote_id": quote_id,
     }

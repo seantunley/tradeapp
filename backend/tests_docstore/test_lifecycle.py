@@ -1,5 +1,5 @@
 """Scenarios ported from the retired backend/tests suite (ARCH-4), run in-process through the real app:
-the submission lifecycle and admin pricing, cover-offer gating, and the public valuation
+the submission lifecycle and its TransUnion valuation (#331), cover-offer gating, and the public valuation
 state machine with its rate limits."""
 import os
 
@@ -15,37 +15,60 @@ CAR = {"make": "VW", "fuel_type": "Petrol", "year_of_production": 2020, "transmi
        "mileage": 50000, "unseen": True}
 
 
-def test_submission_lifecycle_and_admin_pricing(monkeypatch):
+def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
+    """#331: TradeAPP doesn't price. A car submitted with the dealer's own recent TransUnion lookup for it (same VIN
+    and mileage) is valued at that trade value at once; with none, another dealer's, an old one, another car's or one
+    with no trade value, it still goes straight to cover, without a valuation. Never pending."""
+    from datetime import datetime, timedelta, timezone
+
+    from core.deals import open_for_cover
+    vin = "WVWZZZ6RZEY000001"
+    car = {**CAR, "vin": vin}
+
     async def scenario(api, tokens, db):
         a, admin = auth(tokens["a"]), auth(tokens["admin"])
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                          "company_info": {"company_name": "A Motors"}}})
+        now = datetime.now(timezone.utc)
+
+        def quote(qid, user="ua", v=vin, mileage=50000, trade=100000.0, at=now):
+            return {"id": qid, "user_id": user, "vin": v, "plate": "CA123456", "mileage": mileage, "trade": trade,
+                    "retail": 120000.0, "timestamp": at, "source": "tu-values-guide"}
+        await db.tu_lookup_log.insert_many([quote("q-ok"), quote("q-b", user="ub"), quote("q-old", at=now - timedelta(hours=25)),
+                                            quote("q-km", mileage=60000), quote("q-car", v="WVWZZZ6RZEY000002"),
+                                            quote("q-none", trade=None)])
         r = {}
-        first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json=CAR)
-        again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json=CAR)
+        first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**car, "tu_quote_id": "q-ok"})
+        again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**car, "tu_quote_id": "q-ok"})
         sid = first.json()["id"]
         r.update(first=first.status_code, again=again.json(), sid=sid, count=await db.submissions.count_documents({"dealer_id": "ua"}),
-                 stored=await db.submissions.find_one({"id": sid}))
-        r["dealer prices"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=a, json={"price": 1})).status_code
-        r["offer"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 100000})).status_code
-        r["reprice no reason"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 95000})).status_code
-        r["reprice"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin,
-                                       json={"price": 95000, "change_comment": "Market moved"})).status_code
+                 stored=await db.submissions.find_one({"id": sid}, {"_id": 0}))
+        for q in ("q-b", "q-old", "q-km", "q-car", "q-none", None):
+            s = (await api.post("/api/submissions", headers=a, json={**car, **({"tu_quote_id": q} if q else {})})).json()["submission"]
+            r[q or "no quote"] = (s["status"], s["price"], s["price_history"][0]["action"])
+        r["admin prices"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 1})).status_code
         r["decline priced"] = (await api.post(f"/api/admin/submissions/{sid}/decline", headers=admin)).status_code
         r["owner view"] = (await api.get(f"/api/submissions/{sid}", headers=a)).json()
         r["other dealer"] = (await api.get(f"/api/submissions/{sid}", headers=auth(tokens["b"]))).status_code
+        r["points"] = await db.reward_ledger.count_documents({"type": "earn", "user_id": "ua"})
         return r
 
     r = run(monkeypatch, scenario)
     assert r["first"] == 200 and r["again"]["duplicate"] is True and r["again"]["id"] == r["sid"]
     assert r["count"] == 1 and "billing_charge_cents" not in r["stored"]   # one submission, nothing charged
-    assert r["dealer prices"] == 403 and r["offer"] == 200
-    assert r["reprice no reason"] == 400 and r["reprice"] == 200         # a changed price needs a reason
+    s = r["stored"]
+    assert (s["status"], s["price"], s["price_source"], s["tu_quote_id"]) == ("priced", 100000.0, "transunion", "q-ok")
+    assert (s["tu_values_trade"], s["tu_values_retail"]) == (100000.0, 120000.0) and s["priced_at"]
+    assert [(h["action"], h["new_price"], h["admin_name"]) for h in s["price_history"]] == [("transunion", 100000.0, "TransUnion")]
+    assert open_for_cover(s)  # straight to cover
+    for q in ("q-b", "q-old", "q-km", "q-car", "q-none", "no quote"):
+        assert r[q] == ("priced", None, "no_valuation"), q  # no valuation, still open for cover, never pending
+    assert r["admin prices"] in (404, 405)  # TradeAPP no longer prices
     assert r["decline priced"] == 400
     sub = r["owner view"].get("submission", r["owner view"])
-    assert sub["status"] == "priced" and sub["price"] == 95000
-    assert [h["new_price"] for h in sub["price_history"]] == [100000, 95000]
+    assert sub["status"] == "priced" and sub["price"] == 100000.0 and sub["bucket"] == "priced"
     assert r["other dealer"] in (403, 404)
+    assert r["points"] == 1  # the rewards point for the valued car only
 
 
 def test_overall_condition_and_recon_area(monkeypatch):

@@ -21,6 +21,7 @@ from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, co
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
 from models.submission import VehicleSubmission
+from services import tu_valuation
 from services.submission_builder import _build_submission_doc, next_version_reference
 
 router = APIRouter()
@@ -73,6 +74,8 @@ async def create_submission(
     )
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
+    # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
+    doc.update(await tu_valuation.value(doc, payload.tu_quote_id, current["id"]))
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -88,7 +91,19 @@ async def create_submission(
         return {"submission": prior, "id": prior["id"], "duplicate": True}
     doc.pop("_id", None)
     notify_outbox.kick()
+    await _reward(doc)
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
+
+
+async def _reward(doc: dict) -> None:
+    """The rewards point for a valued car, which TradeAPP's pricing used to award (#331)."""
+    if doc.get("price") is None:
+        return
+    try:
+        from routes.admin_submissions import award_reward_point_for_submission
+        await award_reward_point_for_submission(doc)
+    except Exception as e:  # never fails the submit
+        logger.warning("Reward point award failed (non-blocking): %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -209,6 +224,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc["replaces_id"] = original["id"]
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
+    doc.update(await tu_valuation.value(doc, payload.tu_quote_id, current["id"]))  # as a new car (#331)
     async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
 
