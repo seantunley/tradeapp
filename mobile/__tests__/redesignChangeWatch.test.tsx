@@ -24,8 +24,8 @@ function Watcher({ onChange }: { onChange: () => void }) {
   return null;
 }
 
-async function poll() {
-  await act(async () => { await jest.advanceTimersByTimeAsync(WATCH_MS * 1.3); });
+async function poll() { // exactly one check: the jitter is pinned to 1.0 below
+  await act(async () => { await jest.advanceTimersByTimeAsync(WATCH_MS); });
 }
 
 describe("reading the version", () => {
@@ -62,8 +62,11 @@ describe("reading the version", () => {
 });
 
 describe("the shared watcher", () => {
+  let jitter: ReturnType<typeof jest.spyOn> | undefined;
   beforeEach(() => {
     jest.useFakeTimers();
+    jest.clearAllTimers();
+    jitter = jest.spyOn(Math, "random").mockReturnValue(0.5); // jitter factor 0.8 + 0.5 * 0.4 = 1.0
     resetChangeWatch();
     answers = [];
     mockApiFetch.mockClear();
@@ -71,6 +74,7 @@ describe("the shared watcher", () => {
   });
   afterEach(() => {
     resetChangeWatch();
+    jitter?.mockRestore();
     jest.useRealTimers();
   });
 
