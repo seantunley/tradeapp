@@ -173,7 +173,7 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
         await db.submissions.update_one({"id": sub_id}, {"$set": {"bimmer_spec": enriched}})
         return {"bimmer_spec": enriched, "cached": True}
 
-    logger.info("bimmervin: fetching spec for sub=%s vin=%s (admin=%s)", sub_id, vin, current.get("email"))
+    logger.info("bimmervin: fetching spec for sub=%s vin=%r (admin=%s)", sub_id, vin, current.get("id"))
     spec = await fetch_bimmer_spec(vin)
 
     # Persist regardless of success / failure — a failure snapshot with an
