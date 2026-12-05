@@ -439,6 +439,15 @@ PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_ch
 # Collections whose rows record the transaction that inserted them (column `txid`, set by the database itself), so a
 # reader can take rows in the order their transactions finished, not the order their times say (core/log_scans.py).
 COMMIT_ORDERED = frozenset((AUDIT_COLLECTION, "system_logs"))
+COMMIT_ORDER_LOCK_TIMEOUT_MS = 5000  # how long adding the txid column may wait for its lock before trying next start
+INDEX_BUILD_LOCK_TIMEOUT_MS = 60000  # how long the background index build may wait for open transactions
+_INDEX_BUILDS: set = set()  # background index builds in progress, kept until they finish
+
+
+async def index_builds_done() -> None:
+    """Wait for background index builds started by this process (tests, and a clean shutdown)."""
+    while _INDEX_BUILDS:
+        await asyncio.gather(*list(_INDEX_BUILDS), return_exceptions=True)
 
 
 class Collection:
@@ -476,6 +485,7 @@ class Collection:
                 async with conn.transaction():
                     await conn.execute(UNBOUNDED)
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
+                    existed = await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None
                     await conn.execute(
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
                         "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL)"
@@ -485,6 +495,16 @@ class Collection:
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
                     if self.name in COMMIT_ORDERED:
                         await self._add_commit_order(conn, base)
+                        if not existed:  # a new, empty table: its index costs nothing to build here
+                            await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__commit')} ON {self._tbl} "
+                                               "((coalesce(txid, 0)), seq)")
+            if self.name in COMMIT_ORDERED and existed:
+                # An existing table, possibly large and busy: built without blocking writes, in the background, so
+                # first use never waits on it (a concurrent build waits for open transactions; one of those could be
+                # waiting for this table to be ready).
+                task = asyncio.ensure_future(self._add_commit_index(pool))
+                _INDEX_BUILDS.add(task)
+                task.add_done_callback(_INDEX_BUILDS.discard)
             self._ready = True
         if AUDIT_HOOK is not None and self.name != AUDIT_COLLECTION:
             audit = self.database[AUDIT_COLLECTION]
@@ -611,18 +631,62 @@ class Collection:
 
     async def _add_commit_order(self, conn, base: str) -> None:
         """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
-        transaction), and an index to read by it. Rows from before have no txid; they sort as 0. Checked first, so a
-        process that finds it in place takes no lock on the table."""
+        transaction). Rows from before have none; they sort as 0.
+
+        Safe on a large, busy table, and never fatal:
+        - checked first, so a process that finds it in place takes no lock at all;
+        - added with no default and the default set after, so the table is not rewritten (both are catalogue changes);
+        - under a lock timeout (COMMIT_ORDER_LOCK_TIMEOUT_MS): ALTER TABLE needs an exclusive lock for a moment, and
+          while it waits behind a long transaction every other query on the table waits behind it. If it can't get
+          the lock in time it gives up and the next start tries again;
+        - in a savepoint: if it fails (the lock timeout, or a role that does not own the table, as under #325) the
+          table is still created and used, the failure is logged as an ERROR, and the log scans report that they
+          can't read the table in commit order (committed_after says why).
+        The index is built separately, without blocking writes (_add_commit_index)."""
         has = await conn.fetchval(
             "SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a LEFT JOIN pg_attrdef d "
             "ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = $1::regclass AND a.attname = 'txid' "
             "AND NOT a.attisdropped", self._tbl)
-        if has is None or "txid_current" not in has:
-            # two steps: a column with no default is added without rewriting the table; the default then applies to
-            # new rows only
-            await conn.execute(f"ALTER TABLE {self._tbl} ADD COLUMN IF NOT EXISTS txid bigint")
-            await conn.execute(f"ALTER TABLE {self._tbl} ALTER COLUMN txid SET DEFAULT txid_current()")
-        await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__commit')} ON {self._tbl} ((coalesce(txid, 0)), seq)")
+        if has is not None and "txid_current" in has:
+            return
+        try:
+            async with conn.transaction():  # a savepoint
+                await conn.execute(f"SET LOCAL lock_timeout = {int(COMMIT_ORDER_LOCK_TIMEOUT_MS)}")
+                await conn.execute(f"ALTER TABLE {self._tbl} ADD COLUMN IF NOT EXISTS txid bigint")
+                await conn.execute(f"ALTER TABLE {self._tbl} ALTER COLUMN txid SET DEFAULT txid_current()")
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "docstore: could not add the txid column to %s (it needs the table's owner, and a moment with no long "
+                "transaction on the table). The log scans can't read this table in commit order until it is added; the "
+                "next start tries again.", self.name)
+
+    async def _add_commit_index(self, pool) -> None:
+        """The index the commit-order reader uses, on a table that already existed, built CONCURRENTLY in the
+        background: writes carry on while it is built, and nothing waits for it. A build that failed
+        part-way leaves an invalid index, which is dropped and built again; any failure is logged and retried at the
+        next start (the reader works without the index, more slowly)."""
+        name = _ident(_table_name(self.name)[:40] + "__commit")
+        try:
+            async with _pooled(pool) as conn:
+                state = await conn.fetchval(
+                    "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n "
+                    "ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
+                    self.database._schema, name.strip('"'))
+                if state is True:
+                    return
+                if state is False:
+                    await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {_ident(self.database._schema)}.{name}")
+                if await conn.fetchval("SELECT count(*) FROM pg_attribute WHERE attrelid = $1::regclass AND attname = 'txid' "
+                                       "AND NOT attisdropped", self._tbl):
+                    # bounded: the build waits for transactions older than it, and gives up rather than wait forever
+                    await conn.execute(f"SET lock_timeout = {int(INDEX_BUILD_LOCK_TIMEOUT_MS)}")
+                    try:
+                        await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {self._tbl} ((coalesce(txid, 0)), seq)")
+                    finally:
+                        await conn.execute("RESET lock_timeout")
+        except Exception:
+            logging.getLogger(__name__).exception("docstore: the commit-order index on %s could not be built; it is "
+                                                  "tried again at the next start", self.name)
 
     async def committed_after(self, flt: dict, after: tuple, before: int, limit: int, since: Optional[str] = None,
                               time_field: str = "at") -> list[tuple[tuple, dict]]:
@@ -644,7 +708,11 @@ class Collection:
         sql = (f"SELECT coalesce(txid, 0) AS t, seq, raw FROM {self._tbl} WHERE {' AND '.join(conds)} "
                f"ORDER BY coalesce(txid, 0), seq LIMIT {int(limit)}")
         async with _acquire(pool) as c:
-            rows = await c.fetch(sql, *w.args)
+            try:
+                rows = await c.fetch(sql, *w.args)
+            except asyncpg.UndefinedColumnError:
+                raise RuntimeError(f"{self.name} has no txid column yet, so it can't be read in commit order; see the "
+                                   "ERROR logged when the table was prepared") from None
         out = []
         for r in rows:  # the SQL is a superset of the filter: every row is checked again here
             doc = _load(r["raw"])

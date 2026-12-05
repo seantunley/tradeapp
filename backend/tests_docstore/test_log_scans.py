@@ -71,7 +71,7 @@ def test_security_rules_find_what_is_planted(monkeypatch):
     result, findings = run(monkeypatch, scenario)
     by_rule = {f["rule"]: f for f in findings}
     assert set(by_rule) == {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change", "admin_outside_hours"}
-    assert by_rule["signin_spray"]["severity"] == "high" and by_rule["signin_spray"]["evidence"] == {"ip": "203.0.113.9", "accounts": 5}
+    assert by_rule["signin_spray"]["severity"] == "high" and {k: v for k, v in by_rule["signin_spray"]["evidence"].items() if k != "window_end"} == {"ip": "203.0.113.9", "accounts": 5}
     assert by_rule["staff_new_address"]["title"] == "Ann Admin signed in from an address not seen before"
     assert by_rule["privilege_change"]["severity"] == "high" and by_rule["admin_outside_hours"]["evidence"]["changes"] == 1
     assert all(f["status"] == "open" and f["category"] == "security" for f in findings) and result["rules_failed"] == []
@@ -484,16 +484,100 @@ def test_an_incident_that_came_and_went_while_scans_were_not_running_is_still_fo
             await plant(db, event="auth.login_failed", ip="203.0.113.9", entity_id=f"u{i}", details={"email": f"d{i}@example.com"},
                         at=(NOW - timedelta(hours=3, minutes=i)).isoformat())
         back = await scans.scan(db, NOW)
-        # a gap longer than it replays: said, not passed over quietly
-        monkeypatch.setattr(scans, "MAX_CATCH_UP", 4)
-        long_gap = await scans.scan(db, NOW + timedelta(hours=8))
-        return back, long_gap, await db.audit_findings.find({}, {"_id": 0}).to_list(None)
+        again = await scans.scan(db, NOW + timedelta(minutes=5))
+        return back, again, await db.audit_findings.find({}, {"_id": 0}).to_list(None)
 
-    back, long_gap, findings = run(monkeypatch, scenario)
+    back, again, findings = run(monkeypatch, scenario)
     assert [f["title"] for f in back["new"]] == ["Failed sign-ins on 5 accounts from one address"]
-    assert back["coverage"]["complete"] is True
-    assert long_gap["coverage"]["windows_skipped"] == {"failed_signins": 27} and long_gap["coverage"]["complete"] is False
-    assert any(f["rule"] == "scan_windows_skipped" for f in findings)
+    assert back["coverage"]["complete"] is True and again["new"] == []
+    spray = findings[0]
+    assert "The window ended at" in spray["detail"] and spray["evidence"]["window_end"] < NOW.isoformat()
+    assert spray["count"] == 1  # found once
+
+
+async def _late_rows(db, collection: str, docs: list[dict]) -> None:
+    """Write rows the way a slow or retried writer does: inserted now, with the times they really happened."""
+    for d in docs:
+        await db[collection].insert_one({"id": uuid.uuid4().hex, **d})
+
+
+def test_a_late_sign_in_spray_is_found_after_the_scan_has_moved_on_on_schedule(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.failed_signins,))
+        for i in range(6):  # scans run every five minutes and find nothing
+            await scans.scan(db, NOW - timedelta(minutes=30 - 5 * i))
+        burst = NOW - timedelta(hours=2)  # long outside the 15-minute window of any pass from now on
+        await _late_rows(db, "audit_events", [
+            {"at": (burst + timedelta(minutes=i)).isoformat(), "op": "event", "event": "auth.login_failed", "ip": "198.51.100.7",
+             "entity_id": f"u{i}", "details": {"email": f"d{i}@example.com"}, "actor_type": "anonymous"} for i in range(5)])
+        found = await scans.scan(db, NOW)
+        return found
+
+    found = run(monkeypatch, scenario)
+    assert [f["title"] for f in found["new"]] == ["Failed sign-ins on 5 accounts from one address"]
+
+
+def test_a_late_event_completes_a_window_whose_other_events_were_read_on_time(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.failed_signins,))
+        await scans.scan(db, NOW - timedelta(hours=1))
+        t = NOW - timedelta(minutes=40)
+        await _late_rows(db, "audit_events", [
+            {"at": (t + timedelta(minutes=i)).isoformat(), "op": "event", "event": "auth.login_failed", "ip": "198.51.100.8",
+             "entity_id": f"u{i}", "details": {"email": f"d{i}@example.com"}} for i in range(3)])
+        on_time = await scans.scan(db, NOW - timedelta(minutes=30))  # three accounts: under the threshold
+        await _late_rows(db, "audit_events", [  # two more from the same minutes, committed only now
+            {"at": (t + timedelta(minutes=3 + i)).isoformat(), "op": "event", "event": "auth.login_failed", "ip": "198.51.100.8",
+             "entity_id": f"v{i}", "details": {"email": f"e{i}@example.com"}} for i in range(2)])
+        late = await scans.scan(db, NOW)
+        return on_time, late
+
+    on_time, late = run(monkeypatch, scenario)
+    assert on_time["new"] == []
+    assert [f["title"] for f in late["new"]] == ["Failed sign-ins on 5 accounts from one address"]
+
+
+def test_events_spread_wider_than_the_window_are_not_counted_together(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.failed_signins,))
+        await scans.scan(db, NOW - timedelta(hours=1))
+        t = NOW - timedelta(minutes=50)
+        await _late_rows(db, "audit_events", [  # five accounts from one address, but never more than three in 15 minutes
+            {"at": (t + timedelta(minutes=m)).isoformat(), "op": "event", "event": "auth.login_failed", "ip": "198.51.100.9",
+             "entity_id": f"u{i}", "details": {"email": f"d{i}@example.com"}} for i, m in enumerate((0, 1, 2, 20, 21))])
+        return await scans.scan(db, NOW)
+
+    assert run(monkeypatch, scenario)["new"] == []
+
+
+def test_late_download_and_error_bursts_are_found(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.unusual_downloads, scans.errors))
+        await scans.scan(db, NOW - timedelta(minutes=10))
+        await scans.scan(db, NOW - timedelta(minutes=5))
+        two_days = NOW - timedelta(days=2)
+        await _late_rows(db, "audit_events", [
+            {"at": (two_days + timedelta(minutes=i)).isoformat(), "op": "event", "event": "api.request", "method": "GET",
+             "actor_type": "user", "actor_id": "ud", "actor_name": "Dee Dealer", "path": f"/api/vin-reports/{i}/pdf",
+             "details": {"status": 200}} for i in range(31)])
+        three_hours = NOW - timedelta(hours=3)
+        await _late_rows(db, "system_logs", [
+            {"at": (three_hours + timedelta(minutes=i)).isoformat(), "level": "ERROR", "scope": "kredo",
+             "message": f"lookup {i} timed out"} for i in range(20)])
+        await _late_rows(db, "system_logs", [
+            {"at": (three_hours + timedelta(minutes=i)).isoformat(), "level": "WARNING", "scope": "client.ios",
+             "message": f"request {i} failed"} for i in range(20)])
+        return await scans.scan(db, NOW)
+
+    titles = sorted(f["title"] for f in run(monkeypatch, scenario)["new"])
+    assert "Dee Dealer downloaded 31 documents in 24 hours" in titles
+    assert "The same error 20 times in an hour" in titles
+    assert "The app reported 20 errors in an hour" in titles
+    assert "Errors are up: 20 in an hour" in titles
 
 
 def test_old_findings_are_not_starved_of_their_email_and_an_acknowledged_one_is_still_owed(monkeypatch):
@@ -645,7 +729,7 @@ def test_a_setting_that_cannot_be_read_is_a_finding_and_the_rule_still_works(mon
 FOUND_IN_OTHER_TESTS = {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change", "admin_outside_hours",
                         "trail_tampered", "new_error", "repeated_error", "error_rise", "app_errors", "refusals", "bulk_delete",
                         "collection_dropped", "cross_dealership_change", "scan_rule_failed", "scan_behind", "scan_setting_invalid",
-                        "scan_windows_skipped", "trail_not_production_ready", "scan_held_back"}
+                        "trail_not_production_ready", "scan_held_back"}
 COUNTER_FIELDS = ("events_lost", "degraded_entries", "event_write_failures", "system_log_write_failures", "system_log_lines_lost",
                   "early_log_records_dropped")
 
