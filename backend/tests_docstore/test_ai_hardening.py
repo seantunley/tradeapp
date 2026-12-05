@@ -58,7 +58,10 @@ def fake_api(monkeypatch, used, on_call=None):
 
 # ----------------------------------------------------------------------------- P1-1: whose requests it serves
 
-def test_the_subscription_serves_only_the_admin_who_connected_it(monkeypatch, fake):
+def test_the_subscription_serves_every_user_where_it_is_allowed(monkeypatch, fake):
+    """Owner's decision (5 December 2026): on development and local servers the subscription answers every user's
+    requests, so the owner can test every screen. Switched off, the connecting admin is refused plainly and everyone
+    else uses the API key (the commercial service always refuses it: test_ai_provider)."""
     from llm_compat import LlmChat, UserMessage
     used = []
     fake_api(monkeypatch, used)
@@ -79,7 +82,7 @@ def test_the_subscription_serves_only_the_admin_who_connected_it(monkeypatch, fa
         return mine.provider_used, theirs.provider_used, status, off.value, still.provider_used
 
     mine, theirs, status, off, still = run(monkeypatch, scenario)
-    assert mine == "chatgpt" and theirs == "openai_api" and still == "openai_api"
+    assert mine == "chatgpt" and theirs == "chatgpt" and still == "openai_api"
     assert status["serves"] == "admin@example.com"
     assert "switched off" in str(off)  # the owner's own request is refused, never sent to another provider
     assert len(fake.requests_to("/codex/responses")) == 1  # only the owner's request reached the subscription

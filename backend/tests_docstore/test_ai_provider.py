@@ -253,8 +253,8 @@ def test_hosted_development_stage_allows_the_subscription(monkeypatch):
 
 
 def test_the_startup_check_follows_the_stage(monkeypatch):
-    """The development server may use the subscription, so its startup check doesn't call it refused (a false alarm
-    on the operations dashboard); it says only that everyone else needs the API key. The commercial service refuses it."""
+    """The development server may use the subscription, and it serves every user there, so its startup check reports
+    nothing (it was a false "refused" on the operations dashboard). The commercial service refuses it."""
     import asyncio
 
     from core import config
@@ -267,10 +267,7 @@ def test_the_startup_check_follows_the_stage(monkeypatch):
     monkeypatch.delenv("AI_CHATGPT_SUBSCRIPTION", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setattr(config, "APP_STAGE", "development")
-    dev = asyncio.run(ai_settings.check_deployment())
-    assert "refuses" not in dev and "serves only the admin who connected it" in dev
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-only")
-    assert asyncio.run(ai_settings.check_deployment()) is None  # nothing wrong on development
+    assert asyncio.run(ai_settings.check_deployment()) is None  # development: nothing wrong, even with no API key
     monkeypatch.setattr(config, "APP_STAGE", "production")
     assert "production refuses" in asyncio.run(ai_settings.check_deployment())
 
