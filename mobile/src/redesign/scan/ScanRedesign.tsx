@@ -21,7 +21,8 @@
  *
  * Photos for the server (#269): the app's Capture, and the still kept with a live read, are taken at full quality and
  * cropped to the square around the circle; every photo sent (Upload, the photo fallbacks too) is at most 2400 px on
- * its long edge (what the server reads at) at JPEG 0.9.
+ * its long edge (what the server reads at) at JPEG 0.9. In the app, Take photo (#334) opens the phone's own camera
+ * (camera access asked first); a photo that can't be opened, or a Capture that took none, says so.
  *
  * A VIN the server read from the printed text, not the barcode (#266), is shown for the dealer to check against the
  * disc: Continue waits for "VIN is correct" (after an edit, if need be), and a VIN that doesn't fit the make says so.
@@ -81,7 +82,7 @@ const MAX_EDGE = 2400; // the server reads at most this, and refuses a photo ove
  * One already small enough and not cropped goes as it is (a photo without a file, e.g. the web camera's frame, too).
  * Size: a 12 MP app photo was ~3 MB at quality 0.8; the circle's square of it (about 2200 px across) at 0.9 is ~1.5 MB,
  * and a 50 MP phone's ~10 MB photo (which the server refused) becomes 2400 px across, ~2 MB. */
-async function sendable(p: { uri?: string; width?: number; height?: number; base64?: string | null } | null | undefined,
+export async function sendable(p: { uri?: string; width?: number; height?: number; base64?: string | null } | null | undefined,
   crop?: { x: number; y: number; w: number; h: number }) {
   if (!p) return null;
   const w = crop?.w ?? p.width ?? 0, h = crop?.h ?? p.height ?? 0;
@@ -92,6 +93,15 @@ async function sendable(p: { uri?: string; width?: number; height?: number; base
   if (k < 1) actions.push({ resize: { width: Math.round(w * k), height: Math.round(h * k) } });
   const out = await ImageManipulator.manipulateAsync(p.uri, actions, { compress: 0.9, format: ImageManipulator.SaveFormat.JPEG, base64: true });
   return out.base64;
+}
+const NO_PHOTO = "That photo couldn't be opened. Take or choose another photo of the disc.";
+/** A picked or taken photo for the server, or null when the dealer cancelled. One that can't be opened says so
+ * (#334): never a silent nothing. */
+async function photoFrom(res: ImagePicker.ImagePickerResult) {
+  if (res.canceled) return null;
+  const b64 = await sendable(res.assets?.[0]);
+  if (!b64) throw new Error(NO_PHOTO);
+  return b64;
 }
 
 /** A visit to the scan screen, for the measurement (#261): the session generation it began under (authGeneration:
@@ -350,24 +360,36 @@ export function ScanRedesign() {
     return photo && current() ? decodePhoto(photo, auth) : Promise.resolve(null);
   };
   const capture = () => read("photo", async (current, auth) => {
-    if (live && !web) return decodeIfCurrent(await still(), current, auth);
+    if (live && !web) {
+      const shot = await still();
+      if (!shot) throw new Error("The camera didn't take the photo. Try Capture again, or Take photo.");
+      return decodeIfCurrent(shot, current, auth);
+    }
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 }));
-    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current, auth);
+    return decodeIfCurrent(await photoFrom(res), current, auth);
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
    * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
   const upload = () => read("upload", async (current, auth) => {
     const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
-    return decodeIfCurrent(res.canceled ? null : await sendable(res.assets?.[0]), current, auth);
+    return decodeIfCurrent(await photoFrom(res), current, auth);
   });
-  /** Open a photo picker. On the web the live camera is let go first (the phone's camera app needs it) and starts
-   * again when the picker closes, chosen or cancelled. The picker opens in this same tick: a browser opens one only
-   * straight from a tap. */
-  const pickPhoto = async <T,>(open: () => Promise<T>): Promise<T> => {
-    if (!web) return open();
+  /** The app (#334): a photo taken there and then with the phone's own camera, sent like an upload. The live camera
+   * is let go while it is open: the phone's camera needs it. */
+  const takePhoto = () => read("photo", async (current, auth) => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) throw new Error("Allow camera access in Settings to take a photo, or use Upload photo.");
+    const res = await pickPhoto(() => ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }), true);
+    return decodeIfCurrent(await photoFrom(res), current, auth);
+  });
+  /** Open a photo picker. On the web (and for the app's camera) the live camera is let go first (the phone's camera
+   * app needs it) and starts again when the picker closes, chosen or cancelled. The picker opens in this same tick: a
+   * browser opens one only straight from a tap. */
+  const pickPhoto = async <T,>(open: () => Promise<T>, letGo = web): Promise<T> => {
+    if (!letGo) return open();
     setPicking(true);
     setCam((c) => (c === "failed" ? c : "starting"));
     setTorch(false);
@@ -451,6 +473,11 @@ export function ScanRedesign() {
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
           <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
+          {web ? null : (
+            <Btn label="Take photo" onPress={() => { void takePhoto(); }} disabled={busy}
+              accessibilityLabel="Take a photo of the licence disc with the camera" style={{ minHeight: 44, borderColor: EDGE }}
+              textStyle={{ color: INK }} testID="scan-take-photo" />
+          )}
           <Btn label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
             accessibilityLabel="Upload a photo of the licence disc from your gallery" style={{ minHeight: 44, borderColor: EDGE }}
             textStyle={{ color: INK }} testID="scan-upload" />

@@ -109,6 +109,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     }
     return new Promise((resolve) => {
       const done = (uri: string | null) => resolve(uri);
+      // iOS presents nothing (no permission prompt, no camera) while the alert is still closing: the picker never
+      // opened (#334). Each choice waits for the alert to go first.
+      const afterAlert = () => new Promise((r) => setTimeout(r, Platform.OS === "ios" ? 400 : 0));
       Alert.alert(
         "Add photo",
         "Would you like to take a photo or choose one from your library?",
@@ -116,6 +119,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           {
             text: "Take Photo",
             onPress: async () => {
+              await afterAlert();
               const perm = await ImagePicker.requestCameraPermissionsAsync();
               if (!perm.granted) {
                 toast.warning(
@@ -137,6 +141,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           {
             text: "Choose from Library",
             onPress: async () => {
+              await afterAlert();
               const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
               if (!perm.granted) {
                 toast.warning(

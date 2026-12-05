@@ -31,11 +31,13 @@ const mockRecord = jest.fn<(e: any, o?: any) => void>();
 jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any, o: any) => mockRecord(e, o) }));
 const mockManipulate = jest.fn<(uri: string, actions: any[], save: any) => Promise<any>>();
 jest.mock("expo-image-manipulator", () => ({ manipulateAsync: (uri: string, a: any[], s: any) => mockManipulate(uri, a, s), SaveFormat: { JPEG: "jpeg" } }));
-const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn(),
-  requestMediaLibraryPermissionsAsync: jest.fn<() => Promise<any>>(), MediaTypeOptions: { Images: "Images" } };
+const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn<(o?: any) => Promise<any>>(),
+  requestMediaLibraryPermissionsAsync: jest.fn<() => Promise<any>>(), requestCameraPermissionsAsync: jest.fn<() => Promise<any>>(),
+  MediaTypeOptions: { Images: "Images" } };
 jest.mock("expo-image-picker", () => ({ // read when called: the mocks above aren't set yet when this module loads
-  launchImageLibraryAsync: (o?: any) => mockPicker.launchImageLibraryAsync(o), launchCameraAsync: () => mockPicker.launchCameraAsync(),
-  requestMediaLibraryPermissionsAsync: () => mockPicker.requestMediaLibraryPermissionsAsync(), MediaTypeOptions: { Images: "Images" } }));
+  launchImageLibraryAsync: (o?: any) => mockPicker.launchImageLibraryAsync(o), launchCameraAsync: (o?: any) => mockPicker.launchCameraAsync(o),
+  requestMediaLibraryPermissionsAsync: () => mockPicker.requestMediaLibraryPermissionsAsync(),
+  requestCameraPermissionsAsync: () => mockPicker.requestCameraPermissionsAsync(), MediaTypeOptions: { Images: "Images" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
@@ -50,6 +52,8 @@ import { storage } from "@/src/utils/storage";
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
 // eslint-disable-next-line import/first
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
+// eslint-disable-next-line import/first
+import { toast } from "@/src/components/feedback/toast";
 
 const DECODE = "/api/vehicles/license-disk/decode";
 const GOOD = { parsed: { vin: "AHTKB3CD702614573", licenseNumber: "CA 482-913", make: "TOYOTA", model: "HILUX" } };
@@ -248,6 +252,51 @@ describe("scan screen", () => {
     expect(decodes()).toBe(0);
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-upload")); });
     expect(mockPicker.launchImageLibraryAsync).toHaveBeenCalledTimes(2);
+    jest.restoreAllMocks();
+  });
+
+  test("Take photo (#334) asks for the camera, opens the phone's camera with the live one let go, and reads the photo", async () => {
+    mockFetch.mockResolvedValue(GOOD);
+    mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
+    const taken = deferred();
+    mockPicker.launchCameraAsync.mockImplementationOnce(() => taken.promise);
+    await open();
+    await act(async () => { // the camera stays open
+      void fireEvent.press(screen.getByTestId("scan-take-photo"));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(mockPicker.requestCameraPermissionsAsync).toHaveBeenCalled();
+    expect(mockPicker.launchCameraAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaTypes: "Images" }));
+    expect(screen.queryByTestId("scan-torch")).toBeNull(); // the live camera is let go meanwhile
+    // An iPhone's 12 MP portrait photo: brought down to 2400 px on its long edge, as JPEG.
+    await act(async () => { taken.resolve({ canceled: false, assets: [{ uri: "file:///taken.heic", width: 3024, height: 4032, base64: "VEFLRU4=" }] }); });
+    expect(mockManipulate).toHaveBeenCalledWith("file:///taken.heic", [{ resize: { width: 1800, height: 2400 } }], { compress: 0.9, format: "jpeg", base64: true });
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ image_base64: "data:image/jpeg;base64,U0hBUlA=" });
+    expect(screen.getByTestId("disc-sheet")).toBeTruthy();
+    expect(screen.getByTestId("scan-torch")).toBeTruthy(); // the live camera is back
+    jest.restoreAllMocks();
+  });
+
+  test("Take photo without camera access, a photo that can't be opened and a Capture that took none say so (#334)", async () => {
+    const error = jest.spyOn(toast, "error");
+    const said = (re: RegExp) => expect(error).toHaveBeenLastCalledWith("Couldn't read the disc", expect.objectContaining({ message: expect.stringMatching(re) }), expect.any(String));
+    mockPicker.launchCameraAsync.mockClear();
+    mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: false });
+    await open();
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-take-photo")); });
+    expect(mockPicker.launchCameraAsync).not.toHaveBeenCalled();
+    said(/camera access/);
+    mockPicker.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
+    mockPicker.launchCameraAsync.mockResolvedValueOnce({ canceled: true, assets: null });
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-take-photo")); });
+    expect(error).toHaveBeenCalledTimes(1); // cancelled: nothing to say
+    mockPicker.launchCameraAsync.mockResolvedValueOnce({ canceled: false, assets: [{}] }); // no file, no picture
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-take-photo")); });
+    said(/couldn't be opened/);
+    mockTake.mockResolvedValueOnce(undefined);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-capture")); });
+    said(/didn't take the photo/);
+    expect(decodes()).toBe(0);
     jest.restoreAllMocks();
   });
 

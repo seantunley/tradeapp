@@ -14,7 +14,7 @@ import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { clearScan, scanReturnTarget, scanTarget, stashScan } from "@/src/features/scan/discScan";
 import { REDESIGN } from "@/src/redesign/tokens";
-import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
+import { ScanRedesign, sendable } from "@/src/redesign/scan/ScanRedesign";
 
 /** Dealer portal redesign (#211): the circle scan (#5b) while the flag is on. */
 export default function ScanEntry() {
@@ -158,26 +158,35 @@ function ScanScreen() {
     mountedAtRef.current = Date.now(); // re-open the settle window
   };
 
-  // ------- Upload photo (server-side decode) handler -------
-  const handleUploadPhoto = async () => {
+  // ------- Take / upload photo (server-side decode) handler -------
+  // "camera": the phone's own camera, a photo taken there and then (#334); "library": one already on the phone.
+  // Either is brought down to what the server reads (sendable: at most 2400 px, JPEG): a full-size phone photo sent
+  // as it was could be over the server's size cap.
+  const handlePhoto = async (source: "camera" | "library") => {
     if (uploading) return;
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const camera = source === "camera";
+      const perm = camera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        toast.warning("Photo access needed", "Please allow access to your photo library to upload a photo of the license disc.");
+        toast.warning(camera ? "Camera access needed" : "Photo access needed", camera
+          ? "Allow camera access in Settings to take a photo of the licence disc, or upload one instead."
+          : "Please allow access to your photo library to upload a photo of the license disc.");
         return;
       }
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const open = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+      const result = await open({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         base64: true,
-        quality: 0.8,
+        quality: 0.9,
         allowsEditing: false,
       });
       if (result.canceled || !result.assets?.[0]) return;
-      const asset = result.assets[0];
-      const b64 = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null;
+      const photo = await sendable(result.assets[0]);
+      const b64 = photo ? `data:image/jpeg;base64,${photo}` : null;
       if (!b64) {
-        toast.error("Couldn't read the photo", "The selected photo couldn't be opened. Choose another photo.");
+        toast.error("Couldn't read the photo", undefined, "That photo couldn't be opened. Take or choose another photo of the disc.");
         return;
       }
       setUploading(true);
@@ -259,10 +268,16 @@ function ScanScreen() {
               <Text style={styles.permBtnText}>Grant Access</Text>
             </TouchableOpacity>
           )}
+          {forceWebFallback ? null : (
+            <TouchableOpacity testID="take-photo-fallback" style={styles.uploadBtnAlt} onPress={() => handlePhoto("camera")} disabled={uploading}>
+              <Ionicons name="camera-outline" size={20} color={colors.primary} />
+              <Text style={styles.uploadBtnAltText}>Take photo of disc</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             testID="upload-photo-fallback"
             style={forceWebFallback ? styles.permBtn : styles.uploadBtnAlt}
-            onPress={handleUploadPhoto}
+            onPress={() => handlePhoto("library")}
             disabled={uploading}
           >
             {uploading ? (
@@ -327,10 +342,14 @@ function ScanScreen() {
           <Text style={styles.bottomHint}>
             Supports PDF417 (SA license disk) and standard barcodes
           </Text>
+          <TouchableOpacity testID="take-photo-btn" style={styles.uploadBtn} onPress={() => handlePhoto("camera")} disabled={uploading}>
+            <Ionicons name="camera-outline" size={20} color="#fff" />
+            <Text style={styles.uploadBtnText}>Take photo of disc</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             testID="upload-photo-btn"
             style={styles.uploadBtn}
-            onPress={handleUploadPhoto}
+            onPress={() => handlePhoto("library")}
             disabled={uploading}
           >
             {uploading ? (
