@@ -16,18 +16,16 @@ import AdBlurbCard from "@/src/components/vehicle/AdBlurbCard";
 import MileageIndicator from "@/src/components/vehicle/MileageIndicator";
 import AssignSuppliersModal from "@/src/components/vehicle/modals/AssignSuppliersModal";
 import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
-import { PriceModal, DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
+import { DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
 import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
 import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal";
 import LiveListingsModal from "@/src/components/vehicle/modals/LiveListingsModal";
-import { formatZAR } from "@/src/utils/format";
 import { resolvePhoto, confirmAsync } from "@/src/utils/vehicle-detail";
 import { WEB_BADGE_TEAL } from "@/src/features/vehicle/webBadgeColours";
 import { webStyles } from "@/src/features/vehicle/webStyles";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
-import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 import { DesktopVinReports } from "@/src/features/vehicle/desktop/DesktopVinReports";
 import { DesktopDealCards } from "@/src/features/vehicle/desktop/DesktopDealCards";
 import { DesktopOfferCard } from "@/src/features/vehicle/desktop/DesktopOfferCard";
@@ -61,16 +59,6 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
     liveListingsBrand,
     carouselIdx,
     conditionInfoOpen,
-    priceModal,
-    priceInput,
-    notesInput,
-    changeCommentInput,
-    submittingPrice,
-    setPriceInput,
-    setNotesInput,
-    setChangeCommentInput,
-    setPriceModal,
-    handleOfferPrice,
     declineModal,
     declineNote,
     declining,
@@ -326,23 +314,6 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
         <ConditionRatingInfoModal
           visible={conditionInfoOpen}
           onClose={() => setConditionInfoOpen(false)}
-        />
-        <PriceModal
-          visible={priceModal}
-          sub={sub}
-          priceInput={priceInput}
-          notesInput={notesInput}
-          changeCommentInput={changeCommentInput}
-          submitting={submittingPrice}
-          onPriceInputChange={setPriceInput}
-          onNotesInputChange={setNotesInput}
-          onChangeCommentInputChange={setChangeCommentInput}
-          onClose={() => setPriceModal(false)}
-          onSubmit={handleOfferPrice}
-          formatZAR={formatZAR}
-          formatMoneyString={formatMoneyString}
-          colors={colors}
-          styles={styles}
         />
         <DeclineModal
           visible={declineModal}
