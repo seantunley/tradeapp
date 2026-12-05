@@ -157,13 +157,16 @@ def test_vin_reports_for_a_make_not_covered_say_so_and_order_nothing(monkeypatch
 def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
     import asyncio
     import services.outvin_client as outvin
+    monkeypatch.setattr(outvin, "OUTVIN_USERNAME", "u")  # set up: the vendor's answers are what's under test
+    monkeypatch.setattr(outvin, "OUTVIN_PASSWORD", "p")
 
     async def busy(_vin):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": 503}
     monkeypatch.setattr(outvin, "_fetch_raw", busy)
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
     assert spec["status"] == "not_found"
-    assert "Nothing was charged" in spec["error"] and "make it doesn't cover" in spec["error"] and "503" in spec["error"]
+    assert "Nothing was charged" in spec["error"] and "for this make" in spec["error"]
+    assert "outvin" not in spec["error"].lower() and "503" not in spec["error"]  # no vendor name or vendor detail
 
     async def unreachable(_vin):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": -1}
