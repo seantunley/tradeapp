@@ -5,6 +5,12 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 [ha-inventory.md](ha-inventory.md) (snapshot at `cad8db6`) and the delta in [ha-gap-matrix.md](ha-gap-matrix.md)
 (at `edf391a`, with RR-22 to RR-27 fixed at `9b2ea92` and awaiting re-review).
 
+**Revision 5** (5 December 2026, against `main` at `abf2c0d`): the context of each decision is brought up to date
+below ("Update at `abf2c0d`"). The decisions themselves are unchanged and still **Proposed**. What has changed most:
+billing is gone (3 December), so no decision depends on payments, invoices or the wallet any more; readiness and a
+container build exist; e-mail has a leased outbox. [ha-plan.md](ha-plan.md) section 3 lists which decisions can now
+be accepted and what each still waits on.
+
 **Revision 4** (issue #40, HA-R17 to HA-R19): ADR-HA-6, the writer epoch is defence in depth, not fencing;
 ADR-HA-1's external fencing is mandatory.
 
@@ -25,6 +31,12 @@ ADR-HA-1's external fencing is mandatory.
 ## ADR-HA-1: Single-writer topology
 
 **Status:** Proposed
+
+**Update at `abf2c0d`.** Billing (the wallet, invoices, payments) is gone, so the financial driver in the context below
+no longer applies. Correctness still rests on one writer: unique indexes, row and advisory locks, multi-collection
+transactions, and compare-and-set changes on covers (`core/cover_expiry.py`) and CarTrust. The audit trail's seals
+(#303) add one more reason: the chain assumes one writer's commit order. The decision stands; the recovery point
+for covers, submissions and the audit trail is the client input it still needs.
 
 **Context**
 - TradeAPP stores everything in one PostgreSQL database through `docstore` (`backend/core/db.py:6-7`,
@@ -97,6 +109,9 @@ ADR-HA-1's external fencing is mandatory.
 
 **Status:** Proposed
 
+**Update at `abf2c0d`.** Billing's derived balances are gone. Still writing on read: `docstore`'s first-touch DDL and
+the Deal Outcomes sweep (`core/deals.py`). Nothing reads from a replica yet, so the decision stands as written.
+
 **Context**
 - Today every query goes to the one `DATABASE_URL`.
 - Several "reads" write:
@@ -132,6 +147,11 @@ ADR-HA-1's external fencing is mandatory.
 ## ADR-HA-3: Jobs and queue semantics
 
 **Status:** Proposed
+
+**Update at `abf2c0d`.** The billing scheduler and invoice e-mails are gone. E-mail now goes through a durable outbox
+with a claim lease (`core/notify_outbox.py`), which is this decision's outbox pattern in practice. Still open: every
+loop runs on every server with no job lease (gap row 33), job health is per process (row 34), and push is sent
+in-line (row 14). The decision stands; its first adoption should be a lease row per job.
 
 **Context**
 - Every instance runs every background loop:
@@ -230,6 +250,10 @@ ADR-HA-1's external fencing is mandatory.
 
 **Status:** Proposed
 
+**Update at `abf2c0d`.** A container image is built and checked in CI (`backend/Dockerfile`, `container.yml`), with
+Chromium installed at build time. Cloudinary is gone; files live in PostgreSQL until private R2 (SEC-04). The web
+bundle still bakes the API URL. The decision stands.
+
 **Context**
 - The backend is a Python ASGI app with:
   - long-lived background tasks (`backend/server.py:307-347`);
@@ -273,6 +297,11 @@ ADR-HA-1's external fencing is mandatory.
 ## ADR-HA-5: Migration compatibility (expand/contract)
 
 **Status:** Proposed
+
+**Update at `abf2c0d`.** Unchanged in substance: required unique indexes are still built before the start-up lock, and
+the `migrations` collection holds one-off markers, not a ledger. Every change since has stayed additive. The open
+audit PRs add columns at table preparation under a short lock timeout (#309: the `txid` column), which fits this
+decision's "expand" step.
 
 **Context**
 - Schema changes are applied by every application start:
@@ -333,6 +362,11 @@ ADR-HA-1's external fencing is mandatory.
 
 **Status:** Proposed
 
+**Update at `abf2c0d`.** Largely built by the operations foundation: `/api/operations/live`, and `/ready` that checks
+start-up finished, not draining, the database writable by a guarded write, and the schema present
+(`core/ops_readiness.py`). Not built: the writer epoch and the schema manifest (#112), and #347 (public `/ready`
+bursts). The billing pause in this decision's table no longer exists. **Ready to accept** for one server.
+
 **Context**
 - There is no liveness or readiness endpoint today. `GET /api/` is static (`backend/routes/app_info.py:12-16`).
 - Start-up refuses to complete without the required unique indexes (`backend/server.py:325-331`).
@@ -387,6 +421,10 @@ ADR-HA-1's external fencing is mandatory.
 ## ADR-HA-7: Security and portability across providers
 
 **Status:** Proposed (review of PR #39, HA-R7)
+
+**Update at `abf2c0d`.** Sessions can now be ended (a password fingerprint and a session generation in each token,
+`sessions_valid_from`). Still one HS256 secret with no `kid`, and the push keys are file paths. A container image
+exists. The decision stands.
 
 **Context**
 - The caller's IP feeds rate limits, the partner allow-list and the audit trail. It is taken from our nearest trusted
