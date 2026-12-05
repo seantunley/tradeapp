@@ -92,7 +92,7 @@ export function LiveListingsModal({
               <LiveListingsResults site={brand} make={make} model={model} derivative={derivative}
                 // the derivative's production years when known, as the original buttons searched
                 year={yearFrom && yearTo ? yearFrom : (year ?? yearFrom)} yearTo={yearFrom && yearTo ? yearTo : null}
-                fuel={fuelType} transmission={transmission} colors={colors} wide={wide} />
+                fuel={fuelType} transmission={transmission} carYear={year} colors={colors} wide={wide} />
             ) : null}
             <View style={styles.advisory} testID="live-listings-advisory">
               <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} style={{ marginTop: 1 }} />
