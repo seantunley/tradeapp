@@ -245,7 +245,9 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
-AI_PROMPT_SOURCE = "18e23451d89d6dc4"
+# d139231a799e83c8: the market context no longer names its data source (#368, owner 5 December 2026); it carries
+# the same vehicle data, so vehicle-only-6 still describes it.
+AI_PROMPT_SOURCE = "d139231a799e83c8"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
