@@ -32,12 +32,14 @@ async def get_live_listings(
     fuel: str = Query("", max_length=40),
     transmission: str = Query("", max_length=40),
     derivative: str = Query("", max_length=120),
+    model_name: str = Query("", max_length=120),
     submission_id: Optional[str] = Query(None, pattern=r"^[A-Za-z0-9-]{1,64}$"),
     current: dict = Depends(get_current_user),
 ):
     """`year` (to `year_to`): the derivative's production years. `fuel` and `transmission` as the vehicle records
     them; they are normalised (Petrol, Diesel, Hybrid, Electric; Automatic, Manual) and anything else is ignored.
-    `submission_id`: the car being viewed (one the caller may see). While it is open for cover, its own dealership's
+    `model_name`: the car's own model name as recorded (`model` is the site's), read only for its generation, drive
+    and body. `submission_id`: the car being viewed (one the caller may see). While it is open for cover, its own dealership's
     search is kept, so the vehicle market database re-checks it (services.market_listings, #345)."""
     year_to = year_to or year
     if not 1950 <= year <= year_to <= date.today().year + 1 or year_to - year > 15:
@@ -60,4 +62,5 @@ async def get_live_listings(
             except Exception:
                 logger.exception("Live listings: the search for re-checking was not saved")
     return await live_listings.search(source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
-                                      dealership_id=current.get("dealership_id"), submission_id=submission_id)
+                                      dealership_id=current.get("dealership_id"), submission_id=submission_id,
+                                      car_model=model_name)

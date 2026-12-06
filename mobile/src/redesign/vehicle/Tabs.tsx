@@ -54,7 +54,7 @@ export function MarketTab({ trade, sites, onOpen, columns = 4 }: {
               <Label size={10}>{x.label}</Label>
               <Text style={[heading(600), s.value, { color: t.text }]}>{x.loading ? "…" : rand(x.price)}</Text>
               <Text style={[s.small, { color: t.accentLink }]}>
-                {x.count != null ? `${x.count} live listing${x.count === 1 ? "" : "s"} →` : "Open the search →"}
+                {x.count != null ? `${x.count} exact match${x.count === 1 ? "" : "es"} →` : "Open the search →"}
               </Text>
             </Card>
           </Pressable>

@@ -18,6 +18,9 @@ export type Listing = {
   fuel: string | null; body: string | null; seller: string | null; note: string | null;
   /** The advert's own trim words and generation, as the backend reads them (#377). */
   trim?: string; trim_key?: string; generation?: string | null;
+  /** "exact": this car, with its fuel, gearbox, generation, drive and body all confirmed. "wider": the same advertised
+   * trim, but `unconfirmed` names what isn't stated. Missing (another trim or vehicle, or an older server): neither. */
+  match?: "exact" | "wider" | null; unconfirmed?: string[];
 };
 export type Summary = {
   count: number;
@@ -35,24 +38,35 @@ type Result = {
   fetched_at?: number;
 };
 
-// ---- Filters (#377): year, trim and generation, each "all" or one value; every figure is worked out on the rows shown.
-export type Dim = "year" | "trim" | "gen";
+// ---- Filters (#377): match, year, trim and generation, each "all" or one value; every figure is worked out on the
+// rows shown. Match: "exact" (the default: confirmed adverts only) or "wider" (those plus the same advertised trim with
+// details not confirmed). Trim and generation are chosen only once the match is widened to all adverts.
+export type Dim = "match" | "year" | "trim" | "gen";
 export type Filters = Record<Dim, string>;
 export const ALL = "all";
-const DIMS: Dim[] = ["year", "trim", "gen"];
-const DIM_LABEL: Record<Dim, string> = { year: "Year", trim: "Trim", gen: "Generation" };
+const DIMS: Dim[] = ["match", "year", "trim", "gen"];
+const DIM_LABEL: Record<Dim, string> = { match: "Match", year: "Year", trim: "Trim", gen: "Generation" };
+const MATCHES: [string, string][] = [["exact", "Exact match"], ["wider", "Same trim, not confirmed"]];
 const valueOf = (l: Listing, d: Dim) =>
   d === "year" ? String(l.year ?? "") : d === "trim" ? (l.trim_key ?? l.variant.toLowerCase()) : (l.generation ?? "");
 const labelOf = (l: Listing, d: Dim) =>
   d === "year" ? (l.year ? String(l.year) : "Year not given")
     : d === "trim" ? (l.trim || l.variant || "Trim not given") : (l.generation || "Not stated");
+const passes = (l: Listing, d: Dim, v: string, f: Filters) =>
+  v === ALL || (d === "match" ? (v === "exact" ? l.match === "exact" : !!l.match)  // wider includes the exact ones
+    : (d === "trim" || d === "gen") && f.match !== ALL ? true : valueOf(l, d) === v);
 
 export const applyFilters = (rows: Listing[], f: Filters, except?: Dim) =>
-  rows.filter((l) => DIMS.every((d) => d === except || f[d] === ALL || valueOf(l, d) === f[d]));
+  rows.filter((l) => DIMS.every((d) => d === except || passes(l, d, f[d], f)));
 
 /** One filter's options: every value in the results, each with its count given the other filters (e.g. 2021 (4) ·
- * 2026 (2)). Years newest first; trims and generations most common first. */
+ * 2026 (2)). Years newest first; trims and generations most common first; the match as exact, then wider. */
 export function filterOptions(rows: Listing[], f: Filters, d: Dim): { key: string; label: string; count: number; total: number }[] {
+  if (d === "match") {
+    const base = applyFilters(rows, f, d);
+    return MATCHES.map(([key, label]) => ({ key, label, count: base.filter((l) => passes(l, d, key, f)).length,
+      total: rows.filter((l) => passes(l, d, key, f)).length }));
+  }
   const seen = new Map<string, { key: string; label: string; count: number; total: number }>();
   for (const l of rows) {
     const k = valueOf(l, d);
@@ -65,13 +79,10 @@ export function filterOptions(rows: Listing[], f: Filters, d: Dim): { key: strin
   return d === "year" ? opts.sort((a, b) => b.key.localeCompare(a.key)) : opts.sort((a, b) => b.total - a.total);
 }
 
-/** The default view: this car's own year, trim and generation (where known). */
-export function defaultFilters(car: Result["car"], carYear?: number | null): Filters {
-  return {
-    year: carYear ? String(carYear) : ALL,
-    trim: car?.trim_key ? car.trim_key : ALL,
-    gen: car?.trim_key ? (car.generation ?? "") : ALL,
-  };
+/** The default view: the confirmed exact adverts of this car's own year. Nothing unconfirmed is in it, so a car
+ * whose adverts don't state their fuel, gearbox, generation, drive or body has no default figure. */
+export function defaultFilters(carYear?: number | null): Filters {
+  return { match: "exact", year: carYear ? String(carYear) : ALL, trim: ALL, gen: ALL };
 }
 
 /** Price and mileage figures for exactly these listings (the same figures as the backend's summarise). */
@@ -120,12 +131,14 @@ export function LiveListingsResults({
   const names = siteNames(site, make, model, derivative);
   const toYear = yearTo && year && yearTo >= year ? yearTo : year;
   const years = year && toYear && toYear !== year ? `${year}–${toYear}` : `${year ?? ""}`;
+  // One search for one car: another vehicle (even with the same search) or site is a new key.
   const key = names && year
-    ? `${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}`
+    ? `${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}|${model || ""}|${carYear ?? ""}|${submissionId ?? ""}`
     : null;
   const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0); // "Try again" re-runs the search
-  // The filters chosen belong to one search; a new vehicle or site starts on the default view (this car).
+  // The filters chosen belong to one search; a new vehicle or site starts on the default view (this car, exact).
+  // The pop-up unmounts this when closed, so each opening starts there too.
   const [chosen, setChosen] = useState<{ key: string | null; f: Partial<Filters> }>({ key: null, f: {} });
   const choose = (d: Dim, v: string) => setChosen((c) => ({ key, f: { ...(c.key === key ? c.f : {}), [d]: v } }));
 
@@ -134,7 +147,7 @@ export function LiveListingsResults({
     let live = true;
     const qs = new URLSearchParams({
       source: site, make: names.make, model: names.model, year: String(year), year_to: String(toYear ?? year),
-      fuel: fuel || "", transmission: transmission || "", derivative: derivative || "",
+      fuel: fuel || "", transmission: transmission || "", derivative: derivative || "", model_name: model || "",
     });
     if (submissionId) qs.set("submission_id", submissionId);
     apiFetch(`/api/live-listings?${qs}`)
@@ -200,10 +213,11 @@ export function LiveListingsResults({
   }
 
   const all = r.listings || [];
-  const f: Filters = { ...defaultFilters(r.car, carYear), ...(chosen.key === key ? chosen.f : {}) };
+  const f: Filters = { ...defaultFilters(carYear), ...(chosen.key === key ? chosen.f : {}) };
   const rows = applyFilters(all, f);
   const s = summarise(rows);  // every figure is for exactly the listings shown
   const topColour = s.colours[0];
+  const widened = f.match !== "exact";
 
   return (
     <View style={styles.block} testID="live-listings-results">
@@ -211,31 +225,42 @@ export function LiveListingsResults({
         site === "autotrader" ? "dealers rated 3+" : null, "asking prices"].filter(Boolean).join(" · "))}
       <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />{/* the site itself, in-app (#341) */}
       {DIMS.map((d) => {
+        if ((d === "trim" || d === "gen") && f.match !== ALL) return null;  // the match already fixes them
         const opts = filterOptions(all, f, d);
-        // Shown when the results differ on it, or when its choice (this car's) matches none of them.
-        if (opts.length < 2 && (f[d] === ALL || opts.some((o) => o.key === f[d]))) return null;
+        // The match is always offered; the others when the results differ on them, or this car's year is in none.
+        if (d !== "match" && opts.length < 2 && (f[d] === ALL || opts.some((o) => o.key === f[d]))) return null;
         const missing = f[d] !== ALL && !opts.some((o) => o.key === f[d]);
         return (
           <View key={d} style={styles.scopeRow} testID={`live-listings-filter-${d}`}>
             <Text style={styles.filterLabel}>{DIM_LABEL[d]}</Text>
-            <Chip label={`All (${applyFilters(all, f, d).length})`} active={f[d] === ALL} onPress={() => choose(d, ALL)}
-              styles={styles} testID={`live-listings-${d}-all`} />
+            {d === "match" ? null : <Chip label={`All (${applyFilters(all, f, d).length})`} active={f[d] === ALL}
+              onPress={() => choose(d, ALL)} styles={styles} testID={`live-listings-${d}-all`} />}
             {missing ? (
-              <Chip label={`${d === "trim" ? (r.car?.trim || "This car") : d === "gen" ? (f[d] || "Not stated") : f[d]} (0)`}
-                active onPress={() => undefined} styles={styles} testID={`live-listings-${d}-own`} />
+              <Chip label={`${f[d]} (0)`} active onPress={() => undefined} styles={styles} testID={`live-listings-${d}-own`} />
             ) : null}
             {opts.map((o) => (
               <Chip key={o.key} label={`${o.label} (${o.count})`} active={f[d] === o.key} onPress={() => choose(d, o.key)}
                 styles={styles} testID={`live-listings-${d}-${o.key || "none"}`} />
             ))}
+            {d === "match" ? <Chip label={`All adverts (${applyFilters(all, f, d).length})`} active={f[d] === ALL}
+              onPress={() => choose(d, ALL)} styles={styles} testID="live-listings-match-all" /> : null}
           </View>
         );
       })}
+      {widened ? (
+        <Text style={styles.wider} testID="live-listings-wider-note">
+          {f.match === "wider"
+            ? "Wider view: adverts of this trim that don't state all of the fuel, gearbox, generation, drive and body are included, so these figures are not this car's exact value."
+            : "Wider view: all adverts read, other trims and vehicles included, so these figures are not this car's value."}
+        </Text>
+      ) : null}
 
       {s.count === 0 ? (
-        <Text style={styles.note}>
-          {all.length ? "No adverts match these filters. This car's own year, trim and generation are chosen first; choose All to compare with the others."
-            : "No listings found for this search right now."}
+        <Text style={styles.note} testID="live-listings-none">
+          {!all.length ? "No listings found for this search right now."
+            : f.match === "exact"
+              ? "No advert is confirmed as exactly this car for its year (the same trim, with the fuel, gearbox, generation, drive and body all stated and the same), so there is no figure. Choose a wider match to see the others, labelled as such."
+              : "No adverts match these filters."}
         </Text>
       ) : (
         <>
@@ -268,7 +293,7 @@ export function LiveListingsResults({
         Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
         public adverts, not sold prices or a valuation. The figures cover only the adverts shown.
-        {" The trim is read from each advert's wording (engine size and trim words, whole words only), so check the adverts themselves."}
+        {" The trim, generation, drive and body are read from each advert's wording; an exact match needs them, and the fuel and gearbox, all stated. Check the adverts themselves."}
       </Text>
     </View>
   );
@@ -288,7 +313,8 @@ function ListingCard({ l, title, site, styles, colors }: {
         ) : (
           <Ionicons name="car-outline" size={28} color={colors.textSecondary} />
         )}
-        {l.exact ? <Text style={styles.badge}>SAME TRIM</Text> : null}
+        {l.match === "exact" ? <Text style={styles.badge}>EXACT MATCH</Text>
+          : l.match === "wider" ? <Text style={[styles.badge, styles.badgeWider]}>SAME TRIM, NOT CONFIRMED</Text> : null}
       </View>
       <View style={styles.cardBody}>
         <View style={styles.cardTop}>
@@ -302,6 +328,9 @@ function ListingCard({ l, title, site, styles, colors }: {
           {[l.seller, l.location].filter(Boolean).join(" · ")}
         </Text>
         {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
+        {l.match === "wider" && l.unconfirmed?.length ? (
+          <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.join(", ").replace("_", " ")}`}</Text>
+        ) : null}
       </View>
       <Ionicons name="open-outline" size={14} color={colors.textSecondary} style={{ alignSelf: "flex-start" }} />
     </TouchableOpacity>
@@ -415,6 +444,8 @@ const makeStyles = (colors: any, wide: boolean) => {
       position: "absolute", left: 6, bottom: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
       backgroundColor: "rgba(0,0,0,0.7)", color: "#FFFFFF", fontSize: 9, fontWeight: "800", letterSpacing: 0.5,
     },
+    badgeWider: { backgroundColor: "rgba(150,90,0,0.85)" },
+    wider: { color: colors.warning, fontSize: 12, lineHeight: 17, fontWeight: "600" },
     cardBody: { flex: 1, gap: 6, minWidth: 0 },
     cardTop: { flexDirection: wide ? "row" : "column", justifyContent: "space-between", gap: wide ? 12 : 2 },
     cardTitle: { flex: wide ? 1 : undefined, color: colors.text, fontSize: 14, fontWeight: "800" },
