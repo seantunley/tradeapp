@@ -36,11 +36,13 @@ export type LiveListingsModalProps = {
   year: number | null | undefined;
   yearFrom?: number | null | undefined;
   yearTo?: number | null | undefined;
+  /** The car being viewed: while it is open for cover, the backend keeps re-checking its search (#345). */
+  submissionId?: string | null;
 };
 
 export function LiveListingsModal({
   visible, brand, onBrandChange, onClose, colors, make, model, derivative, year, yearFrom, yearTo, fuelType,
-  transmission,
+  transmission, submissionId,
 }: LiveListingsModalProps) {
   const { width, height } = useWindowDimensions();
   const wide = width >= 900;
@@ -92,7 +94,8 @@ export function LiveListingsModal({
               <LiveListingsResults site={brand} make={make} model={model} derivative={derivative}
                 // the derivative's production years when known, as the original buttons searched
                 year={yearFrom && yearTo ? yearFrom : (year ?? yearFrom)} yearTo={yearFrom && yearTo ? yearTo : null}
-                fuel={fuelType} transmission={transmission} carYear={year} colors={colors} wide={wide} />
+                fuel={fuelType} transmission={transmission} carYear={year} submissionId={submissionId}
+                colors={colors} wide={wide} />
             ) : null}
             <View style={styles.advisory} testID="live-listings-advisory">
               <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} style={{ marginTop: 1 }} />

@@ -1,5 +1,5 @@
 """Scenarios ported from the retired backend/tests suite (ARCH-4), run in-process through the real app:
-the submission lifecycle and admin pricing, cover-offer gating, and the public valuation
+the submission lifecycle and its TransUnion valuation (#331), cover-offer gating, and the public valuation
 state machine with its rate limits."""
 import os
 
@@ -15,37 +15,147 @@ CAR = {"make": "VW", "fuel_type": "Petrol", "year_of_production": 2020, "transmi
        "mileage": 50000, "unseen": True}
 
 
-def test_submission_lifecycle_and_admin_pricing(monkeypatch):
+def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
+    """#331 (review of #340): TradeAPP doesn't price. A car submitted with the dealer's own fresh TransUnion lookup of
+    exactly this car (dealership, VIN, mileage, year, current guide and condition, a real trade value) is valued at
+    that trade value at once. A named quote that doesn't fit is refused (409), never silently saved without a value.
+    With no quote it goes straight to cover without a valuation. Never pending; legacy pending cars stay open."""
+    from datetime import datetime, timedelta, timezone
+
+    from core import notify_outbox
+    from core.deals import open_for_cover
+    vin = "WVWZZZ6RZEY000001"
+    car = {**CAR, "vin": vin, "license_number": "CA 123456"}  # the plate the dealer typed: the quote must match it
+
     async def scenario(api, tokens, db):
         a, admin = auth(tokens["a"]), auth(tokens["admin"])
         await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                          "company_info": {"company_name": "A Motors"}}})
+        now = datetime.now(timezone.utc)
+
+        def quote(qid, **over):
+            return {"id": qid, "user_id": "ua", "dealership_id": "DA", "vin": vin, "plate": "CA123456", "mileage": 50000,
+                    "manufacture_year": 2020, "condition": "G", "guide_year": None, "guide_month": None,
+                    "trade": 100000.0, "retail": 120000.0, "timestamp": now, "source": "tu-values-guide", **over}
+        bad = {"q-b": {"user_id": "ub"}, "q-dealer": {"dealership_id": "DB"}, "q-old": {"timestamp": now - timedelta(hours=25)},
+               "q-future": {"timestamp": now + timedelta(hours=1)}, "q-km": {"mileage": 60000},
+               "q-car": {"vin": "WVWZZZ6RZEY000002"}, "q-year": {"manufacture_year": 2018}, "q-guide": {"guide_year": 2024},
+               "q-cond": {"condition": "F"}, "q-none": {"trade": None}, "q-zero": {"trade": 0},
+               "q-plate": {"plate": "ZZ999GP"}}
+        await db.tu_lookup_log.insert_many([quote("q-ok")] + [quote(k, **v) for k, v in bad.items()])
         r = {}
-        first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json=CAR)
-        again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json=CAR)
+        first = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**car, "tu_quote_id": "q-ok"})
+        again = await api.post("/api/submissions", headers={**a, "Idempotency-Key": "k1"}, json={**car, "tu_quote_id": "q-ok"})
         sid = first.json()["id"]
         r.update(first=first.status_code, again=again.json(), sid=sid, count=await db.submissions.count_documents({"dealer_id": "ua"}),
-                 stored=await db.submissions.find_one({"id": sid}))
-        r["dealer prices"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=a, json={"price": 1})).status_code
-        r["offer"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 100000})).status_code
-        r["reprice no reason"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 95000})).status_code
-        r["reprice"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin,
-                                       json={"price": 95000, "change_comment": "Market moved"})).status_code
+                 stored=await db.submissions.find_one({"id": sid}, {"_id": 0}))
+        refused = {}
+        for q in [*bad, "q-missing"]:
+            resp = await api.post("/api/submissions", headers=a, json={**car, "tu_quote_id": q})
+            refused[q] = (resp.status_code, resp.json().get("detail", ""))
+        r["refused"] = refused
+        r["refused stored"] = await db.submissions.count_documents({"dealer_id": "ua"})
+        none = (await api.post("/api/submissions", headers=a, json=car)).json()["submission"]
+        r["no quote"] = (none["status"], none["price"], none["price_history"][0]["action"])
+        await db.submissions.insert_one({"id": "legacy", "dealership_id": "DA", "dealer_id": "ua", "status": "pending",
+                                         "created_at": now.isoformat()})
+        r["legacy"] = await db.submissions.find_one({"id": "legacy"}, {"_id": 0})
+        r["admin prices"] = (await api.post(f"/api/admin/submissions/{sid}/price", headers=admin, json={"price": 1})).status_code
         r["decline priced"] = (await api.post(f"/api/admin/submissions/{sid}/decline", headers=admin)).status_code
         r["owner view"] = (await api.get(f"/api/submissions/{sid}", headers=a)).json()
         r["other dealer"] = (await api.get(f"/api/submissions/{sid}", headers=auth(tokens["b"]))).status_code
+        r["queued"] = await db.notify_outbox.count_documents({"channel": "reward_award"})
+        await notify_outbox.drain()
+        await db.notify_outbox.update_many({"channel": "reward_award"}, {"$set": {  # a redelivery
+            "status": "pending", "lease_token": None, "lease_until": None, "next_at": "2000-01-01T00:00:00+00:00"}})
+        await notify_outbox.drain()
+        r["points"] = await db.reward_ledger.count_documents({"type": "earn", "user_id": "ua"})
         return r
 
     r = run(monkeypatch, scenario)
     assert r["first"] == 200 and r["again"]["duplicate"] is True and r["again"]["id"] == r["sid"]
-    assert r["count"] == 1 and "billing_charge_cents" not in r["stored"]   # one submission, nothing charged
-    assert r["dealer prices"] == 403 and r["offer"] == 200
-    assert r["reprice no reason"] == 400 and r["reprice"] == 200         # a changed price needs a reason
+    s = r["stored"]
+    assert (s["status"], s["price"], s["price_source"], s["tu_quote_id"]) == ("priced", 100000.0, "transunion", "q-ok")
+    assert (s["tu_values_trade"], s["tu_values_retail"]) == (100000.0, 120000.0) and s["priced_at"]
+    assert [(h["action"], h["new_price"], h["admin_name"]) for h in s["price_history"]] == [("transunion", 100000.0, "TransUnion")]
+    assert open_for_cover(s)  # straight to cover
+    for q, (code, detail) in r["refused"].items():  # the dealer was shown a value: never saved without it
+        assert code == 409 and "can't be used for this car" in detail, q
+    assert r["refused stored"] == r["count"] == 1
+    assert r["no quote"] == ("priced", None, "no_valuation")  # no quote named: to cover without a valuation
+    assert r["legacy"]["status"] == "pending" and open_for_cover(r["legacy"])  # legacy pending: untouched, still open
+    assert r["admin prices"] in (404, 405)  # TradeAPP no longer prices
     assert r["decline priced"] == 400
     sub = r["owner view"].get("submission", r["owner view"])
-    assert sub["status"] == "priced" and sub["price"] == 95000
-    assert [h["new_price"] for h in sub["price_history"]] == [100000, 95000]
+    assert sub["status"] == "priced" and sub["price"] == 100000.0 and sub["bucket"] == "priced"
     assert r["other dealer"] in (403, 404)
+    assert r["queued"] == 1  # the point, queued with the valued car only
+    assert r["points"] == 1  # and awarded once, even delivered twice
+
+
+def test_a_transunion_lookup_is_paid_once_per_car_and_capped(monkeypatch):
+    """#331 (review of #340): the same person's lookup of the same car is reused while fresh (TransUnion is paid),
+    a changed input is a new lookup, and fresh lookups are capped per person per hour."""
+    from routes import market_values
+    from services import tu_valuation
+    calls = []
+
+    class FakeKredo:
+        async def tu_values(self, **kw):
+            calls.append(kw)
+            return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+                "TradePrice": "100000", "RetailPrice": "120000", "VehicleCode": "MM1", "ResultCode": "MSG000"}}}}
+
+    monkeypatch.setattr(market_values, "get_kredo_client", lambda: FakeKredo())
+    monkeypatch.setattr(tu_valuation, "_lookups", __import__("collections").defaultdict(__import__("collections").deque))
+    monkeypatch.setattr(tu_valuation, "LOOKUPS_PER_HOUR", 2)
+    body = {"vin": "WVWZZZ6RZEY000001", "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020}
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        a = auth(tokens["a"])
+        # Two identical lookups at once (two tabs): one paid call, the second gets the first's quote.
+        first, again = [r.json() for r in await asyncio.gather(
+            api.post("/api/kredo/tu-values", headers=a, json=body), api.post("/api/kredo/tu-values", headers=a, json=body))]
+        other = (await api.post("/api/kredo/tu-values", headers=a, json={**body, "mileage": 51000})).json()
+        capped = await api.post("/api/kredo/tu-values", headers=a, json={**body, "mileage": 52000})
+        return first, again, other, capped.status_code
+
+    first, again, other, capped = run(monkeypatch, scenario)
+    assert first["trade"] == 100000 and first["quote_id"] and first["dealership_id"] == "DA"
+    assert {first["quote_id"]} == {again["quote_id"]}  # the same quote: one paid
+    assert other["quote_id"] != first["quote_id"]  # another mileage: a new lookup
+    assert len(calls) == 2 and capped == 429  # two paid lookups, then the hourly cap
+
+
+def test_a_lookup_whose_quote_cant_be_recorded_shows_no_value(monkeypatch):
+    """#331 (re-review of #340): a value is never returned without a recorded quote: the dealer would accept a value
+    the submission can't carry. The lookup says so instead (503)."""
+    from routes import market_values
+    from services import tu_valuation
+
+    class FakeKredo:
+        async def tu_values(self, **kw):
+            return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {"TradePrice": "100000", "RetailPrice": "120000"}}}}
+
+    monkeypatch.setattr(market_values, "get_kredo_client", lambda: FakeKredo())
+    monkeypatch.setattr(tu_valuation, "_lookups", __import__("collections").defaultdict(__import__("collections").deque))
+
+    async def scenario(api, tokens, db):
+        coll_type = type(db.tu_lookup_log)
+        original = coll_type.insert_one
+
+        async def failing(self, document, **kw):
+            if self.name == "tu_lookup_log":
+                raise RuntimeError("database unavailable")
+            return await original(self, document, **kw)
+        monkeypatch.setattr(coll_type, "insert_one", failing)
+        r = await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]),
+                           json={"vin": "WVWZZZ6RZEY000001", "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020})
+        return r.status_code, r.json()
+
+    status, body = run(monkeypatch, scenario)
+    assert status == 503 and "trade" not in body and "Couldn't record" in body.get("detail", "")
 
 
 def test_overall_condition_and_recon_area(monkeypatch):
@@ -368,7 +478,7 @@ def test_production_requires_a_real_pdf_link_secret():
     import subprocess
     import sys
     base = {**os.environ, "APP_ENV": "production", "DATABASE_URL": "postgresql://u?sslmode=verify-full", "DB_NAME": "x",
-            "JWT_SECRET": "x",
+            "JWT_SECRET": "k" * 20 + "abcdefghij12",
             "ADMIN_PASSWORD": "x" * 12, "PUBLIC_PDF_SECRET": "", "SECRET_KEY": "", "TURNSTILE_TEST_BYPASS_TOKEN": "",
             "WEBAUTHN_RP_ID": "tradeapp.co.za", "WEBAUTHN_ORIGINS": "https://www.tradeapp.co.za",
             "MFA_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",

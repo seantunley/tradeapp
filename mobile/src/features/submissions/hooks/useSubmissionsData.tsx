@@ -9,6 +9,7 @@ import { apiFetch } from "@/src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { type Submission, type DealBucket, computeDealBucket, type BucketCounts, type Draft } from "@/src/features/submissions/model";
 import { makeStyles } from "@/src/features/submissions/styles";
+import { useChangeWatch } from "@/src/redesign/useChangeWatch";
 
 /** Submissions state and loading, deal filters, counts and the sorted lists. */
 export function useSubmissionsData() {
@@ -169,6 +170,8 @@ export function useSubmissionsData() {
       };
     }, [load])
   );
+  // Economy mode skips the poll above; the change check reads no database, so new cars still show (#332).
+  useChangeWatch(() => { void load({ silent: true }); }, process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true");
   const onRefresh = () => {
     setRefreshing(true);
     load();
