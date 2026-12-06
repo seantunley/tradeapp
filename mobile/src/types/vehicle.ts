@@ -124,7 +124,6 @@ export type MarketAnalysis = {
   mileage_positioning?: string;
   listings_summary?: string;
   key_factors?: string[];
-  kredo_alignment?: string;
   margin_pct?: number;
   recon_impact_zar?: number;
   confidence?: "low" | "medium" | "high";
@@ -133,13 +132,14 @@ export type MarketAnalysis = {
 };
 
 export type MarketAnalysisPayload = {
-  analysis: MarketAnalysis;
-  /** Live listings already read that the estimate used (#122): site, how many, when read (epoch seconds). */
-  comparables?: { site: string; count: number; fetched_at: number }[];
+  /** Absent when `outdated`. */
+  analysis?: MarketAnalysis;
+  /** Made by an older method whose figures can't be trusted (#122): nothing of it is shown, only "refresh". */
+  outdated?: boolean;
   /** Made before input fingerprints: its inputs can't be confirmed (the server marks it). */
   inputs_unverified?: boolean;
-  generated_at: string;
-  model: string;
+  generated_at?: string;
+  model?: string;
 };
 
 /** Canonical valuation submission shape used by the dealer / admin /

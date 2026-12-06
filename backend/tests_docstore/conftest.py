@@ -2,10 +2,24 @@
 import os
 import sys
 
+import pytest
+
 os.environ.setdefault("APP_ENV", "test")  # tests are not production (see core.config)
 # What core.config requires, for test modules that import the app at load time (test_operations.py).
 for _key, _value in (("DB_NAME", "unused"), ("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only")):
     os.environ.setdefault(_key, _value)
+
+
+@pytest.fixture(autouse=True)
+def no_listing_site_is_ever_read(monkeypatch):
+    """No test reaches a real listing site (PR #371 review): the market estimate reads them on its own, so every
+    request through services.live_listings_net is refused here unless a test installs its own transport."""
+    import httpx
+    from services import live_listings_net as net
+
+    def refuse(request):
+        raise httpx.ConnectError("tests never reach a real site", request=request)
+    monkeypatch.setattr(net, "_http", httpx.AsyncClient(transport=httpx.MockTransport(refuse)))
 
 
 def use_test_db(monkeypatch, db):

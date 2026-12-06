@@ -473,8 +473,9 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
     """Adverts for this car (same trim and generation, within 3 years: comparables()) for the market estimate
     (#371, owner's Option A), per site, AutoTrader and WeBuyCars only. A recent search is reused from the cache; otherwise
     the site is read now, through search(), so the dealer's own Live Listings rules apply (cache, failed-search
-    pause, budgets, per-site limits). A site that can't be read, or has no exact advert, is left out: the estimate
-    then goes ahead without it."""
+    pause, budgets, per-site limits). Only verified adverts count: an advert that doesn't itself state our fuel and
+    gearbox may be another car, so it is never priced into the estimate. A site that can't be read, or has no such
+    advert, is left out: the estimate then goes ahead without it."""
     c = criteria_for(sub)
     year = _year(sub.get("year_of_production") or sub.get("year"))
     if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
@@ -488,9 +489,10 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
 
     out = []
     for r in await asyncio.gather(*(one(s) for s in ESTIMATE_SOURCES), return_exceptions=True):
-        if isinstance(r, dict) and r.get("status") == "ok" and r["summary"]["count"]:
+        rows = [x for x in r["listings"] if x.get("verified")] if isinstance(r, dict) and r.get("status") == "ok" else []
+        if rows:
             out.append({"source": r["source"], "site": r["site"], "fetched_at": r["fetched_at"],
-                        "summary": r["summary"]})
+                        "summary": summarise(rows)})
     return out
 
 

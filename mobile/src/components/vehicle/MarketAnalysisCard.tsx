@@ -16,16 +16,6 @@ import { spacing } from "@/src/theme";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import type { MarketAnalysisPayload } from "@/src/types/vehicle";
 
-/** What the market estimate rests on (#122), shown in place of any stored disclaimer: always an estimate, and the
- * live listings it used, if any. Dealers never see AI wording (owner's rule, 5 December 2026). */
-export const MARKET_NOTE = "Estimate from the vehicle's details and TransUnion values";
-export function marketSourceLabel(p?: { comparables?: { site: string; count: number }[] } | null): string {
-  const used = (p?.comparables ?? []).filter((c) => c.count > 0);
-  if (!used.length) return `${MARKET_NOTE}, not based on live adverts.`;
-  const n = used.map((c) => `${c.count} live listing${c.count === 1 ? "" : "s"} from ${c.site}`).join(" and ");
-  return `${MARKET_NOTE}. Based on ${n}.`;
-}
-
 export type MarketAnalysisCardProps = {
   analysis: MarketAnalysisPayload | null | undefined;
   open: boolean;
@@ -47,9 +37,11 @@ export function MarketAnalysisCard({
 }: MarketAnalysisCardProps) {
   const summary = analysis?.analysis?.estimated_market_range_zar
     ? `R ${analysis.analysis.estimated_market_range_zar.low.toLocaleString()} — R ${analysis.analysis.estimated_market_range_zar.high.toLocaleString()}`
-    : analysis?.generated_at
-      ? "Analysis ready"
-      : "Not yet analysed";
+    : analysis?.outdated
+      ? "Out of date"
+      : analysis?.generated_at
+        ? "Analysis ready"
+        : "Not yet analysed";
 
   return (
     <CollapsibleSection
@@ -88,7 +80,9 @@ export function MarketAnalysisCard({
 
       {analysis?.analysis ? (
         <View style={styles.analysisCard} testID="market-analysis-card">
-          <Text style={styles.disclaimer} testID="market-analysis-source">{marketSourceLabel(analysis)}</Text>
+          {analysis.analysis.disclaimer ? (
+            <Text style={styles.disclaimer} testID="market-analysis-source">{analysis.analysis.disclaimer}</Text>
+          ) : null}
           {analysis.analysis.estimated_market_range_zar ? (
             <View style={styles.rangeBox}>
               <View style={styles.rangeCol}>
@@ -150,7 +144,10 @@ export function MarketAnalysisCard({
           ) : null}
 
           {analysis.analysis.listings_summary ? (
-            <Text style={styles.summary}>{analysis.analysis.listings_summary}</Text>
+            <View style={styles.factorsBox}>
+              <Text style={styles.factorsTitle}>LIVE ADVERTS</Text>
+              <Text style={styles.factorText} testID="market-analysis-adverts">{analysis.analysis.listings_summary}</Text>
+            </View>
           ) : null}
 
           {analysis.analysis.key_factors?.length ? (
@@ -162,15 +159,6 @@ export function MarketAnalysisCard({
                   <Text style={styles.factorText}>{f}</Text>
                 </View>
               ))}
-            </View>
-          ) : null}
-
-          {analysis.analysis.kredo_alignment ? (
-            <View style={styles.factorsBox}>
-              <Text style={styles.factorsTitle}>KREDO ALIGNMENT</Text>
-              <Text style={styles.factorText}>
-                {analysis.analysis.kredo_alignment}
-              </Text>
             </View>
           ) : null}
 
@@ -197,9 +185,11 @@ export function MarketAnalysisCard({
       ) : (
         <View style={styles.analysisEmpty}>
           <Ionicons name="analytics-outline" size={20} color={colors.textSecondary} />
-          <Text style={styles.analysisEmptyText}>
-            Tap Analyse for an estimate of this car&apos;s market value from its details, TransUnion values and
-            live adverts for the same trim, within three years of its year, on AutoTrader and WeBuyCars.
+          <Text style={styles.analysisEmptyText} testID="market-analysis-empty">
+            {analysis?.outdated
+              ? "This estimate is out of date and is no longer shown. Tap Refresh to get a current estimate."
+              : "Tap Analyse for an estimate of this car's market value from its details, TransUnion values and " +
+                "live adverts for the same trim, within three years of its year, on AutoTrader and WeBuyCars."}
           </Text>
         </View>
       )}

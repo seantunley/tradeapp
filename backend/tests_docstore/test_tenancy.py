@@ -37,7 +37,8 @@ def jpeg_with_exif(text):
 
 AI_AT = {"generated_at": "2026-12-01T10:00:00.123456+00:00", "model": "gpt-5.2", "prompt_version": "vehicle-only-1",
          "requested_by_email": MARK}
-MARKET_ANALYSIS = {**AI_AT, "analysis": {  # routes/submission_ai.py market_analysis
+# A current market estimate (an older one is only "out of date": test_ai_market_honest).
+MARKET_ANALYSIS = {**AI_AT, "prompt_version": "vehicle-only-7", "analysis": {  # routes/submission_ai.py market_analysis
     "estimated_market_range_zar": {"low": 180000, "high": 260000, "typical": 215000},
     "retail_price_estimate_zar": 215000, "trade_price_estimate_zar": 183000, "margin_pct": 15, "confidence": "medium",
     "recon_impact_zar": 8001015009087,          # an ID number under a known numeric key

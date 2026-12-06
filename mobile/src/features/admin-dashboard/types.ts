@@ -76,7 +76,7 @@ export type SubmissionFull = Submission & {
   engine_number?: string;
   rim_size?: number | null;
   market_analysis?: {
-    analysis: {
+    analysis?: {
       estimated_market_range_zar?: { low: number; high: number; typical: number };
       trade_price_estimate_zar?: number;
       retail_price_estimate_zar?: number;
@@ -85,8 +85,9 @@ export type SubmissionFull = Submission & {
       confidence?: string;
       disclaimer?: string;
     };
-    comparables?: { site: string; count: number; fetched_at: number }[];
-    generated_at: string;
+    /** Made by an older method (#122): no analysis is sent, only this. */
+    outdated?: boolean;
+    generated_at?: string;
   } | null;
   tyre_estimate?: {
     estimate: {

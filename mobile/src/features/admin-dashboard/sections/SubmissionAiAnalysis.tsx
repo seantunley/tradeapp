@@ -2,7 +2,6 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
-import { marketSourceLabel } from "@/src/components/vehicle/MarketAnalysisCard";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 
 /** AI market analysis and tyre estimate. */
@@ -44,9 +43,6 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
 
                 {selected.market_analysis?.analysis ? (
                   <>
-                    <Text style={styles.disclaimer} testID="admin-market-analysis-source">
-                      {marketSourceLabel(selected.market_analysis)}
-                    </Text>
                     {selected.market_analysis.analysis.estimated_market_range_zar ? (
                       <View style={styles.rangeBox}>
                         {(["low", "typical", "high"] as const).map((k, i) => (
@@ -65,7 +61,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                               ]}
                             >
                               R{" "}
-                              {selected.market_analysis!.analysis.estimated_market_range_zar![
+                              {selected.market_analysis!.analysis!.estimated_market_range_zar![
                                 k
                               ].toLocaleString()}
                             </Text>
@@ -117,8 +113,9 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                   </>
                 ) : (
                   <Text style={styles.analysisEmpty}>
-                    Click ANALYSE for a GPT-5.2 market overview comparing typical listings on
-                    autotrader.co.za and cars.co.za.
+                    {selected.market_analysis?.outdated
+                      ? "This estimate is out of date (made by an older method) and is no longer shown. Click REFRESH to get a current estimate."
+                      : "Click ANALYSE for a market estimate from the vehicle's details, TransUnion values and live adverts on AutoTrader and WeBuyCars."}
                   </Text>
                 )}
               </View>

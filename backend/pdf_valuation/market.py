@@ -4,13 +4,11 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-import pdf_safety
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table
 
 from core.pdf_support import _fmt_zar
-from services.market_analysis_context import market_disclaimer
 from .theme import MUTED, body, row_style, section_title, small, val_style, value_cell
 from .context import PdfContext
 
@@ -106,10 +104,8 @@ def add_insights(ctx: PdfContext) -> None:
             story.append(t_ma)
             story.append(Spacer(1, 4))
 
-        # Year positioning + Mileage positioning paragraphs — new
-        # first-class narrative fields so the dealer can see exactly how
-        # the year of production and the mileage moved the price against
-        # comparable AutoTrader listings.
+        # Year positioning + Mileage positioning paragraphs: how the year of production and the mileage moved the
+        # estimate (any sentence about adverts was removed when it was made: enforce_evidence, #122).
         if ma.get("year_positioning"):
             story.append(Paragraph("<b>Year positioning</b>", body))
             story.append(Paragraph(str(ma.get("year_positioning")), body))
@@ -119,9 +115,9 @@ def add_insights(ctx: PdfContext) -> None:
             story.append(Paragraph(str(ma.get("mileage_positioning")), body))
             story.append(Spacer(1, 3))
 
-        # Listings summary paragraph.
+        # The live adverts, in the server's words from what it read (asking prices, when read).
         if ma.get("listings_summary"):
-            story.append(Paragraph("<b>Listings summary</b>", body))
+            story.append(Paragraph("<b>Live adverts</b>", body))
             story.append(Paragraph(str(ma.get("listings_summary")), body))
             story.append(Spacer(1, 3))
 
@@ -134,18 +130,13 @@ def add_insights(ctx: PdfContext) -> None:
                 story.append(Paragraph(f"•  {f}", small))
             story.append(Spacer(1, 3))
 
-        # Market-guide alignment explanation (vendor names removed: white-label rule, RPT-15).
-        if ma.get("kredo_alignment"):
-            story.append(Paragraph("<b>Market-guide alignment</b>", body))
-            story.append(Paragraph(pdf_safety.white_label(ma.get("kredo_alignment")), body))
-            story.append(Spacer(1, 3))
-
-        # Disclaimer — tiny grey text saying what the estimate rests on: the server's wording, never the stored one
-        # (older analyses claimed AutoTrader search results, #122).
-        disc_style = ParagraphStyle(
-            "disc", parent=small, textColor=MUTED, fontSize=6.5, leading=8,
-        )
-        story.append(Paragraph(market_disclaimer(ma_wrap.get("comparables")), disc_style))
+        # Disclaimer — tiny grey text saying what the estimate rests on, as the server wrote it (only current
+        # estimates reach here: older ones are out of date, routes/submission_ai.current_ai_results, #122).
+        if ma.get("disclaimer"):
+            disc_style = ParagraphStyle(
+                "disc", parent=small, textColor=MUTED, fontSize=6.5, leading=8,
+            )
+            story.append(Paragraph(str(ma.get("disclaimer")), disc_style))
 
     # ============ TYRE ESTIMATE ============
     tyre_wrap = sub.get("tyre_estimate") or {}

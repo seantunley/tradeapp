@@ -14,13 +14,13 @@ from llm_compat import LlmChat, UserMessage, public_error
 from services import ai_schemas
 
 from core.auth import _epoch, account_refusal, get_current_user, home_dealership
-from core.cover_view import AI_PROMPT_VERSION
+from core.cover_view import AI_PROMPT_VERSION, MARKET_ESTIMATE_PROMPTS
 from core.config import logger
 from core.db import db
 from core.tenancy import require_owner
 from core.util import now_utc
 from services import live_listings
-from services.market_analysis_context import _market_analysis_context, market_disclaimer
+from services.market_analysis_context import _market_analysis_context, enforce_evidence, market_evidence
 from core.vin import clean_vin
 
 router = APIRouter()
@@ -50,8 +50,10 @@ async def _require_ai_access(sub: dict, current: dict) -> None:
 def _recent_ai_result(cached: Optional[dict], current: dict, fp: str) -> Optional[dict]:
     """A result generated in the last 10 minutes is returned instead of paying for a new AI call (DEAL-7:
     every tap re-ran the model), but only while its inputs are still what it was built from (`input_fp`: the
-    submission and its delivered reports). Admins can always regenerate."""
-    if not cached or current.get("role") == "admin" or cached.get("input_fp") != fp:
+    submission and its delivered reports) and it came from the current prompt (an older one is never reused, #122).
+    Admins can always regenerate."""
+    if (not cached or current.get("role") == "admin" or cached.get("input_fp") != fp
+            or cached.get("prompt_version") != AI_PROMPT_VERSION):
         return None
     try:
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(cached.get("generated_at")))).total_seconds()
@@ -149,6 +151,12 @@ async def current_ai_results(view: dict) -> dict:
         elif fp is None or result["input_fp"] != fp:
             view.pop(key, None)
             view.pop(f"{key}_at", None)
+    # A market estimate from an older prompt may describe adverts nobody read (#122): none of its figures or text is
+    # shown, only that it is out of date. The dealer's Refresh makes a current one; nothing is re-run on its own.
+    ma = view.get("market_analysis")
+    if isinstance(ma, dict) and ma.get("prompt_version") not in MARKET_ESTIMATE_PROMPTS:
+        view["market_analysis"] = {"outdated": True}
+        view.pop("market_analysis_at", None)
     return view
 
 
@@ -224,8 +232,9 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         "METHOD:\n"
         "1. Start from the TransUnion retail value when present; otherwise from your general knowledge of SA "
         "   used-car prices for this make, derivative and year.\n"
-        "2. If the dossier has live-listing figures, weigh them as the observed asking-price spread and say so. "
-        "   If it has none, say that no live adverts were available.\n"
+        "2. If the dossier has live-listing figures, weigh them as the observed asking-price spread (asking "
+        "   prices, not sale prices). Do not restate advert counts, prices or sites in your text: the app shows "
+        "   the adverts' figures itself.\n"
         "3. Adjust for this car's year of production (a same-derivative car one year newer is typically "
         "   8-12 % dearer at the same mileage), its mileage against the SA norm (~20 000 km a year), its "
         "   condition and its history.\n"
@@ -242,12 +251,10 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         '  "retail_price_estimate_zar": <int>,\n'
         '  "year_positioning": "<1-2 sentences on how this vehicle\'s year of production affects its value>",\n'
         '  "mileage_positioning": "<1-2 sentences on how this vehicle\'s mileage compares to the norm for its age, and the rand adjustment applied>",\n'
-        '  "listings_summary": "<1-2 sentences: the live-listing figures from the dossier with their site, or that no live adverts were available>",\n'
         '  "key_factors": ["<factor 1>", "<factor 2>", "<factor 3>", "<factor 4>"],\n'
         '  "margin_pct": 15,\n'
         '  "recon_impact_zar": <int>,\n'
-        '  "confidence": "low|medium|high",\n'
-        '  "disclaimer": "<one sentence>"\n'
+        '  "confidence": "low|medium|high"\n'
         "}\n"
         "Do NOT include a `kredo_alignment` field. Confidence is low when the dossier has neither TransUnion "
         "values nor live-listing figures."
@@ -294,16 +301,16 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         logger.warning("market_analysis: handled failure, continuing with: pass", exc_info=True)
         pass
 
-    # Said by the server, not the model: what the estimate is and the live listings it weighed (#122).
-    comparables = [{"site": r["site"], "count": r["summary"]["count"], "fetched_at": r["fetched_at"]} for r in live]
-    analysis["disclaimer"] = market_disclaimer(comparables)
+    # Held to what the server read, not what the model says (#122): the adverts' figures, the disclaimer and the
+    # confidence come from the evidence, which is stored with the estimate.
+    evidence = market_evidence(sub, live)
     payload = {
-        "analysis": analysis,
+        "analysis": enforce_evidence(analysis, evidence),
         "generated_at": now_utc(),
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
         "input_fp": fp,
-        "comparables": comparables,
+        "evidence": evidence,
     }
     await _store(sub, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}, fp)
     return payload

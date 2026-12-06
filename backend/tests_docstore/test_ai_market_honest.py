@@ -1,11 +1,13 @@
-"""#122: the market estimate can't browse, so its prompt never says it saw adverts. The owner's Option A: adverts for
-the car's trim and generation within 3 years of its year on AutoTrader and WeBuyCars go into the dossier as figures with
-their site and time, from a recent search or read now through the dealer's own live-listings rules; Cars.co.za is
-never read. When no site can be read, the estimate still goes ahead and says it is not based on live adverts."""
+"""#122: the market estimate can't browse, so its prompt never says it saw adverts. The owner's Option A: verified adverts
+for the car's trim and generation within 3 years of its year on AutoTrader and WeBuyCars go into the dossier as figures
+with their site and time, from a recent search or read now through the dealer's own live-listings rules; Cars.co.za is
+never read. What the model writes is held to the evidence the server read, which is stored with the estimate; an
+estimate from an older prompt is never reused or shown."""
 import json
 import os
 import time
 from collections import OrderedDict
+from datetime import datetime, timezone
 
 import pytest
 
@@ -19,14 +21,21 @@ SUB = {"id": "sub-h", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VO
        "derivative_name": "1.0 TSI COMFORTLINE", "year": 2020, "mileage": 60000, "fuel_type": "Petrol",
        "transmission": "Manual", "variant_manufacture_range": {"min": 2014, "max": 2021},
        "tu_values_trade": 180000, "tu_values_retail": 215000}
+NO_TU = {k: v for k, v in SUB.items() if not k.startswith("tu_")}
 CRITERIA = ll.Criteria(2014, 2021, "Petrol", "Manual")
 READ_AT = 1764936000.0  # 2025-12-05 12:00 UTC
 
 
-def _advert(variant, year, price, km, n, site="autotrader"):
+def _env():  # core.config needs these when a test runs alone
+    for k in ("JWT_SECRET", "ADMIN_PASSWORD"):
+        os.environ.setdefault(k, "test-only")
+    os.environ.setdefault("DB_NAME", "unused")
+
+
+def _advert(variant, year, price, km, n, site="autotrader", fuel="Petrol", gearbox="Manual"):
     host = {"autotrader": "www.autotrader.co.za", "webuycars": "www.webuycars.co.za"}[site]
     return {"variant": variant, "year": year, "price": price, "mileage_km": km, "colour": "White",
-            "url": f"https://{host}/car-for-sale/volkswagen/polo/x/{n}", "fuel": None, "transmission": None}
+            "url": f"https://{host}/car-for-sale/volkswagen/polo/x/{n}", "fuel": fuel, "transmission": gearbox}
 
 
 def _adverts(site):
@@ -35,7 +44,8 @@ def _adverts(site):
             _advert("1.0 TSI Comfortline", 2017, 150000, 90000, 3, site),   # 3 years older: within the window
             _advert("1.0 TSI Comfortline", 2016, 120000, 110000, 6, site),  # 4 years older: left out
             _advert("1.0 TSI Highline", 2020, 260000, 30000, 4, site),      # another trim: left out
-            _advert("1.4 Comfortline", 2020, 230000, 40000, 5, site)]       # another engine: left out
+            _advert("1.4 Comfortline", 2020, 230000, 40000, 5, site),       # another engine: left out
+            _advert("1.0 TSI Comfortline", 2020, 99000, 20000, 7, site, fuel=None, gearbox=None)]  # unverified: out
 
 
 @pytest.fixture
@@ -55,32 +65,37 @@ def sites(monkeypatch):
             if state["fail"]:
                 raise SiteUnavailable(f"{source} answered 403")
             assert (make, model, c) == ("Volkswagen", "Polo", CRITERIA)
-            return _adverts(source), 5
+            return _adverts(source), 7
         return read
     monkeypatch.setattr(ll, "_FETCH", {s: reader(s) for s in reads})
     return reads, state
 
 
-def _context(live):
-    for k in ("JWT_SECRET", "ADMIN_PASSWORD"):
-        os.environ.setdefault(k, "test-only")
-    os.environ.setdefault("DB_NAME", "unused")
+def _context(live, sub=SUB):
+    _env()
     from services.market_analysis_context import _market_analysis_context
-    return _market_analysis_context(SUB, live)
+    return _market_analysis_context(sub, live)
 
 
-def test_with_no_cache_each_site_is_read_once_and_only_this_trim_within_3_years_counts(sites):
+def _live(site="AutoTrader", count=3, price=(150000, 190000, 210000)):
+    lo, mid, hi = price
+    return {"source": site.lower(), "site": site, "fetched_at": READ_AT,
+            "summary": {"count": count, "priced": count, "price": {"min": lo, "median": mid, "max": hi, "avg": mid},
+                        "mileage_km": {"min": 50000, "avg": 70000, "max": 90000}}}
+
+
+def test_with_no_cache_each_site_is_read_once_and_only_verified_adverts_of_this_trim_count(sites):
     import asyncio
     reads, _ = sites
     first = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))
     again = asyncio.run(ll.estimate_comparables(SUB, user_id="u-fresh"))  # the search is cached now
     assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0}
-    # 2020, 2020 and 2017 (3 years older) count; 2016, another trim and another engine don't.
+    # 2020, 2020 and 2017 count; 2016, another trim, another engine and the one not stating fuel and gearbox don't.
     assert [(r["site"], r["summary"]["count"]) for r in first] == [("AutoTrader", 3), ("WeBuyCars", 3)]
-    assert first[0]["summary"]["price"]["median"] == 190000 and again == first
+    assert first[0]["summary"]["price"]["min"] == 150000 and again == first  # the unverified R99 000 isn't priced
     prompt = _context(first)
     assert "Live listings read from AutoTrader at" in prompt
-    assert "3 adverts (same trim and generation, within 3 years of this car's year)" in prompt
+    assert "3 adverts (same trim, generation, fuel and gearbox, within 3 years of this car's year)" in prompt
     assert "min R150 000, median R190 000, max R210 000" in prompt
     assert "TransUnion values" in prompt and "trade R180 000, retail R215 000" in prompt
 
@@ -92,8 +107,10 @@ def test_cars_co_za_is_never_read():
 def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
     import asyncio
     reads, _ = sites
-    fetched = {"listings": _adverts("autotrader"), "fetched_at": READ_AT, "total_on_site": 5}
-    ll._cache[("autotrader", "volkswagen", "polo", CRITERIA)] = (time.monotonic(), fetched)
+    kept = [{**x, "verified": ll.criteria_verified(x, CRITERIA)} for x in _adverts("autotrader")]
+    ll._cache[("autotrader", "volkswagen", "polo", CRITERIA)] = (time.monotonic(),
+                                                                 {"listings": kept, "fetched_at": READ_AT,
+                                                                  "total_on_site": 7})
     assert ll.site_names(SUB, "autotrader", CRITERIA) == ("volkswagen", "polo")
     assert ll.site_names(SUB, "webuycars", CRITERIA) == ("Volkswagen", "Polo")  # none cached: our own names
     live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-cached"))
@@ -112,12 +129,89 @@ def test_a_failed_read_leaves_the_estimate_without_adverts(sites):
     assert "autotrader.co.za" not in prompt.lower()  # no search link the model could claim to have opened
 
 
+# What a model might make up: adverts it never saw, a search it never ran, a source dealers never see, TransUnion.
+FABRICATED = {
+    "retail_price_estimate_zar": 200000, "trade_price_estimate_zar": 170000, "confidence": "high",
+    "estimated_market_range_zar": {"low": 90000, "high": 400000, "typical": 200000},
+    "year_positioning": "Our search of AutoTrader found 45 of these listed. A 2020 car holds its value well.",
+    "mileage_positioning": "60 000 km is about average for its age.",
+    "listings_summary": "45 Polos are listed on AutoTrader between R150 000 and R260 000.",
+    "key_factors": ["45 similar cars for sale on AutoTrader", "Kredo retail supports this", "TransUnion retail R215 000",
+                    "Full service history"],
+    "disclaimer": "Retail benchmarked against the AutoTrader.co.za search results.",
+}
+
+
+def _enforced(sub, live):
+    _env()
+    from services.market_analysis_context import enforce_evidence, market_evidence
+    ev = market_evidence(sub, live)
+    return enforce_evidence(json.loads(json.dumps(FABRICATED)), ev), ev
+
+
+def test_a_fabricated_claim_is_never_stated_as_fact_and_no_evidence_means_low_confidence():
+    """No TransUnion values and no adverts: every advert, search, source and TransUnion claim the model made is gone,
+    the adverts' summary and disclaimer say so in the server's words, and confidence is low whatever the model said."""
+    out, ev = _enforced(NO_TU, [])
+    assert ev == {"transunion": None, "adverts": []}
+    assert out["confidence"] == "low"
+    assert out["year_positioning"] == "A 2020 car holds its value well."
+    assert out["mileage_positioning"] == "60 000 km is about average for its age."
+    assert out["key_factors"] == ["Full service history"]
+    assert out["listings_summary"] == "No live adverts for this trim were available, so no asking prices were used."
+    assert out["disclaimer"] == "Estimate from the vehicle's details, not based on advertised prices."
+    text = json.dumps(out)
+    for claim in ("45", "AutoTrader", "search", "Kredo", "TransUnion", "listed", "for sale"):
+        assert claim not in text, claim
+
+
+def test_the_adverts_figures_come_from_the_server_as_asking_prices_with_their_age():
+    out, ev = _enforced(SUB, [_live("AutoTrader"), _live("WeBuyCars", 2, (160000, 170000, 180000))])
+    assert ev["transunion"] == {"trade": 180000, "retail": 215000, "fetched_at": None}
+    assert ev["adverts"][0] == {"site": "AutoTrader", "fetched_at": READ_AT, "count": 3, "priced": 3,
+                                "price": {"min": 150000, "median": 190000, "max": 210000},
+                                "mileage_km": {"min": 50000, "avg": 70000, "max": 90000}}
+    assert out["confidence"] == "high"  # there is price evidence: the model's own confidence stands
+    assert out["estimated_market_range_zar"] == {"low": 150000, "high": 210000, "typical": 200000}  # as read
+    assert out["listings_summary"] == (
+        "AutoTrader, read 2025-12-05 12:00 UTC: 3 adverts for this trim within 3 years, asking R150 000 to R210 000 "
+        "(median R190 000, 3 with a price); WeBuyCars, read 2025-12-05 12:00 UTC: 2 adverts for this trim within 3 "
+        "years, asking R160 000 to R180 000 (median R170 000, 2 with a price). Asking prices are not sale prices, "
+        "and a car can be advertised on more than one site.")
+    assert out["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, weighed against "
+                                 "advertised asking prices on AutoTrader and WeBuyCars.")
+    assert "TransUnion retail R215 000" in out["key_factors"]  # TransUnion was there: it may be said
+    for word in ("AI", "GPT", "model", "generated"):
+        assert word not in out["disclaimer"] + out["listings_summary"], word
+
+
+def test_transunion_alone_is_price_evidence_but_is_never_claimed_when_absent():
+    with_tu, _ = _enforced(SUB, [])
+    assert with_tu["confidence"] == "high"
+    assert with_tu["disclaimer"] == "Estimate from the vehicle's details and TransUnion values, not based on " \
+                                    "advertised prices."
+    adverts_only, _ = _enforced(NO_TU, [_live()])
+    assert adverts_only["confidence"] == "high" and "TransUnion" not in json.dumps(adverts_only)
+
+
+def test_an_estimate_from_an_older_prompt_is_never_reused():
+    _env()
+    from routes.submission_ai import _recent_ai_result
+    from core.cover_view import AI_PROMPT_VERSION
+    now = datetime.now(timezone.utc).isoformat()
+    dealer = {"role": "dealer"}
+    current = {"input_fp": "f", "generated_at": now, "prompt_version": AI_PROMPT_VERSION}
+    assert _recent_ai_result(current, dealer, "f")["cached"] is True
+    for old in ("vehicle-only-6", None):
+        assert _recent_ai_result({**current, "prompt_version": old}, dealer, "f") is None, old
+
+
 BROWSING = ("opened", "scan the entire", "scanned", "search url", "autotrader.co.za", "result set")
 
 
 @pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 @pytest.mark.parametrize("fail", [False, True])
-def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, fake, sites, fail):
+def test_the_endpoint_never_claims_to_browse_and_stores_its_evidence(monkeypatch, fake, sites, fail):
     reads, state = sites
     state["fail"] = fail
     sent = []
@@ -133,9 +227,10 @@ def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, 
                 sent.append(messages)
                 return await super().create(model, messages, **kw)
         monkeypatch.setattr(openai, "AsyncOpenAI", Capture)
-        return await api.post("/api/submissions/sub-h/market-analysis", headers=auth(tokens["a"]))
+        res = await api.post("/api/submissions/sub-h/market-analysis", headers=auth(tokens["a"]))
+        return res, await db.submissions.find_one({"id": "sub-h"}, {"_id": 0})
 
-    res = run(monkeypatch, scenario)
+    res, stored = run(monkeypatch, scenario)
     assert res.status_code == 200, res.text
     assert reads == {"autotrader": 1, "webuycars": 1, "carscoza": 0}
     system = json.dumps(sent[0][0]).lower()
@@ -143,28 +238,45 @@ def test_the_endpoint_never_claims_to_browse_and_labels_its_source(monkeypatch, 
         assert claim not in system, claim
     assert "cannot browse" in system
     body, user = res.json(), json.dumps(sent[0])
+    assert stored["market_analysis"]["evidence"] == body["evidence"] and body["prompt_version"] == "vehicle-only-7"
+    assert body["evidence"]["transunion"]["retail"] == 215000
     if not fail:
         assert "Live listings read from AutoTrader at" in user and "Live listings read from WeBuyCars at" in user
-        assert [(c["site"], c["count"]) for c in body["comparables"]] == [("AutoTrader", 3), ("WeBuyCars", 3)]
-        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values. Based on "
-                                                  "3 live listings from AutoTrader and 3 live listings from WeBuyCars.")
+        assert [(a["site"], a["count"]) for a in body["evidence"]["adverts"]] == [("AutoTrader", 3), ("WeBuyCars", 3)]
+        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, weighed "
+                                                  "against advertised asking prices on AutoTrader and WeBuyCars.")
     else:
         assert "no observed adverts" in user
-        assert body["comparables"] == []
-        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, not based "
-                                                  "on live adverts.")
+        assert body["evidence"]["adverts"] == []
+        assert body["analysis"]["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, not "
+                                                  "based on advertised prices.")
 
 
-def test_the_disclaimer_dealers_see_never_mentions_ai():
-    """Owner's rule (5 December 2026): nothing a dealer sees mentions AI. The server's disclaimer is what the PDF
-    prints for every analysis, old ones included (their stored one claimed AutoTrader search results)."""
-    _context([])  # sets the config the module needs when this test runs alone
-    from services.market_analysis_context import market_disclaimer
-    for comparables in (None, [], [{"site": "AutoTrader", "count": 1}],
-                        [{"site": "AutoTrader", "count": 3}, {"site": "WeBuyCars", "count": 0}]):
-        text = market_disclaimer(comparables)
-        assert text.startswith("Estimate from the vehicle's details and TransUnion values")
-        for word in ("AI", "GPT", "model", "generated", "AutoTrader.co.za"):
-            assert word not in text, (word, text)
-    assert market_disclaimer(None).endswith(", not based on live adverts.")
-    assert market_disclaimer([{"site": "AutoTrader", "count": 1}]).endswith(". Based on 1 live listing from AutoTrader.")
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a_new_one(monkeypatch, fake):
+    """A vehicle-only-6 estimate (it told the model it had searched AutoTrader) with matching inputs, made a minute
+    ago: no screen, cover view or PDF shows its figures or text, and the dealer's refresh is not answered from it."""
+    from routes import submission_ai
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one(dict(NO_TU))
+        fp = submission_ai._input_fp(dict(NO_TU), await submission_ai._reports(NO_TU))
+        old = {"prompt_version": "vehicle-only-6", "input_fp": fp, "generated_at": datetime.now(timezone.utc).isoformat(),
+               "analysis": dict(FABRICATED)}
+        await db.submissions.update_one({"id": "sub-h"}, {"$set": {"market_analysis": old,
+                                                                    "market_analysis_at": old["generated_at"]}})
+        dealer = auth(tokens["a"])
+        shown = (await api.get("/api/submissions/sub-h", headers=dealer)).json()["submission"]
+        printed = await submission_ai.current_ai_results(dict(await db.submissions.find_one({"id": "sub-h"},
+                                                                                             {"_id": 0})))
+        used = []
+        fake_api(monkeypatch, used)
+        made = await api.post("/api/submissions/sub-h/market-analysis", headers=dealer)
+        return shown, printed, made, used
+
+    shown, printed, made, used = run(monkeypatch, scenario)
+    for view in (shown, printed):
+        assert view["market_analysis"] == {"outdated": True} and "market_analysis_at" not in view
+    assert made.status_code == 200 and len(used) == 1 and not made.json().get("cached")
+    assert made.json()["prompt_version"] == "vehicle-only-7"
+    assert made.json()["analysis"]["confidence"] == "low"  # no TransUnion values, no adverts (switched off here)
