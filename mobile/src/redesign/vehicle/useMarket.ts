@@ -23,6 +23,7 @@ function query(sub: any, site: ListingsSite) {
   return new URLSearchParams({
     source: site, make: names.make, model: names.model, year: String(year), year_to: String(yf && yt ? yt : year),
     fuel: sub?.fuel_type || "", transmission: sub?.transmission || "", derivative: sub?.derivative_name || "",
+    model_name: sub?.model_name || "",
   }).toString();
 }
 
@@ -32,16 +33,18 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
   useEffect(() => {
     if (!enabled || !subId) return;
     let live = true;
+    setFound({});  // another vehicle: never show the last one's figures meanwhile
     for (const { site } of SITES) {
       const qs = query(sub, site);
       if (!qs) continue;
       apiFetch(`/api/live-listings?${qs}`)
         .then((r: any) => {
-          // The same default view as the listings pop-up: only this car's year, trim and generation (#377).
+          // The listings pop-up's default view: the confirmed exact adverts of this car's year only (#377). Without
+          // the car's own reading (an older server), nothing: the broad summary is never shown as this car's figure.
           const s = r?.status === "ok" && r.car
-            ? summarise(applyFilters(r.listings || [], defaultFilters(r.car, sub?.year_of_production ?? sub?.year)))
-            : r?.summary;
-          if (live) setFound((f) => ({ ...f, [site]: { price: s?.price?.median ?? null, count: r?.status === "ok" ? s?.count ?? 0 : null } }));
+            ? summarise(applyFilters(r.listings || [], defaultFilters(sub?.year_of_production ?? sub?.year)))
+            : null;
+          if (live) setFound((f) => ({ ...f, [site]: { price: s?.price?.median ?? null, count: s ? s.count : null } }));
         })
         .catch(() => live && setFound((f) => ({ ...f, [site]: { price: null, count: null } })));
     }

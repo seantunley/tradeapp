@@ -353,30 +353,64 @@ _FETCH = {"autotrader": _autotrader, "webuycars": _webuycars, "carscoza": _carsc
 _SEARCH_URL = {"autotrader": autotrader_url, "webuycars": webuycars_url, "carscoza": carscoza_url}
 
 # ---- Matching and summary ----
-# Words that say nothing about the trim: gearbox (already a search criterion), body, doors, drive, and filler.
+# Words that are not trim words: gearbox (a search criterion), body, doors and drive (read as attributes below), filler.
 _NOISE = {"auto", "automatic", "manual", "cvt", "at", "mt", "dct", "dsg", "tiptronic", "steptronic", "tronic", "hatch",
           "hatchback", "sedan", "5dr", "4dr", "3dr", "5", "4", "3", "dr", "door", "doors", "4x4", "4x2", "awd", "4wd",
           "2wd", "fwd", "rwd", "the", "and", "with"}
-# A generation an advert names: "Gen 3", "Generation 2", "Mk 7", "MkVII", "Mark 2" (in its variant or its link).
-_GEN = re.compile(r"\b(gen(?:eration)?|mk|mark)[\s.]*(\d{1,2}|viii|vii|iii|ix|iv|vi|ii|x|v|i)\b", re.I)
 _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
+_NUM = r"(\d{1,2}|viii|vii|iii|ix|iv|vi|ii|x|v|i)"
+
+
+def _rx(pattern: str) -> re.Pattern:
+    return re.compile(rf"\b(?:{pattern})\b", re.I)
+
+
+# What a vehicle's wording (its derivative, model, an advert's variant, body or link) says besides its trim, each read
+# to one form. Generation: "Gen 3", "Generation 3", "Mk 3", "MkIII", "Mark 3" and a bare "III" are all "Gen 3" (a bare
+# numeral only II to IX without V: I, V and X are trim letters). The first pattern that matches in a text wins.
+_ATTRS: dict[str, tuple[tuple[re.Pattern, str], ...]] = {
+    "generation": ((_rx(rf"(?:gen(?:eration)?|mk|mark)[\s.-]*{_NUM}"), "gen"), (_rx(r"(ii|iii|iv|vi|vii|viii|ix)"), "gen")),
+    "drive": ((_rx(r"4x4|4wd|awd"), "4x4"), (_rx(r"4x2|2wd|fwd|rwd"), "4x2")),
+    "body_type": ((_rx(r"d/?cab|d/c|dc|double[\s-]?cab"), "Double cab"), (_rx(r"s/?cab|s/c|sc|single[\s-]?cab"), "Single cab"),
+                  (_rx(r"[ex]/?cab|ext(?:ended)?[\s-]?cab|xtra[\s-]?cab|super[\s-]?cab|club[\s-]?cab|king[\s-]?cab"),
+                   "Extended cab"),
+                  (_rx(r"hatch(?:back)?|h/b"), "Hatch"), (_rx(r"sedan|saloon"), "Sedan"), (_rx(r"coup[eé]"), "Coupe"),
+                  (_rx(r"cabrio(?:let)?|convertible"), "Convertible"), (_rx(r"(?:station[\s-]?)?wagon|estate"), "Wagon")),
+    "doors": ((_rx(r"([2-5])[\s-]?d(?:r|oor)s?"), "doors"),),
+}
+# Attributes an exact match needs stated, the same, by our car and the advert. Doors only ever tell two apart.
+_REQUIRED = ("generation", "drive", "body_type")
+
+
+def attributes(*texts: str) -> dict:
+    """Generation, drive, body type and doors, each as the first text that states it gives it ("Gen 3", "4x4",
+    "Double cab", "5dr"), else None: None is unknown, never a value of its own."""
+    out: dict = dict.fromkeys(_ATTRS)
+    for name, specs in _ATTRS.items():
+        for t in texts:
+            hits = [(m.start(), m, kind) for rx, kind in specs if (m := rx.search(t or ""))]
+            if hits:
+                _, m, kind = min(hits, key=lambda h: h[0])
+                n = (m.group(1) or "").lower() if kind in ("gen", "doors") else ""
+                out[name] = (f"Gen {_ROMAN.get(n) or int(n)}" if kind == "gen" else f"{n}dr" if kind == "doors"
+                             else kind)
+                break
+    return out
 
 
 def generation(*texts: str) -> Optional[str]:
-    """The generation the first text that names one gives ("Gen 3", "Mk 7"), else None."""
-    for t in texts:
-        m = _GEN.search(re.sub(r"[-_/]+", " ", t or ""))
-        if m:
-            n = m.group(2).lower()
-            return f"{'Gen' if m.group(1).lower().startswith('gen') else 'Mk'} {_ROMAN.get(n) or int(n)}"
-    return None
+    """The generation the first text that names one gives, in one form ("Gen 3" for Gen 3, Mk 3, MkIII), else None."""
+    return attributes(*texts)["generation"]
 
 
 def trim(variant: str, make: str = "", model: str = "") -> tuple[str, str]:
     """(label, key) of a derivative's own words: engine size and trim words, without gearbox, body, drive or
     generation words or the make and model. Whole words only, so "GL" is never "GLX". The key is the same words in
     a fixed order, lower case: "1.5 GLX Auto" and "GLX 1.5" are one trim."""
-    text = _GEN.sub(" ", re.sub(r"\b([AaMm])/[Tt]\b", r"\1t", variant or ""))
+    text = re.sub(r"\b([AaMm])/[Tt]\b", r"\1t", variant or "")
+    for specs in _ATTRS.values():  # read as attributes (attributes()), never dropped unread
+        for rx, _ in specs:
+            text = rx.sub(" ", text)
     skip = _NOISE | {w.lower() for w in re.findall(r"[A-Za-z0-9]+", f"{make} {model}")}
     seen: set[str] = set()
     words = [w for w in re.findall(r"\d+\.\d+|[A-Za-z0-9]+", text)
@@ -387,9 +421,9 @@ def trim(variant: str, make: str = "", model: str = "") -> tuple[str, str]:
 
 
 def matches_derivative(variant: str, derivative: str, make: str = "", model: str = "") -> bool:
-    """The advert is our derivative: the same engine size and exactly the same trim words (whole words: Comfortline
-    is not Highline, GL is not GLX, and GLX is not GLX AllGrip Pro). Fuel and gearbox are already the same (Criteria).
-    Still a match on the advert's wording, shown as such in the app."""
+    """The advert names our derivative's trim: the same engine size and exactly the same trim words (whole words:
+    Comfortline is not Highline, GL is not GLX, and GLX is not GLX AllGrip Pro). The same advertised trim only: an
+    exact match also needs the fuel, gearbox, generation, drive and body confirmed (with_trim)."""
     ours = trim(derivative, make, model)[1]
     return bool(ours) and trim(variant, make, model)[1] == ours
 
@@ -535,9 +569,11 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
 
 
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
-                 dealership_id: Optional[str] = None, submission_id: Optional[str] = None) -> dict:
-    """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them and for our
-    derivative. Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
+                 dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "") -> dict:
+    """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them
+    (`summary`), the exact ones (`derivative_summary`) and the exact plus the unconfirmed same trim (`wider_summary`;
+    see with_trim). `car_model`: the car's own model name as recorded, read for its generation, drive and body.
+    Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
     url = _SEARCH_URL[source](make, model, c)
     down = {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url}
     if source in LINK_ONLY:  # never read: the dealer opens the site's own search (owner's decision, #341)
@@ -587,44 +623,68 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             while len(_failed) > CACHE_MAX:
                 _failed.pop(next(iter(_failed)))
             return {**down, "message": message}
-    car = describe(derivative, make, model)
-    listings = [with_trim(x, make, model, car) for x in fetched["listings"]]
+    car = describe(derivative, make, model, car_model)
+    listings = [with_trim(x, make, model, car, c) for x in fetched["listings"]]
+    rank = {"exact": 0, "wider": 1}
     return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
             "total_on_site": fetched["total_on_site"], "read": fetched.get("read"),
             "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"], "car": car, "cached": cached,
             "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
-            "listings": sorted(listings, key=lambda x: (not x["exact"], x["price"] or 0))}
+            "wider_summary": summarise([x for x in listings if x["match"]]),
+            "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2), x["price"] or 0))}
 
 
-def describe(derivative: str, make: str = "", model: str = "") -> dict:
-    """Our car's trim (label and key) and generation, as an advert's are read."""
+def describe(derivative: str, make: str = "", model: str = "", car_model: str = "") -> dict:
+    """Our car's trim (label and key), generation, drive, body type and doors, read as an advert's are, from its
+    derivative and its model names (the car's own `car_model` as recorded, e.g. "Golf VII", and the site's)."""
     label, key = trim(derivative, make, model)
-    return {"trim": label, "trim_key": key, "generation": generation(derivative)}
+    return {"trim": label, "trim_key": key, **attributes(derivative, car_model, model)}
 
 
-def with_trim(x: dict, make: str, model: str, car: dict) -> dict:
-    """An advert with its trim, generation (from its wording or its link) and whether it is exactly our car's trim
-    and generation (`exact`). A generation the advert doesn't state counts as the same as ours only when ours isn't
-    stated either."""
+def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
+    """An advert with its trim, attributes (from its variant, its body and its link) and how it compares with our
+    car (`match`):
+    - None: another trim (or we have none), or a stated generation, drive, body or doors that differ from ours.
+    - "exact": the same trim, and every one of fuel, gearbox, generation, drive and body is stated, by the advert and
+      by our car alike, and the same. Unknown is never a match: two unstated generations are not the same one.
+    - "wider": the same advertised trim, but some of those aren't stated (`unconfirmed` names them): never part of the
+      default figures, only of a view the dealer widens to, labelled as such.
+    `exact` (match == "exact") is kept for older app builds."""
     label, key = trim(x.get("variant") or "", make, model)
-    gen = generation(x.get("variant") or "", urlsplit(x.get("url") or "").path)
-    return {**x, "trim": label, "trim_key": key, "generation": gen,
-            "exact": bool(car["trim_key"]) and key == car["trim_key"] and gen == car["generation"]}
+    got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
+    match, unconfirmed = None, []
+    if car["trim_key"] and key == car["trim_key"] and not any(car[a] and got[a] and car[a] != got[a] for a in got):
+        unconfirmed = [name for name, ok in (
+            ("fuel", c.fuel and normalise_fuel(x.get("fuel")) == c.fuel),
+            ("gearbox", c.transmission and normalise_transmission(x.get("transmission")) == c.transmission),
+            *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
+        match = "wider" if unconfirmed else "exact"
+    return {**x, "trim": label, "trim_key": key, **got, "match": match, "unconfirmed": unconfirmed,
+            "exact": match == "exact"}
 
 
 async def comparables(source: str, make: str, model: str, derivative: str, year: int, c: Criteria, *,
-                      year_window: int = 0, user_id: str = "", dealership_id: Optional[str] = None) -> dict:
-    """The adverts on one site that are exactly our car: the same trim (whole words, same engine size) and
-    generation, and a year within `year_window` of ours, with their summary. Shared by live listings and the market
-    estimate (#371). Reads through search(), so its cache, failed-search pause, budgets and per-site limits apply;
-    a link-only site (Cars.co.za) is never read. `make`/`model` are the site's own names, as for search()."""
+                      year_window: int = 0, user_id: str = "", dealership_id: Optional[str] = None,
+                      car_model: str = "") -> dict:
+    """Comparable adverts on one site, for a year within `year_window` of ours. Shared by live listings and the market
+    estimate (#371). The contract:
+    - `listings` / `summary`: the verified exact comparables only (with_trim: match "exact"). Default figures and
+      estimates use these and nothing else; none means no figure.
+    - `wider_listings` / `wider_summary`: those plus the same advertised trim with an unconfirmed fuel, gearbox,
+      generation, drive or body (match "wider", each with `unconfirmed`). Only for a view the dealer chooses to
+      widen to, always labelled as wider; never a default figure or an estimate.
+    Reads through search(), so its cache, failed-search pause, budgets and per-site limits apply; a link-only site
+    (Cars.co.za) is never read. `make`/`model` are the site's own names, as for search(); `car_model` the car's own."""
     empty = {"source": source, "site": SITE_NAMES[source], "listings": [], "summary": summarise([]),
-             "car": describe(derivative, make, model)}
+             "wider_listings": [], "wider_summary": summarise([]), "car": describe(derivative, make, model, car_model)}
     if source in LINK_ONLY:
         return {**empty, "status": "link", "search_url": _SEARCH_URL[source](make, model, c)}
-    res = await search(source, make, model, c, derivative, user_id=user_id, dealership_id=dealership_id)
+    res = await search(source, make, model, c, derivative, user_id=user_id, dealership_id=dealership_id,
+                       car_model=car_model)
     if res.get("status") != "ok":
         return {**empty, **{k: v for k, v in res.items() if k not in ("listings", "summary")}}
-    rows = [x for x in res["listings"] if x["exact"] and x["year"] and abs(x["year"] - year) <= year_window]
+    near = [x for x in res["listings"] if x["match"] and x["year"] and abs(x["year"] - year) <= year_window]
+    rows = [x for x in near if x["match"] == "exact"]
     return {**empty, "status": "ok", "search_url": res["search_url"], "fetched_at": res["fetched_at"],
-            "total_on_site": res["total_on_site"], "listings": rows, "summary": summarise(rows)}
+            "total_on_site": res["total_on_site"], "listings": rows, "summary": summarise(rows),
+            "wider_listings": near, "wider_summary": summarise(near)}
