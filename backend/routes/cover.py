@@ -30,7 +30,7 @@ import uuid
 
 from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
@@ -43,7 +43,7 @@ from core.config import logger
 from core.db import db
 from core.cover_expiry import cover_expires_at
 from core.deals import open_for_cover
-from core import cover_view
+from core import cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
@@ -379,8 +379,7 @@ class CoverOfferIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
     price_zar: StrictInt
     note: Optional[str] = Field(default=None, max_length=COVER_NOTE_MAX)
-    # The cover's terms, chosen on Give cover (dealer portal redesign #211). Older covers count as subject to view.
-    terms: Literal["subject_to_view", "firm"] = "subject_to_view"
+    # No terms (#335): the Subject to view / Firm choice is gone. An older app's `terms` is ignored (extra="ignore").
 
 
 @router.post("/submissions/{sub_id}/covers")
@@ -444,7 +443,7 @@ async def place_cover_offer(
                 })
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
-                    {"$set": {"price_zar": price, "note": note, "terms": payload.terms, "status": "active",
+                    {"$set": {"price_zar": price, "note": note, "status": "active",
                               "updated_at": now_iso, "history": prev_history},
                      "$unset": {"expired_at": ""}},  # a renewed cover is no longer expired (#232 review)
                 )
@@ -459,7 +458,6 @@ async def place_cover_offer(
                     "agent_dealership_id": current.get("dealership_id"),
                     "price_zar": price,
                     "note": note,
-                    "terms": payload.terms,
                     "status": "active",
                     "created_at": now_iso,
                     "updated_at": now_iso,
@@ -486,8 +484,12 @@ async def place_cover_offer(
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
+        owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the changed cover, once committed (#332)
+        docstore.after_commit(lambda: live_changes.bump(owner))
         fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
         return {"ok": True, "cover": fresh}
+    owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the new cover, once committed (#332)
+    docstore.after_commit(lambda: live_changes.bump(owner))
     # First-time cover. Return the fresh cover doc so the UI can refresh without re-fetching.
     fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
     # Notify the owning dealer that a new binding cover has landed on
@@ -623,7 +625,6 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
         c["agent_dealership_name"] = d.get("name") or ""
         c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
-        c["terms"] = c.get("terms") or "subject_to_view"
         c["expires_at"] = cover_expires_at(c)
     return {"covers": covers}
 

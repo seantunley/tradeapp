@@ -15,6 +15,7 @@ let mockG: { res: ReturnType<typeof car>[]; tab: string; reload: jest.Mock; flas
 let mockActing: string | null = null;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: { method?: string }) => mockApiFetch(path, init) }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));

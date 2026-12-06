@@ -1,4 +1,4 @@
-"""Signing the app into a ChatGPT subscription (a test-only mode that serves only the admin who connected it: see
+"""Signing the app into a ChatGPT subscription (a test-only mode that serves every user where it is allowed: see
 services/ai_settings.py), and revoking it.
 
 The flow is OpenAI's device-code sign-in, as used by the Codex CLI and OpenClaw (ported from the owner's CRM,

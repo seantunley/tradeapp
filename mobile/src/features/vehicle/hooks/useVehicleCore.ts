@@ -92,11 +92,6 @@ export function useVehicleCore() {
     toast.warning(title, message);
   }, []);
   const [loading, setLoading] = useState(true);
-  const [priceModal, setPriceModal] = useState(false);
-  const [priceInput, setPriceInput] = useState("");
-  const [notesInput, setNotesInput] = useState("");
-  const [changeCommentInput, setChangeCommentInput] = useState("");
-  const [submittingPrice, setSubmittingPrice] = useState(false);
   const [carouselIdx, setCarouselIdx] = useState<number | null>(null);
   // Desktop web gallery stage cursor. `carouselIdx` opens the full-screen
   // modal (any non-null index); the stage cursor is a separate index so
@@ -364,16 +359,6 @@ export function useVehicleCore() {
     showNoManagerAlert,
     loading,
     setLoading,
-    priceModal,
-    setPriceModal,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    changeCommentInput,
-    setChangeCommentInput,
-    submittingPrice,
-    setSubmittingPrice,
     carouselIdx,
     setCarouselIdx,
     carouselStageIdx,

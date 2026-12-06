@@ -109,7 +109,7 @@ def test_security_headers_and_cors(monkeypatch):
 
 def _production_import(database_url, **extra):
     env = {**os.environ, "APP_ENV": "production", "DATABASE_URL": database_url, "DB_NAME": "unused",
-           "JWT_SECRET": "x" * 64, "ADMIN_PASSWORD": "a-long-admin-password", "PUBLIC_PDF_SECRET": "y" * 64,
+           "JWT_SECRET": "k" * 20 + "abcdefghij12", "ADMIN_PASSWORD": "a-long-admin-password", "PUBLIC_PDF_SECRET": "y" * 64,
            "WEBAUTHN_RP_ID": "tradeapp.co.za", "WEBAUTHN_ORIGINS": "https://www.tradeapp.co.za",
            "MFA_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=", "FIELD_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=", **extra}
     for k in ("TURNSTILE_TEST_BYPASS_TOKEN", "KREDO_CARTRUST_SKIP_HMAC"):
