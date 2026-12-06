@@ -271,7 +271,7 @@ async def fetch_bimmer_spec(
         return {"status": "error", "error": BMW_DOWN}
 
     if r.status_code != 200:
-        logger.warning("Bimmervin HTTP %s: %r", r.status_code, r.text[:300])
+        logger.warning("Bimmervin HTTP %s", r.status_code)  # status only: no provider body in logs
         return {"status": "error", "error": BMW_DOWN}
 
     try:
