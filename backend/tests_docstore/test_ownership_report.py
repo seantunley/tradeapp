@@ -1,22 +1,28 @@
-"""#390: dealers always get TradeAPP's own ownership report, never the vendor's branded PDF. It carries every section
-of the stored vendor PDF and callback JSON, plus a car's tyre estimate and recalls when run, and names no data source
-and uses no AI wording. All data here is synthetic."""
+"""#390: dealers always get TradeAPP's own ownership report, never the vendor's branded PDF nor its raw payload. It
+carries the sections of the stored vendor PDF merged with the callback JSON, plus a car's tyre estimate and recalls
+when run and still current; it names no data source, uses no AI wording, hides owner identifiers and contact details,
+says when its source could not be read in full, and refuses when there is nothing to report. Renders are bounded.
+All data here is synthetic; no database is needed."""
 import asyncio
 import base64
 import io
 import json
 import re
+import threading
 
 import pdfplumber
 import pytest
 from fastapi import HTTPException
 
 SOURCE_OR_AI = re.compile(r"kredo|car\s*trust|whozhoo|www\.|https?://|\bAI\b|\bGPT|\bmodel\b|generated", re.I)
+# Canaries: none of these may reach the report's text or metadata.
+CANARIES = ("8001015009087", "7001015009088", "082 123 4567", "0821234567", "+27 82 555 0000", "owner@example.test",
+            "jane@example-dealer.test", "12 Main Road", "A12345678", "kredo.co.za", "Kredo", "CarTrust", "http", "www.")
 
 
-def vendor_pdf() -> bytes:
-    """A small PDF shaped like the vendor's: a branded title, bold section headings, a bold table header, owner rows
-    with the [HIDDEN] marker, page numbers and a disclaimer."""
+def vendor_pdf(pages: int = 2, image_page: bool = False) -> bytes:
+    """A PDF shaped like the vendor's: a branded title, bold section headings, a bold table header, owner rows with
+    the [HIDDEN] marker (and one with a raw ID), owner contact details, page numbers and a disclaimer."""
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
     buf = io.BytesIO()
@@ -35,10 +41,20 @@ def vendor_pdf() -> bytes:
     line("Email: jane@example-dealer.test")
     line("Vehicle Confirmation", bold=True, size=12)
     line("Make: TESTMAKE  Registration: XYZ123GP")
+    line("Colour: WHITE (verified by CarTrust)")
     line("Ownership History", bold=True, size=12)
     line("Name ID Type Date", bold=True)
     line("EXAMPLE HOLDINGS (PTY) LTD [HIDDEN] CURRENT OWNER 14/04/2026")
     line("DOE [HIDDEN] PREVIOUS OWNER 25/11/2020")
+    line("SMITH 8001015009087 PREVIOUS OWNER 02/02/2018")
+    line("Owner Details", bold=True, size=12)
+    line("Owner ID: 8001015009087")
+    line("Cell: 082 123 4567  Alt: +27 82 555 0000")
+    line("Email: owner@example.test")
+    line("Address: 12 Main Road Sandton")
+    line("Passport A12345678")
+    line("Financial Interest", bold=True, size=12)
+    line("Bank: SAMPLE BANK  Status: Settled")
     line("Page 1 of 2")
     c.showPage()
     y[0] = 800
@@ -49,76 +65,181 @@ def vendor_pdf() -> bytes:
     line("This report is supplied by Kredo and CarTrust under licence.")
     line("Liability is limited to the fee paid.")
     line("Page 2 of 2")
+    for n in range(2, pages):
+        c.showPage()
+        y[0] = 800
+        line(f"Extra page {n} odometer note")
+    if image_page:
+        from PIL import Image
+        from reportlab.lib.utils import ImageReader
+        c.showPage()
+        c.drawImage(ImageReader(Image.new("RGB", (20, 20), "white")), 40, 600, 100, 100)
     c.save()
     return buf.getvalue()
 
 
 CT_JSON = json.dumps({"pdf_sections": {
-    "finance": {"heading": "Financial Interest", "columns": ["Bank", "Status"], "rows": [{"Bank": "SAMPLE BANK",
-                                                                                         "Status": "Settled"}]},
+    # Same heading as the PDF's section: its rows are merged in, not dropped.
+    "finance": {"heading": "Financial Interest", "columns": ["Bank", "Status"],
+                "rows": [{"Bank": "SAMPLE BANK", "Status": "Settled"}, {"Bank": "OTHER BANK", "Status": "Active"}]},
     "microdot": {"heading": "Microdot Verification", "columns": ["Result"], "rows": [{"Result": "PIN MATCHED"}]},
     "vehicle": {"heading": "Vehicle Confirmation", "columns": ["Make"], "rows": [{"Make": "TESTMAKE"}]},
+    "owner": {"heading": "Owner (by Kredo)", "columns": ["Surname", "OwnerID", "Contact"],
+              "rows": [{"Surname": "NKOSI", "OwnerID": "7001015009088", "Contact": "0821234567"}]},
 }})
 
-SUB = {"reference": "FB-TEST01", "year": 2019, "make_name": "Testmake", "derivative_name": "1.4 Base", "vin": "TESTVIN0000000001",
-       "tyre_estimate": {"estimate": {"tyre_spec": "205/55 R16", "set_of_four_zar": {"low": 6000, "high": 8000},
-                                      "fitment_and_balance_zar": 600, "total_replacement_estimate_zar": 7600,
-                                      "recommended_brands": ["BrandOne", "BrandTwo"]}},
-       "vehicle_insights": {"insights": {
+SUB = {"id": "S1", "reference": "FB-TEST01", "year": 2019, "make_name": "Testmake", "derivative_name": "1.4 Base",
+       "vin": "TESTVIN0000000001",
+       "tyre_estimate": {"input_fp": "fp", "estimate": {
+           "tyre_spec": "205/55 R16", "set_of_four_zar": {"low": 6000, "high": 8000}, "fitment_and_balance_zar": 600,
+           "total_replacement_estimate_zar": 7600, "recommended_brands": ["BrandOne", "BrandTwo"]}},
+       "vehicle_insights": {"input_fp": "fp", "insights": {
            "recalls": [{"title": "Airbag inflator recall", "summary": "Inflator replaced free of charge.",
                         "year_range": "2018-2020"}],
            "common_issues": [{"title": "Water pump leak", "summary": "Check for coolant loss."}],
-           "buying_checklist": ["Check the service book stamps"]}}}
+           "buying_checklist": ["Check the service book stamps"], "verified": False}}}
 
 
 def pdf_text(pdf_bytes: bytes) -> str:
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-        return "\n".join(p.extract_text() or "" for p in pdf.pages)
+        return " ".join(" ".join((p.extract_text() or "").split()) for p in pdf.pages)
 
 
-def test_every_section_appears_and_no_source_or_ai_wording():
+def render(sub=SUB, ct=CT_JSON, pdf=None):
     from pdf_documents.cartrust import render_ownership_report
-    out = render_ownership_report(SUB, CT_JSON, vendor_pdf())
+    return render_ownership_report(sub, ct, vendor_pdf() if pdf is None else pdf)
+
+
+def test_sections_merged_and_no_source_or_ai_wording():
+    out = render()
     text = pdf_text(out)
     for expected in ("Ownership Report", "FB-TEST01",
-                     "Requested By", "Jane Dealer", "jane@example-dealer.test",          # requested-by
-                     "Vehicle Confirmation", "XYZ123GP",
+                     "Requested By", "Jane Dealer",                                        # requested-by
+                     "Vehicle Confirmation", "XYZ123GP", "Colour: WHITE (verified)",       # a branded token, line kept
                      "Ownership History", "EXAMPLE HOLDINGS (PTY) LTD", "Current owner", "14/04/2026",
-                     "DOE", "Previous owner", "25/11/2020",                               # owner history
-                     "Mileage History", "45 000 km", "81 500 km",                         # mileage over time
-                     "Financial Interest", "SAMPLE BANK", "Microdot Verification", "PIN MATCHED",  # JSON sections
+                     "DOE", "Previous owner", "25/11/2020", "SMITH", "02/02/2018",          # owner history
+                     "Mileage History", "12/03/2022 45 000 km", "81 500 km",               # mileage over time
+                     "Financial Interest", "SAMPLE BANK", "OTHER BANK", "Active",          # JSON rows merged in
+                     "Microdot Verification", "PIN MATCHED", "NKOSI",                      # JSON-only sections
                      "Tyre replacement estimate", "205/55 R16", "BrandOne",
                      "Recalls and known issues", "Airbag inflator recall", "Water pump leak",
-                     "Confirm recall status with the manufacturer by VIN"):
+                     "General guidance, not an official recall check",
+                     "confirm recall status with the manufacturer by VIN",
+                     "Report limitations", "This report is supplied under licence.", "Liability is limited"):
         assert expected in text, expected
     assert not SOURCE_OR_AI.search(text), SOURCE_OR_AI.search(text)
-    assert "[HIDDEN]" not in text and "Page 1 of 2" not in text and "Liability" not in text  # vendor furniture
+    assert "Page 1 of 2" not in text and "[HIDDEN]" not in text  # vendor furniture
     assert "Name ID Type Date" not in text  # the vendor's owner-table header: ours replaces it
-    assert text.count("Vehicle Confirmation") == 1  # a JSON section the PDF already has is not repeated
-    meta = pdfplumber.open(io.BytesIO(out)).metadata
-    assert not SOURCE_OR_AI.search(json.dumps({k: str(v) for k, v in meta.items() if k != "Producer"}))
+    assert text.count("Vehicle Confirmation") == 1 and text.count("Financial Interest") == 1
+    assert text.count("SAMPLE BANK") == 1  # a JSON row the PDF already carries is not printed twice
+    assert "every field" not in text
+
+
+def test_privacy_canaries_never_in_text_or_metadata():
+    sub = {**SUB, "reference": "FB-1 owner@example.test www.kredo.co.za 0821234567"}
+    out = render(sub=sub)
+    text = pdf_text(out)
+    with pdfplumber.open(io.BytesIO(out)) as pdf:
+        meta = json.dumps({k: str(v) for k, v in pdf.metadata.items() if k != "Producer"})
+    for canary in CANARIES:
+        assert canary not in text, canary
+        assert canary not in meta, canary
+    assert "[hidden]" in text and "SMITH" in text and "NKOSI" in text  # names stay, identifiers go
+
+
+def test_report_text_is_the_one_cleaner():
+    from services.cartrust_ownership import has_fact, report_text
+    assert report_text("ID number: 800101 5009 087 Make: VW") == "ID number: [hidden] Make: VW"
+    assert report_text("Physical address: Unit 4, The Palms, Sandton") == "Physical address: [hidden]"
+    assert report_text("PO Box 1234 Rivonia") == "[hidden] Rivonia"
+    assert report_text("Odometer 12/03/2022 145 000 km") == "Odometer 12/03/2022 145 000 km"
+    assert report_text("Report by Kredo Mobility (Pty) Ltd, see https://kredo.co.za/x") == "Report, see"
+    assert not has_fact(report_text("CarTrust Vehicle Report")) and not has_fact(report_text("Powered by Kredo"))
+
+
+def test_recalls_guidance_always_and_never_no_recalls_reported():
+    sub = {**SUB, "vehicle_insights": {"insights": {"recalls": [], "common_issues": [], "verified": False}}}
+    text = pdf_text(render(sub=sub))
+    assert "General guidance, not an official recall check" in text
+    assert "No recall information on file." in text
+    assert "No recalls reported" not in text and "No known issues" not in text
 
 
 def test_tyre_and_recalls_absent_cleanly_when_not_run():
-    from pdf_documents.cartrust import render_ownership_report
     sub = {k: v for k, v in SUB.items() if k not in ("tyre_estimate", "vehicle_insights")}
-    text = pdf_text(render_ownership_report(sub, CT_JSON, vendor_pdf()))
+    text = pdf_text(render(sub=sub))
     assert "Ownership History" in text
     assert "Tyre" not in text and "Recall" not in text
 
 
-def test_a_corrupt_vendor_pdf_still_gives_the_report_from_the_json():
-    from pdf_documents.cartrust import render_ownership_report
-    from services.cartrust_ownership import _pdf_extract_sections
-    from services.cartrust_ownership import _pdf_extract_ownership_summary
+def test_a_corrupt_vendor_pdf_gives_the_json_with_a_note_and_nothing_at_all_is_refused():
+    from pdf_documents.cartrust import ReportEmpty, render_ownership_report
+    from services.cartrust_ownership import UNREADABLE_PDF, _pdf_extract_ownership_summary, _pdf_extract_sections
     assert _pdf_extract_ownership_summary(vendor_pdf())["count"] == 2  # the app's owner-history peek reads it too
-    assert _pdf_extract_sections(b"%PDF-1.4 not really a pdf") == []
-    text = pdf_text(render_ownership_report(SUB, CT_JSON, b"%PDF-1.4 not really a pdf"))
-    assert "Financial Interest" in text and "SAMPLE BANK" in text and "Vehicle Confirmation" in text
+    assert _pdf_extract_sections(b"%PDF-1.4 not really a pdf") == ([], {UNREADABLE_PDF})
+    text = pdf_text(render(pdf=b"%PDF-1.4 not really a pdf"))
+    assert "Financial Interest" in text and "SAMPLE BANK" in text and "could not be read" in text
+    # A corrupt PDF and no valid JSON, or JSON with only empty or malformed sections: no facts, refused.
+    for ct in (None, "{not json", json.dumps({"pdf_sections": {"a": "x", "b": {"columns": ["A"], "rows": []}}})):
+        with pytest.raises(ReportEmpty):
+            render_ownership_report(SUB, ct, b"%PDF-1.4 not really a pdf")
 
 
+def test_malformed_json_sections_do_not_raise():
+    ct = json.dumps({"pdf_sections": {
+        "a": "not a section", "b": {"columns": "not a list", "rows": "one value"},
+        "c": {"heading": "Odd rows", "columns": ["A", {"x": 1}], "rows": [None, 5, {"A": {"nested": 1}}, ["y"] * 40]},
+        "d": {"heading": "CarTrust", "rows": [["only", "values"]]}}})
+    text = pdf_text(render(ct=ct, pdf=b""))
+    assert "one value" in text and "Odd rows" in text and "nested: 1" in text and "Further details" in text
+    assert "shortened" in text  # 40 columns cut to the limit, and said
+
+
+def test_reading_limits_are_said(monkeypatch):
+    from services import cartrust_ownership as co
+    monkeypatch.setattr(co, "MAX_PAGES", 2)
+    text = pdf_text(render(pdf=vendor_pdf(pages=4)))
+    assert "This report was shortened" in text and "Extra page" not in text
+    monkeypatch.setattr(co, "MAX_PAGES", 60)
+    text = pdf_text(render(pdf=vendor_pdf(image_page=True)))
+    assert "Part of the source report could not be read (1 page(s)" in text
+    monkeypatch.setattr(co, "MAX_PAGE_CHARS", 10)  # every page too dense: none read, the JSON still is
+    text = pdf_text(render())
+    assert "could not be read (2 page(s)" in text and "PIN MATCHED" in text
+    long_cell = json.dumps({"pdf_sections": {"x": {"heading": "Long", "columns": ["A"], "rows": [["Z" * 5000]]}}})
+    text = pdf_text(render(ct=long_cell))
+    assert "Z" * 600 not in text.replace(" ", "") and "This report was shortened" in text
+
+
+# --- The routes ---------------------------------------------------------------------------------------------------
 VENDOR = vendor_pdf()
-STORED = {"status": "completed", "pdf_b64": base64.b64encode(VENDOR).decode(), "callback_payload": {"cartrust_json": CT_JSON}}
+STORED = {"status": "completed", "pdf_b64": base64.b64encode(VENDOR).decode(), "callback_payload": {"cartrust_json": CT_JSON},
+          "pdf_url": "https://vendor.example/report.pdf", "ack": {"client_guid": "guid-1"}, "fetch_error": None,
+          "ownership_status": "populated", "ordered_at": "2026-12-01T10:00:00+00:00",
+          "ownership_summary": {"count": 2, "last_change": "2026-04-14",
+                                "timeline": [{"name": "EXAMPLE HOLDINGS", "kind": "current", "date_iso": "2026-04-14"}]}}
+ORDER = {"id": "o1", "user_id": "u1", "status": "completed", "report_type": "kredo_cartrust", "vin": SUB["vin"],
+         "make": "Testmake", "report_label": "NaTIS Ownership History", "kredo_ack": {"client_guid": "guid-1"},
+         "kredo_client_guid": "guid-1", "registration_number": "XYZ123GP", "result_data": STORED}
+FORBIDDEN = ("pdf_b64", "callback_payload", "cartrust_json", "pdf_url", "kredo_ack", "kredo_client_guid", "ack",
+             "client_guid", "fetch_error")
+
+
+class _Cursor:
+    def __init__(self, docs):
+        self.docs = docs
+
+    def sort(self, *_a, **_k):
+        return self
+
+    def limit(self, *_a):
+        return self
+
+    def __aiter__(self):
+        async def gen():
+            for d in self.docs:
+                yield d
+        return gen()
 
 
 class _Coll:
@@ -128,31 +249,43 @@ class _Coll:
     async def find_one(self, *_a, **_k):
         return self.doc
 
+    def find(self, *_a, **_k):
+        return _Cursor([self.doc] if self.doc else [])
+
 
 class _Db:
-    def __init__(self, sub=None, order=None):
-        self.submissions, self.vin_report_orders = _Coll(sub), _Coll(order)
+    def __init__(self, sub=None, order=None, user=None):
+        self.submissions, self.vin_report_orders, self.users = _Coll(sub), _Coll(order), _Coll(user)
+
+
+def _routes(monkeypatch, role, sub_extra=None, fresh=True):
+    from routes import cartrust_reports, submission_ai, vin_reports
+    user = {"id": "u1", "role": role}
+
+    async def owns(*_a):
+        return True
+
+    async def current_ai_results(view):  # the app's freshness check: a stale result is dropped
+        return view if fresh else {k: v for k, v in view.items() if k != "vehicle_insights"} | {
+            "tyre_estimate": {**view["tyre_estimate"], "inputs_unverified": True}}
+    monkeypatch.setattr(cartrust_reports, "owns", owns)
+    monkeypatch.setattr(submission_ai, "current_ai_results", current_ai_results)
+    monkeypatch.setattr(cartrust_reports, "db", _Db(sub={**SUB, "dealership_id": "D1", "reports": {"kredo_cartrust": STORED},
+                                                         **(sub_extra or {})}, user=user))
+    monkeypatch.setattr(vin_reports, "db", _Db(order=ORDER, user=user))
+    return cartrust_reports, vin_reports, user
 
 
 @pytest.mark.parametrize("role", ["dealer", "admin"])
 def test_neither_route_returns_the_vendor_pdf(monkeypatch, role):
-    from routes import cartrust_reports, vin_reports
-
-    async def owns(*_a):
-        return True
-    monkeypatch.setattr(cartrust_reports, "owns", owns)
-    user = {"id": "u1", "role": role}
-    monkeypatch.setattr(cartrust_reports, "db", _Db(sub={**SUB, "dealership_id": "D1",
-                                                          "reports": {"kredo_cartrust": STORED}}))
-    monkeypatch.setattr(vin_reports, "db", _Db(order={"id": "o1", "user_id": "u1", "status": "completed",
-                                                      "report_type": "kredo_cartrust", "vin": SUB["vin"],
-                                                      "make": "Testmake", "result_data": STORED}))
-    sub_pdf = asyncio.run(cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user)).body
-    order_pdf = asyncio.run(vin_reports.get_order_pdf("o1", original=False, current=user)).body
-    for body in (sub_pdf, order_pdf):
-        assert body != VENDOR and "Ownership History" in pdf_text(body)
-    assert "Airbag inflator recall" in pdf_text(sub_pdf)        # the car's recalls on the submission's report
-    assert "Recall" not in pdf_text(order_pdf)                    # a VIN order has no submission
+    cartrust_reports, vin_reports, user = _routes(monkeypatch, role)
+    sub_resp = asyncio.run(cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user))
+    order_resp = asyncio.run(vin_reports.get_order_pdf("o1", original=False, current=user))
+    for resp in (sub_resp, order_resp):
+        assert resp.body != VENDOR and "Ownership History" in pdf_text(resp.body)
+        assert resp.headers["cache-control"] == "private, no-store"
+    assert "Airbag inflator recall" in pdf_text(sub_resp.body)    # the car's current recalls on its report
+    assert "Recall" not in pdf_text(order_resp.body)               # a VIN order has no submission
 
     # ?original=1 opens the vendor's PDF for an admin only; a dealer still gets TradeAPP's report.
     sub_orig = asyncio.run(cartrust_reports.kredo_cartrust_pdf("S1", original=True, current=user)).body
@@ -160,8 +293,97 @@ def test_neither_route_returns_the_vendor_pdf(monkeypatch, role):
     assert (sub_orig == VENDOR) == (role == "admin") and (order_orig == VENDOR) == (role == "admin")
 
 
-def test_no_stored_data_is_a_plain_404():
+def test_stale_or_unverified_tyre_and_recalls_are_left_out(monkeypatch):
+    cartrust_reports, _, user = _routes(monkeypatch, "dealer", fresh=False)
+    text = pdf_text(asyncio.run(cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user)).body)
+    assert "Ownership History" in text and "Recall" not in text and "Tyre" not in text
+
+
+def test_access_is_checked_again_after_the_render(monkeypatch):
+    cartrust_reports, vin_reports, user = _routes(monkeypatch, "dealer")
+    cartrust_reports.db.users.doc = {**user, "active": False}  # suspended while the report was being built
+    for call in (lambda: cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user),
+                 lambda: vin_reports.get_order_pdf("o1", original=False, current=user)):
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(call())
+        assert e.value.status_code == 403
+
+
+@pytest.mark.parametrize("role", ["dealer", "admin"])
+def test_dealer_json_never_carries_the_vendor_pdf_or_payload(monkeypatch, role):
+    from core.cover_view import without_vendor_report
+    cartrust_reports, vin_reports, user = _routes(monkeypatch, role)
+    responses = [
+        asyncio.run(cartrust_reports.kredo_cartrust_status("S1", current=user)),
+        asyncio.run(vin_reports.get_order("o1", current=user)),
+        asyncio.run(vin_reports.my_orders(current=user)),
+        asyncio.run(vin_reports.order_by_request("r1", current=user)),
+    ]
+    if role == "dealer":
+        responses.append(without_vendor_report({"id": "S1", "reports": {"kredo_cartrust": dict(STORED)}}))
+    blob = json.dumps(responses)
+    leaked = [k for k in FORBIDDEN if f'"{k}"' in blob] + [m for m in ("vendor.example", STORED["pdf_b64"][:40]) if m in blob]
+    if role == "dealer":
+        assert not leaked, leaked
+        # What the app shows is still there.
+        assert '"ownership_status": "populated"' in blob and "EXAMPLE HOLDINGS" in blob and '"report_label"' in blob
+    else:
+        assert "pdf_b64" in leaked  # admins may see the stored record
+
+
+def test_no_stored_data_is_a_plain_404_and_no_facts_a_422():
     from routes.cartrust_reports import ownership_report_pdf
     with pytest.raises(HTTPException) as e:
         asyncio.run(ownership_report_pdf({"status": "completed"}, {}))
     assert e.value.status_code == 404
+    corrupt = {"pdf_b64": base64.b64encode(b"%PDF-1.4 broken").decode(), "callback_payload": {"cartrust_json": "{bad"}}
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(ownership_report_pdf(corrupt, {}))
+    assert e.value.status_code == 422 and "TradeAPP" in e.value.detail and e.value.headers["Cache-Control"]
+    not_base64 = {"pdf_b64": "@@@not base64@@@", "callback_payload": {"cartrust_json": "{bad"}}
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(ownership_report_pdf(not_base64, {}))
+    assert e.value.status_code == 422
+
+
+def test_an_oversized_stored_pdf_is_not_decoded(monkeypatch):
+    from routes import cartrust_reports
+    monkeypatch.setattr(cartrust_reports, "MAX_PDF_B64", 100)
+    out = asyncio.run(cartrust_reports.ownership_report_pdf(STORED, {}))
+    text = pdf_text(out)
+    assert "document could not be read" in text and "PIN MATCHED" in text and "Mileage History" not in text
+
+
+def test_overload_is_refused_and_a_slot_is_held_until_its_worker_ends(monkeypatch):
+    from routes import cartrust_reports as cr
+    # Both slots busy: refused at once, never queued.
+    assert cr._render_slots.acquire(blocking=False) and cr._render_slots.acquire(blocking=False)
+    try:
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(cr.ownership_report_pdf(STORED, {}))
+        assert e.value.status_code == 503 and e.value.headers["Retry-After"]
+    finally:
+        cr._render_slots.release()
+        cr._render_slots.release()
+
+    # A render past the timeout: the caller gets 503 while the worker keeps its slot until it really ends.
+    gate = threading.Event()
+
+    def slow(*_a):
+        gate.wait(5)
+        return b"%PDF-late"
+    monkeypatch.setattr(cr, "render_ownership_report", slow)
+    monkeypatch.setattr(cr, "RENDER_TIMEOUT_S", 0.2)
+
+    async def scenario():
+        with pytest.raises(HTTPException) as e:
+            await cr.ownership_report_pdf(STORED, {})
+        assert e.value.status_code == 503
+        assert cr._render_slots._value == cr.RENDER_SLOTS - 1  # still held by the running worker
+        gate.set()
+        for _ in range(100):
+            if cr._render_slots._value == cr.RENDER_SLOTS:
+                return True
+            await asyncio.sleep(0.02)
+        return False
+    assert asyncio.run(scenario())

@@ -1,10 +1,16 @@
-"""TradeAPP's own ownership report PDF (#390): every section of the vendor's stored PDF and callback JSON, drawn in
-our layout with no vendor name or branding, plus the car's tyre estimate and recalls when they have been run."""
+"""TradeAPP's own ownership report PDF (#390): the sections of the vendor's stored PDF and callback JSON, drawn in
+our layout with no vendor name or branding, plus the car's tyre estimate and recalls when they have been run and
+are still current."""
 from __future__ import annotations
 
 from xml.sax.saxutils import escape
 
 from pdf_safety import white_label
+
+
+class ReportEmpty(ValueError):
+    """Neither the stored PDF nor the callback JSON holds a fact to print: the dealer is told so, never handed an
+    empty-looking report."""
 
 
 # =============================================================================
@@ -13,22 +19,55 @@ from pdf_safety import white_label
 #
 # Dealers never receive the vendor's own (branded) PDF. Its sections are read
 # from the stored PDF's text at render time (services.cartrust_ownership), so
-# old orders get this report too; the callback JSON's ``pdf_sections`` tables
-# add whatever the PDF did not carry. A corrupt or missing PDF just leaves its
-# sections out.
+# old orders get this report too. The callback JSON's ``pdf_sections`` rows are
+# merged into the PDF section with the same heading (a row whose values the
+# PDF's text already carries is not printed twice) or added as their own
+# section. Every line and cell has its branding removed and owner identifiers
+# and contact details hidden (report_text). What could not be read (a corrupt
+# PDF, scanned pages, a source past the reading limits) is said at the top.
 #
-# Layout: header (reference + vehicle) → one titled table per section → tyre
-# estimate → recalls and known issues → footer note. Monochrome A4.
+# Layout: header (reference + vehicle) → notes → one titled block per section →
+# tyre estimate → recalls and known issues → report limitations → footer.
 # =============================================================================
 def _heading_key(text) -> str:
     return "".join(ch for ch in str(text).lower() if ch.isalnum())
 
 
+def ownership_sections(cartrust_json=None, vendor_pdf: bytes | None = None) -> tuple[list[dict], list[str], list[str]]:
+    """The report's sections ``[{"heading", "lines", "tables": [(columns, rows)]}]``, its legal limitation lines and
+    its notes, from both sources. Raises ReportEmpty when neither has a fact."""
+    from services.cartrust_ownership import _json_sections, _pdf_extract_sections
+
+    notes: set[str] = set()
+    pdf_secs: list[dict] = []
+    if vendor_pdf is not None:
+        pdf_secs, pdf_notes = _pdf_extract_sections(vendor_pdf)
+        notes |= pdf_notes
+    merged: dict[str, dict] = {}
+    legal: list[str] = []
+    for s in pdf_secs:
+        if s["legal"]:
+            legal += s["lines"]
+            continue
+        m = merged.setdefault(_heading_key(s["heading"]), {"heading": s["heading"], "lines": [], "tables": []})
+        m["lines"] += s["lines"]
+    for s in _json_sections(cartrust_json, notes):
+        m = merged.setdefault(_heading_key(s["heading"]), {"heading": s["heading"], "lines": [], "tables": []})
+        seen = " ".join(m["lines"]).lower()
+        rows = [r for r in s["rows"] if not (seen and all(c.lower() in seen for c in r if c))]
+        if rows or not m["lines"]:
+            m["tables"].append((s["columns"], rows))
+    sections = list(merged.values())
+    if not any(s["lines"] or any(rows for _, rows in s["tables"]) for s in sections):
+        raise ReportEmpty("no facts in the stored PDF or callback JSON")
+    return sections, legal, sorted(notes)
+
+
 def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | None = None) -> bytes:
     """Build the A4 ownership report from the stored vendor PDF and/or callback JSON, and the submission's tyre
-    estimate and recalls (absent on a standalone VIN order)."""
+    estimate and recalls (the caller passes only current ones; absent on a standalone VIN order). Raises ReportEmpty
+    when there is nothing to report."""
     import io
-    import json as _json
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
@@ -36,16 +75,9 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
     from core.pdf_support import _fmt_zar
-    from services.cartrust_ownership import _OWNER_ROW, _pdf_extract_sections
+    from services.cartrust_ownership import _OWNER_ROW, report_text
 
-    payload = {}
-    if cartrust_json:
-        try:
-            payload = _json.loads(cartrust_json) if isinstance(cartrust_json, str) else cartrust_json
-        except Exception:
-            payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
+    sections, legal, notes = ownership_sections(cartrust_json, vendor_pdf)
 
     ss = getSampleStyleSheet()
     body = ParagraphStyle(
@@ -66,6 +98,7 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         spaceBefore=10, spaceAfter=4,
     )
     h3 = ParagraphStyle(name="h3", parent=body, fontName="Helvetica-Bold", spaceBefore=6, spaceAfter=2)
+    note = ParagraphStyle(name="note", parent=body, fontName="Helvetica-Bold")
     value = ParagraphStyle(
         name="value", parent=body, fontName="Helvetica", fontSize=9, textColor=rl_colors.HexColor("#111111"),
     )
@@ -82,7 +115,8 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         """A bordered, zebra-striped table; ``header`` is an optional dark column-header row."""
         ncols = max(len(r) for r in ([header] if header else []) + rows)
         rows = [list(r) + [""] * (ncols - len(r)) for r in rows]
-        data = ([[text(c, section_head) for c in header]] if header else []) + [[text(c) for c in r] for r in rows]
+        data = ([[text(c, section_head) for c in header] + [""] * (ncols - len(header))] if header else []) \
+            + [[text(c) for c in r] for r in rows]
         t = Table(data, colWidths=widths or [CONTENT_W / ncols] * ncols, repeatRows=1 if header else 0)
         style = [
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
@@ -108,56 +142,38 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         sub.get("year"), sub.get("make_name"), sub.get("derivative_name") or sub.get("model_name")
     ] if x)
     story.append(Paragraph("Ownership Report", h1))
-    story.append(text(f"{ref} · {veh_line}".strip(" ·"), small))
+    story.append(text(report_text(f"{ref} · {veh_line}".strip(" ·")), small))
     if sub.get("vin"):
         story.append(text(f"VIN: {sub['vin']}", small))
     story.append(Spacer(1, 8))
 
-    # --- Sections from the vendor's stored PDF --------------------------
-    rendered: set[str] = set()
-    for sec in (_pdf_extract_sections(vendor_pdf) if vendor_pdf else []):
+    # --- What could not be read -------------------------------------------
+    for n in notes:
+        story.append(text(n, note))
+    if notes:
+        story.append(Spacer(1, 6))
+
+    # --- The sections (PDF lines, then the JSON rows under the same heading) --
+    for sec in sections:
         story.append(text(sec["heading"], h2))
-        rendered.add(_heading_key(white_label(sec["heading"])))
-        owners = [m for m in map(_OWNER_ROW.match, sec["lines"]) if m]
-        others = [ln for ln in sec["lines"] if not _OWNER_ROW.match(ln)]
+        lines = sec["lines"]
+        owners = [m for m in map(_OWNER_ROW.match, lines) if m]
+        others = [ln for ln in lines if not _OWNER_ROW.match(ln)]
         if owners:  # the vendor's column header above its owner rows: our owner table has its own
-            above = sec["lines"].index(owners[0].string) - 1
-            if above >= 0 and "date" in sec["lines"][above].lower() and not any(ch.isdigit() for ch in sec["lines"][above]):
-                others.remove(sec["lines"][above])
+            above = lines.index(owners[0].string) - 1
+            if above >= 0 and "date" in lines[above].lower() and not any(ch.isdigit() for ch in lines[above]):
+                others.remove(lines[above])
         if others:
             table([[ln] for ln in others])
         if owners:
             table([[m.group("name").strip(), f"{m.group('kind').title()} owner", m.group("date")] for m in owners],
                   header=["Owner", "Status", "Date"], widths=[100 * mm, 45 * mm, 35 * mm])
+        for cols, rows in sec["tables"]:
+            if not rows:
+                rows = [["No records"]]
+            table(rows, header=cols or None)
 
-    # --- Sections from the callback JSON the PDF did not carry -----------
-    for name, sec in (payload.get("pdf_sections") or {}).items():
-        if not isinstance(sec, dict):
-            continue
-        heading = white_label(sec.get("heading") or name)
-        if _heading_key(heading) in rendered:
-            continue
-        rendered.add(_heading_key(heading))
-        cols = sec.get("columns") or []
-        rows = sec.get("rows") or []
-        story.append(text(heading, h2))
-        if not cols:
-            story.append(text(rows, body))
-            story.append(Spacer(1, 4))
-            continue
-        data = []
-        for r in rows:
-            if isinstance(r, dict):
-                data.append([r.get(c, "") for c in cols])
-            elif isinstance(r, list):
-                data.append(r)
-        # Placeholder row so an empty section still renders a coherent block.
-        table(data or [["No records"] + [""] * (len(cols) - 1)], header=cols)
-
-    if not rendered:
-        story.append(Paragraph("No ownership report sections were returned for this vehicle.", body))
-
-    # --- Tyre replacement estimate (a car submission's, when run) ---------
+    # --- Tyre replacement estimate (a car submission's, when run and current) --
     tyre = (sub.get("tyre_estimate") or {}).get("estimate") if isinstance(sub.get("tyre_estimate"), dict) else None
     if isinstance(tyre, dict) and tyre:
         def _range(r):
@@ -182,11 +198,13 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         table([r for r in rows if r[1]], widths=[50 * mm, 130 * mm])
         story.append(Paragraph("An estimate of South African retail prices: confirm at a fitment centre.", small))
 
-    # --- Recalls and known issues (a car submission's, when run) ----------
+    # --- Recalls and known issues (a car submission's, when run and current) --
     ins = (sub.get("vehicle_insights") or {}).get("insights") if isinstance(sub.get("vehicle_insights"), dict) else None
     if isinstance(ins, dict):
         story.append(Paragraph("Recalls and known issues", h2))
-        story.append(Paragraph("Confirm recall status with the manufacturer by VIN.", small))
+        # Always printed: this is general guidance, never an official recall check (insights["verified"] is False).
+        story.append(Paragraph("General guidance, not an official recall check: confirm recall status with the "
+                               "manufacturer by VIN.", small))
 
         def _item(it):
             if not isinstance(it, dict):
@@ -197,23 +215,29 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
             return f"{line} ({', '.join(extra)})" if extra else line
 
         for title, items, none in (
-            ("Recalls", ins.get("recalls"), "No recalls reported for this vehicle."),
-            ("Known issues", ins.get("common_issues") or ins.get("known_issues"), "No known issues reported."),
+            ("Recalls", ins.get("recalls"), "No recall information on file."),
+            ("Known issues", ins.get("common_issues") or ins.get("known_issues"), None),
             ("Checks before buying", ins.get("buying_checklist") or ins.get("recommendations"), None),
         ):
-            items = [_item(it) for it in (items or []) if it]
+            items = [_item(it) for it in (items if isinstance(items, list) else []) if it]
             if not items and not none:
                 continue
             story.append(Paragraph(title, h3))
             for it in items or [none]:
                 story.append(text(f"• {it}" if items else it, body))
 
+    # --- The source's legal limitations, branding removed ----------------
+    # For the owner and supplier to approve (#390 review): the wording is the source's, only its names removed.
+    if legal:
+        story.append(Paragraph("Report limitations", h2))
+        for ln in legal:
+            story.append(text(ln, small))
+
     # Footer note.
     story.append(Spacer(1, 12))
     story.append(Paragraph(
-        "TradeAPP shows every field the ownership report "
-        "delivers — please contact your TradeAPP administrator if "
-        "any expected data is missing.",
+        "Compiled by TradeAPP from the ownership records returned for this vehicle. If anything you expected is "
+        "missing, contact TradeAPP.",
         small,
     ))
 
@@ -222,8 +246,8 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         buf, pagesize=A4,
         leftMargin=15 * mm, rightMargin=15 * mm,
         topMargin=15 * mm, bottomMargin=15 * mm,
-        title=f"Ownership report {sub.get('reference') or ''}".strip(),
-        author="TradeAPP",
+        title=report_text(f"Ownership report {sub.get('reference') or ''}"),
+        author="TradeAPP", subject="", creator="TradeAPP",
     )
     doc.build(story)
     return buf.getvalue()

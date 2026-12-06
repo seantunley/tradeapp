@@ -339,6 +339,43 @@ _SUBMISSION = _obj(
 _REPORT_ORDER = _obj(id=_code(64), type=_code(40), name=_label(80), vin=_VIN, status=_label(20), ordered_at=_date,
                      delivered_at=_date, mocked=_bool)
 
+# The ownership report as a dealer's own app reads it (#390 review): its state, dates, a plain error and the owner
+# history peek (VinLinkedReportsCard, OwnerTimelineModal, useVehicleData, the VIN reports screens). Never the vendor's
+# PDF (pdf_b64), its callback (callback_payload), links, acknowledgement or download error: the dealer gets the
+# report only as TradeAPP's own PDF. Admins see the stored record as it is.
+_OWNER_EVENT = _obj(name=_label(120), kind=_enum("current", "previous"), date_iso=_date)
+_OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
+                         last_callback_at=_date, error=_label(300),
+                         ownership_status=_enum("populated", "pending", "unknown"),
+                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50)))
+_VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
+                  status=_label(20), ordered_at=_date, completed_at=_date, error=_label(300), request_id=_code(128))
+
+
+def ownership_report_view(report: Any) -> Optional[dict]:
+    """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it."""
+    return _OWNERSHIP_REPORT(report) if isinstance(report, dict) else None
+
+
+def vin_order_view(row: Any) -> Any:
+    """A VIN report order as a dealer may see it. An ownership report order is cut to _VIN_ORDER with its result
+    through ownership_report_view; other report types are returned as they are (their result is what the app
+    shows)."""
+    if not isinstance(row, dict) or row.get("report_type") != "kredo_cartrust":
+        return row
+    out = _VIN_ORDER(row) or {}
+    out["result_data"] = ownership_report_view(row.get("result_data"))
+    return out
+
+
+def without_vendor_report(sub: dict) -> dict:
+    """A submission for its own dealership: the same record, with the ownership report through
+    ownership_report_view."""
+    reports = sub.get("reports")
+    if isinstance(reports, dict) and "kredo_cartrust" in reports:
+        sub["reports"] = {**reports, "kredo_cartrust": ownership_report_view(reports["kredo_cartrust"])}
+    return sub
+
 
 def report_orders(orders: Any, agent_id: Optional[str]) -> list:
     """The owner's vehicle reports, without who ordered or paid for them; other agents' covers removed."""

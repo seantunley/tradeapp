@@ -10,6 +10,7 @@ from pydantic import BaseModel
 import docstore
 from core import cover_expiry, notify_outbox
 from core.auth import get_current_user, is_manager
+from core.cover_view import without_vendor_report
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
@@ -426,4 +427,6 @@ async def patch_submission_identity(
     if res.matched_count == 0:
         raise HTTPException(409, "These details were just set by someone else. Refresh to see them.")
     refreshed = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if refreshed and current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
+        refreshed = without_vendor_report(refreshed)
     return {"submission": refreshed}

@@ -54,6 +54,7 @@ from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 # at the bottom of `server.py` once all these names are defined.
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
+from core.cover_view import vin_order_view
 from core.db import db
 from core.util import now_utc
 
@@ -275,7 +276,7 @@ async def order_vin_report(
     if replay:
         if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
             raise HTTPException(409, "This request was already used for a different report.")
-        return {"order": replay, "async_pending": replay.get("status") == "pending", "replayed": True}
+        return {"order": _for(current, replay), "async_pending": replay.get("status") == "pending", "replayed": True}
 
     # Dispatch to the appropriate vendor.
     result: Optional[dict[str, Any]] = None
@@ -402,7 +403,7 @@ async def order_vin_report(
     # will flip it to `completed` (PDF stamped there).
     if is_async_pending:
         row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
-        return {"order": row, "async_pending": True}
+        return {"order": _for(current, row), "async_pending": True}
 
     # Some vendors return empty payloads for VINs they don't have —
     # treat those as failed. Bimmervin /
@@ -449,7 +450,13 @@ async def order_vin_report(
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
 
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
-    return {"order": row}
+    return {"order": _for(current, row)}
+
+
+def _for(current: dict, row: Any) -> Any:
+    """An order as the caller may see it: a dealer's ownership report order without the vendor's PDF, callback,
+    links or acknowledgement (core.cover_view.vin_order_view, #390 review); admins see the row as stored."""
+    return row if current.get("role") == "admin" else vin_order_view(row)
 
 
 # ---------------------------------------------------------------------------
@@ -469,7 +476,7 @@ async def my_orders(
     if current.get("role") != "admin":
         q["user_id"] = current["id"]
     cursor = db.vin_report_orders.find(q, {"_id": 0}).sort("ordered_at", -1).limit(limit)
-    return {"orders": [r async for r in cursor]}
+    return {"orders": [_for(current, r) async for r in cursor]}
 
 
 @router.get("/vin-reports/request/{request_id}")
@@ -480,7 +487,7 @@ async def order_by_request(request_id: str, current: dict = Depends(get_current_
                                               {"_id": 0, "result_data": 0})
     if not row:
         raise HTTPException(404, "No order for this request")
-    return {"order": row}
+    return {"order": _for(current, row)}
 
 
 # ---------------------------------------------------------------------------
@@ -496,7 +503,7 @@ async def get_order(
         raise HTTPException(404, "Order not found")
     if current.get("role") != "admin" and row.get("user_id") != current["id"]:
         raise HTTPException(403, "You cannot access this order")
-    return {"order": row}
+    return {"order": _for(current, row)}
 
 
 # ---------------------------------------------------------------------------
@@ -504,7 +511,7 @@ async def get_order(
 # ---------------------------------------------------------------------------
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
-from routes.cartrust_reports import ownership_report_pdf
+from routes.cartrust_reports import NO_STORE, account_still_good, ownership_report_pdf
 from core.vin import clean_vin
 
 
@@ -526,14 +533,19 @@ async def get_order_pdf(
     # branded PDF (#390). An admin may open the original with ?original=1. No submission, so no tyre estimate or
     # recalls.
     if row.get("report_type") == "kredo_cartrust":
+        admin = current.get("role") == "admin"
         pdf_bytes = await ownership_report_pdf(
             row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
-            original=original and current.get("role") == "admin")
+            original=original and admin)
+        if not admin:  # the render can take a while: the order and the account must still be the caller's
+            again = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0, "user_id": 1})
+            if not again or again.get("user_id") != current["id"] or not await account_still_good(current):
+                raise HTTPException(403, "You cannot access this order", headers=NO_STORE)
         fn = f"ownership-report_{row.get('vin') or order_id[:8]}.pdf"
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
-            headers={"Content-Disposition": f'inline; filename="{fn}"'},
+            headers={"Content-Disposition": f'inline; filename="{fn}"', **NO_STORE},
         )
 
     try:
