@@ -42,15 +42,16 @@ export function MarketTab({ trade, sites, onOpen, columns = 4 }: {
   return (
     <View style={s.gridWrap}>
       <View style={[s.cellWrap, cell]}>
-        <Card style={s.cell}>
-          <Label size={10} accent>TU trade</Label>
-          <Text style={[heading(600), s.value, { color: t.text }]}>{trade != null ? randK(trade) : "—"}</Text>
+        {/* Every card fills its row, so the blocks line up whatever each holds (owner, 5 December 2026). */}
+        <Card style={[s.cell, s.fill]}>
+          <Label size={10} accent>TransUnion trade</Label>
+          <Text style={[heading(600), s.value, { color: t.text }]} testID="market-tu-trade">{trade != null ? randK(trade) : "—"}</Text>
         </Card>
       </View>
       {sites.map((x) => (
         <View key={x.site} style={[s.cellWrap, cell]}>
-          <Pressable onPress={() => onOpen(x)} testID={`market-${x.site}`}>
-            <Card style={s.cell}>
+          <Pressable onPress={() => onOpen(x)} testID={`market-${x.site}`} style={s.fill}>
+            <Card style={[s.cell, s.fill]}>
               <Label size={10}>{x.label}</Label>
               <Text style={[heading(600), s.value, { color: t.text }]}>{x.loading ? "…" : rand(x.price)}</Text>
               <Text style={[s.small, { color: t.accentLink }]}>
@@ -151,6 +152,7 @@ const s = StyleSheet.create({
   gridWrap: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6, rowGap: 12 },
   cellWrap: { paddingHorizontal: 6 },
   cell: { padding: 14 },
+  fill: { flexGrow: 1 },
   value: { fontSize: 20, marginTop: 6 },
   small: { ...body(400), fontSize: 12, lineHeight: 18.6 },
   tr: { flexDirection: "row" },
