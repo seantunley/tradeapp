@@ -88,7 +88,8 @@ def _refuse(reason: str, *, authenticated: bool = False) -> None:
         _verified_event("refused", reason)
     else:
         REFUSED.update(unauthenticated=REFUSED["unauthenticated"] + 1, unauthenticated_monotonic=time.monotonic())
-    if now - REFUSED["warned"] >= WARN_EVERY:
+    from core import economy
+    if now - REFUSED["warned"] >= economy.warn_every(WARN_EVERY):  # hourly in economy mode: each warning wakes the database
         REFUSED["warned"] = now
         if authenticated:
             logger.warning("origin: authenticated visitor-IP metadata refused (%s); request uses the proxy-IP fallback",

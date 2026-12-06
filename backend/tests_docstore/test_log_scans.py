@@ -888,6 +888,16 @@ def test_the_scan_comes_back_for_unfinished_work_and_otherwise_leaves_an_idle_sy
     assert come({"skipped": "another scan pass is running"}) == soon
 
 
+def test_in_economy_mode_unfinished_scan_work_comes_back_within_a_minute(monkeypatch):
+    """Coming back after five minutes would find the development database asleep (Neon suspends after five idle
+    minutes) and wake it; within a minute it is still awake from the work just done."""
+    from core import economy, job_loop, log_scans
+    monkeypatch.setattr(economy, "enabled", lambda: True)
+    base = {"coverage": {}, "rules_behind": [], "unsettled": 1, "emails_failed": 0}
+    assert log_scans.come_back_in(base) == job_loop.ACTIVITY_SETTLE_S < log_scans.SCAN_EVERY_S
+    assert log_scans.come_back_in({**base, "unsettled": 0}) is None  # nothing unfinished: sleep until a write
+
+
 def test_an_email_whose_savepoint_fails_part_way_leaves_no_finding_marked_as_sent(monkeypatch):
     """One digest covers several findings. The update of the second fails inside the savepoint: the outbox row and the
     first finding's update roll back with it, and nothing in memory says otherwise, so no finding is marked complete
