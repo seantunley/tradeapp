@@ -31,6 +31,8 @@ router = APIRouter()
 
 CARTRUST_COST_ZAR = float(os.environ.get("CARTRUST_COST_ZAR", "0"))
 CARTRUST_VIN_FEE_ZAR = 100  # standalone CarTrust VIN report, flat fee (vin_reports catalogue)
+# Shown to dealers when the vendor reports a failure; the vendor's own text goes to the log only (#386).
+OWNERSHIP_FAILED = "The ownership report couldn't be completed. Try ordering it again later."
 
 
 # Kredo/Whozhoo callback signature header — captured from a real callback
@@ -153,7 +155,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         raise HTTPException(
             400,
             "Registration number could not be determined for this submission. "
-            "Kredo CarTrust requires the license plate — please re-scan the license disc.",
+            "The ownership report needs the licence plate — please re-scan the licence disc.",
         )
 
     # Use the strongest condition rating we have available — cosmetic tends
@@ -408,6 +410,8 @@ async def kredo_cartrust_callback(request: Request):
 
     if kredo_status in ("failed", "error", "rejected"):
         # A failure never touches a completed (delivered) report, even one completed a moment ago.
+        logger.warning("cartrust_callback: vendor reported failure (sub=%s order=%s): %r", sub_id, vin_order_id,
+                       payload.get("error") or payload.get("message"))
         changed = 0
         if sub_id:
             changed += (await db.submissions.update_one(
@@ -415,18 +419,18 @@ async def kredo_cartrust_callback(request: Request):
                 {"$set": {
                     "reports.kredo_cartrust.status": "failed",
                     "reports.kredo_cartrust.failed_at": now,
-                    "reports.kredo_cartrust.error": payload.get("error") or payload.get("message"),
+                    "reports.kredo_cartrust.error": OWNERSHIP_FAILED,
                 }},
             )).matched_count
         if vin_order_id:
-            error = payload.get("error") or payload.get("message") or "Kredo reported failure"
+            error = payload.get("error") or payload.get("message") or "no reason given"
             # An order already released stays released (expired): the failure is recorded beside it (RR-29).
             changed += (await db.vin_report_orders.update_one(
                 {"id": vin_order_id, "status": "expired"}, {"$set": {"vendor_error": error, "vendor_failed_at": now}},
             )).matched_count
             changed += (await db.vin_report_orders.update_one(
                 {**order_open, "status": {"$nin": ["completed", "expired"]}},
-                {"$set": {"status": "failed", "error": error, "completed_at": now}},
+                {"$set": {"status": "failed", "error": OWNERSHIP_FAILED, "completed_at": now}},
             )).matched_count
         if not changed:
             logger.warning("cartrust_callback: failure for a completed report ignored (sub=%s order=%s)", sub_id, vin_order_id)

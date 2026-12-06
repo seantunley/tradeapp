@@ -43,7 +43,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       });
       setKredoHistory(r as KredoHistory);
     } catch (e: any) {
-      toast.error("Couldn't fetch the accident history", e, "Could not fetch accident history from Kredo.");
+      toast.error("Couldn't fetch the accident history", e, "Could not fetch the accident history.");
     } finally {
       setKredoLoading(false);
     }
@@ -141,7 +141,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const nowPopulated =
         next?.status === "completed" && next?.ownership_status === "populated";
       if (wasPending && nowPopulated) {
-        toast.success("NaTIS ownership query complete", "Kredo has finished the NaTIS owners query for this VIN — open the CarTrust report to see the current registered owner and history.");
+        toast.success("Ownership history ready", "The registered owner history for this VIN is in. Open the ownership report to see it.");
       }
       cartrustPrevRef.current = {
         status: next?.status,
@@ -216,11 +216,11 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       });
       setCartrust((r?.report as CartrustReport | null) || null);
       const msg =
-        "CarTrust ordered — Kredo is preparing your report. This can take " +
+        "Ownership report ordered. It can take " +
         "a few minutes. The report card will update automatically when it's ready.";
-      toast.success("CarTrust ordered", msg);
+      toast.success("Ownership report ordered", msg);
     } catch (e: any) {
-      toast.error("Couldn't order the CarTrust report", e, "Could not place the order.");
+      toast.error("Couldn't order the ownership report", e, "Could not place the order.");
     } finally {
       setCartrustLoading(false);
     }

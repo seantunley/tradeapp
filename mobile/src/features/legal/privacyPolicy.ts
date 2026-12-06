@@ -61,7 +61,7 @@ export const BLOCKS: Block[] = [
       "Licence disc contents: VIN, Register Number, Licence Number, Make, Model, Engine Number, Year, Expiry Date",
       "Vehicle photos uploaded by the dealer",
       "Odometer / mileage, condition notes, pricing requests",
-      "Associated owner details only where the dealer explicitly captures them for roadworthy or CarTrust reports (plate number, mileage, owner ID for CarTrust)",
+      "Associated owner details only where the dealer explicitly captures them for roadworthy or ownership reports (plate number, mileage, owner ID for ownership reports)",
     ],
   },
   { kind: "h3", text: "3.3 Billing and transaction data" },
@@ -85,7 +85,7 @@ export const BLOCKS: Block[] = [
   { kind: "h3", text: "3.5 Third-party VIN report data" },
   {
     kind: "p",
-    text: "When you order a VIN report (Outvin, Kredo CarTrust, Kredo VIN History, Land Rover OSH), we pass the VIN and (where required) plate number to the relevant vendor. The vendor returns vehicle data which we store and display to you.",
+    text: "When you order a VIN report (factory options, ownership, accident history or service history), we pass the VIN and (where required) plate number to the vehicle data provider for that report. The provider returns vehicle data which we store and display to you.",
   },
   { kind: "h3", text: "3.6 Communications" },
   {
@@ -123,9 +123,7 @@ export const BLOCKS: Block[] = [
       ["Cloudinary", "Hosting of older vehicle photos and PDF reports only (no new uploads; being moved to our own storage)", "Vehicle photos, PDF reports", "USA (Cloudinary data centres)"],
       ["Stripe", "Payment processing", "Masked card data, transaction records", "USA / EU"],
       ["Resend", "Transactional email delivery", "Email address, email content", "USA / EU"],
-      ["Kredo (Pty) Ltd", "VIN reports (CarTrust, VIN History, Vehicle Values)", "VIN, plate, make, model, year", "South Africa"],
-      ["Outvin", "VIN OEM factory decode", "VIN", "Netherlands"],
-      ["Jaguar Land Rover (OSH portal)", "Land Rover service history lookups", "VIN", "United Kingdom"],
+      ["Vehicle data providers", "VIN reports (ownership, accident history, factory options, service history) and vehicle values", "VIN, plate, make, model, year", "South Africa, Netherlands, United Kingdom"],
       ["Emergent LLM Platform (GPT, Gemini, Sora)", "Licence disc OCR, text/image generation", "Licence disc photos, make/model text", "USA"],
       ["MongoDB (via Emergent cloud infrastructure)", "Primary database", "All operational data", "Google Cloud Platform, us-central1 (Council Bluffs, Iowa, USA)"],
     ],
@@ -144,7 +142,7 @@ export const BLOCKS: Block[] = [
   { kind: "h2", text: "6. International transfers of personal information" },
   {
     kind: "p",
-    text: "Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:",
+    text: "Some of our processors (Cloudinary, Stripe, Resend, some vehicle data providers, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:",
   },
   {
     kind: "ul",

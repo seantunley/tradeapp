@@ -33,6 +33,7 @@ import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
+import { withoutSource } from "@/src/utils/dataSources";
 
 type ReportEntry = {
   id: string;
@@ -196,11 +197,11 @@ function VinReportsNewScreen() {
     const mileageNum = Math.round(Number((ctMileage || "").replace(/[,\s]/g, "")) || 0);
     if (isCartrust) {
       if (cleanedPlate.length < 4) {
-        toast.warning("Registration required", "Enter the license plate (registration number) — CarTrust needs it to pull the NaTIS record.");
+        toast.warning("Registration required", "Enter the licence plate (registration number): the ownership report needs it to find the NaTIS record.");
         return;
       }
       if (mileageNum <= 0) {
-        toast.warning("Mileage required", "Enter the current odometer reading (km) — CarTrust prints this on the report.");
+        toast.warning("Mileage required", "Enter the current odometer reading (km): it is printed on the ownership report.");
         return;
       }
     }
@@ -227,7 +228,7 @@ function VinReportsNewScreen() {
       const orderId = r?.order?.id;
       const isPending = !!r?.async_pending;
       const notice = isPending
-        ? "CarTrust order placed — Kredo delivers this report asynchronously (usually within 1–2 minutes)."
+        ? "Ownership report ordered. It usually arrives within 1–2 minutes."
         : "Report ready.";
       // Clear the form so a fresh order can be placed immediately.
       setSelectedMake("");
@@ -305,7 +306,7 @@ function VinReportsNewScreen() {
                 <View style={[styles.card, { borderColor: colors.danger + "77", backgroundColor: colors.danger + "12", marginTop: spacing.md }]}>
                   <Text style={{ color: colors.danger, fontWeight: "700", marginBottom: 6 }}>Report failed</Text>
                   <Text style={{ color: colors.text, fontSize: 13, lineHeight: 19 }}>
-                    {viewOrder.error || "The vendor returned no data for this VIN."}
+                    {withoutSource(viewOrder.error, "No data came back for this VIN.")}
                   </Text>
                 </View>
               ) : viewOrder.status === "completed" ? (
@@ -478,7 +479,7 @@ function VinReportsNewScreen() {
                   before Kredo will accept the order. */}
               {r.id === "kredo_cartrust" ? (
                 <View style={[styles.ctExtrasBox, { borderColor: colors.border, backgroundColor: colors.card + "88" }]}>
-                  <Text style={[styles.stepLabel, { marginBottom: 6 }]}>CarTrust extras (required)</Text>
+                  <Text style={[styles.stepLabel, { marginBottom: 6 }]}>Ownership report details (required)</Text>
                   <View style={{ flexDirection: "row", gap: 8 }}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.ctExtraLbl}>License plate</Text>

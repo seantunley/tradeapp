@@ -86,6 +86,10 @@ def is_mb_supported_make(make: str | None) -> bool:
     return False
 
 
+# Shown to dealers: never names the data source (#386). Details go to the log.
+MB_DOWN = "Mercedes-Benz factory data couldn't be fetched just now. Nothing was charged. Try again later."
+
+
 async def _fetch_raw(vin: str) -> dict[str, Any]:
     """Raw GET against mbtools with proper timeouts + retries.
 
@@ -260,13 +264,13 @@ async def fetch_mb_datacard(vin: str) -> dict[str, Any]:
         raw = await _fetch_raw(vin)
     except Exception as e:
         logger.exception("mbtools: raw fetch failed for VIN %s", vin)
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": MB_DOWN}
 
     if raw.get("__mbtools_status__") == "not_found":
         return {
             "status": "not_found",
             "error": (
-                "mbtools has no data on file for this VIN. This is common "
+                "No Mercedes-Benz factory data is on file for this VIN. This is common "
                 "for very new (< a few weeks) vehicles and for grey imports."
             ),
         }
@@ -275,11 +279,11 @@ async def fetch_mb_datacard(vin: str) -> dict[str, Any]:
     if not (raw.get("saCodes") or raw.get("chassis") or raw.get("vin")):
         return {
             "status": "not_found",
-            "error": "mbtools returned an empty payload for this VIN.",
+            "error": "No Mercedes-Benz factory data is on file for this VIN.",
         }
 
     try:
         return _normalise_datacard(raw)
     except Exception as e:
         logger.exception("mbtools: normalise failed for VIN %s", vin)
-        return {"status": "error", "error": f"Could not parse response: {e}"}
+        return {"status": "error", "error": MB_DOWN}

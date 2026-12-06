@@ -69,7 +69,7 @@ def _render_cartrust_pdf_from_json(cartrust_json: str, sub: dict) -> bytes:
     veh_line = " ".join(str(x) for x in [
         sub.get("year"), sub.get("make_name"), sub.get("derivative_name") or sub.get("model_name")
     ] if x)
-    story.append(Paragraph(f"CarTrust Report", h1))
+    story.append(Paragraph("Ownership Report", h1))
     story.append(Paragraph(f"{ref} · {veh_line}".strip(" ·"), small))
     if sub.get("vin"):
         story.append(Paragraph(f"VIN: {sub['vin']}", small))
@@ -78,7 +78,7 @@ def _render_cartrust_pdf_from_json(cartrust_json: str, sub: dict) -> bytes:
     # --- Sections ------------------------------------------------------
     sections = payload.get("pdf_sections") or {}
     if not sections:
-        story.append(Paragraph("No structured CarTrust sections were returned for this vehicle.", body))
+        story.append(Paragraph("No ownership report sections were returned for this vehicle.", body))
     else:
         # A4 content width ≈ 180 mm (with 15 mm margins each side).
         CONTENT_W_MM = 180
@@ -134,8 +134,8 @@ def _render_cartrust_pdf_from_json(cartrust_json: str, sub: dict) -> bytes:
     # Footer note.
     story.append(Spacer(1, 12))
     story.append(Paragraph(
-        "Source: Kredo CarTrust. TradeAPP renders every field the CarTrust "
-        "callback delivers — please contact your TradeAPP administrator if "
+        "TradeAPP shows every field the ownership report "
+        "delivers — please contact your TradeAPP administrator if "
         "any expected data is missing.",
         small,
     ))
@@ -145,7 +145,7 @@ def _render_cartrust_pdf_from_json(cartrust_json: str, sub: dict) -> bytes:
         buf, pagesize=A4,
         leftMargin=15 * mm, rightMargin=15 * mm,
         topMargin=15 * mm, bottomMargin=15 * mm,
-        title=f"CarTrust {sub.get('reference') or ''}".strip(),
+        title=f"Ownership report {sub.get('reference') or ''}".strip(),
         author="TradeAPP",
     )
     doc.build(story)

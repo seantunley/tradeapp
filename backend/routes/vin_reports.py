@@ -306,10 +306,10 @@ async def order_vin_report(
             # /api/kredo/cartrust/callback fill in the PDF once ready.
             reg = (payload.registration_number or "").strip().upper().replace(" ", "")
             if len(reg) < 4:
-                raise HTTPException(400, "Registration number is required to order a CarTrust report.")
+                raise HTTPException(400, "Registration number is required to order an ownership report.")
             mileage_val = int(payload.mileage or 0)
             if mileage_val <= 0:
-                raise HTTPException(400, "A valid mileage (km) is required to order a CarTrust report.")
+                raise HTTPException(400, "A valid mileage (km) is required to order an ownership report.")
             condition = (payload.vehicle_condition or "Used").strip() or "Used"
 
             # Build a friendly requester profile from whatever the caller
@@ -383,7 +383,7 @@ async def order_vin_report(
         error = str(getattr(e, "detail", e))
     except Exception as e:  # pragma: no cover — vendor edge cases
         logger.exception("vin_reports: vendor call failed for %s / %s", entry["id"], vin)
-        error = f"{type(e).__name__}: {e}"
+        error = "The report couldn't be completed just now. Try again later."
 
     if error is not None:
         await db.vin_report_orders.update_one(
@@ -532,13 +532,13 @@ async def get_order_pdf(
                 pdf_bytes = _b64.b64decode(pdf_b64)
             except Exception as e:
                 raise HTTPException(500, "Failed to decode the report PDF.") from None
-            fn = f"cartrust_{row.get('vin') or order_id[:8]}.pdf"
+            fn = f"ownership-report_{row.get('vin') or order_id[:8]}.pdf"
             return Response(
                 content=pdf_bytes,
                 media_type="application/pdf",
                 headers={"Content-Disposition": f'inline; filename="{fn}"'},
             )
-        raise HTTPException(500, "CarTrust PDF is not available on this order.")
+        raise HTTPException(500, "The ownership report PDF is not available on this order.")
 
     try:
         pdf_bytes = await asyncio.to_thread(_build_vin_report_pdf, row)

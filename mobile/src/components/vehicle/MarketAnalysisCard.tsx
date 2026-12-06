@@ -154,15 +154,6 @@ export function MarketAnalysisCard({
             </View>
           ) : null}
 
-          {analysis.analysis.kredo_alignment ? (
-            <View style={styles.factorsBox}>
-              <Text style={styles.factorsTitle}>KREDO ALIGNMENT</Text>
-              <Text style={styles.factorText}>
-                {analysis.analysis.kredo_alignment}
-              </Text>
-            </View>
-          ) : null}
-
           {analysis.analysis.recon_impact_zar ? (
             <Text style={styles.confidence}>
               Recon adjustment: −R {analysis.analysis.recon_impact_zar.toLocaleString()}

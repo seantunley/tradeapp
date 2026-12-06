@@ -93,6 +93,10 @@ _TOKEN_CACHE: dict[str, Any] = {"access_token": None, "expires_at": 0.0}
 _TOKEN_LOCK = asyncio.Lock()
 
 
+# Shown to dealers: never names the data source (#386). Details go to the log.
+BMW_DOWN = "BMW factory options couldn't be fetched just now. Nothing was charged. Try again later."
+
+
 async def _get_access_token(client_id: str, client_secret: str) -> str:
     """Return a valid Bimmervin JWT — either from cache or freshly issued.
 
@@ -241,13 +245,13 @@ async def fetch_bimmer_spec(
     cid = (client_id or os.getenv("BIMMERVIN_CLIENT_ID") or "").strip()
     cs = (client_secret or os.getenv("BIMMERVIN_CLIENT_SECRET") or "").strip()
     if not cid or not cs:
-        return {"status": "error", "error": "Bimmervin credentials are not configured on the server."}
+        return {"status": "error", "error": "BMW factory options aren't available right now. Nothing was ordered or charged."}
 
     try:
         token = await _get_access_token(cid, cs)
     except Exception as e:  # noqa: BLE001
         logger.warning("Bimmervin auth error: %s", e)
-        return {"status": "error", "error": f"Auth failed: {e}"}
+        return {"status": "error", "error": BMW_DOWN}
 
     try:
         async with httpx.AsyncClient(timeout=45) as http:
@@ -258,25 +262,23 @@ async def fetch_bimmer_spec(
             )
     except Exception as e:  # noqa: BLE001
         logger.warning("Bimmervin request error: %s", e)
-        return {"status": "error", "error": f"Request failed: {e}"}
+        return {"status": "error", "error": BMW_DOWN}
 
     if r.status_code == 401:
         # Token was invalidated / rotated on their side; force refresh once.
         _TOKEN_CACHE["access_token"] = None
         _TOKEN_CACHE["expires_at"] = 0.0
-        return {"status": "error", "error": "Bimmervin rejected our token — please retry."}
+        return {"status": "error", "error": BMW_DOWN}
 
     if r.status_code != 200:
-        return {
-            "status": "error",
-            "error": f"Bimmervin HTTP {r.status_code}: {r.text[:300]!r}",
-        }
+        logger.warning("Bimmervin HTTP %s: %r", r.status_code, r.text[:300])
+        return {"status": "error", "error": BMW_DOWN}
 
     try:
         data = r.json()
     except Exception as e:  # noqa: BLE001
         logger.warning("fetch_bimmer_spec: handled failure, continuing with: return {'status': 'error', 'error': f'Bimmervin returned inv", exc_info=True)
-        return {"status": "error", "error": f"Bimmervin returned invalid JSON: {e}"}
+        return {"status": "error", "error": BMW_DOWN}
 
     # The API's own status field: "success" | "select_vehicle" | "error"
     api_status = data.get("status") or ""
@@ -287,14 +289,14 @@ async def fetch_bimmer_spec(
         # error, but not a final result either.
         return {
             "status": "needs_full_vin",
-            "error": data.get("message") or "Multiple vehicles matched — supply the full 17-digit VIN.",
+            "error": "Several vehicles match this VIN. Enter the full 17-character VIN.",
             "candidates": data.get("vehicles") or [],
         }
 
     if api_status != "success" or not (data.get("vehicle_order")):
         return {
             "status": "error",
-            "error": data.get("message") or "Bimmervin returned no vehicle order data.",
+            "error": "No BMW factory order data is on file for this VIN.",
         }
 
     normalised = _normalise_vehicle_order(data)

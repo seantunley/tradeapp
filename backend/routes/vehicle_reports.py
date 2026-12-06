@@ -282,7 +282,7 @@ async def order_submission_report(
             if spec.get("status") != "ok":
                 raise HTTPException(
                     502,
-                    spec.get("error") or "Could not fetch JLR service history — please try again.",
+                    spec.get("error") or "Could not fetch the service history — please try again.",
                 )
             # Mirror onto the submission so PDF / other future consumers can
             # find the payload without going through the report_orders row.

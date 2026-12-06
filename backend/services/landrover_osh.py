@@ -257,9 +257,8 @@ def parse_osh_home_page(html: str, vin: str) -> dict:
         return {
             "status": "error",
             "error": (
-                "JLR OSH returned no structured data for this VIN — the "
-                "vehicle may not be in their South African service database "
-                "or the page structure changed."
+                "No service history was found for this VIN — the vehicle may not "
+                "be in the South African service records yet."
             ),
         }
 
@@ -303,7 +302,7 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa", 
     except asyncio.TimeoutError:
         logger.warning("JLR service-history lookup timed out after %ss for vin=%s", _TOTAL_TIMEOUT_SEC, (vin or "")[:3] + "...")
         return {"status": "error",
-                "error": "JLR's service-history site took too long to respond. Please try again in a few minutes."}
+                "error": "The service history took too long to come back. Please try again in a few minutes."}
 
 
 async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
@@ -430,7 +429,7 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                     logger.warning("JLR OSH no result page (URL=%s) body=%r", result_url, body_txt)
                     return {
                         "status": "error",
-                        "error": "JLR's service-history site didn't return a result for this VIN. Please try again later.",
+                        "error": "No service history came back for this VIN. Please try again later.",
                     }
 
                 html = await page.content()
