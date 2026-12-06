@@ -75,6 +75,9 @@ NOT_AUDITED = {
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease"}
+# Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
+# metadata (who, when, which version, size) is still recorded on insert and delete.
+AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$)", re.I)
 MAX_VALUE_CHARS = 2000
@@ -210,6 +213,9 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
     if collection in NOT_AUDITED:
         return []
+    omit = AUDIT_OMIT_FIELDS.get(collection)
+    if omit:
+        pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]
     try:
         if len(pairs) > BULK_THRESHOLD:
             ids = [_doc_id(b or a) for b, a in pairs]

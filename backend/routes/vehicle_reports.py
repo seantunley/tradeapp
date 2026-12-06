@@ -23,7 +23,7 @@ from core.tenancy import owns, write_guard
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()
-REPORT_PDF_VERSION = "2026-12-05"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
+REPORT_PDF_VERSION = "2026-12-06"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
 
 
 # Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
@@ -420,19 +420,25 @@ async def download_report_pdf(
         sub = cover_view.for_cover_agent(sub, current["id"])
         order = cover_view.report_orders([order], current["id"])[0]
 
+    async def allowed(s: dict) -> bool:  # still allowed, and still the same audience, when the copy is stored
+        return await _can_access_submission(s, current) and await owns(current, s) == owner
+
     try:
-        # Stored on the car's record, versioned, per audience (#383): an agent's copy is built from, and kept apart
-        # as, their own allowlisted view, so the owner's copy is never served to them.
+        # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned, per audience (#383): an agent's copy
+        # is built from, and kept apart as, their own allowlisted view, so the owner's copy is never served to them.
         pdf_bytes = await stored_pdf(
-            sub, f"report:{report_type}", audience(owner, current), fingerprint(REPORT_PDF_VERSION, sub=sub, order=order),
-            requested_by=current, build=lambda: _build_report_pdf(sub, order))
-    except Exception as e:
+            sub_id, f"report:{report_type}", audience(owner, current), fingerprint(REPORT_PDF_VERSION, sub=sub, order=order),
+            lambda: _build_report_pdf(sub, order), requested_by=current, allowed=allowed)
+    except HTTPException:
+        raise
+    except Exception:
         logger.exception("Report PDF generation failed")
-        raise HTTPException(500, f"Failed to generate report PDF: {e}")
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
 
     filename = f"{report_type}_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={"Content-Disposition": f'inline; filename="{filename}"',
+                 "Cache-Control": "private, no-store, max-age=0"},
     )
