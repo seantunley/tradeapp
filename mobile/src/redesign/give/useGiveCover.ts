@@ -26,7 +26,7 @@ export async function loadGive(signal: AbortSignal, visit: boolean) {
 }
 
 export function useGiveCover() {
-  const { data, error, loading, reload } = useScopedLoad(loadGive);
+  const { data, error, loading, reload } = useScopedLoad(loadGive, { watch: true }); // a new car shows without a refresh (#332)
   const lists = data?.lists;
   const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");

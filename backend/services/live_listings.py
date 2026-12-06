@@ -15,10 +15,11 @@ confirmation that reading these sites is permitted.
 """
 from __future__ import annotations
 
-from typing import NamedTuple, Optional
+from typing import Callable, NamedTuple, Optional
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -32,6 +33,9 @@ from services.live_listings_net import Busy, SiteUnavailable
 
 SOURCES = ("autotrader", "webuycars", "carscoza")
 SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
+# Sites TradeAPP never reads: Cars.co.za refuses requests from our servers (403 from Railway, 5 December 2026), and
+# getting round that would evade its access control. The app opens its search in the in-app browser instead (#341).
+LINK_ONLY = frozenset({"carscoza"})
 MAX_PAGES = 3          # up to ~75 listings per site; enough for a summary, light on the sites
 MAX_ROWS = 25 * MAX_PAGES  # per site, after the pages are put together
 MAX_SEARCHES_IN_FLIGHT = 12  # fresh site searches running at once, all users: more wait for a cached answer
@@ -46,6 +50,9 @@ _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
 _inflight: dict[tuple, asyncio.Task] = {}
 _waiters: dict[tuple, int] = {}  # callers awaiting each in-flight search: the last to leave cancels it
 _failed: dict[tuple, tuple[float, str]] = {}  # key: (when, message)
+# Each fresh, validated site read is handed here (source, make, model, criteria, listings, submission_id, complete=): the
+# vehicle market database sets it at start-up (services.market_listings.start, #345). It must not raise or block.
+on_fresh_read: Optional[Callable[..., None]] = None
 
 
 def enabled() -> bool:
@@ -183,7 +190,8 @@ def autotrader_url(make: str, model: str, c: Criteria, page: int = 1) -> str:
     return f"https://www.autotrader.co.za/cars-for-sale/{_slug(make)}/{_slug(model)}?{urlencode(qs)}"
 
 
-def parse_autotrader(html: str) -> tuple[list[dict], int, int]:
+def parse_autotrader(html: str, exact: bool = False) -> tuple[list[dict], Optional[int], int]:
+    """(listings, the site's total, pages). exact=True: the total is None when the site gave none (no fallback)."""
     marker = "SearchPageView(), "
     i = html.find(marker)
     if i < 0:
@@ -213,23 +221,26 @@ def parse_autotrader(html: str) -> tuple[list[dict], int, int]:
                         note="Certified pre-owned" if r.get("isCertifiedUsedCar") else None)
 
     out = _rows(res.get("results"), build)
-    return out, _count(res.get("resultCount"), len(out)), _count(res.get("pageCount"), 1)
+    return out, _count(res.get("resultCount"), None if exact else len(out)), _count(res.get("pageCount"), 1)
 
 
-def _count(v, default: int) -> int:
+def _count(v, default: Optional[int]) -> Optional[int]:
     n = _amount(v, 0, 1_000_000)
     return default if n is None else n
 
 
-async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
-    listings, total, pages = [], 0, 1
+# Each site fetcher returns (listings, total, exact): exact = the total is the site's own figure on every page read,
+# not a fallback count of what was parsed. Only then can a read be shown to cover all of the site's results.
+async def _autotrader(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
+    listings, total, pages, exact = [], 0, 1, True
     page = 1
     while page <= min(pages, MAX_PAGES) and len(listings) < MAX_ROWS:
         html = (await net.fetch("autotrader", "GET", autotrader_url(make, model, c, page))).decode("utf-8", "replace")
-        got, total, pages = parse_autotrader(html)
+        got, total, pages = parse_autotrader(html, exact=True)
+        exact = exact and total is not None
         listings += got
         page += 1
-    return listings, total
+    return listings, len(listings) if total is None else total, exact
 
 
 # ---- WeBuyCars: the JSON search service its own page calls ----
@@ -244,7 +255,8 @@ def webuycars_url(make: str, model: str, c: Criteria) -> str:
     return "https://www.webuycars.co.za/buy-a-car?" + urlencode(qs)
 
 
-def parse_webuycars(data: dict) -> tuple[list[dict], int]:
+def parse_webuycars(data: dict, exact: bool = False) -> tuple[list[dict], Optional[int]]:
+    """(listings, the site's total). exact=True: the total is None when the site gave none (no fallback)."""
     if not isinstance(data, dict) or not isinstance(data.get("data"), list):
         raise SiteUnavailable("WeBuyCars search returned an unexpected shape")
 
@@ -264,10 +276,10 @@ def parse_webuycars(data: dict) -> tuple[list[dict], int]:
 
     out = _rows(data["data"], build)
     total = data.get("total")
-    return out, _count(total.get("value") if isinstance(total, dict) else total, len(out))
+    return out, _count(total.get("value") if isinstance(total, dict) else total, None if exact else len(out))
 
 
-async def _webuycars(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
+async def _webuycars(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
     body = {"to": 0, "size": 25 * MAX_PAGES, "filter_type": "all", "q": "", "Make": [make], "Model": [model],
             "Year_Gte": c.year_from, "Year_Lte": c.year_to}
     if c.fuel:
@@ -278,7 +290,8 @@ async def _webuycars(make: str, model: str, c: Criteria) -> tuple[list[dict], in
         data = json.loads(raw)
     except ValueError as e:
         raise SiteUnavailable("WeBuyCars answered with something that isn't JSON") from e
-    return parse_webuycars(data)
+    listings, total = parse_webuycars(data, exact=True)
+    return listings, len(listings) if total is None else total, total is not None
 
 
 # ---- Cars.co.za: Next.js search page; results in __NEXT_DATA__ ----
@@ -322,7 +335,8 @@ def parse_carscoza(html: str) -> tuple[list[dict], int]:
 
 
 async def _carscoza(make: str, model: str, c: Criteria) -> tuple[list[dict], int]:
-    # Its totalPages is a zero-based last index, so page until we have them all (or hit MAX_PAGES).
+    # Its totalPages is a zero-based last index, so page until we have them all (or hit MAX_PAGES). No `exact`: its
+    # total falls back to what was parsed, so a Cars.co.za read is never taken as covering every result.
     listings: list[dict] = []
     total, page = 1, 1
     while len(listings) < min(total, MAX_ROWS) and page <= MAX_PAGES:
@@ -397,8 +411,10 @@ def _remember(key, fetched: dict) -> None:
         _cache.popitem(last=False)
 
 
-async def _fetch(source: str, make: str, model: str, c: Criteria) -> dict:
-    listings, total = await asyncio.wait_for(_FETCH[source](make, model, c), DEADLINE_S)
+async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id: Optional[str] = None) -> dict:
+    got = await asyncio.wait_for(_FETCH[source](make, model, c), DEADLINE_S)
+    fetched_at = time.time()  # when the site answered: the observation's time, whenever it is stored
+    listings, total, exact = got[0], got[1], len(got) > 2 and got[2] is True
     read = listings[:MAX_ROWS]  # the cap applies to the site as a whole, after its pages are put together
     unique = list({x["url"]: x for x in read}.values())  # the advert link is its identity; repeats count once
     left_out = {"duplicate": len(read) - len(unique), "other_vehicle": 0, "year": 0, "fuel_or_gearbox": 0}
@@ -412,21 +428,34 @@ async def _fetch(source: str, make: str, model: str, c: Criteria) -> dict:
             left_out["fuel_or_gearbox"] += 1
         else:
             kept.append({**x, "verified": criteria_verified(x, c)})
+    if on_fresh_read is not None:
+        try:  # storing is best effort: it never costs the dealer this answer
+            # complete: authoritative proof that an advert missing from this read is missing from the site. The
+            # site's own total (not a fallback count), every one of its results read and parsed (a malformed or
+            # unlinked row is dropped by the parser, so the count falls short), and none of them another vehicle.
+            complete = exact and len(read) == total and left_out["other_vehicle"] == 0
+            on_fresh_read(source, make, model, c, kept, submission_id, complete=complete, observed_at=fetched_at)
+        except Exception:
+            logging.getLogger(__name__).exception("A fresh %s read could not be handed to storage", source)
     # The site's own total is reported as the site gave it; what we read, kept and left out is said beside it.
     return {"listings": kept, "total_on_site": total, "read": len(read), "left_out": left_out,
-            "fetched_at": time.time()}
+            "fetched_at": fetched_at}
 
 
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
-                 dealership_id: Optional[str] = None) -> dict:
+                 dealership_id: Optional[str] = None, submission_id: Optional[str] = None) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them and for our
     derivative. Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
     url = _SEARCH_URL[source](make, model, c)
     down = {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url}
+    if source in LINK_ONLY:  # never read: the dealer opens the site's own search (owner's decision, #341)
+        return {**down, "status": "link", "message": f"{SITE_NAMES[source]}'s results open on their own site."}
     if not enabled():
-        return {**down, "status": "disabled", "message": f"Open the search on {SITE_NAMES[source]}."}
+        return {**down, "status": "disabled", "message": "Live listings are switched off on this server "
+                f"(LIVE_LISTINGS_ENABLED). Open the search on {SITE_NAMES[source]} instead."}
     key = (source, make.lower(), model.lower(), c)
     fetched = _cached(key)
+    cached = fetched is not None  # an answer from the 30-minute cache: fetched_at says when the site was read
     if fetched is None:
         failed = _failed.get(key)
         if failed and time.monotonic() - failed[0] < FAILED_TTL_S:  # just failed: don't hammer the site
@@ -437,7 +466,7 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                 if len(_inflight) >= MAX_SEARCHES_IN_FLIGHT:  # admission before any work is started
                     raise Busy("Live listings are busy. Please try again shortly.")
                 net.charge_search(user_id or "anonymous", dealership_id)
-                task = _inflight[key] = asyncio.ensure_future(_fetch(source, make, model, c))
+                task = _inflight[key] = asyncio.ensure_future(_fetch(source, make, model, c, submission_id))
                 task.add_done_callback(lambda _t, k=key: _inflight.pop(k, None))
             _waiters[key] = _waiters.get(key, 0) + 1
             try:
@@ -457,7 +486,10 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         except asyncio.CancelledError:
             raise
         except Exception as e:  # a site's failure (refusal, timeout, odd page) must never become a 500
-            reason = "it took too long" if isinstance(e, asyncio.TimeoutError) else "its page couldn't be read"
+            # A refusal (403/429/503, often bot protection on datacenter IPs) is told apart from a changed page.
+            refused = isinstance(e, SiteUnavailable) and re.search(r"answered (403|429|503)|resting", str(e))
+            reason = ("it took too long" if isinstance(e, asyncio.TimeoutError)
+                      else "the site refused our request" if refused else "its page couldn't be read")
             message = f"Couldn't read {SITE_NAMES[source]}'s results right now ({reason})."
             _failed[key] = (time.monotonic(), message)
             while len(_failed) > CACHE_MAX:
@@ -466,6 +498,6 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     listings = [{**x, "exact": matches_derivative(x["variant"], derivative)} for x in fetched["listings"]]
     return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
             "total_on_site": fetched["total_on_site"], "read": fetched.get("read"),
-            "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"],
+            "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"], "cached": cached,
             "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
             "listings": sorted(listings, key=lambda x: (not x["exact"], x["price"] or 0))}

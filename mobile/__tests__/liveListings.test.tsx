@@ -77,6 +77,23 @@ describe("live listings results", () => {
     expect(screen.getByTestId("live-listings-open-site")).toBeTruthy();
   });
 
+  test("switched off on the server: says so and offers the site, with no pointless retry", async () => {
+    mockApiFetch.mockResolvedValue({ status: "disabled", site: "AutoTrader", search_url: "https://at/x",
+      message: "Live listings are switched off on this server (LIVE_LISTINGS_ENABLED). Open the search on AutoTrader instead." });
+    await render(<LiveListingsResults site="autotrader" {...props} />);
+    expect(await screen.findByText(/switched off on this server/)).toBeTruthy();
+    expect(screen.getByTestId("live-listings-open-site")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+  });
+
+  test("the car being viewed is sent, so its search can be re-checked (#345)", async () => {
+    mockApiFetch.mockReset();
+    mockApiFetch.mockResolvedValue(OK);
+    await render(<LiveListingsResults site="carscoza" {...props} submissionId="sub-1" />);
+    await screen.findAllByTestId("live-listings-row");
+    expect(mockApiFetch.mock.calls[0][0]).toContain("submission_id=sub-1");
+  });
+
   test("no year means no search", async () => {
     await render(<LiveListingsResults site="webuycars" {...props} year={null} />);
     expect(screen.getByText(/no make, model or year/)).toBeTruthy();
@@ -139,5 +156,33 @@ describe("live listings: review hardening (PR #60)", () => {
     expect(await screen.findByText(/Network request failed/)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("live-listings-open-site"));
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://www.cars.co.za/usedcars/");
+  });
+});
+
+describe("view on site (#341)", () => {
+  const WebBrowser = require("expo-web-browser");
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+    WebBrowser.openBrowserAsync.mockClear();
+  });
+
+  test("Cars.co.za is link-only: no results or retry, its own search opens in the in-app browser", async () => {
+    const url = "https://www.cars.co.za/usedcars/?make_model=Suzuki%5BJimny%5D&year=2018-2026";
+    mockApiFetch.mockResolvedValue({ status: "link", site: "Cars.co.za", search_url: url });
+    await render(<LiveListingsResults site="carscoza" {...props} />);
+    await fireEvent.press(await screen.findByTestId("live-listings-view-on-site"));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(url);
+    expect(screen.getByTestId("live-listings-link-only")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+    expect(screen.queryByTestId("live-listings-results")).toBeNull();
+  });
+
+  test("a site that is read keeps its results and adds View on site", async () => {
+    const url = "https://www.autotrader.co.za/cars-for-sale/toyota/corolla";
+    mockApiFetch.mockResolvedValue({ ...OK, site: "AutoTrader", search_url: url });
+    await render(<LiveListingsResults site="autotrader" {...props} />);
+    await fireEvent.press(await screen.findByTestId("live-listings-view-on-site"));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(url);
+    expect(screen.getByTestId("live-listings-results")).toBeTruthy();
   });
 });

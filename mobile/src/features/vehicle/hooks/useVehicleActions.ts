@@ -7,8 +7,7 @@ import type { ReportOrder } from "@/src/types/vehicle";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
-import { formatZAR, parseRand } from "@/src/utils/format";
-import { resolvePhoto, confirmAsync } from "@/src/utils/vehicle-detail";
+import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScan } from "@/src/features/scan/discScan";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
@@ -16,7 +15,7 @@ import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicle
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
 import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 
-/** CarTrust viewer, admin pricing and declining, and the AI tools. */
+/** CarTrust viewer, admin declining, and the AI tools. A car is valued at its TransUnion trade value (#331). */
 export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData>) {
   const owner = useAuth().user?.id;
   const {
@@ -26,14 +25,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     router,
     sub,
     setSub,
-    setPriceModal,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    changeCommentInput,
-    setChangeCommentInput,
-    setSubmittingPrice,
     setAnalysing,
     setEstimatingTyres,
     setDeclineModal,
@@ -217,52 +208,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     if (legacy.length === 0) return null;
     return legacy.reduce((a, b) => a + b, 0) / legacy.length;
   }, [sub]);
-  const handleOfferPrice = async () => {
-    const price = parseRand(priceInput) ?? NaN;
-    if (isNaN(price) || price <= 0) {
-      toast.warning("Invalid price", "Please enter a valid price");
-      return;
-    }
-    // Price UPDATES require a rationale comment (backend enforces this
-    // too, but stopping the request client-side gives a nicer error
-    // than a 400).
-    if (sub?.status === "priced" && changeCommentInput.trim().length < 3) {
-      toast.warning("Reason required", "Please tell the dealer why the offer has changed. This will be logged in the price history.");
-      return;
-    }
-    // Two-step confirmation: the "Confirm Price" button in the modal is
-    // the FIRST step; this final confirmation is the explicit second step
-    // so admins can't accidentally submit a wrong number.
-    const vehicleLabel = `${sub?.year ?? ""} ${sub?.make_name ?? ""} ${sub?.derivative_name || sub?.model_name || ""}`.trim();
-    const ok = await confirmAsync(
-      "Confirm price",
-      `Offer ${formatZAR(price)} for ${vehicleLabel}?\n\nThis will be shown to the dealer immediately.`,
-      "Confirm price",
-    );
-    if (!ok) return;
-
-    setSubmittingPrice(true);
-    try {
-      await apiFetch(`/api/admin/submissions/${id}/price`, {
-        method: "POST",
-        body: JSON.stringify({
-          price,
-          notes: notesInput.trim() || null,
-          change_comment: changeCommentInput.trim() || null,
-        }),
-      });
-      const refreshed = await apiFetch(`/api/submissions/${id}`);
-      setSub(refreshed.submission);
-      setPriceModal(false);
-      setPriceInput("");
-      setNotesInput("");
-      setChangeCommentInput("");
-    } catch (e: any) {
-      toast.error("Couldn't save the price", e);
-    } finally {
-      setSubmittingPrice(false);
-    }
-  };
   const handleDeclineOffer = async () => {
     if (!sub) return;
     setDeclining(true);
@@ -404,7 +349,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     openCartrust,
     carouselPhotos,
     averageRating,
-    handleOfferPrice,
     handleDeclineOffer,
     handleMarketAnalysis,
     handleTyreEstimate,

@@ -8,6 +8,7 @@ import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type R
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
+import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
@@ -74,7 +75,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
   } = prev;
   const submitInFlight = useRef(false);
   const submitKey = useRef<string | null>(null);
-  const performSubmit = async () => {
+  const performSubmit = async (tuQuoteId: string | null = null) => {
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
@@ -190,6 +191,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           // The redesigned Submit (#211) passes seekingCover: every car there comes in through Get cover. Only that
           // screen sets it, so the legacy and admin forms are unchanged whatever the build's flag (#239).
           seeking_cover: seekingCover || params.intent === "cover",
+          // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
+          ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
         }),
       });
       // If this submission originated from a saved draft, delete the draft now
@@ -229,6 +232,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       setSubmitting(false);
       setSubmittedModalOpen(true);
     } catch (e: any) {
+      // The TransUnion value the dealer accepted can't be used (409, #331): forget the kept quotes, so going back to
+      // the last step looks the car up again instead of offering the refused one.
+      if (e?.status === 409 && tuQuoteId) forgetQuotes();
       // FastAPI 422 returns `detail: [{loc, msg, type, ctx}, ...]` — an
       // array of objects. `apiFetch` passes that to `new Error(detail)`
       // which stringifies via Array.prototype.toString() -> every item
@@ -364,12 +370,13 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     return code ? String(code) : null;
   }, [manualEntry, derivative, options.derivative_mm_codes]);
 
-  /** Submit: check the form, then send it. */
-  const handleSubmit = () => {
+  /** Submit: check the form, then send it, with the TransUnion quote the dealer accepted (#331), if any. */
+  const handleSubmit = (tuQuoteId?: unknown) => {
     const err = validate();
     if (err) { setError(err); return; }
     setError(null);
-    performSubmit();
+    // Older screens pass this straight to onPress, so the press event can arrive here: only a string is a quote.
+    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null);
   };
 
   return {

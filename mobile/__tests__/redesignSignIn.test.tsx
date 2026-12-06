@@ -54,7 +54,7 @@ describe("redesigned sign-in", () => {
     await act(async () => { tap("login-submit-button"); tap("login-submit-button"); }); // before the button re-renders disabled
     expect(mockAuth.login).toHaveBeenCalledTimes(1);
     await finish();
-    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled(); // signed in: the root layout navigates (#337)
   });
 
   test("the passkey can't start while a password sign-in is in flight", async () => {
