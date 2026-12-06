@@ -266,7 +266,7 @@ def _refuse_unconfigured() -> None:
     if not _warned_unconfigured:
         _warned_unconfigured = True
         logger.warning("cartrust_callback: neither KREDO_CALLBACK_SECRET nor KREDO_API_KEY is set; callbacks refused (503)")
-    raise HTTPException(503, "CarTrust callbacks are not configured on this server")
+    raise HTTPException(503, "Ownership report callbacks are not configured on this server")
 
 
 # Accepted callbacks, remembered so the same signed delivery is applied once (#185). A timestamp passes while within
@@ -580,7 +580,7 @@ async def kredo_cartrust_callback(request: Request):
         ip = governance.request_ip(request)  # the address our proxy saw, never a caller-supplied header
         if ip not in allowed:  # an unknown address fails closed
             logger.warning("cartrust_callback: refused from %s, not in KREDO_CALLBACK_IPS", ip or "unknown")
-            raise HTTPException(403, "This address may not send CarTrust callbacks.")
+            raise HTTPException(403, "This address may not send ownership report callbacks.")
     if _callback_secret() is None and not _learn_mode():
         _refuse_unconfigured()
     declared = request.headers.get("content-length") or ""  # always sent: server.py refuses a chunked body
