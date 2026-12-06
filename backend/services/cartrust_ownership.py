@@ -279,6 +279,56 @@ def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any
     return result
 
 
+_OWNER_ROW = re.compile(
+    r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
+    re.I | re.M,
+)
+
+# Lines of the vendor's PDF that carry its name, links or page numbers: never printed on TradeAPP's report (#390).
+_VENDOR_LINE = re.compile(
+    r"kredo|car\s*trust|whozhoo|lightstone|outvin|bimmervin|mb\s*tools|https?://|www\.|powered\s+by", re.I)
+_PAGE_NUMBER = re.compile(r"^(page\s+)?\d+\s*(of|/)\s*\d+$|^page\s+\d+$", re.I)
+_NOT_DATA = re.compile(r"(important\s+)?(disclaimer|terms|contact us|about us)\b", re.I)  # the vendor's own legal text
+_HEAVY_FONT = re.compile(r"bold|black|heavy", re.I)
+
+
+def _pdf_extract_sections(pdf_bytes: bytes) -> list[dict[str, Any]]:
+    """The vendor PDF's text as ``[{"heading", "lines"}]`` for TradeAPP's own ownership report (#390), with the
+    vendor's name, links, page numbers and disclaimer left out.
+
+    A heading is a short line, without digits or a colon, set in bold or in a larger type than the body text. A
+    heading-like line straight after a heading (a table's column header) stays in that heading's section. Lines
+    before the first heading go under "Report details". Never raises: an unreadable PDF gives ``[]``.
+    """
+    try:
+        import io as _io
+        import pdfplumber
+        with pdfplumber.open(_io.BytesIO(pdf_bytes)) as pdf:
+            lines = [ln for page in pdf.pages[:20] for ln in page.extract_text_lines()]
+    except Exception:
+        logger.warning("ownership report: the stored vendor PDF could not be read; its sections are left out",
+                       exc_info=True)
+        return []
+    sizes = [round(c["size"]) for ln in lines for c in ln.get("chars", []) if c["text"].strip()]
+    body_size = max(set(sizes), key=sizes.count) if sizes else 0
+    sections: list[dict[str, Any]] = []
+    for ln in lines:
+        text = re.sub(r"\s+", " ", ln.get("text") or "").strip()
+        if not text or _VENDOR_LINE.search(text) or _PAGE_NUMBER.match(text):
+            continue
+        chars = [c for c in ln.get("chars", []) if c["text"].strip()]
+        styled = bool(chars) and all(_HEAVY_FONT.search(c.get("fontname") or "") or c["size"] > body_size + 1
+                                     for c in chars)
+        after_heading = bool(sections) and not sections[-1]["lines"]
+        if styled and len(text) <= 60 and not re.search(r"[\d:]", text) and not after_heading:
+            sections.append({"heading": text, "lines": []})
+            continue
+        if not sections:
+            sections.append({"heading": "Report details", "lines": []})
+        sections[-1]["lines"].append(text)
+    return [s for s in sections if s["lines"] and not _NOT_DATA.match(s["heading"])]
+
+
 def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
     """Fallback: scrape the CarTrust PDF text for owner count, last
     ownership-change date, AND the full per-owner timeline. Kredo
@@ -323,16 +373,12 @@ def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
     # first "  " gap) as the name — Kredo hides the ID column value
     # with the literal "[HIDDEN]" marker.
     #
-    # Line shape examples:
+    # Line shape examples (_OWNER_ROW):
     #   TRADEAPP WHOLESALE (PTY) LTD [HIDDEN] CURRENT OWNER 14/04/2026
-    #   MAZARURA [HIDDEN] PREVIOUS OWNER 25/11/2020
-    row_re = re.compile(
-        r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
-        re.I | re.M,
-    )
+    #   SMITH [HIDDEN] PREVIOUS OWNER 25/11/2020
     timeline: list[dict[str, Any]] = []
     today = datetime.now().date().isoformat()
-    for m in row_re.finditer(text):
+    for m in _OWNER_ROW.finditer(text):
         name = (m.group("name") or "").strip().rstrip(",").strip()
         # Clean up double whitespace + odd unicode.
         name = re.sub(r"\s+", " ", name)

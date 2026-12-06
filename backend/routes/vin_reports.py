@@ -504,12 +504,14 @@ async def get_order(
 # ---------------------------------------------------------------------------
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
+from routes.cartrust_reports import ownership_report_pdf
 from core.vin import clean_vin
 
 
 @router.get("/vin-reports/{order_id}/pdf")
 async def get_order_pdf(
     order_id: str,
+    original: bool = False,
     current: dict = Depends(get_user_flexible),
 ):
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
@@ -520,25 +522,19 @@ async def get_order_pdf(
     if (row.get("status") or "") != "completed":
         raise HTTPException(400, "Report is not ready yet.")
 
-    # CarTrust is a vendor-hosted PDF — Kredo delivers a fully-formatted
-    # NaTIS report we cannot recreate. Serve those bytes directly rather
-    # than the local ReportLab builder.
+    # The ownership report: always TradeAPP's own render of the stored vendor PDF and JSON, never the vendor's
+    # branded PDF (#390). An admin may open the original with ?original=1. No submission, so no tyre estimate or
+    # recalls.
     if row.get("report_type") == "kredo_cartrust":
-        rd = row.get("result_data") or {}
-        pdf_b64 = rd.get("pdf_b64")
-        if pdf_b64:
-            import base64 as _b64
-            try:
-                pdf_bytes = _b64.b64decode(pdf_b64)
-            except Exception as e:
-                raise HTTPException(500, "Failed to decode the report PDF.") from None
-            fn = f"ownership-report_{row.get('vin') or order_id[:8]}.pdf"
-            return Response(
-                content=pdf_bytes,
-                media_type="application/pdf",
-                headers={"Content-Disposition": f'inline; filename="{fn}"'},
-            )
-        raise HTTPException(500, "The ownership report PDF is not available on this order.")
+        pdf_bytes = await ownership_report_pdf(
+            row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
+            original=original and current.get("role") == "admin")
+        fn = f"ownership-report_{row.get('vin') or order_id[:8]}.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{fn}"'},
+        )
 
     try:
         pdf_bytes = await asyncio.to_thread(_build_vin_report_pdf, row)

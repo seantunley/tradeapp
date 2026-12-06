@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pdf_documents.cartrust import _render_cartrust_pdf_from_json
+from pdf_documents.cartrust import render_ownership_report
 from services.cartrust_ownership import _derive_ownership_status, _derive_ownership_summary, _pdf_extract_ownership_summary, _pdf_has_ownership_rows
 
 from core.auth import get_current_user, get_user_flexible
@@ -146,9 +146,35 @@ async def kredo_cartrust_status(
     return {"status": report.get("status", "unknown"), "report": report}
 
 
+async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) -> bytes:
+    """TradeAPP's ownership report from a stored result (a submission's report, or a VIN order's ``result_data``),
+    rendered from the stored vendor PDF and callback JSON (#390). ``original`` (admins only, checked by the caller)
+    returns the vendor's own PDF instead. 404 when neither is stored."""
+    vendor_pdf: Optional[bytes] = None
+    if report.get("pdf_b64"):
+        try:
+            vendor_pdf = _base64.b64decode(report["pdf_b64"])
+        except Exception:
+            logger.warning("cartrust: stored pdf_b64 is corrupt; rendering from the callback JSON only")
+    if original:
+        if not vendor_pdf:
+            raise HTTPException(404, "The original PDF is not stored for this report.")
+        return vendor_pdf
+    ct_raw = (report.get("callback_payload") or {}).get("cartrust_json")
+    if not vendor_pdf and not ct_raw:
+        raise HTTPException(404, "This ownership report has no stored data. Please order it again.")
+    try:
+        return await asyncio.to_thread(render_ownership_report, sub, ct_raw, vendor_pdf)
+    except Exception:
+        logger.exception("cartrust: ownership report render failed")
+        raise HTTPException(500, "The ownership report could not be built. Please try again; if it keeps failing, "
+                                 "contact TradeAPP.") from None
+
+
 @router.get("/kredo/cartrust/pdf/{submission_id}")
 async def kredo_cartrust_pdf(
     submission_id: str,
+    original: bool = False,
     current: dict = Depends(get_user_flexible),
 ):
     """Stream the CarTrust PDF back to authorised callers.
@@ -168,9 +194,14 @@ async def kredo_cartrust_pdf(
         CALLBACK JSON (Owner history / previous owners, "Requested
         By" metadata, Mileage-over-time timeline). Rendering only
         from the JSON silently dropped those sections on FB-000154.
-      * Aug 2026 (v3, current) — Prefer Kredo's PDF (the richest
+      * Aug 2026 (v3) — Prefer Kredo's PDF (the richest
         source of truth), and only fall back to the locally-rendered
         PDF if the stored bytes are missing or corrupt.
+      * Dec 2026 (v4, current, #390) — Dealers never receive Kredo's
+        branded PDF. Always TradeAPP's own report: every section read
+        from the stored Kredo PDF's text and the callback JSON, plus
+        the car's tyre estimate and recalls when they have been run.
+        An admin may open Kredo's original with ``?original=1``.
 
     Dealers may only read their own dealership's PDFs; admins may read
     any.
@@ -184,6 +215,7 @@ async def kredo_cartrust_pdf(
             "make_name": 1, "model_name": 1, "derivative_name": 1,
             "year": 1, "mileage": 1, "vin": 1, "colour": 1,
             "reports.kredo_cartrust": 1,
+            "tyre_estimate": 1, "vehicle_insights": 1,
         },
     )
     if not sub:
@@ -195,35 +227,7 @@ async def kredo_cartrust_pdf(
     if not report or report.get("status") != "completed":
         raise HTTPException(404, "No completed ownership report for this submission")
 
-    # v3: Prefer Kredo's own PDF — it contains sections (Owner history,
-    # Requested-By metadata, Mileage-over-time) that the callback JSON
-    # doesn't expose.
-    pdf_bytes: Optional[bytes] = None
-    pdf_b64 = report.get("pdf_b64")
-    if pdf_b64:
-        try:
-            pdf_bytes = _base64.b64decode(pdf_b64)
-        except Exception:
-            logger.warning("cartrust: stored pdf_b64 is corrupt for %s, will try JSON render", submission_id)
-            pdf_bytes = None
-
-    # Fallback — render from JSON if Kredo's PDF bytes aren't stored
-    # or failed to decode.  This is intentionally a fallback because
-    # the JSON is a subset of what Kredo prints.
-    if pdf_bytes is None:
-        ct_raw = ((report.get("callback_payload") or {}).get("cartrust_json"))
-        if ct_raw:
-            try:
-                pdf_bytes = _render_cartrust_pdf_from_json(ct_raw, sub)
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("cartrust: local PDF render failed for %s: %s", submission_id, exc)
-
-    if pdf_bytes is None:
-        raise HTTPException(
-            404,
-            "PDF bytes missing — report may have been ordered before PDF hosting was enabled. Please re-order.",
-        )
-
+    pdf_bytes = await ownership_report_pdf(report, sub, original=original and current.get("role") == "admin")
     filename = f"ownership-report_{sub.get('reference') or submission_id}.pdf"
     return Response(
         content=pdf_bytes,
