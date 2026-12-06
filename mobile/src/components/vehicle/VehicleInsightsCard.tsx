@@ -112,7 +112,7 @@ export default function VehicleInsightsCard({
 
   const summary = insights?.generated_at
     ? `Updated ${new Date(insights.generated_at).toLocaleString()}`
-    : "Recalls & known-issue check for this make/model/year";
+    : "Recall and known-issue guidance for this make/model/year";
 
   return (
     <CollapsibleSection
@@ -132,7 +132,7 @@ export default function VehicleInsightsCard({
             <Text style={styles.subsectionTitle}>Recalls</Text>
             {recalls.length === 0 ? (
               <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
-                No published recalls found for this vehicle.
+                None listed. Confirm recall status with the manufacturer by VIN.
               </Text>
             ) : (
               recalls.map((r, i) => (
@@ -245,8 +245,8 @@ export default function VehicleInsightsCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="warning-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Check now for a rundown of published recalls, common failure modes,
-            and a pre-purchase checklist tuned to this specific make/model/year.
+            Tap Check now for general guidance on recalls, common failure modes
+            and a pre-purchase checklist for this make/model/year. It is not an official recall check.
           </Text>
         </View>
       )}

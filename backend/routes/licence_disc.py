@@ -404,8 +404,8 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
                 raise
             except TextReaderUnavailable:
                 raise HTTPException(422, TEXT_READER_OFF)
-            except Exception:
-                logger.exception("LLM OCR fallback failed")
+            except Exception as e:  # the type only: a provider's error text can echo the disc it was sent
+                logger.warning("LLM OCR fallback failed: %s", type(e).__name__)
                 raise HTTPException(422, TEXT_READER_FAILED)
 
     parsed = _parse_license_disk_string(raw or "")
@@ -427,8 +427,8 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
                 parsed.setdefault("registration", rn)
         except asyncio.TimeoutError:
             logger.warning("register-number top-up took over %ss; returned the barcode read without it", TOPUP_TIMEOUT_S)
-        except Exception:
-            logger.exception("register-number LLM top-up failed; continuing")
+        except Exception as e:  # the type only, as above
+            logger.warning("register-number LLM top-up failed (%s); continuing", type(e).__name__)
 
     return {"raw": raw, "parsed": parsed, "source": "ocr" if ocr_used else "barcode"}
 

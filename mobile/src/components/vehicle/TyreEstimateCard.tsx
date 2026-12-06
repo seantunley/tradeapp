@@ -170,8 +170,8 @@ export function TyreEstimateCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="disc-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Estimate for a tyre-replacement price based on this vehicle&apos;s
-            OEM tyre spec and current SA aftermarket pricing.
+            Tap Estimate for an estimated tyre-replacement cost for this vehicle&apos;s
+            OEM tyre spec. It is general guidance, not a supplier quote.
           </Text>
         </View>
       )}

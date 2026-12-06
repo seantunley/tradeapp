@@ -19,6 +19,9 @@ const ADMIN = [
   /^app\/operations\.tsx$/,
   /^app\/\(app\)\/governance\.tsx$/,
 ];
+// The privacy policy must name its processors: a company's name (OpenAI) is not AI wording (owner's rule).
+const POLICY = "src/features/legal/privacyPolicy.ts";
+const company = (f: string, line: string) => (f === POLICY ? line.replace(/\bOpenAI\b/g, "") : line);
 
 function files(dir: string): string[] {
   return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
@@ -37,7 +40,7 @@ it("no dealer- or customer-facing source mentions AI", () => {
     .flatMap((f) =>
       withoutComments(fs.readFileSync(path.join(ROOT, f), "utf8"))
         .split("\n")
-        .filter((line) => WORDS.test(line))
+        .filter((line) => WORDS.test(company(f, line)))
         .map((line) => `${f}: ${line.trim()}`),
     );
   expect(found).toEqual([]);
