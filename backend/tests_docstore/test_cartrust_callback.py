@@ -3,6 +3,7 @@ callback can only add to a completed report, never demote or re-date it."""
 from conftest import use_test_db
 import asyncio
 import docstore
+import itertools
 import json
 import os
 import uuid
@@ -37,11 +38,15 @@ def run(monkeypatch, scenario):
         monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fake_fetch)
         api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t")
 
-        async def callback(**payload):
-            # Each a separate delivery: the same signed callback twice is applied once (#185).
-            headers = {cartrust.CARTRUST_HMAC_HEADER: uuid.uuid4().hex, cartrust.CARTRUST_TIMESTAMP_HEADER: "1"}
+        sent = itertools.count(1000)
+
+        async def callback(_ts=None, **payload):
+            # Each a separate delivery signed after the last (the same signed callback twice is applied once, #185,
+            # and an older one never overwrites a newer one), unless _ts names when it was signed.
+            ts = str(_ts if _ts is not None else next(sent))
+            headers = {cartrust.CARTRUST_HMAC_HEADER: "sig", cartrust.CARTRUST_TIMESTAMP_HEADER: ts}
             r = await api.post("/api/kredo/cartrust/callback", content=json.dumps(payload), headers=headers)
-            return r.json()
+            return {**r.json(), "_code": r.status_code}
 
         try:
             return await scenario(db, callback)
@@ -187,3 +192,87 @@ def test_a_report_arriving_after_its_order_expired_is_delivered(monkeypatch):
 
     row = run(monkeypatch, scenario)
     assert row["status"] == "completed" and row["result_data"]["pdf_url"] == "https://k/ok.pdf"
+
+
+def test_an_older_callback_arriving_late_never_overwrites_a_newer_one(monkeypatch):
+    async def scenario(db, callback):
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        await callback(_ts=2000, client_guid="guid-a", download_url="https://k/new.pdf", status="completed", **OWNERS)
+        late = await callback(_ts=1500, client_guid="guid-a", download_url="https://k/old.pdf", status="completed",
+                              **NO_OWNERS)
+        late_fail = await callback(_ts=1600, client_guid="guid-a", status="failed")
+        return late, late_fail, await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+
+    late, late_fail, row = run(monkeypatch, scenario)
+    assert late.get("ignored") and late_fail.get("ignored")
+    assert row["status"] == "completed" and row["result_data"]["pdf_url"] == "https://k/new.pdf"
+    assert row["callback_signed_at"] == 2000
+
+
+def test_a_callback_for_a_replaced_order_never_lands_on_the_new_one(monkeypatch):
+    """The dealer re-orders (a new client_guid) while the old order's callback is downloading its PDF."""
+    from routes import cartrust
+
+    async def scenario(db, callback):
+        await db.submissions.insert_one({"id": "S1", "reports": {"kredo_cartrust": {"status": "pending",
+                                                                                    "ack": {"client_guid": "g1"}}}})
+
+        async def fetch_while_reordered(_ref, url):
+            await db.submissions.update_one({"id": "S1"}, {"$set": {"reports.kredo_cartrust": {
+                "status": "pending", "ack": {"client_guid": "g2"}}}})
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fetch_while_reordered)
+        res = await callback(client_guid="g1", download_url="https://k/old.pdf", status="completed")
+        return res, (await db.submissions.find_one({"id": "S1"}, {"_id": 0}))["reports"]["kredo_cartrust"]
+
+    res, report = run(monkeypatch, scenario)
+    assert res.get("ignored")
+    assert report == {"status": "pending", "ack": {"client_guid": "g2"}}   # the new order untouched
+
+
+def test_a_callback_whose_vin_differs_from_the_order_is_quarantined(monkeypatch):
+    async def scenario(db, callback):
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        res = await callback(vin="AHTZZZ1KZAW000002", client_guid="guid-a", download_url="https://k/ok.pdf")
+        q = await db.cartrust_unmatched_callbacks.find({}, {"_id": 0}).to_list(None)
+        return res, await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0}), q
+
+    res, a, q = run(monkeypatch, scenario)
+    assert res["quarantined"] and a["status"] == "pending"
+    assert [x["reason"] for x in q] == ["the VIN differs from the order's"]
+
+
+def test_a_download_that_fails_for_now_keeps_nothing_and_the_same_delivery_is_applied_on_retry(monkeypatch):
+    from routes import cartrust
+
+    async def scenario(db, callback):
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        tries = []
+
+        async def flaky(_ref, url):
+            tries.append(url)
+            if len(tries) == 1:
+                raise cartrust.CartrustPdfUnavailable("storage answered 503")
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", flaky)
+        first = await callback(_ts=3000, client_guid="guid-a", download_url="https://k/ok.pdf")
+        after_first = await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+        retry = await callback(_ts=3000, client_guid="guid-a", download_url="https://k/ok.pdf")  # Kredo's retry
+        return first, after_first, retry, await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+
+    first, after_first, retry, row = run(monkeypatch, scenario)
+    assert first["_code"] == 503 and after_first["status"] == "pending" and "result_data" not in after_first
+    assert retry["_code"] == 200 and row["status"] == "completed"
+
+
+def test_a_vendor_failure_shows_our_message_never_the_vendors(monkeypatch):
+    from routes import cartrust
+
+    async def scenario(db, callback):
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        await callback(client_guid="guid-a", status="failed", error="Kredo upstream NaTIS timeout")
+        return await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+
+    row = run(monkeypatch, scenario)
+    assert row["status"] == "failed" and row["error"] == cartrust.OWNERSHIP_FAILED
+    assert "Kredo" not in str(row)

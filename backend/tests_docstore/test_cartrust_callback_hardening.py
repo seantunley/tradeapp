@@ -52,6 +52,22 @@ def test_the_timestamp_is_required_and_signed(cartrust):
         assert not verify(BODY, legacy, timestamp=now)
 
 
+def test_a_timestamp_that_isnt_a_finite_number_is_refused(cartrust):
+    # NaN compares false with everything, so "nan" would pass any age check if it were read as a time.
+    for ts in ("nan", "NaN", "inf", "-inf", "1e400"):
+        assert not cartrust._verify_cartrust_signature(BODY, sign("api-key", BODY, ts), timestamp=ts), ts
+        assert cartrust._signed_at(ts) is None
+
+
+def test_the_replay_key_is_what_was_signed_not_how_the_header_was_written(cartrust):
+    now = str(int(time.time()))
+    sig = sign("api-key", BODY, now)
+    for form in (sig, f"sha256={sig}", f"SHA256={sig}", f"  {sig} ", f"sha256= {sig}"):
+        assert cartrust._verify_cartrust_signature(BODY, form, timestamp=now), form
+    assert cartrust._delivery_key(BODY, now) != cartrust._delivery_key(BODY + b" ", now)
+    assert cartrust._delivery_key(BODY, now) != cartrust._delivery_key(BODY, str(int(now) + 1))
+
+
 def test_legacy_signatures_only_behind_the_flag(cartrust, monkeypatch):
     raw = hmac.new(b"api-key", BODY, hashlib.sha256)
     monkeypatch.setenv("KREDO_CARTRUST_LEGACY_SIGNATURES", "true")
@@ -78,6 +94,12 @@ def test_only_https_links_on_the_allowed_hosts(cartrust, monkeypatch):
                 "https://amazonaws.com.evil.example/r.pdf", "https://localhost/r.pdf", "file:///etc/passwd"):
         assert refused(url), url
     assert refused("https://x.s3.amazonaws.com:8443/r.pdf")
+    assert "password" in refused("https://user:pw@x.s3.amazonaws.com/r.pdf")
+    # Unset: Amazon S3 only, not the rest of amazonaws.com
+    assert refused("https://x.s3.amazonaws.com/r.pdf") is None and refused("https://s3.af-south-1.amazonaws.com/b/r.pdf") is None
+    for url in ("https://abc.execute-api.af-south-1.amazonaws.com/r.pdf", "https://ec2-1-2-3-4.compute-1.amazonaws.com/r.pdf",
+                "https://s3.evil.execute-api.us-east-1.amazonaws.com/r.pdf"):
+        assert refused(url), url
     monkeypatch.setenv("KREDO_CARTRUST_PDF_HOSTS", "reports.kredo.example")
     assert refused("https://reports.kredo.example/r.pdf") is None
     assert refused("https://x.s3.amazonaws.com/r.pdf")
@@ -113,6 +135,16 @@ def test_the_download_must_be_a_pdf_no_bigger_than_the_cap_and_never_redirected(
         200, content=stream(), headers={"content-type": "application/pdf"}))
     assert "10 MB" in _refusal(cartrust, monkeypatch, lambda r: httpx.Response(
         200, content=b"%PDF", headers={"content-type": "application/pdf", "content-length": str(len(big))}))
+
+
+def test_a_download_that_may_pass_is_told_apart_from_a_refusal(cartrust, monkeypatch):
+    def down(r):
+        raise httpx.ConnectError("no route", request=r)
+    for handler in (lambda r: httpx.Response(503), lambda r: httpx.Response(429), down):
+        with pytest.raises(cartrust.CartrustPdfUnavailable):  # Kredo's retry tries again
+            _download(cartrust, monkeypatch, handler)
+    for code in (403, 404):  # for good: the link expired or is wrong
+        assert str(code) in _refusal(cartrust, monkeypatch, lambda r, c=code: httpx.Response(c))
 
 
 # ---- through the app ----
@@ -171,6 +203,120 @@ def test_a_delivery_is_applied_once(cartrust, monkeypatch):
     assert first.get("quarantined") is True              # applied: no order with this client_guid
     assert code == 200 and again == {"ok": True, "duplicate": True}
     assert stored == 1                                   # the replay changed nothing
+
+
+@needs_db
+def test_equivalent_signature_headers_are_one_delivery(cartrust, monkeypatch):
+    async def scenario(db, api):
+        h = signed_headers(cartrust)
+        sig = h[cartrust.CARTRUST_HMAC_HEADER]
+        codes = []
+        for form in (f"sha256={sig}", sig, f"  {sig} ", f"SHA256= {sig}"):
+            r = await api.post("/api/kredo/cartrust/callback", content=BODY, headers={**h, cartrust.CARTRUST_HMAC_HEADER: form})
+            codes.append((r.status_code, r.json()))
+        return codes, await db.cartrust_unmatched_callbacks.count_documents({})
+
+    codes, stored = run_app(monkeypatch, scenario)
+    assert codes[0][0] == 200 and codes[0][1]["quarantined"]
+    assert codes[1:] == [(200, {"ok": True, "duplicate": True})] * 3
+    assert stored == 1
+
+
+def _pdf_order(oid, guid):
+    return {"id": oid, "report_type": "kredo_cartrust", "kredo_client_guid": guid, "status": "pending", "dealership_id": "D1"}
+
+
+@needs_db
+def test_a_duplicate_arriving_while_the_first_is_applied_is_told_to_retry(cartrust, monkeypatch):
+    async def scenario(db, api):
+        await db.vin_report_orders.insert_one(_pdf_order("A", "g-a"))
+        body = json.dumps({"client_guid": "g-a", "status": "completed", "download_url": "https://x.s3.amazonaws.com/r.pdf"}).encode()
+        h = signed_headers(cartrust, body=body)
+        entered, release, fetches = asyncio.Event(), asyncio.Event(), []
+
+        async def slow_fetch(_ref, url):
+            fetches.append(url)
+            entered.set()
+            await release.wait()
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", slow_fetch)
+        cb = "/api/kredo/cartrust/callback"
+        first = asyncio.create_task(api.post(cb, content=body, headers=h))
+        await asyncio.wait_for(entered.wait(), 10)
+        during = await api.post(cb, content=body, headers=h)      # the same delivery, while the first is mid-apply
+        release.set()
+        first = await first
+        after = await api.post(cb, content=body, headers=h)       # the same delivery, once applied
+        return during, first, after, fetches, await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+
+    during, first, after, fetches, row = run_app(monkeypatch, scenario)
+    assert during.status_code == 503 and during.headers.get("retry-after")
+    assert first.status_code == 200 and first.json()["status"] == "completed"
+    assert after.status_code == 200 and after.json() == {"ok": True, "duplicate": True}
+    assert len(fetches) == 1 and row["status"] == "completed"
+
+
+@needs_db
+def test_a_claim_left_by_a_crash_is_taken_over_once_its_lease_runs_out(cartrust, monkeypatch):
+    import docstore
+    from fastapi import HTTPException
+
+    async def scenario(db, api):
+        h = signed_headers(cartrust)
+        cb = "/api/kredo/cartrust/callback"
+        crashed = await cartrust._claim_delivery(BODY, h[cartrust.CARTRUST_TIMESTAMP_HEADER])  # claimed, then the process died
+        held = await api.post(cb, content=BODY, headers=h)                                   # lease still running
+        await db.cartrust_callback_deliveries.update_one({"_id": crashed[0]}, {"$set": {"lease_until": "2000-01-01T00:00:00+00:00"}})
+        retried = await api.post(cb, content=BODY, headers=h)                                # lease ran out: applied
+        try:  # the crashed claim can never commit: it was fenced off when taken over
+            async with docstore.transaction(db):
+                await cartrust._mark_applied(crashed)
+            fenced = None
+        except HTTPException as e:
+            fenced = e.status_code
+        again = await api.post(cb, content=BODY, headers=h)
+        return held.status_code, retried.status_code, retried.json(), fenced, again.json(), \
+            await db.cartrust_unmatched_callbacks.count_documents({})
+
+    held, retried, applied, fenced, again, stored = run_app(monkeypatch, scenario)
+    assert held == 503
+    assert retried == 200 and applied["quarantined"] is True
+    assert fenced == 503
+    assert again == {"ok": True, "duplicate": True} and stored == 1
+
+
+@needs_db
+def test_a_malformed_or_oversized_callback_is_refused_before_anything_is_kept(cartrust, monkeypatch):
+    async def scenario(db, api):
+        cb = "/api/kredo/cartrust/callback"
+        codes = []
+        for body in (b"[]", b'"text"', b'{"client_guid": 5}', b'{"download_url": ["x"]}'):
+            codes.append((await api.post(cb, content=body, headers=signed_headers(cartrust, body=body))).status_code)
+        big = b'{"pad":"' + b"x" * cartrust.CALLBACK_MAX_BYTES + b'"}'
+        codes.append((await api.post(cb, content=big, headers=signed_headers(cartrust, body=big))).status_code)
+        return codes, await db.cartrust_callback_deliveries.count_documents({})
+
+    codes, deliveries = run_app(monkeypatch, scenario)
+    assert codes == [400, 400, 400, 400, 413]
+    assert deliveries == 0
+
+
+@needs_db
+def test_the_signed_link_is_never_kept(cartrust, monkeypatch):
+    monkeypatch.setattr(cartrust, "_PDF_TRANSPORT", httpx.MockTransport(
+        lambda r: httpx.Response(200, content=b"%PDF-1.7", headers={"content-type": "application/pdf"})))
+
+    async def scenario(db, api):
+        await db.vin_report_orders.insert_one(_pdf_order("A", "g-a"))
+        body = json.dumps({"client_guid": "g-a", "status": "completed",
+                           "download_url": "https://x.s3.amazonaws.com/r.pdf?X-Amz-Signature=SECRETSIG"}).encode()
+        r = await api.post("/api/kredo/cartrust/callback", content=body, headers=signed_headers(cartrust, body=body))
+        return r.status_code, await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
+
+    code, row = run_app(monkeypatch, scenario)
+    assert code == 200 and row["status"] == "completed"
+    assert row["result_data"]["pdf_url"] == "https://x.s3.amazonaws.com/r.pdf"
+    assert "SECRETSIG" not in json.dumps(row, default=str)
 
 
 @needs_db

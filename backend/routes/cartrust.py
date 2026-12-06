@@ -6,7 +6,9 @@ import base64 as _base64
 import hashlib as _hashlib
 import hmac as _hmac
 import json as _json
+import math
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -33,6 +35,8 @@ router = APIRouter()
 
 CARTRUST_COST_ZAR = float(os.environ.get("CARTRUST_COST_ZAR", "0"))
 CARTRUST_VIN_FEE_ZAR = 100  # standalone CarTrust VIN report, flat fee (vin_reports catalogue)
+# Shown to dealers when the vendor reports a failure; the vendor's own text goes to the log only (#386).
+OWNERSHIP_FAILED = "The ownership report couldn't be completed. Try ordering it again later."
 
 
 # Kredo/Whozhoo callback signature header — captured from a real callback
@@ -212,15 +216,22 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
 CARTRUST_MAX_AGE_SECONDS = int(os.environ.get("KREDO_CARTRUST_MAX_AGE_SECONDS", "900"))
 
 
-def _callback_age_seconds(timestamp: str) -> Optional[float]:
-    """Seconds since the callback was signed (epoch seconds, or milliseconds), or None when it can't be read."""
+def _signed_at(timestamp: str) -> Optional[float]:
+    """When the callback was signed, in epoch seconds (sent as seconds or milliseconds), or None when it can't be
+    read. NaN and infinity can't be read: every comparison with NaN is false, so it would pass any age check."""
     try:
         sent = float(timestamp)
     except (TypeError, ValueError):
         return None
-    if sent > 1e12:  # milliseconds
-        sent /= 1000
-    return datetime.now(timezone.utc).timestamp() - sent
+    if not math.isfinite(sent):
+        return None
+    return sent / 1000 if sent > 1e12 else sent  # milliseconds
+
+
+def _callback_age_seconds(timestamp: str) -> Optional[float]:
+    """Seconds since the callback was signed, or None when its timestamp can't be read."""
+    sent = _signed_at(timestamp)
+    return None if sent is None else datetime.now(timezone.utc).timestamp() - sent
 
 
 def _learn_mode() -> bool:
@@ -262,17 +273,93 @@ def _refuse_unconfigured() -> None:
 # CARTRUST_MAX_AGE_SECONDS either side of our clock, so a delivery is kept for twice that, plus a margin; the docstore
 # TTL on `at` then deletes it.
 DELIVERY_KEEP_SECONDS = 2 * CARTRUST_MAX_AGE_SECONDS + 300
+# How long a claim on a delivery holds. Longer than one apply (the PDF download is cut off at CARTRUST_PDF_TIMEOUT_S);
+# a claim left by a crash runs out, and Kredo's next retry of that delivery is applied.
+DELIVERY_LEASE_SECONDS = 120
+CALLBACK_MAX_BYTES = 1024 * 1024  # a callback is JSON with a link to the PDF, never the PDF itself
+RETRY_LATER = "Not applied yet. Send this callback again shortly."
 
 
-async def _remember_delivery(body: bytes, signature: str, timestamp: str) -> Optional[str]:
-    """Record this delivery: its key, or None when the same signed callback was already accepted."""
-    key = _hashlib.sha256(f"{timestamp}\n{signature}\n".encode("utf-8") + body).hexdigest()
-    await db.cartrust_callback_deliveries.create_index("at", expireAfterSeconds=DELIVERY_KEEP_SECONDS)  # in-process
+def _retry_later() -> HTTPException:
+    """A 503 Kredo retries: the delivery was not applied and nothing of it was kept."""
+    return HTTPException(503, RETRY_LATER, headers={"Retry-After": "30"})
+
+
+def _delivery_key(body: bytes, timestamp: str) -> str:
+    """The delivery's identity: what is signed (the timestamp and the body), never the signature header as sent, so
+    `sha256=<sig>`, `<sig>` and ` <sig> ` are one delivery."""
+    return _hashlib.sha256(f"{timestamp}.".encode("utf-8") + body).hexdigest()
+
+
+async def _claim_delivery(body: bytes, timestamp: str) -> Optional[tuple[str, str]]:
+    """Claim this delivery for applying: (key, lease token), or None when it was applied already. While another
+    request's claim holds, raises a 503 to retry; a claim whose lease ran out (its process died) is taken over."""
+    coll = db.cartrust_callback_deliveries
+    await coll.create_index("at", expireAfterSeconds=DELIVERY_KEEP_SECONDS)  # in-process
+    key, token, now = _delivery_key(body, timestamp), uuid.uuid4().hex, datetime.now(timezone.utc)
+    lease = {"state": "processing", "lease_token": token,
+             "lease_until": (now + timedelta(seconds=DELIVERY_LEASE_SECONDS)).isoformat()}
     try:
-        await db.cartrust_callback_deliveries.insert_one({"_id": key, "id": key, "at": datetime.now(timezone.utc)})
+        await coll.insert_one({"_id": key, "id": key, "at": now, **lease})
+        return key, token
     except DuplicateKeyError:
+        pass
+    row = await coll.find_one({"_id": key}) or {}
+    if row.get("state") == "applied":
         return None
-    return key
+    if row.get("state") == "processing" and (row.get("lease_until") or "") < now.isoformat():
+        taken = await coll.update_one({"_id": key, "state": "processing", "lease_token": row.get("lease_token")},
+                                      {"$set": lease})
+        if taken.modified_count:
+            logger.warning("cartrust_callback: took over a delivery whose claim ran out")
+            return key, token
+    raise _retry_later()
+
+
+async def _mark_applied(delivery: tuple[str, str]) -> None:
+    """Inside the transaction that applies the delivery: mark it applied, under its claim. A claim that ran out and
+    was taken over no longer matches: this raises, the transaction rolls back, and only the new holder commits."""
+    key, token = delivery
+    done = await db.cartrust_callback_deliveries.update_one(
+        {"_id": key, "state": "processing", "lease_token": token}, {"$set": {"state": "applied", "lease_until": None}})
+    if not done.modified_count:
+        raise _retry_later()
+
+
+async def _release_delivery(delivery: tuple[str, str]) -> None:
+    """Not applied: drop the claim (only if still ours), so Kredo's retry is applied rather than waiting out the lease."""
+    key, token = delivery
+    try:
+        await db.cartrust_callback_deliveries.delete_one({"_id": key, "state": "processing", "lease_token": token})
+    except Exception:
+        logger.exception("cartrust_callback: couldn't release an unapplied delivery; its lease will run out")
+
+
+_TEXT_FIELDS = ("vin", "download_url", "downloadUrl", "url", "client_guid", "clientGuid", "status", "error", "message")
+_LINK_FIELDS = ("download_url", "downloadUrl", "url")
+
+
+def _callback_payload(body: bytes) -> dict:
+    """The callback's JSON: an object whose known fields are text (or absent). Anything else is a 400."""
+    try:
+        payload = _json.loads(body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid JSON body") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "The callback body must be a JSON object.")
+    bad = [k for k in _TEXT_FIELDS if payload.get(k) is not None and not isinstance(payload[k], str)]
+    if bad:
+        raise HTTPException(400, f"These callback fields must be text: {', '.join(bad)}.")
+    return payload
+
+
+def _link_for_record(url: Optional[str]) -> Optional[str]:
+    """The report link as kept: scheme, host and path. Never its signature (the query) or credentials."""
+    try:
+        u = _httpx.URL(url)
+        return f"{u.scheme}://{u.host}{u.path}" if u.host else None
+    except Exception:
+        return None
 
 
 def _verify_cartrust_signature(
@@ -352,14 +439,32 @@ _PDF_TRANSPORT: Optional[_httpx.AsyncBaseTransport] = None  # tests put a mock t
 
 
 class CartrustPdfRefused(Exception):
-    """The report link, or what it returned, was refused (#186). The message is the reason shown on the report."""
+    """The report link, or what it returned, was refused for good (#186). The message is the reason shown on the
+    report; it is always our own text, never the storage's."""
+
+
+class CartrustPdfUnavailable(Exception):
+    """The report couldn't be downloaded this time (a timeout, a network error, the storage busy or failing): the
+    callback isn't applied and Kredo's retry tries again. The message is for the log only."""
+
+
+# Amazon S3 endpoints only (bucket.s3.amazonaws.com, bucket.s3.<region>.amazonaws.com, s3.<region>.amazonaws.com),
+# not the rest of amazonaws.com (API gateways, load balancers, EC2 hosts anyone can run).
+_S3_HOST = re.compile(r"(?:[a-z0-9][a-z0-9.-]*\.)?s3(?:[.-][a-z]{2}(?:-[a-z]+)+-\d+)?\.amazonaws\.com")
 
 
 def _pdf_hosts() -> list[str]:
     """KREDO_CARTRUST_PDF_HOSTS: hosts the report may be downloaded from, comma-separated; `*.example.com` matches
-    any subdomain. Default: Amazon S3, where Kredo's presigned report links point."""
-    raw = os.environ.get("KREDO_CARTRUST_PDF_HOSTS") or "*.amazonaws.com"
+    any subdomain. Set it to the host of Kredo's report bucket. Unset: any Amazon S3 host (_S3_HOST)."""
+    raw = os.environ.get("KREDO_CARTRUST_PDF_HOSTS") or ""
     return [h.strip().lower() for h in raw.split(",") if h.strip()]
+
+
+def _pdf_host_allowed(host: str) -> bool:
+    hosts = _pdf_hosts()
+    if not hosts:
+        return bool(_S3_HOST.fullmatch(host))
+    return any(host == p or (p.startswith("*.") and host.endswith(p[1:])) for p in hosts)
 
 
 def _pdf_link_refusal(url: str) -> Optional[str]:
@@ -372,9 +477,12 @@ def _pdf_link_refusal(url: str) -> Optional[str]:
         return "The report link isn't https."
     if u.port not in (None, 443):
         return "The report link uses an unexpected port."
+    if u.userinfo:
+        return "The report link carries a user name or password."
     host = (u.host or "").lower().rstrip(".")
-    if not host or not any(host == p or (p.startswith("*.") and host.endswith(p[1:])) for p in _pdf_hosts()):
-        return "The report link isn't on Kredo's report storage."
+    if not host or not _pdf_host_allowed(host):
+        logger.warning("cartrust_callback: report host %s isn't allowed (KREDO_CARTRUST_PDF_HOSTS)", host or "missing")
+        return "The report link isn't on the report storage we accept."
     return None
 
 
@@ -384,8 +492,10 @@ async def _download_pdf(url: str) -> bytes:
         async with http.stream("GET", url) as r:
             if r.is_redirect:
                 raise CartrustPdfRefused("The report link redirects elsewhere.")
-            if r.status_code != 200:
-                raise CartrustPdfRefused(f"Kredo's report storage answered {r.status_code}.")
+            if r.status_code in (408, 425, 429) or r.status_code >= 500:
+                raise CartrustPdfUnavailable(f"storage answered {r.status_code}")
+            if r.status_code != 200:  # e.g. 403: the link's signature expired or is wrong
+                raise CartrustPdfRefused(f"The report storage answered {r.status_code}.")
             if r.headers.get("content-type", "").split(";")[0].strip().lower() not in _PDF_TYPES:
                 raise CartrustPdfRefused("The report link didn't return a PDF.")
             too_big = CartrustPdfRefused("The report is larger than 10 MB.")
@@ -419,14 +529,15 @@ async def _fetch_and_host_cartrust_pdf(
     The link comes from the callback body, so it is checked first (#186): https on a host in
     KREDO_CARTRUST_PDF_HOSTS, no redirects, at most CARTRUST_PDF_TIMEOUT_S in all, at most CARTRUST_PDF_MAX_BYTES,
     and it must be a PDF. Anything else raises CartrustPdfRefused with a plain reason; nothing it returned is kept.
+    A failure that may pass (a timeout, a network error, the storage busy) raises CartrustPdfUnavailable instead.
     """
     why = _pdf_link_refusal(download_url)
     if why:
         raise CartrustPdfRefused(why)
     try:
         pdf_bytes = await asyncio.wait_for(_download_pdf(download_url), CARTRUST_PDF_TIMEOUT_S)
-    except asyncio.TimeoutError:
-        raise CartrustPdfRefused("The report took too long to download.") from None
+    except (asyncio.TimeoutError, _httpx.TransportError) as e:
+        raise CartrustPdfUnavailable(type(e).__name__) from None
 
     result: dict[str, Any] = {
         "pdf_b64": _base64.b64encode(pdf_bytes).decode("ascii"),
@@ -457,9 +568,12 @@ async def kredo_cartrust_callback(request: Request):
     is protected by the HMAC signature, and before the body is read by
     Kredo's addresses when KREDO_CALLBACK_IPS is set (#188) and by a key
     being configured at all (#189). An accepted delivery is applied once
-    (#185): the same signed callback again is answered 200 "duplicate"
-    and changes nothing, so a genuine retry by Kredo isn't treated as an
-    error and a replay gains nothing.
+    (#185): it is claimed with a lease, and marked applied in the same
+    transaction as its writes. The same signed callback again is answered
+    200 "duplicate" once applied, and 503 (retry) while another request
+    holds the claim; a claim left by a crash runs out and the next retry
+    applies it. Anything not applied (e.g. the PDF download failed for
+    now) is answered 503 with nothing kept, so Kredo's retry applies it.
     """
     allowed = _callback_ips()
     if allowed:
@@ -469,7 +583,12 @@ async def kredo_cartrust_callback(request: Request):
             raise HTTPException(403, "This address may not send CarTrust callbacks.")
     if _callback_secret() is None and not _learn_mode():
         _refuse_unconfigured()
+    declared = request.headers.get("content-length") or ""  # always sent: server.py refuses a chunked body
+    if declared.isdigit() and int(declared) > CALLBACK_MAX_BYTES:
+        raise HTTPException(413, "The callback is too large.")
     body = await request.body()
+    if len(body) > CALLBACK_MAX_BYTES:
+        raise HTTPException(413, "The callback is too large.")
 
     # Header names only: values (signatures) and the body (personal data) are never written to a file or log.
     # The old "learn mode" capture wrote both to logs/kredo_cartrust_callback.log, served by a debug endpoint
@@ -491,27 +610,33 @@ async def kredo_cartrust_callback(request: Request):
         logger.warning("cartrust_callback: HMAC verification failed")
         raise HTTPException(status_code=401, detail="signature verification failed")
 
-    delivery = await _remember_delivery(body, provided, timestamp)
+    payload = _callback_payload(body)
+    delivery = await _claim_delivery(body, timestamp)
     if delivery is None:
         logger.info("cartrust_callback: the same signed callback again; nothing changed")
         return {"ok": True, "duplicate": True}
     try:
-        return await _apply_callback(body)
+        return await _apply_callback(payload, delivery, _signed_at(timestamp))
     except BaseException:
-        # Not applied (e.g. a crash mid-way): forget the delivery, so Kredo's retry of it is applied.
-        try:
-            await db.cartrust_callback_deliveries.delete_one({"_id": delivery})
-        except Exception:
-            logger.exception("cartrust_callback: couldn't forget an unapplied delivery")
+        # Not applied (a retryable failure, an error): nothing of it was kept, so Kredo's retry is applied.
+        # A crash before this line leaves the claim to run out instead.
+        await _release_delivery(delivery)
         raise
 
 
-async def _apply_callback(body: bytes) -> dict:
-    """Apply a verified, first-time callback: match it to its order and record the report (or quarantine it)."""
-    try:
-        payload = _json.loads(body.decode("utf-8"))
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid JSON body") from None
+def _newest_so_far(field: str, signed_at: Optional[float]) -> dict:
+    """Filter: no callback signed later than this one has been applied here, so an older one arriving late can't
+    overwrite a newer one. Without a readable timestamp (development's legacy signatures only), no order is known."""
+    if signed_at is None:
+        return {}
+    return {"$or": [{field: {"$exists": False}}, {field: {"$lte": signed_at}}]}
+
+
+async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: Optional[float]) -> dict:
+    """Apply a verified, claimed callback: match it to its order and record the report (or quarantine it). Every
+    outcome is written in one transaction with _mark_applied; a failure that may pass raises a 503 with nothing kept."""
+    await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
+                                "cartrust_unmatched_callbacks"))
 
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
@@ -523,27 +648,41 @@ async def _apply_callback(body: bytes) -> dict:
         or payload.get("url")
     )
     kredo_status = (payload.get("status") or "completed").lower()
+    # What is kept: never the link's signature (a presigned URL is a credential until it expires). How long the rest
+    # of the payload is kept is #358.
+    kept = {k: v for k, v in payload.items() if k not in _LINK_FIELDS}
+    pdf_url = _link_for_record(download_url) if download_url else None
 
     # Locate the order by the client_guid we sent with it: it identifies one order exactly. A callback without
     # one, or whose id matches nothing, is quarantined for an admin to resolve, never matched by VIN (two
-    # dealerships can order the same VIN, and a guess would hand one dealership's report to the other).
+    # dealerships can order the same VIN, and a guess would hand one dealership's report to the other). One whose
+    # VIN differs from the order's is quarantined too.
     sub: Optional[dict] = None
     vin_order: Optional[dict] = None
     client_guid = payload.get("client_guid") or payload.get("clientGuid")
     if client_guid:
         sub = await db.submissions.find_one(
-            {"reports.kredo_cartrust.ack.client_guid": client_guid}, {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1}
+            {"reports.kredo_cartrust.ack.client_guid": client_guid},
+            {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1},
         )
         if not sub:
             vin_order = await db.vin_report_orders.find_one(
-                {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid}, {"_id": 0, "id": 1, "status": 1}
+                {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid}, {"_id": 0, "id": 1, "status": 1, "vin": 1}
             )
+    order_vin = clean_vin(((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("vin")
+                          or (vin_order or {}).get("vin"))
+    reason = None
     if not sub and not vin_order:
         reason = "no client_guid" if not client_guid else "no order with this client_guid"
-        await db.cartrust_unmatched_callbacks.insert_one({
-            "id": str(uuid.uuid4()), "received_at": now_utc(), "reason": reason, "vin": vin,
-            "client_guid": client_guid, "status": kredo_status, "payload": payload, "resolved": False,
-        })
+    elif vin and order_vin and vin != order_vin:
+        reason = "the VIN differs from the order's"
+    if reason:
+        async with docstore.transaction(db):
+            await _mark_applied(delivery)
+            await db.cartrust_unmatched_callbacks.insert_one({
+                "id": str(uuid.uuid4()), "received_at": now_utc(), "reason": reason, "vin": vin,
+                "client_guid": client_guid, "status": kredo_status, "payload": kept, "resolved": False,
+            })
         logger.warning("cartrust_callback quarantined (%s) vin=%s", reason, vin)
         return {"ok": True, "matched": False, "quarantined": True}
 
@@ -555,34 +694,47 @@ async def _apply_callback(body: bytes) -> dict:
         ((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("status") == "completed"
         or (vin_order or {}).get("status") == "completed"
     )
-    sub_open = {"id": sub_id, "reports.kredo_cartrust.status": {"$ne": "completed"}}
-    order_open = {"id": vin_order_id, "status": {"$ne": "completed"}}
+    # Every write re-checks, as it commits, that the order is still the one this callback is for (a re-order gives
+    # the submission a new client_guid) and that no callback signed later has been applied to it.
+    sub_match = {"id": sub_id, "reports.kredo_cartrust.ack.client_guid": client_guid,
+                 **_newest_so_far("reports.kredo_cartrust.callback_signed_at", signed_at)}
+    order_match = {"id": vin_order_id, "kredo_client_guid": client_guid, **_newest_so_far("callback_signed_at", signed_at)}
+    sub_open = {**sub_match, "reports.kredo_cartrust.status": {"$ne": "completed"}}
+    order_open = {**order_match, "status": {"$ne": "completed"}}
+    sub_stamp = {} if signed_at is None else {"reports.kredo_cartrust.callback_signed_at": signed_at}
+    order_stamp = {} if signed_at is None else {"callback_signed_at": signed_at}
 
     if kredo_status in ("failed", "error", "rejected"):
-        # A failure never touches a completed (delivered) report, even one completed a moment ago.
+        # A failure never touches a completed (delivered) report, even one completed a moment ago. Dealers see our
+        # own message; the vendor's text goes to the log only (#386).
+        logger.warning("cartrust_callback: vendor reported failure (sub=%s order=%s): %r", sub_id, vin_order_id,
+                       (payload.get("error") or payload.get("message") or "")[:200])
         changed = 0
-        if sub_id:
-            changed += (await db.submissions.update_one(
-                sub_open,
-                {"$set": {
-                    "reports.kredo_cartrust.status": "failed",
-                    "reports.kredo_cartrust.failed_at": now,
-                    "reports.kredo_cartrust.error": payload.get("error") or payload.get("message"),
-                }},
-            )).matched_count
-        if vin_order_id:
-            error = payload.get("error") or payload.get("message") or "Kredo reported failure"
-            # An order already released stays released (expired): the failure is recorded beside it (RR-29).
-            changed += (await db.vin_report_orders.update_one(
-                {"id": vin_order_id, "status": "expired"}, {"$set": {"vendor_error": error, "vendor_failed_at": now}},
-            )).matched_count
-            changed += (await db.vin_report_orders.update_one(
-                {**order_open, "status": {"$nin": ["completed", "expired"]}},
-                {"$set": {"status": "failed", "error": error, "completed_at": now}},
-            )).matched_count
+        async with docstore.transaction(db):
+            await _mark_applied(delivery)
+            if sub_id:
+                changed += (await db.submissions.update_one(
+                    sub_open,
+                    {"$set": {
+                        "reports.kredo_cartrust.status": "failed",
+                        "reports.kredo_cartrust.failed_at": now,
+                        "reports.kredo_cartrust.error": OWNERSHIP_FAILED,
+                        **sub_stamp,
+                    }},
+                )).matched_count
+            if vin_order_id:
+                # An order already released stays released (expired): the failure is recorded beside it (RR-29).
+                changed += (await db.vin_report_orders.update_one(
+                    {**order_match, "status": "expired"}, {"$set": {"vendor_failed_at": now, **order_stamp}},
+                )).matched_count
+                changed += (await db.vin_report_orders.update_one(
+                    {**order_open, "status": {"$nin": ["completed", "expired"]}},
+                    {"$set": {"status": "failed", "error": OWNERSHIP_FAILED, "completed_at": now, **order_stamp}},
+                )).matched_count
         if not changed:
-            logger.warning("cartrust_callback: failure for a completed report ignored (sub=%s order=%s)", sub_id, vin_order_id)
-            return {"ok": True, "matched": True, "status": "completed", "ignored": True}
+            logger.warning("cartrust_callback: failure ignored: report completed, re-ordered or a later callback "
+                           "applied (sub=%s order=%s)", sub_id, vin_order_id)
+            return {"ok": True, "matched": True, "ignored": True}
         return {"ok": True, "matched": True, "status": "failed"}
 
     fetched: Optional[dict] = None
@@ -590,24 +742,26 @@ async def _apply_callback(body: bytes) -> dict:
     if download_url:
         try:
             fetched = await _fetch_and_host_cartrust_pdf(sub_id or vin_order_id, download_url)
-        except CartrustPdfRefused as e:  # the link or its answer refused (#186): the plain reason, nothing kept
+        except CartrustPdfRefused as e:  # the link or its answer refused for good (#186): our plain reason
             fetch_error = str(e)
             logger.warning("cartrust_callback: report download refused (sub=%s order=%s): %s", sub_id, vin_order_id, e)
-        except Exception as e:
-            fetch_error = f"{type(e).__name__}: {e}"
-            logger.exception("cartrust_callback: fetch/host failed")
+        except Exception as e:  # may pass (CartrustPdfUnavailable) or unexpected: nothing kept, Kredo retries
+            logger.warning("cartrust_callback: report download failed, not applied, retry asked (sub=%s order=%s): %s",
+                           sub_id, vin_order_id, e if isinstance(e, CartrustPdfUnavailable) else type(e).__name__)
+            raise _retry_later() from None
 
     if already_completed and not fetched:
-        # e.g. an ownership update whose PDF couldn't be fetched: keep the delivered report as it is.
+        # e.g. an ownership update whose PDF was refused: keep the delivered report as it is.
         logger.warning("cartrust_callback: update for completed report not applied (sub=%s order=%s): %s",
                        sub_id, vin_order_id, fetch_error or "no download_url")
+        await _mark_applied(delivery)
         return {"ok": True, "matched": True, "status": "completed", "ignored": True}
 
     set_updates: dict = {
-        # Keep the original Kredo presigned URL for a short debug window.
-        "reports.kredo_cartrust.pdf_url": download_url,
-        "reports.kredo_cartrust.callback_payload": payload,
+        "reports.kredo_cartrust.pdf_url": pdf_url,  # without its signature
+        "reports.kredo_cartrust.callback_payload": kept,
         "reports.kredo_cartrust.fetch_error": fetch_error,
+        **sub_stamp,
     }
     first_completion = {
         "reports.kredo_cartrust.status": "completed" if fetched else "failed",
@@ -657,21 +811,24 @@ async def _apply_callback(body: bytes) -> dict:
                 logger.exception("cartrust callback: PDF ownership summary scan failed")
         set_updates["reports.kredo_cartrust.ownership_summary"] = summary
 
-    await docstore.prepare(db, ("submissions", "vin_report_orders"))
-    async with docstore.transaction(db):  # state and content commit together or not at all
+    applied = 0
+    async with docstore.transaction(db):  # state, content and the delivery's "applied" commit together or not at all
+        await _mark_applied(delivery)
         if sub_id:
             first = await db.submissions.update_one(sub_open, {"$set": {**set_updates, **first_completion}})
+            applied += first.matched_count
             if not first.matched_count and fetched:
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
-                await db.submissions.update_one(
-                    {"id": sub_id}, {"$set": _content_refresh(set_updates, ownership_status, "reports.kredo_cartrust.")})
+                applied += (await db.submissions.update_one(
+                    sub_match, {"$set": _content_refresh(set_updates, ownership_status, "reports.kredo_cartrust.")}
+                )).matched_count
 
         if vin_order_id:
             completed_ok = bool(fetched)
             result_data = {
-                "callback_payload": payload,
-                "pdf_url": download_url,
+                "callback_payload": kept,
+                "pdf_url": pdf_url,
                 "pdf_b64": (fetched or {}).get("pdf_b64"),
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
                 "ownership_status": ownership_status,
@@ -683,12 +840,19 @@ async def _apply_callback(body: bytes) -> dict:
             once = {"status": "completed" if completed_ok else "failed", "completed_at": now}
             if not completed_ok:
                 once["error"] = fetch_error or "Vendor could not deliver the PDF."
-            first = await db.vin_report_orders.update_one(order_open, {"$set": {"result_data": result_data, **once}})
+            first = await db.vin_report_orders.update_one(
+                order_open, {"$set": {"result_data": result_data, **once, **order_stamp}})
+            applied += first.matched_count
             if not first.matched_count and completed_ok:
                 # e.g. the ownership update: refresh the report, keep its status as it was
-                await db.vin_report_orders.update_one({"id": vin_order_id}, {"$set": _content_refresh(
-                    {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data.")})
+                applied += (await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
+                    {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data."),
+                    **order_stamp}})).matched_count
 
+    if not applied:
+        logger.warning("cartrust_callback: not applied: report re-ordered or a later callback applied first "
+                       "(sub=%s order=%s)", sub_id, vin_order_id)
+        return {"ok": True, "matched": True, "ignored": True}
     return {"ok": True, "matched": True, "status": "completed", "ownership_status": ownership_status}
 
 
