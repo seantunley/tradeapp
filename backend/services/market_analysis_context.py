@@ -55,7 +55,8 @@ def live_listings_lines(live: Optional[list]) -> list[str]:
     for r in live:
         s = r["summary"]
         p, km = s.get("price") or {}, s.get("mileage_km") or {}
-        bits = [f"{s['count']} adverts (same trim, generation, fuel and gearbox, within 3 years of this car's year)"]
+        bits = [f"{s['count']} adverts (stating this car's trim, fuel, gearbox, generation, drive and body; within 3 "
+                "years of its year)"]
         if p:
             bits.append(f"asking price min {_zar(p.get('min'))}, median {_zar(p.get('median'))}, "
                         f"max {_zar(p.get('max'))} ({s.get('priced')} priced)")

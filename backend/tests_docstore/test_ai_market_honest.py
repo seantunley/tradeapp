@@ -18,12 +18,14 @@ from test_ai_provider import fake  # noqa: F401
 from test_api_core import URL, auth, run
 
 SUB = {"id": "sub-h", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VOLKSWAGEN", "model_name": "POLO (AW)",
-       "derivative_name": "1.0 TSI COMFORTLINE", "year": 2020, "mileage": 60000, "fuel_type": "Petrol",
+       "derivative_name": "1.0 TSI COMFORTLINE GEN 6 4X2 HATCH", "year": 2020, "mileage": 60000, "fuel_type": "Petrol",
        "transmission": "Manual", "variant_manufacture_range": {"min": 2014, "max": 2021},
        "tu_values_trade": 180000, "tu_values_retail": 215000}
 NO_TU = {k: v for k, v in SUB.items() if not k.startswith("tu_")}
 CRITERIA = ll.Criteria(2014, 2021, "Petrol", "Manual")
 READ_AT = 1764936000.0  # 2025-12-05 12:00 UTC
+# An advert of exactly this car: its trim, generation, drive and body stated (fuel and gearbox in its own fields).
+POLO = "1.0 TSI Comfortline Gen 6 4x2 Hatch"
 
 
 def _env():  # core.config needs these when a test runs alone
@@ -39,13 +41,13 @@ def _advert(variant, year, price, km, n, site="autotrader", fuel="Petrol", gearb
 
 
 def _adverts(site):
-    return [_advert("1.0 TSI Comfortline", 2020, 190000, 50000, 1, site),
-            _advert("1.0 TSI Comfortline", 2020, 210000, 70000, 2, site),
-            _advert("1.0 TSI Comfortline", 2017, 150000, 90000, 3, site),   # 3 years older: within the window
-            _advert("1.0 TSI Comfortline", 2016, 120000, 110000, 6, site),  # 4 years older: left out
+    return [_advert(POLO, 2020, 190000, 50000, 1, site),
+            _advert(POLO, 2020, 210000, 70000, 2, site),
+            _advert(POLO, 2017, 150000, 90000, 3, site),   # 3 years older: within the window
+            _advert(POLO, 2016, 120000, 110000, 6, site),  # 4 years older: left out
             _advert("1.0 TSI Highline", 2020, 260000, 30000, 4, site),      # another trim: left out
             _advert("1.4 Comfortline", 2020, 230000, 40000, 5, site),       # another engine: left out
-            _advert("1.0 TSI Comfortline", 2020, 99000, 20000, 7, site, fuel=None, gearbox=None)]  # unverified: out
+            _advert(POLO, 2020, 99000, 20000, 7, site, fuel=None, gearbox=None)]  # unverified: out
 
 
 @pytest.fixture
@@ -95,7 +97,8 @@ def test_with_no_cache_each_site_is_read_once_and_only_verified_adverts_of_this_
     assert first[0]["summary"]["price"]["min"] == 150000 and again == first  # the unverified R99 000 isn't priced
     prompt = _context(first)
     assert "Live listings read from AutoTrader at" in prompt
-    assert "3 adverts (same trim, generation, fuel and gearbox, within 3 years of this car's year)" in prompt
+    assert ("3 adverts (stating this car's trim, fuel, gearbox, generation, drive and body; within 3 years of its "
+            "year)") in prompt
     assert "min R150 000, median R190 000, max R210 000" in prompt
     assert "TransUnion values" in prompt and "trade R180 000, retail R215 000" in prompt
 

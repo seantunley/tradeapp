@@ -504,12 +504,12 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
 
 
 async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None) -> list[dict]:
-    """Adverts for this car (same trim and generation, within 3 years: comparables()) for the market estimate
-    (#371, owner's Option A), per site, AutoTrader and WeBuyCars only. A recent search is reused from the cache; otherwise
+    """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A), per site,
+    AutoTrader and WeBuyCars only: comparables()' verified exact set and nothing else (never its wider set, whose
+    fuel, gearbox, generation, drive or body is unconfirmed). A recent search is reused from the cache; otherwise
     the site is read now, through search(), so the dealer's own Live Listings rules apply (cache, failed-search
-    pause, budgets, per-site limits). Only verified adverts count: an advert that doesn't itself state our fuel and
-    gearbox may be another car, so it is never priced into the estimate. A site that can't be read, or has no such
-    advert, is left out: the estimate then goes ahead without it."""
+    pause, budgets, per-site limits). A site that can't be read, or has no such advert, is left out: the estimate
+    then goes ahead without it."""
     c = criteria_for(sub)
     year = _year(sub.get("year_of_production") or sub.get("year"))
     if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
@@ -519,14 +519,13 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
         make, model = site_names(sub, source, c)
         # Adverts within ±3 years of the car's own year (owner's decision, #371).
         return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3,
-                                 user_id=user_id, dealership_id=dealership_id)
+                                 user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "")
 
     out = []
     for r in await asyncio.gather(*(one(s) for s in ESTIMATE_SOURCES), return_exceptions=True):
-        rows = [x for x in r["listings"] if x.get("verified")] if isinstance(r, dict) and r.get("status") == "ok" else []
-        if rows:
+        if isinstance(r, dict) and r.get("status") == "ok" and r["summary"]["count"]:
             out.append({"source": r["source"], "site": r["site"], "fetched_at": r["fetched_at"],
-                        "summary": summarise(rows)})
+                        "summary": r["summary"]})
     return out
 
 
