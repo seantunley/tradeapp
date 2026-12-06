@@ -154,6 +154,10 @@ async def order_submission_report(
     )
     if existing:
         raise HTTPException(409, "This report has already been ordered for this submission")
+    if payload.type == "outvin_spec":
+        from services.outvin_client import NOT_SET_UP, configured
+        if not configured():  # before the claim: no order, trash or audit row for a report that can't run (#368)
+            raise HTTPException(503, NOT_SET_UP)
     dealership_id = sub.get("dealership_id") or await _get_user_dealership_id(current)
 
     now_ts = now_utc()
