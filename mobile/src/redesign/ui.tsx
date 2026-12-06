@@ -94,8 +94,10 @@ export function Btn({ label, onPress, kind = "secondary", disabled, size = 14, s
   );
 }
 
-/** A text field (`.input`): surface fill, hairline border, square corners as in the prototype. */
-export function Field(props: TextInputProps & { style?: StyleProp<TextStyle> }) {
+type FieldProps = TextInputProps & { style?: StyleProp<TextStyle>; ref?: React.Ref<TextInput> };
+
+/** A text field (`.input`): surface fill, hairline border, square corners as in the prototype. `ref` reaches the input. */
+export function Field(props: FieldProps) {
   const t = useTokens();
   return (
     <TextInput
@@ -108,7 +110,7 @@ export function Field(props: TextInputProps & { style?: StyleProp<TextStyle> }) 
 
 /** A password Field with an eye button: hidden until the person chooses to see what they typed. The crossed-out eye
  *  hides it again. */
-export function PasswordField({ testID, style, ...props }: TextInputProps & { style?: StyleProp<TextStyle> }) {
+export function PasswordField({ testID, style, ...props }: FieldProps) {
   const t = useTokens();
   const [shown, setShown] = useState(false);
   const Icon = shown ? EyeOff : Eye;

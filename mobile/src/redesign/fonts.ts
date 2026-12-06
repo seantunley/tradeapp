@@ -38,18 +38,19 @@ const FONTS = {
 };
 
 /**
- * Loads the fonts and, on the web, hides scrollbars (README §4: none visible anywhere; scrolling still works).
+ * Loads the fonts and, on the web when `hideScrollbars`, hides scrollbars (README §4: none visible anywhere; scrolling
+ * still works). The signed-out pages keep theirs, so a short window shows that the page scrolls (#400).
  * True once the fonts are ready (or failed to load).
  */
-export function useRedesignAssets(enabled: boolean): boolean {
-  // Not tied to `enabled`: useFonts reads its map only on first mount, which comes before the signed-in user is known.
+export function useRedesignAssets(hideScrollbars: boolean): boolean {
+  // Not tied to `hideScrollbars`: useFonts reads its map only on first mount, which comes before the signed-in user is known.
   const [loaded, error] = useFonts(REDESIGN ? FONTS : {});
   useEffect(() => {
-    if (!REDESIGN || !enabled || Platform.OS !== "web" || typeof document === "undefined") return;
+    if (!REDESIGN || !hideScrollbars || Platform.OS !== "web" || typeof document === "undefined") return;
     const style = document.createElement("style");
     style.textContent = "*{scrollbar-width:none}*::-webkit-scrollbar{display:none}";
     document.head.appendChild(style);
     return () => style.remove();
-  }, [enabled]);
+  }, [hideScrollbars]);
   return loaded || !!error; // a failed load falls back to the system font rather than a blank screen
 }

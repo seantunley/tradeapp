@@ -3,7 +3,7 @@
  * access. The second step (authenticator code, required in production) is today's SecondStepForm.
  */
 import React, { useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -57,7 +57,18 @@ function useSignIn() {
       if (!passkeyCancelled(e)) setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     }
   });
-  return { email, setEmail, password, setPassword, busy, error: error || notice, second, setSecond, signIn, passkey, home, router };
+  // A stale error goes as soon as the dealer retypes (#401).
+  const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
+  const passwordInput = useRef<TextInput>(null);
+  return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), passwordInput, busy, error: error || notice, second,
+    setSecond, signIn, passkey, home, router };
+}
+
+/** On the web, a real form so password managers pair the email and password (#393); `display: contents` keeps the
+ *  layout. No submit button inside, so Enter doesn't submit it: the fields handle Enter themselves. */
+function FormTag({ children }: { children: React.ReactNode }) {
+  if (Platform.OS !== "web") return <>{children}</>;
+  return <form onSubmit={(e) => e.preventDefault()} style={{ display: "contents" }}>{children}</form>;
 }
 
 function Form({ phone }: { phone: boolean }) {
@@ -69,18 +80,24 @@ function Form({ phone }: { phone: boolean }) {
     return <SecondStepForm step={x.second} colors={colors} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
   }
   return (
-    <>
+    <FormTag>
       <Labelled label="Email">
         <Field value={x.email} onChangeText={x.setEmail} placeholder="you@dealer.co.za" autoCapitalize="none" keyboardType="email-address"
-          autoComplete="email" style={[s.input, { minHeight: tall }]} testID="login-email-input" />
+          autoComplete="username" returnKeyType="next" onSubmitEditing={() => x.passwordInput.current?.focus()}
+          style={[s.input, { minHeight: tall }]} testID="login-email-input" />
       </Labelled>
       <Labelled label="Password">
-        <PasswordField value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn} autoComplete="password"
-          style={[s.input, { minHeight: tall }]} testID="login-password-input" />
+        <PasswordField ref={x.passwordInput} value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn}
+          autoComplete="current-password" returnKeyType="go" style={[s.input, { minHeight: tall }]} testID="login-password-input" />
       </Labelled>
-      {x.error ? <Text style={[body(400), { fontSize: 13, color: t.danger }]} testID="login-error">{x.error}</Text> : null}
-      <Btn kind="primary" size={17} label={x.busy ? "Signing in…" : "Sign in"} onPress={x.signIn} disabled={x.busy}
-        style={{ minHeight: phone ? 52 : 48 }} testID="login-submit-button" />
+      {x.error ? (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[body(400), { fontSize: 13, color: t.danger }]}
+          testID="login-error">{x.error}</Text>
+      ) : null}
+      <Btn kind="primary" size={17} onPress={x.signIn} disabled={x.busy} style={{ minHeight: phone ? 52 : 48 }} testID="login-submit-button"
+        label={x.busy ? (
+          <><ActivityIndicator size="small" color={t.onAccent} /><Text style={[heading(600), { fontSize: 17, lineHeight: 20.4, color: t.onAccent }]}>Signing in…</Text></>
+        ) : "Sign in"} />
       {passkeysAvailable() ? (
         <Btn size={16} onPress={x.passkey} disabled={x.busy} style={{ minHeight: phone ? 52 : 48, gap: 8 }} testID="login-passkey-button"
           label={phone ? "Use Face ID / passkey" : (
@@ -89,13 +106,23 @@ function Form({ phone }: { phone: boolean }) {
       ) : null}
       <View style={[s.links, phone && { marginTop: 4 }]}>
         {phone ? (
-          <Text onPress={() => x.router.push("/(auth)/forgot-password")} style={[body(400), { fontSize: 14, color: t.text }]} testID="login-forgot-password-link">Forgot password?</Text>
+          <TextLink plain label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
         ) : (
           <TextLink label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
         )}
         <TextLink accent label={phone ? "Request access" : "Request dealer access"} onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
       </View>
-    </>
+    </FormTag>
+  );
+}
+
+/** Below the form and the code step alike: the Support page's WhatsApp, phone and email (#391). */
+function NeedHelp() {
+  const router = useRouter();
+  return (
+    <View style={{ alignSelf: "flex-start" }}>
+      <TextLink size={13} label="Need help?" onPress={() => router.push("/support" as never)} testID="login-help-link" />
+    </View>
   );
 }
 
@@ -116,6 +143,7 @@ function SignIn() {
         <View style={[s.card, { borderColor: t.divider }]}>
           <Text style={[heading(600), { fontSize: 32, lineHeight: 35.84, letterSpacing: -0.48, color: t.text }]}>Sign in</Text>
           <Form phone={false} />
+          <NeedHelp />
         </View>
       </ScrollView>
     );
@@ -129,6 +157,7 @@ function SignIn() {
             {"Get cover.\nGive cover."}
           </Text>
           <Form phone />
+          <NeedHelp />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
