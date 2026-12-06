@@ -9,10 +9,8 @@ import type { Palette } from "@/src/theme/ThemeContext";
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import { CodeField, makeMfaStyles, RecoveryCodes, TotpSetupBlock, type TotpSetup } from "./mfaUi";
 
-export default function SecondStepForm({ step, onCancel, onDone, colors }: {
-  step: SecondStep; onCancel: () => void; onDone: () => void; colors: Palette;
-}) {
-  const s = useMemo(() => makeMfaStyles(colors), [colors]);
+/** The step's state and actions, shared with the redesign's look (SecondStepRedesign). */
+export function useSecondStep(step: SecondStep, onDone: () => void) {
   const { finishSignIn } = useAuth();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,19 +43,21 @@ export default function SecondStepForm({ step, onCancel, onDone, colors }: {
       setBusy(false);
     }
   };
+  const changeCode = (v: string) => { setCode(v); setError(null); };
+  const savedCodes = async () => {
+    await finishSignIn(session);
+    onDone();
+  };
+  return { code, changeCode, busy, error, setup, session, submit, savedCodes };
+}
 
-  if (session) {
-    return (
-      <RecoveryCodes
-        codes={session.recovery_codes}
-        colors={colors}
-        onDone={async () => {
-          await finishSignIn(session);
-          onDone();
-        }}
-      />
-    );
-  }
+export default function SecondStepForm({ step, onCancel, onDone, colors }: {
+  step: SecondStep; onCancel: () => void; onDone: () => void; colors: Palette;
+}) {
+  const s = useMemo(() => makeMfaStyles(colors), [colors]);
+  const { code, changeCode, busy, error, setup, session, submit, savedCodes } = useSecondStep(step, onDone);
+
+  if (session) return <RecoveryCodes codes={session.recovery_codes} colors={colors} onDone={savedCodes} />;
 
   return (
     <View style={{ gap: spacing.md }} testID="second-step">
@@ -70,7 +70,7 @@ export default function SecondStepForm({ step, onCancel, onDone, colors }: {
       ) : (
         <Text style={s.text}>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</Text>
       )}
-      <CodeField value={code} onChange={(v) => { setCode(v); setError(null); }} onSubmit={submit} colors={colors} />
+      <CodeField value={code} onChange={changeCode} onSubmit={submit} colors={colors} />
       {error ? <Text style={s.error} testID="mfa-error">{error}</Text> : null}
       <TouchableOpacity testID="mfa-submit" style={[s.btn, busy && { opacity: 0.6 }]} onPress={submit} disabled={busy}>
         {busy ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={s.btnText}>Verify</Text>}
