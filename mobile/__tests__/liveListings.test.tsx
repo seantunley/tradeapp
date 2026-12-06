@@ -315,4 +315,13 @@ describe("market tab figures (useMarket, #377)", () => {
     expect(by.webuycars).toMatchObject({ price: null, count: null });           // nothing, rather than the broad figure
     expect(mockApiFetch.mock.calls[0][0]).toContain("model_name=JIMNY");
   });
+
+  test("another vehicle never shows the last one's figures while its own load", async () => {
+    mockApiFetch.mockResolvedValueOnce({ status: "ok", car: { trim_key: "1.5 glx" }, listings: [listing(300000, "exact")] });
+    mockApiFetch.mockImplementation(() => new Promise(() => undefined));          // the next vehicle's never answer
+    const hook = await renderHook(({ sub }: any) => useMarket(sub, true), { initialProps: { sub: SUB } });
+    await waitFor(() => expect(hook.result.current[0]).toMatchObject({ price: 300000, loading: false }));
+    await hook.rerender({ sub: { ...SUB, id: "s2" } });
+    expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
+  });
 });

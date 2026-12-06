@@ -28,12 +28,14 @@ function query(sub: any, site: ListingsSite) {
 }
 
 export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
-  const [found, setFound] = useState<Record<string, { price: number | null; count: number | null }>>({});
+  // Figures belong to one vehicle: another vehicle's are never shown while this one's load.
+  const [found, setFound] = useState<{ id?: string; sites: Record<string, { price: number | null; count: number | null }> }>({ sites: {} });
   const subId = sub?.id;
   useEffect(() => {
     if (!enabled || !subId) return;
     let live = true;
-    setFound({});  // another vehicle: never show the last one's figures meanwhile
+    const put = (site: string, v: { price: number | null; count: number | null }) =>
+      setFound((f) => ({ id: subId, sites: { ...(f.id === subId ? f.sites : {}), [site]: v } }));
     for (const { site } of SITES) {
       const qs = query(sub, site);
       if (!qs) continue;
@@ -44,13 +46,14 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
           const s = r?.status === "ok" && r.car
             ? summarise(applyFilters(r.listings || [], defaultFilters(sub?.year_of_production ?? sub?.year)))
             : null;
-          if (live) setFound((f) => ({ ...f, [site]: { price: s?.price?.median ?? null, count: s ? s.count : null } }));
+          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null });
         })
-        .catch(() => live && setFound((f) => ({ ...f, [site]: { price: null, count: null } })));
+        .catch(() => live && put(site, { price: null, count: null }));
     }
     return () => { live = false; };
     // the vehicle's identity is folded into subId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, subId]);
-  return SITES.map(({ site, label }) => ({ site, label, ...(found[site] ?? { price: null, count: null }), loading: !(site in found) }));
+  const mine = found.id === subId ? found.sites : {};
+  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null }), loading: !(site in mine) }));
 }
