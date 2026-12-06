@@ -1,7 +1,8 @@
 """Generated PDFs kept on the car's record, versioned (#383). Off unless STORED_DOCUMENTS_ENABLED is set.
 
-Off (the default), every PDF is built fresh and served, and nothing is stored, exactly as before #383. It stays
-off until the owner has decided how stored PDFs are protected at rest (private storage #148, retention #364).
+Off (the default), every PDF is built fresh and served, and nothing is stored, exactly as before #383. On in
+development for the owner's testing (6 December 2026); the bytes stay in the database (base64, Neon) until private
+storage (#148) exists, when they move there (owner, 6 December 2026). Retention: #364.
 
 On, every PDF built for a submission (the valuation, a report, the reconditioning sheet, the profit analysis) is
 stored as a version in `stored_documents`, never in the submission's own row:
@@ -9,17 +10,23 @@ stored as a version in `stored_documents`, never in the submission's own row:
 - `kind`: what it is ("valuation", "report:<type>", "reconditioning", "profit");
 - `audience`: whose view it was built from: "owner" (the owning dealership's full view) or "agent:<id>" (a cover
   agent's allowlisted view, core/cover_view). Copies for different audiences are never served to each other;
-- `fingerprint`: a hash of exactly the inputs the builder is given. A download serves the latest version for its
-  kind and audience while the fingerprint still matches; otherwise a new version is built, stored and served;
+- `fingerprint`: a hash of exactly the inputs the builder is given, and of the builders' own code (BUILDER_CODE). A
+  download serves the latest version for its kind and audience while the fingerprint still matches; otherwise a new
+  version is built, stored and served;
 - `created_at`, `requested_by`, `size_bytes`, `sha256`: when and for whom it was built, and its integrity check.
 
-Every PDF served with this on is the stored copy: a PDF is never served unless it was stored, except one larger
-than MAX_PDF_BYTES, which is served as built, not stored, and logged.
+Every PDF served with this on is checked again just before it is served, whichever way it was got (a stored copy, a
+new build, or one too big to store): the user is read afresh (core.auth.reload_user: account, dealership, session,
+group reach) and the route reads the car and everything the PDF is built from again (`recheck`). Lost access, a car
+gone, or a car changed meanwhile, and nothing is served or stored. A PDF is never served unless it was stored, except
+one larger than MAX_PDF_BYTES, which is served as built, not stored, and logged.
 
-Retention and bounds: at most MAX_VERSIONS versions per (submission, kind, audience); storing one more deletes
-the oldest permanently. Rows live as long as their submission, go to the trash with it and come back on restore
-(moved, never copied: routes/admin_submissions.py), and are never kept beyond that. The audit trail records their
-metadata only, never the bytes (governance.AUDIT_OMIT_FIELDS).
+Bounds: at most MAX_BUILDS builds at once in this process (a download waits up to ADMISSION_WAIT seconds for a slot,
+then gets 503); at most MAX_VERSIONS versions per (submission, kind, audience) and MAX_PER_CAR in all per car, the
+oldest deleted permanently first (owner, 6 December 2026: the latest 5 per car, PDF type and audience are kept).
+Rows live as long as their submission, go to the trash with it and come back on restore (moved, never copied:
+routes/admin_submissions.py), pruned to the same bounds on the way back (trash.restore), and are never kept beyond
+that. The audit trail and the trash preview show their metadata only, never the bytes (governance.AUDIT_OMIT_FIELDS).
 
 The bytes go through core.storage.store_pdf/load_pdf, the one seam private storage (#148) replaces.
 """
@@ -31,11 +38,14 @@ import json
 import os
 import uuid
 import weakref
+from collections import Counter
+from pathlib import Path
 from typing import Awaitable, Callable
 
 from fastapi import HTTPException
 
 import docstore
+from core.auth import reload_user
 from core.config import logger
 from core.db import db
 from core.storage import load_pdf, store_pdf
@@ -43,12 +53,33 @@ from core.util import now_utc
 
 MAX_PDF_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_BYTES") or 10 * 1024 * 1024)
 MAX_VERSIONS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_VERSIONS") or 5))
+# Every kind (valuation, profit, reconditioning, five report types) for the owner and one cover agent's view.
+MAX_PER_CAR = max(MAX_VERSIONS, int(os.environ.get("STORED_DOCUMENTS_MAX_PER_CAR") or MAX_VERSIONS * 8 * 2))
+MAX_BUILDS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_BUILDS") or 4))
+ADMISSION_WAIT = 30  # seconds a download waits for a build slot before 503
 BUILD_TIMEOUT = 120  # seconds: a stuck build doesn't hold its key's lock forever
+BUSY = "Many documents are being prepared right now. Please try again in a minute."
+CHANGED = "This vehicle changed while its document was being prepared. Please download it again."
+
+# The code that renders the PDFs: any change to it rebuilds every stored copy, so wording changed on main (#379, #389,
+# #371...) never leaves an older copy being served, whether or not a version constant was bumped.
+_BACKEND = Path(__file__).resolve().parent.parent
+BUILDER_CODE = hashlib.sha256(b"".join(p.read_bytes() for p in sorted([
+    *(_BACKEND / "pdf_valuation").glob("*.py"), *(_BACKEND / "pdf_documents").glob("*.py"),
+    _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "report_catalog.py", _BACKEND / "pdf_safety.py",
+]))).hexdigest()[:16]
 
 # ponytail: in-process lock per (submission, kind, audience), so one build at a time per key and a second download
 # waits for the first's stored copy. The app runs as one process; with several, they'd each build once, and the
 # submission's row lock in _commit still keeps versions consistent (no duplicates, every served PDF stored).
 _locks: "weakref.WeakValueDictionary[tuple, asyncio.Lock]" = weakref.WeakValueDictionary()
+# The build slots, per event loop (the app runs one; tests start one per test). ponytail: per process, like _locks.
+_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+# Read inside _commit's transaction (the recheck): their tables made before it takes its connection.
+_TX_COLLECTIONS = ("users", "dealerships", "dealer_groups", "submissions", "stored_documents", "report_orders",
+                   "cover_offers", "vin_report_orders")
+
+Recheck = Callable[[dict], Awaitable[tuple]]
 
 
 def enabled() -> bool:
@@ -56,8 +87,8 @@ def enabled() -> bool:
 
 
 def fingerprint(version: str, **inputs) -> str:
-    """A hash of what a PDF is built from. `version` is the builder's own version: bump it when the builder changes
-    what it renders, so copies made by older code are rebuilt."""
+    """A hash of what a PDF is built from. `version` is the builder's own version: bump it when what it renders
+    changes other than through its code (BUILDER_CODE covers that)."""
     canonical = json.dumps({"v": version, **inputs}, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -84,28 +115,53 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
 
 
 async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Callable[[], Awaitable[bytes]], *,
-                     requested_by: dict, allowed: Callable[[dict], Awaitable[bool]]) -> bytes:
+                     requested_by: dict, recheck: Recheck) -> bytes:
     """The PDF for this submission, kind and audience. Off: `build()`. On: the latest stored version while its
-    fingerprint is `fp`, otherwise `build()`, stored as the next version and served. `allowed(sub)` is asked again,
-    on the submission as it is when the copy is stored: a car deleted during the build gets 404, and a caller who
-    lost access 403, with nothing stored."""
+    fingerprint is `fp`, otherwise `build()`, stored as the next version and served.
+
+    `recheck(user)` is the route's own preparation run again for `user` (read afresh): it reads the car and what the
+    PDF is built from, raises as the route would (404 gone, 403 no access, 400 not available) and returns
+    (audience, fingerprint, ...). It runs before any PDF is served or stored; another audience or fingerprint than
+    this request's means the car changed meanwhile: 409, nothing served or stored."""
     if not enabled():
         return await build()
+    key = (audience, fp)
+    stored_fp = f"{fp}:{BUILDER_CODE}"
     where = {"submission_id": sub_id, "kind": kind, "audience": audience}
     lock = _locks.setdefault((sub_id, kind, audience), asyncio.Lock())
     async with lock:
-        _, pdf = await _matching(where, fp)
-        if pdf is not None:
-            return pdf
-        pdf = await asyncio.wait_for(build(), BUILD_TIMEOUT)
-        if len(pdf) > MAX_PDF_BYTES:
+        _, pdf = await _matching(where, stored_fp)
+        if pdf is None:
+            pdf = await _build(build)
+            if len(pdf) <= MAX_PDF_BYTES:
+                return await _commit(where, stored_fp, pdf, key, requested_by, recheck)
             logger.warning("stored_documents: %s for %s is %d bytes, over the %d limit; served without storing",
                            kind, sub_id, len(pdf), MAX_PDF_BYTES)
-            return pdf
-        return await _commit(where, fp, pdf, requested_by, allowed)
+        await _still_current(key, requested_by, recheck)  # a stored copy, or one too big to store
+        return pdf
 
 
-async def _commit(where: dict, fp: str, pdf: bytes, requested_by: dict, allowed) -> bytes:
+async def _still_current(key: tuple, requested_by: dict, recheck: Recheck) -> None:
+    """Raises unless the requester, read afresh, may still have this PDF and the car is as it was built from."""
+    if tuple((await recheck(await reload_user(requested_by)))[:2]) != key:
+        raise HTTPException(409, CHANGED)
+
+
+async def _build(build: Callable[[], Awaitable[bytes]]) -> bytes:
+    """One build, once a slot is free (at most MAX_BUILDS at once), and no longer than BUILD_TIMEOUT."""
+    slots = _slots.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(MAX_BUILDS))
+    try:
+        await asyncio.wait_for(slots.acquire(), ADMISSION_WAIT)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, BUSY) from None
+    try:
+        return await asyncio.wait_for(build(), BUILD_TIMEOUT)
+    finally:
+        slots.release()
+
+
+async def _commit(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dict, recheck: Recheck) -> bytes:
+    await docstore.prepare(db, _TX_COLLECTIONS)
     async with docstore.transaction(db):
         # The submission's row, locked until this commits. Every store for the car, in any process, takes this lock
         # first, so the version read next is the latest. An admin delete locks it too: it waits for this (and then
@@ -113,8 +169,7 @@ async def _commit(where: dict, fp: str, pdf: bytes, requested_by: dict, allowed)
         parent = await db.submissions.find_locked({"id": where["submission_id"]})
         if not parent:
             raise HTTPException(404, "Submission not found")
-        if not await allowed(parent[0]):
-            raise HTTPException(403, "Not authorized")
+        await _still_current(key, requested_by, recheck)
         latest, stored = await _matching(where, fp)
         if stored is not None:
             return stored  # another process stored this exact copy while we built: serve that one
@@ -127,5 +182,23 @@ async def _commit(where: dict, fp: str, pdf: bytes, requested_by: dict, allowed)
             "size_bytes": len(pdf), "sha256": hashlib.sha256(pdf).hexdigest(),
             "stored": store_pdf(pdf, f"submissions/{where['submission_id']}/{row_id}.pdf"),
         })
-        await db.stored_documents.delete_many({**where, "version": {"$lte": version - MAX_VERSIONS}})
+        await prune(where["submission_id"])
     return pdf
+
+
+async def prune(sub_id: str) -> None:
+    """Keep this car's newest MAX_VERSIONS per kind and audience, and its newest MAX_PER_CAR in all; delete the rest
+    permanently. Called after every store and every restore from the trash."""
+    rows = await db.stored_documents.find(
+        {"submission_id": sub_id}, {"_id": 0, "id": 1, "kind": 1, "audience": 1, "version": 1, "created_at": 1},
+    ).to_list(None)
+    rows.sort(key=lambda r: (r.get("created_at") or "", r.get("version") or 0), reverse=True)  # newest first
+    per_key, kept, drop = Counter(), 0, []
+    for r in rows:
+        per_key[(r.get("kind"), r.get("audience"))] += 1
+        if per_key[(r.get("kind"), r.get("audience"))] > MAX_VERSIONS or kept >= MAX_PER_CAR:
+            drop.append(r["id"])
+        else:
+            kept += 1
+    if drop:
+        await db.stored_documents.delete_many({"id": {"$in": drop}})

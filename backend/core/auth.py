@@ -219,6 +219,24 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, "Invalid token")
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
+    user = await _user_for_claims(decoded, acting, writing)
+    governance.set_actor(user)
+    if decoded.get("typ") != "download":
+        live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
+    return user, decoded
+
+
+async def reload_user(user: dict) -> dict:
+    """This request's user read again now, through every check a new request with the same session makes (the
+    account, its home dealership, the session, the second factor, the group's reach), for work that must not act on
+    what was read when the request began: a stored PDF before it is served (core/stored_documents). Raises as
+    signing in would."""
+    acting = "all" if user.get("view_all") else user.get("dealership_id") if user.get("dealership_ids") else None
+    return await _user_for_claims({**(user.get("_session") or {}), "sub": user.get("id")}, acting,
+                                  bool(user.get("_writing")))
+
+
+async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
     user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
@@ -244,11 +262,10 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
-    user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv")}
-    governance.set_actor(user)
-    if decoded.get("typ") != "download":
-        live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
-    return user, decoded
+    # The claims reload_user checks again (the session's binding, how it signed in, and whether it is a download grant).
+    user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
+                        "amr": decoded.get("amr"), "typ": decoded.get("typ")}
+    return user
 
 
 def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPException]:
