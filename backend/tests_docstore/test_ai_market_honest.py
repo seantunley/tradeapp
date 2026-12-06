@@ -67,7 +67,7 @@ def sites(monkeypatch):
             if state["fail"]:
                 raise SiteUnavailable(f"{source} answered 403")
             assert (make, model, c) == ("Volkswagen", "Polo", CRITERIA)
-            return _adverts(source), 7
+            return state.get("adverts", _adverts)(source), 7
         return read
     monkeypatch.setattr(ll, "_FETCH", {s: reader(s) for s in reads})
     return reads, state
@@ -119,6 +119,21 @@ def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
     live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-cached"))
     assert reads["autotrader"] == 0 and live[0]["fetched_at"] == READ_AT
     assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC" in _context(live)
+
+
+def test_same_trim_adverts_with_unconfirmed_details_are_never_priced(sites):
+    """Adverts of this trim that don't state the generation, drive or body (#380's wider set): no figure from adverts,
+    and the estimate says so in the server's words."""
+    import asyncio
+    _, state = sites
+    state["adverts"] = lambda site: [_advert("1.0 TSI Comfortline", 2020, 190000 + n, 50000, n, site) for n in range(3)]
+    live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-wider"))
+    assert live == []
+    out, ev = _enforced(SUB, live)
+    assert ev["adverts"] == []
+    assert out["listings_summary"] == "No live adverts for this trim were available, so no asking prices were used."
+    assert out["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, not based on advertised "
+                                 "prices.")
 
 
 def test_a_failed_read_leaves_the_estimate_without_adverts(sites):
