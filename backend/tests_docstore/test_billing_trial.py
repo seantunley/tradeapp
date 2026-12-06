@@ -228,10 +228,12 @@ def test_usage_counts_delivered_orders_once_each_for_allowlisted_dealerships(mon
 
 
 def test_a_real_report_order_is_metered_only_when_delivered(monkeypatch):
-    """Through the real route: a failed OutVIN lookup is moved to the trash and isn't usage; the retry that
-    delivers is."""
+    """Through the real route: an order refused because OutVIN isn't set up (#385) isn't usage, a failed lookup is
+    moved to the trash and isn't usage, and the retry that delivers is."""
     import services.outvin_client as outvin
     _env(monkeypatch, LAGO_TRIAL_DEALERSHIPS="DB")
+    monkeypatch.setattr(outvin, "OUTVIN_USERNAME", "")  # not set up: refused before anything is recorded
+    monkeypatch.setattr(outvin, "OUTVIN_PASSWORD", "")
     _fresh_status(monkeypatch)
     fake = FakeLago()
     answers = [{"status": "error", "error": "vendor down"},
@@ -245,13 +247,16 @@ def test_a_real_report_order_is_metered_only_when_delivered(monkeypatch):
         monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
         await _pass(fake)
         url, h = "/api/submissions/sub-b/reports", auth(tokens["b"])
+        not_set_up = (await api.post(url, headers=h, json={"type": "outvin_spec"})).status_code
+        monkeypatch.setattr(outvin, "OUTVIN_USERNAME", "u")
+        monkeypatch.setattr(outvin, "OUTVIN_PASSWORD", "p")
         failed = (await api.post(url, headers=h, json={"type": "outvin_spec"})).status_code
         delivered = (await api.post(url, headers=h, json={"type": "outvin_spec"})).status_code
         await _pass(fake)
-        return failed, delivered
+        return not_set_up, failed, delivered
 
-    failed, delivered = run(monkeypatch, scenario)
-    assert (failed, delivered) == (502, 200)
+    not_set_up, failed, delivered = run(monkeypatch, scenario)
+    assert (not_set_up, failed, delivered) == (503, 502, 200)
     assert [(e["code"], e["properties"]) for e in fake.events.values()] == [
         ("vehicle_report_ordered", {"report_type": "outvin_spec"})]
 
