@@ -9,6 +9,8 @@ DEALER_FACING = [
     "routes/vin_reports.py", "routes/vehicle_reports.py", "routes/cartrust.py", "routes/cartrust_reports.py",
     "routes/kredo_vin_history.py", "routes/kredo.py", "services/bimmervin_client.py", "services/mbtools_client.py",
     "services/outvin_client.py", "services/landrover_osh.py", "pdf_documents/cartrust.py", "core/report_catalog.py",
+    *(f"pdf_valuation/{n}" for n in sorted(os.listdir(os.path.join(BACKEND, "pdf_valuation"))) if n.endswith(".py")),
+    *(f"pdf_documents/{n}" for n in sorted(os.listdir(os.path.join(BACKEND, "pdf_documents"))) if n.endswith(".py")),
 ]
 NAMED = re.compile(r"\b(Kredo|KREDO|CarTrust|OutVIN|Outvin|Bimmervin|BimmerVIN|MBTools|MB Tools|mbtools|Lightstone|"
                    r"CarVertical|Car Vertical|JLR|Whozhoo)\b|osh\.landrover|Land Rover OSH")
