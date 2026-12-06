@@ -78,3 +78,23 @@ def test_ordering_the_report_explains_and_orders_nothing(no_outvin, monkeypatch)
         assert await db.vin_report_orders.count_documents({}) == 0
 
     run(monkeypatch, scenario)
+
+
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+def test_car_page_order_checks_before_recording_anything(no_outvin, monkeypatch):
+    """Review of #385: the car page refuses before its claim, so no order, trash or audit row is written."""
+    from services import outvin_client
+
+    async def never(_vin):
+        raise AssertionError("OutVIN was called without an account")
+    monkeypatch.setattr(outvin_client, "_fetch_raw", never)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "Toyota", "vin": "JTDKB20U093012345"}})
+        r = await api.post("/api/submissions/sub-b/reports", headers=auth(tokens["b"]), json={"type": "outvin_spec"})
+        assert r.status_code == 503, r.text
+        assert r.json()["detail"] == outvin_client.NOT_SET_UP
+        assert await db.report_orders.count_documents({"submission_id": "sub-b"}) == 0
+        assert await db.trash.count_documents({}) == 0
+
+    run(monkeypatch, scenario)
