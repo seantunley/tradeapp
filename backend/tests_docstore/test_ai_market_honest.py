@@ -260,7 +260,8 @@ def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a
 
     async def scenario(api, tokens, db):
         await db.submissions.insert_one(dict(NO_TU))
-        fp = submission_ai._input_fp(dict(NO_TU), await submission_ai._reports(NO_TU))
+        stored = await db.submissions.find_one({"id": "sub-h"}, {"_id": 0, "photos": 0})
+        fp = submission_ai._input_fp(stored, await submission_ai._reports(stored))  # as every reader computes it
         old = {"prompt_version": "vehicle-only-6", "input_fp": fp, "generated_at": datetime.now(timezone.utc).isoformat(),
                "analysis": dict(FABRICATED)}
         await db.submissions.update_one({"id": "sub-h"}, {"$set": {"market_analysis": old,

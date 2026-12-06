@@ -13,13 +13,15 @@ for _key, _value in (("DB_NAME", "unused"), ("JWT_SECRET", "test-only"), ("ADMIN
 @pytest.fixture(autouse=True)
 def no_listing_site_is_ever_read(monkeypatch):
     """No test reaches a real listing site (PR #371 review): the market estimate reads them on its own, so every
-    request through services.live_listings_net is refused here unless a test installs its own transport."""
+    request through services.live_listings_net is refused here unless a test installs its own client. The app's own
+    client is kept (its settings are tested); only where it sends is replaced."""
     import httpx
     from services import live_listings_net as net
 
     def refuse(request):
         raise httpx.ConnectError("tests never reach a real site", request=request)
-    monkeypatch.setattr(net, "_http", httpx.AsyncClient(transport=httpx.MockTransport(refuse)))
+    monkeypatch.setattr(net, "_http", None)  # restored after the test
+    net.client()._transport = httpx.MockTransport(refuse)
 
 
 def use_test_db(monkeypatch, db):
