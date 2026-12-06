@@ -277,7 +277,8 @@ def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a
     from routes import submission_ai
 
     async def scenario(api, tokens, db):
-        await db.submissions.insert_one(dict(NO_TU))
+        # Market values already fetched: opening the car would otherwise fetch them, an input change hiding it anyway.
+        await db.submissions.insert_one({**NO_TU, "market_values": {"status": "ok", "retail": 210000}})
         stored = await db.submissions.find_one({"id": "sub-h"}, {"_id": 0, "photos": 0})
         fp = submission_ai._input_fp(stored, await submission_ai._reports(stored))  # as every reader computes it
         old = {"prompt_version": "vehicle-only-6", "input_fp": fp, "generated_at": datetime.now(timezone.utc).isoformat(),
