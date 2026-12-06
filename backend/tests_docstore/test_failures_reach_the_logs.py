@@ -87,12 +87,14 @@ def test_a_job_that_follows_writes_sleeps_while_nothing_is_written_and_runs_soon
     # economy mode, nothing written: it waits for the shared wake-up
     idle = _job(monkeypatch, True, schedule="activity", script=["timeout"])
     assert idle[0] == [6 * 3600.0, 6 * 3600.0]
-    # something is written while it sleeps: one interval later it runs, not six hours later
+    # something is written while it sleeps: it runs within a minute, while the database is still awake from that
+    # write (not one 300 s interval later, which would keep a suspending database up five more minutes)
+    settle = job_loop.ACTIVITY_SETTLE_S
     waits, told, passes = _job(monkeypatch, True, schedule="activity", script=[job_loop.note_activity, "timeout", "timeout"])
-    assert waits[:2] == [6 * 3600.0, 300] and told[:2] == [6 * 3600.0, 300] and passes == 3
-    # something is written during a pass: the next pass is one interval away
+    assert waits[:2] == [6 * 3600.0, settle] and told[:2] == [6 * 3600.0, settle] and passes == 3
+    # something is written during a pass: the next pass is a minute away too
     busy = _job(monkeypatch, True, schedule="activity", on_pass=job_loop.note_activity, script=["timeout"])
-    assert busy[0] == [300, 300]
+    assert busy[0] == [settle, settle]
     # outside economy mode the schedule changes nothing
     assert _job(monkeypatch, False, schedule="activity", script=["timeout"])[0] == [300, 300]
     assert _job(monkeypatch, True, schedule="always", script=["timeout"])[0] == [300, 300]

@@ -15,8 +15,8 @@ for nothing, so each job says what kind of wait it needs:
 
     "shared"    routine work: wait for the shared wake-up (economy.interval). The default.
     "activity"  work that follows writes (sealing audit entries, scanning the logs): nothing to do while nothing is
-                written, so wait for the shared wake-up at the latest, and run one interval after something is
-                written (note_activity). An alert is then never held back for hours, and an idle system stays idle.
+                written, so wait for the shared wake-up at the latest, and run soon after something is written
+                (note_activity): within ACTIVITY_SETTLE_S, while the database is still awake from that write. An alert is then never held back for hours, and an idle system stays idle.
     "always"    its own interval even in economy mode: for work that touches the database only when it has something.
 
 A job that knows its next deadline gives `next_wait` instead (the outbox: the next retry; cover expiry: the next
@@ -34,6 +34,14 @@ from typing import Awaitable, Callable, Optional
 from core import economy, ops_jobs
 
 SCHEDULES = ("shared", "activity", "always")
+ACTIVITY_SETTLE_S = 60.0  # in economy mode: how soon after a write a job on the "activity" schedule looks
+
+
+def settle_s(every_s: float) -> float:
+    """How soon after a write a job on the "activity" schedule runs. In economy mode within a minute, while the
+    database is still awake from that write (Neon suspends after five idle minutes), so following the write costs
+    about a minute of extra awake time, not a fresh five. Outside economy mode, the job's own interval."""
+    return min(every_s, ACTIVITY_SETTLE_S) if economy.enabled() else every_s
 _activity = {"count": 0}
 _listeners: set = set()  # the events of jobs waiting on activity
 
@@ -90,7 +98,9 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
             except Exception as exc:
                 error = type(exc).__name__  # the class only: messages can carry connection strings
                 log.exception("%s failed; it runs again in %s s", actor_name(name), int(every_s))
-            wait, listen, chosen = every_s, None, None
+            # written to while it ran (or after a failure): look again soon; in economy mode while the database is awake
+            wait = settle_s(every_s) if schedule == "activity" and error is None else every_s
+            listen, chosen = None, None
             if next_wait is not None:
                 try:
                     chosen = await next_wait()  # None: the job has no deadline of its own this time; its schedule decides
@@ -109,9 +119,9 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
                 wait, listen = economy.until_shared_wake(), activity
             ops_jobs.finish(name, wait, error=error)  # the real next run
             if await _wait(wait, wake, listen) and listen is not None and listen.is_set():
-                # something was written: look one interval from now, so a burst of writes is one pass
-                ops_jobs.finish(name, every_s, error=error)
-                await _wait(every_s, wake)
+                # something was written: look shortly after, so a burst of writes is one pass (settle_s)
+                ops_jobs.finish(name, settle_s(every_s), error=error)
+                await _wait(settle_s(every_s), wake)
     finally:
         if activity is not None:
             _listeners.discard(activity)
