@@ -22,9 +22,10 @@ from .vehicle import add_vehicle
 
 
 async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
-                              cover_offers: Optional[list] = None) -> bytes:
+                              cover_offers: Optional[list] = None, submitter: Optional[dict] = None,
+                              dealership: Optional[dict] = None) -> bytes:
     ctx = PdfContext(sub=sub, reports=reports, expired=expired, cover_offers=cover_offers,
-                     images=PdfImages(await _prefetch_pdf_images(sub)))
+                     images=PdfImages(await _prefetch_pdf_images(sub)), submitter=submitter, dealership=dealership)
     add_header(ctx)
     await add_vehicle(ctx)
     await add_service_and_reconditioning(ctx)
