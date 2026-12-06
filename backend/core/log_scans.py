@@ -991,16 +991,19 @@ def come_back_in(result: dict) -> Optional[float]:
     """When the next pass is needed, from what this one left unfinished; None when nothing is (the job's schedule then
     decides: in economy mode, sleep until something is written).
 
-    Soon (one interval): transactions were running when the pass began, a rule is behind, windows are pending, an
-    e-mail could not be queued, or there are more e-mails owed than one pass handles. Later (DELIVERY_CHECK_S): e-mails are queued but
+    Soon (job_loop.settle_s: one interval, or a minute in economy mode): transactions were running when the pass
+    began, a rule is behind, windows are pending, an e-mail could not be queued, or there are more e-mails owed than
+    one pass handles. Later (DELIVERY_CHECK_S): e-mails are queued but
     not yet delivered. Not at all: findings owed to nobody, because no admin has an address. Adding one is a write,
     which wakes the scan by itself; polling for it would keep an idle database awake for nothing."""
+    from core import job_loop
+    soon = float(job_loop.settle_s(SCAN_EVERY_S))  # in economy mode within a minute, while the database is awake
     if result.get("skipped"):
-        return float(SCAN_EVERY_S)  # another pass held the lock: look again after it
+        return soon  # another pass held the lock: look again after it
     cov = result.get("coverage") or {}
     if (result.get("unsettled") or result.get("rules_behind") or result.get("emails_failed") or cov.get("notices_more_owed")
             or cov.get("failed") or cov.get("windows_pending")):
-        return float(SCAN_EVERY_S)
+        return soon
     if cov.get("notices_pending_delivery"):
         return float(DELIVERY_CHECK_S)
     return None
@@ -1008,8 +1011,8 @@ def come_back_in(result: dict) -> Optional[float]:
 
 def start(db, background: set) -> None:
     """The scan is a tracked job that follows writes (core/job_loop.py). Outside economy mode it runs every
-    SCAN_EVERY_S. In economy mode it sleeps while nothing is written and runs one interval after something is, so an
-    alert is never held back until the shared wake-up six hours away, and an idle system is left to sleep. Work a
+    SCAN_EVERY_S. In economy mode it sleeps while nothing is written and runs within a minute of a write (while the
+    database is still awake from it), so an alert is never held back until the shared wake-up six hours away, and an idle system is left to sleep. Work a
     pass leaves unfinished brings it back sooner (come_back_in), and that is shown in the cockpit as the next run."""
     from core import economy, job_loop
     last: dict = {}
