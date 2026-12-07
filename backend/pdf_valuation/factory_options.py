@@ -10,7 +10,12 @@ from reportlab.platypus import Paragraph, Table
 
 from .theme import CONTENT_W_MM, PAPER, esc, row_style, section, small, value_cell
 from .context import PdfContext
-from services.cartrust_ownership import report_text  # supplier text is printed only through the cleaner (#492)
+from services.cartrust_ownership import cell
+
+
+def _clean(value) -> str:
+    """Supplier text as the report prints it: nested values flattened key by key, then cleaned (#492 review)."""
+    return cell(value, set())
 
 
 def add_factory_options(ctx: PdfContext) -> None:
@@ -47,11 +52,11 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{described_n}/{total_n} named")
         story.append(Paragraph(
             f'<font name="Helvetica" size="8" color="#555555">' +
-            esc(report_text(" · ".join(str(b) for b in cap_bits))) +
+            esc(_clean(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
-        opts = bs.get("options") or []
+        opts = [o for o in (bs.get("options") or []) if isinstance(o, dict)] if isinstance(bs.get("options"), list) else []
         if opts:
             # Nicer typography and colour-blocked "Kind" column so SA /
             # E / HO groups read like proper section chips. Also uses
@@ -61,7 +66,7 @@ def add_factory_options(ctx: PdfContext) -> None:
             order = {"SA": 0, "E": 1, "HO": 2}
             sorted_opts = sorted(
                 opts,
-                key=lambda x: (order.get(x.get("kind"), 9), x.get("code") or ""),
+                key=lambda x: (order.get(str(x.get("kind")), 9), str(x.get("code") or "")),
             )
             for o in sorted_opts:
                 kind = o.get("kind") or ""
@@ -69,14 +74,14 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{esc(report_text(kind))}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(_clean(kind))}</font>',
                         ParagraphStyle("opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{esc(report_text(code))}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(_clean(code))}</font>',
                         ParagraphStyle("opt_code", parent=small, leading=10),
                     ),
-                    value_cell(report_text(desc) or "—"),
+                    value_cell(_clean(desc) or "—"),
                 ])
             t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, (CONTENT_W_MM - 36) * mm], repeatRows=1)
             ts_opts = row_style()
@@ -127,18 +132,18 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{with_desc}/{total_n} named")
         story.append(Paragraph(
             '<font name="Helvetica" size="8" color="#555555">' +
-            esc(report_text(" · ".join(str(b) for b in cap_bits))) +
+            esc(_clean(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
 
-        opts = ms.get("options") or []
+        opts = [o for o in (ms.get("options") or []) if isinstance(o, dict)] if isinstance(ms.get("options"), list) else []
         if opts:
             # Sort: named codes first (more useful to dealers), then
             # unnamed alphanumerically. Same visual style as BMW section.
             sorted_opts = sorted(
                 opts,
-                key=lambda x: (0 if x.get("description") else 1, x.get("code") or ""),
+                key=lambda x: (0 if x.get("description") else 1, str(x.get("code") or "")),
             )
             opt_rows: list[list[Any]] = [["Kind", "Code", "Description"]]
             for o in sorted_opts:
@@ -147,14 +152,14 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{esc(report_text(kind))}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(_clean(kind))}</font>',
                         ParagraphStyle("mb_opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{esc(report_text(code))}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(_clean(code))}</font>',
                         ParagraphStyle("mb_opt_code", parent=small, leading=10),
                     ),
-                    value_cell(report_text(desc) or "—"),
+                    value_cell(_clean(desc) or "—"),
                 ])
             t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, (CONTENT_W_MM - 36) * mm], repeatRows=1)
             ts_opts = row_style()
@@ -180,7 +185,7 @@ def add_factory_options(ctx: PdfContext) -> None:
     # Section title is dynamic — "VOLKSWAGEN FACTORY OPTIONS", etc.
     os_ = sub.get("outvin_spec") or {}
     if isinstance(os_, dict) and os_.get("status") == "ok":
-        _mk_upper = (os_.get("make") or sub.get("make_name") or "VEHICLE").upper()
+        _mk_upper = _clean(os_.get("make") or sub.get("make_name")).upper() or "VEHICLE"
         story.append(section(esc(f"{_mk_upper} FACTORY OPTIONS")))
         cap_bits: list[str] = []
         if os_.get("vin"):
@@ -209,17 +214,17 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{total_n} options ({with_desc} named)")
         story.append(Paragraph(
             '<font name="Helvetica" size="8" color="#555555">' +
-            esc(report_text(" · ".join(str(b) for b in cap_bits))) +
+            esc(_clean(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
 
-        opts = os_.get("options") or []
+        opts = [o for o in (os_.get("options") or []) if isinstance(o, dict)] if isinstance(os_.get("options"), list) else []
         if opts:
             # Named first, then coded-only alphabetically.
             sorted_opts = sorted(
                 opts,
-                key=lambda x: (0 if x.get("description") else 1, x.get("code") or ""),
+                key=lambda x: (0 if x.get("description") else 1, str(x.get("code") or "")),
             )
             opt_rows: list[list[Any]] = [["Kind", "Code", "Description"]]
             for o in sorted_opts:
@@ -228,14 +233,14 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{esc(report_text(kind))}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(_clean(kind))}</font>',
                         ParagraphStyle("ov_opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{esc(report_text(code))}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(_clean(code))}</font>',
                         ParagraphStyle("ov_opt_code", parent=small, leading=10),
                     ),
-                    value_cell(report_text(desc) or "—"),
+                    value_cell(_clean(desc) or "—"),
                 ])
             t_opts = Table(opt_rows, colWidths=[14 * mm, 26 * mm, (CONTENT_W_MM - 40) * mm], repeatRows=1)
             ts_opts = row_style()

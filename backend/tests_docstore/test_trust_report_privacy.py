@@ -55,6 +55,9 @@ CARTRUST = {
                             ["LISTOWNER", "LM", ID_2, PASSPORT, PHONE_SPACED, EMAIL, STREET, "2023-05-23", "PREVIOUS",
                              ID_3]]},
         "contact": {"heading": "Contact Person", "columns": [], "rows": [[f"Call {PHONE}", ID_2, EMAIL]]},
+        # Re-review of 3ed1609: a column's header is read by the same rule as a row's label, in any section.
+        "residence": {"heading": "Vehicle Check", "columns": ["Vehicle", "Owner residence", "Owner Name"],
+                      "rows": [["Jimny", "Flat A, Oak Estate", f"COLOWNER {SHORT_ID}99"]]},
         # #498: a column headed "Engine" shows its numbers, one shaped like a passport number included.
         "microdot": {"heading": "Microdot", "columns": ["Fitted", "Engine", "Note"],
                      "rows": [{"Fitted": "Yes", "Engine": "ZR7654321", "Note": f"Holder {ID_3}"}]},
@@ -121,9 +124,12 @@ REPORTS = [
 ]
 
 
-OPTIONS = {"status": "ok", "make": "Suzuki", "vin": "JSAGJB74V00164500", "model": f"Jimny {EMAIL}",
+OPTIONS = {"status": "ok", "make": f"Suzuki {EMAIL}", "vin": "JSAGJB74V00164500", "model": f"Jimny {EMAIL}",
            "colour": f"Green, owner {ID_1}", "options_total": 1,
-           "options": [{"kind": "OPT", "code": "P01", "description": f"VISIBLEOPTION, fitted for {PHONE_SPACED} {EMAIL}"}]}
+           "options": [{"kind": "OPT", "code": "P01", "description": f"VISIBLEOPTION, fitted for {PHONE_SPACED} {EMAIL}"},
+                       {"kind": {"k": "x"}, "code": {"passport": SHORT_PASSPORT},
+                        "description": {"text": "NESTEDOPTION", "owner_address": "Flat A, Oak Estate"}},
+                       "not an option"]}
 
 
 def _sub(cartrust, summary=TIMELINE):
@@ -174,7 +180,8 @@ def test_no_private_value_reaches_the_report_by_any_path(shape):
                     "Jimny 2021", "Rear Left", "VISIBLEREPAIRER", "SALGS2SE5LA000001", "84089 km",
                     "Brake fluid", "VISIBLESUMMARY", "GENERICNAME", "VISIBLENOTE", "[hidden]",
                     "K15BN1234567", "ZR7654321", "QR25DE7788990",  # engine numbers show (#498)
-                    "ROWOWNER", "NESTEDBLUE", "LISTFACT", "SELLERNAME", "VISIBLEOPTION"):
+                    "ROWOWNER", "NESTEDBLUE", "LISTFACT", "SELLERNAME", "VISIBLEOPTION", "NESTEDOPTION",
+                    "COLOWNER", "SUZUKI [HIDDEN] FACTORY OPTIONS"):  # the make's planted e-mail is cleaned
         assert visible in text, visible
     # Supplier names are gone from titles and headings too.
     assert "kredo" not in text.lower() and "cartrust" not in text.lower()
@@ -193,6 +200,8 @@ def test_the_shared_cleaner_hides_by_row_label_and_nested_key():
     assert by_label["Owner passport"] == [HIDDEN] and by_label["Residential address"] == [HIDDEN]
     assert by_label["Engine Number"] == ["NOT SUPPLIED", "K15BN1234567"]
     assert by_label["Registered Owner"][0] == f"ROWOWNER {HIDDEN}"
+    # A header is read like a row label: private wins, a person's column hides numbers, in any section.
+    assert by_label["Jimny"] == [HIDDEN, f"COLOWNER {HIDDEN}"]
     assert [label_kind(x) for x in ("Owner passport", "Owner residence", "Owner Name", "Registered owner",
                                     "Engine Number", "Manufacturer")] == ["private", "private", "person", "person", "", ""]
 

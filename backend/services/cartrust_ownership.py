@@ -677,8 +677,11 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
             rows = rows[:MAX_ROWS]
         # A private column (owner ID, contact details) is hidden; in a person's section every column but a name, kind
         # or date one is hidden too, and so is any column without a header (fail closed, #404 review).
-        private = [bool(_PRIVATE_FIELD.search(str(c))) or (person and not _PERSON_COLUMN.search(str(c)))
-                   for c in raw_cols]
+        # The header is read with label_kind, the same rule as a row's label and a key (#492 re-review): "Owner
+        # residence" is private and "Owner Name" a person's, in any section.
+        kinds = [label_kind(c) for c in raw_cols]
+        private = [k == "private" or (person and not _PERSON_COLUMN.search(str(c))) for c, k in zip(raw_cols, kinds)]
+        person_col = [k == "person" for k in kinds]
         data = []
         for r in rows:
             if cells_left <= 0:
@@ -702,9 +705,11 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
             # row's first cell says what the others hold, as a column header would (#492 re-review). Not in a
             # person's section: there the first cell is a name, and the columns already allow only names and dates.
             row_kind = label_kind(vals[0]) if not person and len(vals) > 1 and isinstance(vals[0], str) else ""
+            # Private wins over a person's name, and a person's name over the engine-number exception.
             vals = [HIDDEN if v not in (None, "") and ((private[i] if i < len(private) else person)
                                                        or (row_kind == "private" and i > 0))
-                    else _hide_numbers(cell(v, notes), 5, False) if person or (row_kind == "person" and i > 0)
+                    else _hide_numbers(cell(v, notes), 5, False)
+                    if person or (row_kind == "person" and i > 0) or (i < len(person_col) and person_col[i])
                     else cell(v, notes, vehicle[i])
                     for i, v in enumerate(vals)]
             if any(vals):
