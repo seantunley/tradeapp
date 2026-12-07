@@ -2,7 +2,8 @@
 import { describe, expect, it } from "@jest/globals";
 
 import { feedLeft, vinCheck } from "@/src/redesign/getcover/model";
-import { DSTEPS, STEPS, stepsFor, VIN_RULE, vinProblem } from "@/src/redesign/submit/model";
+import { DSTEPS, STEPS, stepsFor } from "@/src/redesign/submit/model";
+import { isVin } from "@/src/utils/vin";
 
 const VIN = "AHTKB3CD802719466";
 
@@ -23,10 +24,11 @@ describe("Enter it yourself", () => {
   });
 });
 
-describe("Submit's VIN", () => {
-  it("lets an unknown VIN through and stops a bad one", () => {
-    for (const v of [null, "", "TBC", " tbc ", VIN, VIN.toLowerCase()]) expect(vinProblem(v)).toBeNull();
-    for (const v of [VIN.slice(0, 16), `${VIN}9`, `${VIN.slice(0, 16)}I`, `${VIN.slice(0, 16)}Q`]) expect(vinProblem(v)).toBe(VIN_RULE);
+describe("Enter it yourself and the one VIN rule (#456)", () => {
+  it("goes on exactly when the shared rule passes", () => {
+    for (const v of [VIN, VIN.toLowerCase(), ` ${VIN.slice(0, 8)} ${VIN.slice(8)} `, VIN.slice(0, 16), `${VIN.slice(0, 16)}I`, `${VIN.slice(0, 16)}ß`]) {
+      expect(vinCheck("", v).ok).toBe(isVin(v));
+    }
   });
 });
 

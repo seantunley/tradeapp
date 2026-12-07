@@ -1,11 +1,12 @@
 /** Get cover's small rules (app.js vScan, its `vincheck` handler and the Current covers table). */
+import { isVin, typedVin } from "@/src/utils/vin";
 
-/** The "Enter it yourself" check: the VIN typed so far (upper case, no spaces), a hint under it, and whether Continue
- * may go on. A registration on its own (5 characters or more) goes on; a VIN must be 17 characters without I, O or Q. */
+/** The "Enter it yourself" check: the VIN typed so far (as the shared rule reads it, #456), a hint under it, and whether
+ * Continue may go on. A registration on its own (5 characters or more) goes on; a VIN must pass the one VIN rule. */
 export function vinCheck(reg: string, typed: string) {
-  const vin = typed.toUpperCase().replace(/\s/g, "");
-  const bad = /[IOQ]/.test(vin);
-  const ok = (!vin && reg.trim().length >= 5) || (vin.length === 17 && /^[A-HJ-NPR-Z0-9]{17}$/.test(vin));
+  const vin = typedVin(typed);
+  const bad = /[IOQ]/i.test(vin);
+  const ok = (!vin && reg.trim().length >= 5) || isVin(vin);
   const hint = bad ? "VINs never use I, O or Q. Check for 1 and 0." : vin.length ? `${vin.length} of 17 characters` : "";
   return { vin, ok, hint, error: bad || vin.length > 17 || (vin.length === 17 && !ok) };
 }

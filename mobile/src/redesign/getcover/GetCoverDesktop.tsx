@@ -14,6 +14,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { decodePhoto, decodeRaw, stashScan, usableDisc } from "@/src/features/scan/discScan";
 import { ago, rand } from "../format";
+import { VIN_RULE, vinProblem } from "@/src/utils/vin";
 import { heading, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Page, PageHead } from "../Page";
@@ -178,7 +179,11 @@ function GetCover() {
   const [wedge, setWedge] = useState("");
   const check = vinCheck(reg, vinText);
   const phone = maskPhone(user?.dealer_info?.phone ?? "") || "your phone";
-  const go = () => { if (check.ok) router.push(`/submit?reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(check.vin)}` as never); };
+  const go = () => {
+    const bad = vinProblem(vinText); // a VIN typed wrong doesn't move forward (#456): Enter in a field says why
+    if (bad) { toast.warning("Check the VIN", bad); return; }
+    if (check.ok) router.push(`/submit?reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(check.vin)}` as never);
+  };
 
   const stage = (() => {
     if (mode === "cam") {
@@ -292,7 +297,7 @@ function GetCover() {
             <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" autoCapitalize="characters" autoCorrect={false}
               onSubmitEditing={go} testID="enter-reg" />
           </Labelled>
-          <Labelled label="VIN" hint={check.error ? undefined : check.hint || undefined} error={check.error ? check.hint || "The VIN must be 17 characters, without I, O or Q." : undefined}>
+          <Labelled label="VIN" hint={check.error ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
             <Field value={check.vin} onChangeText={setVin} placeholder="17 characters" maxLength={20} autoCapitalize="characters" autoCorrect={false}
               style={{ letterSpacing: 1 }} onSubmitEditing={go} testID="enter-vin" />
           </Labelled>

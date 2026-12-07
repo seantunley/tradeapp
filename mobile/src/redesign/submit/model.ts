@@ -7,14 +7,6 @@ export const DSTEPS = ["Vehicle", "Service history & plans", "Condition & photos
 export type Step = 1 | 2 | 3 | 4 | 5;
 export const stepsFor = (desk: boolean): readonly string[] => (desk ? DSTEPS : STEPS);
 
-/** The VIN rule (ISO 3779, as the server checks it): 17 letters and digits, never I, O or Q. Not known yet (empty or
- * "TBC") is allowed, as before; anything else typed must fit, or Submit doesn't move on. */
-export const VIN_RULE = "The VIN must be 17 characters, without I, O or Q.";
-export function vinProblem(v: string | null | undefined): string | null {
-  const s = (v ?? "").replace(/\s+/g, "").toUpperCase();
-  return !s || s === "TBC" || /^[A-HJ-NPR-Z0-9]{17}$/.test(s) ? null : VIN_RULE;
-}
-
 export const BODY_TYPES = ["Hatchback", "Sedan", "SUV", "Bakkie"];
 
 export const OVERALL: [string, string][] = [

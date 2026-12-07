@@ -19,7 +19,7 @@ import { Page } from "../Page";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
 import { Bars, Done, Next, Rail, Review, type Sent, sentFrom, Summary } from "./Frame";
-import { provinceFor, type Step, stepsFor, vinProblem } from "./model";
+import { provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
 import { StepRecon } from "./StepRecon";
 import { StepService } from "./StepService";
@@ -67,8 +67,8 @@ export function SubmitRedesign() {
     mileage: vm.mileage, year: vm.yearOfProduction }, step === last, linked ?? forId ?? null); // a quote is per dealership
 
   const go = (n: Step) => { vm.setError(null); setStep(n); };
+  // validateStep(1) holds the one VIN rule (src/utils/vin, #456): a VIN typed wrong doesn't move on.
   const stepError = (n: Step) => (n > 4 ? null : vm.validateStep(n as 1 | 2 | 3 | 4))
-    ?? (n === 1 ? vinProblem(vm.vin) : null)
     ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
     ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
   const next = () => { const e = stepError(step); if (e) vm.setError(e); else go((step + 1) as Step); };
