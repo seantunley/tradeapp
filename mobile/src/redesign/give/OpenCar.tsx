@@ -104,7 +104,7 @@ export function OpenCar({ car, tab, session, onDetails, onProcessed, onClose }: 
           <Btn kind="primary" label="Confirm cover" onPress={give} disabled={!canGive} style={{ minWidth: 140 }} testID="confirm-cover" />
           <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ minWidth: 140 }} />
         </>}>
-        {open ? `${title}. Blind: the dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`
+        {open ? `${title}. The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`
           : <Callout tone="dim" lead="No longer in the live feed" testID="confirm-off-feed">{OFF_FEED}</Callout>}
       </Sheet>
     </Panel>
@@ -140,7 +140,7 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
             </View>
             {again ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
             <CoverField d={d} />
-            <Text style={[TYPE.textSm, { color: C.sand }]}>Blind: the dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.</Text>
+            <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.</Text>
           </>
         )}
       </View>

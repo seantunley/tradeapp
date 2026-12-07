@@ -270,7 +270,7 @@ function GetCover() {
 
   return (
     <Page fit testID="get-cover">
-      <PageHead title="Get cover" sub="Read the licence disc, or type the registration and VIN. The car is valued at its TransUnion trade value and dealers place blind covers."
+      <PageHead title="Get cover" sub="Read the licence disc, or type the registration and VIN. The car is valued at its TransUnion trade value and dealers place covers without seeing each other's."
         right={drafts.length ? (
           <Text style={[TYPE.textSm, { color: C.sand }]}>
             {`${drafts.length} draft${drafts.length > 1 ? "s" : ""} saved · `}

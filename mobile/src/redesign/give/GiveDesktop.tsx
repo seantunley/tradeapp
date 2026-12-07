@@ -67,7 +67,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, selId, onSelect, rail 
   );
   return (
     <Page fit>
-      <PageHead title="Give cover" sub="Cars from other dealers. Your number is blind." />
+      <PageHead title="Give cover" sub="Cars from other dealers. Other dealers never see your number." />
       <TabsBar label="Give cover lists" tabs={TABS.map(([k, l]) => ({ key: k, label: `${l} · ${g.counts[k]}` }))} value={g.tab}
         onChange={(k) => g.setTab(k as never)} testID="give-tab" />
       <View style={s.tools}>

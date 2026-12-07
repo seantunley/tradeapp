@@ -990,3 +990,79 @@ def test_document_links_use_short_lived_grants_and_refuse_deleted_accounts(monke
     assert r["grant for this path"] in (200, 302)
     assert r["bad grant path"] == 400
     assert r["deleted: header"] == 401 and r["deleted: grant"] == 401
+
+
+def test_supplier_failures_on_dealer_routes_are_plain_and_logged_bounded(monkeypatch):
+    """#511: when the vehicle data supplier fails, every dealer route answers in plain words: no supplier name, no
+    upstream text, status or body. The log keeps only the operation, an HTTP status and our own id."""
+    import routes.cartrust
+    import routes.kredo
+    import routes.kredo_vin_history
+    import routes.market_values
+    import services.kredo_support as support
+    from services.kredo_client import KredoAPIError
+
+    SECRET = "UPSTREAM-SECRET-503"
+
+    def fail(*_a, **_k):
+        raise KredoAPIError(f"Kredo said: {SECRET}", upstream_status=503, upstream_body={"error": SECRET})
+
+    class Failing:
+        async def makes(self, *a, **k): fail()
+        async def models(self, *a, **k): fail()
+        async def years(self, *a, **k): fail()
+        async def derivatives(self, *a, **k): fail()
+        async def value(self, *a, **k): fail()
+        async def tu_values(self, *a, **k): fail()
+        async def vin_history(self, *a, **k): fail()
+        async def order_cartrust_pdf(self, *a, **k): fail()
+
+    class Refusing(Failing):  # answers, but with a non-zero code and its own message
+        async def tu_values(self, *a, **k):
+            return {"code": 7, "message": f"Kredo refused: {SECRET}"}
+
+    client = {"now": Failing()}
+    for mod in (routes.cartrust, routes.kredo, routes.kredo_vin_history, routes.market_values):
+        monkeypatch.setattr(mod, "get_kredo_client", lambda: client["now"])
+    logged = []
+
+    class Recorder:
+        def warning(self, msg, *args):
+            logged.append(msg % args)
+
+        def __getattr__(self, _name):
+            return lambda *a, **k: None
+
+    monkeypatch.setattr(support, "logger", Recorder())
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_plate": "CA123456", "mileage": 50000}})
+        b = auth(tokens["b"])
+        calls = {
+            "makes": ("get", "/api/kredo/makes", None),
+            "models": ("get", "/api/kredo/models?make=VW", None),
+            "years": ("get", "/api/kredo/years?make=VW&model=Polo", None),
+            "derivatives": ("get", "/api/kredo/derivatives?make=VW&model=Polo&year=2020", None),
+            "value": ("post", "/api/kredo/value", {"make": "VW", "model": "Polo", "year": "2020",
+                                                  "derivative": "1.0 TSI", "mileage": 50000}),
+            "tu values": ("post", "/api/kredo/tu-values", {"submission_id": "sub-b"}),
+            "accident history": ("post", "/api/kredo/vin-history",
+                                 {"vin": "WVWZZZ1KZAW000001", "submission_id": "sub-b", "refresh": True}),
+            "ownership order": ("post", "/api/kredo/cartrust/order", {"submission_id": "sub-b"}),
+        }
+        out = {}
+        for name, (method, url, body) in calls.items():
+            r = await (api.get(url, headers=b) if method == "get" else api.post(url, headers=b, json=body))
+            out[name] = (r.status_code, r.text)
+        client["now"] = Refusing()
+        r = await api.post("/api/kredo/tu-values", headers=b, json={"submission_id": "sub-b"})
+        out["tu values refused"] = (r.status_code, r.text)
+        return out
+
+    out = run(monkeypatch, scenario)
+    for name, (status, text) in out.items():
+        assert status == 502, (name, status, text)
+        assert "kredo" not in text.lower() and SECRET not in text and "upstream" not in text, (name, text)
+    assert logged and all(SECRET not in line and "Kredo" not in line for line in logged), logged
+    assert any("op=ownership_order status=503 ref=sub-b" in line for line in logged), logged
+    assert any("op=tu_values_refused status=7 ref=sub-b" in line for line in logged), logged

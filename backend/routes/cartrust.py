@@ -204,7 +204,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
             year_of_registration=str(sub.get("year") or ""),
         )
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "ownership_order", payload.submission_id) from e
 
     now = now_utc()
     record = {
