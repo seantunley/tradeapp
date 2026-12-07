@@ -8,8 +8,8 @@ jest.mock("@/src/components/PopupModal", () => ({ PopupModal: ({ children }: any
 import OwnerTimelineModal from "@/src/components/vehicle/OwnerTimelineModal";
 
 describe("owner timeline", () => {
-  it("numbers owners and shows no names", () => {
-    render(
+  it("numbers owners and shows no names", async () => {
+    await render(
       <OwnerTimelineModal visible onClose={() => {}} colors={{}} count={2}
         timeline={[{ name: "SMITH", kind: "current", date_iso: "2026-04-14" }, { kind: "previous", date_iso: "2020-11-25" }]} />,
     );
