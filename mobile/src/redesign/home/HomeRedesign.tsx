@@ -1,171 +1,319 @@
-/** Home (01): the two doors and two counters on the desktop (#3a), three big buttons on the phone (#3c). */
-import React from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
-
-import { apiFetch } from "@/src/api";
-import { useAuth, type User } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { body, heading } from "../fonts";
-import { NavIcon } from "../NavIcon";
-import { HeaderActions, Logo } from "../TopBar";
-import { COLUMN, useTokens } from "../tokens";
-import { Btn, Label } from "../ui";
-import { useScopedLoad } from "../useScopedLoad";
-import { stageOf } from "../vehicle/model";
-
-/** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
-export const NO_AGENT = "Giving cover needs cover-agent access. Ask a TradeAPP admin to turn it on for your account.";
-
-/** Whose Home this is: the acting dealership for a group manager (or the group, viewing all of it), else the user's. */
-export function dealershipLabel(user: User | null, acting: string | null) {
-  const group = user?.dealer_group;
-  if (group) {
-    const one = group.dealerships.find((d) => d.id === acting);
-    if (one) return one.name;
-    return group.name ? `${group.name} · All dealerships` : "All dealerships";
-  }
-  return user?.dealership?.name || user?.company_info?.company_name || "";
-}
-
 /**
- * The two counters (review #237). Refreshed on focus, on the foreground and per user and acting dealership
- * (useScopedLoad). No count endpoint matches these: /stats/deal-outcomes counts archived cars that My submissions
- * hides, so the lists are read and counted here, as the screens they open count them.
+ * Home (#477), built from the prototype's `vHome` and `homeDesk` (app.js) and `.home-d`, `.dh-*`, `.todo*`, `.scanbig`,
+ * `.queue`, `.tile` (styles.css, desktop.css). Desktop: the to-do table as the main column, with the new-covers banner
+ * and filter chips, and a rail of This month, Recent activity, Market and Industry news. Phone: Get cover, the Give
+ * cover queue card, then the cars ready to sell as photo tiles.
  */
-export function useCounts() {
-  const { user } = useAuth();
-  const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
-  const { data, error, loading, reload } = useScopedLoad(async (signal) => {
-    const [mine, queue] = await Promise.all([
-      apiFetch("/api/submissions/my", { signal }),
-      agent ? apiFetch("/api/cover/submissions", { signal }) : null,
-    ]);
-    const need = (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && stageOf(s) === "decide").length;
-    // The queue is cut at the server's limit (#218): then the count is "at least", shown as N+.
-    return { need, waiting: agent ? ((queue?.submissions ?? []).length as number) : null, cut: !!queue?.truncated,
-      needCut: !!mine?.truncated };
-  }, { watch: true }); // the counts follow new cars and covers (#332)
-  const acting = useActingDealership();
-  const n = data?.need ?? null, w = data?.waiting ?? null;
-  // A list cut at the server's limit gives "at least": N+, and an empty cut list is incomplete, never "none".
-  const cut = !!data?.cut, needCut = !!data?.needCut;
-  const ws = w == null ? null : `${w}${cut ? "+" : ""}`, ns = n == null ? null : `${n}${needCut ? "+" : ""}`;
-  const cars = (k: number, more: boolean) => `car${k > 1 || more ? "s" : ""}`;
-  // A failed or unfinished load is never shown as a reassuring zero.
-  const unknown = error ? "Couldn't check" : "Checking…";
-  return {
-    dealership: dealershipLabel(user, acting),
-    need: ns, waiting: ws, agent, loading, error, reload,
-    decideLine: n == null ? `${unknown} outcomes`
-      : n ? `${ns} ${cars(n, needCut)} need${n > 1 || needCut ? "" : "s"} an outcome`
-      : needCut ? "Outcomes incomplete — open to check" : "No outcomes outstanding",
-    giveLine: !agent ? NO_AGENT : w == null ? `${unknown} the cover queue`
-      : w ? `${ws} ${cars(w, cut)} waiting for your cover`
-      : cut ? "Queue incomplete — open to check" : "No cars waiting for cover",
-  };
-}
+import React, { useState } from "react";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useRouter } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 
-/** The counters failed to load: say so, with Retry. */
-function CountsError({ c }: { c: ReturnType<typeof useCounts> }) {
-  const t = useTokens();
-  if (!c.error) return null;
+import { body, heading, TYPE } from "../fonts";
+import { km, rand } from "../format";
+import { NavIcon } from "../NavIcon";
+import { Columns, Main, Page, PageHead, Rail } from "../Page";
+import { DTable, type Col } from "../Table";
+import { C, radius, useDesk } from "../tokens";
+import { Btn, Callout, Chip, Chips, Empty, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
+import { titleOf } from "../vehicle/model";
+import { activity, coverRange, inFilter, left, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
+import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
+import { NO_AGENT, useHome, type Home } from "./useHome";
+
+export { NO_AGENT, dealershipLabel } from "./useHome";
+
+const DAY = 86_400_000;
+const sand = { ...TYPE.textSm, color: C.sand };
+const fig = { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white };
+const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
+
+/** `.th` / `.dthumb`: the car's photo, slate while there is none. */
+function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r: number }) {
   return (
-    <View testID="home-counts-error" style={[s.error, { borderColor: t.danger }]}>
-      <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>{`Couldn't load your counts (${c.error}).`}</Text>
-      <Btn label="Retry" onPress={c.reload} testID="home-counts-retry" />
+    <View style={{ width: w, height: h, borderRadius: r, backgroundColor: C.slate, overflow: "hidden" }}>
+      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
     </View>
   );
 }
 
-function Desktop() {
-  const t = useTokens();
-  const router = useRouter();
-  const c = useCounts();
-  const door = (icon: "up" | "downArrow", title: string, line: string, action: React.ReactNode, to: string, off?: boolean) => (
-    <Pressable onPress={() => router.push(to as never)} disabled={off} testID={`home-door-${to.slice(1)}`}
-      style={({ hovered }: any) => [s.door, { borderColor: hovered && !off ? t.text : t.divider }]}>
-      <View style={[s.icon, { borderColor: t.divider }]}><NavIcon name={icon} size={20} color={t.text} /></View>
-      <Text style={[heading(600), { fontSize: 40, lineHeight: 40, color: t.text }]}>{title}</Text>
-      <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, color: t.text70 }]}>{line}</Text>
-      <View style={{ marginTop: "auto" }}>{action}</View>
-    </Pressable>
-  );
-  const counter = (n: number | string | null, line: string, to: string, last?: boolean) => (
-    <Pressable onPress={() => router.push(to as never)} style={[s.counter, !last && { borderRightWidth: 1, borderRightColor: t.divider }]}>
-      <Text style={[heading(600), { fontSize: 36, lineHeight: 36, minWidth: 36, color: t.text }]}>{n ?? "–"}</Text>
-      <Text style={[body(400), { flex: 1, fontSize: 15, color: t.text }]}>{line}</Text>
-      <NavIcon name="chevron" size={16} color={t.text} />
-    </Pressable>
-  );
+/** The sub line under the dealership's name: ready to sell in amber, then the queue and awaiting valuation. */
+function SubLine({ h, phone }: { h: Home; phone?: boolean }) {
+  const rest = [h.waitLine, phone ? null : h.valuingLine].filter(Boolean);
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.page}>
-      <View>
-        <Label style={{ letterSpacing: 1.54 }}>{c.dealership}</Label>
-        <Text style={[heading(600), { fontSize: 64, lineHeight: 64, marginTop: 8, letterSpacing: -0.96, color: t.text }]}>Get cover. Give cover.</Text>
-      </View>
-      <View style={{ flexDirection: "row", gap: 24 }}>
-        {door("up", "Get cover", "Scan the licence disc or upload a photo of it. The car is valued at its TransUnion trade value and dealers place blind covers.",
-          <Btn kind="primary" size={18} label="Scan licence disc" onPress={() => router.push("/get-cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/get-cover")}
-        {c.agent ? door("downArrow", "Give cover", "See cars waiting for cover and place your blind number.",
-          <Btn size={18} label="Open cover queue" onPress={() => router.push("/cover" as never)} style={{ paddingVertical: 14, paddingHorizontal: 14 }} />, "/cover")
-          : door("downArrow", "Give cover", NO_AGENT, null, "/cover", true)}
-      </View>
-      <View style={[s.counters, { borderColor: t.divider }]}>
-        {counter(c.need, c.decideLine, "/submissions", !c.agent)}
-        {c.agent ? counter(c.waiting, c.giveLine, "/cover", true) : null}
-      </View>
-      <CountsError c={c} />
-    </ScrollView>
+    <Text style={[TYPE.textMd, { color: C.sand }]} testID="home-sub">
+      <Text style={{ color: h.calls ? C.amber : C.sand }}>{h.readyLine}</Text>
+      {rest.length ? ` · ${rest.join(" · ")}` : ""}
+    </Text>
   );
 }
 
-function Mobile() {
-  const t = useTokens();
-  const router = useRouter();
-  const c = useCounts();
-  const big = (title: string, line: string, right: React.ReactNode, to: string, primary?: boolean, off?: boolean) => (
-    <Pressable onPress={() => router.push(to as never)} disabled={off} testID={`home-${to.slice(1)}`}
-      style={[s.big, primary ? { backgroundColor: t.accent, borderColor: t.accent } : { borderColor: t.divider }]}>
-      <View style={{ gap: 2, flexShrink: 1, paddingVertical: 12 }}>
-        <Text style={[heading(600), { fontSize: 24, color: primary ? t.onAccent : t.text }]}>{title}</Text>
-        <Text style={[body(500), { fontSize: 13, flexShrink: 1, color: primary ? t.onAccent : t.text65 }]}>{line}</Text>
-      </View>
-      {right}
-    </Pressable>
-  );
-  const n = (v: number | string | null) => <Text style={[heading(600), { fontSize: 32, color: t.text }]}>{v ?? "–"}</Text>;
+/** A failed load: said, with Retry; what loaded before stays. */
+function LoadError({ h }: { h: Home }) {
+  if (!h.error) return null;
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={s.mhead}><Logo height={22} /><HeaderActions /></View>
-      <ScrollView contentContainerStyle={s.mbody}>
-        <View>
-          <Label size={10} style={{ letterSpacing: 1.4 }}>{c.dealership}</Label>
-          <Text style={[heading(600), { fontSize: 38, lineHeight: 38, marginTop: 4, letterSpacing: -0.57, color: t.text }]}>{"Get cover.\nGive cover."}</Text>
+    <Callout testID="home-counts-error">
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <Text style={[sand, { flex: 1, color: C.white }]}>{`Couldn't load your Home (${h.error}).`}</Text>
+        <Btn small label="Retry" onPress={h.reload} testID="home-counts-retry" />
+      </View>
+    </Callout>
+  );
+}
+
+// ---------------------------------------------------------------- desktop
+
+function NewBanner({ h }: { h: Home }) {
+  const router = useRouter();
+  const groups = h.data ? sinceList(h.data.mine, h.data.covers, h.since) : [];
+  const n = groups.reduce((a, g) => a + g.fresh.length, 0);
+  if (!n) return null;
+  return (
+    <Callout tone="ok" testID="home-new">
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+        <Text style={[heading(700), { fontSize: 40, lineHeight: 40, color: C.green }]}>{n}</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.green }]}>{`New cover${n > 1 ? "s" : ""} since your last visit`}</Text>
+          <Text style={sand}>{`On ${groups.length} of your car${groups.length > 1 ? "s" : ""}. Any cover can be chosen.`}</Text>
         </View>
-        {big("Get cover", "Scan or upload a photo", <NavIcon name="getCover" size={26} color={t.onAccent} />, "/scan", true)}
-        {c.agent ? big("Give cover", c.giveLine, n(c.waiting), "/cover") : big("Give cover", NO_AGENT, null, "/cover", false, true)}
-        {big("My submissions", c.decideLine, n(c.need), "/submissions")}
-        <CountsError c={c} />
-      </ScrollView>
-    </SafeAreaView>
+        <Btn kind="primary" small label="See what's new" onPress={() => router.push("/since" as never)} testID="home-since" />
+      </View>
+    </Callout>
+  );
+}
+
+function ToDo({ h }: { h: Home }) {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const [f, setF] = useState<TodoFilter>("all");
+  const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
+  const shown = h.items.filter((t) => inFilter(f, t, h.now));
+  const hot = (t: Todo) => t.at != null && t.at - h.now < DAY;
+  const open = (t: Todo) => router.push((t.k === "call" ? `/vehicle/${t.id}` : `/cover/${t.id}`) as never);
+  const cols: Col<Todo>[] = [
+    ...(width >= 1100 ? [{ key: "photo", label: "", width: 72, render: (t: Todo) => <Thumb uri={photo(t.s)} w={72} h={48} r={8} /> }] : []),
+    { key: "car", label: "Car", flex: 1.6, render: (t) => (
+      <View style={{ gap: 2 }}>
+        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{titleOf(t.s)}</Text>
+        <Text style={sand}>{[t.s.reference, t.k === "give" ? t.s.dealership_province : null].filter(Boolean).join(" · ")}</Text>
+        {t.k === "call" && t.isNew ? <Tag label="New covers" style={{ marginTop: 4 }} /> : null}
+        {t.k === "give" && t.declined != null ? <Tag label={`Declined ${rand(t.declined)} · give another price`} style={{ marginTop: 4 }} /> : null}
+      </View>
+    ) },
+    { key: "value", label: "Covers or trade value", flex: 1.1, align: "right", render: (t) => (
+      <View style={{ alignItems: "flex-end" }}>
+        {t.k === "call" ? (
+          <>
+            <Text style={sand}>{`${t.s.open_cover_count ?? t.s.cover_count} cover${(t.s.open_cover_count ?? t.s.cover_count) === 1 ? "" : "s"}`}</Text>
+            <Text style={[fig, { textAlign: "right" }]}>{coverRange(t.s, h.data?.covers[t.id])}</Text>
+          </>
+        ) : (
+          <>
+            <Text style={sand}>Mileage</Text>
+            <Text style={[body(600), { fontSize: 16, lineHeight: 27, color: C.white }]}>{t.s.mileage != null ? km(t.s.mileage) : "—"}</Text>
+          </>
+        )}
+      </View>
+    ) },
+    { key: "feed", label: "Live feed", width: 130, align: "right", render: (t) => (
+      <View style={{ alignItems: "flex-end" }}>
+        {t.at != null && t.at > h.now ? (
+          <>
+            <Text style={[TYPE.textSm, { color: t.k === "give" && hot(t) ? C.amber : C.white }]}>{left(t.at, h.now)}</Text>
+            <Text style={sand}>left in the feed</Text>
+          </>
+        ) : (
+          <>
+            <Text style={sand}>Out of the feed</Text>
+            <Text style={sand}>covers stay open</Text>
+          </>
+        )}
+      </View>
+    ) },
+    { key: "act", label: "", width: 150, align: "right", render: (t) => t.k === "call"
+      ? <Btn small label="Choose a cover" onPress={() => router.push(`/covers/${t.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(t.s)}`} testID={`home-choose-${t.id}`} />
+      : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => router.push(`/cover/${t.id}` as never)} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
+  ];
+  const empty = h.items.length
+    ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => setF("all")} /></Empty>
+    : <Empty text={h.data ? "Nothing to do right now. New cars and covers show here." : h.error ? "Couldn't load your to-do list." : "Checking…"} />;
+  return (
+    <Panel title="To do, soonest first" style={{ flex: 1, minHeight: 0, paddingBottom: 8 }} testID="home-todo" right={
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <TextLink label="Submissions" size={14} onPress={() => router.push("/submissions" as never)} />
+        {h.agent ? <Text style={sand}>{" · "}</Text> : null}
+        {h.agent ? <TextLink label="Cover queue" size={14} onPress={() => router.push("/cover" as never)} /> : null}
+      </View>
+    }>
+      <NewBanner h={h} />
+      <View role="group" accessibilityLabel="Filter the to-do list">
+        <Chips>
+          {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => inFilter(x.key, t, h.now)).length}`} on={f === x.key} onPress={() => setF(x.key)} testID={`home-f-${x.key}`} />)}
+        </Chips>
+      </View>
+      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />
+    </Panel>
+  );
+}
+
+function RailPanels({ h }: { h: Home }) {
+  const router = useRouter();
+  const m = h.data ? month(h.data.mine, h.data.given, new Date(h.now)) : null;
+  const acts = h.data ? activity(h.data.mine, h.data.queue, h.data.given ?? [], h.data.covers, h.now) : [];
+  const n = (v: number | null | undefined) => (v == null ? "–" : String(v));
+  return (
+    <Rail>
+      <Panel title="This month" testID="home-month">
+        <Rows>
+          <Row label="Cars submitted" value={n(m?.submitted)} />
+          <Row label="Deals done" value={n(m?.done)} />
+          {h.agent ? <Row label="Covers given" value={n(m?.given)} /> : null}
+        </Rows>
+      </Panel>
+      <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
+        {acts.length ? (
+          <Rows>
+            {acts.map((a, i) => (
+              <Pressable key={i} onPress={() => router.push(a.to as never)} accessibilityRole="link" style={s.act}>
+                {({ hovered }: any) => (
+                  <>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[TYPE.textMd, { color: C.white, textDecorationLine: hovered ? "underline" : "none" }]}>{a.text}</Text>
+                      <Text style={sand}>{when(a.at, h.now)}</Text>
+                    </View>
+                    {a.value ? <Text style={[body(700), { fontSize: 16, color: C.white, fontVariant: ["tabular-nums"] }]}>{a.value}</Text> : null}
+                  </>
+                )}
+              </Pressable>
+            ))}
+          </Rows>
+        ) : <Text style={sand}>{h.data ? "Nothing yet. Covers and new cars show here." : "Checking…"}</Text>}
+      </Panel>
+      {/* Market and Industry news: sample data until real sources are chosen (see sample.ts). */}
+      <Panel title="Market" testID="home-market">
+        <Rows>
+          {SAMPLE_MARKET.map(([label, value, change, dir]) => (
+            <View key={label} style={s.mkt}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[TYPE.textMd, { color: C.sand }]}>{label}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  {dir ? <NavIcon name={dir === "up" ? "up" : "downArrow"} size={14} color={C.sand} /> : null}
+                  <Text style={sand}>{change}</Text>
+                </View>
+              </View>
+              <Text style={fig}>{value}</Text>
+            </View>
+          ))}
+        </Rows>
+      </Panel>
+      <Panel title="Industry news" testID="home-news">
+        <Rows>
+          {SAMPLE_NEWS.map(([headline, days]) => (
+            <View key={headline} style={{ gap: 2, paddingVertical: 10 }}>
+              <Text style={[body(600), { fontSize: 14, lineHeight: 19, color: C.white }]}>{headline}</Text>
+              <Text style={sand}>{days === 1 ? "Yesterday" : `${days} days ago`}</Text>
+            </View>
+          ))}
+        </Rows>
+      </Panel>
+    </Rail>
+  );
+}
+
+function Desktop({ h }: { h: Home }) {
+  const router = useRouter();
+  return (
+    <Page fit testID="home-page">
+      <PageHead title={h.dealership || "Home"} sub={<SubLine h={h} />}
+        right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover" as never)} testID="home-get-cover" />} />
+      <LoadError h={h} />
+      <Columns>
+        <Main><ToDo h={h} /></Main>
+        <RailPanels h={h} />
+      </Columns>
+    </Page>
+  );
+}
+
+// ---------------------------------------------------------------- phone
+
+function Phone({ h }: { h: Home }) {
+  const router = useRouter();
+  const calls = h.items.filter((t): t is Extract<Todo, { k: "call" }> => t.k === "call");
+  const waiting = h.items.filter((t) => t.k === "give");
+  return (
+    <Page testID="home-page">
+      <View>
+        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{h.dealership || "Home"}</Text>
+        <View style={{ marginTop: 6 }}><SubLine h={h} phone /></View>
+        <Pressable onPress={() => router.push("/scan" as never)} accessibilityRole="button" testID="home-scan" style={({ pressed }) => [s.scanbig, pressed && { opacity: 0.9 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[TYPE.displayMd, { color: C.void }]}>Get cover</Text>
+            <Text style={[TYPE.textSm, { color: C.void }]}>Scan the licence disc or upload a photo</Text>
+          </View>
+          <NavIcon name="getCover" size={22} color={C.void} />
+        </Pressable>
+      </View>
+      <LoadError h={h} />
+      <View>
+        <Sec title="Give cover" style={{ marginTop: 14 }} />
+        <Pressable onPress={() => router.push("/cover" as never)} disabled={!h.agent} accessibilityRole="button" testID="home-cover"
+          accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.queue, pressed && { opacity: 0.85 }]}>
+          {h.agent && waiting.length ? (
+            <View style={{ flexDirection: "row" }}>
+              {waiting.slice(0, 4).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><Thumb uri={photo(t.s)} w={40} h={54} r={8} /></View>)}
+            </View>
+          ) : null}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[TYPE.displaySm, { color: C.white }]}>{!h.agent ? "Give cover" : !h.data ? (h.error ? "Couldn't check" : "Checking…") : waiting.length ? `${waiting.length}${h.data.queueCut ? "+" : ""} car${waiting.length === 1 && !h.data.queueCut ? "" : "s"} waiting` : "Queue clear"}</Text>
+            <Text style={sand}>{!h.agent ? NO_AGENT : waiting.length ? "Place your blind cover, one car at a time" : "New cars appear here as dealers submit them"}</Text>
+          </View>
+          {h.agent ? <NavIcon name="chevron" size={22} color={C.white} /> : null}
+        </Pressable>
+      </View>
+      <View>
+        <Sec title="Ready to sell" style={{ marginTop: 14 }} />
+        {calls.length ? calls.map((t) => {
+          const n = t.s.open_cover_count ?? t.s.cover_count;
+          return (
+            <Pressable key={t.id} onPress={() => router.push(`/covers/${t.id}` as never)} accessibilityRole="link" testID={`home-tile-${t.id}`} style={s.tile}>
+              {photo(t.s) ? <Image source={{ uri: photo(t.s) }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+              <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
+              <View style={s.tileIn}>
+                <Text style={[TYPE.displaySm, { color: C.white }]}>{titleOf(t.s)}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {t.s.reference ? <Text style={[TYPE.textSm, { color: C.sand }]}>{t.s.reference}</Text> : null}
+                  <Text style={[TYPE.textSm, { color: C.white }]}>
+                    {"Covers "}<Text style={body(700)}>{coverRange(t.s, h.data?.covers[t.id])}</Text>{` · ${n} cover${n === 1 ? "" : "s"}`}
+                  </Text>
+                </View>
+              </View>
+            </Pressable>
+          );
+        }) : (
+          <Panel>
+            <Text style={[TYPE.textMd, { color: C.sand }]}>{h.data ? "No cars are ready to sell right now. Covers on your cars show here as they land." : "Checking…"}</Text>
+            <Btn kind="link" label="See all submissions" onPress={() => router.push("/submissions" as never)} />
+          </Panel>
+        )}
+      </View>
+    </Page>
   );
 }
 
 export function HomeRedesign() {
-  const { width } = useWindowDimensions();
-  return Platform.OS === "web" && width >= COLUMN.wideFrom ? <Desktop /> : <Mobile />;
+  const h = useHome();
+  return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
 }
 
+
 const s = StyleSheet.create({
-  page: { paddingTop: 56, paddingHorizontal: 64, paddingBottom: 64, gap: 28 },
-  door: { flex: 1, padding: 32, gap: 12, minHeight: 240, borderWidth: 1, borderRadius: 12 },
-  icon: { width: 44, height: 44, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  counters: { flexDirection: "row", borderWidth: 1 },
-  counter: { flex: 1, flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 18, paddingHorizontal: 22 },
-  mhead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 8, paddingHorizontal: 16, paddingBottom: 12 },
-  mbody: { paddingTop: 12, paddingHorizontal: 16, paddingBottom: 20, gap: 14 },
-  error: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14 },
-  big: { minHeight: 96, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, borderWidth: 1, borderRadius: 10 },
+  act: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 8 },
+  mkt: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 14, paddingVertical: 14 },
+  scanbig: { flexDirection: "row", alignItems: "center", minHeight: 92, paddingHorizontal: 22, borderRadius: radius.tile, backgroundColor: C.white, marginTop: 22 },
+  queue: { flexDirection: "row", alignItems: "center", gap: 16, padding: 18, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.tile },
+  stk: { borderWidth: 2, borderColor: C.void, borderRadius: 10 },
+  tile: { height: 200, borderRadius: radius.tile, overflow: "hidden", marginBottom: 12, backgroundColor: C.slate, justifyContent: "flex-end" },
+  scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
+  tileIn: { paddingHorizontal: 18, paddingBottom: 16, gap: 6 },
 });
