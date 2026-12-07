@@ -7,14 +7,14 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
-import { dayMonthYear, parseRand, rand } from "../format";
+import { ago, dayMonthYear, parseRand, rand } from "../format";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Field, Labelled, Row, Rows } from "../ui";
-import { NO_DEAL_REASONS } from "./model";
+import { Btn, Callout, Chip, Chips, Field, Labelled, Row, Rows, Tag } from "../ui";
+import { buyInLocked, coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
-import { gaugeFigures, telHref, waHref } from "./view";
+import { coverStatus, gaugeFigures, telHref, waHref } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -55,6 +55,30 @@ export function Contact({ name, phone }: { name: string; phone?: string | null }
   );
 }
 
+/** app.js feedLine: "In the live feed until 12 Dec" or "No longer in the live feed", from the server's feed_until (#454). */
+export const feedLine = (sub: any) => { const b = feedBanner(sub?.feed_until); return b ? `${b.title}.` : ""; };
+
+/** A cover's dealer cell: name, where and when it was placed, and its tag (Bought, Declined or Highest). */
+export function DealerCell({ c, best, deal, now }: { c: Cover; best: boolean; deal: any; now: number }) {
+  const st = coverStatus(c, deal);
+  const declined = c.status === "declined";
+  return (
+    <View style={{ minWidth: 0, opacity: declined ? 0.6 : 1 }}>
+      <Text style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{c.agent_name || "Dealer"}</Text>
+      <Text style={sand}>{declined && deal?.done == null ? "You declined this cover. The dealer can give you another price while the car is in the live feed."
+        : [coverPlace(c), `placed ${ago(c.updated_at || c.created_at, now).toLowerCase()}`].filter(Boolean).join(" · ")}</Text>
+      {st.bought ? <Tag label="Bought" tone="green" style={s.tag} /> : declined ? <Tag label="Declined" tone="dim" style={s.tag} />
+        : best ? <Tag label="Highest" style={s.tag} /> : null}
+    </View>
+  );
+}
+
+/** A cover's Status (or Result, once the deal is closed) cell: what became of it, Declined, or Open. */
+export function StatusCell({ c, deal }: { c: Cover; deal: any }) {
+  const st = coverStatus(c, deal);
+  return <Text testID={st.result ? `cover-result-${c.id}` : undefined} style={[TYPE.textSm, { color: C[st.tone], textAlign: "right" }]}>{st.text}</Text>;
+}
+
 /** The state callout (app.js vCar `state`): awaiting a valuation, ready to sell, sold or no deal. */
 export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.committed) {
@@ -67,13 +91,23 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.stage === "await") {
     return <Callout tone="dim" lead="Awaiting valuation">Waiting for the TransUnion trade value. Covers show here as dealers place them, and we notify you.</Callout>;
   }
-  return <Callout lead="Ready to sell">{`Sell to any dealer below, or record no deal. ${x.validLine ? `${x.validLine}.` : ""}`.trim()}</Callout>;
+  return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. Sell to any dealer below, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
-/** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. */
+/** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. A done deal
+ *  locks a recorded buy-in until Change outcome (#463, buyInLocked); an empty one can still be added. */
 export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   const [tip, setTip] = useState(false);
   const b = x.buyIn;
+  if (buyInLocked(x.sub?.deal)) {
+    return (
+      <View style={[s.buyin, !inline && { justifyContent: "space-between" }]} testID="buy-in-locked">
+        <Text style={sand}>Buy-in</Text>
+        <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{rand(b.saved)}</Text>
+        <Text style={sand}>Locked: the deal is done</Text>
+      </View>
+    );
+  }
   const save = <Btn small label={b.flash ? "Saved" : "Save"} onPress={b.save} disabled={!x.canEdit || x.outcome.saving || !b.dirty} testID="save-buy-in" />;
   const field = (
     <Field testID="buy-in" prefix="R" value={b.text.replace(/^R\s*/, "")} onChangeText={(t) => b.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
@@ -183,6 +217,7 @@ const s = StyleSheet.create({
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
   buyin: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 5 },
   tip: { position: "absolute", bottom: 26, right: -10, width: 260, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
+  tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
   choice: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingVertical: 8, paddingHorizontal: 14, borderWidth: 1.5, borderRadius: 14 },

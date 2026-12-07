@@ -43,8 +43,8 @@ export function CarCard({ c, isNew, now, onPress }: { c: GiveCar; isNew: boolean
           {c.my_cover ? (
             <View style={[s.badge, { top: undefined, bottom: 10, left: 10, backgroundColor: t.text }]}>
               <Text style={[body(600), { fontSize: 11, color: t.bg }]}>
-                {c.my_cover.status === "declined" // the owner declined it: another price may be given (#442)
-                  ? `Declined ${rand(c.my_cover.price_zar)} · give another price`
+                {c.my_cover.status === "declined" // the owner declined it: another price while it takes covers (#442, #454)
+                  ? `Declined ${rand(c.my_cover.price_zar)}${c.can_place_cover === false ? "" : " · give another price"}`
                   : `Your cover ${rand(c.my_cover.price_zar)}`}
               </Text>
             </View>

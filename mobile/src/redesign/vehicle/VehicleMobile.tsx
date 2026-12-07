@@ -18,7 +18,7 @@ import { useNow } from "../useNow";
 import { Btn, KV, Panel, Plate, Sec, Tag, TabsBar } from "../ui";
 import { bestCoverId, coverPlace, isOpen, type Cover } from "./model";
 import { Overlays } from "./Overlays";
-import { BuyIn, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { BuyIn, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
 import { PhotosTab, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { photoList, STAGE_TONE, TabBody } from "./VehicleDesktop";
@@ -27,6 +27,46 @@ import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
 const sand = [TYPE.textSm, { color: C.sand }];
 
 
+/** One cover on the phone (`.covers li`, no rank number): dealer, its tag, where and when, what became of it (#462)
+ *  and how far from the trade value, the amount, then Call, WhatsApp, Sell to and Decline while it is open. */
+export function CoverItem({ c, best, deal, valuation, now, last, can, disabled, onSell, onDecline }: {
+  c: Cover; best: boolean; deal: any; valuation: number | null; now: number; last?: boolean; can: boolean; disabled?: boolean;
+  onSell: () => void; onDecline: () => void;
+}) {
+  const declined = c.status === "declined";
+  const st = coverStatus(c, deal);
+  const name = c.agent_name || "Dealer";
+  return (
+    <View style={[s.cover, !last && s.rule]} testID={`cover-${c.id}`}>
+      <View style={s.coverTop}>
+        <View style={{ flex: 1, minWidth: 0, opacity: declined ? 0.6 : 1 }}>
+          <View style={s.line}>
+            <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{name}</Text>
+            {st.bought ? <Tag label="Bought" tone="green" /> : declined ? <Tag label="Declined" tone="dim" /> : best ? <Tag label="Highest" /> : null}
+          </View>
+          <Text style={sand}>{declined && deal?.done == null ? "You declined this cover. The dealer can give you another price while the car is in the live feed."
+            : [coverPlace(c), ago(c.updated_at || c.created_at, now)].filter(Boolean).join(" · ")}</Text>
+          <Text style={sand}>
+            <Text testID={st.result ? `cover-result-${c.id}` : undefined} style={{ color: C[st.tone] }}>{st.text}</Text>
+            {valuation != null ? ` · ${c.price_zar === valuation ? "at the trade value" : `${signed(c.price_zar - valuation)} vs the trade value`}` : ""}
+          </Text>
+        </View>
+        <Text style={[heading(600), best ? s.top : s.amt]}>{rand(c.price_zar)}</Text>
+      </View>
+      <View style={s.act}>
+        {c.agent_phone ? (
+          <>
+            <Btn small icon="phone" label={`Call ${c.agent_phone}`} onPress={() => void Linking.openURL(telHref(c.agent_phone!))} accessibilityLabel={`Call ${name} on ${c.agent_phone}`} />
+            <Btn small icon="chat" label="WhatsApp" onPress={() => void Linking.openURL(waHref(c.agent_phone!))} accessibilityLabel={`WhatsApp ${name}`} />
+          </>
+        ) : null}
+        {can ? <Btn small label="Sell to" onPress={onSell} testID={`sell-to-${c.id}`} accessibilityLabel={`Sell to ${name}`} /> : null}
+        {can ? <Btn small label="Decline" onPress={onDecline} disabled={disabled} testID={`decline-cover-${c.id}`} accessibilityLabel={`Decline ${name}'s cover`} /> : null}
+      </View>
+    </View>
+  );
+}
+
 export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   const now = useNow();
   const router = useRouter();
@@ -34,7 +74,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   const [bar, setBar] = useState(false);
   const o = x.outcome;
   const open = !x.committed && x.canEdit;
-  const best = bestCoverId(x.covers, now);
+  const best = bestCoverId(x.covers, x.sub?.deal);
   const photos = photoList(x.sub);
   const trade = x.sub?.tu_values_trade, retail = x.sub?.tu_values_retail;
   const plate = x.sub?.license_number;
@@ -77,40 +117,10 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
             <View>
               <Sec title={`${n} cover${n > 1 ? "s" : ""}, highest first`} style={{ marginTop: 8, marginBottom: 6 }} />
               {typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text> : null}
-              {x.covers.map((c, i) => {
-                const declined = c.status === "declined";
-                const st = coverStatus(c, now);
-                const can = open && isOpen(c, now);
-                return (
-                  <View key={c.id} style={[s.cover, i < n - 1 && s.rule]} testID={`cover-${c.id}`}>
-                    <View style={s.coverTop}>
-                      <View style={{ flex: 1, minWidth: 0, opacity: declined ? 0.6 : 1 }}>
-                        <View style={s.line}>
-                          <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{c.agent_name || "Dealer"}</Text>
-                          {declined ? <Tag label="Declined" tone="dim" /> : c.id === best ? <Tag label="Highest" /> : null}
-                        </View>
-                        <Text style={sand}>{declined ? "You declined this cover. The dealer can give you another price."
-                          : [coverPlace(c), ago(c.updated_at || c.created_at, now)].filter(Boolean).join(" · ")}</Text>
-                        <Text style={sand}>
-                          <Text style={{ color: st.warn ? C.amber : C.sand }}>{st.text}</Text>
-                          {x.valuation != null ? ` · ${c.price_zar === x.valuation ? "at the trade value" : `${signed(c.price_zar - x.valuation)} vs the trade value`}` : ""}
-                        </Text>
-                      </View>
-                      <Text style={[heading(600), c.id === best ? s.top : s.amt]}>{rand(c.price_zar)}</Text>
-                    </View>
-                    <View style={s.act}>
-                      {c.agent_phone ? (
-                        <>
-                          <Btn small icon="phone" label={`Call ${c.agent_phone}`} onPress={() => void Linking.openURL(telHref(c.agent_phone!))} accessibilityLabel={`Call ${c.agent_name || "the dealer"} on ${c.agent_phone}`} />
-                          <Btn small icon="chat" label="WhatsApp" onPress={() => void Linking.openURL(waHref(c.agent_phone!))} accessibilityLabel={`WhatsApp ${c.agent_name || "the dealer"}`} />
-                        </>
-                      ) : null}
-                      {can ? <Btn small label="Sell to" onPress={() => sell(c)} testID={`sell-to-${c.id}`} accessibilityLabel={`Sell to ${c.agent_name || "this dealer"}`} /> : null}
-                      {can ? <Btn small label="Decline" onPress={() => void o.decline(c)} disabled={o.saving} testID={`decline-cover-${c.id}`} accessibilityLabel={`Decline ${c.agent_name || "this dealer"}'s cover`} /> : null}
-                    </View>
-                  </View>
-                );
-              })}
+              {x.covers.map((c, i) => (
+                <CoverItem key={c.id} c={c} best={c.id === best} deal={x.sub?.deal} valuation={x.valuation} now={now} last={i === n - 1}
+                  can={open && isOpen(c)} disabled={o.saving} onSell={() => sell(c)} onDecline={() => void o.decline(c)} />
+              ))}
             </View>
           ) : null}
           <Panel title="My buy-in price"><BuyIn x={x} /></Panel>
@@ -122,7 +132,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           </View>
           {canClose ? (
             <Panel title="Close the trade">
-              {x.validLine ? <Text style={sand}>{`${x.validLine}.`}</Text> : null}
+              <Text style={sand}>{["Covers stay open until you record the outcome.", feedLine(x.sub)].filter(Boolean).join(" ")}</Text>
               <Btn kind="primary" block label="Deal done" onPress={record} testID="record-sale" />
               <Btn block label="No deal" onPress={noDeal} testID="no-deal" />
             </Panel>
@@ -137,7 +147,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
         <View style={s.cbar} testID="close-bar">
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.title}</Text>
-            <Text numberOfLines={1} style={[TYPE.textXs, body(400), { color: C.sand }]}>{`Covers ${coverRange(x.covers, now) ?? "none open"}`}</Text>
+            <Text numberOfLines={1} style={[TYPE.textXs, body(400), { color: C.sand }]}>{`Covers ${coverRange(x.covers) ?? "none open"}`}</Text>
           </View>
           <Btn small label="No deal" onPress={noDeal} />
           <Btn small kind="primary" label="Deal done" onPress={record} />

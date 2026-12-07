@@ -3,7 +3,6 @@ import { describe, expect, it } from "@jest/globals";
 
 import { coverRange, coverStatus, gaugeFigures, showBar, telHref, waHref } from "@/src/redesign/vehicle/view";
 
-const NOW = Date.parse("2026-12-07T10:00:00Z");
 
 describe("covers", () => {
   it("ranges over the open covers only", () => {
@@ -12,15 +11,18 @@ describe("covers", () => {
       { id: "b", price_zar: 322000, status: "active" },
       { id: "c", price_zar: 400000, status: "declined" },
     ];
-    expect(coverRange(covers, NOW)).toBe("R 322 000–R 338 000");
-    expect(coverRange([covers[0]], NOW)).toBe("R 338 000");
-    expect(coverRange([covers[2]], NOW)).toBeNull();
+    expect(coverRange(covers)).toBe("R 322 000–R 338 000");
+    expect(coverRange([covers[0]])).toBe("R 338 000");
+    expect(coverRange([covers[2]])).toBeNull();
   });
 
-  it("says Declined, the cover's own time left, or Open", () => {
-    expect(coverStatus({ id: "a", price_zar: 1, status: "declined" }, NOW)).toEqual({ text: "Declined", warn: false });
-    expect(coverStatus({ id: "a", price_zar: 1 }, NOW)).toEqual({ text: "Open", warn: false });
-    expect(coverStatus({ id: "a", price_zar: 1, expires_at: "2026-12-08T12:00:00Z" }, NOW)).toEqual({ text: "1d 2h left", warn: true });
+  it("an open deal says Open or Declined; a closed one says what became of each cover (#462)", () => {
+    const open = { done: null };
+    expect(coverStatus({ id: "a", price_zar: 1, status: "declined" }, open)).toMatchObject({ text: "Declined", result: false });
+    expect(coverStatus({ id: "a", price_zar: 1 }, open)).toMatchObject({ text: "Open", tone: "white", result: false });
+    const sold = { done: true, sold: true, sale_price_zar: 335000, buyer: { kind: "cover", cover_id: "a" } };
+    expect(coverStatus({ id: "a", price_zar: 338000, status: "accepted" }, sold)).toMatchObject({ text: "Bought for R 335 000", tone: "green", bought: true, result: true });
+    expect(coverStatus({ id: "b", price_zar: 322000, status: "closed" }, sold)).toMatchObject({ bought: false, result: true, tone: "sand" });
   });
 });
 

@@ -1,20 +1,21 @@
 /** My car (Car Feed #479): what the screen writes about the covers and draws on the gauge, from the API's figures. */
-import { expiry, rand } from "../format";
-import { isOpen, type Cover } from "./model";
+import { rand } from "../format";
+import { coverResult, isOpen, type Cover } from "./model";
 
 /** "R 322 000–R 338 000" over the open covers (one amount when they agree), or null when none is open. */
-export function coverRange(covers: Cover[], now = Date.now()) {
-  const a = covers.filter((c) => isOpen(c, now)).map((c) => c.price_zar);
+export function coverRange(covers: Cover[]) {
+  const a = covers.filter(isOpen).map((c) => c.price_zar);
   if (!a.length) return null;
   const lo = Math.min(...a), hi = Math.max(...a);
   return lo === hi ? rand(lo) : `${rand(lo)}–${rand(hi)}`;
 }
 
-/** A cover's Status cell, as main shows it on the cover card: Declined, or the cover's own time left. */
-export function coverStatus(c: Cover, now = Date.now()): { text: string; warn: boolean } {
-  if (c.status === "declined") return { text: "Declined", warn: false };
-  const e = expiry(c.expires_at, now);
-  return e.text ? { text: e.text.replace(/^Expires in /, "") + (e.expired ? "" : " left"), warn: e.warn } : { text: "Open", warn: false };
+/** A cover's Status (Result once the deal is closed) cell: what became of it (#462, coverResult), Declined, or Open.
+ *  Covers have no timer (#454). */
+export function coverStatus(c: Cover, deal: any): { text: string; tone: "green" | "sand" | "white"; bought: boolean; result: boolean } {
+  const r = coverResult(c, deal);
+  if (r) return { text: r.text, tone: r.bought ? "green" : "sand", bought: r.bought, result: true };
+  return { text: c.status === "declined" ? "Declined" : "Open", tone: c.status === "declined" ? "sand" : "white", bought: false, result: false };
 }
 
 /**

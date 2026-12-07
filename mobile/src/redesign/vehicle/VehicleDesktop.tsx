@@ -9,7 +9,7 @@ import { useRouter } from "expo-router";
 
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { ago, rand, signed } from "../format";
+import { rand, signed } from "../format";
 import { heading, TYPE } from "../fonts";
 import { Columns, Main, Page, Rail } from "../Page";
 import { DTable, type Col } from "../Table";
@@ -17,12 +17,12 @@ import { TransUnionLogo } from "../TransUnionLogo";
 import { C } from "../tokens";
 import { useNow } from "../useNow";
 import { Back, Btn, Panel, Plate, Tag, TabsBar } from "../ui";
-import { bestCoverId, coverPlace, isOpen, type Cover } from "./model";
+import { bestCoverId, isOpen, type Cover } from "./model";
 import { Overlays } from "./Overlays";
-import { BuyIn, Contact, CoverGauge, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { BuyIn, Contact, CoverGauge, DealerCell, feedLine, OutcomeSheets, StateCallout, StatusCell, Timeline } from "./parts";
 import { HistoryTab, MarketTab, ReconTab, ReportsTab, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
-import { coverRange, coverStatus } from "./view";
+import { coverRange } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 export const STAGE_TONE = { await: "dim", decide: "amber", done: "green", nodeal: "dim" } as const;
@@ -44,10 +44,11 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const [sheet, setSheet] = useState<"sale" | "nodeal" | null>(null);
   const o = x.outcome;
   const open = !x.committed && x.canEdit;
-  const best = bestCoverId(x.covers, now);
+  const deal = x.sub?.deal;
+  const best = bestCoverId(x.covers, deal);
   const photos = photoList(x.sub);
-  const openN = x.covers.filter((c) => isOpen(c, now)).length;
-  const range = coverRange(x.covers, now);
+  const openN = x.covers.filter(isOpen).length;
+  const range = coverRange(x.covers);
   const sell = (c: Cover) => { o.setDraft({ outcome: "done", buyer: c.id, final: null }); setSheet("sale"); };
   const record = () => { o.setDraft({ outcome: "done", buyer: null, final: null, reason: null }); setSheet("sale"); };
   const noDeal = () => { o.setDraft({ outcome: "nodeal", buyer: null, final: null, reason: null }); setSheet("nodeal"); };
@@ -55,25 +56,15 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const plate = x.sub?.license_number;
 
   const columns: Col<Cover>[] = [
-    { key: "dealer", label: "Dealer", flex: 1.6, render: (c) => (
-      <View style={{ minWidth: 0, opacity: c.status === "declined" ? 0.6 : 1 }}>
-        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{c.agent_name || "Dealer"}</Text>
-        <Text style={sand}>{c.status === "declined" ? "You declined this cover. The dealer can give you another price."
-          : [coverPlace(c), `placed ${ago(c.updated_at || c.created_at, now).toLowerCase()}`].filter(Boolean).join(" · ")}</Text>
-        {c.status === "declined" ? <Tag label="Declined" tone="dim" style={s.tag} /> : c.id === best ? <Tag label="Highest" style={s.tag} /> : null}
-      </View>
-    ) },
-    { key: "status", label: "Status", width: 96, align: "right", render: (c) => {
-      const st = coverStatus(c, now);
-      return <Text style={[TYPE.textSm, { color: st.warn ? C.amber : C.sand, textAlign: "right" }]}>{st.text}</Text>;
-    } },
+    { key: "dealer", label: "Dealer", flex: 1.6, render: (c) => <DealerCell c={c} best={c.id === best} deal={deal} now={now} /> },
+    { key: "status", label: x.committed ? "Result" : "Status", width: 150, align: "right", render: (c) => <StatusCell c={c} deal={deal} /> },
     { key: "vs", label: "Vs trade value", width: 110, align: "right", render: (c) => (x.valuation != null ? (c.price_zar === x.valuation ? "at valuation" : signed(c.price_zar - x.valuation)) : "—") },
     { key: "cover", label: "Cover", width: 100, align: "right", render: (c) => <Text style={s.fig}>{rand(c.price_zar)}</Text> },
     { key: "act", label: "", width: 250, align: "right", render: (c) => (
       <View style={s.act}>
         <Contact name={c.agent_name || "the dealer"} phone={c.agent_phone} />
-        {open && isOpen(c, now) ? <Btn kind="primary" small label="Sell to" onPress={() => sell(c)} testID={`sell-to-${c.id}`} accessibilityLabel={`Sell to ${c.agent_name || "this dealer"}`} /> : null}
-        {open && isOpen(c, now) ? <Btn small label="Decline" onPress={() => void o.decline(c)} disabled={o.saving} testID={`decline-cover-${c.id}`} accessibilityLabel={`Decline ${c.agent_name || "this dealer"}'s cover`} /> : null}
+        {open && isOpen(c) ? <Btn kind="primary" small label="Sell to" onPress={() => sell(c)} testID={`sell-to-${c.id}`} accessibilityLabel={`Sell to ${c.agent_name || "this dealer"}`} /> : null}
+        {open && isOpen(c) ? <Btn small label="Decline" onPress={() => void o.decline(c)} disabled={o.saving} testID={`decline-cover-${c.id}`} accessibilityLabel={`Decline ${c.agent_name || "this dealer"}'s cover`} /> : null}
       </View>
     ) },
   ];
@@ -84,7 +75,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         {openN ? `${openN} cover${openN > 1 ? "s" : ""} · ${range}` : "No open covers yet"}
       </Text>
       <Text style={[sand, { textAlign: "right", maxWidth: 300 }]}>
-        {`${openN ? "Choose any cover below and press Sell to, or record the outcome." : "Dealers in the network see this car and place blind covers."}${x.validLine ? ` ${x.validLine}.` : ""}`}
+        {[openN ? "Choose any cover below and press Sell to. Covers stay open until you record the outcome." : "Dealers in the network see this car and place blind covers.", feedLine(x.sub)].filter(Boolean).join(" ")}
       </Text>
       {x.canEdit ? (
         <View style={s.btns}>
