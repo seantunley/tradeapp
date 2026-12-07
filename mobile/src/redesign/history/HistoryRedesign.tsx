@@ -12,6 +12,7 @@ import { COLUMN, useTokens, type Tokens } from "../tokens";
 import { Btn } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { titleOf } from "../vehicle/model";
+import { CoversGiven } from "./CoversGiven";
 import { CHIPS, TIMEFRAMES, type Status } from "./model";
 import { useHistory, type History } from "./useHistory";
 
@@ -171,6 +172,7 @@ function Desktop({ h }: { h: History }) {
       <Filters h={h} />
       <Table h={h} />
       <Empty h={h} />
+      <CoversGiven />
     </ScrollView>
   );
 }
@@ -213,6 +215,7 @@ function Mobile({ h }: { h: History }) {
           </Pressable>
         ))}
         <Empty h={h} />
+        <CoversGiven />
       </ScrollView>
     </SafeAreaView>
   );

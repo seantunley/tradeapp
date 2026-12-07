@@ -197,6 +197,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const r = await apiFetch(`/api/cover/submissions/${coverSubId}`);
       setCoverMeta({
         my_cover: r?.my_cover || null,
+        can_place: r?.can_place_cover !== false, // #454
       });
     } catch {
       // Non-agents will get 403 — leave meta null so the bottom bar

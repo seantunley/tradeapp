@@ -138,7 +138,7 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
     <Panel title="New VIN report" testID="vin-form">
       <Labelled label="VIN" error={err("vin")}>
         <Field value={v.vin} onChangeText={(x) => v.setVin(x.toUpperCase())} placeholder="Enter VIN" autoCapitalize="characters" autoCorrect={false}
-          maxLength={17} testID="vin-input" style={{ letterSpacing: 1 }} />
+          maxLength={20} testID="vin-input" style={{ letterSpacing: 1 }} />
       </Labelled>
       <Btn icon="getCover" label="Scan disc" onPress={v.scan} testID="vin-scan" />
       {desk ? <View style={s.pair}>{plate}{mileage}</View> : <>{plate}{mileage}</>}
