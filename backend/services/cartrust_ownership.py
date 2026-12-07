@@ -24,6 +24,29 @@ _OWNERSHIP_EMPTY_MARKERS = {
 }
 
 
+def derive_ownership(callback_payload: dict[str, Any], pdf_bytes: Optional[bytes]) -> tuple[str, Optional[dict]]:
+    """A completed report's ownership (#467): ``(status, summary)``, the one derivation the callback, the status
+    endpoint and the start-up re-derive all use. The callback JSON first; Kredo often leaves its ownership block all
+    "No Record Found" while its PDF carries the owner history (TA-000001: nine owners in the PDF, none in the JSON), so
+    the PDF next. ``populated`` with a summary when either has owners; ``no_record`` when the section is there but
+    neither has any; ``unknown`` when there is no ownership section and the PDF has no owners. Never ``pending``: that
+    was a finished report saying it wasn't. Never raises (the helpers it calls don't)."""
+    status = _derive_ownership_status(callback_payload or {})
+    if status != "populated" and pdf_bytes and _pdf_has_ownership_rows(pdf_bytes):
+        status = "populated"
+    if status != "populated":
+        return ("no_record" if status == "pending" else status), None
+    summary = _derive_ownership_summary(callback_payload or {})
+    if pdf_bytes and (summary.get("count") is None or summary.get("last_change") is None or not summary.get("timeline")):
+        from_pdf = _pdf_extract_ownership_summary(pdf_bytes)
+        for key in ("count", "last_change"):
+            if summary.get(key) is None and from_pdf.get(key):
+                summary[key] = from_pdf[key]
+        if not summary.get("timeline") and from_pdf.get("timeline"):
+            summary["timeline"] = from_pdf["timeline"]
+    return status, summary
+
+
 def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
     """Aug 2026 — some Kredo callbacks land with an empty ownership
     block ("No Record Found" everywhere) but the actual owner
@@ -351,8 +374,14 @@ _AMOUNT_TOKEN = re.compile(r"R?\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?(?:km)?", re.I)
 _VEHICLE_LABEL = re.compile(r"(?:engine|chassis|vin|registration|reg)\.?\s*(?:no\.?|number)?\s*:?\s*$", re.I)
 _PERSON_SECTION = re.compile(r"owner|title\s*holder|requested\s+by|requester|person|buyer|seller|applicant|driver"
                              r"|contact|personal", re.I)
-# The only columns a person's section shows; any other column there is hidden whole.
-_PERSON_COLUMN = re.compile(r"name|surname|initial|owner\s*type|^type$|kind|status|date|^from$|^to$|period|role", re.I)
+# The only columns a person's section shows; any other column there is hidden whole. No names, surnames or initials
+# (owner decision, 7 December 2026: no personal data for dealers; #404 had kept names).
+_PERSON_COLUMN = re.compile(r"owner\s*type|^type$|kind|status|date|^from$|^to$|period|role", re.I)
+# The words a person's section line keeps: its column headings and an owner's status. Everything else (a name, an
+# identifier, a contact detail) is hidden; labels ("Name:") and dates stay.
+_PERSON_WORDS = {"current", "previous", "owner", "owners", "title", "holder", "holders", "type", "date", "dates",
+                 "status", "from", "to", "period", "role", "kind", "no", "number", "id", "name", "names", "of", "the",
+                 "and", "since", "until"}
 
 
 def _hide_numbers(s: str, min_digits: int, vehicle_labels: bool) -> str:
@@ -369,10 +398,24 @@ def _hide_numbers(s: str, min_digits: int, vehicle_labels: bool) -> str:
     return "".join(out) + s[pos:]
 
 
+def person_line(text: str) -> str:
+    """A line of a person's section (owners, the requester) as a dealer sees it: labels ("Name:"), dates and the
+    section's own words (current, previous, owner, …) kept; every other word, a name included, is hidden, and runs
+    of hidden words shown as one [hidden]. Fails closed: an unknown word is hidden."""
+    out: list[str] = []
+    for tok in str(text or "").split():
+        core = tok.strip(".,;()[]")
+        keep = tok.endswith(":") or core.lower() in _PERSON_WORDS or _DATE_TOKEN.fullmatch(core) is not None
+        word = tok if keep else HIDDEN
+        if word == HIDDEN and out and out[-1] == HIDDEN:
+            continue
+        out.append(word)
+    return " ".join(out)
+
+
 def person_text(value: Any) -> str:
-    """Text in a person's section (owners, the requester): report_text, then any token with 5 or more digits that is
-    not a date hidden."""
-    return _hide_numbers(report_text(value), 5, False)
+    """Text in a person's section: report_text, then person_line (no names, identifiers or contact details)."""
+    return person_line(report_text(value))
 
 
 def is_person_section(heading: Any) -> bool:
@@ -492,7 +535,7 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
         if not sections:
             sections.append({"heading": "Report details", "lines": [], "legal": False})
         if is_person_section(sections[-1]["heading"]):
-            text = _hide_numbers(text, 5, False)  # a person's section keeps names, kinds and dates only
+            text = person_line(text)  # a person's section keeps labels, kinds and dates only: no names
         sections[-1]["lines"].append(text)
     return [s for s in sections if s["lines"] and not _NOT_DATA.match(s["heading"])], notes
 
@@ -542,8 +585,9 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
         if len(rows) > MAX_ROWS:
             notes.add(SHORTENED)
             rows = rows[:MAX_ROWS]
-        # A private column (owner ID, contact details) is hidden; in a person's section every column but a name, kind
-        # or date one is hidden too, and so is any column without a header (fail closed, #404 review).
+        # A private column (owner ID, contact details) is hidden; in a person's section every column but a kind or
+        # date one is hidden too (names included, owner decision 7 December 2026), and so is any column without a
+        # header (fail closed, #404 review).
         private = [bool(_PRIVATE_FIELD.search(str(c))) or (person and not _PERSON_COLUMN.search(str(c)))
                    for c in raw_cols]
         data = []

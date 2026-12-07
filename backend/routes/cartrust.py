@@ -19,7 +19,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import _derive_ownership_status, _derive_ownership_summary, _pdf_extract_ownership_summary
+from services.cartrust_ownership import derive_ownership
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
@@ -881,44 +881,13 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         set_updates["reports.kredo_cartrust.pdf_b64"] = fetched["pdf_b64"]
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
 
-    # Compute an at-a-glance ownership_status derived from the callback
-    # payload so the mobile app doesn't need to walk the whole cartrust
-    # JSON on every render. Kredo returns literal `"No Record Found"`
-    # strings for every ownership field when their downstream data feed
-    # has nothing on the VIN (verified on FB-000155 & FB-000156). We
-    # surface this as `pending` on the report so the UI can show a
-    # small "ownership pending" banner, and flip to `populated` on any
-    # subsequent callback that carries a real value.
-    ownership_status = _derive_ownership_status(payload)
+    # Ownership at a glance (#467): the callback JSON, else the PDF's owner history; "no_record" when neither has
+    # any. A later callback with owners replaces it (_content_refresh writes ownership only when populated).
+    pdf_bytes = _base64.b64decode(fetched["pdf_b64"]) if fetched and fetched.get("pdf_b64") else None
+    ownership_status, summary = await asyncio.to_thread(derive_ownership, payload, pdf_bytes)
     set_updates["reports.kredo_cartrust.ownership_status"] = ownership_status
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
-
-    # Owner-history peek — surfaced inline on the CarTrust card once the
-    # NaTIS query resolves. Best-effort; JSON first, PDF fallback if the
-    # JSON block came back empty but the PDF text has the data.
-    if ownership_status == "populated":
-        summary = _derive_ownership_summary(payload)
-        # If the JSON-derived summary is thin (count/date/timeline), try
-        # the PDF as a fallback. Kredo generally only publishes the full
-        # ownership timeline inside the PDF.
-        needs_pdf = (
-            summary.get("count") is None
-            or summary.get("last_change") is None
-            or not summary.get("timeline")
-        )
-        if needs_pdf and fetched and fetched.get("pdf_b64"):
-            try:
-                pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, 
-                    _base64.b64decode(fetched["pdf_b64"])
-                )
-                if summary.get("count") is None and pdf_summary.get("count"):
-                    summary["count"] = pdf_summary["count"]
-                if summary.get("last_change") is None and pdf_summary.get("last_change"):
-                    summary["last_change"] = pdf_summary["last_change"]
-                if not summary.get("timeline") and pdf_summary.get("timeline"):
-                    summary["timeline"] = pdf_summary["timeline"]
-            except Exception:
-                logger.exception("cartrust callback: PDF ownership summary scan failed")
+    if summary is not None:
         set_updates["reports.kredo_cartrust.ownership_summary"] = summary
 
     applied = 0

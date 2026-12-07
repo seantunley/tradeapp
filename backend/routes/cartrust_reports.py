@@ -9,8 +9,7 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
-from services.cartrust_ownership import (MAX_PDF_BYTES, _derive_ownership_status, _derive_ownership_summary,
-                                         _pdf_extract_ownership_summary, _pdf_has_ownership_rows)
+from services.cartrust_ownership import MAX_PDF_BYTES, derive_ownership
 
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
@@ -19,6 +18,13 @@ from core.db import db
 from core.tenancy import owns
 
 router = APIRouter()
+
+
+def needs_ownership(report: dict) -> bool:
+    """A completed report whose ownership was stored before #467: no status, "pending" (a finished report never is
+    now), or populated without its owner timeline. derive_ownership sets it once; then it is left alone."""
+    status = report.get("ownership_status")
+    return (status in (None, "pending") or (status == "populated" and not (report.get("ownership_summary") or {}).get("timeline")))
 
 
 @router.get("/kredo/cartrust/status/{submission_id}")
@@ -36,113 +42,16 @@ async def kredo_cartrust_status(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report:
         return {"status": "not_ordered", "report": None}
-    # Ownership-status derivation. Two triggers:
-    #   1) Backfill for reports that landed before we started stamping
-    #      the field (missing entirely).
-    #   2) Re-derive on every poll WHILE status stays "pending" — Kredo
-    #      sometimes fulfils the NaTIS owners query via a follow-up
-    #      webhook that updates callback_payload in place. Re-running
-    #      the derivation is cheap (pure Python over the stored blob)
-    #      and lets the client detect the pending → populated flip
-    #      without waiting for a new webhook to also stamp the field.
-    #
-    # Aug 2026 refinement: on FB-000155-style reports Kredo delivers
-    # the owner history in the PDF but leaves the JSON block full of
-    # "No Record Found" markers. If the JSON derivation says pending
-    # we also scan the stored PDF text — presence of "Ownership
-    # History / TITLE_HOLDER / CURRENT OWNER" markers means the
-    # backfill has landed even if the JSON never got updated.
-    if report.get("status") == "completed":
-        cb = report.get("callback_payload") or {}
-        current_ownership = report.get("ownership_status")
-        should_derive = cb and (
-            not current_ownership or current_ownership == "pending"
-        )
-        if should_derive:
-            derived = _derive_ownership_status(cb)
-            # Fall-back: if JSON still says pending, try the PDF text.
-            if derived == "pending":
-                pdf_b64 = report.get("pdf_b64")
-                if pdf_b64:
-                    try:
-                        pdf_bytes = _decode(pdf_b64) or b""  # bounded (#404 review)
-                        if await asyncio.to_thread(_pdf_has_ownership_rows, pdf_bytes):
-                            derived = "populated"
-                    except Exception:
-                        logger.exception("cartrust status: PDF ownership scan failed")
-            if derived != current_ownership:
-                report["ownership_status"] = derived
-                update_set: dict[str, Any] = {
-                    "reports.kredo_cartrust.ownership_status": derived
-                }
-                # When we flip to populated, also derive & persist the
-                # owner-history peek (count + last change) so the UI can
-                # render it inline. JSON first, PDF fallback.
-                if derived == "populated":
-                    summary = _derive_ownership_summary(cb)
-                    # Always try the PDF — it's the only place Kredo
-                    # ships the full ownership timeline. Merge whichever
-                    # fields the PDF fills that JSON left empty.
-                    if (
-                        summary.get("count") is None
-                        or summary.get("last_change") is None
-                        or not summary.get("timeline")
-                    ):
-                        pdf_b64 = report.get("pdf_b64")
-                        if pdf_b64:
-                            try:
-                                pdf_bytes = _decode(pdf_b64) or b""  # bounded (#404 review)
-                                pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, pdf_bytes)
-                                if summary.get("count") is None and pdf_summary.get("count"):
-                                    summary["count"] = pdf_summary["count"]
-                                if summary.get("last_change") is None and pdf_summary.get("last_change"):
-                                    summary["last_change"] = pdf_summary["last_change"]
-                                if not summary.get("timeline") and pdf_summary.get("timeline"):
-                                    summary["timeline"] = pdf_summary["timeline"]
-                            except Exception:
-                                logger.exception("cartrust status: PDF ownership summary scan failed")
-                    report["ownership_summary"] = summary
-                    update_set["reports.kredo_cartrust.ownership_summary"] = summary
-                await db.submissions.update_one(
-                    {"id": submission_id},
-                    {"$set": update_set},
-                )
-        # Legacy backfill: reports that were already `populated` from a
-        # prior callback (predating the owner-history peek feature) still
-        # need `ownership_summary` derived once so the card can render it.
-        elif current_ownership == "populated" and cb and (
-            not report.get("ownership_summary")
-            or not (report.get("ownership_summary") or {}).get("timeline")
-        ):
-            legacy_summary = report.get("ownership_summary") or _derive_ownership_summary(cb)
-            if not isinstance(legacy_summary, dict):
-                legacy_summary = _derive_ownership_summary(cb)
-            # Ensure timeline key exists so the merge branch below is
-            # consistent with fresh summaries.
-            legacy_summary.setdefault("timeline", [])
-            if (
-                legacy_summary.get("count") is None
-                or legacy_summary.get("last_change") is None
-                or not legacy_summary.get("timeline")
-            ):
-                pdf_b64 = report.get("pdf_b64")
-                if pdf_b64:
-                    try:
-                        pdf_bytes = _decode(pdf_b64) or b""  # bounded (#404 review)
-                        pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, pdf_bytes)
-                        if legacy_summary.get("count") is None and pdf_summary.get("count"):
-                            legacy_summary["count"] = pdf_summary["count"]
-                        if legacy_summary.get("last_change") is None and pdf_summary.get("last_change"):
-                            legacy_summary["last_change"] = pdf_summary["last_change"]
-                        if not legacy_summary.get("timeline") and pdf_summary.get("timeline"):
-                            legacy_summary["timeline"] = pdf_summary["timeline"]
-                    except Exception:
-                        logger.exception("cartrust status: legacy PDF summary scan failed")
-            report["ownership_summary"] = legacy_summary
-            await db.submissions.update_one(
-                {"id": submission_id},
-                {"$set": {"reports.kredo_cartrust.ownership_summary": legacy_summary}},
-            )
+    if report.get("status") == "completed" and needs_ownership(report):
+        # A report stored before #467 ("pending", no status, or populated without a timeline): derived again, once.
+        status, summary = await asyncio.to_thread(
+            derive_ownership, report.get("callback_payload") or {}, _decode(report.get("pdf_b64")))
+        update_set: dict[str, Any] = {"reports.kredo_cartrust.ownership_status": status}
+        report["ownership_status"] = status
+        if summary is not None:
+            report["ownership_summary"] = summary
+            update_set["reports.kredo_cartrust.ownership_summary"] = summary
+        await db.submissions.update_one({"id": submission_id}, {"$set": update_set})
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     return {"status": report.get("status", "unknown"),
             "report": report if current.get("role") == "admin" else ownership_report_view(report)}

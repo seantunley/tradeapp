@@ -129,6 +129,39 @@ async def verify_catalogue() -> None:
                  "or upload the correct file.", len(loaded), reason)
 
 
+async def _rederive_ownership() -> None:
+    """#467: completed ownership reports stored before the PDF fallback ("pending", no status, or populated without a
+    timeline) are derived again with services.cartrust_ownership.derive_ownership, on the car and on VIN report
+    orders. Each write is conditional on the status it read, so a callback landing meanwhile wins; a no-op once none
+    are left. ponytail: 200 per start-up; the rest are done by the next start-up or the app's status poll."""
+    import asyncio
+    from routes.cartrust_reports import _decode, needs_ownership
+    from services.cartrust_ownership import derive_ownership
+    stale = {"$in": [None, "pending", "populated"]}
+    for s in await db.submissions.find({"reports.kredo_cartrust.status": "completed",
+                                        "reports.kredo_cartrust.ownership_status": stale},
+                                       {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}).to_list(200):
+        r = s["reports"]["kredo_cartrust"]
+        if not needs_ownership(r):
+            continue
+        status, summary = await asyncio.to_thread(derive_ownership, r.get("callback_payload") or {}, _decode(r.get("pdf_b64")))
+        await db.submissions.update_one(
+            {"id": s["id"], "reports.kredo_cartrust.ownership_status": r.get("ownership_status")},
+            {"$set": {"reports.kredo_cartrust.ownership_status": status,
+                      **({"reports.kredo_cartrust.ownership_summary": summary} if summary is not None else {})}})
+    for o in await db.vin_report_orders.find({"report_type": "kredo_cartrust", "status": "completed",
+                                              "result_data.ownership_status": stale},
+                                             {"_id": 0, "id": 1, "result_data": 1}).to_list(200):
+        r = o.get("result_data") or {}
+        if not needs_ownership(r):
+            continue
+        status, summary = await asyncio.to_thread(derive_ownership, r.get("callback_payload") or {}, _decode(r.get("pdf_b64")))
+        await db.vin_report_orders.update_one(
+            {"id": o["id"], "result_data.ownership_status": r.get("ownership_status")},
+            {"$set": {"result_data.ownership_status": status,
+                      **({"result_data.ownership_summary": summary} if summary is not None else {})}})
+
+
 async def _merge_legacy_password_hash() -> None:
     """One password field (ARCH-6). Nothing reads the legacy `password_hashed` copy, so an account that only had
     it could not sign in: move it to `password_hash`, then remove the duplicate hash everywhere."""
@@ -221,6 +254,7 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    await _rederive_ownership()  # #467: stored ownership reports read the PDF when the JSON is empty
     from core.auth import load_mfa_test_since
     await load_mfa_test_since()  # MFA_TEST_OFF: sessions it allows count from when it was last turned on
     await _first_security_operator()

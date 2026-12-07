@@ -3,6 +3,7 @@ our layout with no vendor name or branding, plus the car's tyre estimate and rec
 are still current."""
 from __future__ import annotations
 
+import re
 from xml.sax.saxutils import escape
 
 from pdf_safety import white_label
@@ -75,7 +76,9 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
     from core.pdf_support import _fmt_zar
-    from services.cartrust_ownership import _OWNER_ROW, report_text
+    from services.cartrust_ownership import report_text
+    # An owner row once its section's names are hidden (person_line): "[hidden] CURRENT OWNER 14/04/2026".
+    owner_row = re.compile(r"^\[hidden\]\s+(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$", re.I)
 
     sections, legal, notes = ownership_sections(cartrust_json, vendor_pdf)
 
@@ -157,8 +160,8 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
     for sec in sections:
         story.append(text(sec["heading"], h2))
         lines = sec["lines"]
-        owners = [m for m in map(_OWNER_ROW.match, lines) if m]
-        others = [ln for ln in lines if not _OWNER_ROW.match(ln)]
+        owners = [m for m in map(owner_row.match, lines) if m]
+        others = [ln for ln in lines if not owner_row.match(ln)]
         if owners:  # the vendor's column header above its owner rows: our owner table has its own
             above = lines.index(owners[0].string) - 1
             if above >= 0 and "date" in lines[above].lower() and not any(ch.isdigit() for ch in lines[above]):
@@ -166,7 +169,9 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         if others:
             table([[ln] for ln in others])
         if owners:
-            table([[m.group("name").strip(), f"{m.group('kind').title()} owner", m.group("date")] for m in owners],
+            # Numbered oldest first, never named (owner decision, 7 December 2026)
+            table([[f"Owner {len(owners) - i}", f"{m.group('kind').title()} owner", m.group("date")]
+                   for i, m in enumerate(owners)],
                   header=["Owner", "Status", "Date"], widths=[100 * mm, 45 * mm, 35 * mm])
         for cols, rows in sec["tables"]:
             if not rows:
