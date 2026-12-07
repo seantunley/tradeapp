@@ -132,7 +132,7 @@ function ToDo({ h }: { h: Home }) {
       </View>
     ) },
     { key: "act", label: "", width: 150, align: "right", render: (t) => t.k === "call"
-      ? <Btn small label="Choose a cover" onPress={() => router.push(`/covers/${t.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(t.s)}`} testID={`home-choose-${t.id}`} />
+      ? <Btn small label="Choose a cover" onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(t.s)}`} testID={`home-choose-${t.id}`} />
       : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => router.push(`/cover/${t.id}` as never)} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
   ];
   const empty = h.items.length
@@ -279,7 +279,7 @@ function Phone({ h }: { h: Home }) {
         {calls.length ? calls.map((t) => {
           const n = t.s.open_cover_count ?? t.s.cover_count;
           return (
-            <Pressable key={t.id} onPress={() => router.push(`/covers/${t.id}` as never)} accessibilityRole="link" testID={`home-tile-${t.id}`} style={s.tile}>
+            <Pressable key={t.id} onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityRole="link" testID={`home-tile-${t.id}`} style={s.tile}>
               {photo(t.s) ? <Image source={{ uri: photo(t.s) }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
               <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
               <View style={s.tileIn}>
