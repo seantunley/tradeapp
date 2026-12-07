@@ -1,11 +1,12 @@
-"""#466, #470, #471 and the review of #472 (owner, 7 December 2026): dealers see owners' names, initials, dates and
+"""#466, #470, #471 and the reviews of #472 (owner, 7 December 2026): dealers see owners' names, initials, dates and
 status, never ID or passport numbers, contact details, addresses or report links; Kredo's original PDF and the
 certificate are for admins only; stored personal data is sealed at rest.
 
-The callback is kept as an allowlist of plain metadata with everything else sealed; no link is kept; the supplier's
-PDF, certificate and the derived owner history are sealed. The certificate is stored on its own fences, retried on a
-duplicate, never replaced by a failure. Reports stored before are sealed by a bounded, resumable, verified migration.
-The admin list carries no report bytes."""
+The callback is kept as a strict allowlist of plain metadata with everything else (links removed) sealed; the
+supplier's PDF, certificate and the derived owner history are sealed. The certificate is stored on its own fences and
+retried only for a delivery that matched its order, under its own lease. Reports stored before are sealed by a
+leased, resumable, verified migration, trash entries included. The admin list carries no report bytes."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -17,7 +18,8 @@ from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip
 ID_NUMBER = "8001015009087"
 LINK = "https://secret-bucket.s3.amazonaws.com/r.pdf?X-Amz-Signature=abc"
 CT = json.dumps({"ownership": {"OwnerID": ID_NUMBER, "PreviousOwnerID": "7001015009088", "OwnerName": "Jane Owner",
-                               "Phone": "0821234567"}, "pdf_sections": [], "report_link": LINK, "marker": "CT-SENTINEL"})
+                               "Phone": "0821234567", "pdf_download_url": LINK},
+                 "pdf_sections": [{"heading": "Links", "rows": [["See " + LINK]]}], "marker": "CT-SENTINEL"})
 REPORT_PDF, CERT_PDF = b"%PDF-1.4 report", b"%PDF-1.4 certificate"
 FORBIDDEN_KEYS = {"id_number", "cartrust_json", "pdf_b64", "certificate_b64", "callback_payload", "download_url",
                   "certificate_download_url", "pdf_url", "ack", "sealed"}
@@ -54,29 +56,41 @@ def supplier_callback(guid="g-1", **more) -> dict:
 
 
 def legacy_report(**more) -> dict:
-    """An ownership report as stored before #466: plain payload, plain PDF, a plain owner history and a link."""
+    """An ownership report as stored before #466: plain payload, plain PDF, a plain owner history, a link and Kredo's
+    full acknowledgement."""
     return {"status": "completed", "ordered_at": "2026-12-07T11:00:00+00:00", "completed_at": "2026-12-07T11:01:00+00:00",
             "last_callback_at": "2026-12-07T11:01:00+00:00", "pdf_url": "https://secret-bucket.s3.amazonaws.com/r.pdf",
-            "pdf_b64": base64.b64encode(REPORT_PDF).decode(), "ack": {"client_guid": "g-old"},
+            "pdf_b64": base64.b64encode(REPORT_PDF).decode(), "ack": {"client_guid": "g-old", "message": "for Jane"},
             "ownership_status": "populated",
             "ownership_summary": {"count": 1, "timeline": [{"name": "Jane Owner", "kind": "current"}]},
             "callback_payload": {"client_guid": "g-old", "id_number": ID_NUMBER, "certificate_download_url": LINK,
                                  "cartrust_json": CT, "request_id": "r-1"}, **more}
 
 
-def test_the_payload_is_an_allowlist_with_everything_else_sealed():
+def test_the_payload_is_a_strict_allowlist_with_links_removed_and_everything_else_sealed():
     from core import field_crypto
-    from services.cartrust_store import SAFE_META, open_summary, payload_content, seal_payload, seal_summary
+    from services.cartrust_store import (LINK_REMOVED, SAFE_META, envelope_ok, open_summary, payload_content,
+                                         seal_payload, seal_summary)
     kept = seal_payload(supplier_callback())
-    assert set(kept) <= SAFE_META | {"sealed"} and kept["sealed"].startswith("fe1:")
+    assert set(kept) <= SAFE_META | {"sealed"} and envelope_ok(kept)
+    plain = json.dumps({k: v for k, v in kept.items() if k != "sealed"})
     for secret in (ID_NUMBER, "Jane Owner", "0821234567", "bucket", "CT-SENTINEL", "fe1:not-ours"):
-        assert secret not in json.dumps({k: v for k, v in kept.items() if k != "sealed"})
+        assert secret not in plain
     content = payload_content(kept)
-    assert content["cartrust_json"] == CT and content["owner"] == {"name": "Jane Owner", "cell": "0821234567"}
+    assert content["owner"] == {"name": "Jane Owner", "cell": "0821234567"}
     assert content["sealed"] == "fe1:not-ours"  # what the supplier sends is sealed, never taken as already sealed
     for dropped in ("id_number", "OwnerID", "PreviousOwnerID", "download_url", "certificate_download_url"):
         assert dropped not in content
-    assert payload_content({**kept, "sealed": kept["sealed"][:-8] + "AAAAAAAA"}).get("cartrust_json") is None  # corrupt
+    inner = json.loads(content["cartrust_json"])  # links removed inside the report JSON too, the rest intact
+    assert "pdf_download_url" not in inner["ownership"] and inner["ownership"]["OwnerName"] == "Jane Owner"
+    assert inner["pdf_sections"][0]["rows"][0][0] == f"See {LINK_REMOVED}" and "secret-bucket" not in json.dumps(inner)
+    # A SAFE_META field of the wrong shape is sealed with the rest, never kept plain.
+    odd = seal_payload({"client_guid": "g 1 with spaces", "status": {"nested": "Jane Owner"}, "created_at": "Jane",
+                        "document_type": "x" * 100, "request_id": "r-1"})
+    assert set(odd) == {"request_id", "sealed"} and payload_content(odd)["status"] == {"nested": "Jane Owner"}
+    # A stored envelope of any other shape is not opened.
+    assert payload_content({**kept, "owner": "Jane Owner"}) == {}
+    assert payload_content({**kept, "sealed": kept["sealed"][:-8] + "AAAAAAAA"}) == {}  # corrupt
     assert payload_content({"client_guid": "g", "cartrust_json": CT})["cartrust_json"] == CT  # plain, from before
     summary = {"count": 2, "timeline": [{"name": "Jane Owner"}]}
     sealed = seal_summary(summary)
@@ -97,18 +111,38 @@ def _keyed(monkeypatch):
         monkeypatch.delenv(k, raising=False)
 
 
+def _fake_downloads(monkeypatch, mode: dict, calls: list):
+    from routes import cartrust as kredo
+
+    async def fetch(_ref, url):
+        which = "certificate" if "certificate" in url else "report"
+        calls.append(which)
+        if mode.get(f"{which}_gate"):
+            await mode[f"{which}_gate"].wait()
+        state = mode.get(which, "ok")
+        if state == "busy":
+            raise kredo.CartrustPdfUnavailable("storage answered 503")
+        if state == "refused":
+            raise kredo.CartrustPdfRefused("The report storage answered 403.")
+        pdf = CERT_PDF if which == "certificate" else REPORT_PDF
+        return {"pdf_b64": base64.b64encode(pdf).decode(), "size_bytes": len(pdf)}
+    monkeypatch.setattr(kredo, "_fetch_and_host_cartrust_pdf", fetch)
+
+
+async def _order(db, sub_id="sub-b", guid="g-1", status="pending", vin=None):
+    await db.submissions.update_one({"id": sub_id}, {"$set": {"reports.kredo_cartrust": {
+        "status": status, "ordered_at": "2026-12-07T13:30:49+00:00", "ack": {"client_guid": guid},
+        **({"vin": vin} if vin else {})}}})
+
+
 def test_a_callback_is_sealed_and_only_the_right_admin_opens_the_suppliers_documents(monkeypatch):
     _keyed(monkeypatch)
 
     async def scenario(api, tokens, db):
-        from routes import cartrust as kredo
-
-        async def fetch(_ref, url):
-            pdf = CERT_PDF if "certificate" in url else REPORT_PDF
-            return {"pdf_b64": base64.b64encode(pdf).decode(), "size_bytes": len(pdf)}
-        monkeypatch.setattr(kredo, "_fetch_and_host_cartrust_pdf", fetch)
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": {
-            "status": "pending", "ordered_at": "2026-12-07T13:30:49+00:00", "ack": {"client_guid": "g-1"}}}})
+        from core import field_crypto
+        from routes import cartrust_reports
+        _fake_downloads(monkeypatch, {}, [])
+        await _order(db)
         body = json.dumps(supplier_callback()).encode()
         r = {"applied": (await api.post("/api/kredo/cartrust/callback", content=body, headers=_sign(body))).json()}
         stored = (await db.submissions.find_one({"id": "sub-b"}))["reports"]["kredo_cartrust"]
@@ -126,11 +160,26 @@ def test_a_callback_is_sealed_and_only_the_right_admin_opens_the_suppliers_docum
         r["flags"] = (detail.get("has_original_pdf"), detail.get("has_certificate"))
         # Bad ciphertext: corrupt, sealed as another kind, or none: 404, never a crash or the wrong bytes.
         good = stored["certificate_b64"]
-        from core import field_crypto
         for bad in (good[:-10] + "AAAAAAAAAA", field_crypto.seal(base64.b64encode(CERT_PDF).decode(), field_crypto.CARTRUST_PDF), None):
             await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.certificate_b64": bad}})
             r.setdefault("bad", []).append((await api.get(f"{pdf}?certificate=1", headers=admin)).status_code)
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.certificate_b64": good}})
+        # A certificate replaced while it was being opened: the identity check after it refuses the old one (409).
+        real = cartrust_reports._opened_in_slot
+
+        async def replaced_meanwhile(b64, field):
+            out = await real(b64, field)
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.certificate_signed_at": 9e9}})
+            return out
+        monkeypatch.setattr(cartrust_reports, "_opened_in_slot", replaced_meanwhile)
+        r["replaced"] = (await api.get(f"{pdf}?certificate=1", headers=admin)).status_code
+        monkeypatch.setattr(cartrust_reports, "_opened_in_slot", real)
+        # Every slot busy: 503, never queued.
+        taken = [cartrust_reports._render_slots.acquire(blocking=False) for _ in range(cartrust_reports.RENDER_SLOTS)]
+        r["busy"] = (await api.get(f"{pdf}?original=1", headers=admin)).status_code
+        for t in taken:
+            if t:
+                cartrust_reports._render_slots.release()
         await db.users.update_one({"id": "adm"}, {"$set": {"role": "dealer"}})  # demoted, with an admin token
         r["demoted"] = (await api.get(f"{pdf}?certificate=1", headers=admin)).status_code
         return r
@@ -143,7 +192,7 @@ def test_a_callback_is_sealed_and_only_the_right_admin_opens_the_suppliers_docum
     assert r["dealer"] == (403, 403)
     assert r["flags"] == (True, True)
     assert r["bad"] == [404, 404, 404]
-    assert r["demoted"] == 403
+    assert r["replaced"] == 409 and r["busy"] == 503 and r["demoted"] == 403
 
 
 def test_a_vin_orders_certificate_is_for_admins_only(monkeypatch):
@@ -167,55 +216,108 @@ def test_a_vin_orders_certificate_is_for_admins_only(monkeypatch):
     assert dealers == [403, 403] and (code, content) == (200, CERT_PDF) and corrupt == 404
 
 
-def test_the_certificate_is_retried_and_never_replaced_by_a_failure(monkeypatch):
+def test_the_certificate_is_retried_once_at_a_time_and_never_replaced_by_a_failure(monkeypatch):
     _keyed(monkeypatch)
 
     async def scenario(api, tokens, db):
-        from routes import cartrust as kredo
-        mode = {"certificate": "busy", "report": "ok"}
-
-        async def fetch(_ref, url):
-            if "certificate" in url:
-                if mode["certificate"] == "busy":
-                    raise kredo.CartrustPdfUnavailable("storage answered 503")
-                if mode["certificate"] == "refused":
-                    raise kredo.CartrustPdfRefused("The report storage answered 403.")
-                return {"pdf_b64": base64.b64encode(CERT_PDF).decode(), "size_bytes": len(CERT_PDF)}
-            if mode["report"] == "refused":
-                raise kredo.CartrustPdfRefused("The report storage answered 403.")
-            return {"pdf_b64": base64.b64encode(REPORT_PDF).decode(), "size_bytes": len(REPORT_PDF)}
-        monkeypatch.setattr(kredo, "_fetch_and_host_cartrust_pdf", fetch)
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": {
-            "status": "pending", "ordered_at": "2026-12-07T13:30:49+00:00", "ack": {"client_guid": "g-1"}}}})
+        mode, calls = {"certificate": "busy"}, []
+        _fake_downloads(monkeypatch, mode, calls)
+        await _order(db)
         report = lambda: db.submissions.find_one({"id": "sub-b"})  # noqa: E731
+        cb = "/api/kredo/cartrust/callback"
         body = json.dumps(supplier_callback()).encode()
         headers = _sign(body)
-        first = await api.post("/api/kredo/cartrust/callback", content=body, headers=headers)
+        first = await api.post(cb, content=body, headers=headers)
         r = {"first": (first.status_code, (await report())["reports"]["kredo_cartrust"]["status"],
                        (await report())["reports"]["kredo_cartrust"].get("certificate_error"))}
-        mode["certificate"] = "ok"
-        again = await api.post("/api/kredo/cartrust/callback", content=body, headers=headers)  # Kredo's retry
-        r["retried"] = (again.json(), bool((await report())["reports"]["kredo_cartrust"].get("certificate_b64")))
+        # Two retries at once: one holds the certificate lease and fetches; the other is told to retry later.
+        mode.update(certificate="ok", certificate_gate=asyncio.Event())
+        calls.clear()
+        racing = [asyncio.create_task(api.post(cb, content=body, headers=headers)) for _ in range(2)]
+        await asyncio.sleep(0.3)
+        mode["certificate_gate"].set()
+        r["racing"] = (sorted([(await t).status_code for t in racing]), calls.count("certificate"),
+                       bool((await report())["reports"]["kredo_cartrust"].get("certificate_b64")))
+        mode.pop("certificate_gate")
+        r["after"] = (await api.post(cb, content=body, headers=headers)).json()  # stored: nothing more to fetch
         # A later delivery whose certificate is refused: the stored certificate stays, with no error.
         mode["certificate"] = "refused"
         body2 = json.dumps(supplier_callback(request_id="r-2")).encode()
-        await api.post("/api/kredo/cartrust/callback", content=body2, headers=_sign(body2))
+        await api.post(cb, content=body2, headers=_sign(body2))
         kept = (await report())["reports"]["kredo_cartrust"]
         r["kept"] = (bool(kept.get("certificate_b64")), kept.get("certificate_error"))
         # A completed report, a later delivery whose report is refused but whose certificate comes: stored anyway.
         await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"reports.kredo_cartrust.certificate_b64": ""}})
         mode.update(certificate="ok", report="refused")
         body3 = json.dumps(supplier_callback(request_id="r-3")).encode()
-        late = await api.post("/api/kredo/cartrust/callback", content=body3, headers=_sign(body3))
-        r["certificate only"] = (late.status_code, bool((await report())["reports"]["kredo_cartrust"].get("certificate_b64")),
-                                 (await report())["reports"]["kredo_cartrust"]["status"])
+        late = await api.post(cb, content=body3, headers=_sign(body3))
+        r["certificate only"] = (late.status_code, bool((await report())["reports"]["kredo_cartrust"].get("certificate_b64")))
         return r
 
     r = run(monkeypatch, scenario)
     assert r["first"] == (503, "completed", "The certificate couldn't be downloaded just now.")  # applied; retry asked
-    assert r["retried"] == ({"ok": True, "duplicate": True}, True)  # the duplicate fetched the certificate
+    assert r["racing"] == ([200, 503], 1, True)
+    assert r["after"] == {"ok": True, "duplicate": True}
     assert r["kept"] == (True, None)
-    assert r["certificate only"] == (200, True, "completed")
+    assert r["certificate only"] == (200, True)
+
+
+def test_only_a_delivery_that_matched_its_order_ever_gets_a_certificate_retry(monkeypatch):
+    """Review of #472: a quarantined (no order, or another VIN) or failed delivery, replayed after an order with its
+    guid appears or completes, never attaches a certificate; a pending one whose order was re-ordered is void."""
+    _keyed(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        mode, calls = {}, []
+        _fake_downloads(monkeypatch, mode, calls)
+        cb = "/api/kredo/cartrust/callback"
+        for i in range(4):
+            await db.submissions.insert_one({"id": f"s-{i}", "dealership_id": "DB", "dealer_id": "ub"})
+
+        async def send(payload):
+            body = json.dumps(payload).encode()
+            headers = _sign(body)
+            first = (await api.post(cb, content=body, headers=headers)).json()
+            return first, body, headers
+
+        async def replay(body, headers):
+            calls.clear()
+            code = (await api.post(cb, content=body, headers=headers)).status_code
+            return code, calls.count("certificate")
+
+        async def certificate(sub_id):
+            doc = await db.submissions.find_one({"id": sub_id})
+            return bool((((doc or {}).get("reports") or {}).get("kredo_cartrust") or {}).get("certificate_b64"))
+
+        r = {}
+        # 1. No order at first: quarantined; then an order with that guid appears, completed, with no certificate.
+        first, body, headers = await send(supplier_callback(guid="g-late"))
+        await _order(db, "s-0", "g-late", status="completed")
+        r["no order at first"] = (first.get("quarantined"), await replay(body, headers), await certificate("s-0"))
+        # 2. Another VIN: quarantined; the order completes later.
+        await _order(db, "s-1", "g-vin", vin="WVWZZZ1KZAW000001")
+        first, body, headers = await send(supplier_callback(guid="g-vin", vin="AHTKB3CD702614573"))
+        await db.submissions.update_one({"id": "s-1"}, {"$set": {"reports.kredo_cartrust.status": "completed"}})
+        r["another VIN"] = (first.get("quarantined"), await replay(body, headers), await certificate("s-1"))
+        # 3. A failed report.
+        await _order(db, "s-2", "g-fail")
+        first, body, headers = await send(supplier_callback(guid="g-fail", status="failed"))
+        await db.submissions.update_one({"id": "s-2"}, {"$set": {"reports.kredo_cartrust.status": "completed"}})
+        r["failed"] = (first.get("status"), await replay(body, headers), await certificate("s-2"))
+        # 4. Pending, then re-ordered (a new guid): the retry is void.
+        mode["certificate"] = "busy"
+        await _order(db, "s-3", "g-old")
+        _first, body, headers = await send(supplier_callback(guid="g-old"))
+        await db.submissions.update_one({"id": "s-3"}, {"$set": {"reports.kredo_cartrust.ack.client_guid": "g-new"}})
+        mode["certificate"] = "ok"
+        r["re-ordered"] = (await replay(body, headers), await certificate("s-3"))
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["no order at first"] == (True, (200, 0), False)
+    assert r["another VIN"] == (True, (200, 0), False)
+    assert r["failed"] == ("failed", (200, 0), False)
+    assert r["re-ordered"] == ((200, 0), False)
 
 
 def test_no_dealer_response_carries_identifiers_links_or_report_bytes(monkeypatch):
@@ -252,41 +354,51 @@ def test_no_dealer_response_carries_identifiers_links_or_report_bytes(monkeypatc
     assert sealed_view["status"] == "completed" and sealed_view["ownership_summary"]["count"] == 1  # opened for the view
 
 
-def test_the_migration_is_bounded_resumable_verified_and_loses_races(monkeypatch):
+def test_the_migration_is_leased_resumable_verified_and_done_only_when_clean(monkeypatch):
     async def scenario(api, tokens, db):
         from services import cartrust_store as store
+        monkeypatch.setattr(store, "CLEAN_PASS_AFTER_S", 0)
+        monkeypatch.setattr(store, "PASS_PAUSE_S", 0)
         for i in range(3):
-            await db.submissions.insert_one({"id": f"m-{i}", "dealership_id": "DB",
+            await db.submissions.insert_one({"id": f"m-{i}", "dealership_id": "DB", "photos": {"front": "x" * 1000},
                                              "reports": {"kredo_cartrust": legacy_report()}})
-        await db.vin_report_orders.insert_one({"id": "o-2", "report_type": "kredo_cartrust", "result_data": legacy_report()})
-        await db.cartrust_unmatched_callbacks.insert_one({"id": "q-1", "payload": legacy_report()["callback_payload"]})
         await db.submissions.insert_one({"id": "m-bad", "reports": {"kredo_cartrust": {"pdf_b64": "fe1:00000000:AAAA"}}})
-        r = {"first run": await store.seal_stored_reports(db, batch=1, max_batches=2)}
-        r["checkpoint"] = (await db.migrations.find_one({"id": store.MIGRATION_ID}))
-        for _ in range(10):
-            await store.seal_stored_reports(db, batch=2, max_batches=50)
-        r["state"] = await db.migrations.find_one({"id": store.MIGRATION_ID}, {"_id": 0})
-        r["after done"] = await store.seal_stored_reports(db)
-        sub = (await db.submissions.find_one({"id": "m-0"}))["reports"]["kredo_cartrust"]
+        await db.vin_report_orders.insert_one({"id": "o-2", "report_type": "kredo_cartrust", "status": "completed",
+                                               "result_data": legacy_report()})
+        await db.cartrust_unmatched_callbacks.insert_many([
+            {"id": "q-1", "payload": legacy_report()["callback_payload"], "resolved": False},
+            {"id": "q-bad", "payload": {"client_guid": "g", "sealed": "fe1:00000000:AAAA"}, "resolved": False}])
+        await db.trash.insert_one({"id": "t-1", "collection": "submissions", "bundle": [
+            {"collection": "submissions", "documents": [{"_id": "x", "id": "m-gone",
+                                                         "reports": {"kredo_cartrust": legacy_report()}}]}]})
+        r = {"bounded": await store.seal_stored_reports(db, max_records=2)}
+        # Another replica holds the lease: nothing is done.
+        await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_owner": "other",
+                                                                             "lease_until": "2999-01-01T00:00:00+00:00"}})
+        r["leased"] = (await store.seal_stored_reports(db, max_records=50))["pass"]["changed"]
+        await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_until": None}})
+        r["done"] = await store.seal_stored_reports(db)  # runs on until a clean pass
+        subs = [(await db.submissions.find_one({"id": f"m-{i}"}))["reports"]["kredo_cartrust"] for i in range(3)]
         order = (await db.vin_report_orders.find_one({"id": "o-2"}))["result_data"]
-        q = (await db.cartrust_unmatched_callbacks.find_one({"id": "q-1"}))["payload"]
-        r["sealed"] = [(sorted(x["callback_payload"]), "pdf_url" in x, x["pdf_b64"][:4], x["ownership_summary"][:4])
-                       for x in (sub, order)] + [sorted(q)]
-        r["bad"] = (await db.submissions.find_one({"id": "m-bad"}))["reports"]["kredo_cartrust"]["pdf_b64"]
+        trashed = (await db.trash.find_one({"id": "t-1"}))["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"]
+        r["sealed"] = [(sorted(x["callback_payload"]), "pdf_url" in x, x["pdf_b64"][:4], x["ownership_summary"][:4],
+                        x["ack"]) for x in (*subs, order, trashed)]
+        r["quarantine"] = sorted((await db.cartrust_unmatched_callbacks.find_one({"id": "q-1"}))["payload"])
         # A stale read loses: the record changed after it was read, so the write doesn't land.
         await db.submissions.insert_one({"id": "m-race", "reports": {"kredo_cartrust": legacy_report()}})
-        stale = await db.submissions.find_one({"id": "m-race"}, {"_id": 0})
-        await db.submissions.update_one({"id": "m-race"}, {"$set": {"reports.kredo_cartrust.pdf_b64": "UERGLW5ldw=="}})
-        counts = {"changed": 0, "invalid": 0, "lost_race": 0}
-        await store._seal_row(db, "submissions", "reports.kredo_cartrust.", stale, counts)
-        r["race"] = (counts, (await db.submissions.find_one({"id": "m-race"}))["reports"]["kredo_cartrust"]["pdf_b64"])
+        stale = await db.submissions.find_one({"id": "m-race"}, {"_id": 0, "id": 1, "reports.kredo_cartrust": 1})
+        await db.submissions.update_one({"id": "m-race"}, {"$set": {"reports.kredo_cartrust.last_callback_at": "later"}})
+        changes, _bad = store._process("submissions", stale)
+        r["race"] = (await store._write(db, "submissions", stale, changes),
+                     (await db.submissions.find_one({"id": "m-race"}))["reports"]["kredo_cartrust"]["pdf_b64"][:4])
         return r
 
     r = run(monkeypatch, scenario)
-    assert r["first run"]["changed"] <= 2  # bounded: at most max_batches x batch records in one run
-    assert r["checkpoint"]["submissions"] not in ("", "done")  # resumed from here next time
-    assert r["state"]["passes"] == 2 and r["after done"] == {"changed": 0, "invalid": 0, "lost_race": 0}
-    assert r["sealed"][:2] == [(["client_guid", "request_id", "sealed"], False, "fe1:", "fe1:")] * 2
-    assert r["sealed"][2] == ["client_guid", "request_id", "sealed"]
-    assert r["bad"] == "fe1:00000000:AAAA"  # can't be opened: counted, left as it is
-    assert r["race"] == ({"changed": 0, "invalid": 0, "lost_race": 1}, "UERGLW5ldw==")
+    assert r["bounded"]["pass"]["changed"] == 2 and r["bounded"]["pass"]["checkpoint"]["submissions"] == "m-1"
+    assert r["leased"] == 2  # unchanged: the other replica's lease held
+    done = r["done"]
+    assert done["done"] is True and done["last_pass"]["changed"] == 0 and done["last_pass"]["lost_race"] == 0
+    assert sorted(done["last_pass"]["invalid_ids"]) == ["cartrust_unmatched_callbacks:q-bad", "submissions:m-bad"]
+    assert r["sealed"] == [(["client_guid", "request_id", "sealed"], False, "fe1:", "fe1:", {"client_guid": "g-old"})] * 5
+    assert r["quarantine"] == ["client_guid", "request_id", "sealed"]
+    assert r["race"] == (False, base64.b64encode(REPORT_PDF).decode()[:4])

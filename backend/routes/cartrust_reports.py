@@ -197,15 +197,31 @@ def _render_in_slot(sub: dict, ct_raw, b64) -> bytes:
         _render_slots.release()
 
 
+def _open_in_slot(b64: Any, field: str) -> Optional[bytes]:
+    try:  # runs in the worker, which releases the slot when it really ends (#404 review)
+        return _decode(b64, field)
+    finally:
+        _render_slots.release()
+
+
 async def _opened_in_slot(b64: Any, field: str) -> Optional[bytes]:
-    """A stored supplier document opened (decrypted and decoded) in a render slot, as a render is: a request past the
-    slots is told to try again (503), never queued (#472 review)."""
+    """A stored supplier document opened (decrypted and decoded) as a render is (#472 review): in a render slot, never
+    queued (503 when they are full); the worker owns the slot and releases it when it really ends, even after the
+    caller times out (RENDER_TIMEOUT_S) or is cancelled."""
     if not _render_slots.acquire(blocking=False):
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"})
     try:
-        return await asyncio.to_thread(_decode, b64, field)
-    finally:
+        fut = asyncio.get_running_loop().run_in_executor(None, _open_in_slot, b64, field)
+    except BaseException:
         _render_slots.release()
+        raise
+    fut.add_done_callback(lambda f: f.cancelled() or f.exception())  # a late failure is not "never retrieved"
+    try:
+        return await asyncio.wait_for(asyncio.shield(fut), RENDER_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        logger.warning("cartrust: opening a stored document passed %ss; the worker keeps its slot until it ends",
+                       RENDER_TIMEOUT_S)
+        raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"}) from None
 
 
 async def certificate_pdf(report: dict) -> bytes:
@@ -257,7 +273,8 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
 
 
 REPORT_CHANGED = "This report changed while it was being prepared. Please open it again."
-REPORT_KEY = ("status", "ordered_at", "completed_at", "last_callback_at")
+REPORT_KEY = ("status", "ordered_at", "completed_at", "last_callback_at",
+              "certificate_signed_at", "certificate_size_bytes")  # a certificate-only update is a new revision (#472)
 
 
 def report_key(report: Any) -> tuple:
