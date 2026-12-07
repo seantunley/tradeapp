@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64 as _base64
 import threading
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -12,7 +12,7 @@ from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, _derive_ownership_status, _derive_ownership_summary,
                                          _pdf_extract_ownership_summary, _pdf_has_ownership_rows)
 
-from core.auth import account_refusal, get_current_user, get_user_flexible, home_dealership
+from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
 from core.cover_view import ownership_report_view
 from core.db import db
@@ -65,8 +65,7 @@ async def kredo_cartrust_status(
                 pdf_b64 = report.get("pdf_b64")
                 if pdf_b64:
                     try:
-                        import base64 as _b64
-                        pdf_bytes = _b64.b64decode(pdf_b64)
+                        pdf_bytes = _decode(pdf_b64) or b""  # bounded (#404 review)
                         if await asyncio.to_thread(_pdf_has_ownership_rows, pdf_bytes):
                             derived = "populated"
                     except Exception:
@@ -92,8 +91,7 @@ async def kredo_cartrust_status(
                         pdf_b64 = report.get("pdf_b64")
                         if pdf_b64:
                             try:
-                                import base64 as _b64
-                                pdf_bytes = _b64.b64decode(pdf_b64)
+                                pdf_bytes = _decode(pdf_b64) or b""  # bounded (#404 review)
                                 pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, pdf_bytes)
                                 if summary.get("count") is None and pdf_summary.get("count"):
                                     summary["count"] = pdf_summary["count"]
@@ -130,8 +128,7 @@ async def kredo_cartrust_status(
                 pdf_b64 = report.get("pdf_b64")
                 if pdf_b64:
                     try:
-                        import base64 as _b64
-                        pdf_bytes = _b64.b64decode(pdf_b64)
+                        pdf_bytes = _decode(pdf_b64) or b""  # bounded (#404 review)
                         pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, pdf_bytes)
                         if legacy_summary.get("count") is None and pdf_summary.get("count"):
                             legacy_summary["count"] = pdf_summary["count"]
@@ -165,9 +162,24 @@ REPORT_FAILED = "The ownership report could not be built. Please try again; if i
 REPORT_EMPTY = "This ownership report holds no readable information, so it can't be shown. Please contact TradeAPP."
 
 
-def _render_in_slot(sub: dict, ct_raw, vendor_pdf: Optional[bytes]) -> bytes:
+def _decode(b64: Any) -> Optional[bytes]:
+    """The stored vendor PDF: None when none is stored; b"" when it is over MAX_PDF_B64 or corrupt (never decoded
+    unbounded; a report then says its document could not be read)."""
+    if not isinstance(b64, str) or not b64:
+        return None
+    if len(b64) > MAX_PDF_B64:
+        logger.warning("cartrust: stored pdf_b64 is %s characters, over the limit; not read", len(b64))
+        return b""
     try:
-        return render_ownership_report(sub, ct_raw, vendor_pdf)
+        return _base64.b64decode(b64)
+    except Exception:  # noqa: BLE001
+        logger.warning("cartrust: stored pdf_b64 is corrupt; rendering from the callback JSON only")
+        return b""
+
+
+def _render_in_slot(sub: dict, ct_raw, b64) -> bytes:
+    try:  # the decode too runs only once a slot is held (#404 review)
+        return render_ownership_report(sub, ct_raw, _decode(b64))
     finally:
         _render_slots.release()
 
@@ -175,33 +187,24 @@ def _render_in_slot(sub: dict, ct_raw, vendor_pdf: Optional[bytes]) -> bytes:
 async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) -> bytes:
     """TradeAPP's ownership report from a stored result (a submission's report, or a VIN order's ``result_data``),
     rendered from the stored vendor PDF and callback JSON (#390). ``original`` (admins only, checked by the caller)
-    returns the vendor's own PDF instead. 404 when neither is stored; 422 when neither holds a fact (fail closed);
-    503 when the render slots are full or the build runs past RENDER_TIMEOUT_S. Errors are generic: the cause is
-    logged."""
+    returns the vendor's own PDF instead, within the same size limit. 404 when neither is stored; 422 when neither
+    holds a fact (fail closed); 503 when the render slots are full or the build runs past RENDER_TIMEOUT_S. Errors are
+    generic: the cause is logged."""
     b64 = report.get("pdf_b64")
-    vendor_pdf: Optional[bytes] = None
-    if isinstance(b64, str) and b64:
-        if len(b64) > MAX_PDF_B64 and not original:
-            logger.warning("cartrust: stored pdf_b64 is %s characters, over the limit; not read", len(b64))
-            vendor_pdf = b""  # the report says its document could not be read
-        else:
-            try:
-                vendor_pdf = _base64.b64decode(b64)
-            except Exception:
-                logger.warning("cartrust: stored pdf_b64 is corrupt; rendering from the callback JSON only")
-                vendor_pdf = b""
     if original:
+        vendor_pdf = _decode(b64)
         if not vendor_pdf:
-            raise HTTPException(404, "The original PDF is not stored for this report.", headers=NO_STORE)
+            raise HTTPException(404, "The original PDF is not stored for this report, or can't be opened.",
+                                headers=NO_STORE)
         return vendor_pdf
     ct_raw = (report.get("callback_payload") or {}).get("cartrust_json")
-    if vendor_pdf is None and not ct_raw:
+    if not (isinstance(b64, str) and b64) and not ct_raw:
         raise HTTPException(404, "This ownership report has no stored data. Please contact TradeAPP.", headers=NO_STORE)
     if not _render_slots.acquire(blocking=False):
         logger.warning("cartrust: ownership report render refused, all %s slots busy", RENDER_SLOTS)
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"})
     try:  # handed to the executor now, so the worker always runs and releases the slot
-        fut = asyncio.get_running_loop().run_in_executor(None, _render_in_slot, sub, ct_raw, vendor_pdf)
+        fut = asyncio.get_running_loop().run_in_executor(None, _render_in_slot, sub, ct_raw, b64)
     except BaseException:
         _render_slots.release()
         raise
@@ -220,11 +223,28 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
         raise HTTPException(500, REPORT_FAILED, headers=NO_STORE) from None
 
 
-async def account_still_good(current: dict) -> bool:
-    """After a long render, before the report goes out: the caller's account may still act (not deleted, suspended,
-    locked or held, nor its dealership suspended). Review of #404."""
-    user = await db.users.find_one({"id": current.get("id")}, {"_id": 0})
-    return bool(user) and account_refusal(user, await home_dealership(user)) is None
+REPORT_CHANGED = "This report changed while it was being prepared. Please open it again."
+REPORT_KEY = ("status", "ordered_at", "completed_at", "last_callback_at")
+
+
+def report_key(report: Any) -> tuple:
+    """What a render was built from: a report ordered again, delivered again or failed meanwhile has another key."""
+    r = report if isinstance(report, dict) else {}
+    return tuple(r.get(k) for k in REPORT_KEY)
+
+
+async def recheck_after_render(current: dict, admin: bool, may: Callable[[dict], Awaitable[bool]], before: Any,
+                               now: Any) -> None:
+    """After a long render, before the report goes out (#404 review). The caller is read again through every check a
+    new request with the same session makes (core.auth.reload_user: the account and its dealership, the session
+    including sign-out everywhere, the second factor, the group's reach and the acting dealership); it raises as
+    signing in would. An admin must still be one; anyone else must still be allowed the record as read again now
+    (``may``). And the report must be the one that was rendered (``before`` and ``now``: report_key)."""
+    fresh = await reload_user(current)
+    if not (fresh.get("role") == "admin" if admin else await may(fresh)):
+        raise HTTPException(403, "You cannot access this report", headers=NO_STORE)
+    if report_key(now) != report_key(before):
+        raise HTTPException(409, REPORT_CHANGED, headers=NO_STORE)
 
 
 @router.get("/kredo/cartrust/pdf/{submission_id}")
@@ -291,10 +311,13 @@ async def kredo_cartrust_pdf(
         sub[k] = v if isinstance(v, dict) and not v.get("inputs_unverified") else None
 
     pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin)
-    if not admin:  # the render can take a while: the car and the account must still be the caller's
-        again = await db.submissions.find_one({"id": submission_id}, {"_id": 0, "dealership_id": 1, "dealer_id": 1})
-        if not again or not await owns(current, again) or not await account_still_good(current):
-            raise HTTPException(403, "You cannot access this report", headers=NO_STORE)
+    # The render can take a while: the caller, the car and the report are read again (admins too).
+    again = await db.submissions.find_one({"id": submission_id}, {
+        "_id": 0, "dealership_id": 1, "dealer_id": 1, **{f"reports.kredo_cartrust.{k}": 1 for k in REPORT_KEY}})
+
+    async def may(fresh: dict) -> bool:
+        return bool(again) and await owns(fresh, again)
+    await recheck_after_render(current, admin, may, report, ((again or {}).get("reports") or {}).get("kredo_cartrust"))
     filename = f"ownership-report_{sub.get('reference') or submission_id}.pdf"
     return Response(
         content=pdf_bytes,

@@ -268,7 +268,13 @@ def _routes(monkeypatch, role, sub_extra=None, fresh=True):
     async def current_ai_results(view):  # the app's freshness check: a stale result is dropped
         return view if fresh else {k: v for k, v in view.items() if k != "vehicle_insights"} | {
             "tyre_estimate": {**view["tyre_estimate"], "inputs_unverified": True}}
+    async def reload_user(_current):  # the caller read again now (core.auth.reload_user); None: signed out everywhere
+        fresh = cartrust_reports.db.users.doc
+        if fresh is None:
+            raise HTTPException(401, "Please sign in again.")
+        return dict(fresh)
     monkeypatch.setattr(cartrust_reports, "owns", owns)
+    monkeypatch.setattr(cartrust_reports, "reload_user", reload_user)
     monkeypatch.setattr(submission_ai, "current_ai_results", current_ai_results)
     monkeypatch.setattr(cartrust_reports, "db", _Db(sub={**SUB, "dealership_id": "D1", "reports": {"kredo_cartrust": STORED},
                                                          **(sub_extra or {})}, user=user))
@@ -299,14 +305,126 @@ def test_stale_or_unverified_tyre_and_recalls_are_left_out(monkeypatch):
     assert "Ownership History" in text and "Recall" not in text and "Tyre" not in text
 
 
-def test_access_is_checked_again_after_the_render(monkeypatch):
-    cartrust_reports, vin_reports, user = _routes(monkeypatch, "dealer")
-    cartrust_reports.db.users.doc = {**user, "active": False}  # suspended while the report was being built
-    for call in (lambda: cartrust_reports.kredo_cartrust_pdf("S1", original=False, current=user),
-                 lambda: vin_reports.get_order_pdf("o1", original=False, current=user)):
+def _while_rendering(monkeypatch, cr, change):
+    """Run ``change`` in the middle of the render, as if it happened while the report was being built."""
+    real = cr.render_ownership_report
+
+    def render(*a):
+        out = real(*a)
+        change()
+        return out
+    monkeypatch.setattr(cr, "render_ownership_report", render)
+
+
+@pytest.mark.parametrize("case, role, status", [
+    ("signed out everywhere", "dealer", 401), ("removed from the group", "dealer", 403),
+    ("admin demoted", "admin", 403), ("report replaced", "dealer", 409), ("report replaced", "admin", 409)])
+def test_access_and_the_report_are_checked_again_after_the_render(monkeypatch, case, role, status):
+    """#404 review: after the render the caller is read again through every session check (admins too), the car must
+    still be theirs and the report must be the one that was rendered."""
+    cr, vr, user = _routes(monkeypatch, role)
+
+    async def owns(fresh, _record):  # tenancy's check against the caller's dealerships as read again
+        return "D1" in fresh.get("dealership_ids", ["D1"])
+    monkeypatch.setattr(cr, "owns", owns)
+
+    def change():
+        if case == "signed out everywhere":
+            cr.db.users.doc = None
+        elif case == "removed from the group":
+            cr.db.users.doc = {**user, "dealership_ids": []}
+        elif case == "admin demoted":
+            cr.db.users.doc = {**user, "role": "dealer"}
+        else:
+            replaced = {**STORED, "completed_at": "2026-12-07T09:00:00+00:00"}
+            cr.db.submissions.doc = {**cr.db.submissions.doc, "reports": {"kredo_cartrust": replaced}}
+            vr.db.vin_report_orders.doc = {**ORDER, "result_data": replaced}
+    calls = [lambda: cr.kredo_cartrust_pdf("S1", original=False, current=user)]
+    if case != "removed from the group":  # a VIN order belongs to its user, not a dealership
+        calls.append(lambda: vr.get_order_pdf("o1", original=False, current=user))
+    _while_rendering(monkeypatch, cr, change)
+    for call in calls:
+        cr.db.users.doc = dict(user)
+        cr.db.submissions.doc = {**SUB, "dealership_id": "D1", "reports": {"kredo_cartrust": STORED}}
+        vr.db.vin_report_orders.doc = ORDER
         with pytest.raises(HTTPException) as e:
             asyncio.run(call())
-        assert e.value.status_code == 403
+        assert e.value.status_code == status, case
+
+
+def _order_route(monkeypatch, stored_report, matched):
+    from types import SimpleNamespace
+
+    from routes import cartrust
+    sub = {**SUB, "vin": "WVWZZZ1KZ6W612345", "dealership_id": "D1", "mileage": 1000,
+           **({"reports": {"kredo_cartrust": stored_report}} if stored_report else {})}
+
+    class Subs:
+        async def find_one(self, *_a, **_k):
+            return sub
+
+        async def update_one(self, *_a, **_k):
+            return SimpleNamespace(matched_count=matched, modified_count=matched)
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **_k):
+            return {"client_guid": "guid-1", "pdf_url": "https://vendor.example/report.pdf"}
+
+    async def owns(*_a):
+        return True
+    monkeypatch.setattr(cartrust, "db", SimpleNamespace(submissions=Subs()))
+    monkeypatch.setattr(cartrust, "owns", owns)
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+    monkeypatch.setattr(cartrust, "_extract_plate_from_license_disk", lambda _s: "XYZ123GP")
+    user = {"id": "u1", "role": "dealer", "email": "jane@example-dealer.test"}
+    return asyncio.run(cartrust.kredo_cartrust_order(cartrust.KredoCartrustOrderRequest(submission_id="S1"),
+                                                     current=user))
+
+
+@pytest.mark.parametrize("stored, matched", [(STORED, 0), (None, 1)])
+def test_ordering_returns_no_vendor_acknowledgement_or_payload(monkeypatch, stored, matched):
+    """#404 review: the order route itself, both when another order completed meanwhile and on a new order."""
+    blob = json.dumps(_order_route(monkeypatch, stored, matched))
+    leaked = [k for k in FORBIDDEN if f'"{k}"' in blob] + [m for m in ("vendor.example", "guid-1", "jane@") if m in blob]
+    assert not leaked, leaked
+    assert ('"completed"' if stored else '"pending"') in blob
+
+
+def test_a_stored_error_reaches_a_dealer_only_as_a_fixed_message():
+    from core.cover_view import REPORT_FAILED, ownership_report_view, vin_order_view
+    view = ownership_report_view({"status": "failed", "error": "Kredo upstream said: boom at 10.0.0.1"})
+    order = vin_order_view({**ORDER, "status": "failed", "error": "CarTrust: boom"})
+    assert view["error"] == REPORT_FAILED and order["error"] == REPORT_FAILED
+
+
+def test_identifiers_of_any_shape_are_hidden_and_vehicle_ones_kept():
+    """#404 review: fail closed on identifiers the patterns can't know (a bare foreign ID in its own cell), while a
+    vehicle's own identifiers stay."""
+    from core.cover_view import ownership_report_view
+    from services.cartrust_ownership import HIDDEN, _json_sections, person_text, report_text
+    assert report_text("Policy 9876543210 Engine number: CZE1234567") == f"Policy {HIDDEN} Engine number: CZE1234567"
+    assert report_text("VIN WVWZZZ1KZ6W612345 on 14/04/2026, price R1,250,000") == \
+        "VIN WVWZZZ1KZ6W612345 on 14/04/2026, price R1,250,000"
+    assert person_text("DOE X12345 PREVIOUS OWNER 25/11/2020") == f"DOE {HIDDEN} PREVIOUS OWNER 25/11/2020"
+    ct = {"pdf_sections": {"owners": {"heading": "Previous Owners", "columns": ["Surname", "Reference", "Date"],
+                                      "rows": [["DOE", "X99887", "2020-11-25"], ["SMITH", "AB12", "2018-02-02", "QQ5"]]}}}
+    rows = _json_sections(ct, set())[0]["rows"]
+    assert rows == [["DOE", HIDDEN, "2020-11-25"], ["SMITH", HIDDEN, "2018-02-02", HIDDEN]]  # unknown columns hidden
+    summary = ownership_report_view({"ownership_summary": {"timeline": [{"name": "SMITH X1234567", "kind": "previous"}]}})
+    assert summary["ownership_summary"]["timeline"][0]["name"] == f"SMITH {HIDDEN}"
+
+
+def test_nested_cuts_malformed_sections_and_the_cell_total_are_said(monkeypatch):
+    from services import cartrust_ownership as co
+    notes = set()
+    co.cell(list(range(50)), notes)
+    assert co.SHORTENED in notes
+    notes = set()
+    assert co._json_sections({"pdf_sections": ["not", "sections"]}, notes) == [] and co.UNREADABLE_JSON in notes
+    monkeypatch.setattr(co, "MAX_CELLS", 3)
+    notes = set()
+    many = {"pdf_sections": {"a": {"heading": "Mileage", "columns": ["Km"], "rows": [[n] for n in range(10)]}}}
+    assert len(co._json_sections(many, notes)[0]["rows"]) == 3 and co.SHORTENED in notes
 
 
 @pytest.mark.parametrize("role", ["dealer", "admin"])
@@ -352,6 +470,9 @@ def test_an_oversized_stored_pdf_is_not_decoded(monkeypatch):
     out = asyncio.run(cartrust_reports.ownership_report_pdf(STORED, {}))
     text = pdf_text(out)
     assert "document could not be read" in text and "PIN MATCHED" in text and "Mileage History" not in text
+    with pytest.raises(HTTPException) as e:  # an admin's original is never decoded past the limit either
+        asyncio.run(cartrust_reports.ownership_report_pdf(STORED, {}, original=True))
+    assert e.value.status_code == 404
 
 
 def test_overload_is_refused_and_a_slot_is_held_until_its_worker_ends(monkeypatch):

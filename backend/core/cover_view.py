@@ -343,13 +343,26 @@ _REPORT_ORDER = _obj(id=_code(64), type=_code(40), name=_label(80), vin=_VIN, st
 # history peek (VinLinkedReportsCard, OwnerTimelineModal, useVehicleData, the VIN reports screens). Never the vendor's
 # PDF (pdf_b64), its callback (callback_payload), links, acknowledgement or download error: the dealer gets the
 # report only as TradeAPP's own PDF. Admins see the stored record as it is.
-_OWNER_EVENT = _obj(name=_label(120), kind=_enum("current", "previous"), date_iso=_date)
+# A stored error can hold a vendor's own words: a dealer gets one fixed message, admins the stored text (#404 review).
+REPORT_FAILED = "This report couldn't be completed. Please try again, or contact TradeAPP if it keeps failing."
+_failed = lambda v: REPORT_FAILED if v else None  # noqa: E731
+
+
+def _owner_name(v: Any) -> Optional[str]:
+    """An owner's name as the timeline shows it: the report's cleaner for a person's section, so no identifier rides
+    along in the summary (#404 review)."""
+    from services.cartrust_ownership import person_text
+    s = _label(120)(v)
+    return (person_text(s) or None) if s else None
+
+
+_OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), date_iso=_date)
 _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
-                         last_callback_at=_date, error=_label(300),
+                         last_callback_at=_date, error=_failed,
                          ownership_status=_enum("populated", "pending", "unknown"),
                          ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50)))
 _VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
-                  status=_label(20), ordered_at=_date, completed_at=_date, error=_label(300), request_id=_code(128))
+                  status=_label(20), ordered_at=_date, completed_at=_date, error=_failed, request_id=_code(128))
 
 # The Service History report (#431): each part's title and its sections of label and value rows. Never the
 # vendor's PDF links (pdf_download_url), its reference numbers (client_guid, reference_number) or its error text.
