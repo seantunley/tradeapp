@@ -1,5 +1,5 @@
 /** The outcome draft and its saving (README §5), shared by the desktop card and the phone sheet. */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
@@ -13,8 +13,13 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
   const options = useMemo(() => buyerOptions(covers), [covers]);
   const resolved = resolveDraft(draft, options);
   const subId = sub?.id;
+  // One save or decline at a time, however it is started (a double tap lands before `saving` re-renders): a ref,
+  // set before any await (#443 review).
+  const inFlight = useRef(false);
 
   const patch = useCallback(async (body: object, after?: () => void) => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
     setSaving(true);
     try {
       const data = await apiFetch(`/api/submissions/${subId}/deal`, { method: "PATCH", body: JSON.stringify(body) });
@@ -27,25 +32,34 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       if (e?.status === 409) reloadCovers?.(); // a cover changed or closed meanwhile: show the current ones (#231)
       return false;
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }, [subId, setSub, reloadCovers]);
 
   return {
     draft,
-    setDraft: (p: Partial<Draft>) => setDraftState((d) => ({ ...d, ...p })),
+    // A price typed for the buyer shown by default is pinned to that buyer, so a refresh that changes the default
+    // never applies it to someone else (#443 review).
+    setDraft: (p: Partial<Draft>) => setDraftState((d) => ({
+      ...d,
+      ...(p.final !== undefined && !d.buyer && !("buyer" in p) && resolved.chosen ? { buyer: resolved.chosen.key } : {}),
+      ...p,
+    })),
     options,
     ...resolved,
     saving,
     /** Decline one cover while the deal is open (#442): its dealer is told, and may give another price. */
     decline: async (c: Cover) => {
+      if (inFlight.current) return false;
       const asked = authGeneration();
       const ok = await dialog.confirm({
         title: "Decline this cover?",
         message: `${c.agent_name || "The dealer"} is told, and can give you another price while the deal is open.`,
         confirmLabel: "Decline", destructive: true,
       });
-      if (!ok) return false;
+      if (!ok || inFlight.current) return false; // the session or another action moved on while asking
+      inFlight.current = true;
       setSaving(true);
       try {
         await apiFetch(`/api/submissions/${subId}/covers/${c.id}/decline`, {
@@ -59,13 +73,19 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
         toast.error("Couldn't decline", e);
         return false;
       } finally {
+        inFlight.current = false;
         setSaving(false);
         reloadCovers?.();
       }
     },
     /** Record a ready-made draft at once (Covers received: Accept and Decline all). */
-    record: (d: Draft) => patch(outcomeBody(d, options), () => setDraftState(EMPTY_DRAFT)),
-    save: () => patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)),
+    record: (d: Draft) => {
+      if (resolveDraft(d, options).canSave) return patch(outcomeBody(d, options), () => setDraftState(EMPTY_DRAFT));
+      toast.info("That cover is no longer open", "It was declined, closed or expired. Choose again.");
+      reloadCovers?.();
+      return Promise.resolve(false);
+    },
+    save: () => (resolved.canSave ? patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)) : Promise.resolve(false)),
     reopen: () => patch({ done: null }, () => setDraftState(EMPTY_DRAFT)),
     saveBuyIn: (n: number | null) => patch({ purchase_price_zar: n }),
   };

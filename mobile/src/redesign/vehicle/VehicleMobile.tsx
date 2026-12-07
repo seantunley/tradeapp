@@ -12,7 +12,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Field, Label, Tag } from "../ui";
-import { bestCoverId, coverPlace, versus } from "./model";
+import { bestCoverId, coverPlace, isOpen, versus } from "./model";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { Overlays } from "./Overlays";
 import { HistoryTab, MarketTab, PhotosTab, ReconTab, ReportsTab, type TabKey } from "./Tabs";
@@ -40,6 +40,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   ];
   const n = x.covers.length;
   const best = bestCoverId(x.covers);
+  const openCount = x.covers.filter((c) => isOpen(c)).length;
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[s.head, { borderBottomColor: t.divider }]}>
@@ -59,13 +60,13 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
         </Pressable>
         <Text style={[s.text13, { color: t.text65 }]}>{x.meta}</Text>
         <View style={s.headRow}>
-          <Label>{n ? `${n} cover${n > 1 ? "s" : ""} from dealers, highest first` : "No covers yet"}</Label>
+          <Label>{n ? `${n} cover${n > 1 ? "s" : ""} from dealers (${openCount} open), highest first` : "No covers yet"}</Label>
           {typeof trade === "number" ? <Text style={[body(400), { fontSize: 11, color: t.muted }]}>{`Trade ${rand(trade)}`}</Text> : null}
         </View>
         <View style={{ borderWidth: 1, borderColor: t.divider }}>
           {x.covers.map((c) => {
             const declined = c.status === "declined"; // the owner declined it; its dealer may give another price (#442)
-            const declinable = !x.committed && x.canEdit && (!c.status || c.status === "active") && !x.outcome.saving;
+            const declinable = !x.committed && x.canEdit && isOpen(c) && !x.outcome.saving;
             return (
               <View key={c.id} style={[s.cover, { borderBottomColor: t.divider }, declined && { opacity: 0.6 }]}>
                 <View style={{ flex: 1, minWidth: 0 }}>

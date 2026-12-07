@@ -96,15 +96,20 @@ export const coverPlace = (c: Cover) => [c.agent_dealership_name, c.agent_dealer
 /** Every cover on the car, highest first. */
 export const liveCovers = (covers: Cover[]) => [...covers].sort((a, b) => b.price_zar - a.price_zar);
 
-/** The cover marked "Highest": the highest the owner hasn't declined (#442). */
-export const bestCoverId = (covers: Cover[]) => liveCovers(covers).find((c) => c.status !== "declined")?.id ?? null;
+/** A cover the owner can still act on: active, and not past its expiry time even before the expiry sweep marks it
+ *  (#443 review). Declined, closed, accepted and expired covers are not. */
+export const isOpen = (c: Cover, now = Date.now()) =>
+  (!c.status || c.status === "active") && !(c.expires_at && Date.parse(c.expires_at) <= now);
 
-/** Covers still open (not expired, closed, accepted or declined): highest first. These can be accepted. */
-export const openCovers = (covers: Cover[]) => liveCovers(covers).filter((c) => !c.status || c.status === "active");
+/** The cover marked "Highest": the highest open one (#442, #443 review); a declined or closed price never is. */
+export const bestCoverId = (covers: Cover[], now = Date.now()) => liveCovers(covers).find((c) => isOpen(c, now))?.id ?? null;
+
+/** Covers still open: highest first. These can be accepted. */
+export const openCovers = (covers: Cover[], now = Date.now()) => liveCovers(covers).filter((c) => isOpen(c, now));
 
 /** Covers received banner (README §5): the soonest-expiring cover, and when the highest one expires. */
 export function expiryBanner(covers: Cover[], now = Date.now()) {
-  const open = openCovers(covers);
+  const open = openCovers(covers, now);
   if (!open.length) return null;
   const left = (c: Cover) => (c.expires_at ? Date.parse(c.expires_at) : Infinity);
   const soonest = [...open].sort((a, b) => left(a) - left(b))[0];
@@ -124,27 +129,32 @@ export const EMPTY_DRAFT: Draft = { outcome: null, buyer: null, final: null, rea
 
 export type BuyerOption = { key: string; name: string; sub: string; price: number | null; version?: string | null };
 
-export function buyerOptions(covers: Cover[]): BuyerOption[] {
+export function buyerOptions(covers: Cover[], now = Date.now()): BuyerOption[] {
   return [
-    ...liveCovers(covers).filter((c) => c.status !== "expired" && c.status !== "declined").map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
+    ...openCovers(covers, now).map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
       price: c.price_zar, version: c.updated_at || c.created_at || null })),
     { key: "outside", name: "A dealer outside TradeAPP", sub: "Sold dealer-to-dealer, off platform", price: null },
     { key: "stock", name: "Kept for my stock", sub: "Not traded", price: null },
   ];
 }
 
-/** The chosen buyer (the highest cover unless another was picked) and the agreed price (its cover unless typed). */
+/** The chosen buyer (the highest open cover unless another was picked) and the agreed price (its cover unless typed).
+ *  A picked buyer that is no longer offered (declined, closed or expired since) is never swapped for another: `stale`
+ *  is set, nothing is chosen and nothing can be saved until the owner chooses again (#443 review). */
 export function resolveDraft(draft: Draft, options: BuyerOption[]) {
-  const chosen = options.find((o) => o.key === draft.buyer) ?? options[0];
-  const final = draft.final ?? chosen?.price ?? null;
-  const canSave = draft.outcome === "done" ? !!final : draft.outcome === "nodeal" ? !!draft.reason : false;
-  return { chosen, final, canSave };
+  const picked = draft.buyer ? options.find((o) => o.key === draft.buyer) ?? null : null;
+  const stale = !!draft.buyer && !picked;
+  const chosen = draft.buyer ? picked : options[0] ?? null;
+  const final = stale ? null : draft.final ?? chosen?.price ?? null;
+  const canSave = draft.outcome === "done" ? !!final && !!chosen : draft.outcome === "nodeal" ? !!draft.reason : false;
+  return { chosen, final, canSave, stale };
 }
 
 /** The PATCH /deal body for a draft (owner's decision: deal done = sold at the agreed price, to the buyer). */
 export function outcomeBody(draft: Draft, options: BuyerOption[]) {
   const { chosen, final } = resolveDraft(draft, options);
   if (draft.outcome === "nodeal") return { done: false, no_deal_reason: draft.reason };
+  if (!chosen) throw new Error("Choose who bought it."); // canSave is false then: never reached from the screens
   const kind = chosen.key === "outside" || chosen.key === "stock" ? chosen.key : "cover";
   // The cover's price as the dealer saw it: the server refuses the sale if that cover has since changed or closed (#231).
   return { done: true, sold: true, sale_price_zar: final,
