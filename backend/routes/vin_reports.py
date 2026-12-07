@@ -54,7 +54,7 @@ from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 # at the bottom of `server.py` once all these names are defined.
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
-from core.cover_view import service_history_view, vin_order_view
+from core.cover_view import failed_message, service_history_view, vin_order_view
 from core.db import db
 from core.util import now_utc
 
@@ -375,6 +375,7 @@ async def order_vin_report(
                 {"$set": {
                     "status": "failed",
                     "error": str(getattr(e, "detail", e)),
+                    "failure": "invalid",
                     "completed_at": now_utc(),
                 }},
             )
@@ -385,17 +386,12 @@ async def order_vin_report(
         error = "The report couldn't be completed just now. Try again later."
 
     if error is not None:
-        await db.vin_report_orders.update_one(
-            {"id": order_id},
-            {"$set": {
-                "status": "failed",
-                "error": error,
-                "completed_at": now_utc(),
-            }},
-        )
+        failed = {"status": "failed", "error": error, "failure": "unavailable", "completed_at": now_utc()}
+        await db.vin_report_orders.update_one({"id": order_id}, {"$set": failed})
         # 502 so the client can distinguish "we couldn't deliver" from
-        # "you're not allowed" (403) or "bad request" (400).
-        raise HTTPException(502, f"Report failed: {error}")
+        # "you're not allowed" (403) or "bad request" (400). The dealer reads the plain message, never the
+        # supplier's words (#509); admins find the stored error on the order.
+        raise HTTPException(502, failed_message({**base_row, **failed}))
 
     # Async report — return the pending row immediately. Kredo's callback
     # will flip it to `completed` (PDF stamped there).
@@ -426,16 +422,10 @@ async def order_vin_report(
             vendor_err = result.get("error") or result.get("message")
             if vendor_err:
                 err_msg = str(vendor_err)
-        await db.vin_report_orders.update_one(
-            {"id": order_id},
-            {"$set": {
-                "status": "failed",
-                "error": err_msg,
-                "completed_at": now_utc(),
-            }},
-        )
-        # 404 so the client can present a clear "no data" message.
-        raise HTTPException(404, err_msg)
+        failed = {"status": "failed", "error": err_msg, "failure": "no_records", "completed_at": now_utc()}
+        await db.vin_report_orders.update_one({"id": order_id}, {"$set": failed})
+        # 404 so the client can present a clear "no data" message, in our words (#509).
+        raise HTTPException(404, failed_message({**base_row, **failed}))
 
     # Success: record the result.
     done = await db.vin_report_orders.update_one(
@@ -453,8 +443,19 @@ async def order_vin_report(
 
 def _for(current: dict, row: Any) -> Any:
     """An order as the caller may see it: a dealer's ownership report order without the vendor's PDF, callback,
-    links or acknowledgement (core.cover_view.vin_order_view, #390 review); admins see the row as stored."""
-    return row if current.get("role") == "admin" else vin_order_view(row)
+    links or acknowledgement (core.cover_view.vin_order_view, #390 review); admins see the row as stored.
+    A failed order from before #509 has no stored reason: one for a make its report doesn't cover (the Suzuki
+    Service History orders of 7 December 2026, #496) is shown as not covered."""
+    if current.get("role") == "admin":
+        return row
+    if isinstance(row, dict) and row.get("status") == "failed" and not row.get("failure"):
+        entry = _catalog_entry(row.get("report_type") or "")
+        try:
+            if entry and not entry["supports"](row.get("make") or ""):
+                row = {**row, "failure": "not_covered"}
+        except Exception:  # the check failed: fall back to the general message
+            logger.warning("vin_reports: could not check make cover for a failed order", exc_info=True)
+    return vin_order_view(row)
 
 
 # ---------------------------------------------------------------------------
