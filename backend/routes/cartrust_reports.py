@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import base64 as _base64
 import threading
 from typing import Any, Awaitable, Callable, Optional
@@ -80,8 +81,9 @@ def _at(doc: dict, path: str) -> Any:
 async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: tuple) -> Any:
     """Derive one stored report's ownership again (``doc``: the record as read; its report at ``prefix``) and write it
     only if the record is still the one read: compare-and-set on its version fields (status, completion, the last
-    callback), the report's ownership status and stamp, and the stored callback and PDF themselves (content
-    identity: a same-size replacement is a change). A callback or a re-order meanwhile wins. Returns the fields
+    callback, the order's client GUID), the report's ownership status and stamp, and the stored callback and PDF
+    themselves, exactly (content identity: a same-size replacement, a legacy plain callback changed or sealed by
+    the migration, is a change). A callback or a re-order meanwhile wins. Returns the fields
     written; False when the record changed meanwhile; None when busy or timed out (derive later)."""
     report = _at(doc, prefix.rstrip(".")) or {}
     stamp = report.get("ownership_derivation") or {}
@@ -94,7 +96,7 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
                               stored_digest(report.get("callback_payload"), report.get("pdf_b64")))
     paths = (*version_fields, *(prefix + k for k in (
         "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "ownership_derivation.stored",
-        "pdf_b64", "callback_payload.sealed")))
+        "pdf_b64", "callback_payload")))  # the stored callback exactly: sealed, or plain from before #472
     done = await coll.update_one({"id": doc.get("id"), **{p: _at(doc, p) for p in paths}},
                                  {"$set": {prefix + k: v for k, v in fields.items()}})
     if not done.matched_count:
@@ -104,8 +106,9 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
 
 
 SUB_VERSION = ("reports.kredo_cartrust.status", "reports.kredo_cartrust.completed_at",
-               "reports.kredo_cartrust.last_callback_at", "reports.kredo_cartrust.callback_signed_at")
-ORDER_VERSION = ("status", "completed_at", "callback_signed_at")
+               "reports.kredo_cartrust.last_callback_at", "reports.kredo_cartrust.callback_signed_at",
+               "reports.kredo_cartrust.ack.client_guid")  # the order this report is (a re-order is another)
+ORDER_VERSION = ("status", "completed_at", "callback_signed_at", "kredo_client_guid")
 
 
 async def rederive_stored_ownership() -> tuple[int, int]:
@@ -120,7 +123,8 @@ async def rederive_stored_ownership() -> tuple[int, int]:
              {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}, "reports.kredo_cartrust.", SUB_VERSION),
             (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed",
                                     "result_data.ownership_derivation.v": stale},
-             {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "result_data": 1},
+             {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "kredo_client_guid": 1,
+              "result_data": 1},
              "result_data.", ORDER_VERSION))
     written = left = 0
     for coll, query, projection, prefix, version in jobs:
@@ -136,8 +140,9 @@ async def rederive_stored_ownership() -> tuple[int, int]:
                     continue
                 for _ in range(REDERIVE_TRIES):
                     out = await rederive_ownership(coll, doc, prefix, version)
-                    if out is not None:  # written, or changed meanwhile (its own callback stamped or unstamped it)
+                    if out is not None:
                         written += bool(out)
+                        left += out is False  # changed meanwhile: the next round reads it as it is now
                         break
                     await asyncio.sleep(1)
                 else:
@@ -153,6 +158,8 @@ def start_ownership_rederive(background: set) -> None:
     while it runs, it runs another round when done. Rounds repeat while reports are left over (busy), at most
     REDERIVE_ROUNDS, REDERIVE_PAUSE_S apart; the next start or the status poll picks up anything after that."""
     global _rederive_task, _rederive_again
+    if os.environ.get("APP_ENV") == "test":  # tests run the worker themselves: no task outliving a test's database
+        return
     if _rederive_task is not None and not _rederive_task.done():
         _rederive_again = True
         return

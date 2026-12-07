@@ -120,7 +120,8 @@ def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
     fingerprint."""
     h = hashlib.sha256(_json.dumps(content if isinstance(content, dict) else {}, sort_keys=True, default=str)
                        .encode("utf-8"))
-    h.update(b"\x00" + hashlib.sha256(pdf or b"").digest())
+    # No PDF, an unreadable one (b"") and its bytes fingerprint apart: a change between them is a new source.
+    h.update(b"\x00none" if pdf is None else b"\x01" + hashlib.sha256(pdf).digest())
     return h.hexdigest()[:32]
 
 
@@ -136,7 +137,7 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
                      stored: str) -> dict[str, Any]:
     """The fields a derivation writes (unprefixed), stamped with its version, the content it read (source) and the
     stored form it read it from (stored). ``populated`` writes its summary, sealed (#466); an authoritative
-    ``no_record`` clears a stale summary; ``unknown`` never replaces a known result; ``unchanged`` (the same
+    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); ``unchanged`` (the same
     content, sealed again) writes the stamp only."""
     fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source,
                                                        "stored": stored}}
@@ -144,7 +145,8 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
     elif status == "no_record":
         fields.update(ownership_status="no_record", ownership_summary=None)
-    elif status == "unknown" and existing_status not in ("populated", "no_record"):
+    elif status == "unknown" and existing_status != "populated":
+        # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
         fields["ownership_status"] = "unknown"
     return fields
 
@@ -203,51 +205,93 @@ def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
     return bool(read_pdf_owners(pdf_bytes)["rows"])
 
 
-def _owner_field(key: Any) -> bool:
-    """A key that holds an owner's identity: a name, surname, initials, an owner's ID or an ownership date. Anything
-    else in an ownership block (nationality, a source, a timestamp) is not evidence of an owner (#473 review)."""
-    k = str(key).lower().replace("_", "")
-    return ("name" in k or "initial" in k or k in ("id", "idnumber") or (k.endswith("id") and "owner" in k)
-            or ("date" in k and ("owner" in k or "transfer" in k or "change" in k)) or k == "date")
+def _key(k: Any) -> str:
+    return str(k).lower().replace("_", "")
+
+
+def _evidence_key(k: Any) -> bool:
+    """A key whose real value shows an owner: a name, surname or initials, or an ownership date (#473 re-review).
+    An ID number alone, a nationality, a source or a timestamp never makes an owner."""
+    kk = _key(k)
+    return ("name" in kk or "initial" in kk or kk == "date"
+            or ("date" in kk and ("owner" in kk or "transfer" in kk or "change" in kk)))
+
+
+def _absence_key(k: Any) -> bool:
+    """A key that, read "No Record Found", says there is no owner: an evidence key or an owner's ID."""
+    kk = _key(k)
+    return _evidence_key(k) or kk in ("id", "idnumber") or (kk.endswith("id") and "owner" in kk)
+
+
+def _real(v: Any) -> bool:
+    return (v is not None and not isinstance(v, (dict, list))
+            and str(v).strip().lower() not in _OWNERSHIP_EMPTY_MARKERS)
+
+
+def _ownership_block(callback_payload: Any) -> Any:
+    """The callback's ownership block (a dict, or a list of owners), from cartrust_json, cartrustJson or a datacard
+    inline at the top level; None when there is none. The one place the status and the count both read."""
+    data = payload_content(callback_payload)  # stored sealed (#466)
+    ct_raw = data.get("cartrust_json") or data.get("cartrustJson")
+    if isinstance(ct_raw, str):
+        data = _json.loads(ct_raw)
+    elif ct_raw is not None:
+        data = ct_raw
+    found = None
+
+    def _find(o, depth: int = 0):
+        nonlocal found
+        if depth > 3 or found is not None:
+            return
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if isinstance(k, str) and k.lower() in ("ownership", "owner_history", "owners",
+                                                        "ownershiphistory", "previousowners"):
+                    if isinstance(v, (dict, list)):
+                        found = v
+                        return
+                _find(v, depth + 1)
+        elif isinstance(o, list):
+            for x in o[:20]:
+                _find(x, depth + 1)
+    _find(data)
+    return found
+
+
+def _block_items(block: Any) -> list[dict]:
+    return [i for i in (block if isinstance(block, list) else [block])[:200] if isinstance(i, dict)]
+
+
+def _block_owners(block: Any) -> set:
+    """The owners an ownership block shows, by the evidence rule (_evidence_key): a list holds one owner per item
+    with distinct evidence; a dict names owners by key prefix (Owner…, PreviousOwner…, PreviousOwner2_…), one owner
+    per prefix with evidence. Values nested deeper are not read."""
+    owners: set = set()
+    if isinstance(block, list):
+        for item in _block_items(block):
+            who = tuple(sorted((_key(k), str(v).strip().upper()) for k, v in item.items()
+                               if _evidence_key(k) and _real(v)))
+            if who:
+                owners.add(who)
+    elif isinstance(block, dict):
+        for k, v in block.items():
+            if _evidence_key(k) and _real(v):
+                m = re.match(r"(previous)?owner(\d*)", str(k), re.I)
+                owners.add((bool(m.group(1)), m.group(2)) if m else (False, ""))
+    return owners
 
 
 def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
-    """The callback JSON's own verdict on ownership (#473 review): ``populated`` when a recognised owner field
-    (_owner_field) holds a real value; ``pending`` (an explicit, authoritative absence) only when recognised owner
-    fields are there and every one reads "No Record Found"; otherwise ``unknown``: no ownership block, an empty or
-    unrecognised one, or other markers ("N/A", blank). Never raises."""
+    """The callback JSON's own verdict on ownership (#473 reviews): ``populated`` when the block shows an owner by
+    the same rule the count uses (_block_owners); ``pending`` (an explicit, authoritative absence) only when owner
+    fields are there (_absence_key) and every one reads "No Record Found"; otherwise ``unknown``. Never raises."""
     try:
-        data = payload_content(callback_payload)  # stored sealed (#466)
-        ct_raw = data.get("cartrust_json") or data.get("cartrustJson")
-        if isinstance(ct_raw, str):
-            data = _json.loads(ct_raw)
-        elif ct_raw is not None:
-            data = ct_raw  # else: the datacard inline at the top level
-        ownership = None
-
-        def _find(o, depth: int = 0):
-            nonlocal ownership
-            if depth > 3 or ownership is not None:
-                return
-            if isinstance(o, dict):
-                for k, v in o.items():
-                    if isinstance(k, str) and k.lower() in ("ownership", "owner_history", "owners"):
-                        if isinstance(v, (dict, list)):  # a block, or a list of owners
-                            ownership = v
-                            return
-                    _find(v, depth + 1)
-            elif isinstance(o, list):
-                for x in o[:20]:
-                    _find(x, depth + 1)
-        _find(data)
-        items = [i for i in (ownership if isinstance(ownership, list) else [ownership])[:200] if isinstance(i, dict)]
-        values = [str(v).strip().lower() for item in items for k, v in item.items()
-                  if _owner_field(k) and v is not None and not isinstance(v, (dict, list))]
-        if any(v not in _OWNERSHIP_EMPTY_MARKERS for v in values):
+        block = _ownership_block(callback_payload)
+        if _block_owners(block):
             return "populated"
-        if values and all(v == "no record found" for v in values):
-            return "pending"
-        return "unknown"
+        values = [str(v).strip().lower() for item in _block_items(block) for k, v in item.items()
+                  if _absence_key(k) and v is not None and not isinstance(v, (dict, list))]
+        return "pending" if values and all(v == "no record found" for v in values) else "unknown"
     except Exception:
         logger.exception("_derive_ownership_status: unexpected failure")
         return "unknown"
@@ -296,89 +340,18 @@ def _parse_ownership_date(raw: Any) -> Optional[str]:
 
 
 def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any]:
-    """Peek at the Kredo callback payload and try to extract:
-      * ``count``       — total number of registered owners (int or None)
-      * ``last_change`` — ISO date of the most recent ownership change (or None)
-      * ``timeline``    — list of {name, kind, date_iso} rows (usually
-        empty from JSON — Kredo only publishes the timeline in the PDF)
-
-    Robust across shapes. Never raises.
-    """
+    """The JSON's owner summary: ``count`` (the owners _block_owners finds, the same rule as the status), the latest
+    ``last_change`` among the block's dates, and no ``timeline`` (Kredo publishes that in the PDF). Never raises."""
     result: dict[str, Any] = {"count": None, "last_change": None, "timeline": []}
     try:
-        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
-        ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
-        if ct_raw is None:
-            data = callback_payload
-        elif isinstance(ct_raw, str):
-            data = _json.loads(ct_raw)
-        else:
-            data = ct_raw
-
-        # Collect ownership blocks — could be dict OR list.
-        found_blocks: list[Any] = []
-
-        def _walk(o, depth: int = 0):
-            if depth > 4:
-                return
-            if isinstance(o, dict):
-                for k, v in o.items():
-                    if isinstance(k, str) and k.lower() in (
-                        "ownership", "owner_history", "owners",
-                        "ownershiphistory", "previousowners",
-                    ):
-                        found_blocks.append(v)
-                    _walk(v, depth + 1)
-            elif isinstance(o, list):
-                for x in o[:20]:
-                    _walk(x, depth + 1)
-
-        _walk(data)
-
-        dates_found: list[str] = []
-        count: Optional[int] = None
-
-        person = re.compile(r"name|surname|initial|date", re.I)
-
-        def real(v: Any) -> bool:
-            return v is not None and str(v).strip().lower() not in _OWNERSHIP_EMPTY_MARKERS
-
-        for block in found_blocks:
-            if isinstance(block, list):
-                # A list of owner objects: one owner per distinct name/initials/date, an ID alone isn't one (#473).
-                owners = set()
-                for item in block[:200]:
-                    if isinstance(item, dict):
-                        who = tuple(sorted((str(k).lower(), str(v).strip().upper()) for k, v in item.items()
-                                           if person.search(str(k)) and real(v)))
-                        if who:
-                            owners.add(who)
-                        for dk in _OWNERSHIP_DATE_KEYS:
-                            iso = _parse_ownership_date(item.get(dk))
-                            if iso:
-                                dates_found.append(iso)
-                if owners:
-                    count = max(count or 0, len(owners))
-            elif isinstance(block, dict):
-                # Keys name an owner and a field: OwnerSurname, PreviousOwner2_ID, PreviousOwnerDate. One owner per
-                # owner prefix with a real name, surname, initials or date; its ID and nationality aren't owners.
-                owners = set()
-                for k, v in block.items():
-                    m = re.match(r"(previous)?owner(\d*)_?(.*)", str(k), re.I)
-                    if m and real(v) and person.search(m.group(3) or ""):
-                        owners.add((bool(m.group(1)), m.group(2)))
-                for dk in _OWNERSHIP_DATE_KEYS:
-                    iso = _parse_ownership_date(block.get(dk))
-                    if iso:
-                        dates_found.append(iso)
-                if owners:
-                    count = max(count or 0, len(owners))
-
-        if dates_found:
-            # Latest ownership change wins.
-            result["last_change"] = max(dates_found)
-        if count is not None:
-            result["count"] = int(count)
+        block = _ownership_block(callback_payload)
+        owners = _block_owners(block)
+        if owners:
+            result["count"] = len(owners)
+        dates = [iso for item in _block_items(block) for dk in _OWNERSHIP_DATE_KEYS
+                 for iso in [_parse_ownership_date(item.get(dk))] if iso]
+        if dates:
+            result["last_change"] = max(dates)
     except Exception:
         logger.exception("_derive_ownership_summary: unexpected failure")
     return result

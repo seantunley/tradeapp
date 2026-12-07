@@ -912,10 +912,6 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             return {"ownership_derivation": None}
         status, summary, source = derived
         return ownership_fields(status, summary, None, source, stored_digest(kept, stored_pdf))
-    if derived is None:
-        from core.startup import _BACKGROUND
-        from routes.cartrust_reports import start_ownership_rederive
-        start_ownership_rederive(_BACKGROUND)
     ownership = ownership_for(set_updates.get("reports.kredo_cartrust.pdf_b64"))
     set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
@@ -960,6 +956,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             if certificate_may_pass:
                 await _certificate_pending(delivery, certificate_target)
 
+    if applied:
+        await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:
@@ -967,6 +965,25 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                        "(sub=%s order=%s)", sub_id, vin_order_id)
         return {"ok": True, "matched": True, "ignored": True}
     return {"ok": True, "matched": True, "status": "completed", "ownership_status": ownership_status}
+
+
+async def _ask_for_derivation_if_unstamped(sub_id: Optional[str], vin_order_id: Optional[str]) -> None:
+    """After the commit (#473 re-review): a completed report left unstamped (a busy derivation, or a refresh not
+    derived inline) has the background worker derive it. Asked after the commit, so the worker's scan sees it."""
+    unstamped = False
+    if sub_id:
+        s = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust.status": 1,
+                                                          "reports.kredo_cartrust.ownership_derivation": 1}) or {}
+        r = (s.get("reports") or {}).get("kredo_cartrust") or {}
+        unstamped = r.get("status") == "completed" and not r.get("ownership_derivation")
+    if vin_order_id and not unstamped:
+        o = await db.vin_report_orders.find_one({"id": vin_order_id}, {"_id": 0, "status": 1,
+                                                                       "result_data.ownership_derivation": 1}) or {}
+        unstamped = o.get("status") == "completed" and not (o.get("result_data") or {}).get("ownership_derivation")
+    if unstamped:
+        from core.startup import _BACKGROUND
+        from routes.cartrust_reports import start_ownership_rederive
+        start_ownership_rederive(_BACKGROUND)
 
 
 # ---- The certificate (#471) ----

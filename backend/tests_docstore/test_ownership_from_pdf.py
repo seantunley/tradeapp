@@ -128,7 +128,8 @@ def test_fingerprints_stamps_and_sealed_writes():
     assert fields["ownership_derivation"] == {"v": OWNERSHIP_DERIVATION_VERSION, "source": "s" * 32, "stored": "d" * 32}
     assert isinstance(fields["ownership_summary"], str) and fields["ownership_summary"].startswith("fe1:")  # sealed
     assert open_summary(fields["ownership_summary"])["count"] == 2
-    assert set(ownership_fields("unknown", None, "populated", "s", "d")) == {"ownership_derivation"}  # kept
+    assert set(ownership_fields("unknown", None, "populated", "s", "d")) == {"ownership_derivation"}  # owners kept
+    assert ownership_fields("unknown", None, "no_record", "s", "d")["ownership_status"] == "unknown"  # evidence gone
     assert ownership_fields("unknown", None, None, "s", "d")["ownership_status"] == "unknown"
     assert ownership_fields("no_record", None, "populated", "s", "d")["ownership_summary"] is None  # cleared
     assert set(ownership_fields("unchanged", None, "populated", "s", "d")) == {"ownership_derivation"}
@@ -238,3 +239,81 @@ def test_the_status_poll_parses_once_loses_to_a_change_and_reads_the_caller_agai
     assert r["first"] == ("populated", 9) and r["parsed"] == 1 and r["second"] == "populated"
     assert r["replaced"] == (True, None, "pending")  # the replacement stands; derived later from it
     assert r["moved"] in (401, 403) and r["demoted"] in (401, 403)
+
+
+def test_status_and_count_use_one_evidence_rule():
+    """#473 re-review: an ID number alone, nested or unrecognised metadata never makes an owner, so "populated"
+    always comes with a count of at least one, by the same rule."""
+    from services.cartrust_ownership import _derive_ownership_status, _derive_ownership_summary, derive_ownership
+    shapes = [{"ownership": {"OwnerID": "8001015009087"}},                      # an ID alone
+              {"ownership": {"PreviousOwnerID": "7001015009088", "OwnerNationality": "SA"}},
+              {"ownership": {"details": {"OwnerSurname": "SMITH"}}},            # nested deeper: not read
+              {"ownership": [{"ID": "6001015009089"}, {"meta": {"Surname": "DOE"}}]},
+              {"ownership": {"Surname": "DOE"}}, {"ownership": [{"Name": "DOE", "Date": "2020-11-25"}]},
+              {"ownership": {**EMPTY, "PreviousOwnerDate": "2020-11-25"}}]
+    for shape in shapes:
+        cb = {"cartrust_json": json.dumps(shape)}
+        status, count = _derive_ownership_status(cb), _derive_ownership_summary(cb)["count"]
+        assert (status == "populated") == bool(count), (shape, status, count)  # never populated with no owners
+    for shape in shapes[:4]:
+        assert derive_ownership({"cartrust_json": json.dumps(shape)}, None) == ("unknown", None), shape
+
+
+def test_absent_unreadable_and_present_pdfs_are_different_sources():
+    """#473 re-review: no PDF, an unreadable one and its bytes fingerprint apart, so a "no record" made without a PDF
+    is derived again (and becomes "unknown") when the PDF turns out unreadable, and back again."""
+    import asyncio
+    from services.cartrust_ownership import derive_bounded, ownership_fields, source_fingerprint
+    content = json.loads(json.dumps(REAL_SHAPE))
+    fps = {source_fingerprint(content, None), source_fingerprint(content, b""), source_fingerprint(content, pdf(ROWS))}
+    assert len(fps) == 3
+
+    async def derive(pdf_bytes, known):
+        return await derive_bounded("t", lambda: (content, pdf_bytes), known)
+    absent = asyncio.run(derive(None, None))
+    assert absent[0] == "no_record"
+    unreadable = asyncio.run(derive(b"", absent[2]))  # the known source no longer matches: derived again
+    assert unreadable[0] == "unknown"
+    assert ownership_fields(unreadable[0], unreadable[1], "no_record", unreadable[2], "d")["ownership_status"] == "unknown"
+    back = asyncio.run(derive(None, unreadable[2]))
+    assert back[0] == "no_record" and ownership_fields(back[0], back[1], "unknown", back[2], "d")["ownership_status"] == "no_record"
+    assert asyncio.run(derive(None, back[2]))[0] == "unchanged"  # the same source: not parsed again
+
+
+@NEEDS_DB
+def test_a_legacy_plain_callback_changed_or_sealed_meanwhile_is_never_written_over(monkeypatch):
+    """#473 re-review: the write compares the stored callback exactly, so a legacy plain one (no "sealed" part)
+    changed with the same version fields, or sealed by #472's migration, while the derivation runs, wins."""
+    from routes import cartrust_reports as cr
+    from services import cartrust_ownership as co
+    from services.cartrust_store import seal_payload
+    during = {}
+    real = co.derive_ownership
+
+    def derive(c, p):
+        if "hook" in during:
+            during.pop("hook")()
+        return real(c, p)
+    monkeypatch.setattr(co, "derive_ownership", derive)
+    legacy = {"status": "completed", "ownership_status": "pending", "completed_at": "2026-12-01T10:00:00+00:00",
+              "callback_payload": dict(REAL_SHAPE), "pdf_b64": base64.b64encode(pdf(ROWS)).decode()}
+
+    async def scenario(api, tokens, db):
+        import asyncio
+        loop = asyncio.get_running_loop()
+        later = lambda coro: lambda: asyncio.run_coroutine_threadsafe(coro, loop).result(10)  # noqa: E731
+        out = {}
+        changed = {"cartrust_json": json.dumps({"ownership": {**EMPTY, "OwnerSurname": "SMITH"}})}
+        for name, replacement in (("changed", changed), ("sealed", seal_payload(dict(REAL_SHAPE)))):
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports": {"kredo_cartrust": legacy}}})
+            doc = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+            during["hook"] = later(db.submissions.update_one({"id": "sub-b"}, {"$set": {
+                "reports.kredo_cartrust.callback_payload": replacement}}))
+            written = await cr.rederive_ownership(db.submissions, doc, "reports.kredo_cartrust.", cr.SUB_VERSION)
+            now = (await db.submissions.find_one({"id": "sub-b"}))["reports"]["kredo_cartrust"]
+            out[name] = (written, now["callback_payload"] == replacement, now.get("ownership_derivation"))
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["changed"] == (False, True, None)  # the equal-version change of a legacy callback stands
+    assert out["sealed"] == (False, True, None)   # so does the migration sealing it meanwhile
