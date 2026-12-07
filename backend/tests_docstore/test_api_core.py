@@ -254,7 +254,7 @@ def test_recording_an_outcome(monkeypatch):
 
 
 def test_board_top_cover_is_open_and_stable(monkeypatch):
-    """#236: the cover a quick sale goes to is the highest still open (active, in date), ties to the earliest placed;
+    """#236: the cover a quick sale goes to is the highest still open (active; covers have no timer, #454), ties to the earliest placed;
     the list's own figures (highest, count) still cover every cover; a recorded sale names its buyer."""
     from datetime import datetime, timedelta, timezone
     now = datetime.now(timezone.utc)
@@ -274,8 +274,8 @@ def test_board_top_cover_is_open_and_stable(monkeypatch):
 
     s, empty = run(monkeypatch, scenario)
     assert (s["highest_cover_zar"], s["highest_cover_id"], s["cover_count"]) == (130000, "x", 4)
-    assert (s["top_cover_id"], s["top_cover_zar"], s["open_cover_count"]) == ("b", 120000, 2)
-    assert s["top_cover_version"] == t(3)
+    assert (s["top_cover_id"], s["top_cover_zar"], s["open_cover_count"]) == ("x", 130000, 3)  # 20 days old, open
+    assert s["top_cover_version"] == t(20)
     assert s["deal_buyer_name"] == "Ann A"
     assert (empty["cover_count"], empty["top_cover_id"], empty["highest_cover_zar"]) == (0, None, None)
 
@@ -367,6 +367,8 @@ def test_weekly_summary(monkeypatch):
             {"id": "ud", "email": "d@example.com", "role": "dealer", "dealership_id": "DA", "active": True, **on},
             {"id": "ue", "email": "e@example.com", "role": "dealer", "dealership_id": "DA", "active": True, "is_manager": True, **on}])
         wk = "2026-11-2{}T10:00:00+00:00".format
+        # sub-b loaded before the week, so the cover on it in the week counts as received (its fixture date is recent).
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": "2026-11-01T00:00:00+00:00"}})
         await db.submissions.insert_many([
             {"id": "a1", "dealership_id": "DA", "dealer_id": "uc", "created_at": wk(5)},     # submitted in the week
             {"id": "a2", "dealership_id": "DA", "dealer_id": "uc", "created_at": wk(5), "retracted": True},  # superseded

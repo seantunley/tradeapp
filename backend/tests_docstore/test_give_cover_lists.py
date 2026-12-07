@@ -55,7 +55,7 @@ def test_lists_hold_only_cars_open_for_cover_and_closed_ones_use_no_cap(monkeypa
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         await db.submissions.insert_many([dict(c) for c in closed] + [{**base, "id": "open-priced", "status": "priced",
-                                                                        "created_at": (now - timedelta(days=2)).isoformat()}])
+                                                                        "created_at": (now - timedelta(hours=2)).isoformat()}])  # newer than sub-b
         h = auth(tokens["a"])
         waiting = (await api.get("/api/cover/submissions", headers=h)).json()
         await db.cover_declines.insert_many([{"agent_user_id": "ua", "submission_id": c["id"], "declined_at": recent}
