@@ -54,7 +54,7 @@ export function SecondStepRedesign({ step, phone, onCancel, onDone }: {
   step: SecondStep; phone: boolean; onCancel: () => void; onDone: () => void;
 }) {
   const t = useTokens();
-  const { code, changeCode, busy, error, setup, session, submit, savedCodes } = useSecondStep(step, onDone);
+  const { code, changeCode, busy, error, setup, session, submit, savedCodes, cancel } = useSecondStep(step, onDone, onCancel);
   const btnHeight = { minHeight: phone ? 52 : 48 };
 
   if (session) {
@@ -69,7 +69,9 @@ export function SecondStepRedesign({ step, phone, onCancel, onDone }: {
         <View style={{ alignItems: "flex-start" }}>
           <TextLink label="Copy all" onPress={() => Clipboard.setStringAsync(codes.join("\n"))} />
         </View>
-        <Btn kind="primary" size={17} label="I've saved them" onPress={savedCodes} style={btnHeight} testID="recovery-codes-done" />
+        {error ? <Text accessibilityRole="alert" style={[body(400), { fontSize: 13, color: t.danger }]} testID="mfa-error">{error}</Text> : null}
+        <Btn kind="primary" size={17} onPress={savedCodes} disabled={busy} style={btnHeight} testID="recovery-codes-done"
+          accessibilityLabel="I've saved them" label={busy ? <ActivityIndicator color={t.onAccent} /> : "I've saved them"} />
       </View>
     );
   }
@@ -95,7 +97,7 @@ export function SecondStepRedesign({ step, phone, onCancel, onDone }: {
       <Btn kind="primary" size={17} onPress={submit} disabled={busy} style={btnHeight} testID="mfa-submit"
         accessibilityLabel="Verify" label={busy ? <ActivityIndicator color={t.onAccent} /> : "Verify"} />
       <View style={{ alignItems: "flex-start" }}>
-        <TextLink label="Back to sign in" onPress={onCancel} testID="mfa-back" />
+        <TextLink label="Back to sign in" onPress={cancel} testID="mfa-back" />
       </View>
     </View>
   );
