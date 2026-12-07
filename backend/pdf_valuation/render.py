@@ -28,7 +28,7 @@ async def render(ctx: PdfContext) -> bytes:
     # ============ FOOTER ============
     story.append(Spacer(1, 6))
     story.append(Paragraph(
-        "This document is generated for the dealer's internal record. Offer prices are indicative and "
+        "This document is prepared for the dealer's internal record. Offer prices are indicative and "
         "subject to a physical inspection at TradeAPP premises. TradeAPP — Quality Used Cars at Wholesale Prices.",
         small,
     ))

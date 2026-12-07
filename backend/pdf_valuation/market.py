@@ -69,17 +69,15 @@ def add_insights(ctx: PdfContext) -> None:
     ma_wrap = sub.get("market_analysis") or {}
     ma = ma_wrap.get("analysis") if isinstance(ma_wrap.get("analysis"), dict) else {}
     if ma:
-        story.append(Paragraph("AI MARKET ANALYSIS", section_title))
-        # Model / generated stamp — small caption on top.
+        story.append(Paragraph("MARKET ESTIMATE", section_title))
+        # When it was made, as a small caption on top (dealers never see AI wording: owner's rule, 5 Dec 2026).
         stamp_bits: list[str] = []
         if ma_wrap.get("generated_at"):
-            stamp_bits.append(f"Generated {str(ma_wrap['generated_at'])[:19].replace('T', ' ')} UTC")
-        if ma_wrap.get("model"):
-            stamp_bits.append(f"Model: {ma_wrap['model']}")
+            stamp_bits.append(f"Updated {str(ma_wrap['generated_at'])[:19].replace('T', ' ')} UTC")
         if ma.get("confidence"):
             stamp_bits.append(f"Confidence: {str(ma['confidence']).upper()}")  # AI may return a non-string
         if ma_wrap.get("inputs_unverified"):
-            stamp_bits.append("Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.")
+            stamp_bits.append("Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.")
         if stamp_bits:
             story.append(Paragraph(" · ".join(stamp_bits), small))
             story.append(Spacer(1, 3))
@@ -177,7 +175,7 @@ def add_insights(ctx: PdfContext) -> None:
         recomm = insights.get("buying_checklist") or insights.get("recommendations") or []
         summary_txt = (insights.get("summary") or "").strip()
         if recalls or known or recomm or summary_txt:
-            story.append(Paragraph("AI VEHICLE ANALYSIS", section_title))
+            story.append(Paragraph("RECALLS AND KNOWN ISSUES", section_title))
 
             def _esc(v: str) -> str:
                 s = str(v)
@@ -244,6 +242,6 @@ def add_insights(ctx: PdfContext) -> None:
                     story.append(Paragraph(line, body))
             story.append(Spacer(1, 4))
             story.append(Paragraph(
-                "AI-generated summary — verify against a workshop inspection before committing to purchase.",
+                "General guidance — verify against a workshop inspection before committing to purchase.",
                 small,
             ))

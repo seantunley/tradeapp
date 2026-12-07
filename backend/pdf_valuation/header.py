@@ -192,7 +192,7 @@ def add_header(ctx: PdfContext) -> None:
     )
     gen_p = Paragraph(
         f'<para align="right">'
-        f'<font name="Helvetica" size="7" color="#555555">Generated<br/>{now_utc()[:19].replace("T", " ")} UTC</font>'
+        f'<font name="Helvetica" size="7" color="#555555">Issued<br/>{now_utc()[:19].replace("T", " ")} UTC</font>'
         f'</para>',
         ParagraphStyle("gen", parent=styles["Normal"], leading=10),
     )

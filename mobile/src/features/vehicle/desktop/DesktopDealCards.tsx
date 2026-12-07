@@ -244,7 +244,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                         <Text
                           style={[webStyles.cardBody, { marginTop: 8 }]}
                         >
-                          Mark the deal as Done to unlock AI-generated
+                          Mark the deal as Done to unlock
                           advert copy for this vehicle.
                         </Text>
                       </>
