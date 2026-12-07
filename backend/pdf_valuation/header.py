@@ -1,5 +1,5 @@
-"""Page-one opening: the report card (vehicle, reference, who asked), the expired / unseen banners and the key
-figures (the dealer's own offer, the best cover, the market guide)."""
+"""Page-one opening: the report card (vehicle, reference, who asked) and the expired / unseen banners. The report
+carries no offer, cover or summary figures: the valuation comes first and drives the covers (owner, 7 December 2026)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -7,20 +7,15 @@ from datetime import datetime
 from reportlab.lib import colors as rl_colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Image as RLImage, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Image as RLImage, Paragraph, Table, TableStyle
 
 from core.config import logger
-from core.pdf_support import _fmt_zar, _resolve_make_icon_path
+from core.pdf_support import _resolve_make_icon_path
 from core.util import now_utc
 from .theme import (
-    BLOCK_GAP, BORDER, CARD_BG, CONTENT_W_MM, DANGER, HEADER_BG, data_table, esc, fmt_date, fmt_datetime, section,
-    small, stat_tiles, styles,
+    BLOCK_GAP, BORDER, CARD_BG, CONTENT_W_MM, DANGER, HEADER_BG, esc, fmt_date, fmt_datetime, styles,
 )
 from .context import PdfContext
-
-
-def cover_amount(co: dict):
-    return co.get("price_zar") if co.get("price_zar") is not None else co.get("amount_zar")
 
 
 def add_header(ctx: PdfContext) -> None:
@@ -130,52 +125,3 @@ def add_header(ctx: PdfContext) -> None:
             rl_colors.HexColor("#FEEEEE"), box=DANGER,
         )
 
-    # ============ KEY FIGURES ============
-    # The dealer's own latest offer (never TradeAPP's price or decision), the best cover on the table, and the
-    # market guide's trade and retail values when they were captured.
-    deal = sub.get("deal") or {}
-    my_offer = deal.get("dealer_offer_zar")
-    if my_offer is None:
-        my_offer = sub.get("dealer_offer_zar")
-    my_offer_at = deal.get("dealer_offer_at") or sub.get("dealer_offer_at") or ""
-    tiles = [(
-        "My offer", _fmt_zar(my_offer) if my_offer is not None else None,
-        (f"Captured {fmt_date(my_offer_at)}" if my_offer_at else "") if my_offer is not None
-        else "Enter it on the vehicle's page",
-    )]
-    amounts = [a for a in (cover_amount(c) for c in ctx.cover_offers or []) if a is not None]
-    if amounts:
-        tiles.append(("Highest cover", _fmt_zar(max(amounts)),
-                      f"{len(amounts)} cover{'s' if len(amounts) != 1 else ''} received"))
-    mv = sub.get("market_values") or {}
-    if isinstance(mv, dict) and mv.get("status") == "ok":
-        tiles.append(("Trade value", _fmt_zar(mv.get("trade_price_zar")), "Market guide"))
-        tiles.append(("Retail value", _fmt_zar(mv.get("retail_price_zar")), "Market guide"))
-    story.append(Spacer(1, BLOCK_GAP))
-    story.append(stat_tiles(tiles))
-
-
-def add_covers(ctx: PdfContext) -> None:
-    """Covers received: live counter-offers from other dealers (declined ones are filtered out by the caller).
-    The covering dealer is named with a phone number, so the owner can contact them (covers are not blind)."""
-    story = ctx.story
-    story.append(section("COVERS RECEIVED"))
-    covers = ctx.cover_offers or []
-    if not covers:
-        story.append(Paragraph("No cover offers received yet.", small))
-        return
-    rows = []
-    for co in covers:
-        label = [p.strip() for p in str(co.get("agent_label") or "").split("·")]
-        name = (co.get("agent_name") or co.get("dealer_name") or co.get("dealer_first_name") or label[0] or "").strip()
-        dship = (co.get("agent_dealership_name") or co.get("company_name") or co.get("dealership_name")
-                 or (label[1] if len(label) > 1 else "") or "").strip()
-        amount = cover_amount(co)
-        rows.append([
-            name, dship, co.get("agent_phone") or "",
-            Paragraph(f'<para align="right"><b>{_fmt_zar(amount) if amount is not None else "—"}</b></para>',
-                      ParagraphStyle("coverAmt", parent=styles["Normal"], fontName="Helvetica", fontSize=9, leading=11)),
-            fmt_date(co.get("created_at") or co.get("placed_at") or co.get("updated_at")),
-        ])
-    story.append(data_table(["Dealer", "Dealership", "Phone", "Offer", "Received"], rows,
-                            [38, CONTENT_W_MM - 38 - 32 - 34 - 26, 32, 34, 26], right=(3, 4)))

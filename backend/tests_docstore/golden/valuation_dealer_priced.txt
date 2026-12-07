@@ -8,15 +8,6 @@ Requested by Ann A
 A Motors
 84,500 km · Automatic · Petrol · White
 Issued <now>
-MY OFFER
-Not set
-Enter it on the vehicle's page
-COVERS RECEIVED
-No cover offers received yet.
-REQUESTED BY DEALERSHIP
-Name Ann A Name A Motors
-Email a@example.com
-Requested on 19 Nov 2026
 VEHICLE DETAILS CONDITION ASSESSMENT
 Make Toyota
 Overall condition 8.0 / 10
@@ -36,21 +27,21 @@ Fuel type Petrol
 Colour White
 VIN AHTBB3HE300012345
 Engine number 2ZR1234567
+REQUESTED BY DEALERSHIP
+Name Ann A Name A Motors
+Email a@example.com
+Requested on 19 Nov 2026
 WARRANTY AND PLANS SERVICE HISTORY
 Factory warranty Expired History Full Service History with Agents
 Maintenance plan Not answered Last service 1 Jun 2026
 Service plan Active Service mileage 80,000 km
 Time since <ago>
 Mileage since 4,500 km
-TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 1 of 3
-
-TRADEAPP TRUST REPORT · TA-000123
-Toyota Corolla
 RECONDITIONING
 Tyres R4,200.00
 Paint R1,800.00
 TOTAL RECONDITIONING R6,000.00
-TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 2 of 3
+TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 1 of 2
 
 TRADEAPP TRUST REPORT · TA-000123
 Toyota Corolla
@@ -96,4 +87,4 @@ agreement in any Magistrate’s Court having jurisdiction, notwithstanding that 
 jurisdiction of such Magistrate’s Court.
 This document is prepared for the dealer's internal record. Offer prices are indicative and subject to a physical inspection at TradeAPP premises. TradeAPP
 — Quality Used Cars at Wholesale Prices.
-TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 3 of 3
+TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 2 of 2

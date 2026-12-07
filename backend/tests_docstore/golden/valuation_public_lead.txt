@@ -8,13 +8,6 @@ Requested by Thandi M
 Private Seller
 99,000 km · Blue
 Issued <now>
-MY OFFER
-Not set
-Enter it on the vehicle's page
-COVERS RECEIVED
-No cover offers received yet.
-REQUESTED BY DEALERSHIP
-Name Thandi M Name Private Seller
 VEHICLE DETAILS CONDITION ASSESSMENT
 Make VW Accident damage None
 Model Polo Paint evidence None
@@ -27,6 +20,8 @@ Fuel type —
 Colour Blue
 VIN —
 Engine number —
+REQUESTED BY DEALERSHIP
+Name Thandi M Name Private Seller
 TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 1 of 2
 
 TRADEAPP TRUST REPORT · FB-P-000007

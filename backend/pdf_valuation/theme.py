@@ -1,7 +1,7 @@
 """The valuation PDF's layout system: colours, type, and the few building blocks every section is made from.
 
 One content width (CONTENT_W_MM), one section heading (`section`), one label/value table (`kv_table`), one data
-table (`data_table`), one row of figures (`stat_tiles`) and one two-column arrangement (`side_by_side`). Sections
+table (`data_table`) and one two-column arrangement (`side_by_side`). Sections
 are built from these and nothing else, so edges line up down the page and spacing is the same everywhere (#489)."""
 from __future__ import annotations
 
@@ -187,37 +187,6 @@ def data_table(header: list, rows: list, col_mm: list, right: tuple = ()) -> Tab
         ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
-    return t
-
-
-def stat_tiles(tiles: list, width_mm: float = CONTENT_W_MM) -> Table:
-    """A row of figures. Each tile is (label, value, note); a value of None prints as a quiet 'Not set'."""
-    n = len(tiles)
-    gap = 3.0
-    w = (width_mm - gap * (n - 1)) / n
-    size = 17 if n <= 3 else 14
-    cells, widths = [], []
-    for i, (label, value, note) in enumerate(tiles):
-        figure = (f'<font name="Helvetica-Bold" color="#111111">{esc(value)}</font>' if value is not None
-                  else '<font color="#888888">Not set</font>')
-        cells.append([
-            Paragraph(f'<font name="Helvetica-Bold" size="7" color="#555555">{esc(label).upper()}</font>', small),
-            Paragraph(figure, ParagraphStyle("tileFig", parent=styles["Normal"], fontName="Helvetica",
-                                             fontSize=size, leading=size + 6)),
-            *([Paragraph(esc(note), small)] if note else []),
-        ])
-        widths.append(w * mm)
-        if i < n - 1:
-            cells.append("")
-            widths.append(gap * mm)
-    t = Table([cells], colWidths=widths, hAlign="LEFT")
-    st = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 8),
-          ("BOTTOMPADDING", (0, 0), (-1, -1), 9), ("LEFTPADDING", (0, 0), (-1, -1), 10),
-          ("RIGHTPADDING", (0, 0), (-1, -1), 6)]
-    for i in range(n):
-        st += [("BACKGROUND", (2 * i, 0), (2 * i, 0), CARD_BG), ("BOX", (2 * i, 0), (2 * i, 0), 0.6, BORDER),
-               ("LINEABOVE", (2 * i, 0), (2 * i, 0), 2, HEADER_BG)]
-    t.setStyle(TableStyle(st))
     return t
 
 

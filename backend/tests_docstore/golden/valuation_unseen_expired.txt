@@ -13,15 +13,6 @@ accessible; re-submit the vehicle for a fresh offer.
 VEHICLE UNSEEN — SUBJECT TO VIEW & LESS TO SPEND
 This valuation is desktop-only. TradeAPP has NOT physically inspected the vehicle. The final trade cover will be adjusted at inspection to
 reflect actual condition.
-MY OFFER
-Not set
-Enter it on the vehicle's page
-COVERS RECEIVED
-No cover offers received yet.
-REQUESTED BY DEALERSHIP
-Name Ann A Name A Motors
-Email a@example.com
-Requested on 19 Nov 2026
 VEHICLE DETAILS
 Make Toyota
 Model Corolla
@@ -34,6 +25,10 @@ Fuel type Petrol
 Colour White
 VIN AHTBB3HE300012345
 Engine number 2ZR1234567
+REQUESTED BY DEALERSHIP
+Name Ann A Name A Motors
+Email a@example.com
+Requested on 19 Nov 2026
 TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 1 of 2
 
 TRADEAPP TRUST REPORT · TA-000124

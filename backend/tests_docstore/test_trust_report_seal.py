@@ -1,13 +1,12 @@
 """#489: the TradeAPP Trust Report is sealed when it is built. A sealed PDF verifies; change one character of it
-and it no longer does; with no certificate configured it is built unsealed and never says it is sealed.
-#490: the covers on it name the covering dealer."""
+and it no longer does; with no certificate configured it is built unsealed and never says it is sealed."""
 import asyncio
 import io
 import os
 
 import pytest
 
-from test_api_core import URL, auth, run
+
 
 SUB = {"reference": "TA-000321", "year": 2021, "make_name": "Suzuki", "model_name": "Jimny", "mileage": 88000,
        "photos": {}}
@@ -96,26 +95,16 @@ def test_the_seal_is_part_of_a_stored_copys_fingerprint(certificate, monkeypatch
     assert _compute_valuation_pdf_etag(SUB, [], [], expired=False) != sealed  # switched off or on: rebuilt
 
 
-@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
-def test_covers_name_the_covering_dealer(monkeypatch):
-    from routes import submission_pdfs
-    printed = {}
+def test_the_report_prints_no_offer_and_no_covers(monkeypatch):
+    """Owner, 7 December 2026: the valuation comes first and drives the covers, so it never shows them."""
+    from pdf_valuation import build_valuation_pdf
+    monkeypatch.delenv("PDF_SEAL_P12_BASE64", raising=False)
+    _build().close()  # the environment the builder needs
+    sub = {**SUB, "deal": {"dealer_offer_zar": 123456}}
+    covers = [{"id": "c1", "price_zar": 654321, "agent_label": "Bob · B Motors",
+               "created_at": "2026-12-01T00:00:00+00:00"}]
+    text = _text(asyncio.run(build_valuation_pdf(sub, reports=[], cover_offers=covers))).upper()
+    assert "COVER" not in text.replace("TRADE COVER", "") and "OFFER PRICES" in text  # only the closing note's wording
+    assert "MY OFFER" not in text and "123,456" not in text and "654,321" not in text and "B MOTORS" not in text
 
-    async def capture(sub, reports, **kw):
-        printed.update(kw)
-        return b"%PDF-1.4"
 
-    monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", capture)
-
-    async def scenario(api, tokens, db):
-        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {
-            "first_name": "Ann", "last_name": "Agent", "phone": "082 555 0101"}}})
-        await db.cover_offers.insert_one({"id": "k1", "submission_id": "sub-b", "agent_user_id": "ua",
-                                          "price_zar": 90000, "status": "active",
-                                          "created_at": "2026-12-01T00:00:00+00:00"})
-        return await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
-
-    assert run(monkeypatch, scenario).status_code == 200
-    cover = printed["cover_offers"][0]
-    assert (cover["agent_name"], cover["agent_dealership_name"], cover["agent_phone"]) == (
-        "Ann Agent", "A Motors", "082 555 0101")

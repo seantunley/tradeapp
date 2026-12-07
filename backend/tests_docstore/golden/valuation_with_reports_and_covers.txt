@@ -8,19 +8,6 @@ Requested by Ann A
 A Motors
 84,500 km · Automatic · Petrol · White
 Issued <now>
-MY OFFER HIGHEST COVER
-Not set R180,000.00
-Enter it on the vehicle's page 1 cover received
-COVERS RECEIVED
-Dealer Dealership Phone Offer Received
-Bob B Motors — R180,000.00 20 Nov 2026
-REQUESTED BY DEALERSHIP
-Name Ann A Name A Motors
-Email a@example.com
-Requested on 19 Nov 2026
-ORDERED REPORTS
-Report Status Ordered
-Factory spec Delivered —
 VEHICLE DETAILS CONDITION ASSESSMENT
 Make Toyota
 Overall condition 8.0 / 10
@@ -40,10 +27,10 @@ Fuel type Petrol
 Colour White
 VIN AHTBB3HE300012345
 Engine number 2ZR1234567
-TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 1 of 3
-
-TRADEAPP TRUST REPORT · TA-000125
-Toyota Corolla
+REQUESTED BY DEALERSHIP
+Name Ann A Name A Motors
+Email a@example.com
+Requested on 19 Nov 2026
 WARRANTY AND PLANS SERVICE HISTORY
 Factory warranty Expired History Full Service History with Agents
 Maintenance plan Not answered Last service 1 Jun 2026
@@ -54,6 +41,13 @@ RECONDITIONING
 Tyres R4,200.00
 Paint R1,800.00
 TOTAL RECONDITIONING R6,000.00
+TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 1 of 3
+
+TRADEAPP TRUST REPORT · TA-000125
+Toyota Corolla
+ORDERED REPORTS
+Report Status Ordered
+Factory spec Delivered —
 TradeAPP · Confidential · Values are indicative and subject to physical inspection. Page 2 of 3
 
 TRADEAPP TRUST REPORT · TA-000125

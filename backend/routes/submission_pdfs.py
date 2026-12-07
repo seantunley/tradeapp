@@ -103,20 +103,6 @@ async def _valuation(sub_id: str, user: dict) -> tuple:
         {"submission_id": sub_id, "declined": {"$ne": True}, "status": {"$ne": "declined"}},  # the owner's decline (#442)
         {"_id": 0},
     ).sort("created_at", -1).to_list(50)
-    # Who placed each cover: name, dealership and phone, as the owner's covers screen shows them (covers are not
-    # blind, #490). A cover row holds only the agent's id, so the PDF used to print a dash for the dealer.
-    agent_ids = list({c["agent_user_id"] for c in cover_offers if c.get("agent_user_id")})
-    agents = {u["id"]: u for u in await db.users.find(
-        {"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1, "dealership_id": 1}).to_list(50)} if agent_ids else {}
-    dship_ids = list({a["dealership_id"] for a in agents.values() if a.get("dealership_id")})
-    dships = {d["id"]: d for d in await db.dealerships.find(
-        {"id": {"$in": dship_ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(50)} if dship_ids else {}
-    for c in cover_offers:
-        agent = agents.get(c.get("agent_user_id")) or {}
-        info = agent.get("dealer_info") or {}
-        c["agent_name"] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip()
-        c["agent_phone"] = info.get("phone") or ""
-        c["agent_dealership_name"] = (dships.get(agent.get("dealership_id")) or {}).get("name") or ""
 
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # never print an AI result whose inputs changed since it was made
