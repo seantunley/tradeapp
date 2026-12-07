@@ -41,7 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
-from core.deals import open_for_cover
+from core.deals import deal_open, open_for_cover
 from core import cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
@@ -263,7 +263,18 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     ).sort("created_at", -1)
     subs = await cursor.to_list(WAITING_CAP + 1)
     truncated = len(subs) > WAITING_CAP  # more live cars than the newest WAITING_CAP read: the client says so
-    subs = [s for s in subs[:WAITING_CAP] if open_for_cover(s)]  # the query is this rule; this is its last word
+    subs = subs[:WAITING_CAP]
+    # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
+    # WAITING_CAP cars never push one out (#464 review). ponytail: an agent's WAITING_CAP newest declined covers.
+    redo_ids = [c["submission_id"] for c in await db.cover_offers.find(
+        {"agent_user_id": current["id"], "status": "declined"}, {"_id": 0, "submission_id": 1}).sort(
+        "updated_at", -1).to_list(WAITING_CAP) if c.get("submission_id")]
+    seen = {s["id"] for s in subs}
+    if set(redo_ids) - seen:
+        subs += await db.submissions.find(
+            {"id": {"$in": [i for i in redo_ids if i not in seen]}, **_open_for_cover_query(my_dealerships)},
+            _LIST_FIELDS).to_list(len(redo_ids))
+    subs = [s for s in subs if open_for_cover(s)]  # the query is this rule; this is its last word
     ids = [s["id"] for s in subs]
     cards = await _list_cards(subs)
     # This agent's declines and covers on these cars only, so no separate cap can hide one.
@@ -276,13 +287,18 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     # button to "Cover placed · R<amount>".
     my_covers = await db.cover_offers.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
-        {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1},
+        {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1},
     ).to_list(len(ids) or 1)
     covers_by_sub = {c["submission_id"]: c for c in my_covers}
     filtered: list = []
+    redo: list = []  # cars whose owner declined this agent's cover: listed first, to give another price (#460)
     for s in subs:
         sid = s["id"]
         c = covers_by_sub.get(sid)
+        if c and c.get("status") == "declined":  # every car here takes covers (open_for_cover above)
+            if sid not in declined_ids:  # the agent's own swipe-decline still hides it (#464 review)
+                redo.append({**cards[sid], "my_cover": c})
+            continue
         # Phase 3a (2026-09-08): once an agent has placed a cover on a
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
@@ -304,7 +320,7 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cards[sid], "my_cover": None})
-    return {"submissions": filtered, "truncated": truncated, "limit": WAITING_CAP,
+    return {"submissions": redo + filtered, "truncated": truncated, "limit": WAITING_CAP,
             "last_visit_at": await _visit_baseline(current, visit)}
 
 
@@ -549,22 +565,40 @@ async def place_cover_offer(
 
 
 @router.get("/cover/mine")
-async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
-    """List every cover this pricing agent has placed, newest first.
+async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
+                                 current: dict = Depends(require_pricing_agent)):
+    """List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with
+    no status) on a car whose deal is still open (core.deals.deal_open: no outcome recorded, not retracted, archived
+    or re-submitting). Not the 14-day feed window: a standing cover stays after day 14 (#454). A declined one is back
+    in Waiting (#460); accepted, closed and expired ones are history. `all=1` lists every cover the agent gave, the
+    full history (#464 review), a page at a time (`page`, `limit` up to 200, newest first; `has_more` says another
+    page follows); the app shows it as "Covers I gave" on History, and each car's detail opens for the agent who
+    covered it.
 
     Response shape mirrors GET /cover/submissions exactly —
     `{submissions: [{...sub, my_cover: {...}}]}` — so the frontend can
     reuse the same CoverItem renderer for both the "Available to
     cover" and "Cover given" tabs.
     """
-    my_covers = await db.cover_offers.find(
-        {"agent_user_id": current["id"]},
-        {"_id": 0},
-    ).sort("created_at", -1).to_list(GIVEN_CAP + 1)
+    mine = {"agent_user_id": current["id"]}
+    if all:  # the history: one page, newest first, id breaking ties so a page boundary never repeats or skips one
+        rows = await db.cover_offers.find(mine, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(
+            page * limit).limit(limit + 1).to_list(limit + 1)
+        page_out = await _given_rows(rows[:limit], standing_only=False)
+        return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False}
+    mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
+    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).to_list(GIVEN_CAP + 1)
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
+    return {"submissions": await _given_rows(my_covers, standing_only=True), "truncated": truncated,
+            "limit": GIVEN_CAP}
+
+
+async def _given_rows(my_covers: list, standing_only: bool) -> list:
+    """Each cover with its car's allowlisted card (another dealership's car), newest first; a hard-deleted car is
+    skipped. `standing_only`: also skip a car whose deal is no longer open (Given; the history keeps them)."""
     if not my_covers:
-        return {"submissions": [], "truncated": False, "limit": GIVEN_CAP}
+        return []
     sub_ids = [c["submission_id"] for c in my_covers if c.get("submission_id")]
     subs = await db.submissions.find(
         {"id": {"$in": sub_ids}},
@@ -579,8 +613,10 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
         if not s:
             # Sub was hard-deleted after the cover was placed. Skip.
             continue
+        if standing_only and not deal_open(s):  # a stale "active" on a concluded or withdrawn car isn't standing
+            continue
         out.append({**cards[sid], "my_cover": c})  # another dealership's car: allowlisted fields
-    return {"submissions": out, "truncated": truncated, "limit": GIVEN_CAP}
+    return out
 
 
 class CoverDeclineIn(BaseModel):

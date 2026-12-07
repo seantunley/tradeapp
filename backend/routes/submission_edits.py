@@ -295,7 +295,7 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
         "title": "Your cover was accepted",
         "message": f"{title or sub.get('reference') or 'A vehicle you covered'} is yours at "
                    f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
-        "action_url": "/cover",
+        "action_url": f"/cover/{sub_id}",  # the car itself: it opens for the agent who covered it
     })
 
 

@@ -31,7 +31,7 @@ import { apiFetch } from "@/src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { spacing, radius, fonts } from "@/src/theme";
-import { type CoverSub, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
+import { type CoverSub, redo, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
 import { styles } from "@/src/features/cover/styles";
 import { useChangeWatch } from "@/src/redesign/useChangeWatch";
 
@@ -155,9 +155,9 @@ function LegacyGiveCover() {
   // Economy mode skips the poll above; the change check reads no database, so new cars still show (#332).
   useChangeWatch(() => { void load({ silent: true }); }, process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true");
 
-  const available = useMemo(() => subs.filter((s) => !s.my_cover), [subs]);
+  const available = useMemo(() => subs.filter((s) => !s.my_cover || redo(s)), [subs]);
   const given = useMemo(
-    () => subs.filter((s) => s.my_cover)
+    () => subs.filter((s) => s.my_cover && !redo(s))
       .sort((a, b) => (
         (b.my_cover?.updated_at || b.my_cover?.created_at || "") <
         (a.my_cover?.updated_at || a.my_cover?.created_at || "") ? -1 : 1
