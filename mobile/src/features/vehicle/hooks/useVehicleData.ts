@@ -3,6 +3,8 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
@@ -11,6 +13,8 @@ import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal
 /** The parts of a car's record that arrive after it opens (#513; backend routes/submissions.py _MEDIA). */
 export const MEDIA_KEYS = ["photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"] as const;
 export const keepMedia = (s: any) => Object.fromEntries(MEDIA_KEYS.filter((k) => s?.[k] !== undefined).map((k) => [k, s[k]]));
+/** A /media answer is the whole snapshot: a key it leaves out is cleared, so a removed image goes (#513 review). */
+const mediaSnapshot = (m: any) => Object.fromEntries(MEDIA_KEYS.map((k) => [k, m?.[k]]));
 
 /** Loading the submission, Kredo history, CarTrust status and cover offers. */
 export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal>) {
@@ -55,18 +59,31 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
-  // /media and are merged in. A reload keeps the photos already here for the same car (#513).
+  // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
   const subRequest = useCallback(async () => (id ? (await apiFetch(`/api/submissions/${id}?light=1`)).submission : undefined), [id]);
+  const [mediaLoad, setMediaLoad] = useState(0); // one per applied record: each fetches its car's media afresh
   const applySub = useCallback((s: any) => {
     if (s === undefined) return;
     setSub((prev: any) => (s && prev && prev.id === s.id ? { ...keepMedia(prev), ...s } : s));
     setLoading(false);
-    if (s?.id) {
-      apiFetch(`/api/submissions/${s.id}/media`)
-        .then((r: any) => setSub((prev: any) => (prev && prev.id === s.id ? { ...prev, ...(r?.media || {}) } : prev)))
-        .catch(() => {}); // the page works without photos; a reload tries again
-    }
+    if (s?.id) setMediaLoad((n) => n + 1);
   }, []);
+  // The latest record's media, for this car, user and acting dealership only: a newer load, another car or a change of
+  // user or dealership aborts the request in flight, and an aborted answer is never applied. 401/403 clears the
+  // media; any other failure leaves the page working without them, and a reload tries again (#513 review).
+  const { user } = useAuth();
+  const acting = useActingDealership();
+  const mediaId = sub?.id;
+  useEffect(() => {
+    if (!mediaId) return;
+    const c = new AbortController();
+    const put = (m: any) => setSub((p: any) => (p?.id === mediaId ? { ...p, ...mediaSnapshot(m) } : p));
+    apiFetch(`/api/submissions/${mediaId}/media`, { signal: c.signal }).then(
+      (r: any) => { if (!c.signal.aborted) put(r?.media); },
+      (e: any) => { if (!c.signal.aborted && (e?.status === 401 || e?.status === 403)) put(null); },
+    );
+    return () => c.abort();
+  }, [mediaId, mediaLoad, user?.id, acting, setSub]);
   const failSub = useCallback((e: any) => {
     // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft
     // "expired" state: clear the stale sub so we can't accidentally show data from a previously-viewed vehicle, mark
