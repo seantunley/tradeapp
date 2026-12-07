@@ -1,10 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { FileText } from "lucide-react-native";
-import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import { openAuthedPdfWeb } from "@/src/utils/authedPdf";
+import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
 
 /** What an ownership report's state means on the admin card (#468). */
 export function ownershipState(report: { status?: string } | null | undefined): { label: string; tone: Tone; ready: boolean } {
@@ -24,51 +22,14 @@ const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-ZA
 export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboardVM }) {
   const { c } = useAdminUi();
   const { selected } = screen;
-  const [opening, setOpening] = useState<"report" | "original" | null>(null);
-  const busy = useRef(false);
-  // Each car shown is a new visit (A → B → A is three), counted before paint; an open belongs to the visit it began in.
-  const visit = useRef(0);
-  const pending = useRef<AbortController | null>(null);
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    visit.current += 1;
-    pending.current?.abort();  // another car (or the same one again): the open for the last one stops now
-  }, [selected?.id]);
-  useEffect(() => {
-    mounted.current = true;  // set on every mount, so a remount (StrictMode replays effects) is live again
-    return () => {
-      mounted.current = false;
-      pending.current?.abort();  // leaving the screen stops it, and closes its tab
-    };
-  }, []);
+  const { opening, open: openPdf } = useAdminPdfOpener(selected?.id);
   if (!selected) return null;
   const report = selected.reports?.kredo_cartrust ?? null;
   const state = ownershipState(report);
-  const open = (which: "report" | "original") => {
-    if (busy.current) return;  // a second tap while one is opening
-    busy.current = true;
-    const mine = visit.current;
-    const isCurrent = () => mounted.current && visit.current === mine;
-    const ctrl = new AbortController();
-    pending.current = ctrl;
-    setOpening(which);
-    const path = `/api/kredo/cartrust/pdf/${encodeURIComponent(selected.id)}?t=${Date.now()}${which === "original" ? "&original=1" : ""}`;
-    // Called in the click itself: the new tab is reserved before anything is awaited.
-    openAuthedPdfWeb(path, { isCurrent, signal: ctrl.signal })
-      .then((how) => {
-        if (how === "blocked") {
-          toast.info("Your browser blocked the new tab", "Allow pop-ups for this site, then open the report again.");
-        }
-      })
-      .catch((e) => {
-        if (isCurrent()) toast.error("Couldn't open the ownership report", e);
-      })
-      .finally(() => {
-        if (pending.current === ctrl) pending.current = null;
-        busy.current = false;
-        if (mounted.current) setOpening(null);
-      });
-  };
+  // Called in the click itself: the new tab is reserved before anything is awaited.
+  const open = (which: "report" | "original") => openPdf(which,
+    `/api/kredo/cartrust/pdf/${encodeURIComponent(selected.id)}?t=${Date.now()}${which === "original" ? "&original=1" : ""}`,
+    "Couldn't open the ownership report");
   const lines = [
     when(report?.ordered_at) ? `Ordered ${when(report?.ordered_at)}` : null,
     when(report?.completed_at) ? `Completed ${when(report?.completed_at)}` : null,
