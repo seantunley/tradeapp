@@ -87,9 +87,9 @@ export function SecondStepRedesign({ step, phone, onCancel, onDone }: {
       ) : (
         <Text style={textStyle(t)}>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</Text>
       )}
-      <Labelled label="Code">
+      <Labelled label="Authenticator or recovery code">
         <Field value={code} onChangeText={changeCode} onSubmitEditing={submit} placeholder="123456"
-          accessibilityLabel="Authenticator or recovery code" autoCapitalize="none" autoCorrect={false}
+          autoCapitalize="none" autoCorrect={false}
           autoComplete="one-time-code" textContentType="oneTimeCode" returnKeyType="go" maxLength={24}
           style={{ minHeight: phone ? 48 : 44, borderRadius: radius.input, fontSize: 18, letterSpacing: 2 }} testID="mfa-code-input" />
       </Labelled>

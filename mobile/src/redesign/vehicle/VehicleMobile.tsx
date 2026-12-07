@@ -36,7 +36,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
     { k: "Condition & recon", v: rand(recon), panel: "recon" },
     { k: "VIN reports", v: String(x.reportRows.length - 1), panel: "reports" },
     { k: "Offer history", v: String((x.sub?.price_history || []).length), panel: "history" },
-    { k: "Valuation PDF", v: "Ready", panel: "reports", onPress: x.v.handleDownloadPdf },
+    { k: "Trust Report", v: "Ready", panel: "reports", onPress: x.v.handleDownloadPdf },
   ];
   const n = x.covers.length;
   const best = bestCoverId(x.covers);

@@ -90,7 +90,7 @@ export function FilterSidebar({ g, onPing }: { g: Give; onPing?: (p: Ping) => vo
     <ScrollView style={[s.side, { borderRightColor: t.divider }]} contentContainerStyle={{ padding: 20 }}>
       <View style={s.head}>
         <Text style={[heading(600), { flex: 1, fontSize: 20, color: t.text }]}>Filters</Text>
-        {g.on ? <Btn kind="ghost" size={13} label={`Clear all · ${g.on}`} onPress={g.clear} style={{ paddingVertical: 2, paddingHorizontal: 4 }} /> : null}
+        {g.on ? <Btn kind="link" size={13} label={`Clear all · ${g.on}`} onPress={g.clear} style={{ paddingVertical: 2, paddingHorizontal: 4 }} /> : null}
         <Pressable onPress={() => g.setSideShut(true)} accessibilityLabel="Hide filters" style={[s.iconBtn, { borderColor: t.divider }]}>
           <NavIcon name="back" size={16} color={t.text} />
         </Pressable>

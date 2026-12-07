@@ -34,7 +34,7 @@ export function DetailCard({ title, rows, actions, testID }: {
       <View style={s.head}>
         <Title style={{ marginTop: 1.3 }}>{title}</Title>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          {actions?.map((a) => <Btn key={a.label} kind="ghost" label={a.label} onPress={a.onPress} disabled={a.disabled} />)}
+          {actions?.map((a) => <Btn key={a.label} kind="link" label={a.label} onPress={a.onPress} disabled={a.disabled} />)}
         </View>
       </View>
       <View style={s.rows}>

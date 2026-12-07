@@ -11,7 +11,7 @@ import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { FontGate, TextLink, useWide } from "../auth/parts";
 import { body, heading } from "../fonts";
-import { COLUMN, useTokens } from "../tokens";
+import { useTokens } from "../tokens";
 import { Btn, Field } from "../ui";
 import { CONTACT, FAQ, matchesFaq } from "./content";
 import { PublicBar } from "./PublicBar";
@@ -98,7 +98,7 @@ export function SupportRedesign() {
 }
 
 const s = StyleSheet.create({
-  page: { gap: 32, width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
+  page: { gap: 32, width: "100%" },
   row: { flexDirection: "row", alignItems: "flex-start", paddingTop: 36, paddingHorizontal: 40, paddingBottom: 44 },
   card: { padding: 20, borderWidth: 1, borderRadius: 14, gap: 10 },
   tall: { minHeight: 44 },

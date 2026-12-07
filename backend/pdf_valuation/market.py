@@ -2,15 +2,13 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 
 import pdf_safety
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Spacer, Table
+from reportlab.platypus import Paragraph, Spacer
 
 from core.pdf_support import _fmt_zar
-from .theme import MUTED, body, row_style, section_title, small, val_style, value_cell
+from .theme import MUTED, body, bullet, esc, fmt_datetime, kv_table, section, small, subhead, val_style
 from .context import PdfContext
 
 
@@ -22,38 +20,19 @@ def add_market_values(ctx: PdfContext) -> None:
     # client's request. Data is still Kredo-sourced under the hood.
     mv = sub.get("market_values") or {}
     if isinstance(mv, dict) and mv.get("status") == "ok":
-        story.append(Paragraph("MARKET VALUES", section_title))
-        mv_mono = ParagraphStyle("mvMono", parent=val_style, fontName="Courier-Bold", fontSize=9)
-        mv_rows = [
-            ["New List Price", Paragraph(_fmt_zar(mv.get("new_list_price_zar")), mv_mono)],
-            ["M&M Code", Paragraph(str(mv.get("mm_code") or "—"), mv_mono)],
-            ["Trade Value", Paragraph(_fmt_zar(mv.get("trade_price_zar")), mv_mono)],
-            ["Retail Value", Paragraph(_fmt_zar(mv.get("retail_price_zar")), mv_mono)],
-        ]
-        t_mv = Table(mv_rows, colWidths=[46 * mm, 140 * mm])
-        t_mv.setStyle(row_style())
-        story.append(t_mv)
-        # Footer note — provenance + captured-at timestamp so the reader
-        # knows this is a locked historical snapshot, not a live reading.
-        fetched_at = mv.get("fetched_at")
-        try:
-            if isinstance(fetched_at, datetime):
-                ts_txt = fetched_at.strftime("%d %b %Y %H:%M UTC")
-            elif isinstance(fetched_at, str):
-                ts_txt = fetched_at.split(".")[0].replace("T", " ") + " UTC"
-            else:
-                ts_txt = "—"
-        except Exception:
-            ts_txt = "—"
-        story.append(Spacer(1, 2))
-        # Feb 2027 — client asked to keep the source of VIN-linked
-        # data OFF the PDF. The market-values were still captured &
-        # locked at valuation time, so we surface the timestamp
-        # (useful for reference) without naming Kredo.
-        story.append(Paragraph(
-            f"Captured {ts_txt} · locked at valuation",
-            small,
-        ))
+        story.append(section("MARKET VALUES"))
+        def money(v) -> Paragraph:
+            return Paragraph(f"<b>{_fmt_zar(v)}</b>", val_style)
+        story.append(kv_table([
+            ["Trade value", money(mv.get("trade_price_zar"))],
+            ["Retail value", money(mv.get("retail_price_zar"))],
+            ["New list price", money(mv.get("new_list_price_zar"))],
+            ["M&M code", mv.get("mm_code")],
+        ]))
+        # When the values were captured, so the reader knows this is a locked snapshot and not a live reading.
+        # The source of VIN-linked data stays off the PDF (client, Feb 2027).
+        story.append(Spacer(1, 3))
+        story.append(Paragraph(f"Captured {fmt_datetime(mv.get('fetched_at')) or '—'} · locked at valuation", small))
 
 
 def add_insights(ctx: PdfContext) -> None:
@@ -69,11 +48,11 @@ def add_insights(ctx: PdfContext) -> None:
     ma_wrap = sub.get("market_analysis") or {}
     ma = ma_wrap.get("analysis") if isinstance(ma_wrap.get("analysis"), dict) else {}
     if ma:
-        story.append(Paragraph("MARKET ESTIMATE", section_title))
+        story.append(section("MARKET ESTIMATE"))
         # When it was made, as a small caption on top (dealers never see AI wording: owner's rule, 5 Dec 2026).
         stamp_bits: list[str] = []
         if ma_wrap.get("generated_at"):
-            stamp_bits.append(f"Updated {str(ma_wrap['generated_at'])[:19].replace('T', ' ')} UTC")
+            stamp_bits.append(f"Updated {fmt_datetime(ma_wrap['generated_at'])}")
         if ma.get("confidence"):
             stamp_bits.append(f"Confidence: {str(ma['confidence']).upper()}")  # AI may return a non-string
         if ma_wrap.get("inputs_unverified"):
@@ -88,20 +67,19 @@ def add_insights(ctx: PdfContext) -> None:
         ma_rows: list = []
         if rng.get("low") is not None or rng.get("high") is not None:
             ma_rows.append([
-                "Estimated Market Range",
-                value_cell(f"{_fmt_zar(rng.get('low'))} — {_fmt_zar(rng.get('high'))}"),
+                "Estimated market range",
+                f"{_fmt_zar(rng.get('low'))} — {_fmt_zar(rng.get('high'))}",
             ])
         if rng.get("typical") is not None:
-            ma_rows.append(["Typical Market Value", value_cell(_fmt_zar(rng.get("typical")))])
+            ma_rows.append(["Typical market value", _fmt_zar(rng.get("typical"))])
         if ma.get("trade_price_estimate_zar") is not None:
-            ma_rows.append(["Trade Estimate", value_cell(_fmt_zar(ma.get("trade_price_estimate_zar")))])
+            ma_rows.append(["Trade estimate", _fmt_zar(ma.get("trade_price_estimate_zar"))])
         if ma.get("retail_price_estimate_zar") is not None:
-            ma_rows.append(["Retail Estimate", value_cell(_fmt_zar(ma.get("retail_price_estimate_zar")))])
+            ma_rows.append(["Retail estimate", _fmt_zar(ma.get("retail_price_estimate_zar"))])
         if ma.get("recon_impact_zar") is not None:
-            ma_rows.append(["Recon Adjustment", value_cell(f"− {_fmt_zar(ma.get('recon_impact_zar'))}")])
+            ma_rows.append(["Recon adjustment", f"− {_fmt_zar(ma.get('recon_impact_zar'))}"])
         if ma_rows:
-            t_ma = Table(ma_rows, colWidths=[52 * mm, 132 * mm])
-            t_ma.setStyle(row_style())
+            t_ma = kv_table(ma_rows)
             story.append(t_ma)
             story.append(Spacer(1, 4))
 
@@ -110,17 +88,17 @@ def add_insights(ctx: PdfContext) -> None:
         # the year of production and the mileage moved the price against
         # comparable AutoTrader listings.
         if ma.get("year_positioning"):
-            story.append(Paragraph("<b>Year positioning</b>", body))
+            story.append(Paragraph("Year positioning", subhead))
             story.append(Paragraph(str(ma.get("year_positioning")), body))
             story.append(Spacer(1, 3))
         if ma.get("mileage_positioning"):
-            story.append(Paragraph("<b>Mileage positioning</b>", body))
+            story.append(Paragraph("Mileage positioning", subhead))
             story.append(Paragraph(str(ma.get("mileage_positioning")), body))
             story.append(Spacer(1, 3))
 
         # Listings summary paragraph.
         if ma.get("listings_summary"):
-            story.append(Paragraph("<b>Listings summary</b>", body))
+            story.append(Paragraph("Listings summary", subhead))
             story.append(Paragraph(str(ma.get("listings_summary")), body))
             story.append(Spacer(1, 3))
 
@@ -128,14 +106,14 @@ def add_insights(ctx: PdfContext) -> None:
         # a buyer at inspection.
         kf = ma.get("key_factors") or []
         if kf:
-            story.append(Paragraph("<b>Key factors</b>", body))
+            story.append(Paragraph("Key factors", subhead))
             for f in kf:
-                story.append(Paragraph(f"•  {f}", small))
+                story.append(Paragraph(f"•  {esc(f)}", bullet))
             story.append(Spacer(1, 3))
 
         # Market-guide alignment explanation (vendor names removed: white-label rule, RPT-15).
         if ma.get("kredo_alignment"):
-            story.append(Paragraph("<b>Market-guide alignment</b>", body))
+            story.append(Paragraph("Market-guide alignment", subhead))
             story.append(Paragraph(pdf_safety.white_label(ma.get("kredo_alignment")), body))
             story.append(Spacer(1, 3))
 
@@ -151,15 +129,14 @@ def add_insights(ctx: PdfContext) -> None:
     tyre_wrap = sub.get("tyre_estimate") or {}
     tyre = tyre_wrap.get("estimate") if isinstance(tyre_wrap, dict) else None
     if tyre:
-        story.append(Paragraph("TYRE REPLACEMENT ESTIMATE", section_title))
+        story.append(section("TYRE REPLACEMENT ESTIMATE"))
         tyre_rows = [
-            ["Tyre Spec", value_cell(tyre.get("tyre_spec") or "—")],
-            ["Set of 4 Replacement", value_cell(_fmt_zar(tyre.get("total_replacement_estimate_zar")))],
-            ["Fitment & Balance", value_cell(_fmt_zar(tyre.get("fitment_and_balance_zar")))],
-            ["Confidence", value_cell(str(tyre.get("confidence") or "—").upper())],
+            ["Tyre spec", tyre.get("tyre_spec") or "—"],
+            ["Set of 4 replacement", _fmt_zar(tyre.get("total_replacement_estimate_zar"))],
+            ["Fitment and balance", _fmt_zar(tyre.get("fitment_and_balance_zar"))],
+            ["Confidence", str(tyre.get("confidence") or "—").upper()],
         ]
-        t_t = Table(tyre_rows, colWidths=[46 * mm, 140 * mm])
-        t_t.setStyle(row_style())
+        t_t = kv_table(tyre_rows)
         story.append(t_t)
 
     # ============ AI VEHICLE INSIGHTS (recalls / known issues) ============
@@ -175,7 +152,7 @@ def add_insights(ctx: PdfContext) -> None:
         recomm = insights.get("buying_checklist") or insights.get("recommendations") or []
         summary_txt = (insights.get("summary") or "").strip()
         if recalls or known or recomm or summary_txt:
-            story.append(Paragraph("RECALLS AND KNOWN ISSUES", section_title))
+            story.append(section("RECALLS AND KNOWN ISSUES"))
 
             def _esc(v: str) -> str:
                 s = str(v)
@@ -227,19 +204,19 @@ def add_insights(ctx: PdfContext) -> None:
                 return lines
 
             if recalls:
-                story.append(Paragraph("<b>Recalls</b>", body))
+                story.append(Paragraph("Recalls", subhead))
                 for line in _bullets(recalls):
-                    story.append(Paragraph(line, body))
+                    story.append(Paragraph(line, bullet))
                 story.append(Spacer(1, 3))
             if known:
-                story.append(Paragraph("<b>Known issues to check</b>", body))
+                story.append(Paragraph("Known issues to check", subhead))
                 for line in _bullets(known):
-                    story.append(Paragraph(line, body))
+                    story.append(Paragraph(line, bullet))
                 story.append(Spacer(1, 3))
             if recomm:
-                story.append(Paragraph("<b>Buying checklist</b>", body))
+                story.append(Paragraph("Buying checklist", subhead))
                 for line in _bullets(recomm):
-                    story.append(Paragraph(line, body))
+                    story.append(Paragraph(line, bullet))
             story.append(Spacer(1, 4))
             story.append(Paragraph(
                 "General guidance — verify against a workshop inspection before committing to purchase.",

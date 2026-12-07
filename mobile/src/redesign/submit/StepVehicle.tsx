@@ -76,7 +76,7 @@ export function StepVehicle({ vm, cat, cols, forId, linked }: {
       </Grid>
       <View style={s.specHead}>
         <Label>Specification</Label>
-        <Btn kind="ghost" size={13} testID="manual-toggle" onPress={() => { cat.invalidate(); vm.setManualEntry(!vm.manualEntry); }}
+        <Btn kind="link" size={13} testID="manual-toggle" onPress={() => { cat.invalidate(); vm.setManualEntry(!vm.manualEntry); }}
           label={vm.manualEntry ? "Pick from the list" : "Not in the list? Type it in"} />
       </View>
       <Grid cols={cols}>

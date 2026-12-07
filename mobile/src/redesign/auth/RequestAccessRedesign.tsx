@@ -12,7 +12,7 @@ import { apiFetch } from "@/src/api";
 import { body, heading, mono } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { Select } from "../submit/controls";
-import { COLUMN, useTokens } from "../tokens";
+import { useTokens } from "../tokens";
 import { Btn, Field } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
 
@@ -129,7 +129,7 @@ export function RequestAccessRedesign() {
 
 const s = StyleSheet.create({
   wide: { flexGrow: 1, flexDirection: "row", alignItems: "flex-start", gap: 64, paddingVertical: 56, paddingHorizontal: 72, minHeight: 680,
-    width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
+    width: "100%" },
   phone: { padding: 20, paddingBottom: 32, gap: 28 },
   card: { padding: 28, borderWidth: 1, borderRadius: 14, gap: 14 },
   pair: { flexDirection: "row", gap: 12 },

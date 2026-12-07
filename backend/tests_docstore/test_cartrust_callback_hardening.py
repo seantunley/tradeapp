@@ -257,6 +257,77 @@ def test_a_duplicate_arriving_while_the_first_is_applied_is_told_to_retry(cartru
 
 
 @needs_db
+def test_kredo_signed_variants_of_one_callback_are_one_delivery_on_a_matched_order(cartrust, monkeypatch):
+    """#459 re-review: Kredo signs the canonical JSON (#458), so the same callback may arrive formatted differently,
+    with non-ASCII escaped or not, and with any `hmac` object. Concurrently and after it was applied, every variant is
+    the same delivery: one PDF fetch, one completed order. A delivery applied, or still being applied, under the old
+    raw-body key (before #459) is honoured too."""
+    async def scenario(db, api):
+        await db.vin_report_orders.insert_one(_pdf_order("B", "g-b"))
+        fields = {"client_guid": "g-b", "status": "completed", "download_url": "https://x.s3.amazonaws.com/r.pdf",
+                  "cartrust_json": '{"owner":"Zoë"}'}
+        now = str(int(time.time()))
+        canonical = json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
+        h = {cartrust.CARTRUST_TIMESTAMP_HEADER: now, cartrust.CARTRUST_HMAC_HEADER: sign("api-key", canonical, now)}
+        variants = [json.dumps({**fields, "hmac": {"n": i}}, indent=i or None, ensure_ascii=bool(i % 2)).encode()
+                    for i in range(3)]
+        entered, release, fetches = asyncio.Event(), asyncio.Event(), []
+
+        async def slow_fetch(_ref, url):
+            fetches.append(url)
+            entered.set()
+            await release.wait()
+            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", slow_fetch)
+        cb = "/api/kredo/cartrust/callback"
+        first = asyncio.create_task(api.post(cb, content=variants[0], headers=h))
+        await asyncio.wait_for(entered.wait(), 10)
+        during = await api.post(cb, content=variants[1], headers=h)   # another format, while the first applies
+        release.set()
+        first = await first
+        after = await api.post(cb, content=variants[2], headers=h)    # a third format, once applied
+        row = await db.vin_report_orders.find_one({"id": "B"}, {"_id": 0})
+
+        # Before #459 a delivery's key was its raw body: one applied, or being applied, under that key still counts.
+        old = json.dumps({"client_guid": "nope-old", "status": "completed"}).encode()
+        oh = signed_headers(cartrust, body=old)
+        ts = oh[cartrust.CARTRUST_TIMESTAMP_HEADER]
+        await db.cartrust_callback_deliveries.insert_one({"_id": cartrust._delivery_key(old, ts), "state": "processing",
+                                                          "lease_until": "2999-01-01T00:00:00+00:00"})
+        in_flight = await api.post(cb, content=old, headers=oh)
+        await db.cartrust_callback_deliveries.update_one({"_id": cartrust._delivery_key(old, ts)}, {"$set": {"state": "applied"}})
+        replay = await api.post(cb, content=old, headers=oh)
+
+        # An old-key claim whose process died (lease ran out): taken over once, the old holder fenced off.
+        import docstore
+        from fastapi import HTTPException
+        dead = json.dumps({"client_guid": "nope-dead", "status": "completed"}).encode()
+        dh = signed_headers(cartrust, body=dead)
+        dead_key = cartrust._delivery_key(dead, dh[cartrust.CARTRUST_TIMESTAMP_HEADER])
+        await db.cartrust_callback_deliveries.insert_one({"_id": dead_key, "state": "processing", "lease_token": "old",
+                                                          "lease_until": "2000-01-01T00:00:00+00:00"})
+        recovered = await api.post(cb, content=dead, headers=dh)
+        try:  # the dead process's claim can never commit now
+            async with docstore.transaction(db):
+                await cartrust._mark_applied((dead_key, "old"))
+            fenced = None
+        except HTTPException as e:
+            fenced = e.status_code
+        dead_again = await api.post(cb, content=dead, headers=dh)
+        return (during.status_code, first.status_code, after.json(), fetches, row["status"],
+                in_flight.status_code, replay.json(), recovered.json().get("quarantined"), fenced, dead_again.json(),
+                await db.cartrust_unmatched_callbacks.count_documents({}))
+
+    (during, first, after, fetches, status, in_flight, replay, recovered, fenced, dead_again,
+     quarantined) = run_app(monkeypatch, scenario)
+    assert during == 503 and first == 200 and after == {"ok": True, "duplicate": True}
+    assert len(fetches) == 1 and status == "completed"
+    assert in_flight == 503 and replay == {"ok": True, "duplicate": True}
+    assert recovered is True and fenced == 503 and dead_again == {"ok": True, "duplicate": True}
+    assert quarantined == 1                                 # only the recovered delivery was applied, once
+
+
+@needs_db
 def test_a_claim_left_by_a_crash_is_taken_over_once_its_lease_runs_out(cartrust, monkeypatch):
     import docstore
     from fastapi import HTTPException
@@ -264,7 +335,8 @@ def test_a_claim_left_by_a_crash_is_taken_over_once_its_lease_runs_out(cartrust,
     async def scenario(db, api):
         h = signed_headers(cartrust)
         cb = "/api/kredo/cartrust/callback"
-        crashed = await cartrust._claim_delivery(BODY, h[cartrust.CARTRUST_TIMESTAMP_HEADER])  # claimed, then the process died
+        crashed = await cartrust._claim_delivery(cartrust._canonical(cartrust._strict_json(BODY)),
+                                                 h[cartrust.CARTRUST_TIMESTAMP_HEADER])  # claimed, then the process died
         held = await api.post(cb, content=BODY, headers=h)                                   # lease still running
         await db.cartrust_callback_deliveries.update_one({"_id": crashed[0]}, {"$set": {"lease_until": "2000-01-01T00:00:00+00:00"}})
         retried = await api.post(cb, content=BODY, headers=h)                                # lease ran out: applied
@@ -315,7 +387,7 @@ def test_the_signed_link_is_never_kept(cartrust, monkeypatch):
 
     code, row = run_app(monkeypatch, scenario)
     assert code == 200 and row["status"] == "completed"
-    assert row["result_data"]["pdf_url"] == "https://x.s3.amazonaws.com/r.pdf"
+    assert "pdf_url" not in row["result_data"]  # no link is kept at all (#466)
     assert "SECRETSIG" not in json.dumps(row, default=str)
 
 
