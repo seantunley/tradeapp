@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core.auth import require_admin
-from core.config import ARCHIVE_AFTER_DAYS, logger
+from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push
@@ -32,7 +32,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     Rewards screen can render it as "Referred point from FB-000XXX" — no
     car details, no dealership leaks between accounts.
     """
-    if not sub or sub.get("retracted"):
+    if not sub or sub.get("retracted") or not rewards_enabled():  # no points while the module is off (#440)
         return
     user_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
     if not user_id:
