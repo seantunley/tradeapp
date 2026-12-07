@@ -134,13 +134,14 @@ def test_fingerprints_stamps_and_sealed_writes():
     assert ownership_fields("no_record", None, "populated", "s", "d")["ownership_summary"] is None  # cleared
     assert set(ownership_fields("unchanged", None, "populated", "s", "d")) == {"ownership_derivation"}
     # The fingerprint is the content as opened: sealing it again changes nothing; a same-size PDF change does.
-    one, two = sealed_report(REAL_SHAPE, pdf(ROWS)), sealed_report(REAL_SHAPE, pdf(ROWS))
+    doc = pdf(ROWS)  # one PDF: ReportLab stamps each build with its own creation time and ID
+    one, two = sealed_report(REAL_SHAPE, doc), sealed_report(REAL_SHAPE, doc)
     assert one["pdf_b64"] != two["pdf_b64"]  # sealed twice: different stored form
     content = payload_content(one["callback_payload"])
-    assert source_fingerprint(content, pdf(ROWS)) == source_fingerprint(payload_content(two["callback_payload"]), pdf(ROWS))
+    assert source_fingerprint(content, doc) == source_fingerprint(payload_content(two["callback_payload"]), doc)
     a, b = pdf(["OWNER A [HIDDEN] CURRENT OWNER 14/04/2026"]), pdf(["OWNER B [HIDDEN] CURRENT OWNER 14/04/2026"])
     assert source_fingerprint(content, a) != source_fingerprint(content, b)  # one owner's name changed
-    report = {**one, **ownership_fields(status, summary, None, source_fingerprint(content, pdf(ROWS)),
+    report = {**one, **ownership_fields(status, summary, None, source_fingerprint(content, doc),
                                         stored_digest(one["callback_payload"], one["pdf_b64"]))}
     assert not needs_ownership(report)  # stamped: not read again
     assert needs_ownership({**report, "pdf_b64": two["pdf_b64"]})  # the stored form changed: checked again
