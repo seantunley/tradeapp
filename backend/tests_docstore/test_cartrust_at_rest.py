@@ -530,3 +530,46 @@ def test_a_certificate_retry_is_fenced_on_its_lease_and_records_what_it_wrote(mo
     assert r["gave up"] == (200, "gave_up")
     assert r["lease lost"] == (503, False)
     assert r["void"] == ("void", False)
+
+
+def test_one_size_limit_for_sealed_pdfs_up_to_the_download_cap():
+    """Fourth review of #472: the download cap, the reader, the route and the migration share one size source. A PDF
+    at the 10 MiB cap, sealed, opens everywhere; one just over it is refused everywhere."""
+    from core import field_crypto
+    from routes import cartrust, cartrust_reports
+    from services import cartrust_ownership, cartrust_store as store
+    assert cartrust.CARTRUST_PDF_MAX_BYTES == cartrust_ownership.MAX_PDF_BYTES == store.MAX_PDF_BYTES
+    assert cartrust_reports.MAX_PDF_B64 == store.MAX_PDF_B64 and cartrust_reports.MAX_SEALED_PDF == store.MAX_SEALED_PDF
+    for size, ok in ((store.MAX_PDF_BYTES, True), (store.MAX_PDF_BYTES - 1, True), (store.MAX_PDF_BYTES + 3, False)):
+        raw = b"%PDF" + b"\0" * (size - 4)
+        sealed = store.seal_pdf(base64.b64encode(raw).decode(), field_crypto.CARTRUST_PDF)
+        assert (len(sealed) <= store.MAX_SEALED_PDF) is ok, size
+        assert store._opens_as_pdf_b64(sealed, field_crypto.CARTRUST_PDF) is ok, size
+        assert (cartrust_reports._decode(sealed) == raw) is ok, size
+
+
+def test_metadata_only_callbacks_are_valid_and_the_migration_reaches_clean(monkeypatch):
+    """Fourth review of #472: a callback (or quarantined one) that holds only safe metadata, or nothing, is already as
+    it should be: never rewritten, never counted, so repeated passes reach a verified clean pass."""
+    async def scenario(api, tokens, db):
+        from services import cartrust_store as store
+        monkeypatch.setattr(store, "CLEAN_PASS_AFTER_S", 0)
+        await db.submissions.insert_many([
+            {"id": "md-1", "reports": {"kredo_cartrust": {"status": "failed",
+                                                         "callback_payload": {"client_guid": "g-1", "status": "failed"}}}},
+            {"id": "md-2", "reports": {"kredo_cartrust": {"status": "failed", "callback_payload": {}}}}])
+        await db.cartrust_unmatched_callbacks.insert_one({"id": "qm-1", "payload": {"client_guid": "g-2"}})
+        passes = []
+        for _ in range(4):
+            state = await asyncio.wait_for(store.migrate_step(db, max_records=50), 30)
+            passes.append((state.get("last_pass") or {}).get("changed"))
+            if state.get("done"):
+                break
+        stored = ((await db.submissions.find_one({"id": "md-1"}))["reports"]["kredo_cartrust"]["callback_payload"],
+                  (await db.submissions.find_one({"id": "md-2"}))["reports"]["kredo_cartrust"]["callback_payload"],
+                  (await db.cartrust_unmatched_callbacks.find_one({"id": "qm-1"}))["payload"])
+        return state.get("done"), passes, stored
+
+    done, passes, stored = run(monkeypatch, scenario)
+    assert done is True and passes == [0]  # the first pass is already clean and verified
+    assert stored == ({"client_guid": "g-1", "status": "failed"}, {}, {"client_guid": "g-2"})

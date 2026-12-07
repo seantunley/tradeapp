@@ -25,7 +25,7 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
 from core import field_crypto
-from services.cartrust_store import payload_content, seal_payload, seal_pdf, trimmed_ack
+from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, seal_pdf, trimmed_ack
 from core.auth import get_current_user, get_user_flexible
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view
@@ -531,7 +531,7 @@ def _verify_cartrust_signature(
     )
 
 
-CARTRUST_PDF_MAX_BYTES = 10 * 1024 * 1024  # a CarTrust PDF is ~50 KB
+CARTRUST_PDF_MAX_BYTES = MAX_PDF_BYTES  # a CarTrust PDF is ~50 KB; the one size source (services/cartrust_store)
 CARTRUST_PDF_TIMEOUT_S = 30.0  # the whole download
 _PDF_TYPES = {"application/pdf", "application/octet-stream", "binary/octet-stream"}  # S3 sends binary/octet-stream
 _PDF_TRANSPORT: Optional[_httpx.AsyncBaseTransport] = None  # tests put a mock transport here

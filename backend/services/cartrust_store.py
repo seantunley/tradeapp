@@ -56,6 +56,12 @@ LINK_REMOVED = "[link removed]"
 SUMMARY = "cartrust.ownership_summary"
 CONTENT = "cartrust.callback_content"
 MAX_SEALED = 2 * 1024 * 1024  # a sealed callback content at the callback's own cap (1 MB), with room: not opened if longer
+# A supplier PDF (the report or the certificate): the one size source for the download (routes/cartrust), the reader
+# (services/cartrust_ownership), the route (routes/cartrust_reports._decode) and the migration below.
+MAX_PDF_BYTES = 10 * 1024 * 1024                                  # downloaded, stored and read back at most
+MAX_PDF_B64 = 4 * ((MAX_PDF_BYTES + 2) // 3)                      # its base64, as stored
+# Sealed by field_crypto: "fe1:" + 8-character key id + ":" + base64 of (12-byte nonce + text + 16-byte tag).
+MAX_SEALED_PDF = len(field_crypto.PREFIX) + 1 + 8 + 1 + 4 * ((MAX_PDF_B64 + 28 + 2) // 3)
 
 
 def _safe(key: Any, value: Any) -> bool:
@@ -192,7 +198,6 @@ STEP_RECORDS = 200  # records looked at per step, at most
 RENEW_EVERY = 20    # records between lease renewals while only reading
 PASS_PAUSE_S = 5.0  # between the background runner's steps
 MAX_INVALID_LISTED = 200
-MAX_SEALED_PDF = 16 * 1024 * 1024  # a sealed PDF at the 10 MB cap (base64 twice, with room)
 REMEDY = ("restore the FIELD_ENCRYPTION_KEY that sealed it (listed keys open old values), or order the report again, "
           "or delete the record; then the next pass verifies it")
 _SEALED_FIELDS = (("pdf_b64", field_crypto.CARTRUST_PDF), ("certificate_b64", field_crypto.CARTRUST_CERT))
@@ -230,7 +235,9 @@ def report_changes(report: dict) -> tuple[dict, list, int]:
     if cb is not None and not isinstance(cb, dict):
         invalid += 1  # a payload that isn't an object at all
     elif isinstance(cb, dict) and "sealed" not in cb:
-        sets["callback_payload"] = seal_payload(cb)
+        sealed_cb = seal_payload(cb)
+        if sealed_cb != cb:  # metadata only (or empty) is already as it should be: nothing to do, every pass
+            sets["callback_payload"] = sealed_cb
     elif isinstance(cb, dict) and not envelope_ok(cb):
         # A sealed value beside unexpected plain fields: opened and sealed again properly, if it opens.
         if _opens_as_content(cb.get("sealed")):
@@ -281,7 +288,8 @@ def _doc_changes(coll: Optional[str], doc: dict) -> tuple[dict, int]:
         if not isinstance(cb, dict):
             return {}, 1
         if "sealed" not in cb:
-            return {"payload": seal_payload(cb)}, 0
+            sealed_cb = seal_payload(cb)
+            return ({"payload": sealed_cb} if sealed_cb != cb else {}), 0  # metadata only: as it should be
         if envelope_ok(cb) and _opens_as_content(cb["sealed"]):
             return {}, 0
         if _opens_as_content(cb.get("sealed")):  # sealed, beside extra plain fields: sealed again properly
@@ -364,9 +372,9 @@ async def _change_one(db, me: str, generation: int, coll: str, doc_id: str) -> s
             return "unchanged"
         sets = {k: v for k, v in changes.items() if v is not _UNSET}
         unsets = {k: "" for k, v in changes.items() if v is _UNSET}
-        await db[coll].update_one({"_id": doc["_id"]}, {**({"$set": sets} if sets else {}),
-                                                         **({"$unset": unsets} if unsets else {})})
-        return "changed"
+        res = await db[coll].update_one({"_id": doc["_id"]}, {**({"$set": sets} if sets else {}),
+                                                               **({"$unset": unsets} if unsets else {})})
+        return "changed" if res.modified_count else "unchanged"  # only a real modification counts
 
 
 async def migrate_step(db, max_records: int = STEP_RECORDS) -> dict:

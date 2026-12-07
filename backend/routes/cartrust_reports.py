@@ -14,7 +14,7 @@ from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VER
                                          ownership_fields)
 
 from core import field_crypto
-from services.cartrust_store import payload_content
+from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
 from core.cover_view import ownership_report_view
@@ -190,14 +190,12 @@ def start_ownership_rederive(background: set) -> None:
 RENDER_SLOTS = 2
 RENDER_TIMEOUT_S = 45
 _render_slots = threading.BoundedSemaphore(RENDER_SLOTS)
-MAX_PDF_B64 = MAX_PDF_BYTES * 4 // 3 + 4  # the stored base64 of a PDF at the limit; longer is not decoded
 NO_STORE = {"Cache-Control": "private, no-store", "Pragma": "no-cache"}
 REPORT_BUSY = "Ownership reports are busy just now. Please try again in a minute."
 REPORT_FAILED = "The ownership report could not be built. Please try again; if it keeps failing, contact TradeAPP."
 REPORT_EMPTY = "This ownership report holds no readable information, so it can't be shown. Please contact TradeAPP."
 
 
-MAX_SEALED_PDF = MAX_PDF_B64 * 4 // 3 + 128  # a sealed PDF at the limit (field_crypto adds base64 and a header)
 
 
 def _decode(b64: Any, field: str = field_crypto.CARTRUST_PDF) -> Optional[bytes]:
