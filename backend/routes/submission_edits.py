@@ -429,6 +429,8 @@ async def patch_submission_identity(
     for f in ("vin", "engine_number", "license_number"):
         if f in update:
             guard[f] = {"$in": [None, "", "TBC", "tbc"]}
+    if "vin" in update:  # or still the unknown VIN read above, e.g. a spaced "t b c" (#456)
+        guard["vin"]["$in"].append(sub.get("vin"))
     res = await db.submissions.update_one(guard, {"$set": update, "$push": {"license_disk_history": history_entry}})
     if res.matched_count == 0:
         raise HTTPException(409, "These details were just set by someone else. Refresh to see them.")
