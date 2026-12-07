@@ -18,7 +18,7 @@
 
 export const COVER_OFFER_TERMS_TITLE = "Subject to View Cover Offer";
 export const COVER_OFFER_TERMS_SUBTITLE = "TradeAPP — Terms & Conditions";
-export const COVER_OFFER_TERMS_LAST_REV = "December 2026";
+export const COVER_OFFER_TERMS_LAST_REV = "November 2026";
 
 export type TermsSection = {
   n: string;              // section number ("1", "2", …) — kept as a string for "5.1", "7.2" etc.
@@ -308,13 +308,13 @@ export const COVER_OFFER_TERMS_SECTIONS: TermsSection[] = [
   },
   {
     n: "14",
-    heading: "Cover Validity",
+    heading: "Cover Validity and Expiry",
     paragraphs: [
-      "A Cover Price does not expire. It remains open until the outcome of the vehicle is recorded on the TradeAPP platform, unless it is revised or withdrawn in terms of these Terms and Conditions.",
-      "All documentation required by TradeAPP must be supplied within the reasonable period stipulated by TradeAPP when the documentation is requested.",
+      "Every Cover Price will have a stated validity or expiry date.",
+      "All documentation required by TradeAPP must be supplied on or before the expiry date of the Cover.",
       "The vehicle must also remain materially in the same condition as described during the valuation period.",
-      "If the required documentation has not been received by TradeAPP within that period, TradeAPP may withdraw the Cover unless TradeAPP agrees in writing to extend the period.",
-      "Any reinstatement of a withdrawn Cover may be subject to a fresh valuation and/or revised Cover Price.",
+      "If the required documentation has not been received by TradeAPP before expiry, the Cover will automatically lapse unless TradeAPP agrees in writing to extend or reinstate it.",
+      "Any extension, renewal or reinstatement may be subject to a fresh valuation and/or revised Cover Price.",
     ],
   },
   {

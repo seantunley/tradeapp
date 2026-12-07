@@ -133,7 +133,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           {x.covers.length ? (
             <DTable label="Covers on this car, highest first" columns={columns} rows={x.covers} rowKey={(c) => c.id} testID="covers" />
           ) : (
-            <Panel title="Covers"><Text style={sand}>No covers yet. Dealers in the network will see this vehicle and place covers without seeing each other's.</Text></Panel>
+            <Panel title="Covers"><Text style={sand}>{"No covers yet. Dealers in the network will see this vehicle and place covers without seeing each other's."}</Text></Panel>
           )}
         </Main>
         <Rail width={width >= 1280 ? 440 : 400}>

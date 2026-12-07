@@ -12,10 +12,20 @@ from core.config import logger
 VENDOR_DOWN = "This vehicle information couldn't be fetched just now. Try again in a moment."
 
 
-def _kredo_502(e: KredoAPIError) -> HTTPException:
+def log_supplier_failure(operation: str, status, ref: Optional[str] = None) -> None:
+    """One bounded log line for a supplier failure: what we asked, its HTTP status and our own id. Never the
+    supplier's message, body or exception text (#511 review): those can carry its name, personal data or secrets."""
+    try:
+        code = int(status)
+    except (TypeError, ValueError):
+        code = 0
+    logger.warning("supplier_failed op=%s status=%d ref=%s", operation[:40], code, str(ref or "-")[:64])
+
+
+def _kredo_502(e: KredoAPIError, operation: str, ref: Optional[str] = None) -> HTTPException:
     """Map a KredoAPIError to a 502. Dealers reach these routes, so the reply never names the supplier nor carries
-    its text (owner's rule, 5 December 2026, #511); the supplier's status and message stay in the log."""
-    logger.warning("Kredo request failed (status %s): %s", e.upstream_status, e)
+    its text (owner's rule, 5 December 2026, #511)."""
+    log_supplier_failure(operation, e.upstream_status, ref)
     return HTTPException(status_code=502, detail=VENDOR_DOWN)
 
 

@@ -153,7 +153,7 @@ async def kredo_vin_history(
     try:
         raw = await get_kredo_client().vin_history(vin)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "vin_history", payload.submission_id) from e
     normalised = _normalise_vin_history(raw)
     now = now_utc()
 
