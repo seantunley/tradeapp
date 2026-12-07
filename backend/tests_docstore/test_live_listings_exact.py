@@ -86,6 +86,13 @@ def test_trim_and_attributes_are_read_from_the_advert():
     assert ll.trim("2.0BiTurbo Double Cab 4x4 Wildtrak Auto", "Ford", "Ranger")[1] == ours
     assert ll.trim("2.0 Bi-Turbo Wildtrak 4x4 D/C", "Ford", "Ranger")[1] == ours
     assert ll.trim("2.0SiT Double Cab Hi-Rider XLT", "Ford", "Ranger")[1] != ours        # another trim stays apart
+    # As AutoTrader writes them (checked 7 Dec): no space before Bi-Turbo; Hi-Rider is a drive (4x2), not a trim word.
+    assert ll.trim("2.0Bi-Turbo Double Cab Hi-Rider Wildtrak", "Ford", "Ranger")[1] == ours
+    assert ll.attributes("2.0Bi-Turbo Double Cab Hi-Rider Wildtrak")["drive"] == "4x2"
+    # AllGrip is Suzuki's 4x4 system: "1.5 GLX AllGrip" is a GLX (4x4); "AllGrip Pro" keeps Pro, another trim.
+    assert ll.trim("1.5 GLX AllGrip", "Suzuki", "Jimny")[1] == ll.trim("JIMNY 1.5 GLX", "Suzuki", "Jimny")[1] == "1.5 glx"
+    assert ll.attributes("1.5 GLX Allgrip 5-door Manual")["drive"] == "4x4"
+    assert not ll.matches_derivative("1.5 GLX AllGrip Pro", "1.5 GLX")
 
 
 def test_gl_never_matches_glx():

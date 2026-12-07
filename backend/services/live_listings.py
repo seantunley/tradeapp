@@ -370,7 +370,9 @@ def _rx(pattern: str) -> re.Pattern:
 # numeral only II to IX without V: I, V and X are trim letters). The first pattern that matches in a text wins.
 _ATTRS: dict[str, tuple[tuple[re.Pattern, str], ...]] = {
     "generation": ((_rx(rf"(?:gen(?:eration)?|mk|mark)[\s.-]*{_NUM}"), "gen"), (_rx(r"(ii|iii|iv|vi|vii|viii|ix)"), "gen")),
-    "drive": ((_rx(r"4x4|4wd|awd"), "4x4"), (_rx(r"4x2|2wd|fwd|rwd"), "4x2")),
+    # AllGrip is Suzuki's name for its 4x4 system ("1.5 GLX AllGrip" is a GLX 4x4; "AllGrip Pro" keeps "Pro" as a trim
+    # word); Hi-Rider is Ford's raised 4x2 (#518).
+    "drive": ((_rx(r"4x4|4wd|awd|all[\s-]?grip"), "4x4"), (_rx(r"4x2|2wd|fwd|rwd|hi[\s-]?rider"), "4x2")),
     "body_type": ((_rx(r"d/?cab|d/c|dc|double[\s-]?cab"), "Double cab"), (_rx(r"s/?cab|s/c|sc|single[\s-]?cab"), "Single cab"),
                   (_rx(r"[ex]/?cab|ext(?:ended)?[\s-]?cab|xtra[\s-]?cab|super[\s-]?cab|club[\s-]?cab|king[\s-]?cab"),
                    "Extended cab"),
@@ -411,7 +413,7 @@ def trim(variant: str, make: str = "", model: str = "") -> tuple[str, str]:
     # The catalogue and the sites write the same car differently (#518): "2.0D BI-TURBO WILDTRAK A/T P/U D/C" is the
     # site's "2.0BiTurbo Double Cab Wildtrak". Bi-turbo is one word; P/U (pick-up) is a body, not a trim word; the D
     # of "2.0D" is the fuel, read apart, so the engine size is 2.0.
-    text = re.sub(r"\bbi[\s-]?turbo\b", "BiTurbo", text, flags=re.I)
+    text = re.sub(r"(?<![A-Za-z])bi[\s-]?turbo\b", " BiTurbo", text, flags=re.I)  # also "2.0Bi-Turbo"
     text = re.sub(r"\bp/u\b|\bpick[\s-]?up\b", " ", text, flags=re.I)
     text = re.sub(r"\b(\d\.\d)[Dd]\b", r"\1", text)
     for specs in _ATTRS.values():  # read as attributes (attributes()), never dropped unread
