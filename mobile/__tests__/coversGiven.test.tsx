@@ -36,16 +36,42 @@ describe("Covers I gave", () => {
     expect(screen.getByText("Accepted")).toBeTruthy();
     expect(screen.getByText("Closed")).toBeTruthy();
 
-    await act(async () => { fireEvent.press(screen.getByTestId("covers-given-more")); });
+    await fireEvent.press(screen.getByTestId("covers-given-more"));
     expect(mockApiFetch).toHaveBeenLastCalledWith("/api/cover/mine?all=1&page=1&limit=50");
     expect(screen.getByText("Expired")).toBeTruthy();
     expect(screen.getByText("Declined by the dealer")).toBeTruthy();
     expect(screen.queryByTestId("covers-given-more")).toBeNull(); // the last page
 
     for (const id of ["a", "c", "e", "d"]) {
-      fireEvent.press(screen.getByTestId(`given-${id}`));
+      await fireEvent.press(screen.getByTestId(`given-${id}`));
       expect(mockPush).toHaveBeenLastCalledWith(`/cover/${id}`);
     }
+  });
+
+  it("retries the page that failed, drops a cover already held, and starts afresh for another user", async () => {
+    mockApiFetch.mockReset();
+    mockApiFetch
+      .mockResolvedValueOnce({ submissions: [row("a", "accepted")], has_more: true })
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockResolvedValueOnce({ submissions: [row("a", "accepted"), row("e", "expired")], has_more: false });
+    const view = await render(<CoversGiven />);
+    await act(async () => {});
+    await fireEvent.press(screen.getByTestId("covers-given-more"));
+    expect(screen.getByText("Network down")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("covers-given-retry"));
+    expect(mockApiFetch.mock.calls.map((c) => c[0])).toEqual([
+      "/api/cover/mine?all=1&page=0&limit=50", "/api/cover/mine?all=1&page=1&limit=50",
+      "/api/cover/mine?all=1&page=1&limit=50"]); // the failed page again, not one worked out from the rows
+    expect(screen.getAllByTestId("given-a").length).toBe(1); // repeated on the next page: held once
+    expect(screen.getByText("Expired")).toBeTruthy();
+
+    mockUser = { id: "uz", is_cover_agent: true };
+    mockApiFetch.mockResolvedValueOnce({ submissions: [row("z", "closed")], has_more: false });
+    await view.rerender(<CoversGiven />);
+    await act(async () => {});
+    expect(screen.queryByTestId("given-a")).toBeNull(); // nothing of the previous user's list
+    expect(screen.getByTestId("given-z")).toBeTruthy();
+    mockUser = { id: "ua", is_cover_agent: true };
   });
 
   it("isn't shown to a dealer who doesn't give covers", async () => {

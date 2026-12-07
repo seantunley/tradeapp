@@ -1,10 +1,12 @@
 /**
  * "Covers I gave" (#461, #464 review): every cover this dealer gave, newest first, with what became of it, on History
  * (both layouts), so the full record stays reachable now that Given lists only standing covers. A page of 50 at a time
- * from /api/cover/mine?all=1, with "Load more". Each row opens the car. Shown only to cover agents; it starts afresh
- * when the user or acting dealership changes.
+ * from /api/cover/mine?all=1, with "Load more". Each row opens the car. Shown only to cover agents.
+ *
+ * Keyed by user and acting dealership: a change mounts a fresh list, so no row of the old scope survives, and an
+ * answer arriving after it is dropped (the list it was for has unmounted).
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -29,49 +31,61 @@ export function givenOutcome(status?: string | null) {
   }
 }
 
+const coverKey = (s: any) => s?.my_cover?.id ?? s?.id;
+
+/** Page `p` appended to the rows held, once per cover. ponytail: offset pages can repeat or skip a cover given while
+ *  the list is open; this drops repeats; a cursor (created_at + id) is the upgrade if a skip ever matters. */
+export function appendPage(held: any[], page: any[]) {
+  const seen = new Set(held.map(coverKey));
+  return [...held, ...page.filter((s) => !seen.has(coverKey(s)))];
+}
+
+const fetchPage = (p: number): Promise<any> => apiFetch(`/api/cover/mine?all=1&page=${p}&limit=${GIVEN_PAGE}`);
+
 export function CoversGiven() {
-  const t = useTokens();
-  const router = useRouter();
   const { user } = useAuth();
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? (user as any)?.is_pricing_agent);
-  const [rows, setRows] = useState<any[]>([]);
-  const [page, setPage] = useState(0);
-  const [more, setMore] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = useRef(0); // bumped on a scope change: an older page's answer is dropped
+  return agent ? <GivenList key={`${user?.id ?? ""}|${acting ?? ""}`} /> : null;
+}
 
-  const load = useCallback(async (p: number) => {
-    const mine = run.current;
+function GivenList() {
+  const t = useTokens();
+  const router = useRouter();
+  const [rows, setRows] = useState<any[]>([]);
+  const [page, setPage] = useState(-1); // the last page held
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(true); // the first page is on its way from mount
+  const [failed, setFailed] = useState<{ page: number; message: string } | null>(null);
+  const live = useRef(true);
+
+  const settle = (p: number, r: any) => {
+    setRows((held) => appendPage(p === 0 ? [] : held, r?.submissions ?? []));
+    setPage(p);
+    setMore(!!r?.has_more);
+    setBusy(false);
+  };
+  const fail = (p: number, e: any) => {
+    setFailed({ page: p, message: e?.message || "Couldn't load your covers" });
+    setBusy(false);
+  };
+  const load = (p: number) => {
     setBusy(true);
-    setError(null);
-    try {
-      const r: any = await apiFetch(`/api/cover/mine?all=1&page=${p}&limit=${GIVEN_PAGE}`);
-      if (mine !== run.current) return;
-      setRows((prev) => (p === 0 ? r?.submissions ?? [] : [...prev, ...(r?.submissions ?? [])]));
-      setPage(p);
-      setMore(!!r?.has_more);
-    } catch (e: any) {
-      if (mine === run.current) setError(e?.message || "Couldn't load your covers");
-    } finally {
-      if (mine === run.current) setBusy(false);
-    }
-  }, []);
+    setFailed(null);
+    fetchPage(p).then((r) => { if (live.current) settle(p, r); }, (e) => { if (live.current) fail(p, e); });
+  };
 
   useEffect(() => {
-    run.current += 1;
-    setRows([]);
-    setMore(false);
-    if (agent) void load(0);
-  }, [agent, user?.id, acting, load]);
+    live.current = true;
+    fetchPage(0).then((r) => { if (live.current) settle(0, r); }, (e) => { if (live.current) fail(0, e); });
+    return () => { live.current = false; };
+  }, []);
 
-  if (!agent) return null;
   return (
     <View style={{ gap: 10 }} testID="covers-given">
       <Text style={[heading(600), { fontSize: 22, color: t.text }]}>Covers I gave</Text>
       {rows.map((s) => (
-        <Pressable key={s.id} onPress={() => router.push(`/cover/${s.id}` as never)} testID={`given-${s.id}`}
+        <Pressable key={coverKey(s)} onPress={() => router.push(`/cover/${s.id}` as never)} testID={`given-${s.id}`}
           style={[st.row, { borderColor: t.divider }]}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[heading(600), { fontSize: 16, color: t.text }]}>
@@ -85,17 +99,17 @@ export function CoversGiven() {
           <Tag label={givenOutcome(s.my_cover?.status)} tone={s.my_cover?.status === "accepted" ? "white" : "neutral"} />
         </Pressable>
       ))}
-      {!busy && !error && rows.length === 0 ? (
-        <Text style={[body(400), { fontSize: 13, color: t.muted }]}>You haven't given a cover yet.</Text>
+      {!busy && !failed && rows.length === 0 ? (
+        <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{"You haven't given a cover yet."}</Text>
       ) : null}
-      {error ? (
+      {failed ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Text style={[body(400), { flex: 1, fontSize: 13, color: t.text }]}>{error}</Text>
-          <Btn label="Retry" onPress={() => void load(rows.length ? page + 1 : 0)} testID="covers-given-retry" />
+          <Text style={[body(400), { flex: 1, fontSize: 13, color: t.text }]}>{failed.message}</Text>
+          <Btn label="Retry" onPress={() => load(failed.page)} disabled={busy} testID="covers-given-retry" />
         </View>
       ) : null}
-      {more && !error ? (
-        <Btn label={busy ? "Loading…" : "Load more"} onPress={() => void load(page + 1)} disabled={busy} testID="covers-given-more" />
+      {more && !failed ? (
+        <Btn label={busy ? "Loading…" : "Load more"} onPress={() => load(page + 1)} disabled={busy} testID="covers-given-more" />
       ) : null}
     </View>
   );
