@@ -137,8 +137,10 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
   return (
     <Panel title="New VIN report" testID="vin-form">
       <Labelled label="VIN" error={err("vin")}>
-        <Field value={v.vin} onChangeText={(x) => v.setVin(x.toUpperCase())} placeholder="Enter VIN" autoCapitalize="characters" autoCorrect={false}
-          maxLength={20} testID="vin-input" style={{ letterSpacing: 1 }} />
+        {/* The VIN is kept exactly as typed or pasted (#457, review on #499): no upper-casing and no length cut here,
+            so the shared rule (utils/vin.ts, in missing()) checks the raw text and the order sends typedVin(raw). */}
+        <Field value={v.vin} onChangeText={v.setVin} placeholder="Enter VIN" autoCapitalize="characters" autoCorrect={false}
+          testID="vin-input" style={{ letterSpacing: 1 }} />
       </Labelled>
       <Btn icon="getCover" label="Scan disc" onPress={v.scan} testID="vin-scan" />
       {desk ? <View style={s.pair}>{plate}{mileage}</View> : <>{plate}{mileage}</>}
