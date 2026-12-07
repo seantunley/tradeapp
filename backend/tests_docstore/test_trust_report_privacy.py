@@ -32,6 +32,10 @@ CARTRUST = {
             {"Description": "Manufacturer", "Information Supplied": "Suzuki", "Information Verified": "Suzuki"},
             {"Description": "Vin or Chassis Number", "Information Supplied": "JSAGJB74V00164500",
              "Information Verified": "MATCH"},
+            # #498: an engine number shows in its own row; an ID or phone put in that row is still hidden.
+            {"Description": "Engine Number", "Information Supplied": "NOT SUPPLIED",
+             "Information Verified": "K15BN1234567"},
+            {"Description": "Engine No", "Information Supplied": ID_2, "Information Verified": PHONE_SPACED},
             {"Description": "Requested by", "Information Supplied": f"Dave, ID {ID_1}, call {PHONE_SPACED}",
              "Information Verified": f"mail {EMAIL} at {STREET}, Sandton"}]},
         "owners": {"heading": "Registered Owners",
@@ -43,6 +47,9 @@ CARTRUST = {
                             ["LISTOWNER", "LM", ID_2, PASSPORT, PHONE_SPACED, EMAIL, STREET, "2023-05-23", "PREVIOUS",
                              ID_3]]},
         "contact": {"heading": "Contact Person", "columns": [], "rows": [[f"Call {PHONE}", ID_2, EMAIL]]},
+        # #498: a column headed "Engine" shows its numbers, one shaped like a passport number included.
+        "microdot": {"heading": "Microdot", "columns": ["Fitted", "Engine", "Note"],
+                     "rows": [{"Fitted": "Yes", "Engine": "ZR7654321", "Note": f"Holder {ID_3}"}]},
         "financial_interest": {"heading": "Financial Interest (Kredo CarTrust)", "columns": ["Description", "Value"],
                                "rows": [{"Description": "Open Account #", "Value": "No"},
                                         {"Description": "Account holder ID", "Value": ID_2},
@@ -90,6 +97,7 @@ REPORTS = [
                                                     "E-mail": EMAIL, "Address": STREET, "Name": "GENERICNAME",
                                                     f"Field {ID_3}": "v"},
                                   f"Notes {PHONE}": [f"Mail {EMAIL}", f"Lives at {STREET}", "VISIBLENOTE"],
+                                  "Vehicle": {"Engine Number": "QR25DE7788990", "Chassis No.": ID_1},
                                   "Scalar": f"ID {ID_2}"}}},
 ]
 
@@ -138,7 +146,8 @@ def test_no_private_value_reaches_the_report_by_any_path(shape):
     for visible in ("TIMELINEOWNER", "SECONDOWNER", "THIRDOWNER", "Current", "Previous", "18 Sep 2024", "23 May 2023",
                     "VISIBLEOWNER", "LISTOWNER", "JQ", "LM", "2024-09-18", "CURRENT", "JSAGJB74V00164500", "MATCH",
                     "Jimny 2021", "Rear Left", "VISIBLEREPAIRER", "SALGS2SE5LA000001", "84089 km",
-                    "Brake fluid", "VISIBLESUMMARY", "GENERICNAME", "VISIBLENOTE", "[hidden]"):
+                    "Brake fluid", "VISIBLESUMMARY", "GENERICNAME", "VISIBLENOTE", "[hidden]",
+                    "K15BN1234567", "ZR7654321", "QR25DE7788990"):  # engine numbers show (#498)
         assert visible in text, visible
     # Supplier names are gone from titles and headings too.
     assert "kredo" not in text.lower() and "cartrust" not in text.lower()

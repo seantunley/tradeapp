@@ -466,19 +466,31 @@ def is_person_section(heading: Any) -> bool:
     return bool(_PERSON_SECTION.search(str(heading or "")))
 
 
-def report_text(value: Any) -> str:
+def is_vehicle_label(label: Any) -> bool:
+    """Is this row label or column header, on its own, the name of a vehicle identifier ("Engine Number", "Engine",
+    "Chassis No.", "VIN", "Registration Number")? Its value is then the vehicle's, in the next cell (#498)."""
+    return _VEHICLE_LABEL.fullmatch(str(label or "").strip()) is not None
+
+
+def report_text(value: Any, vehicle_id: bool = False) -> str:
     """Text from the source report as TradeAPP prints it, on the page and in the PDF metadata: links and the
     vendors' names removed (the rest of the line kept), and owner identifiers and contact details hidden: South
     African ID numbers, passport-like numbers, phone numbers, e-mail addresses and street addresses. The one
-    function for the PDF's text, the callback JSON and the metadata."""
+    function for the PDF's text, the callback JSON and the metadata.
+
+    ``vehicle_id``: the value sits in a cell whose own label is a vehicle identifier's (is_vehicle_label), so it is
+    an engine, chassis, VIN or registration number and must show (owner, 7 Dec 2026; #498). The two shape guesses
+    that an engine number trips (passport-like, any long number) are off for that cell; ID numbers, phones, e-mail
+    and street addresses are still hidden there."""
     from pdf_safety import white_label
     s = re.sub(r"\s+", " ", "" if value is None else str(value)).strip()
     s = _EMAIL.sub(HIDDEN, s)
     s = _URL.sub(" ", s)
     s = _PRIVATE_LABEL.sub(lambda m: m.group(1) + m.group(2) + HIDDEN, s)
-    for pattern in (_SA_ID, _PHONE, _PASSPORT, _STREET):
+    for pattern in (_SA_ID, _PHONE, _STREET) if vehicle_id else (_SA_ID, _PHONE, _PASSPORT, _STREET):
         s = pattern.sub(HIDDEN, s)
-    s = _hide_numbers(s, 7, True)
+    if not vehicle_id:
+        s = _hide_numbers(s, 7, True)
     s = white_label(_BRAND.sub(" ", s))
     s = re.sub(r"\(\s*\)", " ", s)  # "(by <vendor>)" leaves "()"
     s = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", s))
@@ -491,14 +503,14 @@ def has_fact(text: str) -> bool:
     return any(w not in _FILLER for w in re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def cell(value: Any, notes: set) -> str:
+def cell(value: Any, notes: set, vehicle_id: bool = False) -> str:
     """One line or table cell: flattened, cleaned by report_text and cut at MAX_CELL (the report then says so)."""
     if isinstance(value, (list, dict)):
         if len(value) > MAX_COLS:  # a nested list or object is cut too, and the report says so
             notes.add(SHORTENED)
         value = (", ".join(str(v) for v in value[:MAX_COLS]) if isinstance(value, list)
                  else "; ".join(f"{k}: {v}" for k, v in list(value.items())[:MAX_COLS]))
-    s = report_text(value)
+    s = report_text(value, vehicle_id and not isinstance(value, (list, dict)))
     if len(s) > MAX_CELL:
         notes.add(SHORTENED)
         s = s[:MAX_CELL - 1].rstrip() + "…"
@@ -647,8 +659,13 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
             else:
                 vals = [r]
             cells_left -= len(vals)
+            # A row labelled "Engine Number" in its first cell, or a column headed "Engine": the other cells hold
+            # the vehicle's own number, which shows (#498). Never in a person's section.
+            row_label = not person and len(vals) > 1 and is_vehicle_label(vals[0])
+            vehicle = [not person and (row_label and i > 0 or i < len(raw_cols) and is_vehicle_label(raw_cols[i]))
+                       for i in range(len(vals))]
             vals = [HIDDEN if v not in (None, "") and (private[i] if i < len(private) else person)
-                    else _hide_numbers(cell(v, notes), 5, False) if person else cell(v, notes)
+                    else _hide_numbers(cell(v, notes), 5, False) if person else cell(v, notes, vehicle[i])
                     for i, v in enumerate(vals)]
             if any(vals):
                 data.append(vals)

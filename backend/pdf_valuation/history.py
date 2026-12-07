@@ -13,7 +13,9 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import PageBreak, Paragraph, Spacer
 
 from core.pdf_support import _fmt_zar
-from services.cartrust_ownership import HIDDEN, SHORTENED, _PRIVATE_FIELD, cell, has_fact, person_text
+from services.cartrust_ownership import (
+    HIDDEN, SHORTENED, _PRIVATE_FIELD, cell, has_fact, is_vehicle_label, person_text,
+)
 from .theme import (
     CONTENT_W_MM, MUTED, body, bullet, data_table, esc, fmt_date, fmt_datetime, kv_table, page_title, section, small,
     subhead, val_style,
@@ -48,7 +50,9 @@ def _bounded(items, limit: int, notes: set) -> list:
 
 def _field(label, value, notes: set) -> str:
     """A labelled value: hidden whole when the label names an identifier or contact detail."""
-    return HIDDEN if value not in (None, "") and _PRIVATE_FIELD.search(str(label)) else cell(value, notes)
+    if value not in (None, "") and _PRIVATE_FIELD.search(str(label)):
+        return HIDDEN
+    return cell(value, notes, is_vehicle_label(label))  # an "Engine Number" row shows its number (#498)
 
 
 def notes_block(notes: set) -> list:
