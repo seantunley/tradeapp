@@ -1,4 +1,4 @@
-"""Checks for the PR #486 review fixes: off-feed car read-only, demo label on every route, contact actions inert.
+"""Checks for the PR #486 review fixes: every route renders, off-feed car read-only, contact actions inert.
 Usage: python review_check.py [base-url]   (default http://127.0.0.1:8765/)"""
 import sys
 from playwright.sync_api import sync_playwright
@@ -13,7 +13,7 @@ with sync_playwright() as p:
         pg.goto(BASE + "?demo#signin"); pg.evaluate("localStorage.clear()")
         for r in ROUTES:
             pg.goto(BASE + "?demo#" + r); pg.wait_for_timeout(350)
-            if not pg.locator(".demo-flag").is_visible(): bad.append(f"{w} #{r}: no prototype label")
+            if not pg.locator("#view").inner_text().strip(): bad.append(f"{w} #{r}: empty screen")
         # off-feed car: not in Waiting, read-only in Given and on its detail page
         pg.goto(BASE + "?demo#give"); pg.wait_for_timeout(500)
         if "SUZUKI SWIFT 1.2 GL" in pg.inner_text("#view").upper().replace("GLX", ""): bad.append(f"{w}: off-feed car still in Waiting")
@@ -32,3 +32,4 @@ with sync_playwright() as p:
         pg.close()
     b.close()
 print("PROBLEMS:", bad) if bad else print("No problems.")
+sys.exit(1 if bad else 0)

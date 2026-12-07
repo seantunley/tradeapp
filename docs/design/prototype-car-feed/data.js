@@ -27,7 +27,7 @@ function seed() {
     v: 3,
     session: false,
     me: {
-      first: "Dave", last: "Naidoo", email: "dave@northcliffmotors.co.za", phone: "082 555 0142",
+      first: "Dave", last: "Naidoo", email: "dave@northcliff.example.com", phone: "082 555 0142",
       title: "Used car manager", role: "Manager · gives cover", dealership: "Northcliff Motors",
       company: "Northcliff Motors (Pty) Ltd", vat: "4120 238 776", contact: "", website: "",
       street: "14 Beyers Naudé Dr", suburb: "Northcliff", city: "Johannesburg", postcode: "2195",

@@ -227,7 +227,7 @@ A near-black, slightly cool ladder of grounds, a warm sand for secondary text, w
 - **Warm Paper** (paper): long-form reading text. It's used for the lead paragraph style (18px, at most 56ch) on the Submitted confirmation, for the Why TradeAPP story and for the privacy policy. It's softer than white for running paragraphs.
 
 ### Tertiary (status only)
-- **Closing Amber** (amber): a decision is due within hours. It's used on "Ready to sell" tags only when a cover closes within 24 hours, urgent closing times and the default callout tint (12% alpha).
+- **Closing Amber** (amber): a decision is due within hours. It's used when a car you can give cover on leaves the live feed within 24 hours (covers themselves never close on a timer, #454), urgent times and the default callout tint (12% alpha).
 - **Placed Green** (green): something done or accepted. It's used on the confirmed Place cover glyph, the green tag and the ok callout tint (12% alpha).
 - **Lapse Red** (red): errors and destructive actions. It's used on field errors and invalid-field strokes, the danger button outline, the red tag and danger section headings.
 

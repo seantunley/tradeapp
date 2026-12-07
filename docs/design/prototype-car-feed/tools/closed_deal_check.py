@@ -21,3 +21,4 @@ with sync_playwright() as p:
         pg.close()
     b.close()
 print("PROBLEMS:", bad) if bad else print("No problems.")
+sys.exit(1 if bad else 0)

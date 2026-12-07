@@ -15,7 +15,7 @@ Screens (all dealer screens, owner 6 Dec 2026): Sign in, Request access, Forgot 
 
 THESIS: Give cover is a full-screen car feed: one car owns the screen, the next is one flick away, and placing a blind cover is a thumb on the right rail. Refuses the category default of a table of cars with a modal form.
 
-OWN-WORLD: Void #0A0A0A and ink #121316 grounds, slate #1E2026 surfaces, fog #5A6472 lines, sand #C7B9A6 secondary text, white as the only interface colour; amber #FFB86B for covers closing within a day, red #FF6B6B for lapsed. Antonio condensed caps for display and figures; Schibsted Grotesk for body (replaced Inter on the owner's 6 Dec 2026 no-AI-slop directive). Type scale: text 12/14/16/18, display 24/40/64/96. Glyph buttons are 52px outlined circles; engaged fills white.
+OWN-WORLD: Void #0A0A0A and ink #121316 grounds, slate #1E2026 surfaces, fog #5A6472 lines, sand #C7B9A6 secondary text, white as the only interface colour; amber #FFB86B for a car leaving the live feed within a day (covers have no timer, #454), red #FF6B6B for errors and destructive actions. Antonio condensed caps for display and figures; Schibsted Grotesk for body (replaced Inter on the owner's 6 Dec 2026 no-AI-slop directive). Type scale: text 12/14/16/18, display 24/40/64/96. Glyph buttons are 52px outlined circles; engaged fills white.
 
 STORY: The dealer sees at once which of their cars need a decision, scans a disc in one tap, and flicks through cars waiting for cover, placing a blind number without leaving the feed. They trust the numbers because TransUnion trade and retail sit beside every car.
 

@@ -72,9 +72,9 @@ function err(form, msg) { const e = $("[data-err]", form); if (e) { e.textConten
 function vSignin() {
   return `<section class="si"><div class="si-photo"><div class="photo" style="${ph("hilux")}"></div><div class="scrim"></div>
     <div class="brand"><span class="logo"><img src="assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeApp" width="139" height="24"></span><h1>Get cover.<br>Give cover.</h1></div></div>
-    <form class="si-form" data-form="signin" novalidate>
-      ${field("Email", "em", S.me.email, 'type="email" autocomplete="username"')}
-      <div class="field"><label for="pw">Password</label><div class="input"><input id="pw" type="password" autocomplete="current-password" value="Trade1234"><button type="button" data-act="showpw" aria-label="Show password">${icon("eye")}</button></div></div>
+    <form class="si-form" data-form="signin" novalidate autocomplete="off">
+      ${field("Email", "em", S.me.email, 'type="email" autocomplete="off" data-1p-ignore data-lpignore="true"')}
+      <div class="field"><label for="pw">Password</label><div class="input"><input id="pw" type="password" autocomplete="off" data-1p-ignore data-lpignore="true" value="sample-only"><button type="button" data-act="showpw" aria-label="Show password">${icon("eye")}</button></div></div>
       <p class="hint err" role="alert" data-err hidden></p>
       <button class="btn primary block" type="submit">Sign in</button>
       <button class="btn ghost block" type="button" data-act="passkey">${icon("key")}Use Face ID / passkey</button>
@@ -94,7 +94,7 @@ function vRequest() {
     <form class="panel" data-form="request" novalidate>
       <div class="grid2">${field("First name", "rq-f", "", 'autocomplete="given-name"')}${field("Surname", "rq-s", "", 'autocomplete="family-name"')}</div>
       ${field("Dealership name", "rq-d", "", 'placeholder="As registered" autocomplete="organization"')}
-      <div class="grid2">${field("Work email", "rq-e", "", 'type="email" placeholder="you@dealer.co.za" autocomplete="email"')}${field("Mobile", "rq-m", "", 'type="tel" inputmode="tel" placeholder="082 000 0000" autocomplete="tel"')}</div>
+      <div class="grid2">${field("Work email", "rq-e", "", 'type="email" placeholder="you@example.com" autocomplete="off" data-1p-ignore data-lpignore="true"')}${field("Mobile", "rq-m", "", 'type="tel" inputmode="tel" placeholder="082 000 0000" autocomplete="tel"')}</div>
       <div class="grid2">${select("Province", "rq-p", PROVINCES, "Gauteng")}${select("Your role", "rq-r", ["Dealer principal", "Used car manager", "Sales executive"], "Dealer principal")}</div>
       ${field("Referral code (optional)", "rq-c", "", 'autocomplete="off"')}
       <p class="hint err" role="alert" data-err hidden></p>
@@ -108,7 +108,7 @@ function vForgot() {
     <div style="margin-top:24px;display:flex;gap:10px;flex-wrap:wrap"><a class="btn primary" href="#signin">Back to sign in</a><button class="btn ghost" data-act="resend">Send it again</button></div></section>`;
   return `${pubbar()}<section class="wrap page" style="max-width:600px;padding-top:56px">${backTo("#signin", "Sign in")}<h1 class="h1" style="margin-top:8px">Reset your password</h1>
     <p class="sub">Enter the email you sign in with. We'll send a link to choose a new password.</p>
-    <form data-form="forgot" novalidate style="display:grid;gap:14px;margin-top:20px">${field("Email", "fg-e", S.me.email, 'type="email" autocomplete="username"')}
+    <form data-form="forgot" novalidate style="display:grid;gap:14px;margin-top:20px">${field("Email", "fg-e", S.me.email, 'type="email" autocomplete="off" data-1p-ignore data-lpignore="true"')}
     <p class="hint err" role="alert" data-err hidden></p><button class="btn primary" type="submit">Send reset link</button></form></section>`;
 }
 function vWhy() {
@@ -874,7 +874,7 @@ function vProfile() {
       <section class="panel" id="p-security"><h2>Sign-in security</h2><ul class="rows"><li><span>Password</span><button class="btn ghost sm" data-act="pwsheet">Change</button></li>
         <li><div>Passkeys<div class="sand small">${S.passkeys.length ? S.passkeys.map(p => esc(p)).join(", ") : "No passkeys yet"}</div></div>${S.passkeys.length ? `<button class="btn ghost sm" data-act="passkeydel">Remove</button>` : `<button class="btn ghost sm" data-act="passkeyadd">Add passkey</button>`}</li>
         <li><div>Authenticator app<div class="sand small">${S.mfa ? "On · 6-digit code at sign-in" : "6-digit code at sign-in"}</div></div>${S.mfa ? `<button class="btn ghost sm" data-act="mfaoff">Turn off</button>` : `<button class="btn ghost sm" data-act="mfasheet">Set up</button>`}</li></ul></section>
-      <section class="panel" id="p-notify"><h2>Notifications</h2><ul class="rows">${[["newCover", "New cover on my vehicles"], ["waiting", "Vehicles waiting for my cover"], ["closing", "A cover on my vehicle is about to close"], ["weekly", "Weekly trading summary"]].map(([k, l]) => `<li><span id="nt-${k}">${l}</span><button class="toggle" role="switch" aria-checked="${S.notify[k]}" aria-labelledby="nt-${k}" data-act="notify" data-v="${k}"></button></li>`).join("")}</ul></section>
+      <section class="panel" id="p-notify"><h2>Notifications</h2><ul class="rows">${[["newCover", "New cover on my vehicles"], ["waiting", "Vehicles waiting for my cover"], ["closing", "My vehicle is about to leave the live feed"], ["weekly", "Weekly trading summary"]].map(([k, l]) => `<li><span id="nt-${k}">${l}</span><button class="toggle" role="switch" aria-checked="${S.notify[k]}" aria-labelledby="nt-${k}" data-act="notify" data-v="${k}"></button></li>`).join("")}</ul></section>
       <section class="panel" id="p-ref"><header><div><h2>Your referral code</h2><p class="sand small">Share <b class="num" style="color:var(--white)">${esc(S.referral)}</b> with dealers you know.</p></div><button class="btn ghost sm" data-act="share">Share TradeApp</button></header></section>
       <section class="panel danger wide"><h2>Danger zone</h2><p class="sand">Deleting your account is permanent. You'll be asked for your password and a reason.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn danger sm" data-act="delete">Delete my account</button><button class="btn ghost sm" data-act="reset">Prototype: reset sample data</button></div></section>
       <button class="btn ghost block mob-only" data-act="signout">Sign out</button></div></div></div>`;
@@ -1023,7 +1023,7 @@ const ACT = {
   share: async () => { const text = `Join me on TradeAPP. Use my referral code ${S.referral} when you request access.`; try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast("Referral message copied"); } } catch (e) { toast("Referral code: " + S.referral); } },
   edit: el => { ui.edit = el.dataset.v || null; render(true); },
   notify: el => { const k = el.dataset.v; S.notify[k] = !S.notify[k]; save(); el.setAttribute("aria-checked", S.notify[k]); },
-  pwsheet: () => sheet(`<h2 id="sheet-title">Change password</h2><form data-form="pw" novalidate>${field("Current password", "pw-c", "", 'type="password" autocomplete="current-password"')}${field("New password", "pw-n", "", 'type="password" autocomplete="new-password"')}${field("Confirm new password", "pw-2", "", 'type="password" autocomplete="new-password"')}
+  pwsheet: () => sheet(`<h2 id="sheet-title">Change password</h2><form data-form="pw" novalidate>${field("Current password", "pw-c", "", 'type="password" autocomplete="off" data-1p-ignore data-lpignore="true"')}${field("New password", "pw-n", "", 'type="password" autocomplete="off" data-1p-ignore data-lpignore="true"')}${field("Confirm new password", "pw-2", "", 'type="password" autocomplete="off" data-1p-ignore data-lpignore="true"')}
     <p class="hint">At least 8 characters, with a number.</p><p class="hint err" role="alert" data-err hidden></p><button class="btn primary block" type="submit">Change password</button><button class="btn ghost block" type="button" data-act="close">Cancel</button></form>`),
   passkeyadd: () => { S.passkeys = [`This device · added ${day(TODAY)}`]; save(); render(true); toast("Passkey added. Use Face ID next time you sign in."); },
   passkeydel: () => confirmSheet("Remove your passkey?", "You'll sign in with your password until you add one again.", "Remove", () => { S.passkeys = []; save(); render(true); }, true),
@@ -1045,7 +1045,7 @@ const FORM = {
   signin: f => { const e = $("#em").value.trim(), p = $("#pw").value; if (!/^\S+@\S+\.\S+$/.test(e)) return err(f, "Enter the email you sign in with."); if (!p) return err(f, "Enter your password."); S.since = S.lastSeen || TODAY.getTime() - 10 * H; S.lastSeen = TODAY.getTime(); S.session = true; save(); go(sinceList().length ? "since" : "home"); },
   request: f => { const v = id => $(id).value.trim(); $$(".input", f).forEach(i => i.classList.remove("bad"));
     const miss = [["#rq-f", "your first name"], ["#rq-s", "your surname"], ["#rq-d", "the dealership name"]].find(([id]) => !v(id)); if (miss) { $(miss[0]).parentElement.classList.add("bad"); return err(f, `Enter ${miss[1]}.`); }
-    if (!/^\S+@\S+\.\S+$/.test(v("#rq-e"))) { $("#rq-e").parentElement.classList.add("bad"); return err(f, "Enter a work email like you@dealer.co.za."); }
+    if (!/^\S+@\S+\.\S+$/.test(v("#rq-e"))) { $("#rq-e").parentElement.classList.add("bad"); return err(f, "Enter a work email like you@example.com."); }
     if (digits(v("#rq-m")).length !== 10) { $("#rq-m").parentElement.classList.add("bad"); return err(f, "Enter a 10-digit mobile number, like 082 000 0000."); }
     ui.requested = v("#rq-f"); render(); },
   forgot: f => { const e = $("#fg-e").value.trim(); if (!/^\S+@\S+\.\S+$/.test(e)) return err(f, "Enter the email you sign in with."); ui.forgot = e; render(); },

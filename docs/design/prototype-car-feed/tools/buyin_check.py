@@ -1,3 +1,4 @@
+import sys
 """Sold car with no buy-in: it can be added once, then it locks (owner, 7 Dec; PR #465)."""
 from playwright.sync_api import sync_playwright
 bad = []
@@ -18,3 +19,4 @@ with sync_playwright() as p:
         pg.close()
     b.close()
 print("PROBLEMS:", bad) if bad else print("No problems.")
+sys.exit(1 if bad else 0)

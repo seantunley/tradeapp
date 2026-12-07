@@ -2,22 +2,26 @@
 
 A clickable HTML/CSS/JS prototype of every dealer screen, on sample data. On 7 December 2026 the owner adopted its look and screens for the dealer portal (#474). Engineering re-skins the app to it (#476) and rebuilds the screens to match (#477–#485).
 
+It is a local development reference: it isn't deployed anywhere, and its screens carry no prototype label, so screenshots compare cleanly with the app.
+
 **Two contracts:**
 - **Visual (this folder):** layout, type, colour, components, wording and screen flow. `DESIGN.md` is the design system.
 - **Behaviour, data, permissions and security (the backend and current app):** the API, auth, roles and every business rule, plus the owner's recorded decisions. Where the prototype and the app disagree on behaviour, the app and those decisions win.
 
 ## Run it
 
+From the repository root:
+
 ```
-python tools/serve.py docs/design/prototype-car-feed 8765
+cd docs/design/prototype-car-feed
+python tools/serve.py . 8765
 ```
 
 Then open http://127.0.0.1:8765/?demo#home. Any static server works; this one turns caching off and listens on 127.0.0.1 only. Never deploy this folder to a production origin.
 
-- `?demo` opens any screen signed in (the sign-in form accepts anything).
-- **Reset:** the prototype keeps its state in the browser's localStorage (key `tradeapp-carfeed-v3`). Clear it (DevTools → Application → Local Storage) or run `localStorage.clear()` in the console, then reload.
+- `?demo` opens any screen signed in. The sign-in form accepts anything; it holds sample values only, sends nothing, and opts out of password-manager autofill and saving. Sample addresses use `example.com`.
+- **Reset:** the prototype keeps its state in the browser's localStorage under one key, `tradeapp-carfeed-v3`. Remove just that key (DevTools → Application → Local Storage, or `localStorage.removeItem("tradeapp-carfeed-v3")` in the console), then reload.
 - **Demo clock:** "now" is fixed at 6 December 2026, 21:00 (`TODAY` in `data.js`), so every "2h ago" and "left in the feed" is reproducible.
-- Every screen shows a "Prototype · sample data" label.
 
 Routes: `home`, `since`, `scan`, `submit/<step>` (once a submission is started from Get cover), `submitted`, `give`, `cover/<id>`, `submissions`, `car/<id>`, `history`, `history/given`, `vin`, `profile`, `support`, `more`, `signin`, `request`, `forgot`, `why`, `privacy`.
 
@@ -54,7 +58,7 @@ Sample cars: TA-24817 (ready to sell, 3 covers), TA-24830 (4 covers), TA-24788 (
 
 ## Checks
 
-The checks need Python with Playwright (`pip install playwright` and `playwright install chromium`), with the server running on port 8765:
+The checks need Python with Playwright (`pip install playwright` and `playwright install chromium`). Start the server as above, then run them from the same folder (`docs/design/prototype-car-feed`):
 
 ```
 python tools/flow_test.py http://127.0.0.1:8765/ <screenshot-dir>   # every route and the main flows at 390, 1440 and 1920 wide
@@ -63,10 +67,10 @@ python tools/mycar_phone_check.py <screenshot-dir>                   # Decline, 
 python tools/closed_deal_check.py <screenshot-dir>                   # sold car: each cover's result, buy-in locked
 python tools/vin_search_check.py <screenshot-dir>                    # VIN reports search
 python tools/buyin_check.py                                          # an empty buy-in on a sold car can be added once
-python tools/review_check.py                                         # prototype label on every route, off-feed car read-only, contact buttons inert
+python tools/review_check.py                                         # every route loads, off-feed car read-only, contact buttons inert
 ```
 
-Each prints "No problems." when it passes. Results on 7 December 2026: all seven pass. The Impeccable design detector (`impeccable detect`) finds nothing on all 18 routes at 1440×900 and 390×844.
+Each prints "No problems." and exits 0 when it passes. On any failure it lists the problems and exits 1, so automation can't mistake a failure for a pass. Results on 7 December 2026: all seven pass. The Impeccable design detector (`impeccable detect`) finds nothing on all 18 routes at 1440×900 and 390×844.
 
 ## Files
 

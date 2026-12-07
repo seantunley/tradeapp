@@ -181,3 +181,4 @@ with sync_playwright() as p:
             import traceback; problems.append(f"{args[0]} FAILED: {str(ex).splitlines()[0]} @ " + " | ".join(l.strip() for l in traceback.format_exc().splitlines() if "proto_full.py" in l or "pg." in l)[-400:])
 print("PROBLEMS:" if problems else "No problems.")
 for x in problems: print(" -", x)
+sys.exit(1 if problems else 0)

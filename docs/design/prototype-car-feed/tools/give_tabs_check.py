@@ -41,3 +41,4 @@ with sync_playwright() as p:
     if "no declined cars" not in d.inner_text("[data-gbody]").lower(): bad.append("desk Declined empty state")
     b.close()
 print("PROBLEMS:", bad) if bad else print("No problems.")
+sys.exit(1 if bad else 0)
