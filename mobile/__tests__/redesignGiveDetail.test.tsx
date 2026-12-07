@@ -27,6 +27,17 @@ jest.mock("@/src/redesign/give/DetailSections", () => {
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/give/useGiveCover", () => ({ useGiveCover: () => mockG }));
+// GiveRedesign imports the desktop layout, whose page frame (Page → TopBar) imports expo-router: the router as the
+// other redesign tests mock it. The detail under test runs on the phone path and never navigates.
+jest.mock("expo-router", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return {
+    Link: ({ children }: { children?: React.ReactNode }) => children ?? null,
+    usePathname: () => "/cover",
+    useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn() }),
+    useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, [fn]),
+  };
+});
 jest.mock("@/src/redesign/give/GiveMobile", () => {
   const { createElement } = jest.requireActual<typeof import("react")>("react");
   const { Pressable, Text } = jest.requireActual<typeof import("react-native")>("react-native");

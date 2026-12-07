@@ -1,26 +1,32 @@
-/** The car's Market tab (owner, 5 December 2026): the TransUnion value is named in full, and every block fills its
- * row so the cards line up whatever each holds. */
+/** The car's Market tab (owner, 5 December 2026; Car Feed #479): the TransUnion values are named in full, and each
+ * listings site is its own logo button that opens that site's listings. */
 import { describe, expect, it, jest } from "@jest/globals";
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import { MarketTab } from "@/src/redesign/vehicle/Tabs";
 
-const sites = [{ site: "autotrader", label: "AutoTrader", price: 319000, count: 75, loading: false }] as any;
+const sites = [
+  { site: "autotrader", label: "AutoTrader", price: 319000, count: 75, loading: false },
+  { site: "carscoza", label: "Cars.co.za", price: null, count: null, loading: false },
+] as any;
 
 describe("Market tab", () => {
-  it("says TransUnion trade in full, never TU", async () => {
-    await render(<MarketTab trade={271000} sites={sites} onOpen={jest.fn()} columns={2} />);
+  it("says TransUnion trade and retail in full, never TU", async () => {
+    await render(<MarketTab trade={271000} retail={301000} sites={sites} onOpen={jest.fn()} />);
     expect(screen.getByText("TransUnion trade")).toBeTruthy();
+    expect(screen.getByText("TransUnion retail")).toBeTruthy();
+    expect(screen.getByTestId("market-tu-trade").props.children).toBe("R 271 000");
     expect(screen.queryByText(/^TU /i)).toBeNull();
   });
 
-  it("every block stretches to its row, so they line up", async () => {
-    await render(<MarketTab trade={271000} sites={sites} onOpen={jest.fn()} columns={2} />);
-    let tuCard: any = screen.getByTestId("market-tu-trade");
-    while (tuCard && !StyleSheet.flatten(tuCard.props?.style)?.borderWidth) tuCard = tuCard.parent; // up to the card
-    expect(StyleSheet.flatten(tuCard?.props.style)?.flexGrow).toBe(1);
-    expect(StyleSheet.flatten(screen.getByTestId("market-autotrader").props.style)?.flexGrow).toBe(1);
+  it("a named button per site opens that site's listings", async () => {
+    const onOpen = jest.fn();
+    await render(<MarketTab trade={271000} sites={sites} onOpen={onOpen} />);
+    expect(screen.getByText("75 exact matches")).toBeTruthy();
+    expect(screen.getByText("Median R 319 000")).toBeTruthy();
+    expect(screen.getByText("Open the search")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Cars.co.za listings"));
+    expect((onOpen.mock.calls[0][0] as any).site).toBe("carscoza");
   });
 });

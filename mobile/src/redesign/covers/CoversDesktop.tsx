@@ -6,7 +6,7 @@ import { useRouter } from "expo-router";
 import { ago, rand } from "../format";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { useTokens } from "../tokens";
+import { LAYOUT, useTokens } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Tag } from "../ui";
 import { coverPlace, feedBanner, marketLine, titleOf } from "../vehicle/model";
@@ -135,7 +135,8 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
 }
 
 const s = StyleSheet.create({
-  page: { width: "100%", maxWidth: 860, alignSelf: "center", paddingTop: 36, paddingBottom: 48, gap: 18 },
+  // Left-aligned in the 40px gutter, never a centred column (owner's standing rule); it may stop short of the right.
+  page: { width: "100%", maxWidth: 860 + 2 * LAYOUT.gutterDesk, paddingTop: 36, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48, gap: 18 },
   text12: { ...body(400), fontSize: 12, lineHeight: 18.6 },
   text13: { ...body(400), fontSize: 13, lineHeight: 20.15 },
   ref: { fontSize: 11, letterSpacing: 1.32 },
