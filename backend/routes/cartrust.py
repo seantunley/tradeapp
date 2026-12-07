@@ -366,6 +366,25 @@ def _link_for_record(url: Optional[str]) -> Optional[str]:
         return None
 
 
+def _canonical_bodies(body: bytes) -> list[bytes]:
+    """What Kredo signs (their reply, 7 December 2026, #458): the JSON body without its `hmac` object, re-serialised
+    compact with the keys sorted, values as sent (`cartrust_json` stays a string). Their reply doesn't say whether
+    non-ASCII is escaped, so both forms; each still needs the key. Nothing for a body that isn't a JSON object."""
+    try:
+        obj = _json.loads(body.decode("utf-8"))
+    except Exception:
+        return []
+    if not isinstance(obj, dict):
+        return []
+    obj.pop("hmac", None)
+    out: list[bytes] = []
+    for ascii_only in (False, True):
+        s = _json.dumps(obj, separators=(",", ":"), sort_keys=True, ensure_ascii=ascii_only).encode("utf-8")
+        if s not in out:
+            out.append(s)
+    return out
+
+
 def _verify_cartrust_signature(
     body: bytes,
     provided_signature: str,
@@ -376,10 +395,12 @@ def _verify_cartrust_signature(
     Per Kredo's public callback docs (2026-10-08 handover from Dave):
       * Algorithm: HMAC-SHA256
       * Shared secret: the Kredo API key (same value as `x-api-key`)
-      * String to sign: ``f"{timestamp}.{raw_body}"`` where ``timestamp``
+      * String to sign: ``f"{timestamp}.{body}"`` where ``timestamp``
         is the integer-epoch value from the ``X-WZ-Timestamp`` header
-        and ``raw_body`` is the EXACT request bytes Kredo sent (no
-        reserialisation, no whitespace trim).
+        and ``body`` is the exact request bytes (the document) or, as Kredo
+        actually signs (their reply, 7 December 2026, #458), the JSON
+        without its ``hmac`` object, compact, keys sorted
+        (``_canonical_bodies``).
       * Encoding: base64 of the raw digest (NOT hex).
 
     The signing key is ``KREDO_CALLBACK_SECRET`` when Kredo issues a
@@ -410,12 +431,13 @@ def _verify_cartrust_signature(
     if not provided:
         return False
 
-    # Kredo's scheme: sign "<timestamp>.<raw_body>", base64.
+    # Kredo's scheme: sign "<timestamp>.<body>", base64, where the body is the raw bytes (their document) or, as
+    # Kredo's callbacks actually do (their reply, #458), the canonical JSON.
     if timestamp:
-        ts_body = f"{timestamp}.".encode("utf-8") + body
-        mac_ts = _hmac.new(secret, ts_body, _hashlib.sha256)
-        wz_b64 = _base64.b64encode(mac_ts.digest()).decode("ascii")
-        if _hmac.compare_digest(provided, wz_b64):
+        for signed in (body, *_canonical_bodies(body)):
+            mac_ts = _hmac.new(secret, f"{timestamp}.".encode("utf-8") + signed, _hashlib.sha256)
+            if not _hmac.compare_digest(provided, _base64.b64encode(mac_ts.digest()).decode("ascii")):
+                continue
             # Signed, but when? A captured callback replayed later carries an old timestamp (#162).
             age = _callback_age_seconds(timestamp)
             if age is None or abs(age) > CARTRUST_MAX_AGE_SECONDS:

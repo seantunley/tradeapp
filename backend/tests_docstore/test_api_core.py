@@ -797,6 +797,33 @@ def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     assert right == 200  # valid signature accepted (no matching order, so nothing changes)
 
 
+def test_cartrust_callback_signed_over_canonical_json(monkeypatch):
+    """#458, Kredo's reply: the signature is over the body without its `hmac` object, as compact JSON with sorted
+    keys (`cartrust_json` kept a string), not over the raw body. Tampering, a wrong key or an old timestamp fail."""
+    monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
+    monkeypatch.delenv("KREDO_CALLBACK_SECRET", raising=False)
+    monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
+    monkeypatch.delenv("KREDO_CARTRUST_LEGACY_SIGNATURES", raising=False)
+    import time
+    from routes.cartrust import _verify_cartrust_signature as ok
+    fields = {"status": "completed", "client_guid": "g-1", "vin": "WVWZZZ1KZAW000001",
+              "cartrust_json": '{"owner": "Zoë", "km": 1}'}
+    signed = json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+    # As sent: keys out of order, with spaces, and the hmac object Kredo leaves out of the signature.
+    raw = json.dumps({"vin": fields["vin"], "hmac": {"algorithm": "sha256"}, "status": "completed",
+                      "cartrust_json": fields["cartrust_json"], "client_guid": "g-1"}, indent=2).encode()
+
+    def sig(ts, text, key=b"test-shared-secret"):
+        return base64.b64encode(hmac.new(key, f"{ts}.{text}".encode(), hashlib.sha256).digest()).decode()
+    now, old = str(int(time.time())), str(int(time.time()) - 3600)
+    assert ok(raw, sig(now, signed), timestamp=now)
+    assert ok(raw, sig(now, signed.replace("Zoë", "Zo\\u00eb")), timestamp=now)  # non-ASCII escaped also verifies
+    assert not ok(raw.replace(b"g-1", b"g-2"), sig(now, signed), timestamp=now)  # tampered
+    assert not ok(raw, sig(now, signed, key=b"another-key"), timestamp=now)       # wrong key
+    assert not ok(raw, sig(old, signed), timestamp=old)                            # an hour old
+    assert not ok(b"not json", sig(now, "not json") + "x", timestamp=now)
+
+
 def test_pdf_builders_return_pdfs(monkeypatch):
     async def scenario(api, tokens, db):
         # a legacy pointer to an externally hosted copy is never followed: the PDF is always built fresh
