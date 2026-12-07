@@ -40,3 +40,42 @@ def test_a_declined_cover_comes_back_to_waiting_and_given_lists_standing_covers(
     assert r["placed"] == (["s-new"], ["sub-b", "s-open"])                       # Waiting holds only uncovered cars
     assert r["declined"] == (["sub-b", "s-new"], "declined", 100000, ["s-open"])  # back in Waiting, first
     assert r["priced again"] == (200, ["s-new"], ["sub-b", "s-open"], 1)          # to Given, still one cover
+
+
+def test_given_follows_the_deal_and_waiting_keeps_owner_declined_cars(monkeypatch):
+    """#464 review. Given lists a cover only while its car's deal is open: a stale active (or legacy, status-less)
+    cover on a concluded or withdrawn car isn't standing, but one on a car past its 14 days in the feed is (#454).
+    `all=1` is the full history. The agent's own swipe-decline hides a car whose owner declined their cover. A car whose
+    owner declined the cover is listed even when the newest-cap would leave it out."""
+    from datetime import timedelta
+    import routes.cover as cover
+    monkeypatch.setattr(cover, "WAITING_CAP", 1)
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        a = auth(tokens["a"])
+        now = datetime.now(timezone.utc)
+        day = lambda n: (now - timedelta(days=n)).isoformat()  # noqa: E731
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "make_name": "VW", "model_name": "Polo"}
+        await db.submissions.insert_many([
+            {**car, "id": "g-done", "reference": "TA-30", "created_at": day(2), "deal": {"done": True}},
+            {**car, "id": "g-retracted", "reference": "TA-31", "created_at": day(2), "retracted": True},
+            {**car, "id": "g-legacy", "reference": "TA-32", "created_at": day(2), "deal": {"done": False}},
+            {**car, "id": "g-day20", "reference": "TA-33", "created_at": day(20)},
+            {**car, "id": "w-new", "reference": "TA-34", "created_at": day(0)},
+            {**car, "id": "w-redo", "reference": "TA-35", "created_at": day(3)},
+            {**car, "id": "w-dismissed", "reference": "TA-36", "created_at": day(4)}])
+        cov = lambda sid, **k: {"id": f"c-{sid}", "submission_id": sid, "agent_user_id": "ua", "price_zar": 1000,  # noqa: E731
+                                "created_at": day(2), "updated_at": day(2), **k}
+        await db.cover_offers.insert_many([cov("g-done", status="active"), cov("g-retracted", status="active"),
+                                           cov("g-legacy"), cov("g-day20", status="active"),
+                                           cov("w-redo", status="declined"), cov("w-dismissed", status="declined")])
+        await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "w-dismissed", "declined_at": day(1)})
+        ids = lambda resp: [s["id"] for s in resp.json()["submissions"]]  # noqa: E731
+        return (ids(await api.get("/api/cover/mine", headers=a)), sorted(ids(await api.get("/api/cover/mine?all=1", headers=a))),
+                ids(await api.get("/api/cover/submissions", headers=a)))
+
+    given, history, waiting = run(monkeypatch, scenario)
+    assert given == ["g-day20"]                    # standing after day 14; concluded, withdrawn and legacy ones aren't
+    assert history == ["g-day20", "g-done", "g-legacy", "g-retracted", "w-dismissed", "w-redo"]
+    assert waiting == ["w-redo", "w-new"]          # owner-declined first, despite the cap of 1; the dismissed one hidden
