@@ -1,57 +1,57 @@
 /**
- * Phone "More" tab (redesign #211, owner's decision: a simple list). The design has no More screen, so it uses the
- * prototype's phone title (h2) and list rows (vehicle detail #1d).
+ * The phone's "More" tab (app.js vMore, `.menu`): the logo bar, the title and a list of rows on hairlines, each with its
+ * icon and a chevron, then Sign out. On the desktop the same list sits in its own ink block.
  */
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link, useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
-import { heading } from "@/src/redesign/fonts";
+import { TYPE } from "@/src/redesign/fonts";
+import { NavIcon, type IconName } from "@/src/redesign/NavIcon";
+import { Page } from "@/src/redesign/Page";
 import { MORE_LIST, shownWith } from "@/src/redesign/nav";
+import { C, radius, useDesk } from "@/src/redesign/tokens";
 import { useFeatures } from "@/src/utils/features";
-import { NavIcon } from "@/src/redesign/NavIcon";
-import { useTokens } from "@/src/redesign/tokens";
+
+function Item({ icon, label, onPress, chevron, desk, testID }: { icon: IconName; label: string; onPress: () => void; chevron?: boolean; desk: boolean; testID: string }) {
+  return (
+    <Pressable onPress={onPress} testID={testID} accessibilityRole={chevron ? "link" : "button"}
+      style={({ hovered }: any) => [s.row, { paddingHorizontal: desk ? 22 : 0, paddingVertical: desk ? 16 : 18 }, hovered && desk && { backgroundColor: C.slate }]}>
+      <NavIcon name={icon} size={22} color={C.white} />
+      <Text style={[TYPE.textMd, { flex: 1, color: C.white }]}>{label}</Text>
+      {chevron ? <NavIcon name="chevron" size={22} color={C.white} /> : null}
+    </Pressable>
+  );
+}
 
 export default function MoreScreen() {
-  const t = useTokens();
   const { logout } = useAuth();
   const router = useRouter();
   const features = useFeatures();
-  const row = StyleSheet.flatten([s.row, { borderBottomColor: t.divider }]);
+  const desk = useDesk();
+  const items = shownWith(MORE_LIST, features);
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      <Text style={[s.title, { color: t.text }]}>More</Text>
-      <ScrollView contentContainerStyle={s.content}>
-        <View style={{ borderTopWidth: 1, borderTopColor: t.divider }}>
-          {shownWith(MORE_LIST, features).map((i) => (
-            <Link key={i.to} href={i.to as never} asChild>
-              <Pressable style={row} testID={`more-${i.to.slice(1)}`}>
-                <Text style={[s.label, { color: t.text }]}>{i.label}</Text>
-                <NavIcon name="chevron" size={16} color={t.text} />
-              </Pressable>
-            </Link>
-          ))}
-          <Pressable
-            style={row}
-            testID="more-sign-out"
-            onPress={async () => {
-              await logout();
-              router.replace("/(auth)/login");
-            }}
-          >
-            <Text style={[s.label, { color: t.text }]}>Sign out</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+    <Page testID="more">
+      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>More</Text>
+      <View style={desk ? s.block : s.list}>
+        {items.map((i) => (
+          <View key={i.to} style={s.line}>
+            <Item icon={i.icon} label={i.label} chevron desk={desk} onPress={() => router.push(i.to as never)} testID={`more-${i.to.slice(1)}`} />
+          </View>
+        ))}
+        <Item icon="back" label="Sign out" desk={desk} testID="more-sign-out" onPress={async () => {
+          await logout();
+          router.replace("/(auth)/login");
+        }} />
+      </View>
+    </Page>
   );
 }
 
 const s = StyleSheet.create({
-  title: { ...heading(600), fontSize: 32, lineHeight: 36, letterSpacing: -0.48, paddingTop: 8, paddingHorizontal: 16, paddingBottom: 12 },
-  content: { paddingHorizontal: 16, paddingBottom: 16 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 13, paddingHorizontal: 2, borderBottomWidth: 1 },
-  label: { ...heading(600), flex: 1, fontSize: 15 },
+  list: { borderTopWidth: 1, borderTopColor: C.mist, borderBottomWidth: 1, borderBottomColor: C.mist },
+  block: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden", maxWidth: 760 },
+  line: { borderBottomWidth: 1, borderBottomColor: C.mist },
+  row: { flexDirection: "row", alignItems: "center", gap: 14 },
 });
