@@ -615,9 +615,17 @@ function ResultBody({ data, reportType, colors }: { data: any; reportType?: stri
       const secs = data?.reports?.[p]?.sections;
       return Array.isArray(secs) ? secs : [];
     });
+    // A part that couldn't be retrieved is said, never shown as an empty report (review of #437).
+    const PARTS: Record<string, string> = { history: "service records", vehicle: "vehicle details" };
+    const unavailable: string[] = (Array.isArray(data?.unavailable) ? data.unavailable : []).filter((p: string) => PARTS[p]);
     return (
       <View style={{ gap: 12 }} testID="service-history-result">
-        {sections.length === 0 ? (
+        {unavailable.map((p) => (
+          <Text key={p} style={{ color: colors.textSecondary, fontSize: 12 }}>
+            {`The ${PARTS[p]} couldn't be retrieved for this VIN. Please contact TradeAPP if you need them.`}
+          </Text>
+        ))}
+        {sections.length === 0 && unavailable.length === 0 ? (
           <Text style={{ color: colors.textSecondary, fontSize: 12 }}>No service records came back for this VIN.</Text>
         ) : sections.map((sec: any, i: number) => (
           <View key={i} style={{ gap: 4 }}>
