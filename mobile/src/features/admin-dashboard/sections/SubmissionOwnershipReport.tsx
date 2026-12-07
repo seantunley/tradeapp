@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { FileText } from "lucide-react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -26,13 +26,20 @@ export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboar
   const { selected } = screen;
   const [opening, setOpening] = useState<"report" | "original" | null>(null);
   const busy = useRef(false);
-  const shownId = useRef<string | null>(selected?.id ?? null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    shownId.current = selected?.id ?? null;
+  // Each car shown is a new visit (A → B → A is three), counted before paint; an open belongs to the visit it began in.
+  const visit = useRef(0);
+  const pending = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    visit.current += 1;
+    pending.current?.abort();  // another car (or the same one again): the open for the last one stops now
   }, [selected?.id]);
-  useEffect(() => () => {
-    mounted.current = false;
+  useEffect(() => {
+    mounted.current = true;  // set on every mount, so a remount (StrictMode replays effects) is live again
+    return () => {
+      mounted.current = false;
+      pending.current?.abort();  // leaving the screen stops it, and closes its tab
+    };
   }, []);
   if (!selected) return null;
   const report = selected.reports?.kredo_cartrust ?? null;
@@ -40,19 +47,24 @@ export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboar
   const open = (which: "report" | "original") => {
     if (busy.current) return;  // a second tap while one is opening
     busy.current = true;
-    const carId = selected.id;
-    const isCurrent = () => mounted.current && shownId.current === carId;
+    const mine = visit.current;
+    const isCurrent = () => mounted.current && visit.current === mine;
+    const ctrl = new AbortController();
+    pending.current = ctrl;
     setOpening(which);
-    const path = `/api/kredo/cartrust/pdf/${encodeURIComponent(carId)}?t=${Date.now()}${which === "original" ? "&original=1" : ""}`;
+    const path = `/api/kredo/cartrust/pdf/${encodeURIComponent(selected.id)}?t=${Date.now()}${which === "original" ? "&original=1" : ""}`;
     // Called in the click itself: the new tab is reserved before anything is awaited.
-    openAuthedPdfWeb(path, { isCurrent, filename: `ownership-report_${selected.reference || carId}${which === "original" ? "_original" : ""}.pdf` })
+    openAuthedPdfWeb(path, { isCurrent, signal: ctrl.signal })
       .then((how) => {
-        if (how === "downloaded") toast.info("Report downloaded", "Your browser blocked the new tab, so the PDF was saved instead.");
+        if (how === "blocked") {
+          toast.info("Your browser blocked the new tab", "Allow pop-ups for this site, then open the report again.");
+        }
       })
       .catch((e) => {
         if (isCurrent()) toast.error("Couldn't open the ownership report", e);
       })
       .finally(() => {
+        if (pending.current === ctrl) pending.current = null;
         busy.current = false;
         if (mounted.current) setOpening(null);
       });
