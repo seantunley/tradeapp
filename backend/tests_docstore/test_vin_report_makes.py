@@ -21,3 +21,26 @@ def test_makes_come_from_the_vehicle_catalogue(monkeypatch):
     assert "Hiddenmake" not in makes         # switched off by an admin: never offered to a dealer
     assert "Porsche" in makes and "Ferrari" in makes
     assert makes == sorted(makes, key=lambda s: s.upper())
+
+
+def test_porsche_and_ferrari_keep_their_decoders(monkeypatch):
+    """The owner asked that Porsche and Ferrari aren't broken: listed once each even when the catalogue spells them in
+    capitals, and each still offers its own rule-based decoder, whatever the case."""
+    async def scenario(api, tokens, db):
+        from routes import vehicles
+        await db.vehicle_specs.insert_many([
+            {"id": "p1", "make": "PORSCHE", "model": "911", "derivative": "Carrera", "year_of_production": 2020},
+            {"id": "f1", "make": "FERRARI", "model": "Roma", "derivative": "V8", "year_of_production": 2022}])
+        vehicles._VEHICLE_OPTIONS_CACHE.clear()
+        a = auth(tokens["a"])
+        makes = (await api.get("/api/vin-reports/makes", headers=a)).json()["makes"]
+        offered = {}
+        for make in ("PORSCHE", "Porsche", "FERRARI", "Ferrari"):
+            r = await api.get(f"/api/vin-reports/available?make={make}", headers=a)
+            offered[make] = [x["id"] for x in r.json().get("reports", [])]
+        return makes, offered
+
+    makes, offered = run(monkeypatch, scenario)
+    assert sum(m.upper() == "PORSCHE" for m in makes) == 1 and sum(m.upper() == "FERRARI" for m in makes) == 1
+    assert all("porsche_vin" in offered[m] for m in ("PORSCHE", "Porsche"))
+    assert all("ferrari_vin" in offered[m] for m in ("FERRARI", "Ferrari"))
