@@ -63,9 +63,8 @@ function useSignIn() {
   return { email, setEmail, password, setPassword, busy, error: error || notice, second, setSecond, signIn, passkey, home, router };
 }
 
-/** `.si-form`: 14 apart, every row at most 400 wide. */
-function Form() {
-  const x = useSignIn();
+/** `.si-form`: 14 apart, every row at most 400 wide on the desktop. Its state is the screen's (useSignIn in SignIn). */
+function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
   if (x.second) {
     return <SecondStepRedesign step={x.second} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
   }
@@ -111,23 +110,23 @@ function Photo({ desk }: { desk: boolean }) {
   );
 }
 
+/**
+ * One tree for every width (review of #505): the desktop and the phone differ only in styles, so crossing the
+ * breakpoint never unmounts the form or the second step. The sign-in state and its in-flight lock (useSignIn) sit
+ * here, above the layout, and the second step's own state (set-up, recovery codes) stays mounted with it.
+ */
 function SignIn() {
   const desk = useWide();
-  if (desk) {
-    return (
-      <View style={s.si}>
-        <Photo desk />
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.formDesk} keyboardShouldPersistTaps="handled">
-          <View style={s.col}><Form /></View>
-        </ScrollView>
-      </View>
-    );
-  }
+  const x = useSignIn();
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.void }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-        <Photo desk={false} />
-        <View style={s.formPhone}><Form /></View>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+        <View style={[s.si, desk && s.siDesk]}>
+          <Photo desk={desk} />
+          <View style={desk ? s.formDesk : s.formPhone}>
+            <View style={[s.col, desk && s.colDesk]}><Form x={x} /></View>
+          </View>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -138,13 +137,15 @@ export function SignInRedesign() {
 }
 
 const s = StyleSheet.create({
-  si: { flex: 1, flexDirection: "row", backgroundColor: C.void },
+  si: { flexGrow: 1, backgroundColor: C.void },
+  siDesk: { flexDirection: "row" },
   photo: { overflow: "hidden", backgroundColor: C.slate },
   img: { position: "absolute", top: 0, bottom: 0, right: 0, height: "100%", aspectRatio: 1376 / 768 },
   scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
   brand: { position: "absolute", alignItems: "flex-start" },
-  formDesk: { flexGrow: 1, justifyContent: "center", paddingVertical: 40, paddingHorizontal: 56 },
-  col: { width: "100%", maxWidth: 400, gap: 14 },
-  formPhone: { padding: 22, gap: 14 },
+  formDesk: { flex: 1, justifyContent: "center", paddingVertical: 40, paddingHorizontal: 56 },
+  formPhone: { padding: 22 },
+  col: { width: "100%", gap: 14 },
+  colDesk: { maxWidth: 400 },
   links: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", columnGap: 16 },
 });

@@ -3,7 +3,7 @@
  * wording about the link are the classic screen's: the server answers the same for any address (no enumeration), and
  * the link works for 30 minutes, once.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -22,20 +22,27 @@ function Forgot() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One request at a time, however it is started (a double press, Enter while sending, Send it again): a ref, set
+  // before the await, so a second start in the same frame finds it taken.
+  const sending = useRef(false);
   const send = async () => {
+    if (sending.current) return;
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || !trimmed.includes("@")) return setError("Please enter a valid email address.");
+    sending.current = true;
     setError(null);
     setBusy(true);
     try {
       await apiFetch("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: trimmed }) });
       setSent(true); // the same answer whether or not the address has an account
     } catch (e: any) {
-      setError(e?.message || "Could not reach the server. Please try again.");
+      setError(e?.message || "Could not reach the server. Please try again."); // shown on either view, Send it again too
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
+  const failure = error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="forgot-error">{error}</Text> : null;
   const toSignIn = () => router.replace("/(auth)/login");
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
@@ -47,6 +54,7 @@ function Forgot() {
             <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>
               {`If ${email.trim()} has a TradeAPP account, a reset link is on its way. It works for 30 minutes, once. Check your spam folder if it hasn't arrived in a few minutes.`}
             </Text>
+            {failure ? <View style={{ marginTop: 16 }}>{failure}</View> : null}
             <View style={s.row}>
               <Btn kind="primary" label="Back to sign in" onPress={toSignIn} testID="forgot-return-login" />
               <Btn label={busy ? "Sending…" : "Send it again"} onPress={send} disabled={busy} testID="forgot-resend" />
@@ -62,7 +70,7 @@ function Forgot() {
                 <Field value={email} onChangeText={(v) => { setEmail(v); setError(null); }} onSubmitEditing={send} autoCapitalize="none"
                   autoCorrect={false} keyboardType="email-address" autoComplete="email" testID="forgot-email" />
               </Labelled>
-              {error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="forgot-error">{error}</Text> : null}
+              {failure}
               <Btn kind="primary" label={busy ? "Sending…" : "Send reset link"} onPress={send} disabled={busy} block={!wide} style={wide ? { alignSelf: "flex-start" } : null} testID="forgot-submit" />
             </View>
           </View>

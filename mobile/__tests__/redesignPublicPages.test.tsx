@@ -47,6 +47,26 @@ describe("Reset your password", () => {
   });
 });
 
+describe("Reset your password, one request at a time (review of #505)", () => {
+  it("sends once for a press and Enter together, and shows a failed Send it again on the sent page", async () => {
+    let answer!: (v: unknown) => void;
+    mockApi.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    await render(<ForgotRedesign />);
+    await fireEvent.changeText(screen.getByTestId("forgot-email"), "dealer@test.co.za");
+    await act(async () => {
+      screen.getByTestId("forgot-email").props.onSubmitEditing(); // Enter
+      fireEvent.press(screen.getByTestId("forgot-submit"));
+    });
+    expect(mockApi).toHaveBeenCalledTimes(1);
+    await act(async () => { answer({ ok: true }); });
+    expect(screen.getByTestId("forgot-success")).toBeTruthy();
+    mockApi.mockRejectedValueOnce(new Error("Too many requests. Try again in an hour."));
+    await act(async () => { fireEvent.press(screen.getByTestId("forgot-resend")); });
+    expect(screen.getByTestId("forgot-success")).toBeTruthy();
+    expect(screen.getByTestId("forgot-error").props.children).toBe("Too many requests. Try again in an hour.");
+  });
+});
+
 describe("Privacy policy", () => {
   it("is cut into named sections, numbers dropped", () => {
     expect(SECTIONS.length).toBeGreaterThan(5);
