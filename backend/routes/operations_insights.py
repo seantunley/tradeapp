@@ -123,6 +123,9 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
         if probe and probe.get("source") == "configured HTTPS probe":
             worse = probe if _RANK.get(probe["status"], 0) > _RANK[measured["status"]] else measured
             measured = {**worse, "source": measured["source"] + "; health probe " + probe["status"]}
+        unset = [name for name, keys in (service.get("setup") or {}).items() if not all(os.environ.get(k) for k in keys)]
+        if unset:
+            measured = {**measured, "source": measured["source"] + "; not configured on this server: " + ", ".join(unset)}
         if not (probe and probe.get("status") == "planned"):
             out[service["id"]] = measured
     return out

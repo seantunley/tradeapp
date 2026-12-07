@@ -72,7 +72,7 @@ def request_ip(request) -> str:
 NOT_AUDITED = {
     AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
-    "auth_challenges",
+    "auth_challenges", "cartrust_callback_deliveries",
     # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
     # personal data in them; each record carries its own first/last seen and price history.
     "market_listings", "market_searches",
@@ -80,6 +80,9 @@ NOT_AUDITED = {
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease"}
+# Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
+# metadata (who, when, which version, size) is still recorded on insert and delete.
+AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 # owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
@@ -263,6 +266,9 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
         docstore.after_commit(live_changes.forget_all)
     if collection in NOT_AUDITED:
         return []
+    omit = AUDIT_OMIT_FIELDS.get(collection)
+    if omit:
+        pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]
     try:
         if len(pairs) > BULK_THRESHOLD:
             ids = [_doc_id(b or a) for b, a in pairs]

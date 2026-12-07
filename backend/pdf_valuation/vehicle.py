@@ -189,7 +189,7 @@ async def add_vehicle(ctx: PdfContext) -> None:
     submitter_dinfo: dict = {}
     if submitter_id:
         try:
-            u = await db.users.find_one(
+            u = ctx.submitter if ctx.submitter is not None else await db.users.find_one(
                 {"id": submitter_id},
                 {"_id": 0, "email": 1, "dealer_info": 1, "profile_pic": 1, "role": 1},
             )
@@ -217,7 +217,7 @@ async def add_vehicle(ctx: PdfContext) -> None:
     dship: dict = {}
     if sub.get("dealership_id"):
         try:
-            dship = await db.dealerships.find_one(
+            dship = ctx.dealership if ctx.dealership is not None else await db.dealerships.find_one(
                 {"id": sub["dealership_id"]},
                 {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1},
             ) or {}
