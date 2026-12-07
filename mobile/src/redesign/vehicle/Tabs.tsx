@@ -1,109 +1,98 @@
-/** Vehicle detail tabs (desktop #1a): Market · Condition & recon · Photos · VIN reports · Offer history. */
+/**
+ * My car's tabs (Car Feed #479, app.js vCar `tabBody`): Market (TransUnion values and the live-listing logo buttons),
+ * Condition & recon, Photos (phone only), VIN reports and Offer history, each a list on mist hairlines.
+ */
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { dayMonthTime, rand, randK } from "../format";
-import { body, heading } from "../fonts";
+import { dayMonthTime, rand } from "../format";
+import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
-import { useTokens } from "../tokens";
-import { Btn, Card, Label } from "../ui";
+import { NavIcon } from "../NavIcon";
+import { C } from "../tokens";
+import { Btn, Row, Rows } from "../ui";
 import type { SiteSummary } from "./useMarket";
 
 export type TabKey = "market" | "recon" | "photos" | "reports" | "history";
-export const TABS: { key: TabKey; label: string }[] = [
+const ALL: { key: TabKey; label: string }[] = [
   { key: "market", label: "Market" }, { key: "recon", label: "Condition & recon" }, { key: "photos", label: "Photos" },
   { key: "reports", label: "VIN reports" }, { key: "history", label: "Offer history" },
 ];
+/** Desktop shows the photos from the header's thumbnail, so it has no Photos tab. */
+export const tabsFor = (desk: boolean) => (desk ? ALL.filter((t) => t.key !== "photos") : ALL);
 
-export function TabStrip({ value, onChange }: { value: TabKey; onChange: (k: TabKey) => void }) {
-  const t = useTokens();
-  return (
-    <View style={[s.strip, { borderBottomColor: t.divider }]}>
-      {TABS.map((x) => {
-        const on = x.key === value;
-        return (
-          <Pressable key={x.key} onPress={() => onChange(x.key)} testID={`tab-${x.key}`}
-            style={[s.tab, { borderBottomColor: on ? t.accent : "transparent" }]}>
-            <Text numberOfLines={1} style={[heading(600), { fontSize: 15, color: on ? t.text : t.muted }]}>{x.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
+const sand = [TYPE.textSm, { color: C.sand }];
+const LOGOS: Record<string, number> = {
+  autotrader: require("@/assets/images/logos/autotrader.png"),
+  webuycars: require("@/assets/images/logos/webuycars.png"),
+  carscoza: require("@/assets/images/logos/carscoza.png"),
+};
 
-export function MarketTab({ trade, sites, onOpen, columns = 4 }: {
-  trade: number | null; sites: SiteSummary[]; onOpen: (s: SiteSummary) => void; columns?: number;
-}) {
-  const t = useTokens();
-  const cell = { flexBasis: `${100 / columns}%` as const };
+/** `.sitebtns`: a logo button per listings site; each opens the listings dialog for that site. */
+export function SiteButtons({ sites, onOpen }: { sites: SiteSummary[]; onOpen: (s: SiteSummary) => void }) {
   return (
-    <View style={s.gridWrap}>
-      <View style={[s.cellWrap, cell]}>
-        {/* Every card fills its row, so the blocks line up whatever each holds (owner, 5 December 2026). */}
-        <Card style={[s.cell, s.fill]}>
-          <Label size={10} accent>TransUnion trade</Label>
-          <Text style={[heading(600), s.value, { color: t.text }]} testID="market-tu-trade">{trade != null ? randK(trade) : "—"}</Text>
-        </Card>
-      </View>
+    <View role="group" aria-label="Live listings" style={{ gap: 8 }}>
       {sites.map((x) => (
-        <View key={x.site} style={[s.cellWrap, cell]}>
-          <Pressable onPress={() => onOpen(x)} testID={`market-${x.site}`} style={s.fill}>
-            <Card style={[s.cell, s.fill]}>
-              <Label size={10}>{x.label}</Label>
-              <Text style={[heading(600), s.value, { color: t.text }]}>{x.loading ? "…" : rand(x.price)}</Text>
-              <Text style={[s.small, { color: t.accentLink }]}>
-                {x.count != null ? `${x.count} exact match${x.count === 1 ? "" : "es"} →` : "Open the search →"}
-              </Text>
-            </Card>
-          </Pressable>
-        </View>
+        <Pressable key={x.site} onPress={() => onOpen(x)} testID={`market-${x.site}`} accessibilityRole="button"
+          accessibilityLabel={`${x.label} listings`} style={({ hovered }: any) => [s.site, hovered && { borderColor: C.sand }]}>
+          <Image source={LOGOS[x.site]} style={s.logo} resizeMode="cover" />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
+            <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? `${x.count} exact match${x.count === 1 ? "" : "es"}` : "Open the search"}</Text>
+            {x.price != null ? <Text style={sand}>{`Median ${rand(x.price)}`}</Text> : null}
+          </View>
+          <NavIcon name="chevron" size={16} color={C.sand} />
+        </Pressable>
       ))}
     </View>
   );
 }
 
-export function ReconTab({ items, condition }: { items: any[]; condition: string | null }) {
-  const t = useTokens();
-  const total = items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
-  const th = [s.th, { color: t.muted, borderBottomColor: t.divider }];
-  const td = [s.td, { color: t.text, borderBottomColor: t.rowLine }];
+export function MarketTab({ trade, retail, sites, onOpen }: {
+  trade: number | null; retail?: number | null; sites: SiteSummary[]; onOpen: (s: SiteSummary) => void;
+}) {
   return (
     <View>
-      <View style={s.tr}>
-        <Text style={[...th, s.c1]}>Category</Text><Text style={[...th, s.c2]}>Area</Text><Text style={[...th, s.c3]}>Estimate</Text>
-      </View>
-      {items.map((r, i) => (
-        <View key={i} style={s.tr}>
-          <Text style={[...td, s.c1]}>{r?.category || "Reconditioning"}</Text>
-          <Text style={[...td, s.c2]}>{r?.area || (r?.label !== r?.category && r?.label) || r?.description || ""}</Text>
-          <Text style={[...td, s.c3, { fontVariant: ["tabular-nums"] }]}>{rand(Number(r?.amount_zar) || 0)}</Text>
-        </View>
-      ))}
-      <View style={s.tr}>
-        <Text style={[...td, s.c1, body(700)]}>Total</Text>
-        <Text style={[...td, s.c2]}>{condition ? `Condition: ${condition}` : ""}</Text>
-        <Text style={[...td, s.c3, heading(600), { fontSize: 18 }]}>{rand(total)}</Text>
-      </View>
+      <Rows>
+        <Row label="TransUnion trade" value={<Text testID="market-tu-trade" style={s.fig}>{rand(trade)}</Text>} />
+        <Row label="TransUnion retail" value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />
+      </Rows>
+      <Text style={[sand, { marginTop: 16, marginBottom: 8 }]}>Live listings</Text>
+      <SiteButtons sites={sites} onOpen={onOpen} />
     </View>
   );
 }
 
-export function PhotosTab({ photos, onOpen, columns = 6 }: { photos: Record<string, string> | null; onOpen: (uri: string) => void; columns?: number }) {
-  const t = useTokens();
+export function ReconTab({ items, condition, service }: { items: any[]; condition: string | null; service: string | null }) {
+  const total = items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
   return (
-    <View style={s.gridWrap}>
+    <Rows>
+      <Row label="Overall" value={condition || "—"} />
+      <Row label="Service history" value={service || "—"} />
+      {items.map((r, i) => {
+        const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
+        return (
+          <Row key={i} label={<Text style={[TYPE.textMd, { color: C.white, flexShrink: 1 }]}>{r?.category || "Reconditioning"}{area ? <Text style={{ color: C.sand }}>{` · ${area}`}</Text> : null}</Text>}
+            value={rand(Number(r?.amount_zar) || 0)} />
+        );
+      })}
+      <Row label="Recon estimate" value={rand(total)} />
+    </Rows>
+  );
+}
+
+export function PhotosTab({ photos, onOpen }: { photos: Record<string, string> | null; onOpen: (uri: string) => void }) {
+  return (
+    <View style={s.grid}>
       {PHOTO_ORDER.map((p) => {
         const uri = resolvePhoto(photos, p.key, p.fallback);
         return (
-          <View key={p.key} style={[s.cellWrap, { flexBasis: `${100 / columns}%` }]}>
-            <Pressable onPress={() => uri && onOpen(uri)} disabled={!uri} style={[s.photo, { borderColor: t.divider }]}>
-              {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
-              {!uri ? <Label size={10} accent style={{ letterSpacing: 0.8 }}>{p.label}</Label> : null}
-            </Pressable>
-          </View>
+          <Pressable key={p.key} onPress={() => uri && onOpen(uri)} disabled={!uri} accessibilityRole="button" accessibilityLabel={`Photo: ${p.label}`} style={s.photo}>
+            {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+            {!uri ? <Text style={[TYPE.textXs, { color: C.sand }]}>{p.label}</Text> : null}
+          </Pressable>
         );
       })}
     </View>
@@ -113,58 +102,42 @@ export function PhotosTab({ photos, onOpen, columns = 6 }: { photos: Record<stri
 export type ReportRow = { key: string; badge: string; title: string; sub: string; cta: string; onPress?: () => void; disabled?: boolean };
 
 export function ReportsTab({ rows }: { rows: ReportRow[] }) {
-  const t = useTokens();
   return (
-    <View>
+    <Rows>
       {rows.map((r) => (
-        <View key={r.key} style={[s.report, { borderBottomColor: t.divider }]}>
-          <View style={[s.badge, { backgroundColor: t.neutralTint }]}><Text style={[s.badgeText, { color: t.neutralText }]}>{r.badge}</Text></View>
-          <View style={{ flex: 1 }}>
-            <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{r.title}</Text>
-            <Text style={[s.small, { color: t.muted }]}>{r.sub}</Text>
+        <Row key={r.key}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{r.title}</Text>
+            <Text style={sand}>{r.sub}</Text>
           </View>
-          <Btn label={r.cta} onPress={r.onPress} disabled={r.disabled} testID={`report-${r.key}`} />
-        </View>
+          <Btn small label={r.cta} onPress={r.onPress} disabled={r.disabled} testID={`report-${r.key}`} accessibilityLabel={`${r.cta}: ${r.title}`} />
+        </Row>
       ))}
-    </View>
+    </Rows>
   );
 }
 
 export function HistoryTab({ history }: { history: any[] }) {
-  const t = useTokens();
-  const rows = history.length ? history : [{ at: null, comment: "No valuation history yet", new_price: null }];
+  if (!history.length) return <Text style={[sand, { paddingVertical: 14 }]}>No valuation history yet.</Text>;
   return (
-    <View>
-      {rows.map((h, i) => (
-        <View key={i} style={[s.hist, { borderBottomColor: t.divider }]}>
-          <Text style={[s.text14, { width: 140, color: t.muted }]}>{h.at ? dayMonthTime(h.at) : "—"}</Text>
-          <Text style={[s.text14, { flex: 1, color: t.text }]}>{h.comment || (h.action === "offer" ? "Initial offer" : "Price updated")}</Text>
-          <Text style={[heading(600), { fontSize: 17, color: t.text }]}>{h.new_price != null ? rand(h.new_price) : ""}</Text>
-        </View>
+    <Rows>
+      {history.map((h, i) => (
+        <Row key={i}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{h.comment || (h.action === "offer" ? "Initial offer" : "Price updated")}</Text>
+            <Text style={sand}>{h.at ? dayMonthTime(h.at) : "—"}</Text>
+          </View>
+          {h.new_price != null ? <Text style={s.fig}>{rand(h.new_price)}</Text> : null}
+        </Row>
       ))}
-    </View>
+    </Rows>
   );
 }
 
 const s = StyleSheet.create({
-  strip: { flexDirection: "row", gap: 4, borderBottomWidth: 1, marginTop: 14 },
-  tab: { paddingVertical: 10, paddingHorizontal: 14, borderBottomWidth: 2, marginBottom: -1 },
-  gridWrap: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6, rowGap: 12 },
-  cellWrap: { paddingHorizontal: 6 },
-  cell: { padding: 14 },
-  fill: { flexGrow: 1 },
-  value: { fontSize: 20, marginTop: 6 },
-  small: { ...body(400), fontSize: 12, lineHeight: 18.6 },
-  tr: { flexDirection: "row" },
-  th: { ...body(400), fontSize: 11, letterSpacing: 0.88, textTransform: "uppercase", padding: 6.8, borderBottomWidth: 1, lineHeight: 17.05 },
-  td: { ...body(400), fontSize: 14, lineHeight: 21.7, padding: 6.8, borderBottomWidth: 1 },
-  c1: { flex: 1 },
-  c2: { flex: 2 },
-  c3: { flex: 1, textAlign: "right" },
-  photo: { aspectRatio: 4 / 3, borderWidth: 1, borderRadius: 12, overflow: "hidden", justifyContent: "flex-end", padding: 8 },
-  report: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1 },
-  badge: { minWidth: 44, alignItems: "center", borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10 },
-  badgeText: { ...body(400), fontSize: 11, lineHeight: 17.05, letterSpacing: 0.22 },
-  hist: { flexDirection: "row", gap: 14, paddingVertical: 12, borderBottomWidth: 1, alignItems: "center" },
-  text14: { ...body(400), fontSize: 14, lineHeight: 21.7 },
+  fig: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"] },
+  site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
+  logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  photo: { width: "48%", flexGrow: 1, aspectRatio: 4 / 3, borderRadius: 10, overflow: "hidden", justifyContent: "flex-end", padding: 8, backgroundColor: C.slate },
 });

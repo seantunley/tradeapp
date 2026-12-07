@@ -12,6 +12,7 @@ const UNAVAILABLE = "Service History couldn't be fetched just now. Nothing was c
 let mockOrder: () => Promise<unknown> = () => Promise.resolve({});
 let mockLookup: () => Promise<unknown> = () => Promise.reject({ status: 404 });
 const mockToastError = jest.fn();
+const mockToastSuccess = jest.fn();
 const mockApiFetch = jest.fn((path: string): Promise<unknown> => {
   if (path.startsWith("/api/vin-reports/mine")) return Promise.resolve({ orders: [] });
   if (path.startsWith("/api/vin-reports/makes")) return Promise.resolve({ makes: ["BMW"] });
@@ -27,7 +28,7 @@ jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealersh
 jest.mock("@/src/features/scan/discScan", () => ({ takeScannedDisc: () => Promise.resolve(null) }));
 jest.mock("@/src/utils/vinReportPdf", () => ({ openVinReportPdf: () => Promise.resolve() }));
 jest.mock("@/src/components/feedback/toast", () => ({
-  toast: { error: (...a: unknown[]) => mockToastError(...a), warning: jest.fn(), success: jest.fn() },
+  toast: { error: (...a: unknown[]) => mockToastError(...a), warning: jest.fn(), success: (...a: unknown[]) => mockToastSuccess(...a) },
 }));
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
@@ -41,14 +42,14 @@ async function ready() {
   return h;
 }
 
-beforeEach(() => { mockToastError.mockClear(); mockApiFetch.mockClear(); });
+beforeEach(() => { mockToastError.mockClear(); mockToastSuccess.mockClear(); mockApiFetch.mockClear(); });
 
 describe("a refused or failed order says why, in TradeAPP's words", () => {
   it("shows the server's no-records message on a 404, not a generic provider line", async () => {
     mockOrder = () => Promise.reject({ status: 404, message: NO_RECORDS });
     const h = await ready();
     await act(async () => { h.result.current.order(); });
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("No report available", NO_RECORDS));
+    await waitFor(() => expect(h.result.current.failed).toBe(NO_RECORDS)); // said under the form (#499)
     expect(mockApiFetch.mock.calls.some(([p]) => String(p).startsWith("/api/vin-reports/request/"))).toBe(false);
   });
 
@@ -66,7 +67,8 @@ describe("a refused or failed order says why, in TradeAPP's words", () => {
     mockLookup = () => Promise.resolve({ order: { id: "o2", status: "pending" } });
     const h = await ready();
     await act(async () => { h.result.current.order(); });
-    await waitFor(() => expect(h.result.current.done).toBe("pending"));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+    expect(h.result.current.unsure).toBe(false);
     expect(h.result.current.failed).toBeNull();
   });
 

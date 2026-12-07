@@ -167,7 +167,7 @@ def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": 503}
     monkeypatch.setattr(outvin, "_fetch_raw", busy)
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
-    assert spec["status"] == "not_found"
+    assert spec["status"] == "not_found" and spec.get("transient") is True  # try again, not "no records" (#510)
     assert "Nothing was charged" in spec["error"] and "for this make" in spec["error"]
     assert "outvin" not in spec["error"].lower() and "503" not in spec["error"]  # no vendor name or vendor detail
 
@@ -178,6 +178,13 @@ def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
     assert spec["error"] == ("The factory options report couldn't be fetched just now. Nothing was charged. "
                              "Try again in a few minutes.")
     assert "outvin" not in spec["error"].lower()  # dealers never see the vendor's name
+    assert spec.get("transient") is True
+
+    async def not_on_file(_vin):  # a genuine "no data" answer: no transient marker, so it stays "no records"
+        return {"__outvin_status__": "not_found"}
+    monkeypatch.setattr(outvin, "_fetch_raw", not_on_file)
+    spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
+    assert spec["status"] == "not_found" and "transient" not in spec
 
 
 def test_every_admin_route_refuses_dealers(monkeypatch):

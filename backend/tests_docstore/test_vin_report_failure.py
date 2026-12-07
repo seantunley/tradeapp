@@ -52,7 +52,7 @@ def test_a_failed_order_answers_in_plain_words_and_stores_its_reason(monkeypatch
 
         class Broken:
             async def vin_history(self, *a, **k):
-                raise KredoAPIError("Kredo upstream 502 at 10.0.0.1")
+                raise KredoAPIError("Kredo upstream 502 at 10.0.0.1", upstream_status=502)
 
         monkeypatch.setattr(vin_reports, "get_kredo_client", lambda: Broken())
         r = await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json={
@@ -65,7 +65,11 @@ def test_a_failed_order_answers_in_plain_words_and_stores_its_reason(monkeypatch
     assert detail.startswith("Accident & Claim History couldn't be fetched just now. Nothing was charged.")
     assert "Kredo" not in detail and "10.0.0.1" not in detail
     assert row["status"] == "failed" and row["failure"] == "unavailable"
-    assert "Kredo upstream 502" in row["error"]  # admins can tell what failed from the order itself (#510 review)
+    # Admins can tell what failed from the order itself, in fixed words: never the exception's or supplier's text
+    # (#510 review); the dealer's answer carries none of it.
+    assert row["error"] == (f"Supplier call failed: vin_history (HTTP 502); see the server log for order {row['id']}")
+    assert "Kredo" not in row["error"] and "10.0.0.1" not in row["error"]
+    assert "Supplier call failed" not in detail and row["id"] not in detail
 
 
 def test_a_supplier_that_couldnt_answer_is_not_told_as_no_records(monkeypatch):

@@ -1,5 +1,5 @@
-/** #465 review: what an owner sees on each cover once the deal is closed, rendered on both layouts (the desktop
- *  CoverCard and the phone CoverRow), for a sale to a cover, stock, an outside sale, no deal and a legacy cover with
+/** #465 review: what an owner sees on each cover once the deal is closed, rendered on both layouts (Car Feed #479: the desktop
+ *  table's dealer and result cells, and the phone CoverItem), for a sale to a cover, stock, an outside sale, no deal and a legacy cover with
  *  no status; and no cover is marked Highest once the outcome is recorded. */
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react-native";
@@ -8,8 +8,8 @@ import React from "react";
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }) }));
 
-const { CoverCard } = require("@/src/redesign/vehicle/CoverCard");
-const { CoverRow } = require("@/src/redesign/vehicle/VehicleMobile");
+const { DealerCell, StatusCell } = require("@/src/redesign/vehicle/parts");
+const { CoverItem } = require("@/src/redesign/vehicle/VehicleMobile");
 const { bestCoverId, coverResult } = require("@/src/redesign/vehicle/model");
 
 const covers = [
@@ -29,12 +29,14 @@ const deals: [string, any, Record<string, string>][] = [
 ];
 
 const desktop = (deal: any) => render(<>{covers.map((c) => (
-  <CoverCard key={c.id} cover={c} best={c.id === bestCoverId(covers, deal)} valuation={330000} selected={false}
-    onPick={() => {}} pickable={false} onDecline={() => {}} declinable={false} now={Date.now()} result={coverResult(c, deal)} />
+  <React.Fragment key={c.id}>
+    <DealerCell c={c} best={c.id === bestCoverId(covers, deal)} deal={deal} now={Date.now()} />
+    <StatusCell c={c} deal={deal} />
+  </React.Fragment>
 ))}</>);
 const phone = (deal: any) => render(<>{covers.map((c) => (
-  <CoverRow key={c.id} c={c} best={c.id === bestCoverId(covers, deal)} result={coverResult(c, deal)} valuation={330000}
-    declinable={false} onDecline={() => {}} />
+  <CoverItem key={c.id} c={c} best={c.id === bestCoverId(covers, deal)} deal={deal} valuation={330000} now={Date.now()}
+    can={deal?.done == null && coverResult(c, deal) == null} onSell={() => {}} onDecline={() => {}} />
 ))}</>);
 
 describe.each([["desktop", desktop], ["phone", phone]])("%s cover rows on a closed deal", (_layout, show) => {

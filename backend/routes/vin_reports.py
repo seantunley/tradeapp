@@ -359,10 +359,10 @@ async def order_vin_report(
             raise RuntimeError(f"Report dispatcher missing for {entry['id']}")
     except KredoAPIError as e:
         logger.warning("vin_reports: order %s: supplier call failed", order_id, exc_info=True)
-        # Admins diagnose from the order itself (#510 review): our own message for the failed call (path, never a
-        # header or key) and the supplier's HTTP status. Dealers never see it (core.cover_view.failed_message).
+        # Admins diagnose from the order itself (#510 review): a fixed line, the report, the supplier's HTTP status and
+        # the order id for the server log; never exception or upstream text. Dealers never see it (failed_message).
         us = getattr(e, "upstream_status", 0)
-        error = f"{str(e)[:200]}{f' (HTTP {us})' if us else ''}"
+        error = _supplier_failed(entry["id"], order_id, us)
     except HTTPException as e:
         # 4xx from client-side validation (missing plate, bad mileage,
         # decoder rejecting VIN etc) must propagate unchanged — those
@@ -383,9 +383,9 @@ async def order_vin_report(
             )
             raise
         error = str(getattr(e, "detail", e))
-    except Exception as e:  # pragma: no cover — vendor edge cases
+    except Exception:  # pragma: no cover — vendor edge cases
         logger.exception("vin_reports: order %s: vendor call failed for %s / %s", order_id, entry["id"], vin)
-        error = f"Unexpected {type(e).__name__}; see the server log for order {order_id}."
+        error = _supplier_failed(entry["id"], order_id, None)
 
     if error is not None:
         failed = {"status": "failed", "error": error, "failure": "unavailable", "completed_at": now_utc()}
@@ -445,6 +445,12 @@ async def order_vin_report(
 
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
     return {"order": _for(current, row)}
+
+
+def _supplier_failed(report_id: str, order_id: str, status: Optional[int]) -> str:
+    """The admin diagnostic stored on an order whose supplier call failed: fixed text only (#510 review)."""
+    return (f"Supplier call failed: {report_id} ({f'HTTP {status}' if status else 'no answer'}); "
+            f"see the server log for order {order_id}")
 
 
 def _for(current: dict, row: Any) -> Any:

@@ -45,3 +45,24 @@ export function outcomeOf(o: Order): { done: "ready" | "pending" } | { failed: s
   if (o.status === "failed" || o.status === "expired") return { failed: `The order failed: ${withoutSource(o.error, "the provider returned no report.")}` };
   return { done: o.status === "completed" ? "ready" : "pending" };
 }
+
+/** The field a missing() title is about, so its message shows under that field (the VIN hint only on a problem). */
+export const GAP_FIELD: Record<string, "vin" | "make" | "report" | "plate" | "km"> = {
+  "VIN required": "vin", "Check the VIN": "vin", "Make required": "make", "Report required": "report",
+  "Registration required": "plate", "Mileage required": "km",
+};
+
+/** An order's status as the list shows it: the tag's words and tone. */
+export function statusOf(o: Order): { label: string; tone: "green" | "dim" | "red" } {
+  if (o.status === "completed") return { label: "Ready", tone: "green" };
+  if (o.status === "failed") return { label: "Failed", tone: "red" };
+  if (o.status === "expired") return { label: "Expired", tone: "red" };
+  return { label: "Processing", tone: "dim" };
+}
+
+/** The orders a search matches: car (make), VIN or report, any case; an empty search keeps them all. */
+export function matching(orders: Order[], q: string) {
+  const s = q.trim().toLowerCase();
+  if (!s) return orders;
+  return orders.filter((o) => `${o.make ?? ""} ${o.vin ?? ""} ${o.report_label || o.report_type || ""}`.toLowerCase().includes(s));
+}
