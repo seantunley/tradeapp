@@ -64,8 +64,10 @@ export function StepVehicle({ vm, cat, cols, forId, linked }: {
           </Box>
           <Box label="VIN">
             <View style={{ justifyContent: "center" }}>
-              <Field value={blank(vm.vin)} onChangeText={(v) => vm.setVin(v.toUpperCase().replace(/\s/g, "") || "TBC")} autoCapitalize="characters"
-                maxLength={17} style={[TRACKED, desk && { paddingRight: 96 }]} testID="vin" />
+              {/* The raw text is kept (#456): the one VIN rule (src/utils/vin) judges it, and only its canonical typedVin()
+                  is sent. Upper-casing here would turn "ß" into "SS"; a length cap would cut a pasted, spaced VIN. */}
+              <Field value={blank(vm.vin)} onChangeText={(v) => vm.setVin(v || "TBC")} autoCapitalize="characters" autoCorrect={false}
+                style={[TRACKED, desk && { paddingRight: 96 }]} testID="vin" />
               {desk ? (
                 <Pressable onPress={rescan} disabled={vm.webScanning} accessibilityRole="button" accessibilityLabel="Scan the licence disc"
                   testID="vin-scan" style={({ hovered }: any) => [s.inAct, { borderColor: hovered ? C.sand : C.mist }]}>

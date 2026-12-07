@@ -298,7 +298,7 @@ function GetCover() {
               onSubmitEditing={go} testID="enter-reg" />
           </Labelled>
           <Labelled label="VIN" hint={check.error ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
-            <Field value={check.vin} onChangeText={setVin} placeholder="17 characters" maxLength={20} autoCapitalize="characters" autoCorrect={false}
+            <Field value={vinText} onChangeText={setVin} placeholder="17 characters" autoCapitalize="characters" autoCorrect={false}
               style={{ letterSpacing: 1 }} onSubmitEditing={go} testID="enter-vin" />
           </Labelled>
           <Btn label="Continue to vehicle details" onPress={go} disabled={!check.ok} style={{ alignSelf: "flex-start", marginTop: 8 }} testID="enter-continue" />
