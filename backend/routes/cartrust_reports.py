@@ -114,8 +114,8 @@ ORDER_VERSION = ("status", "completed_at", "callback_signed_at", "kredo_client_g
 async def rederive_stored_ownership() -> tuple[int, int]:
     """Every completed ownership report whose stamp isn't this version's, on cars and on VIN report orders, derived
     again (#467, #473 review). A report whose content changes is unstamped by the callback that wrote it, so it is
-    picked up here too. Pages of REDERIVE_PAGE in id order (none starved behind the first page); the stamp each write
-    carries is the checkpoint. A report still busy after REDERIVE_TRIES is left for the next round. Returns
+    picked up here too. Pages of REDERIVE_PAGE ids in id order (none starved behind the first page), each report then
+    read on its own (one stored PDF in memory at a time); the stamp each write carries is the checkpoint. A report still busy after REDERIVE_TRIES is left for the next round. Returns
     (written, left)."""
     stale = {"$ne": OWNERSHIP_DERIVATION_VERSION}
     jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed",
@@ -130,11 +130,16 @@ async def rederive_stored_ownership() -> tuple[int, int]:
     for coll, query, projection, prefix, version in jobs:
         last = ""
         while True:
-            page = await coll.find({**query, "id": {"$gt": last}}, projection).sort("id", 1).to_list(REDERIVE_PAGE)
-            if not page:
+            # Ids only per page; each report is then read on its own, so at most one stored PDF is in memory.
+            ids = await coll.find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1}).sort("id", 1) \
+                .to_list(REDERIVE_PAGE)
+            if not ids:
                 break
-            for doc in page:
-                last = doc["id"]
+            for row in ids:
+                last = row["id"]
+                doc = await coll.find_one({**query, "id": last}, projection)
+                if not doc:  # derived or changed since the page was read
+                    continue
                 report = _at(doc, prefix.rstrip(".")) or {}
                 if not needs_ownership({**report, "status": report.get("status") or doc.get("status")}):
                     continue

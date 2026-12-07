@@ -318,3 +318,39 @@ def test_a_legacy_plain_callback_changed_or_sealed_meanwhile_is_never_written_ov
     out = run(monkeypatch, scenario)
     assert out["changed"] == (False, True, None)  # the equal-version change of a legacy callback stands
     assert out["sealed"] == (False, True, None)   # so does the migration sealing it meanwhile
+
+
+def test_owner_evidence_is_a_closed_list_of_typed_owner_fields():
+    """#473 re-review: only Kredo's owner fields (names, initials, ownership dates, after an Owner/PreviousOwner
+    prefix or in an owner list) are evidence, and only with the right type: non-empty text for a name, a valid date
+    for a date. Metadata whose key merely contains "name", booleans, numbers and malformed dates never make an owner."""
+    from services.cartrust_ownership import _derive_ownership_status, _derive_ownership_summary
+    not_owners = [{"ownership": {"sourceName": "Kredo", "reportFileName": "report.pdf"}},
+                  {"ownership": {"OwnerSurname": True, "OwnerInitials": 7}},
+                  {"ownership": {"PreviousOwnerDate": "not a date", "OwnerName": ""}},
+                  {"ownership": [{"fileName": "a.pdf", "Date": "31/31/2020"}, {"Surname": False}]}]
+    for shape in not_owners:
+        cb = {"cartrust_json": json.dumps(shape)}
+        assert _derive_ownership_status(cb) == "unknown" and _derive_ownership_summary(cb)["count"] is None, shape
+    owners = [({"ownership": {"OwnerFirstName": "Jane", "sourceName": "Kredo"}}, 1),
+              ({"ownership": {"OwnerSurname": "SMITH", "PreviousOwner2_Initials": "J", "TransferDate": "2020-11-25"}}, 2),
+              ({"ownership": [{"Surname": "DOE", "Date": "25/11/2020"}, {"Initials": "AB", "reportFileName": "x"}]}, 2)]
+    for shape, count in owners:
+        cb = {"cartrust_json": json.dumps(shape)}
+        assert _derive_ownership_status(cb) == "populated" and _derive_ownership_summary(cb)["count"] == count, shape
+
+
+def test_the_stored_digest_is_cheap_and_still_sees_every_change():
+    """#473 re-review: the status poll's check reads a sealed value's length, key and nonce, and GCM tag only (never
+    hashing the whole ciphertext), and still notices any re-seal or change; a plain legacy value is compared whole."""
+    from services import cartrust_ownership as co
+    doc = pdf(ROWS)
+    one, two = sealed_report(REAL_SHAPE, doc), sealed_report(REAL_SHAPE, doc)
+    big = one["pdf_b64"]
+    ident = co._identity(big)
+    assert len(ident) < 200 and big[:96] in ident and big[-48:] in ident
+    assert co.stored_digest(one["callback_payload"], big) == co.stored_digest(one["callback_payload"], big)
+    assert co.stored_digest(one["callback_payload"], big) != co.stored_digest(one["callback_payload"], two["pdf_b64"])
+    assert co.stored_digest(one["callback_payload"], big) != co.stored_digest(two["callback_payload"], big)
+    legacy = base64.b64encode(doc).decode()
+    assert co.stored_digest(REAL_SHAPE, legacy) != co.stored_digest(REAL_SHAPE, legacy[:-4] + "AAAA")

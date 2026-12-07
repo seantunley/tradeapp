@@ -125,11 +125,24 @@ def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
     return h.hexdigest()[:32]
 
 
+def _identity(value: Any) -> Any:
+    """What identifies a stored value cheaply: a sealed value ("fe1:" + key id + nonce … ciphertext … GCM tag) by
+    its length, head (key and nonce) and tail (the tag, which authenticates the whole value): any re-seal or change
+    alters them, and nothing near the full ciphertext is hashed (#473 re-review). A plain value (stored before
+    #472's migration seals it) as it is."""
+    if isinstance(value, str) and value.startswith("fe1:"):
+        return f"{len(value)}:{value[:96]}:{value[-48:]}"
+    if isinstance(value, dict):
+        return {k: _identity(v) for k, v in value.items()}
+    return value
+
+
 def stored_digest(callback_payload: Any, pdf_b64: Any) -> str:
-    """The stored callback and PDF as stored (sealed or not): a cheap check, no decryption, that they are the ones a
-    derivation was stamped for. When it differs the content is opened and compared by source_fingerprint."""
-    h = hashlib.sha256(_json.dumps(callback_payload, sort_keys=True, default=str).encode("utf-8"))
-    h.update(b"\x00" + (pdf_b64 if isinstance(pdf_b64, str) else "").encode("ascii", "ignore"))
+    """The stored callback and PDF as stored (sealed or not), by their identity (_identity): a cheap check, no
+    decryption, that they are the ones a derivation was stamped for. When it differs the content is opened (in the
+    derivation slot) and compared by source_fingerprint."""
+    h = hashlib.sha256(_json.dumps(_identity(callback_payload), sort_keys=True, default=str).encode("utf-8"))
+    h.update(b"\x00" + _json.dumps(_identity(pdf_b64), default=str).encode("utf-8"))
     return h.hexdigest()[:32]
 
 
@@ -209,23 +222,48 @@ def _key(k: Any) -> str:
     return str(k).lower().replace("_", "")
 
 
-def _evidence_key(k: Any) -> bool:
-    """A key whose real value shows an owner: a name, surname or initials, or an ownership date (#473 re-review).
-    An ID number alone, a nationality, a source or a timestamp never makes an owner."""
+# The owner fields Kredo's callbacks use, as a closed list (#473 re-review): after an optional Owner / PreviousOwner /
+# PreviousOwner2 prefix, a name field or a date field. Anything else (sourceName, reportFileName, a nationality, a
+# timestamp) is never owner evidence.
+_NAME_FIELDS = frozenset({"surname", "initials", "initial", "name", "firstname", "firstnames", "fullname", "lastname",
+                          "names"})
+_DATE_FIELDS = frozenset({"date", "ownerdate", "ownershipdate", "changedate", "ownershipchangedate", "transferdate",
+                          "dateofchange", "dateofownership"})
+_ID_FIELDS = frozenset({"id", "idnumber", "idno"})
+_OWNER_PREFIX = re.compile(r"(previous)?owner(\d*)(.*)")
+
+
+def _owner_key(k: Any) -> tuple[Optional[str], tuple]:
+    """(kind, owner) for an ownership key: kind "name", "date" or "id" (None for anything else); owner the prefix it
+    belongs to (previous or current, and its number), (False, "") without one."""
     kk = _key(k)
-    return ("name" in kk or "initial" in kk or kk == "date"
-            or ("date" in kk and ("owner" in kk or "transfer" in kk or "change" in kk)))
+    if kk in _DATE_FIELDS:  # OwnershipChangeDate, TransferDate: about the current change
+        return "date", (False, "")
+    m = _OWNER_PREFIX.fullmatch(kk)
+    field, owner = (m.group(3), (bool(m.group(1)), m.group(2))) if m else (kk, (False, ""))
+    if field in _NAME_FIELDS:
+        return "name", owner
+    if field in _DATE_FIELDS:
+        return "date", owner
+    if field in _ID_FIELDS:
+        return "id", owner
+    return None, owner
+
+
+def _evidence(k: Any, v: Any) -> bool:
+    """A real owner field: a name field holding non-empty text (not a "no record" marker), or a date field holding a
+    valid date. Booleans, numbers and malformed dates are not evidence."""
+    kind, _owner = _owner_key(k)
+    if kind == "name":
+        return isinstance(v, str) and v.strip().lower() not in _OWNERSHIP_EMPTY_MARKERS
+    if kind == "date":
+        return isinstance(v, str) and _parse_ownership_date(v) is not None
+    return False
 
 
 def _absence_key(k: Any) -> bool:
-    """A key that, read "No Record Found", says there is no owner: an evidence key or an owner's ID."""
-    kk = _key(k)
-    return _evidence_key(k) or kk in ("id", "idnumber") or (kk.endswith("id") and "owner" in kk)
-
-
-def _real(v: Any) -> bool:
-    return (v is not None and not isinstance(v, (dict, list))
-            and str(v).strip().lower() not in _OWNERSHIP_EMPTY_MARKERS)
+    """A key that, read "No Record Found", says there is no owner: a name, date or owner-ID field."""
+    return _owner_key(k)[0] is not None
 
 
 def _ownership_block(callback_payload: Any) -> Any:
@@ -263,21 +301,17 @@ def _block_items(block: Any) -> list[dict]:
 
 
 def _block_owners(block: Any) -> set:
-    """The owners an ownership block shows, by the evidence rule (_evidence_key): a list holds one owner per item
-    with distinct evidence; a dict names owners by key prefix (Owner…, PreviousOwner…, PreviousOwner2_…), one owner
-    per prefix with evidence. Values nested deeper are not read."""
+    """The owners an ownership block shows, by the evidence rule (_evidence): a list holds one owner per item with
+    distinct evidence; a dict names owners by key prefix (Owner…, PreviousOwner…, PreviousOwner2_…), one owner per
+    prefix with evidence. Values nested deeper are not read."""
     owners: set = set()
     if isinstance(block, list):
         for item in _block_items(block):
-            who = tuple(sorted((_key(k), str(v).strip().upper()) for k, v in item.items()
-                               if _evidence_key(k) and _real(v)))
+            who = tuple(sorted((_key(k), str(v).strip().upper()) for k, v in item.items() if _evidence(k, v)))
             if who:
                 owners.add(who)
     elif isinstance(block, dict):
-        for k, v in block.items():
-            if _evidence_key(k) and _real(v):
-                m = re.match(r"(previous)?owner(\d*)", str(k), re.I)
-                owners.add((bool(m.group(1)), m.group(2)) if m else (False, ""))
+        owners = {_owner_key(k)[1] for k, v in block.items() if _evidence(k, v)}
     return owners
 
 
