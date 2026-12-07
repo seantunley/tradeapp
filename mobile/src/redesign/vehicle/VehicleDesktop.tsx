@@ -20,7 +20,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const o = x.outcome;
   const open = !x.committed && x.canEdit;
   const n = x.covers.length;
-  const best = bestCoverId(x.covers);
+  const best = bestCoverId(x.covers, x.sub?.deal);
   const openCount = x.covers.filter(isOpen).length;
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
