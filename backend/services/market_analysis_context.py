@@ -216,7 +216,9 @@ def _market_analysis_context(sub: dict) -> str:
     # -- Kredo CarTrust / VIN accident-claim history ----------------------
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     ct_payload = kct.get("callback_payload") or {}
-    ct_json_raw = ct_payload.get("cartrust_json") if ct_payload else None
+    from core import field_crypto
+    ct_json_raw = field_crypto.open_text(ct_payload.get("cartrust_json") if ct_payload else None,
+                                         field_crypto.CARTRUST_JSON)  # sealed at rest (#466)
     if isinstance(ct_json_raw, str):
         try:
             import json as _json_std

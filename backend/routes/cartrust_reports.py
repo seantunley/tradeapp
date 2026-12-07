@@ -12,6 +12,7 @@ from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, _derive_ownership_status, _derive_ownership_summary,
                                          _pdf_extract_ownership_summary, _pdf_has_ownership_rows)
 
+from core import field_crypto
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
 from core.cover_view import ownership_report_view
@@ -162,11 +163,22 @@ REPORT_FAILED = "The ownership report could not be built. Please try again; if i
 REPORT_EMPTY = "This ownership report holds no readable information, so it can't be shown. Please contact TradeAPP."
 
 
-def _decode(b64: Any) -> Optional[bytes]:
-    """The stored vendor PDF: None when none is stored; b"" when it is over MAX_PDF_B64 or corrupt (never decoded
-    unbounded; a report then says its document could not be read)."""
+MAX_SEALED_PDF = MAX_PDF_B64 * 4 // 3 + 128  # a sealed PDF at the limit (field_crypto adds base64 and a header)
+
+
+def _decode(b64: Any, field: str = field_crypto.CARTRUST_PDF) -> Optional[bytes]:
+    """A stored vendor PDF (sealed at rest, #466, or plain from before): None when none is stored; b"" when it is over
+    MAX_PDF_B64, corrupt or can't be opened (never decoded unbounded; a report then says its document could not be
+    read)."""
     if not isinstance(b64, str) or not b64:
         return None
+    if b64.startswith(field_crypto.PREFIX + ":"):
+        if len(b64) > MAX_SEALED_PDF:
+            logger.warning("cartrust: stored sealed PDF is %s characters, over the limit; not read", len(b64))
+            return b""
+        b64 = field_crypto.open_text(b64, field)
+        if not b64:  # can't be opened: field_crypto logged why
+            return b""
     if len(b64) > MAX_PDF_B64:
         logger.warning("cartrust: stored pdf_b64 is %s characters, over the limit; not read", len(b64))
         return b""
@@ -182,6 +194,14 @@ def _render_in_slot(sub: dict, ct_raw, b64) -> bytes:
         return render_ownership_report(sub, ct_raw, _decode(b64))
     finally:
         _render_slots.release()
+
+
+def certificate_pdf(report: dict) -> bytes:
+    """The supplier's certificate (#471), stored sealed beside the report: admins only (checked by the caller)."""
+    cert = _decode(report.get("certificate_b64"), field_crypto.CARTRUST_CERT)
+    if not cert:
+        raise HTTPException(404, "No certificate is stored for this report, or it can't be opened.", headers=NO_STORE)
+    return cert
 
 
 async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) -> bytes:
@@ -251,9 +271,11 @@ async def recheck_after_render(current: dict, admin: bool, may: Callable[[dict],
 async def kredo_cartrust_pdf(
     submission_id: str,
     original: bool = False,
+    certificate: bool = False,
     current: dict = Depends(get_user_flexible),
 ):
-    """Stream the CarTrust PDF back to authorised callers.
+    """Stream the CarTrust PDF back to authorised callers. ``?certificate=1`` (admins only, #471): the certificate
+    Kredo sends beside the report.
 
     Accepts either an ``Authorization: Bearer <jwt>`` header (used by the
     in-app fetch()) OR an ``?access_token=<jwt>`` query parameter — the
@@ -310,7 +332,12 @@ async def kredo_cartrust_pdf(
         v = ai.get(k)
         sub[k] = v if isinstance(v, dict) and not v.get("inputs_unverified") else None
 
-    pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin)
+    if certificate and not admin:  # the supplier's own documents are for admins (#390, #471)
+        raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
+    if certificate:
+        pdf_bytes = certificate_pdf(report)
+    else:
+        pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin)
     # The render can take a while: the caller, the car and the report are read again (admins too).
     again = await db.submissions.find_one({"id": submission_id}, {
         "_id": 0, "dealership_id": 1, "dealer_id": 1, **{f"reports.kredo_cartrust.{k}": 1 for k in REPORT_KEY}})
@@ -318,7 +345,7 @@ async def kredo_cartrust_pdf(
     async def may(fresh: dict) -> bool:
         return bool(again) and await owns(fresh, again)
     await recheck_after_render(current, admin, may, report, ((again or {}).get("reports") or {}).get("kredo_cartrust"))
-    filename = f"ownership-report_{sub.get('reference') or submission_id}.pdf"
+    filename = f"{'certificate' if certificate else 'ownership-report'}_{sub.get('reference') or submission_id}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

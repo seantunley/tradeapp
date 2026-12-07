@@ -23,6 +23,7 @@ from services.cartrust_ownership import _derive_ownership_status, _derive_owners
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
+from core import field_crypto
 from core.auth import get_current_user, get_user_flexible
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view
@@ -360,6 +361,65 @@ async def _release_delivery(delivery: tuple[str, str]) -> None:
 
 _TEXT_FIELDS = ("vin", "download_url", "downloadUrl", "url", "client_guid", "clientGuid", "status", "error", "message")
 _LINK_FIELDS = ("download_url", "downloadUrl", "url")
+# A person's ID or passport number: never kept (#466). Names as Kredo writes them, compared without "_" or case.
+_PERSON_ID_FIELDS = {"idnumber", "idno", "said", "saidnumber", "identitynumber", "passport", "passportnumber"}
+
+
+def _kept(payload: dict) -> dict:
+    """What is kept of a callback (#466): never a person's ID number, never a link (any field ending in "url": a
+    presigned link is a credential until it expires, and the report and certificate are fetched, so nothing needs
+    it), and the report JSON sealed at rest (SEC-03, field_crypto). Idempotent: kept again, it is unchanged."""
+    kept: dict = {}
+    for k, v in payload.items():
+        name = str(k).lower()
+        if name.endswith("url") or name.replace("_", "") in _PERSON_ID_FIELDS:
+            continue
+        if name in ("cartrust_json", "cartrustjson") and v is not None:
+            v = field_crypto.seal_text(v if isinstance(v, str) else _json.dumps(v), field_crypto.CARTRUST_JSON)
+        kept[k] = v
+    return kept
+
+
+async def seal_stored_reports() -> int:
+    """At start-up (#466): every ownership report stored before sealing is cleaned and sealed in place, as a new
+    callback is (_kept; the supplier's PDF sealed): on submissions, standalone VIN orders and quarantined callbacks.
+    Idempotent (a sealed, cleaned record is unchanged), and each write only lands if no callback changed the record
+    since it was read. Returns how many records changed."""
+    def cleaned(report: dict) -> dict:
+        changes = {}
+        cb = report.get("callback_payload")
+        if isinstance(cb, dict) and _kept(cb) != cb:
+            changes["callback_payload"] = _kept(cb)
+        for field, kind in (("pdf_b64", field_crypto.CARTRUST_PDF), ("certificate_b64", field_crypto.CARTRUST_CERT)):
+            if field_crypto.seal_text(report.get(field), kind) != report.get(field):
+                changes[field] = field_crypto.seal_text(report.get(field), kind)
+        return changes
+
+    done = 0
+    for s in await db.submissions.find({"reports.kredo_cartrust": {"$exists": True}},
+                                       {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}).to_list(None):
+        report = ((s.get("reports") or {}).get("kredo_cartrust")) or {}
+        changes = cleaned(report)
+        if changes:
+            res = await db.submissions.update_one(
+                {"id": s["id"], "reports.kredo_cartrust.last_callback_at": report.get("last_callback_at")},
+                {"$set": {f"reports.kredo_cartrust.{k}": v for k, v in changes.items()}})
+            done += res.modified_count
+    for o in await db.vin_report_orders.find({"report_type": "kredo_cartrust", "result_data": {"$ne": None}},
+                                             {"_id": 0, "id": 1, "result_data": 1, "callback_signed_at": 1}).to_list(None):
+        changes = cleaned(o.get("result_data") or {})
+        if changes:
+            res = await db.vin_report_orders.update_one(
+                {"id": o["id"], "callback_signed_at": o.get("callback_signed_at")},
+                {"$set": {f"result_data.{k}": v for k, v in changes.items()}})
+            done += res.modified_count
+    for q in await db.cartrust_unmatched_callbacks.find({}, {"_id": 0, "id": 1, "payload": 1}).to_list(None):
+        if isinstance(q.get("payload"), dict) and _kept(q["payload"]) != q["payload"]:
+            done += (await db.cartrust_unmatched_callbacks.update_one(
+                {"id": q["id"]}, {"$set": {"payload": _kept(q["payload"])}})).modified_count
+    if done:
+        logger.info("cartrust: %d stored ownership reports cleaned and sealed (#466)", done)
+    return done
 
 
 def _callback_payload(obj: Optional[dict]) -> dict:
@@ -758,9 +818,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         or payload.get("url")
     )
     kredo_status = (payload.get("status") or "completed").lower()
-    # What is kept: never the link's signature (a presigned URL is a credential until it expires). How long the rest
-    # of the payload is kept is #358.
-    kept = {k: v for k, v in payload.items() if k not in _LINK_FIELDS}
+    # What is kept: no ID number, no link, the report JSON sealed (#466). How long the rest is kept is #358.
+    kept = _kept(payload)
     pdf_url = _link_for_record(download_url) if download_url else None
 
     # Locate the order by the client_guid we sent with it: it identifies one order exactly. A callback without
@@ -860,6 +919,29 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                            sub_id, vin_order_id, e if isinstance(e, CartrustPdfUnavailable) else type(e).__name__)
             raise _retry_later() from None
 
+    # The certificate Kredo sends beside the report (#471): fetched the same safe way, sealed, admins only. One that
+    # can't be fetched doesn't hold the report up: it is recorded as missing, and a later delivery may bring it.
+    certificate: Optional[dict] = None
+    certificate_error: Optional[str] = None
+    certificate_url = payload.get("certificate_download_url")
+    if isinstance(certificate_url, str) and certificate_url:
+        try:
+            certificate = await _fetch_and_host_cartrust_pdf(sub_id or vin_order_id, certificate_url)
+        except CartrustPdfRefused as e:
+            certificate_error = str(e)
+        except Exception as e:  # noqa: BLE001  (may pass: a later delivery may fetch it)
+            certificate_error = "The certificate couldn't be downloaded just now."
+            logger.warning("cartrust_callback: certificate download failed (sub=%s order=%s): %s", sub_id,
+                           vin_order_id, type(e).__name__)
+        if certificate_error:
+            logger.warning("cartrust_callback: certificate not stored (sub=%s order=%s)", sub_id, vin_order_id)
+    certificate_fields = {
+        "certificate_b64": field_crypto.seal_text(certificate["pdf_b64"], field_crypto.CARTRUST_CERT),
+        "certificate_size_bytes": certificate["size_bytes"],
+        "certificate_filename": payload.get("certificate_filename"),
+        "certificate_error": None,
+    } if certificate else ({"certificate_error": certificate_error} if certificate_error else {})
+
     if already_completed and not fetched:
         # e.g. an ownership update whose PDF was refused: keep the delivered report as it is.
         logger.warning("cartrust_callback: update for completed report not applied (sub=%s order=%s): %s",
@@ -878,8 +960,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         "reports.kredo_cartrust.completed_at": now,
     }
     if fetched:
-        set_updates["reports.kredo_cartrust.pdf_b64"] = fetched["pdf_b64"]
+        set_updates["reports.kredo_cartrust.pdf_b64"] = field_crypto.seal_text(fetched["pdf_b64"], field_crypto.CARTRUST_PDF)
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
+        set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in certificate_fields.items()})
 
     # Compute an at-a-glance ownership_status derived from the callback
     # payload so the mobile app doesn't need to walk the whole cartrust
@@ -939,9 +1022,10 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             result_data = {
                 "callback_payload": kept,
                 "pdf_url": pdf_url,
-                "pdf_b64": (fetched or {}).get("pdf_b64"),
+                "pdf_b64": field_crypto.seal_text((fetched or {}).get("pdf_b64"), field_crypto.CARTRUST_PDF),
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
                 "ownership_status": ownership_status,
+                **(certificate_fields if fetched else {}),
             }
             if ownership_status == "populated" and "reports.kredo_cartrust.ownership_summary" in set_updates:
                 result_data["ownership_summary"] = set_updates["reports.kredo_cartrust.ownership_summary"]

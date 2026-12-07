@@ -274,6 +274,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
 # detail endpoint still returns everything.
 _LIST_EXCLUDE = {
     "_id": 0, "photos": 0, "reports.kredo_cartrust.pdf_b64": 0, "reports.kredo_cartrust.callback_payload": 0,
+    "reports.kredo_cartrust.certificate_b64": 0,
     "market_values.pdf_base64": 0, "license_disk_data": 0, "license_disk_photo": 0,
     "bimmer_spec": 0, "mb_spec": 0, "outvin_spec": 0, "landrover_osh": 0, "porsche_vin_decode": 0,
     "ferrari_vin_decode": 0, "market_analysis": 0, "vehicle_insights": 0, "tyre_estimate": 0, "ad_blurb": 0,

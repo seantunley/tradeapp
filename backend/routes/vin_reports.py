@@ -511,7 +511,7 @@ async def get_order(
 # ---------------------------------------------------------------------------
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
-from routes.cartrust_reports import NO_STORE, REPORT_KEY, ownership_report_pdf, recheck_after_render
+from routes.cartrust_reports import NO_STORE, REPORT_KEY, certificate_pdf, ownership_report_pdf, recheck_after_render
 from core.vin import clean_vin
 
 
@@ -519,6 +519,7 @@ from core.vin import clean_vin
 async def get_order_pdf(
     order_id: str,
     original: bool = False,
+    certificate: bool = False,
     current: dict = Depends(get_user_flexible),
 ):
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
@@ -534,9 +535,14 @@ async def get_order_pdf(
     # recalls.
     if row.get("report_type") == "kredo_cartrust":
         admin = current.get("role") == "admin"
-        pdf_bytes = await ownership_report_pdf(
-            row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
-            original=original and admin)
+        if certificate and not admin:  # the supplier's certificate is for admins (#471)
+            raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
+        if certificate:
+            pdf_bytes = certificate_pdf(row.get("result_data") or {})
+        else:
+            pdf_bytes = await ownership_report_pdf(
+                row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
+                original=original and admin)
         # The render can take a while: the caller, the order and its report are read again (admins too).
         again = await db.vin_report_orders.find_one({"id": order_id}, {
             "_id": 0, "user_id": 1, **{f"result_data.{k}": 1 for k in REPORT_KEY}})

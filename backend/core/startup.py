@@ -226,6 +226,8 @@ async def _seed_and_migrate():
     await _first_security_operator()
     from core import field_crypto
     await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
+    from routes.cartrust import seal_stored_reports
+    await seal_stored_reports()  # #466: ownership reports stored before sealing: no ID number or links, sealed
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background

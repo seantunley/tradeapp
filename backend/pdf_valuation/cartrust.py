@@ -16,7 +16,9 @@ def add_cartrust(ctx: PdfContext) -> None:
     # -------- CarTrust callback data (lives on the submission, not report_orders) --------
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     ct_payload = kct.get("callback_payload") or {}
-    ct_json_raw = ct_payload.get("cartrust_json") if ct_payload else None
+    from core import field_crypto
+    ct_json_raw = field_crypto.open_text(ct_payload.get("cartrust_json") if ct_payload else None,
+                                         field_crypto.CARTRUST_JSON)  # sealed at rest (#466)
     ct_data = None
     if isinstance(ct_json_raw, str):
         try:
