@@ -25,3 +25,29 @@ def test_rewards_are_off_unless_switched_on(monkeypatch):
     out = run(monkeypatch, scenario)
     assert out["off"] == {"features": {"rewards": False}, "dealer": 404, "admin": 404, "points": 0}
     assert out["on"] == {"features": {"rewards": True}, "dealer": 200, "admin": 200, "points": 1}
+
+
+def test_a_point_queued_before_switching_off_waits_and_is_awarded_when_on_again(monkeypatch):
+    """Review of #441: a point queued while rewards was on and delivered while it is off is never lost: it waits,
+    without using up its attempts, and is awarded once rewards is on again."""
+    monkeypatch.setenv("REWARDS_ENABLED", "1")
+
+    async def scenario(api, tokens, db):
+        from core import notify_outbox
+        import services.tu_valuation  # noqa: F401  (registers the reward_award sender)
+        await db.submissions.insert_one({"id": "s-q", "reference": "TA-Q", "dealer_id": "ua", "dealership_id": "DA",
+                                         "price": 100000})
+        await notify_outbox.enqueue("reward:s-q", "reward_award", "s-q", {})
+        monkeypatch.delenv("REWARDS_ENABLED")
+        await notify_outbox.drain()
+        row = await db.notify_outbox.find_one({"id": "reward:s-q"}, {"_id": 0})
+        paused = (row["status"], row["attempts"], await db.reward_ledger.count_documents({"sub_id": "s-q"}))
+        monkeypatch.setenv("REWARDS_ENABLED", "1")
+        await db.notify_outbox.update_one({"id": "reward:s-q"}, {"$set": {"next_at": "2000-01-01T00:00:00+00:00"}})
+        await notify_outbox.drain()
+        row = await db.notify_outbox.find_one({"id": "reward:s-q"}, {"_id": 0})
+        return paused, (row["status"], await db.reward_ledger.count_documents({"type": "earn", "sub_id": "s-q"}))
+
+    paused, after = run(monkeypatch, scenario)
+    assert paused == ("pending", 0, 0)   # kept, no attempt used, nothing awarded while off
+    assert after == ("sent", 1)          # awarded once on again

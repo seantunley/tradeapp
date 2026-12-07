@@ -1,8 +1,10 @@
-/** #440: modules the server switches on (GET /api/app-config `features`): off when it can't be reached (tried again
- *  next time), off when the server names none, and on only when the server says so. */
+/** #440 and the review of #441: modules the server switches on (GET /api/app-config `features`). Off while loading
+ *  and whenever the server can't be reached (fail closed, asked again next time); a server answer is reused for a
+ *  while, then asked again; a change on the server reaches screens already open, on and off, without a reload. */
 import { expect, jest, test } from "@jest/globals";
+import { act, renderHook } from "@testing-library/react-native";
 
-function load(...replies: unknown[]) {
+function fresh(...replies: unknown[]) {
   const fetchMock = jest.fn<any>();
   for (const r of replies) {
     if (r instanceof Error) fetchMock.mockRejectedValueOnce(r);
@@ -11,18 +13,33 @@ function load(...replies: unknown[]) {
   (globalThis as any).fetch = fetchMock;
   let mod: any;
   jest.isolateModules(() => { mod = require("@/src/utils/features"); });
-  return { loadFeatures: mod.loadFeatures as () => Promise<{ rewards: boolean }>, fetchMock };
+  return { mod, fetchMock };
 }
 
-test("unreachable is off and asked again; the server's answer is kept", async () => {
-  const { loadFeatures, fetchMock } = load(new Error("offline"), { features: { rewards: true } });
-  expect(await loadFeatures()).toEqual({ rewards: false });
-  expect(await loadFeatures()).toEqual({ rewards: true });
-  expect(await loadFeatures()).toEqual({ rewards: true });
+test("unreachable is off and asked again; an answer is reused until it is old", async () => {
+  const { mod, fetchMock } = fresh(new Error("offline"), { features: { rewards: true } }, { min_app_version: "1" });
+  expect(await mod.refreshFeatures()).toEqual({ rewards: false, loaded: true });
+  expect(await mod.refreshFeatures()).toEqual({ rewards: true, loaded: true });
+  expect(await mod.refreshFeatures()).toEqual({ rewards: true, loaded: true });   // reused: not asked again
   expect(fetchMock).toHaveBeenCalledTimes(2);
+  const now = Date.now();
+  jest.spyOn(Date, "now").mockReturnValue(now + mod.TTL_MS + 1);
+  expect(await mod.refreshFeatures()).toEqual({ rewards: false, loaded: true });  // old: asked; names none: off
+  jest.restoreAllMocks();
 });
 
-test("a server that names no features has rewards off", async () => {
-  const { loadFeatures } = load({ min_app_version: "1.0.0" });
-  expect(await loadFeatures()).toEqual({ rewards: false });
+test("open screens follow the server on and off without a reload", async () => {
+  // The shared module (not an isolated copy): its hook must use the same React as renderHook.
+  const { fetchMock } = fresh();
+  for (const on of [true, false, true]) {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ features: { rewards: on } }) });
+  }
+  const mod = require("@/src/utils/features");
+  const hook = await renderHook(() => mod.useFeatures());
+  await act(async () => { await mod.refreshFeatures(); });
+  expect(hook.result.current).toEqual({ rewards: true, loaded: true });
+  await act(async () => { await mod.refreshFeatures(true); });                     // as when the app comes back
+  expect(hook.result.current).toEqual({ rewards: false, loaded: true });
+  await act(async () => { await mod.refreshFeatures(true); });
+  expect(hook.result.current).toEqual({ rewards: true, loaded: true });
 });

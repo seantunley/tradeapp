@@ -155,7 +155,10 @@ async def queue_reward(doc: dict) -> None:
 
 
 async def _award(to, _payload: dict) -> bool:
+    from core.config import rewards_enabled
     from routes.admin_submissions import award_reward_point_for_submission
+    if not rewards_enabled():  # queued while on, switched off since: kept for when it is on again, never lost (#440)
+        raise notify_outbox.Defer("the rewards module is switched off")
     sub = await db.submissions.find_one({"id": str(to)}, {"_id": 0})
     if sub and sub.get("price") is not None:
         await award_reward_point_for_submission(sub)  # idempotent per car
