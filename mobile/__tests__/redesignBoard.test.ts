@@ -1,7 +1,7 @@
 /** Submissions (#480): rows, where each car stands in the live feed (#454), the chips and the search. */
 import { describe, expect, it } from "@jest/globals";
 import { feedLine, feedUntil } from "@/src/redesign/carStatus";
-import { card, counts, pick } from "@/src/redesign/submissions/board";
+import { card, counts, pick, SHORT_STAGE } from "@/src/redesign/submissions/board";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-07T10:00:00Z");
@@ -31,13 +31,22 @@ describe("submissions rows", () => {
     expect(feedLine({})).toBe("");
   });
 
+  it("believes the server that a car takes no covers, and never calls an unvalued car ready to sell", () => {
+    expect(card({ ...car, can_place_cover: false }, NOW).standing).toBe("No longer in the live feed");
+    const none = card({ ...car, status: "declined" }, NOW);
+    expect([none.stage, none.standing]).toEqual(["none", "TransUnion couldn't value it"]);
+    expect(counts([none]).none).toBe(1);
+    expect(pick([none], "decide", "")).toEqual([]);
+    expect(SHORT_STAGE.decide).toBe("Your call"); // Get cover's list still reads it
+  });
+
   it("uses the list's thumbnail", () => {
     expect(card({ ...car, front_photo: "data:image/jpeg;base64,x" }, NOW).thumbnail).toBe("data:image/jpeg;base64,x");
   });
 
   it("counts each chip and filters by chip and search", () => {
     const cards = [car, { ...car, id: "s2", status: "pending", make_name: "BMW" }, { ...car, id: "s3", deal: { done: false } }].map((c) => card(c, NOW));
-    expect(counts(cards)).toEqual({ all: 3, decide: 1, await: 1, done: 0, nodeal: 1 });
+    expect(counts(cards)).toEqual({ all: 3, decide: 1, await: 1, done: 0, nodeal: 1, none: 0 });
     expect(pick(cards, "await", "").map((c) => c.id)).toEqual(["s2"]);
     expect(pick(cards, "all", "bmw").map((c) => c.id)).toEqual(["s2"]);
     expect(pick(cards, "all", "aht123").length).toBe(3);

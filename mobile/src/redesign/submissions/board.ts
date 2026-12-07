@@ -1,29 +1,33 @@
 /** Submissions (#480, prototype app.js `vSubs`): the dealer's cars as table rows and phone rows, from /api/submissions/my. */
-import { feedLine, STATUS } from "../carStatus";
+import { feedLine, STATUS, statusOf, type CarStatus } from "../carStatus";
 import { ago, dayMonthYear, km, rand } from "../format";
-import { stageOf, titleOf, type Stage } from "../vehicle/model";
+import { titleOf, type Stage } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Filter = "all" | Stage;
+export type Filter = "all" | CarStatus;
 
-/** The filter chips, in the prototype's order. */
+/** Short stage names, for Get cover's list of current cars. */
+export const SHORT_STAGE: Record<Stage, string> = { await: "Valuing", decide: "Your call", done: "Done", nodeal: "No deal" };
+
+/** The filter chips, in the prototype's order, then No valuation (shown only when a car has none). */
 export const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
-  ...(["decide", "await", "done", "nodeal"] as Stage[]).map((k) => ({ key: k, label: STATUS[k].label })),
+  ...(["decide", "await", "done", "nodeal", "none"] as CarStatus[]).map((k) => ({ key: k, label: STATUS[k].label })),
 ];
 
 /** Where the car stands (prototype `note`): the live feed while it's your call, the sale, or how long it has waited. */
-export function standing(s: Row, stage: Stage, now = Date.now()) {
+export function standing(s: Row, stage: CarStatus, now = Date.now()) {
   if (stage === "decide") return feedLine(s, now);
   if (stage === "await") return `Submitted ${ago(s.created_at, now).toLowerCase()}`.trim();
   if (stage === "nodeal") return "Closed without a trade";
+  if (stage === "none") return "TransUnion couldn't value it";
   if (s.deal?.buyer?.kind === "stock") return "Kept for stock";
   const at = s.deal?.sold_at ?? s.deal?.purchased_at ?? s.deal?.updated_at;
   return [at ? `Sold ${dayMonthYear(at)}` : "Sold", s.deal?.sale_price_zar ? rand(s.deal.sale_price_zar) : null].filter(Boolean).join(" · ");
 }
 
 export function card(s: Row, now = Date.now()) {
-  const stage = stageOf(s);
+  const stage = statusOf(s);
   // A car still to decide shows the cover a sale can go to now (open); a decided one the highest it was offered (#236).
   const open = stage === "await" || stage === "decide";
   const top = open ? s.top_cover_zar : s.highest_cover_zar;

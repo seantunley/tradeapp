@@ -16,7 +16,7 @@ export function useBoard() {
   const acting = useActingDealership();
   const ctx = `${user?.id ?? ""}|${acting ?? ""}`;
   const ctxRef = useRef(ctx);
-  const [held, setHeld] = useState<{ ctx: string; rows: Row[] } | null>(null);
+  const [held, setHeld] = useState<{ ctx: string; rows: Row[]; cut?: boolean } | null>(null);
   const rows = held && held.ctx === ctx ? held.rows : null;
   const [q, setQ] = useState("");
   const loads = useRef(0);
@@ -27,7 +27,7 @@ export function useBoard() {
     apiFetch("/api/submissions/my")
       .then((r: any) => {
         if (n === loads.current && at === ctxRef.current) {
-          setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted) });
+          setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
         }
       })
       .catch((e: any) => {
@@ -46,7 +46,9 @@ export function useBoard() {
   }, [load, ctx]);
 
   const cards = useMemo(() => (rows ?? []).map((s) => card(s)), [rows]);
-  return { loading: rows === null, cards, q, setQ };
+  /** The server listed only its newest cars (MY_CAP): the counts are "at least", and the screen says so. */
+  const cut = !!(held && held.ctx === ctx && held.cut);
+  return { loading: rows === null, cards, q, setQ, cut };
 }
 
 export type Board = ReturnType<typeof useBoard>;

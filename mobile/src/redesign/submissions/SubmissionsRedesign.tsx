@@ -29,7 +29,7 @@ function Thumb({ uri, w, h, r }: { uri: string | null; w: number; h: number; r: 
 
 const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
-function Desktop({ cards, q, setQ, f, setF, loading }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean }) {
+function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
   const router = useRouter();
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const COLS: Col<Card>[] = [
@@ -56,31 +56,35 @@ function Desktop({ cards, q, setQ, f, setF, loading }: { cards: Card[]; q: strin
           <Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit" as never)} testID="subs-new" />
         </>
       } />
-      <Filters cards={cards} f={f} setF={setF} />
+      <Filters cards={cards} f={f} setF={setF} cut={cut} />
       <DTable label="Your submissions" columns={COLS} rows={pick(cards, f, q)} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
         empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} />
     </Page>
   );
 }
 
-function Filters({ cards, f, setF }: { cards: Card[]; f: Filter; setF: (f: Filter) => void }) {
+function Filters({ cards, f, setF, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; cut: boolean }) {
   const n = counts(cards);
+  const more = cut ? "+" : "";
   return (
     <View role="group" accessibilityLabel="Filter">
       <Chips scroll>
-        {FILTERS.map((o) => <Chip key={o.key} label={`${o.label} · ${n[o.key]}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />)}
+        {FILTERS.filter((o) => o.key !== "none" || n.none || f === "none").map((o) => (
+          <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+        ))}
       </Chips>
+      {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
     </View>
   );
 }
 
-function Phone({ cards, f, setF, loading }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; loading: boolean }) {
+function Phone({ cards, f, setF, loading, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
   const router = useRouter();
   const shown = pick(cards, f, "");
   return (
     <Page testID="subs-page">
       <PageHead title="Submissions" />
-      <Filters cards={cards} f={f} setF={setF} />
+      <Filters cards={cards} f={f} setF={setF} cut={cut} />
       <View>
         {shown.map((c) => (
           <Pressable key={c.id} onPress={() => router.push(`/vehicle/${c.id}` as never)} accessibilityRole="link" testID={`subs-row-${c.id}`}
@@ -107,8 +111,8 @@ export function SubmissionsRedesign() {
   const desk = useDesk();
   const [f, setF] = useState<Filter>("all");
   return desk
-    ? <Desktop cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} loading={b.loading} />
-    : <Phone cards={b.cards} f={f} setF={setF} loading={b.loading} />;
+    ? <Desktop cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} loading={b.loading} cut={b.cut} />
+    : <Phone cards={b.cards} f={f} setF={setF} loading={b.loading} cut={b.cut} />;
 }
 
 const s = StyleSheet.create({
