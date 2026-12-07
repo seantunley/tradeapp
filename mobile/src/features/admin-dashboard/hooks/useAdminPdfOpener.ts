@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "@/src/components/feedback/toast";
 import { openAuthedPdfWeb } from "@/src/utils/authedPdf";
 
-/** Opening a car's PDFs from the admin cockpit (#469, #487): one open at a time, and an open belongs to the car shown
+/** Opening a car's PDFs from the admin cockpit (#469, #487): one open at a time per card (each card has its own), and an open belongs to the car shown
  *  when it began. Each car shown is a new visit (A → B → A is three), counted before paint; showing another car, or
  *  leaving the screen, aborts the pending open and closes its tab. A blocked tab is explained; a failure is told, a
  *  stale one never. `open` must be called in the click itself (the tab is reserved before anything is awaited). */

@@ -33,15 +33,15 @@ describe("admin VIN-linked reports", () => {
     const selected = {
       id: "sub-1", make_name: "Suzuki", model_name: "Jimny",
       report_orders: [
-        { id: "o1", type: "vin_history", name: "Accident / Claim History", status: "delivered", ordered_at: "2026-12-05T08:24:44Z" },
+        { id: "o1", type: "kredo_vin_history", name: "Accident / Claim History", status: "delivered", ordered_at: "2026-12-05T08:24:44Z" },
         { id: "o2", type: "bmw_options", status: "pending" },
       ],
     };
     await render(<SubmissionVendorReports screen={{ styles: anything, colors: colours, selected } as any} />);
     expect(screen.queryByTestId("admin-report-open-bmw_options")).toBeNull();
-    await fireEvent.press(screen.getByTestId("admin-report-open-vin_history"));
+    await fireEvent.press(screen.getByTestId("admin-report-open-kredo_vin_history"));
     expect(mockOpen).toHaveBeenCalledTimes(1);
-    expect(mockOpen.mock.calls[0][0]).toMatch(/^\/api\/submissions\/sub-1\/reports\/vin_history\.pdf\?t=\d+$/);
+    expect(mockOpen.mock.calls[0][0]).toMatch(/^\/api\/submissions\/sub-1\/reports\/kredo_vin_history\.pdf\?t=\d+$/);
     expect(typeof (mockOpen.mock.calls[0][1] as any).isCurrent).toBe("function");
   });
 });
