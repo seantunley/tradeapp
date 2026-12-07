@@ -18,7 +18,7 @@ const ROWS = [
 
 describe("history", () => {
   it("maps statuses onto the design's", () => {
-    expect(ROWS.map(statusOf)).toEqual(["Pending", "Valued", "Deal done", "No valuation", "No deal", "Valued"]);
+    expect(ROWS.map(statusOf)).toEqual(["Awaiting valuation", "Ready to sell", "Deal done", "No valuation", "No deal", "Ready to sell"]);
   });
   it("names the timeframes", () => {
     expect(range("this", NOW, [M, M]).label).toBe("December 2026");
@@ -32,15 +32,27 @@ describe("history", () => {
     expect(v.summary).toBe("December 2026 · 2 vehicles submitted · 0 deals done");
   });
   it("chips, counts and search over all time", () => {
-    const v = view(ROWS, "all", "Closed", "", NOW, [M, M]);
-    expect(v.counts).toEqual({ All: 5, Pending: 1, Valued: 1, Closed: 2, "No valuation": 1 });
-    expect(v.shown.map((r) => r.raw.id)).toEqual(["c", "e"]);
+    const v = view(ROWS, "all", "Deal done", "", NOW, [M, M]);
+    expect(v.counts).toEqual({ All: 5, "Ready to sell": 1, "Awaiting valuation": 1, "Deal done": 1, "No deal": 1, "No valuation": 1 });
+    expect(v.shown.map((r) => r.raw.id)).toEqual(["c"]);
     expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
     expect(view(ROWS, "all", "All", "bmw", NOW, [M, M]).shown.map((r) => r.raw.id)).toEqual(["b"]);
   });
+  it("lists the covers given in the timeframe, newest first, and counts them in the summary", () => {
+    const given = [
+      { id: "g1", reference: "TA-9", my_cover: { price_zar: 280000, status: "declined", created_at: at(2026, 11, 2) } },
+      { id: "g2", reference: "TA-8", my_cover: { price_zar: 490000, created_at: at(2026, 11, 3) } },
+      { id: "g3", reference: "TA-7", my_cover: { price_zar: 100000, status: "accepted", created_at: at(2026, 9, 3) } },
+    ];
+    const v = view(ROWS, "this", "All", "", NOW, [M, M], given);
+    expect(v.covers?.map((g) => [g.raw.id, g.result, g.amount])).toEqual([["g2", "Open", 490000], ["g1", "Declined by the dealer", 280000]]);
+    expect(v.summary).toBe("December 2026 · 2 vehicles submitted · 0 deals done · 2 covers given");
+    expect(view(ROWS, "all", "All", "", NOW, [M, M], given).covers?.[2].result).toBe("Accepted");
+    expect(view(ROWS, "this", "All", "", NOW, [M, M]).covers).toBeNull(); // not a cover agent: no covers line
+  });
   it("exports plain values and quotes commas", () => {
     const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW, [M, M]).shown).split("\n");
-    expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,Valued`);
+    expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,Ready to sell`);
   });
   it("never lets a cell run as a spreadsheet formula (#244)", () => {
     expect(cell("=HYPERLINK(\"x\")")).toBe(`"'=HYPERLINK(""x"")"`);
