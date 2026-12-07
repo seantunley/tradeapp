@@ -30,30 +30,32 @@ def add_header(ctx: PdfContext) -> None:
         f"{int(sub.get('mileage') or 0):,} km" if sub.get("mileage") else None,
         sub.get("transmission"), sub.get("fuel_type"), sub.get("colour"),
     ] if x)
-    left = Paragraph(
-        '<font name="Helvetica-Bold" size="7" color="#555555">TRADEAPP TRUST REPORT</font><br/>'
-        f'<font name="Helvetica-Bold" size="17" color="#111111">{esc(title_line)}</font>'
-        + (f'<br/><font name="Helvetica" size="10" color="#111111">{esc(derivative)}</font>' if derivative else "")
-        + (f'<br/><font name="Helvetica" size="8.5" color="#555555">{esc(spec_line)}</font>' if spec_line else ""),
-        ParagraphStyle("cardL", parent=styles["Normal"], leading=16, wordWrap="CJK"),
-    )
-
     ref = sub.get("reference") or (sub.get("id") or "")[:8].upper()
     requester = (sub.get("dealer_name") or sub.get("submitted_by_name") or sub.get("dealer_first_name") or "").strip()
     dealership = (sub.get("company_name") or "").strip()
-    right_bits = [
-        '<font name="Helvetica-Bold" size="7" color="#555555">REFERENCE</font>',
-        f'<font name="Helvetica-Bold" size="13" color="#111111">{esc(ref)}</font>',
-    ]
-    if requester:
-        right_bits.append(f'<font name="Helvetica" size="8.5" color="#111111">Requested by <b>{esc(requester)}</b></font>')
-    if dealership:
-        right_bits.append(f'<font name="Helvetica" size="8.5" color="#555555">{esc(dealership)}</font>')
-    if sub.get("submitted_at"):
-        right_bits.append(f'<font name="Helvetica" size="8" color="#555555">Submitted {fmt_date(sub["submitted_at"])}</font>')
-    right_bits.append(f'<font name="Helvetica" size="8" color="#555555">Issued {fmt_datetime(now_utc())}</font>')
-    right = Paragraph('<para align="right">' + "<br/>".join(right_bits) + "</para>",
-                      ParagraphStyle("cardR", parent=styles["Normal"], leading=14.5))
+
+    # Both halves are set on the same lines, top to bottom: label beside label, the vehicle beside the reference,
+    # then each detail line beside its neighbour (one style per line, shared by the two halves).
+    def line(size, leading, colour="#555555", bold=False):
+        return ParagraphStyle("cardLine", parent=styles["Normal"], fontName="Helvetica-Bold" if bold else "Helvetica",
+                              fontSize=size, leading=leading, textColor=rl_colors.HexColor(colour), wordWrap="CJK")
+    label, headline = line(7, 11, bold=True), line(17, 22, "#111111", bold=True)
+    details = [line(10, 15, "#111111"), line(8.5, 13), line(8.5, 13), line(8.5, 13)]
+
+    def column(label_text, headline_text, lines, align):
+        cells = [Paragraph(label_text, label), Paragraph(esc(headline_text), headline)]
+        cells += [Paragraph(html, style) for html, style in zip(lines, details)]
+        for p in cells:
+            p.style = ParagraphStyle("cardCell", parent=p.style, alignment=align)
+        return cells
+
+    left = column("TRADEAPP TRUST REPORT", title_line, [esc(x) for x in (derivative, spec_line) if x], 0)
+    right = column("REFERENCE", ref, [
+        *([f"Requested by <b>{esc(requester)}</b>"] if requester else []),
+        *([esc(dealership)] if dealership else []),
+        *([f"Submitted {fmt_date(sub['submitted_at'])}"] if sub.get("submitted_at") else []),
+        f"Issued {fmt_datetime(now_utc())}",
+    ], 2)
 
     # The make's emblem on a charcoal block, when we hold one for this make.
     emblem = None
@@ -74,7 +76,7 @@ def add_header(ctx: PdfContext) -> None:
         ("BACKGROUND", (0, 0), (-1, -1), CARD_BG),
         ("BOX", (0, 0), (-1, -1), 0.6, BORDER),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("VALIGN", (-1, 0), (-1, 0), "TOP"),
+        ("VALIGN", (text_from, 0), (-1, 0), "TOP"),
         ("LEFTPADDING", (text_from, 0), (-1, -1), 12), ("RIGHTPADDING", (text_from, 0), (-1, -1), 12),
         ("TOPPADDING", (text_from, 0), (-1, -1), 11), ("BOTTOMPADDING", (text_from, 0), (-1, -1), 12),
     ]
