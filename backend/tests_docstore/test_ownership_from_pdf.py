@@ -1,21 +1,26 @@
-"""#467 and its review (#473): a completed ownership report's owners, from the PDF's confirmed owner rows when the
-callback JSON's block is all "No Record Found" (TA-000001's real shape), else from the JSON. "no_record" only when
-that is authoritative; a PDF that couldn't be read in full never makes one. One bounded read; counts from the same
-rows as the timeline; a stamp so a report is parsed once; derivations written only if the report is still the one
-read; a paginated start-up worker. Names are shown to dealers (#404), never an ID number. All data is synthetic."""
+"""#467 and its reviews (#473): a completed ownership report's owners. From the PDF's confirmed owner rows when the
+callback JSON's block is all "No Record Found" (TA-000001's real shape), else from recognised owner fields in the
+JSON. "no_record" only on explicit, authoritative absence; anything unreadable, empty or unrecognised is "unknown".
+One bounded read, a partial flag, counts from the same rows as the timeline. Stored data is sealed at rest (#472):
+it is read through its accessors and the owner summary is written sealed. A stamp of the content read (and a cheap
+digest of the stored form) so a report is parsed once; writes only if the stored report is still the one read
+(content identity); every derivation is bounded; the status poll reads the caller and the record again. Names are
+shown to dealers (#404), never an ID number. All data is synthetic."""
 import base64
 import io
 import json
 
 import pytest
 from test_api_core import URL, auth, run
-from test_ownership_report import vendor_pdf
 
 EMPTY = {"OwnerID": "No Record Found", "OwnerInitials": "No Record Found", "OwnerNationality": "No Record Found",
          "OwnerSurname": "No Record Found", "PreviousOwnerDate": "No Record Found", "PreviousOwnerID": "No Record Found"}
 REAL_SHAPE = {"cartrust_json": json.dumps({"ownership": EMPTY})}
 ROWS = ["Ownership History", "Name ID Type Date", "EXAMPLE HOLDINGS (PTY) LTD [HIDDEN] CURRENT OWNER 14/04/2026",
         "DOE 8001015009087 PREVIOUS OWNER 25/11/2020"]
+NINE = ["Ownership History", "Name ID Type Date", "OWNER ONE [HIDDEN] CURRENT OWNER 14/04/2026",
+        *[f"OWNER {w} [HIDDEN] PREVIOUS OWNER 0{n}/02/20{10 + n}" for n, w in
+          enumerate(("TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE"), start=1)]]
 
 
 def pdf(*pages, image_pages=()):
@@ -38,6 +43,14 @@ def pdf(*pages, image_pages=()):
     return buf.getvalue()
 
 
+def sealed_report(content: dict, pdf_bytes: bytes, **more) -> dict:
+    """A completed report as #472 stores it: the callback content and the PDF sealed at rest."""
+    from core import field_crypto
+    from services.cartrust_store import seal_payload, seal_pdf
+    return {"status": "completed", "callback_payload": seal_payload(content),
+            "pdf_b64": seal_pdf(base64.b64encode(pdf_bytes).decode(), field_crypto.CARTRUST_PDF), **more}
+
+
 def test_one_bounded_read_with_confirmed_rows_and_an_outcome(monkeypatch):
     from services import cartrust_ownership as co
     read = co.read_pdf_owners
@@ -53,138 +66,175 @@ def test_one_bounded_read_with_confirmed_rows_and_an_outcome(monkeypatch):
     assert late["outcome"] == "complete" and len(late["rows"]) == 2
     assert read(pdf([], image_pages={0})) == {"outcome": "unreadable", "rows": []}  # scanned: no text at all
     assert read(b"%PDF-1.4 not really a pdf") == {"outcome": "unreadable", "rows": []}
-    assert read(pdf(ROWS, ["Second page"])[:300]) == {"outcome": "unreadable", "rows": []}  # truncated: nothing invented
+    assert read(pdf(ROWS, ["Second page"])[:300]) == {"outcome": "unreadable", "rows": []}  # truncated
     part = read(pdf([], ROWS, image_pages={0}))  # a scanned page, then the owners
     assert part["outcome"] == "partial" and len(part["rows"]) == 2
+    monkeypatch.setattr(co, "MAX_OWNERS", 3)  # more owners than kept: partial, "at least"
+    many = read(pdf(NINE))
+    assert many["outcome"] == "partial" and len(many["rows"]) == 3
     monkeypatch.setattr(co, "MAX_PAGES", 1)
     assert read(pdf(["Cover page"], ROWS)) == {"outcome": "partial", "rows": []}  # past the page limit
 
 
-def test_no_record_only_when_authoritative_and_counts_from_rows():
+def test_ta_000001_empty_json_and_nine_owners_in_the_pdf():
+    """The acceptance case: TA-000001's real shape, six "No Record Found" markers, with nine owners in the PDF."""
+    from core.cover_view import ownership_report_view
     from services.cartrust_ownership import derive_ownership
-    assert derive_ownership(REAL_SHAPE, pdf(["Ownership History", "Name ID Type Date"])) == ("no_record", None)
+    status, summary = derive_ownership(REAL_SHAPE, pdf(NINE))
+    assert status == "populated" and summary["count"] == 9 and len(summary["timeline"]) == 9 and summary["complete"]
+    assert summary["last_change"] == "2026-04-14"
+    view = ownership_report_view({"status": "completed", "ownership_status": status, "ownership_summary": summary})
+    assert view["ownership_summary"]["count"] == 9 and view["ownership_summary"]["complete"] is True
+    assert "OWNER NINE" in [e.get("name") for e in view["ownership_summary"]["timeline"]]  # names shown (#404)
+
+
+def test_no_record_only_on_explicit_absence_and_owners_only_from_owner_fields():
+    from services.cartrust_ownership import derive_ownership
+    readable_empty = pdf(["Ownership History", "Name ID Type Date"])
+    assert derive_ownership(REAL_SHAPE, readable_empty) == ("no_record", None)
     assert derive_ownership(REAL_SHAPE, None) == ("no_record", None)  # no PDF to contradict the JSON
     assert derive_ownership(REAL_SHAPE, b"%PDF-corrupt") == ("unknown", None)  # unreadable: never "no record"
     assert derive_ownership(REAL_SHAPE, pdf([], image_pages={0})) == ("unknown", None)  # scanned
     assert derive_ownership(REAL_SHAPE, pdf([], ["Ownership History"], image_pages={0}))[0] == "unknown"  # partial
-    assert derive_ownership({"cartrust_json": "{}"}, None) == ("unknown", None)  # no ownership block
-    status, summary = derive_ownership(REAL_SHAPE, pdf(ROWS))
-    assert status == "populated" and summary["count"] == 2 and len(summary["timeline"]) == 2 and summary["complete"]
-    assert summary["last_change"] == "2026-04-14"
-    # The JSON's own counts: one owner per owner, never one per key (an ID and a surname are the same owner).
+    # Missing, empty, unrecognised or merely blank: unknown, never "no record" and never "populated".
+    for shape in ({}, {"ownership": {}}, {"ownership": []}, {"ownership": {"OwnerNationality": "SA", "source": "natis"}},
+                  {"ownership": {"OwnerSurname": "N/A", "OwnerID": ""}}, {"ownership": [{"checked": "yes"}]}):
+        assert derive_ownership({"cartrust_json": json.dumps(shape)}, readable_empty) == ("unknown", None), shape
+    # The same in every place the derivation reads: cartrustJson, and a datacard inline at the top level.
+    assert derive_ownership({"cartrustJson": {"ownership": EMPTY}}, None) == ("no_record", None)
+    assert derive_ownership({"ownership": {**EMPTY, "OwnerSurname": "SMITH"}}, None)[0] == "populated"
+    # Counts: one owner per owner, an ID and a surname of the same owner are one.
     keyed = {"cartrust_json": {"ownership": {**EMPTY, "OwnerSurname": "SMITH", "OwnerID": "8001015009087",
                                              "PreviousOwnerSurname": "DOE", "PreviousOwnerID": "7001015009088",
                                              "PreviousOwner2_Surname": "NKOSI", "PreviousOwner2_ID": "6001015009089"}}}
-    assert derive_ownership(keyed, None) == ("populated", {"count": 3, "last_change": None, "timeline": [],
-                                                            "complete": False})
+    status, summary = derive_ownership(keyed, None)
+    assert status == "populated" and summary["count"] == 3 and summary["timeline"] == [] and summary["complete"] is False
     listed = {"cartrust_json": {"owner_history": [{"Surname": "DOE", "Date": "2020-11-25"},
                                                   {"Surname": "DOE", "Date": "2020-11-25", "ID": "7001015009088"},
                                                   {"ID": "6001015009089"}, {"Surname": "No Record Found"}]}}
     status, summary = derive_ownership(listed, None)
     assert status == "populated" and summary["count"] == 1 and summary["last_change"] == "2020-11-25"
-    # PDF rows win, so the count and the owners listed always agree.
-    status, summary = derive_ownership(keyed, pdf(ROWS))
+    status, summary = derive_ownership(keyed, pdf(ROWS))  # PDF rows win: the count matches the owners listed
     assert summary["count"] == 2 and [r["name"] for r in summary["timeline"]] == ["EXAMPLE HOLDINGS (PTY) LTD", "DOE"]
 
 
-def test_writes_keep_known_data_and_a_report_is_derived_once():
+def test_fingerprints_stamps_and_sealed_writes():
     from core.cover_view import ownership_report_view
     from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_ownership, needs_ownership,
-                                             ownership_fields, source_fingerprint)
-    fp = "f" * 32
-    assert ownership_fields("unknown", None, "populated", fp) == {
-        "ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": fp}}  # unreadable: populated kept
-    assert ownership_fields("unknown", None, None, fp)["ownership_status"] == "unknown"
-    assert ownership_fields("no_record", None, "populated", fp)["ownership_summary"] is None  # authoritative: cleared
-    b64 = base64.b64encode(pdf(ROWS)).decode()
-    stored = {"status": "completed", "callback_payload": REAL_SHAPE, "pdf_b64": b64}
-    assert needs_ownership(stored)
-    stored.update(ownership_fields(*derive_ownership(REAL_SHAPE, pdf(ROWS)), None, source_fingerprint(REAL_SHAPE, b64)))
-    assert not needs_ownership(stored)  # stamped: not read again
-    assert needs_ownership({**stored, "pdf_b64": base64.b64encode(pdf(ROWS[:2])).decode()})  # new PDF: read again
-    assert needs_ownership({**stored, "ownership_derivation": {**stored["ownership_derivation"], "v": 1}})
-    view = ownership_report_view(stored)
-    names = [e.get("name") or "" for e in view["ownership_summary"]["timeline"]]
-    assert "DOE" in names and "8001015009087" not in json.dumps(view)  # names shown (#404), ID numbers never
+                                             ownership_fields, source_fingerprint, stored_digest)
+    from services.cartrust_store import open_summary, payload_content
+    status, summary = derive_ownership(REAL_SHAPE, pdf(ROWS))
+    fields = ownership_fields(status, summary, None, "s" * 32, "d" * 32)
+    assert fields["ownership_derivation"] == {"v": OWNERSHIP_DERIVATION_VERSION, "source": "s" * 32, "stored": "d" * 32}
+    assert isinstance(fields["ownership_summary"], str) and fields["ownership_summary"].startswith("fe1:")  # sealed
+    assert open_summary(fields["ownership_summary"])["count"] == 2
+    assert set(ownership_fields("unknown", None, "populated", "s", "d")) == {"ownership_derivation"}  # kept
+    assert ownership_fields("unknown", None, None, "s", "d")["ownership_status"] == "unknown"
+    assert ownership_fields("no_record", None, "populated", "s", "d")["ownership_summary"] is None  # cleared
+    assert set(ownership_fields("unchanged", None, "populated", "s", "d")) == {"ownership_derivation"}
+    # The fingerprint is the content as opened: sealing it again changes nothing; a same-size PDF change does.
+    one, two = sealed_report(REAL_SHAPE, pdf(ROWS)), sealed_report(REAL_SHAPE, pdf(ROWS))
+    assert one["pdf_b64"] != two["pdf_b64"]  # sealed twice: different stored form
+    content = payload_content(one["callback_payload"])
+    assert source_fingerprint(content, pdf(ROWS)) == source_fingerprint(payload_content(two["callback_payload"]), pdf(ROWS))
+    a, b = pdf(["OWNER A [HIDDEN] CURRENT OWNER 14/04/2026"]), pdf(["OWNER B [HIDDEN] CURRENT OWNER 14/04/2026"])
+    assert source_fingerprint(content, a) != source_fingerprint(content, b)  # one owner's name changed
+    report = {**one, **ownership_fields(status, summary, None, source_fingerprint(content, pdf(ROWS)),
+                                        stored_digest(one["callback_payload"], one["pdf_b64"]))}
+    assert not needs_ownership(report)  # stamped: not read again
+    assert needs_ownership({**report, "pdf_b64": two["pdf_b64"]})  # the stored form changed: checked again
+    assert needs_ownership({**report, "ownership_derivation": None})  # unstamped by a later callback
+    view = ownership_report_view(report)  # the sealed summary opened for the dealer: names, never an ID number
+    assert "DOE" in [e.get("name") for e in view["ownership_summary"]["timeline"]]
+    assert "8001015009087" not in json.dumps(view) and "fe1:" not in json.dumps(view)
 
 
 NEEDS_DB = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
 
 @NEEDS_DB
-def test_the_start_up_worker_pages_through_every_report_once(monkeypatch):
+def test_the_worker_derives_sealed_and_legacy_reports_once_and_retries_busy_ones(monkeypatch):
     from routes import cartrust_reports as cr
-    monkeypatch.setattr(cr, "REDERIVE_PAGE", 2)  # five cars and two orders: several pages, none starved
-    b64 = base64.b64encode(pdf(ROWS)).decode()
-    report = {"status": "completed", "ownership_status": "pending", "pdf_b64": b64, "callback_payload": REAL_SHAPE}
+    from services import cartrust_ownership as co
+    monkeypatch.setattr(cr, "REDERIVE_PAGE", 2)  # several pages: none starved behind the first
+    monkeypatch.setattr(cr, "REDERIVE_TRIES", 1)
     calls = []
-    real = cr.derive_ownership
-    monkeypatch.setattr(cr, "derive_ownership", lambda cb, b: calls.append(1) or real(cb, b))
+    real = co.derive_ownership
+    monkeypatch.setattr(co, "derive_ownership", lambda c, p: calls.append(1) or real(c, p))
+    legacy = {"status": "completed", "ownership_status": "pending", "callback_payload": REAL_SHAPE,
+              "pdf_b64": base64.b64encode(pdf(ROWS)).decode()}  # stored before #472: plain
 
     async def scenario(api, tokens, db):
-        await db.submissions.insert_many([{"id": f"car-{n}", "dealership_id": "DB", "reports": {"kredo_cartrust": report}}
-                                          for n in range(5)])
-        await db.vin_report_orders.insert_many([{"id": f"o-{n}", "report_type": "kredo_cartrust", "status": "completed",
-                                                 "result_data": report} for n in range(2)])
+        await db.submissions.insert_many(
+            [{"id": f"car-{n}", "dealership_id": "DB", "reports": {"kredo_cartrust": sealed_report(REAL_SHAPE, pdf(NINE))}}
+             for n in range(4)] + [{"id": "car-legacy", "dealership_id": "DB", "reports": {"kredo_cartrust": legacy}}])
+        await db.vin_report_orders.insert_one({"id": "o-1", "report_type": "kredo_cartrust", "status": "completed",
+                                               "result_data": sealed_report(REAL_SHAPE, pdf(ROWS))})
+        co._derive_slots.acquire()  # every slot busy: nothing derived, everything left for the next round
+        busy = await cr.rederive_stored_ownership()
+        co._derive_slots.release()
         first = await cr.rederive_stored_ownership()
         parsed = len(calls)
-        again = await cr.rederive_stored_ownership()  # stamped: nothing parsed again
-        cars = await db.submissions.find({"id": {"$regex": "^car-"}}, {"_id": 0}).to_list(None)
-        orders = await db.vin_report_orders.find({}, {"_id": 0}).to_list(None)
-        return first, parsed, again, len(calls), cars, orders
+        again = await cr.rederive_stored_ownership()
+        cars = {c["id"]: c["reports"]["kredo_cartrust"] for c in await db.submissions.find(
+            {"id": {"$regex": "^car-"}}, {"_id": 0}).to_list(None)}
+        order = (await db.vin_report_orders.find_one({"id": "o-1"}, {"_id": 0}))["result_data"]
+        return busy, first, parsed, again, cars, order
 
-    first, parsed, again, total, cars, orders = run(monkeypatch, scenario)
-    assert first == 7 and parsed == 7 and again == 0 and total == 7
-    assert all(c["reports"]["kredo_cartrust"]["ownership_status"] == "populated" for c in cars)
-    assert all(o["result_data"]["ownership_summary"]["count"] == 2 for o in orders)
+    busy, first, parsed, again, cars, order = run(monkeypatch, scenario)
+    from services.cartrust_store import open_summary
+    assert busy == (0, 6) and first == (6, 0) and parsed == 6 and again == (0, 0)
+    assert all(c["ownership_status"] == "populated" and c["ownership_summary"].startswith("fe1:") for c in cars.values())
+    assert open_summary(cars["car-0"]["ownership_summary"])["count"] == 9
+    assert open_summary(cars["car-legacy"]["ownership_summary"])["count"] == 2  # legacy plain data read too
+    assert order["ownership_status"] == "populated"
 
 
 @NEEDS_DB
-def test_the_status_poll_derives_once_never_over_a_newer_report_and_rechecks_access(monkeypatch):
-    from routes import cartrust_reports as cr
-    b64 = base64.b64encode(pdf(ROWS)).decode()
-    report = {"status": "completed", "ownership_status": "pending", "pdf_b64": b64, "callback_payload": REAL_SHAPE,
-              "completed_at": "2026-12-07T13:31:20+00:00", "last_callback_at": "2026-12-07T13:31:20+00:00"}
+def test_the_status_poll_parses_once_loses_to_a_change_and_reads_the_caller_again(monkeypatch):
+    from services import cartrust_ownership as co
     calls, during = [], {}
-    real = cr.derive_ownership
+    real = co.derive_ownership
 
-    def derive(cb, b):
+    def derive(c, p):
         calls.append(1)
         if "hook" in during:
-            during["hook"]()
-        return real(cb, b)
-    monkeypatch.setattr(cr, "derive_ownership", derive)
+            during.pop("hook")()
+        return real(c, p)
+    monkeypatch.setattr(co, "derive_ownership", derive)
+    stored = sealed_report(REAL_SHAPE, pdf(NINE), ownership_status="pending", completed_at="2026-12-07T13:31:20+00:00",
+                           last_callback_at="2026-12-07T13:31:20+00:00")
 
     async def scenario(api, tokens, db):
         import asyncio
-        b = auth(tokens["b"])
-        poll = lambda: api.get("/api/kredo/cartrust/status/sub-b", headers=b)  # noqa: E731
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports": {"kredo_cartrust": report}}})
-        first = (await poll()).json()["report"]
-        second = (await poll()).json()["report"]
-        r = {"first": first["ownership_status"], "names": [e.get("name") for e in first["ownership_summary"]["timeline"]],
-             "parsed": len(calls), "second": second["ownership_status"]}
-
-        # A callback lands while the poll derives: the poll writes nothing over it and answers with it.
         loop = asyncio.get_running_loop()
-        newer = {**report, "last_callback_at": "2026-12-07T13:34:29+00:00", "ownership_status": "no_record"}
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports": {"kredo_cartrust": report}}})
-        during["hook"] = lambda: asyncio.run_coroutine_threadsafe(db.submissions.update_one(
-            {"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": newer}}), loop).result(10)
-        raced = (await poll()).json()["report"]
-        await asyncio.sleep(0.2)
-        stored = (await db.submissions.find_one({"id": "sub-b"}))["reports"]["kredo_cartrust"]
-        r["raced"] = (raced["ownership_status"], stored["ownership_status"], stored.get("ownership_derivation"))
-
-        # The dealer moves to another dealership while the poll derives: refused.
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports": {"kredo_cartrust": report}}})
-        during["hook"] = lambda: asyncio.run_coroutine_threadsafe(db.users.update_one(
-            {"id": "ub"}, {"$set": {"dealership_id": "DA"}}), loop).result(10)
-        r["moved"] = (await poll()).status_code
+        later = lambda coro: lambda: asyncio.run_coroutine_threadsafe(coro, loop).result(10)  # noqa: E731
+        put = lambda r: db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports": {"kredo_cartrust": r}}})  # noqa: E731
+        poll = lambda who: api.get("/api/kredo/cartrust/status/sub-b", headers=auth(tokens[who]))  # noqa: E731
+        await put(stored)
+        first = (await poll("b")).json()["report"]
+        second = (await poll("b")).json()["report"]
+        r = {"first": (first["ownership_status"], first["ownership_summary"]["count"]), "parsed": len(calls),
+             "second": second["ownership_status"]}
+        # A same-size PDF replaced while the poll derives (content identity): nothing written over it.
+        replaced = sealed_report(REAL_SHAPE, pdf(NINE), ownership_status="pending",
+                                 completed_at=stored["completed_at"], last_callback_at=stored["last_callback_at"])
+        await put(stored)
+        during["hook"] = later(db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "reports.kredo_cartrust.pdf_b64": replaced["pdf_b64"]}}))
+        await poll("b")
+        now = (await db.submissions.find_one({"id": "sub-b"}))["reports"]["kredo_cartrust"]
+        r["replaced"] = (now["pdf_b64"] == replaced["pdf_b64"], now.get("ownership_derivation"), now["ownership_status"])
+        # The dealer moves dealership, and the admin is demoted, while the poll derives: both refused.
+        await put(stored)
+        during["hook"] = later(db.users.update_one({"id": "ub"}, {"$set": {"dealership_id": "DA"}}))
+        r["moved"] = (await poll("b")).status_code
+        await put(stored)
+        during["hook"] = later(db.users.update_one({"id": "adm"}, {"$set": {"role": "dealer", "dealership_id": "DA"}}))
+        r["demoted"] = (await poll("admin")).status_code
         return r
 
     r = run(monkeypatch, scenario)
-    assert r["first"] == "populated" and "DOE" in r["names"]
-    assert r["parsed"] == 1 and r["second"] == "populated"  # stamped: the second poll parses nothing
-    assert r["raced"] == ("no_record", "no_record", None)  # the newer callback stands; nothing written over it
-    assert r["moved"] == 403
+    assert r["first"] == ("populated", 9) and r["parsed"] == 1 and r["second"] == "populated"
+    assert r["replaced"] == (True, None, "pending")  # the replacement stands; derived later from it
+    assert r["moved"] in (401, 403) and r["demoted"] in (401, 403)

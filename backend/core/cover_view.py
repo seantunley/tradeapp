@@ -362,13 +362,20 @@ _OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), date_is
 _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
                          last_callback_at=_date, error=_failed,
                          ownership_status=_enum("populated", "no_record", "pending", "unknown"),
-                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50)))
+                         # complete False: the source was read in part, so the count is "at least" (#473 re-review)
+                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50),
+                                                complete=_bool))
 _VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
                   status=_label(20), ordered_at=_date, completed_at=_date, error=_failed, request_id=_code(128))
 
 def ownership_report_view(report: Any) -> Optional[dict]:
-    """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it."""
-    return _OWNERSHIP_REPORT(report) if isinstance(report, dict) else None
+    """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it: the
+    allowlist above (owners' names, initials, dates and status; never an identifier, contact detail or link). The owner
+    history is stored sealed (#466) and opened here."""
+    if not isinstance(report, dict):
+        return None
+    from services.cartrust_store import open_summary
+    return _OWNERSHIP_REPORT({**report, "ownership_summary": open_summary(report.get("ownership_summary"))})
 
 
 # The Service History report (#431): each part's title and its sections of label and value rows. Never the

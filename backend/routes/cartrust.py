@@ -9,6 +9,7 @@ import json as _json
 import math
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -19,10 +20,12 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import derive_ownership, ownership_fields, source_fingerprint
+from services.cartrust_ownership import derive_bounded, ownership_fields, stored_digest
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
+from core import field_crypto
+from services.cartrust_store import payload_content, seal_payload, seal_pdf
 from core.auth import get_current_user, get_user_flexible
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view
@@ -360,8 +363,6 @@ async def _release_delivery(delivery: tuple[str, str]) -> None:
 
 _TEXT_FIELDS = ("vin", "download_url", "downloadUrl", "url", "client_guid", "clientGuid", "status", "error", "message")
 _LINK_FIELDS = ("download_url", "downloadUrl", "url")
-
-
 def _callback_payload(obj: Optional[dict]) -> dict:
     """The callback's JSON (parsed by _strict_json) without its unsigned `hmac` object: an object whose known fields
     are text (or absent). Anything else is a 400."""
@@ -372,15 +373,6 @@ def _callback_payload(obj: Optional[dict]) -> dict:
     if bad:
         raise HTTPException(400, f"These callback fields must be text: {', '.join(bad)}.")
     return payload
-
-
-def _link_for_record(url: Optional[str]) -> Optional[str]:
-    """The report link as kept: scheme, host and path. Never its signature (the query) or credentials."""
-    try:
-        u = _httpx.URL(url)
-        return f"{u.scheme}://{u.host}{u.path}" if u.host else None
-    except Exception:
-        return None
 
 
 _SIG_RE = re.compile(r"^[A-Za-z0-9+/]{16,200}={0,2}$")  # base64 (hex is a subset); nothing else reaches a MAC
@@ -659,7 +651,11 @@ def _content_refresh(fields: dict, ownership_status: str, prefix: str) -> dict:
     taken away: an empty or unreadable ownership section doesn't replace the stored one."""
     if ownership_status == "populated":
         return fields
-    return {k: v for k, v in fields.items() if not k.startswith(prefix + "ownership_")}
+    kept = {k: v for k, v in fields.items() if not k.startswith(prefix + "ownership_")}
+    # The new content isn't derived here: the report is unstamped, so the status poll and the background worker
+    # derive it from what is now stored (#473 re-review).
+    kept[prefix + "ownership_derivation"] = None
+    return kept
 
 
 @router.post("/kredo/cartrust/callback")
@@ -724,6 +720,8 @@ async def kredo_cartrust_callback(request: Request):
     delivery = await _claim_delivery(_canonical(payload), timestamp, legacy_body=body)
     if delivery is None:
         logger.info("cartrust_callback: the same signed callback again; nothing changed")
+        # Applied before, but its certificate may still be missing (a download that may pass): fetched now (#471).
+        await _retry_certificate(payload, _signed_at(timestamp))
         return {"ok": True, "duplicate": True}
     try:
         return await _apply_callback(payload, delivery, _signed_at(timestamp))
@@ -744,7 +742,10 @@ def _newest_so_far(field: str, signed_at: Optional[float]) -> dict:
 
 async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: Optional[float]) -> dict:
     """Apply a verified, claimed callback: match it to its order and record the report (or quarantine it). Every
-    outcome is written in one transaction with _mark_applied; a failure that may pass raises a 503 with nothing kept."""
+    outcome is written in one transaction with _mark_applied; a failure that may pass raises a 503 with nothing kept.
+    The certificate (#471) is written on its own fences in the same transaction; one that may still come is asked for
+    again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
+    started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
                                 "cartrust_unmatched_callbacks"))
 
@@ -758,10 +759,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         or payload.get("url")
     )
     kredo_status = (payload.get("status") or "completed").lower()
-    # What is kept: never the link's signature (a presigned URL is a credential until it expires). How long the rest
-    # of the payload is kept is #358.
-    kept = {k: v for k, v in payload.items() if k not in _LINK_FIELDS}
-    pdf_url = _link_for_record(download_url) if download_url else None
+    # What is kept (#466, services/cartrust_store): plain metadata, the rest sealed; no link, no ID number.
+    kept = seal_payload(payload)
 
     # Locate the order by the client_guid we sent with it: it identifies one order exactly. A callback without
     # one, or whose id matches nothing, is quarantined for an admin to resolve, never matched by VIN (two
@@ -860,15 +859,24 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                            sub_id, vin_order_id, e if isinstance(e, CartrustPdfUnavailable) else type(e).__name__)
             raise _retry_later() from None
 
+    # The certificate Kredo sends beside the report (#471): fetched the same safe way, within the delivery's lease,
+    # stored sealed, for admins only. One that can't be fetched doesn't hold the report up.
+    certificate, certificate_error, certificate_may_pass = await _fetch_certificate(
+        payload, sub_id or vin_order_id, started)
+
     if already_completed and not fetched:
-        # e.g. an ownership update whose PDF was refused: keep the delivered report as it is.
+        # e.g. an ownership update whose PDF was refused: keep the delivered report as it is; a certificate it brings
+        # is still stored (it never replaces the report).
         logger.warning("cartrust_callback: update for completed report not applied (sub=%s order=%s): %s",
                        sub_id, vin_order_id, fetch_error or "no download_url")
-        await _mark_applied(delivery)
+        async with docstore.transaction(db):
+            await _mark_applied(delivery)
+            await _write_certificate(sub_id, vin_order_id, client_guid, signed_at, certificate, certificate_error)
+        if certificate_may_pass:
+            raise _retry_later()  # applied; Kredo's retry is a duplicate that fetches the certificate again
         return {"ok": True, "matched": True, "status": "completed", "ignored": True}
 
     set_updates: dict = {
-        "reports.kredo_cartrust.pdf_url": pdf_url,  # without its signature
         "reports.kredo_cartrust.callback_payload": kept,
         "reports.kredo_cartrust.fetch_error": fetch_error,
         **sub_stamp,
@@ -878,17 +886,30 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         "reports.kredo_cartrust.completed_at": now,
     }
     if fetched:
-        set_updates["reports.kredo_cartrust.pdf_b64"] = fetched["pdf_b64"]
+        set_updates["reports.kredo_cartrust.pdf_b64"] = seal_pdf(fetched["pdf_b64"], field_crypto.CARTRUST_PDF)
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
 
     # Ownership at a glance (#467, #473 review): the PDF's confirmed owner rows, else the callback JSON; "no_record"
     # only when that is authoritative, "unknown" when the evidence couldn't be read. Stamped with the derivation's
     # version and source, so it isn't derived again from the same data. A later callback with owners replaces it
     # (_content_refresh writes ownership only when populated).
+    # Derived from the content as kept, through the same bounded admission as every derivation (#473 re-review):
+    # busy or slow, the report is left unstamped and the status poll or the background worker derives it.
     pdf_b64 = (fetched or {}).get("pdf_b64")
-    ownership_status, summary = await asyncio.to_thread(
-        derive_ownership, payload, _base64.b64decode(pdf_b64) if pdf_b64 else None)
-    ownership = ownership_fields(ownership_status, summary, None, source_fingerprint(kept, pdf_b64))
+    derived = await derive_bounded(f"callback:{sub_id or vin_order_id}", lambda: (
+        payload_content(kept), _base64.b64decode(pdf_b64) if pdf_b64 else None))
+    ownership_status = derived[0] if derived else None
+
+    def ownership_for(stored_pdf: Optional[str]) -> dict:
+        if derived is None:
+            return {"ownership_derivation": None}
+        status, summary, source = derived
+        return ownership_fields(status, summary, None, source, stored_digest(kept, stored_pdf))
+    if derived is None:
+        from core.startup import _BACKGROUND
+        from routes.cartrust_reports import start_ownership_rederive
+        start_ownership_rederive(_BACKGROUND)
+    ownership = ownership_for(set_updates.get("reports.kredo_cartrust.pdf_b64"))
     set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
@@ -907,12 +928,12 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
         if vin_order_id:
             completed_ok = bool(fetched)
+            order_pdf = seal_pdf((fetched or {}).get("pdf_b64"), field_crypto.CARTRUST_PDF)
             result_data = {
                 "callback_payload": kept,
-                "pdf_url": pdf_url,
-                "pdf_b64": (fetched or {}).get("pdf_b64"),
+                "pdf_b64": order_pdf,
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
-                **ownership,
+                **ownership_for(order_pdf),  # stamped for this copy as stored (sealed on its own)
             }
             # Status and completion date are set once, on first completion; a report arriving after its order
             # expired is still delivered.
@@ -927,7 +948,11 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 applied += (await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
                     {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data."),
                     **order_stamp}})).matched_count
+        if applied:
+            await _write_certificate(sub_id, vin_order_id, client_guid, signed_at, certificate, certificate_error)
 
+    if applied and certificate_may_pass:
+        raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:
         logger.warning("cartrust_callback: not applied: report re-ordered or a later callback applied first "
                        "(sub=%s order=%s)", sub_id, vin_order_id)
@@ -935,3 +960,68 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     return {"ok": True, "matched": True, "status": "completed", "ownership_status": ownership_status}
 
 
+# ---- The certificate (#471) ----
+
+LEASE_MARGIN_S = 20  # the delivery's work must end this long before its lease does (DELIVERY_LEASE_SECONDS)
+CERTIFICATE_LATER = "The certificate couldn't be downloaded just now."
+
+
+async def _fetch_certificate(payload: dict, ref: Optional[str], started: float) -> tuple[Optional[dict], Optional[str], bool]:
+    """(certificate, error, may_pass) for a callback's certificate link, within what is left of the delivery's lease
+    after the report's download. A refusal (the link or its answer) is for good; a timeout, a network error or no time
+    left may pass. (None, None, False) when the callback has no certificate."""
+    url = payload.get("certificate_download_url")
+    if not isinstance(url, str) or not url:
+        return None, None, False
+    left = DELIVERY_LEASE_SECONDS - LEASE_MARGIN_S - (time.monotonic() - started)
+    if left < 5:
+        return None, CERTIFICATE_LATER, True
+    try:
+        return await asyncio.wait_for(_fetch_and_host_cartrust_pdf(ref, url), min(left, CARTRUST_PDF_TIMEOUT_S)), None, False
+    except CartrustPdfRefused as e:
+        logger.warning("cartrust_callback: certificate refused (ref=%s): %s", ref, e)
+        return None, str(e), False
+    except Exception as e:  # noqa: BLE001  (a timeout, the network, the storage busy: may pass)
+        logger.warning("cartrust_callback: certificate download failed (ref=%s): %s", ref, type(e).__name__)
+        return None, CERTIFICATE_LATER, True
+
+
+async def _write_certificate(sub_id: Optional[str], vin_order_id: Optional[str], client_guid: Optional[str],
+                             signed_at: Optional[float], certificate: Optional[dict], error: Optional[str]) -> None:
+    """Store a fetched certificate, sealed (inside the delivery's transaction). Fenced to the order this callback is
+    for (its client_guid) and to certificates signed no later; a failure is recorded only while no certificate is
+    stored, so it never replaces a good one."""
+    for coll, fence, p in ((db.submissions, {"id": sub_id, "reports.kredo_cartrust.ack.client_guid": client_guid},
+                            "reports.kredo_cartrust.") if sub_id else (None, None, None),
+                           (db.vin_report_orders, {"id": vin_order_id, "kredo_client_guid": client_guid},
+                            "result_data.") if vin_order_id else (None, None, None)):
+        if coll is None:
+            continue
+        if certificate:
+            await coll.update_one({**fence, **_newest_so_far(p + "certificate_signed_at", signed_at)}, {"$set": {
+                p + "certificate_b64": seal_pdf(certificate["pdf_b64"], field_crypto.CARTRUST_CERT),
+                p + "certificate_size_bytes": certificate["size_bytes"], p + "certificate_error": None,
+                **({p + "certificate_signed_at": signed_at} if signed_at is not None else {})}})
+        elif error:
+            await coll.update_one({**fence, p + "certificate_b64": None}, {"$set": {p + "certificate_error": error}})
+
+
+async def _retry_certificate(payload: dict, signed_at: Optional[float]) -> None:
+    """A delivery applied before whose order still has no certificate (its download may have passed since): fetch it
+    now and store it. Raises a 503 when it may pass again, so Kredo retries while its link lasts."""
+    guid = payload.get("client_guid") or payload.get("clientGuid")
+    if not guid or not payload.get("certificate_download_url"):
+        return
+    sub = await db.submissions.find_one({"reports.kredo_cartrust.ack.client_guid": guid,
+                                         "reports.kredo_cartrust.status": "completed",
+                                         "reports.kredo_cartrust.certificate_b64": None}, {"_id": 0, "id": 1})
+    order = None if sub else await db.vin_report_orders.find_one(
+        {"report_type": "kredo_cartrust", "kredo_client_guid": guid, "status": "completed",
+         "result_data.certificate_b64": None}, {"_id": 0, "id": 1})
+    if not sub and not order:
+        return
+    certificate, error, may_pass = await _fetch_certificate(payload, (sub or order)["id"], time.monotonic())
+    async with docstore.transaction(db):
+        await _write_certificate((sub or {}).get("id"), (order or {}).get("id"), guid, signed_at, certificate, error)
+    if may_pass:
+        raise _retry_later()

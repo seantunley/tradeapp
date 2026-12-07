@@ -222,9 +222,9 @@ STORED = {"status": "completed", "pdf_b64": base64.b64encode(VENDOR).decode(), "
 
 def _stamp(report: dict) -> None:
     """A stored report derived by the current version (#473): the status poll leaves it alone."""
-    from services.cartrust_ownership import OWNERSHIP_DERIVATION_VERSION, source_fingerprint
+    from services.cartrust_ownership import OWNERSHIP_DERIVATION_VERSION, stored_digest
     report["ownership_derivation"] = {"v": OWNERSHIP_DERIVATION_VERSION,
-                                      "source": source_fingerprint(report["callback_payload"], report["pdf_b64"])}
+                                      "stored": stored_digest(report["callback_payload"], report["pdf_b64"])}
 
 
 _stamp(STORED)

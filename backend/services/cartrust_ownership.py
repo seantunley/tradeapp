@@ -1,12 +1,16 @@
 """Ownership history from CarTrust results: whether the vendor PDF or JSON has owner rows, the ownership status and the owner timeline."""
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json as _json
 import re
+import threading
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from core.config import logger
+from services.cartrust_store import payload_content, seal_summary
 
 
 # ---------------------------------------------------------------------------
@@ -18,7 +22,8 @@ _OWNERSHIP_EMPTY_MARKERS = {
 }
 
 
-OWNERSHIP_DERIVATION_VERSION = 2  # bump to derive every stored report again (start-up worker, status poll)
+OWNERSHIP_DERIVATION_VERSION = 3  # bump to derive every stored report again (start-up worker, status poll)
+MAX_OWNERS = 50  # owner rows kept from the PDF; more makes the read partial (the count is "at least")
 # One owner row in the vendor PDF's ownership table: anything before the status is the owner (a name, possibly an
 # ID cell or the vendor's [HIDDEN] marker, which are dropped), then CURRENT|PREVIOUS OWNER and a dd/mm/yyyy date.
 _PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
@@ -71,7 +76,8 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
         return {"outcome": "unreadable", "rows": []}
     if not read:
         return {"outcome": "unreadable", "rows": []}
-    return {"outcome": "partial" if unread or more else "complete", "rows": rows[:50]}
+    # More owners than kept (MAX_OWNERS) is a partial read too: the count says "at least" (#473 re-review).
+    return {"outcome": "partial" if unread or more or len(rows) > MAX_OWNERS else "complete", "rows": rows[:MAX_OWNERS]}
 
 
 def _summary_from_rows(rows: list[dict[str, Any]], complete: bool) -> dict[str, Any]:
@@ -108,36 +114,88 @@ def derive_ownership(callback_payload: dict[str, Any], pdf_bytes: Optional[bytes
     return "unknown", None
 
 
-def source_fingerprint(callback_payload: Any, pdf_b64: Any) -> str:
-    """What a derivation was made from: the callback JSON and the stored PDF as stored. A report whose fingerprint
-    (or OWNERSHIP_DERIVATION_VERSION) differs from its stamp is derived again; otherwise never re-read."""
-    import hashlib
-    ct = (callback_payload or {}).get("cartrust_json") if isinstance(callback_payload, dict) else None
-    h = hashlib.sha256(_json.dumps(ct, sort_keys=True, default=str).encode("utf-8"))
+def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
+    """What a derivation read (#473 re-review): the callback's content as opened (every key: cartrust_json,
+    cartrustJson or an inline datacard) and the PDF's bytes. The same content sealed again has the same
+    fingerprint."""
+    h = hashlib.sha256(_json.dumps(content if isinstance(content, dict) else {}, sort_keys=True, default=str)
+                       .encode("utf-8"))
+    h.update(b"\x00" + hashlib.sha256(pdf or b"").digest())
+    return h.hexdigest()[:32]
+
+
+def stored_digest(callback_payload: Any, pdf_b64: Any) -> str:
+    """The stored callback and PDF as stored (sealed or not): a cheap check, no decryption, that they are the ones a
+    derivation was stamped for. When it differs the content is opened and compared by source_fingerprint."""
+    h = hashlib.sha256(_json.dumps(callback_payload, sort_keys=True, default=str).encode("utf-8"))
     h.update(b"\x00" + (pdf_b64 if isinstance(pdf_b64, str) else "").encode("ascii", "ignore"))
     return h.hexdigest()[:32]
 
 
-def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, fingerprint: str) -> dict[str, Any]:
-    """The fields a derivation writes (unprefixed), stamped with its version and source fingerprint. ``populated``
-    writes its summary; an authoritative ``no_record`` clears a stale summary; ``unknown`` never replaces a known
-    result (populated or no_record are kept when the source couldn't be read this time)."""
-    fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": fingerprint}}
+def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str,
+                     stored: str) -> dict[str, Any]:
+    """The fields a derivation writes (unprefixed), stamped with its version, the content it read (source) and the
+    stored form it read it from (stored). ``populated`` writes its summary, sealed (#466); an authoritative
+    ``no_record`` clears a stale summary; ``unknown`` never replaces a known result; ``unchanged`` (the same
+    content, sealed again) writes the stamp only."""
+    fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source,
+                                                       "stored": stored}}
     if status == "populated":
-        fields.update(ownership_status="populated", ownership_summary=summary)
+        fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
     elif status == "no_record":
         fields.update(ownership_status="no_record", ownership_summary=None)
-    elif existing_status not in ("populated", "no_record"):
+    elif status == "unknown" and existing_status not in ("populated", "no_record"):
         fields["ownership_status"] = "unknown"
     return fields
 
 
 def needs_ownership(report: dict) -> bool:
-    """A completed report whose ownership was derived by an older version, from other data, or never."""
+    """A completed report whose ownership was derived by an older version, from other stored data, or never. Cheap:
+    no decryption (stored_digest)."""
     stamp = report.get("ownership_derivation") or {}
     return (report.get("status") == "completed"
             and (stamp.get("v") != OWNERSHIP_DERIVATION_VERSION
-                 or stamp.get("source") != source_fingerprint(report.get("callback_payload"), report.get("pdf_b64"))))
+                 or stamp.get("stored") != stored_digest(report.get("callback_payload"), report.get("pdf_b64"))))
+
+
+# Derivations at once, in worker threads, beside the report renders: one per report (singleflight), the slot held
+# until the worker really ends (#404's pattern). Every caller goes through derive_bounded: the callback, the status
+# poll and the start-up worker (#473 re-review).
+DERIVE_SLOTS = 1
+DERIVE_TIMEOUT_S = 45
+_derive_slots = threading.BoundedSemaphore(DERIVE_SLOTS)
+_deriving: set = set()
+
+
+async def derive_bounded(key: str, load: Callable[[], tuple], known_source: Optional[str] = None) -> Optional[tuple]:
+    """``(status, summary, source)`` for one report: ``load()`` (run in the worker) opens its content and PDF; when
+    their fingerprint equals ``known_source`` nothing is parsed and the status is ``unchanged``. None when another
+    derivation of this report runs, every slot is busy, or it passes DERIVE_TIMEOUT_S: the caller derives later."""
+    if key in _deriving or not _derive_slots.acquire(blocking=False):
+        return None
+    _deriving.add(key)
+
+    def work():
+        try:
+            content, pdf = load()
+            source = source_fingerprint(content, pdf)
+            if known_source is not None and source == known_source:
+                return "unchanged", None, source
+            return (*derive_ownership(content, pdf), source)
+        finally:
+            _derive_slots.release()
+    try:
+        fut = asyncio.get_running_loop().run_in_executor(None, work)
+    except BaseException:
+        _derive_slots.release()
+        _deriving.discard(key)
+        raise
+    fut.add_done_callback(lambda f: (_deriving.discard(key), f.cancelled() or f.exception()))
+    try:
+        return await asyncio.wait_for(asyncio.shield(fut), DERIVE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        logger.warning("cartrust: ownership derivation passed %ss; it keeps its slot until it ends", DERIVE_TIMEOUT_S)
+        return None
 
 
 def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
@@ -145,33 +203,28 @@ def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
     return bool(read_pdf_owners(pdf_bytes)["rows"])
 
 
+def _owner_field(key: Any) -> bool:
+    """A key that holds an owner's identity: a name, surname, initials, an owner's ID or an ownership date. Anything
+    else in an ownership block (nationality, a source, a timestamp) is not evidence of an owner (#473 review)."""
+    k = str(key).lower().replace("_", "")
+    return ("name" in k or "initial" in k or k in ("id", "idnumber") or (k.endswith("id") and "owner" in k)
+            or ("date" in k and ("owner" in k or "transfer" in k or "change" in k)) or k == "date")
+
+
 def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
-    """Peek into a Kredo cartrust callback and decide whether the
-    ownership section actually contains real data.
-
-    Returns one of:
-      * ``"populated"`` — at least one ownership field has a real value
-      * ``"pending"``   — every ownership field is either missing or a
-        recognised empty marker (``"No Record Found"``, ``"N/A"``, …)
-      * ``"unknown"``   — we couldn't locate an ownership block at all
-        (schema drift, or the callback JSON was not the datacard shape)
-
-    Never raises — defensive by design because it runs on the webhook
-    hot path.
-    """
+    """The callback JSON's own verdict on ownership (#473 review): ``populated`` when a recognised owner field
+    (_owner_field) holds a real value; ``pending`` (an explicit, authoritative absence) only when recognised owner
+    fields are there and every one reads "No Record Found"; otherwise ``unknown``: no ownership block, an empty or
+    unrecognised one, or other markers ("N/A", blank). Never raises."""
     try:
-        ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
-        if ct_raw is None:
-            # Some Kredo payloads inline the datacard at top level.
-            data = callback_payload
-        elif isinstance(ct_raw, str):
-            import json as _json
+        data = payload_content(callback_payload)  # stored sealed (#466)
+        ct_raw = data.get("cartrust_json") or data.get("cartrustJson")
+        if isinstance(ct_raw, str):
             data = _json.loads(ct_raw)
-        else:
-            data = ct_raw
-
+        elif ct_raw is not None:
+            data = ct_raw  # else: the datacard inline at the top level
         ownership = None
-        # Walk shallowly (max 3 levels) for an "ownership" dict.
+
         def _find(o, depth: int = 0):
             nonlocal ownership
             if depth > 3 or ownership is not None:
@@ -179,7 +232,7 @@ def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
             if isinstance(o, dict):
                 for k, v in o.items():
                     if isinstance(k, str) and k.lower() in ("ownership", "owner_history", "owners"):
-                        if isinstance(v, (dict, list)):  # a block, or a list of owners (#473 review)
+                        if isinstance(v, (dict, list)):  # a block, or a list of owners
                             ownership = v
                             return
                     _find(v, depth + 1)
@@ -187,35 +240,17 @@ def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
                 for x in o[:20]:
                     _find(x, depth + 1)
         _find(data)
-
-        if ownership is None:
-            return "unknown"
-
-        def real(v: Any) -> bool:
-            return v is not None and not isinstance(v, (dict, list)) and str(v).strip().lower() not in _OWNERSHIP_EMPTY_MARKERS
-        items = ownership if isinstance(ownership, list) else [ownership]
-        populated = any(real(v) for item in items[:200] if isinstance(item, dict) for v in item.values())
-        return "populated" if populated else "pending"
+        items = [i for i in (ownership if isinstance(ownership, list) else [ownership])[:200] if isinstance(i, dict)]
+        values = [str(v).strip().lower() for item in items for k, v in item.items()
+                  if _owner_field(k) and v is not None and not isinstance(v, (dict, list))]
+        if any(v not in _OWNERSHIP_EMPTY_MARKERS for v in values):
+            return "populated"
+        if values and all(v == "no record found" for v in values):
+            return "pending"
+        return "unknown"
     except Exception:
         logger.exception("_derive_ownership_status: unexpected failure")
         return "unknown"
-
-
-# ---------------------------------------------------------------------------
-# Ownership summary derivation
-# ---------------------------------------------------------------------------
-# Once `ownership_status` flips to `populated` we also try to derive a tiny
-# summary the mobile card can render inline — the total number of registered
-# owners and the most-recent ownership change date. Kredo's callback JSON
-# doesn't have a single canonical schema across VINs (some payloads carry a
-# list under `owner_history`, others carry sibling `PreviousOwner1_ID`
-# fields, others only carry a single `PreviousOwnerDate`). This helper walks
-# every shape we've seen, keeps whatever it can extract, and returns `None`
-# for the fields we couldn't confidently derive. Never raises.
-_OWNERSHIP_DATE_KEYS = (
-    "PreviousOwnerDate", "OwnershipChangeDate", "TransferDate", "Date",
-    "date", "date_of_change", "change_date", "transfer_date",
-)
 
 
 def _parse_ownership_date(raw: Any) -> Optional[str]:
@@ -265,6 +300,7 @@ def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any
     """
     result: dict[str, Any] = {"count": None, "last_change": None, "timeline": []}
     try:
+        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
         ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
         if ct_raw is None:
             data = callback_payload
