@@ -1,0 +1,82 @@
+/**
+ * The real dealer layout (app/(app)/_layout.tsx) with the redesign on and off (#476 review): on the web the redesign
+ * puts Skip to content first and makes the content area `main` and focusable from a script (the skip link's target),
+ * and the toasts take the redesign's look; with the flag off none of that appears.
+ */
+import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { act, render, screen } from "@testing-library/react-native";
+
+let mockRedesign = true;
+jest.mock("expo-router", () => {
+  const { Text } = require("react-native");
+  return {
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+    usePathname: () => "/",
+    useLocalSearchParams: () => ({}),
+    Slot: () => null,
+    Link: ({ children }: { children: unknown }) => children,
+    Tabs: Object.assign(() => <Text>screen</Text>, { Screen: () => null }),
+  };
+});
+jest.mock("@/src/context/AuthContext", () => ({
+  useAuth: () => ({ user: { id: "d1", role: "dealer", name: "Test Dealer" }, logout: jest.fn() }),
+}));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ DealershipSwitcher: () => null, useActingDealership: () => null }));
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false, loaded: true }) }));
+jest.mock("@/src/redesign/tokens", () => {
+  const actual = jest.requireActual<object>("@/src/redesign/tokens");
+  return Object.defineProperty({ ...actual }, "REDESIGN", { get: () => mockRedesign, enumerable: true });
+});
+jest.mock("@/src/redesign/fonts", () => ({ ...jest.requireActual<object>("@/src/redesign/fonts"), useRedesignAssets: () => true }));
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 1280, height: 800, scale: 1, fontScale: 1 }),
+}));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  SafeAreaView: ({ children }: { children: unknown }) => children,
+}));
+jest.mock("react-native-screens", () => ({ FullWindowOverlay: ({ children }: { children: unknown }) => children }));
+
+const { Platform } = require("react-native");
+const { toast, subscribeToasts } = require("@/src/components/feedback/toast");
+const { ToastHost } = require("@/src/components/feedback/ToastHost");
+
+const realOS = Platform.OS;
+beforeEach(() => { Platform.OS = "web"; });
+afterEach(async () => {
+  Platform.OS = realOS;
+  mockRedesign = true;
+  await act(async () => {
+    let list: { id: number }[] = [];
+    subscribeToasts((l: { id: number }[]) => { list = l; })();
+    list.forEach((t) => toast.dismiss(t.id));
+  });
+});
+
+describe("dealer layout", () => {
+  test("redesign on: Skip to content first, the content area is main and takes focus without being a Tab stop", async () => {
+    const Layout = require("@/app/(app)/_layout").default;
+    await render(<><ToastHost /><Layout /></>);
+    expect(screen.getByTestId("skip-to-content")).toBeTruthy();
+    expect(screen.getByLabelText("Skip to content")).toBeTruthy();
+    const main = screen.getByTestId("main-content");
+    expect(main.props.nativeID).toBe("main");
+    expect(main.props.role).toBe("main");
+    expect(main.props.tabIndex).toBe(-1);
+    expect(screen.getByTestId("web-top-nav")).toBeTruthy();
+    await act(async () => { toast.success("Cover placed"); });
+    expect(screen.getByTestId("toast-pills")).toBeTruthy(); // the redesign's look
+  });
+
+  test("redesign off: no skip link or main area of its own, and the classic toasts", async () => {
+    mockRedesign = false;
+    const Layout = require("@/app/(app)/_layout").default;
+    await render(<><ToastHost /><Layout /></>);
+    expect(screen.queryByTestId("skip-to-content")).toBeNull();
+    expect(screen.queryByTestId("main-content")).toBeNull();
+    await act(async () => { toast.success("Saved"); });
+    expect(screen.queryByTestId("toast-pills")).toBeNull();
+    expect(screen.getByText("Saved")).toBeTruthy();
+  });
+});
