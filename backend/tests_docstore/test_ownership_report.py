@@ -175,7 +175,7 @@ def test_tyre_and_recalls_absent_cleanly_when_not_run():
 def test_a_corrupt_vendor_pdf_gives_the_json_with_a_note_and_nothing_at_all_is_refused():
     from pdf_documents.cartrust import ReportEmpty, render_ownership_report
     from services.cartrust_ownership import UNREADABLE_PDF, _pdf_extract_ownership_summary, _pdf_extract_sections
-    assert _pdf_extract_ownership_summary(vendor_pdf())["count"] == 2  # the app's owner-history peek reads it too
+    assert _pdf_extract_ownership_summary(vendor_pdf())["count"] == 3  # every confirmed owner row, its ID cell dropped (#473)
     assert _pdf_extract_sections(b"%PDF-1.4 not really a pdf") == ([], {UNREADABLE_PDF})
     text = pdf_text(render(pdf=b"%PDF-1.4 not really a pdf"))
     assert "Financial Interest" in text and "SAMPLE BANK" in text and "could not be read" in text

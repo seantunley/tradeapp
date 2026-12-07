@@ -9,7 +9,8 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
-from services.cartrust_ownership import MAX_PDF_BYTES, derive_ownership
+from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_ownership,
+                                         needs_ownership, ownership_fields, source_fingerprint)
 
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
@@ -18,13 +19,6 @@ from core.db import db
 from core.tenancy import owns
 
 router = APIRouter()
-
-
-def needs_ownership(report: dict) -> bool:
-    """A completed report whose ownership was stored before #467: no status, "pending" (a finished report never is
-    now), or populated without its owner timeline. derive_ownership sets it once; then it is left alone."""
-    status = report.get("ownership_status")
-    return (status in (None, "pending") or (status == "populated" and not (report.get("ownership_summary") or {}).get("timeline")))
 
 
 @router.get("/kredo/cartrust/status/{submission_id}")
@@ -43,18 +37,148 @@ async def kredo_cartrust_status(
     if not report:
         return {"status": "not_ordered", "report": None}
     if report.get("status") == "completed" and needs_ownership(report):
-        # A report stored before #467 ("pending", no status, or populated without a timeline): derived again, once.
-        status, summary = await asyncio.to_thread(
-            derive_ownership, report.get("callback_payload") or {}, _decode(report.get("pdf_b64")))
-        update_set: dict[str, Any] = {"reports.kredo_cartrust.ownership_status": status}
-        report["ownership_status"] = status
-        if summary is not None:
-            report["ownership_summary"] = summary
-            update_set["reports.kredo_cartrust.ownership_summary"] = summary
-        await db.submissions.update_one({"id": submission_id}, {"$set": update_set})
+        # Derived once per source (#467, #473 review): bounded, one at a time, and written only if the report is
+        # still the one read. Busy: answered as stored, the next poll derives it.
+        fields = await rederive_ownership(db.submissions, sub, "reports.kredo_cartrust.", SUB_VERSION)
+        if fields:
+            report = {**report, **fields}
+        elif fields is False:  # changed meanwhile (a callback, a re-order): answered as it is now
+            sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0}) or {}
+            report = (sub.get("reports") or {}).get("kredo_cartrust")
+            if not report:
+                return {"status": "not_ordered", "report": None}
+        if current.get("role") != "admin" and not await owns(await reload_user(current), sub):
+            raise HTTPException(403, "You cannot view a report for another dealership")  # access changed meanwhile
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     return {"status": report.get("status", "unknown"),
             "report": report if current.get("role") == "admin" else ownership_report_view(report)}
+
+
+DERIVE_SLOTS = 1  # ownership derivations at once, beside the RENDER_SLOTS renders (#473 review)
+_derive_slots = threading.BoundedSemaphore(DERIVE_SLOTS)
+_deriving: set = set()  # the reports being derived now: one derivation per report (singleflight)
+REDERIVE_PAGE = 50
+_rederive_task: Optional[asyncio.Task] = None
+
+
+def _sources(report: dict) -> tuple[dict, Any]:
+    """The callback JSON and the stored PDF (base64) a derivation reads. The one place to change for #472's
+    decrypting readers."""
+    return report.get("callback_payload") or {}, report.get("pdf_b64")
+
+
+def _at(doc: dict, path: str) -> Any:
+    for part in path.split("."):
+        doc = doc.get(part) if isinstance(doc, dict) else None
+    return doc
+
+
+async def _derive_bounded(key: str, report: dict) -> Optional[tuple]:
+    """derive_ownership for one report in a worker thread: one at a time per report, at most DERIVE_SLOTS in all,
+    the slot held until the worker really ends (#404's pattern). None when busy or past RENDER_TIMEOUT_S: the caller
+    tries again later; nothing waits on a parse."""
+    if key in _deriving or not _derive_slots.acquire(blocking=False):
+        return None
+    _deriving.add(key)
+    cb, b64 = _sources(report)
+
+    def work():
+        try:
+            return derive_ownership(cb, _decode(b64))
+        finally:
+            _derive_slots.release()
+    try:
+        fut = asyncio.get_running_loop().run_in_executor(None, work)
+    except BaseException:
+        _derive_slots.release()
+        _deriving.discard(key)
+        raise
+    fut.add_done_callback(lambda f: (_deriving.discard(key), f.cancelled() or f.exception()))
+    try:
+        return await asyncio.wait_for(asyncio.shield(fut), RENDER_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        logger.warning("cartrust: ownership derivation passed %ss; it keeps its slot until it ends", RENDER_TIMEOUT_S)
+        return None
+
+
+async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: tuple) -> Optional[dict]:
+    """Derive one stored report's ownership again (``doc``: the record as read; its report at ``prefix``) and write it
+    only if the record is still the one read: compare-and-set on its version fields (status, completion, the last
+    callback), the report's ownership status, stamp and stored PDF. A callback or a re-order meanwhile wins (it
+    derives from its own data). Returns the fields written; False when the record changed meanwhile (nothing
+    written); None when busy or timed out (try again later)."""
+    report = _at(doc, prefix.rstrip(".")) or {}
+    derived = await _derive_bounded(f"{prefix}{doc.get('id')}", report)
+    if derived is None:
+        return None
+    cb, b64 = _sources(report)
+    fields = ownership_fields(*derived, report.get("ownership_status"), source_fingerprint(cb, b64))
+    paths = (*version_fields, *(prefix + k for k in ("ownership_status", "ownership_derivation.v",
+                                                     "ownership_derivation.source", "pdf_size_bytes", "pdf_url")))
+    cas = {"id": doc.get("id"), **{p: _at(doc, p) for p in paths}}
+    done = await coll.update_one(cas, {"$set": {prefix + k: v for k, v in fields.items()}})
+    if not done.matched_count:
+        logger.info("cartrust: ownership not written for %s: the report changed while it was derived", doc.get("id"))
+        return False
+    return fields
+
+
+SUB_VERSION = ("reports.kredo_cartrust.status", "reports.kredo_cartrust.completed_at",
+               "reports.kredo_cartrust.last_callback_at")
+ORDER_VERSION = ("status", "completed_at", "callback_signed_at")
+
+
+async def rederive_stored_ownership() -> int:
+    """Every completed ownership report derived by an older version (or never), on cars and on VIN report orders,
+    derived again (#467, #473 review). Pages of REDERIVE_PAGE in id order, so none is starved behind the first page;
+    the stamp each write carries is the checkpoint, so a restart goes on where it stopped and a report is parsed
+    once. Waits for a free derivation slot between reports rather than taking renders' slots."""
+    stale = {"$ne": OWNERSHIP_DERIVATION_VERSION}
+    jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed",
+                              "reports.kredo_cartrust.ownership_derivation.v": stale},
+             {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}, "reports.kredo_cartrust.", SUB_VERSION),
+            (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed",
+                                    "result_data.ownership_derivation.v": stale},
+             {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "result_data": 1},
+             "result_data.", ORDER_VERSION))
+    written = 0
+    for coll, query, projection, prefix, version in jobs:
+        last = ""
+        while True:
+            page = await coll.find({**query, "id": {"$gt": last}}, projection).sort("id", 1).to_list(REDERIVE_PAGE)
+            if not page:
+                break
+            for doc in page:
+                last = doc["id"]
+                report = _at(doc, prefix.rstrip(".")) or {}
+                if not needs_ownership({**report, "status": report.get("status") or doc.get("status")}):
+                    continue
+                for _ in range(60):  # a busy slot: wait for it (bounded), never parse two at once
+                    out = await rederive_ownership(coll, doc, prefix, version)
+                    if out is not None:  # written, or changed meanwhile (its own callback derived it)
+                        written += bool(out)
+                        break
+                    await asyncio.sleep(1)
+    if written:
+        logger.info("cartrust: ownership derived again for %s stored report(s)", written)
+    return written
+
+
+def start_ownership_rederive(background: set) -> None:
+    """Start-up: the stored reports' ownership derived again in the background, one worker at a time
+    (singleflight): starting again while one runs does nothing."""
+    global _rederive_task
+    if _rederive_task is not None and not _rederive_task.done():
+        return
+
+    async def run():
+        try:
+            await rederive_stored_ownership()
+        except Exception:  # noqa: BLE001
+            logger.exception("cartrust: ownership re-derive failed; it runs again at the next start-up")
+    _rederive_task = asyncio.create_task(run(), name="ownership-rederive")
+    background.add(_rederive_task)
+    _rederive_task.add_done_callback(background.discard)
 
 
 # Renders run in worker threads, at most RENDER_SLOTS at once; a request past that is told to try again (503), never

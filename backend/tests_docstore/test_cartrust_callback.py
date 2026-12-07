@@ -169,6 +169,21 @@ def test_later_callback_never_removes_ownership(monkeypatch):
     assert s["pdf_url"] == "https://k/ok2.pdf" and s["ownership_status"] == "populated"
 
 
+def test_a_late_ownership_update_is_taken_and_an_unreadable_one_keeps_what_was_known(monkeypatch):
+    """#473 review: a first delivery whose PDF can't be read and whose JSON is empty is "unknown", never "no record";
+    a later delivery with owners makes it populated; an unreadable one after that keeps the owners."""
+    async def scenario(db, callback):
+        await db.submissions.insert_one({"id": "S1", "reports": {"kredo_cartrust": {"status": "requested",
+                                                                                    "ack": {"client_guid": "g1"}}}})
+        states = []
+        for payload in (NO_OWNERS, OWNERS, NO_OWNERS):
+            await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed", **payload)
+            states.append((await db.submissions.find_one({"id": "S1"}))["reports"]["kredo_cartrust"]["ownership_status"])
+        return states
+
+    assert run(monkeypatch, scenario) == ["unknown", "populated", "populated"]
+
+
 def test_completion_is_set_once(monkeypatch):
     async def scenario(db, callback):
         await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))

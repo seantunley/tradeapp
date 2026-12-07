@@ -19,7 +19,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import derive_ownership
+from services.cartrust_ownership import derive_ownership, ownership_fields, source_fingerprint
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
@@ -881,14 +881,16 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         set_updates["reports.kredo_cartrust.pdf_b64"] = fetched["pdf_b64"]
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
 
-    # Ownership at a glance (#467): the callback JSON, else the PDF's owner history; "no_record" when neither has
-    # any. A later callback with owners replaces it (_content_refresh writes ownership only when populated).
-    pdf_bytes = _base64.b64decode(fetched["pdf_b64"]) if fetched and fetched.get("pdf_b64") else None
-    ownership_status, summary = await asyncio.to_thread(derive_ownership, payload, pdf_bytes)
-    set_updates["reports.kredo_cartrust.ownership_status"] = ownership_status
+    # Ownership at a glance (#467, #473 review): the PDF's confirmed owner rows, else the callback JSON; "no_record"
+    # only when that is authoritative, "unknown" when the evidence couldn't be read. Stamped with the derivation's
+    # version and source, so it isn't derived again from the same data. A later callback with owners replaces it
+    # (_content_refresh writes ownership only when populated).
+    pdf_b64 = (fetched or {}).get("pdf_b64")
+    ownership_status, summary = await asyncio.to_thread(
+        derive_ownership, payload, _base64.b64decode(pdf_b64) if pdf_b64 else None)
+    ownership = ownership_fields(ownership_status, summary, None, source_fingerprint(kept, pdf_b64))
+    set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
-    if summary is not None:
-        set_updates["reports.kredo_cartrust.ownership_summary"] = summary
 
     applied = 0
     async with docstore.transaction(db):  # state, content and the delivery's "applied" commit together or not at all
@@ -910,10 +912,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 "pdf_url": pdf_url,
                 "pdf_b64": (fetched or {}).get("pdf_b64"),
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
-                "ownership_status": ownership_status,
+                **ownership,
             }
-            if ownership_status == "populated" and "reports.kredo_cartrust.ownership_summary" in set_updates:
-                result_data["ownership_summary"] = set_updates["reports.kredo_cartrust.ownership_summary"]
             # Status and completion date are set once, on first completion; a report arriving after its order
             # expired is still delivered.
             once = {"status": "completed" if completed_ok else "failed", "completed_at": now}

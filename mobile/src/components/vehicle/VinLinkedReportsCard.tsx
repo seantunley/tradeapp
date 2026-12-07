@@ -340,6 +340,13 @@ export function VinLinkedReportsCard({
                         </Text>
                       </View>
                     ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "unknown" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-unknown">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          Ownership details couldn&apos;t be read: open the report
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
                     cartrust.ownership_status === "populated" ? (
                       (() => {
                         // Build the owner-history peek text from
