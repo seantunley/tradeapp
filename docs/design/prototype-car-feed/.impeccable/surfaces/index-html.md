@@ -7,7 +7,7 @@ related_targets: []
 
 ## Surface
 
-Test prototype of the whole dealer app in a new visual world, for viewing only. Separate from the shipped app (mobile/); the redesign handoff stays the source of truth for the real app. Mode: Operate. Phone first, desktop adapted.
+Prototype of the whole dealer app, adopted by the owner on 7 December 2026 as the dealer portal's visual contract (#474). Behaviour, data and security follow the backend and current app (mobile/). Mode: Operate. Phone first, desktop adapted.
 
 Screens (all dealer screens, owner 6 Dec 2026): Sign in, Request access, Forgot password, Why TradeAPP, Privacy, Home, Get cover / Scan, Submit steps 1-4 and Submitted, Give cover feed, Give cover car detail, Submissions, My car (covers, sell to any cover, outcome, buy-in), History (CSV export), VIN reports, Rewards, Profile, Support, More. Fully working on sample data kept in the browser; stock photos credited. Files: index.html, styles.css, data.js, privacy.js, app.js.
 
@@ -29,7 +29,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 - No AI wording; never name a vehicle data source (TransUnion may be named). Listing marketplaces (AutoTrader, WeBuyCars) may be named (owner, 7 Dec 2026).
 - No prices or charges (billing undecided).
-- Covers expire after 14 days; the car's owner can contact the covering dealer.
+- A car is in the live feed for 14 days from loading; covers have no timer and stay open until the outcome is recorded (#454). After the feed window nothing can be given or changed. The car's owner can contact the covering dealer.
 - Design record for this world lives beside the prototype, not as the project DESIGN.md.
 - The dealer may accept ANY cover, not only the highest (owner, 6 Dec 2026).
 - No stock "AI design" patterns anywhere (owner, 6 Dec 2026): no numbered step circles, no tracked-caps kickers or micro-labels, no boxed card grids, no icon+heading+text card rows, no hero-metric or stat tiles, no tick-in-a-circle success screens, no icon alert boxes, no glass blur, no unicode arrows or ticks as icons.

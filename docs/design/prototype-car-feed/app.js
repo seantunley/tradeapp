@@ -6,6 +6,7 @@ const FEATURES = { rewards: false }; // GET /api/app-config features (#440): Rew
 [...S.mine, ...S.queue].forEach(c => { if (c.body === "Double cab") c.body = "Bakkie"; if (c.body === "Hatch") c.body = "Hatchback"; });
 if (!S.reports.some(r => r.id === "R-1047")) { S.reports.splice(0, 0, { id: "R-1047", car: "2018 Mercedes-Benz C180", vin: "WDD2050402F601118", type: "Accident & claim history", at: TODAY.getTime() - 2 * D, status: "Ready" }); save(); }
 if (!S.gtabs1 && S.queue.length > 3) { const [, , back, mine] = S.queue; if (!mine.my) mine.my = { amt: mine.trade - 8000, at: TODAY.getTime() - 2 * D }; if (!back.my) back.my = { amt: back.trade - 9000, at: TODAY.getTime() - D, off: TODAY.getTime() - 3 * H }; S.gtabs1 = 1; save(); }
+if (!S.offfeed1 && S.queue.length) { S.queue.push({ ...S.queue[S.queue.length - 1], id: "TA-24849", name: "2020 Suzuki Swift 1.2 GL", year: 2020, plate: "SAMPLE 01 GP", km: 58400, town: "Pretoria", trade: 139000, retail: 166000, covers: 3, closes: TODAY.getTime() - 2 * D, my: { amt: 134000, at: TODAY.getTime() - 9 * D }, saved: false, declined: false, vin: "SAMPLEVIN00000001" }); S.offfeed1 = 1; save(); }
 if (new URLSearchParams(location.search).has("demo")) S.session = true; // prototype: open any screen signed in (used by the design checks)
 const ui = { edit: null, subF: "all", hist: { tf: "month", q: "", st: "all", tab: "mine" }, carTab: "market", faq: 0, faqQ: "", vinType: "Accident & claim history", voucher: null, gal: 0, cur: 0 };
 
@@ -34,8 +35,9 @@ const feedLine = c => inFeed(c) ? `In the live feed until ${day(feedEnd(c))}` : 
 const vsVal = (a, v) => a === v ? "at the trade value" : `${a > v ? "+" : "−"}${rand(Math.abs(a - v))} vs the trade value`;
 const photoOfVin = v => (S.mine.find(c => c.vin === v) || S.queue.find(c => c.vin === v))?.p || null;
 const mine = id => S.mine.find(c => c.id === id);
-const waiting = () => S.queue.filter(c => !c.declined && (!c.my || c.my.off)).sort((a, b) => !!b.my?.off - !!a.my?.off); // owner-declined covers come back first (#442)
-const givenCars = () => S.queue.filter(c => c.my && !c.my.off), declinedCars = () => S.queue.filter(c => c.declined);
+const qLive = c => c.closes > TODAY; // in the live feed: covers can be given or changed (#455)
+const waiting = () => S.queue.filter(c => qLive(c) && !c.declined && (!c.my || c.my.off)).sort((a, b) => !!b.my?.off - !!a.my?.off); // owner-declined covers come back first (#442)
+const givenCars = () => S.queue.filter(c => c.my && (!c.my.off || !qLive(c))) /* off-feed covers stay visible, read-only */, declinedCars = () => S.queue.filter(c => c.declined);
 const GTABS = [["waiting", "Waiting", waiting], ["given", "Given", givenCars], ["declined", "Declined", declinedCars]];
 const gtabOf = () => GTABS.find(t => t[0] === (ui.gtab || "waiting"));
 const backTag = c => c.my?.off ? `<span class="tag gback">Declined ${rand(c.my.amt)} · give another price</span>` : "";
@@ -473,8 +475,8 @@ function gList(tab) {
   const rows = tab === "given" ? givenCars() : declinedCars();
   if (!rows.length) return `<div class="glist"><p class="empty">${tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes." : "No declined cars. Cars you decline leave Waiting and show here, so you can undo."}</p></div>`;
   return `<ul class="glist">${rows.map(c => `<li><a href="#cover/${c.id}"><span class="th" style="${ph(c.p)}"></span><span class="gl-t"><b>${esc(c.name)}</b><span class="sand small">${esc(c.plate)} · ${esc(c.town)}</span>
-    ${tab === "given" ? `<span class="small"><span class="green">Your cover ${rand(c.my.amt)}</span> · <span class="sand">placed ${ago(c.my.at)}</span></span>` : `<span class="sand small">You declined this car</span>`}</span></a>
-    ${tab === "given" ? `<button type="button" class="btn ghost sm" data-act="withdraw" data-v="${c.id}">Withdraw</button>` : `<button type="button" class="btn ghost sm" data-act="undecline" data-v="${c.id}">Undo</button>`}</li>`).join("")}</ul>`;
+    ${tab === "given" ? `<span class="small"><span class="green">Your cover ${rand(c.my.amt)}</span> · <span class="sand">placed ${ago(c.my.at)}${qLive(c) ? "" : " · no longer in the live feed"}</span></span>` : `<span class="sand small">You declined this car</span>`}</span></a>
+    ${tab === "given" && !qLive(c) ? `<span class="sand small">Read-only</span>` : tab === "given" ? `<button type="button" class="btn ghost sm" data-act="withdraw" data-v="${c.id}">Withdraw</button>` : `<button type="button" class="btn ghost sm" data-act="undecline" data-v="${c.id}">Undo</button>`}</li>`).join("")}</ul>`;
 }
 function vGive() {
   const q = waiting(), tab = ui.gtab || "waiting";
@@ -514,11 +516,11 @@ function giveBody() {
       <td><span class="th" style="${ph(c.p)}"></span></td>
       <td><button class="rowbtn" aria-expanded="${open}" data-act="gopen" data-v="${c.id}"><b>${esc(c.name)}</b></button><div class="sand small">${esc(c.plate)} · ${esc(c.body)} · ${esc(c.cond)}${c.saved ? " · saved" : ""}</div>${c.my?.off ? `<div class="dtags">${backTag(c)}</div>` : c.my ? `<div class="dtags"><span class="tag green">Your cover ${rand(c.my.amt)}</span></div>` : c.declined ? `<div class="dtags"><span class="tag dim">Declined by you</span></div>` : ""}</td>
       <td>${esc(c.province)}</td><td class="r num">${kms(c.km)}</td><td class="r fig-n">${rand(c.trade)}</td><td class="r fig-n">${rand(c.retail)}</td>
-      <td class="r fig-n">${c.covers}${c.my && !c.my.off ? `<div class="green small" style="font-family:var(--body)">incl. yours</div>` : ""}</td><td class="r ${c.closes - TODAY < D ? "amber" : ""}">${left(c.closes)}</td></tr>
+      <td class="r fig-n">${c.covers}${c.my && !c.my.off ? `<div class="green small" style="font-family:var(--body)">incl. yours</div>` : ""}</td><td class="r ${qLive(c) && c.closes - TODAY < D ? "amber" : ""}">${qLive(c) ? left(c.closes) : `<span class="sand">Out of the feed</span>`}</td></tr>
     ${open ? `<tr class="xrow"><td colspan="8"><div class="ex">${exGallery(c)}
       <ul class="rows"><li><span class="sand">Condition</span><b>${esc(c.cond)}</b></li><li><span class="sand">Service history</span><b>${esc(c.service)}</b></li><li><span class="sand">Gearbox · fuel</span><b>${esc(c.gearbox)} · ${esc(c.fuel)}</b></li>
         <li><span class="sand">Recon estimate</span><b class="num">${rand(c.recon.reduce((s, r) => s + r[2], 0))}</b></li><li><span class="sand">Where</span><b>${esc(c.town)}, ${esc(c.province)}</b></li><li><a class="link" href="#cover/${c.id}">Details, reports and photos</a><span class="sand small">Stock photo</span></li></ul>
-      ${c.declined ? `<div class="stack"><p class="sand">You declined this car.</p><button class="btn ghost" data-act="undecline" data-v="${c.id}">Undo</button></div>` : c.my && !c.my.off ? `<div class="stack"><div class="callout ok"><div><b>You covered ${rand(c.my.amt)}</b><p class="sand small">Placed ${ago(c.my.at)}. It stays open until the dealer records the outcome.</p></div></div><button class="btn ghost" data-act="withdraw" data-v="${c.id}">Withdraw my cover</button></div>`
+      ${!qLive(c) ? `<div class="stack"><div class="callout dim"><div><b>No longer in the live feed</b><p class="sand small">${c.my ? `Your cover of ${rand(c.my.amt)} stays open until the dealer records the outcome.` : "Covers can no longer be given."} Nothing can be given or changed now.</p></div></div></div>` : c.declined ? `<div class="stack"><p class="sand">You declined this car.</p><button class="btn ghost" data-act="undecline" data-v="${c.id}">Undo</button></div>` : c.my && !c.my.off ? `<div class="stack"><div class="callout ok"><div><b>You covered ${rand(c.my.amt)}</b><p class="sand small">Placed ${ago(c.my.at)}. It stays open until the dealer records the outcome.</p></div></div><button class="btn ghost" data-act="withdraw" data-v="${c.id}">Withdraw my cover</button></div>`
       : `<form class="stack" data-form="cover" data-id="${c.id}" novalidate>${gauge({ min: Math.round(c.trade * .85 / 1000) * 1000, max: Math.round(c.retail * 1.05 / 1000) * 1000, lo, hi, amt: c.trade, title: "Your cover", caption: "Type your cover", id: `give:${c.id}`, compact: true })}${coverInput(c, 0)}<p class="hint" data-amthint>Blind: the submitting dealer sees your number; other dealers never do.</p>
         ${c.my?.off ? `<p class="sand small">The dealer declined your cover of ${rand(c.my.amt)}. You can give another price while the car is in the live feed.</p>` : ""}<button class="btn primary" type="submit" data-coverbtn>${c.my?.off ? "Give another price" : "Give cover"}</button><button type="button" class="btn ghost" data-act="decline" data-v="${c.id}">Decline this car</button></form>`}</div></td></tr>` : ""}`; }).join("");
 }
@@ -583,7 +585,7 @@ function coverInput(c, val) {
     <div class="stepper">${[-5000, -1000, 1000, 5000].map(v => `<button type="button" class="btn ghost sm" data-act="bump" data-v="${v}">${v > 0 ? "+" : "−"}${Math.abs(v) / 1000}k</button>`).join("")}</div>`;
 }
 function placeCover(id, amt) {
-  const c = S.queue.find(x => x.id === id); if (!c.my) c.covers += 1; c.my = { amt, at: TODAY.getTime() };
+  const c = S.queue.find(x => x.id === id); if (!qLive(c)) return toast("This car is no longer in the live feed"); if (!c.my) c.covers += 1; c.my = { amt, at: TODAY.getTime() };
   S.points.activity.unshift({ what: `Cover given · ${short(c)}`, pts: 25, at: TODAY.getTime() }); save();
 }
 
@@ -629,6 +631,7 @@ function vinSheet(id) {
     <button type="button" class="btn ghost block" data-act="close">Close</button>`);
 }
 function coverBar(c) {
+  if (!qLive(c)) return "";
   const right = c.declined ? `<button type="button" class="btn ghost sm" data-act="undecline" data-v="${c.id}">Undo decline</button>`
     : c.my && !c.my.off ? `<button type="button" class="btn ghost sm" data-act="withdraw" data-v="${c.id}">Withdraw</button>`
     : `<button type="button" class="btn primary" data-act="place" data-v="${c.id}">${c.my?.off ? "Give another price" : "Place cover"}</button>`;
@@ -655,8 +658,9 @@ function vCover(id) {
   const P_recon = `<div class="panel"><header><h2>Reconditioning estimate</h2><b class="big num">${rand(c.recon.reduce((s, r) => s + r[2], 0))}</b></header>${c.recon.length ? `<ul class="rows">${c.recon.map(r => `<li><span>${esc(r[0])} <span class="sand">· ${esc(r[1])}</span></span><b class="num">${rand(r[2])}</b></li>`).join("")}</ul>` : `<p class="sand small">No reconditioning listed.</p>`}</div>`;
   const nRep = S.reports.filter(x => x.vin === c.vin).length;
   const P_vin = `<div class="panel lst-card"><header><h2>VIN-linked reports</h2><span class="sand small">${nRep ? `${nRep} ordered by the seller` : "None ordered"}</span></header><button type="button" class="btn ghost sm" data-act="vinsheet" data-v="${c.id}">See the reports</button></div>`;
-  const P_cover = `<form class="panel" data-form="cover" data-id="${c.id}" novalidate><header><h2>Your cover</h2></header>
-        ${c.declined ? `<p class="sand">You declined this car.</p><button type="button" class="btn ghost" data-act="undecline" data-v="${c.id}">Undo</button>` : c.my && !c.my.off ? `<div class="callout ok"><div><b>Covered at ${rand(c.my.amt)}</b><p class="sand small">Placed ${ago(c.my.at)}. It stays open until the dealer records the outcome.</p></div></div><button type="button" class="btn ghost" data-act="withdraw" data-v="${c.id}">Withdraw my cover</button>`
+  const OFF = `<div class="callout dim"><div><b>No longer in the live feed</b><p class="sand small">${c.my ? `Your cover of ${rand(c.my.amt)} stays open until the dealer records the outcome.` : "Covers can no longer be given."} Nothing can be given or changed now.</p></div></div>`;
+  const P_cover = !qLive(c) ? `<div class="panel"><header><h2>Your cover</h2></header>${OFF}</div>` : `<form class="panel" data-form="cover" data-id="${c.id}" novalidate><header><h2>Your cover</h2></header>
+        ${!qLive(c) ? `<div class="callout dim"><div><b>No longer in the live feed</b><p class="sand small">${c.my ? `Your cover of ${rand(c.my.amt)} stays open until the dealer records the outcome.` : "Covers can no longer be given."} Nothing can be given or changed now.</p></div></div>` : c.declined ? `<p class="sand">You declined this car.</p><button type="button" class="btn ghost" data-act="undecline" data-v="${c.id}">Undo</button>` : c.my && !c.my.off ? `<div class="callout ok"><div><b>Covered at ${rand(c.my.amt)}</b><p class="sand small">Placed ${ago(c.my.at)}. It stays open until the dealer records the outcome.</p></div></div><button type="button" class="btn ghost" data-act="withdraw" data-v="${c.id}">Withdraw my cover</button>`
         : `${isDesk() ? gauge({ min: Math.round(c.trade * .85 / 1000) * 1000, max: Math.round(c.retail * 1.05 / 1000) * 1000, lo, hi, amt: c.trade, title: "Your cover", caption: "Type your cover", id: `cover:${c.id}`, compact: true }) : ""}${coverInput(c, isDesk() ? 0 : lo)}<p class="hint" data-amthint>Blind: the submitting dealer sees your number; other dealers never do.</p><button class="btn primary block" type="submit" data-coverbtn>Give cover</button><button type="button" class="btn ghost block" data-act="decline" data-v="${c.id}">Decline this car</button>`}</form>`;
   const P_tu = `<div class="panel"><header><h2>TransUnion values</h2><span class="sand small">Updated ${day(TODAY - 9 * D)}</span></header><ul class="rows"><li><span class="sand">Trade value</span><b class="big num" style="font-size:24px">${rand(c.trade)}</b></li><li><span class="sand">Retail value</span><b class="big num" style="font-size:24px">${rand(c.retail)}</b></li></ul></div>`;
   const P_lst = `<div class="panel lst-card"><header><h2>Live listings</h2><span class="sand small">Asking prices</span></header>${siteBtns("q", c.id)}</div>`;
@@ -665,6 +669,7 @@ function vCover(id) {
     <div class="wrap cv-more cv-three">${P_cond}${P_recon}${P_recalls}</div>`;
   return `${bar}
     <div class="detail"><div class="stack">${P_top}
+      ${qLive(c) ? "" : OFF}
       ${P_ident}
       ${P_tu}
       ${P_meter}
@@ -949,7 +954,7 @@ const ACT = {
   stepnav: (el, e) => { const to = +el.dataset.v; if (to > S.draft.step) { for (let s = S.draft.step; s < to; s++) { const m = stepValid(s); if (m) { e.preventDefault(); err($("[data-form=step]"), m); return; } } } },
   savedraft: () => { save(); toast("Draft saved. Resume it from Get cover."); },
   resetdraft: () => confirmSheet("Reset this submission?", "Everything you've entered for this car is cleared.", "Reset", () => { newDraft(false); go("submit/1"); }, true),
-  place: el => placeSheet(el.dataset.v),
+  place: el => { const c = S.queue.find(x => x.id === el.dataset.v); if (c && !qLive(c)) return toast("This car is no longer in the live feed"); placeSheet(el.dataset.v); },
   savecar: el => { const c = S.queue.find(x => x.id === el.dataset.v); c.saved = !c.saved; save(); el.setAttribute("aria-pressed", c.saved); el.parentElement.querySelector(".lb").textContent = c.saved ? "Saved" : "Save"; toast(c.saved ? "Saved for later" : "Removed from saved"); },
   skip: el => goCard(+el.dataset.v + 1),
   submitanother: () => { S.draft = null; save(); go("scan"); },
@@ -1079,6 +1084,7 @@ const FORM = {
 };
 
 /* ================= wiring ================= */
+document.addEventListener("click", e => { const c = e.target.closest('a[href^="tel:"], a[href^="mailto:"], a[href*="wa.me/"]'); if (c) { e.preventDefault(); const h = c.getAttribute("href"); toast(`Prototype: this would ${h.startsWith("tel:") ? `call ${h.slice(4)}` : h.startsWith("mailto:") ? `email ${h.slice(7)}` : "open WhatsApp"}`); } }, true);
 document.addEventListener("click", e => { const a = e.target.closest("[data-act]"); if (a && ACT[a.dataset.act]) { if (a.tagName === "BUTTON" || a.getAttribute("href") === "#profile" || a.getAttribute("href") === "#privacy") { if (a.dataset.act !== "stepnav") e.preventDefault(); } ACT[a.dataset.act](a, e); } });
 document.addEventListener("submit", e => { const f = e.target.closest("[data-form]"); if (f && FORM[f.dataset.form]) { e.preventDefault(); err(f, ""); FORM[f.dataset.form](f, e); } });
 document.addEventListener("input", e => {

@@ -408,3 +408,5 @@ ul.phone-only{display:block}
 .gback{align-self:flex-start;width:fit-content}
 .rows>li>b{white-space:nowrap;flex:none}
 .rows>li>div,.rows>li>span{min-width:0}
+/* every route says it is a prototype (PR #486 review) */
+.demo-flag{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:90;margin:0;padding:2px 10px;border-radius:0 0 8px 8px;background:var(--amber);color:var(--void);font:600 12px/1.4 var(--body);pointer-events:none;white-space:nowrap}

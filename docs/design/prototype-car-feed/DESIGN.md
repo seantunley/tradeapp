@@ -1,6 +1,6 @@
 ---
-name: TradeAPP Car Feed (test world)
-description: A test visual world for the whole TradeAPP dealer app. Each car fills the screen, and the next car is one flick away. For viewing only; it is not the shipped app's design system.
+name: TradeAPP Car Feed
+description: The dealer portal's design system (adopted 7 December 2026, #474). Each car fills the screen, and the next car is one flick away. Visual contract only; behaviour follows the backend and current app.
 world: "pop-culture-shelf-vertical-video-feed-surface"
 colors:
   void: "#0A0A0A"
@@ -195,7 +195,7 @@ components:
     height: "200px"
 ---
 
-<!-- TEST WORLD: this file records the clickable prototype in docs/design/prototype-car-feed/ (index.html, styles.css, app.js, data.js, privacy.js) only. It is separate from the shipped app. The dealer redesign handoff (docs/design/design_handoff_trade_flow_redesign/) is still the source of truth for real dealer screens. Do not build the app from this file. -->
+<!-- Two contracts: this file is the visual contract for the dealer portal (adopted by the owner on 7 December 2026, #474). Behaviour, data, permissions and security follow the backend and the current app, plus the owner's recorded rules; where the prototype disagrees on behaviour, they win. The earlier dealer redesign handoff and its Barlow fonts are superseded for visuals. The prototype (index.html, styles.css, desktop.css, app.js, data.js, privacy.js) runs on sample data in the browser only; see README.md for what is mock and what is real. -->
 
 # Design System: TradeAPP Car Feed (adopted for the dealer portal, 7 December 2026)
 
@@ -365,7 +365,7 @@ The shapes are round for controls and soft for media. Buttons, chips, pills, tag
 - **Do** label stock photos and credit them. Mark sample data as sample data.
 
 ### Don't:
-- **Don't** use this file for the shipped app. It records a test world. Real dealer screens follow the redesign handoff and its Barlow fonts.
+- **Don't** copy the prototype's behaviour into the app where it is mock (sample data, demo clock, password rules, generated estimates and recalls, inert contact buttons). Take the look from here and the behaviour from the backend and current app (README.md lists which is which).
 - **Don't** centre content in a column with wide margins on both sides.
 - **Don't** use numbered step circles, tracked-caps kickers or micro-labels, boxed card grids, rows of cards made of an icon, a heading and text, hero-metric or stat tiles, success screens with a tick in a circle, alert boxes with icons, glass blur, or unicode arrows and ticks as icons.
 - **Don't** show any fee, price or charge for using TradeAPP (billing is undecided).
