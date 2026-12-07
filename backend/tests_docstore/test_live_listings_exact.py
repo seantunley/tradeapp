@@ -1,7 +1,8 @@
 """#377: live listings match the car's exact model. Each advert's trim (whole words, engine size included),
-generation, drive, body and doors are read. Only an advert of the same trim whose fuel, gearbox, generation, drive and
-body are all stated, by it and by our car, and the same is exact; the same advertised trim with any of those unstated
-is "wider" (never a default figure); a stated difference is another vehicle. comparables() gives the estimate the
+generation, drive, body and doors are read. An advert of the same trim whose fuel and gearbox are stated and the same,
+and which states nothing that differs from our car, is exact (owner's rule, 7 December 2026, #518: an unstated
+generation, drive or body is named as unconfirmed but doesn't stop the match); the same trim with its fuel or gearbox
+unstated is "wider" (never a default figure); a stated difference is another vehicle. comparables() gives the estimate the
 exact adverts of the car's year and their figures, the wider set apart, and never reads a link-only site. The owner's
 example: a 2021 Suzuki Jimny 1.5 GLX among GA and GL trims, a Gen 3 and a 2026. Never calls the sites."""
 import asyncio
@@ -79,6 +80,12 @@ def test_trim_and_attributes_are_read_from_the_advert():
     assert ll.attributes("1.0 TSI Comfortline 5dr Hatch", "Polo")["body_type"] == "Hatch"
     assert ll.attributes("2.4 GD-6 SR 4x2 S/C")["drive"] == "4x2"
     assert ll.trim("2.8 GD-6 Raider 4x4 D/C")[1] == ll.trim("2.8 GD-6 Raider 4x2 S/C")[1]  # read apart, not as trim
+    # #518: the catalogue's "2.0D BI-TURBO WILDTRAK A/T P/U D/C" is the site's "2.0BiTurbo Double Cab 4x4 Wildtrak".
+    ours = ll.trim("2.0D BI-TURBO WILDTRAK A/T P/U D/C", "Ford", "Ranger")[1]
+    assert ours == "2.0 biturbo wildtrak"
+    assert ll.trim("2.0BiTurbo Double Cab 4x4 Wildtrak Auto", "Ford", "Ranger")[1] == ours
+    assert ll.trim("2.0 Bi-Turbo Wildtrak 4x4 D/C", "Ford", "Ranger")[1] == ours
+    assert ll.trim("2.0SiT Double Cab Hi-Rider XLT", "Ford", "Ranger")[1] != ours        # another trim stays apart
 
 
 def test_gl_never_matches_glx():
@@ -90,28 +97,31 @@ def test_gl_never_matches_glx():
     assert ll.matches_derivative("Jimny 1.5 GLX auto", "1.5 GLX A/T", "Suzuki", "Jimny")
 
 
-def test_exact_needs_fuel_gearbox_generation_drive_and_body_confirmed(monkeypatch):
+def test_exact_needs_the_trim_fuel_and_gearbox_and_nothing_stated_that_differs(monkeypatch):
     _serve(monkeypatch, RAIDER)
     # The generation is in the car's model name only ("Hilux Mk 8"), not in its derivative.
     out = asyncio.run(ll.search("autotrader", "Toyota", "Hilux", DM, "2.8 GD-6 Raider 4x4 D/C", car_model="Hilux Mk 8"))
     assert out["car"] == {"trim": "2.8 GD 6 Raider", "trim_key": "2.8 6 gd raider", "generation": "Gen 8",
                           "drive": "4x4", "body_type": "Double cab", "doors": None}
     by_price = {x["price"]: x for x in out["listings"]}
-    assert {p for p, x in by_price.items() if x["match"] == "exact"} == {600000, 650000}
+    # Unstated generation (630000) or drive (640000) no longer stops a match; it is named as unconfirmed.
+    assert {p for p, x in by_price.items() if x["match"] == "exact"} == {600000, 630000, 640000, 650000}
+    assert by_price[630000]["unconfirmed"] == ["generation"] and by_price[640000]["unconfirmed"] == ["drive"]
+    assert by_price[600000]["unconfirmed"] == []
     assert {p for p, x in by_price.items() if x["match"] is None} == {450000, 480000, 400000}  # 4x2, S/C, Gen 7
     assert {p: x["unconfirmed"] for p, x in by_price.items() if x["match"] == "wider"} == {
-        610000: ["fuel"], 620000: ["gearbox"], 630000: ["generation"], 640000: ["drive"]}
+        610000: ["fuel"], 620000: ["gearbox"]}                                         # fuel or gearbox unstated
     assert all(x["exact"] == (x["match"] == "exact") for x in out["listings"])         # older app builds
-    assert out["derivative_summary"]["count"] == 2 and out["wider_summary"]["count"] == 6
-    assert [x["match"] for x in out["listings"]][:2] == ["exact", "exact"]             # exact first, then wider
+    assert out["derivative_summary"]["count"] == 4 and out["wider_summary"]["count"] == 6
+    assert [x["match"] for x in out["listings"]][:4] == ["exact"] * 4                  # exact first, then wider
 
 
-def test_two_unknown_generations_are_not_a_match(monkeypatch):
+def test_adverts_without_fuel_or_gearbox_stay_wider(monkeypatch):
     _serve(monkeypatch, JIMNY)
     out = asyncio.run(ll.search("autotrader", "Suzuki", "Jimny", C, "1.5 GLX"))
     assert out["car"]["generation"] is None
     by_price = {x["price"]: x for x in out["listings"]}
-    assert not any(x["exact"] for x in out["listings"])                               # nothing is confirmed
+    assert not any(x["exact"] for x in out["listings"])                               # no fuel or gearbox stated
     assert {p for p, x in by_price.items() if x["match"] == "wider"} == {300000, 320000, 420000}  # GLX, labelled wider
     assert "generation" in by_price[300000]["unconfirmed"] and "fuel" in by_price[300000]["unconfirmed"]
     assert by_price[150000]["generation"] == "Gen 3" and by_price[150000]["match"] is None
@@ -129,6 +139,23 @@ def test_a_stated_generation_never_matches_an_unstated_one(monkeypatch):
     assert "generation" not in out["listings"][0]["unconfirmed"]                      # the Gen 3 one: confirmed
 
 
+def test_the_owners_jimny_matches_with_fuel_and_gearbox_stated_and_no_generation(monkeypatch):
+    """#518: the same trim, fuel and gearbox, no generation stated anywhere: a match, with the generation named as
+    unconfirmed. A GL and a stated Gen 3 still don't match."""
+    stated = [ll._listing(year=2021, variant="1.5 GLX", price=310000, mileage=40000, colour="White", location="Durban",
+                          url=AT.format("jimny", 11), fuel="Petrol", transmission="Manual", site="autotrader"),
+              ll._listing(year=2021, variant="1.5 GL", price=270000, mileage=40000, colour="White", location="Durban",
+                          url=AT.format("jimny", 12), fuel="Petrol", transmission="Manual", site="autotrader"),
+              ll._listing(year=2018, variant="1.3 JX", price=150000, mileage=40000, colour="White", location="Durban",
+                          url=AT.format("jimny-gen-3", 13), fuel="Petrol", transmission="Manual", site="autotrader")]
+    _serve(monkeypatch, stated)
+    out = asyncio.run(ll.search("autotrader", "Suzuki", "Jimny", ll.Criteria(2018, 2026, "Petrol", "Manual"), "1.5 GLX"))
+    by_price = {x["price"]: x for x in out["listings"]}
+    assert by_price[310000]["match"] == "exact" and "generation" in by_price[310000]["unconfirmed"]
+    assert by_price[270000]["match"] is None and by_price[150000]["match"] is None      # GL; another trim (JX)
+    assert out["derivative_summary"]["count"] == 1
+
+
 def test_a_car_without_a_trim_has_no_comparables(monkeypatch):
     _serve(monkeypatch, JIMNY)
     out = asyncio.run(ll.search("autotrader", "Suzuki", "Jimny", C, ""))
@@ -140,15 +167,16 @@ def test_comparables_are_the_verified_adverts_of_the_cars_year_with_the_wider_se
     calls = _serve(monkeypatch, RAIDER)
     args = ("autotrader", "Toyota", "Hilux", "2.8 GD-6 Raider 4x4 D/C", 2021, DM)
     own = asyncio.run(ll.comparables(*args, car_model="Hilux Mk 8"))
-    assert own["status"] == "ok" and [x["price"] for x in own["listings"]] == [600000]
-    assert own["summary"]["price"] == {"min": 600000, "max": 600000, "avg": 600000, "median": 600000}
+    # #518: unstated generation (630000) and drive (640000) count; fuel or gearbox unstated stay in the wider set.
+    assert own["status"] == "ok" and [x["price"] for x in own["listings"]] == [600000, 630000, 640000]
+    assert own["summary"]["price"]["min"] == 600000 and own["summary"]["price"]["max"] == 640000
     assert sorted(x["price"] for x in own["wider_listings"]) == [600000, 610000, 620000, 630000, 640000]
     assert own["wider_summary"]["count"] == 5
     near = asyncio.run(ll.comparables(*args, year_window=2, car_model="Hilux Mk 8"))
-    assert [x["price"] for x in near["listings"]] == [600000, 650000]                  # the 2019 only when asked for
-    # Without the model's generation, nothing is confirmed: no figure, only the wider set (the Gen 7 among it now).
+    assert [x["price"] for x in near["listings"]] == [600000, 630000, 640000, 650000]  # the 2019 only when asked for
+    # Without the car's generation, a stated Gen 7 doesn't contradict it: it counts, beside the Gen 8 ones.
     unknown = asyncio.run(ll.comparables(*args))
-    assert unknown["listings"] == [] and unknown["summary"]["price"] is None
+    assert [x["price"] for x in unknown["listings"]] == [400000, 600000, 630000, 640000]
     assert sorted(x["price"] for x in unknown["wider_listings"]) == [400000, 600000, 610000, 620000, 630000, 640000]
     assert calls == ["Hilux"]                                                          # one site read, then the cache
 

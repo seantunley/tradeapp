@@ -408,6 +408,12 @@ def trim(variant: str, make: str = "", model: str = "") -> tuple[str, str]:
     generation words or the make and model. Whole words only, so "GL" is never "GLX". The key is the same words in
     a fixed order, lower case: "1.5 GLX Auto" and "GLX 1.5" are one trim."""
     text = re.sub(r"\b([AaMm])/[Tt]\b", r"\1t", variant or "")
+    # The catalogue and the sites write the same car differently (#518): "2.0D BI-TURBO WILDTRAK A/T P/U D/C" is the
+    # site's "2.0BiTurbo Double Cab Wildtrak". Bi-turbo is one word; P/U (pick-up) is a body, not a trim word; the D
+    # of "2.0D" is the fuel, read apart, so the engine size is 2.0.
+    text = re.sub(r"\bbi[\s-]?turbo\b", "BiTurbo", text, flags=re.I)
+    text = re.sub(r"\bp/u\b|\bpick[\s-]?up\b", " ", text, flags=re.I)
+    text = re.sub(r"\b(\d\.\d)[Dd]\b", r"\1", text)
     for specs in _ATTRS.values():  # read as attributes (attributes()), never dropped unread
         for rx, _ in specs:
             text = rx.sub(" ", text)
@@ -574,10 +580,12 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
     """An advert with its trim, attributes (from its variant, its body and its link) and how it compares with our
     car (`match`):
     - None: another trim (or we have none), or a stated generation, drive, body or doors that differ from ours.
-    - "exact": the same trim, and every one of fuel, gearbox, generation, drive and body is stated, by the advert and
-      by our car alike, and the same. Unknown is never a match: two unstated generations are not the same one.
-    - "wider": the same advertised trim, but some of those aren't stated (`unconfirmed` names them): never part of the
-      default figures, only of a view the dealer widens to, labelled as such.
+    - "exact": the same trim, its fuel and gearbox stated and the same as ours, and nothing it states differs. A
+      generation, drive or body that the advert or our car doesn't state doesn't stop the match (owner, 7 December
+      2026, #518: sites rarely state a generation, so the stricter rule left almost every car with nothing); it is
+      named in `unconfirmed` so the app can say so.
+    - "wider": the same advertised trim, but its fuel or gearbox isn't stated: never part of the default figures,
+      only of a view the dealer widens to, labelled as such.
     `exact` (match == "exact") is kept for older app builds."""
     label, key = trim(x.get("variant") or "", make, model)
     got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
@@ -587,7 +595,7 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
             ("fuel", c.fuel and normalise_fuel(x.get("fuel")) == c.fuel),
             ("gearbox", c.transmission and normalise_transmission(x.get("transmission")) == c.transmission),
             *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
-        match = "wider" if unconfirmed else "exact"
+        match = "wider" if {"fuel", "gearbox"} & set(unconfirmed) else "exact"
     return {**x, "trim": label, "trim_key": key, **got, "match": match, "unconfirmed": unconfirmed,
             "exact": match == "exact"}
 
