@@ -1,4 +1,5 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
+import { vinProblem } from "@/src/utils/vin";
 import { useMemo } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -200,6 +201,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
         return `Registration year cannot be earlier than ${variantYearRange.min} — the first year this variant was built.`;
       }
       if (!mileage || isNaN(parseInt(mileage.replace(/,/g, "")))) return "Enter mileage.";
+      // A VIN typed wrong stops the dealer here; one not yet known (empty or TBC) doesn't (#456).
+      const badVin = vinProblem(vin);
+      if (badVin) return `Check the VIN. ${badVin}`;
       // If no VIN from scan and no manual colour picked → force colour.
       if ((!vin || vin === "TBC") && !colour) return "Please pick a colour (or scan the license disc).";
       return null;

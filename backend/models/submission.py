@@ -105,6 +105,19 @@ class VehicleSubmission(BaseModel):
         formatting on a TradeAPP document (#162). They become the look-alike quotation marks instead."""
         return value.replace("<", "\u2039").replace(">", "\u203a") if isinstance(value, str) else value
 
+    @field_validator("vin")
+    @classmethod
+    def _vin(cls, value):
+        """A VIN not yet known stays as sent (empty or "TBC"); any other must be a VIN (#456), stored without spaces
+        and in upper case."""
+        from core.vin import VIN_RE, VIN_RULE, typed_vin
+        vin = typed_vin(value)
+        if vin in ("", "TBC"):
+            return value
+        if not VIN_RE.match(vin):
+            raise ValueError(VIN_RULE)
+        return vin
+
     @field_validator("photos")
     @classmethod
     def _photo_values(cls, photos: dict) -> dict:

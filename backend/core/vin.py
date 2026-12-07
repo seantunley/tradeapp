@@ -10,6 +10,17 @@ def clean_vin(raw) -> str:
     return (raw or "").strip().upper()
 
 
+# A VIN as typed by a dealer (#456): 17 characters, letters and digits, never I, O or Q (ISO 3779). No check digit:
+# only North American VINs carry one.
+VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
+VIN_RULE = "A VIN is 17 characters: letters and numbers only, with no I, O or Q."
+
+
+def typed_vin(raw) -> str:
+    """A typed VIN with every space removed and upper-cased ("" for none). Check it with VIN_RE."""
+    return "".join(str(raw or "").split()).upper()
+
+
 # A VIN's first three characters name its maker (the WMI). Brands common in South Africa, with the makes a disc may
 # print for them (letters only, upper case; a printed make matches when it starts with one). Only codes we are sure
 # of: an unknown code gives no verdict. "JT" covers every Toyota-group code from Japan.
