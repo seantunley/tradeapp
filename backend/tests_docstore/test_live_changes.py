@@ -9,7 +9,7 @@ import contextlib
 import docstore
 import governance
 from core import live_changes
-from test_api_core import auth, run
+from test_api_core import RECENT, auth, run
 from test_api_core import pytestmark  # noqa: F401
 
 UA = {"id": "ua", "role": "dealer", "dealership_id": "DA"}
@@ -35,7 +35,7 @@ def test_writes_move_only_the_versions_they_concern(monkeypatch):
         monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # as at server start
         _remember(UA, UB, ADM)
         seen = [_read()]
-        await db.submissions.insert_one({"id": "s1", "dealership_id": "DA"})  # DA's car, open for cover
+        await db.submissions.insert_one({"id": "s1", "dealership_id": "DA", "created_at": RECENT})  # open for cover
         seen.append(_read())
         await db.cover_offers.insert_one({"id": "c1", "submission_id": "s1", "agent_dealership_id": "DB"})
         seen.append(_read())

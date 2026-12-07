@@ -63,7 +63,8 @@ describe("VIN report order checks", () => {
   const ok = { vin: "AHTKB3CD702614573", make: "Toyota", pick: "vin_history", plate: "", km: "", reports };
   it("needs a VIN, make and report; the ownership report also a plate and mileage", () => {
     expect(missing(ok)).toBeNull();
-    expect(missing({ ...ok, vin: "123" })?.[0]).toBe("VIN required");
+    expect(missing({ ...ok, vin: "" })?.[0]).toBe("VIN required");
+    expect(missing({ ...ok, vin: "123" })?.[0]).toBe("Check the VIN"); // #456
     expect(missing({ ...ok, pick: "kredo_cartrust" })?.[0]).toBe("Registration required");
     expect(missing({ ...ok, pick: "kredo_cartrust", plate: "ML37YVGP", km: "45 000" })).toBeNull();
   });

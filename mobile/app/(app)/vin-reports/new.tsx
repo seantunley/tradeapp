@@ -34,6 +34,7 @@ import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 import { withoutSource } from "@/src/utils/dataSources";
+import { isVin, typedVin, VIN_RULE } from "@/src/utils/vin";
 
 type ReportEntry = {
   id: string;
@@ -187,8 +188,12 @@ function VinReportsNewScreen() {
 
   const orderReport = async (entry: ReportEntry) => {
     if (orderingRef.current) return;
-    if (!vin || vin.trim().length < 6) {
-      toast.warning("VIN required", "Please enter or scan a valid VIN before ordering a report.");
+    if (!typedVin(vin)) {
+      toast.warning("VIN required", "Enter or scan the VIN before ordering a report.");
+      return;
+    }
+    if (!isVin(vin)) { // the one VIN rule (#456)
+      toast.warning("Check the VIN", VIN_RULE);
       return;
     }
     // CarTrust needs a plate + mileage — validate before firing.
@@ -216,7 +221,7 @@ function VinReportsNewScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           make: selectedMake,
-          vin: vin.trim().toUpperCase(),
+          vin: typedVin(vin),
           report_type: entry.id,
           ...(isCartrust ? {
             registration_number: cleanedPlate,

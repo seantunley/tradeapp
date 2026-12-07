@@ -14,6 +14,7 @@ import ScreenBackButton from "@/src/components/ScreenBackButton";
 import BrandLogo from "@/src/components/BrandLogo";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { HistoryRedesign } from "@/src/redesign/history/HistoryRedesign";
+import { CoversGiven } from "@/src/redesign/history/CoversGiven";
 
 /** Dealer portal redesign (#211): the dealer's History (#2a) while the flag is on; admins keep today's screen. */
 export default function HistoryEntry() {
@@ -387,16 +388,20 @@ function HistoryScreen() {
         <View style={styles.center}>
           <ActivityIndicator color={colors.text} />
         </View>
-      ) : items.length === 0 ? (
-        <View style={styles.center}>
-          <Ionicons name="archive-outline" size={44} color={colors.textDisabled} />
-          <Text style={styles.emptyTitle}>{emptyCopy}</Text>
-        </View>
       ) : (
+        // One list whatever the dealer's own history holds, so "Covers I gave" (its footer) is there for a dealer
+        // with no cars of their own or a search with no results (#464 review).
         <FlatList
           data={items}
           keyExtractor={(i) => i.id}
           renderItem={renderItem}
+          ListEmptyComponent={
+            <View style={styles.center} testID="history-empty">
+              <Ionicons name="archive-outline" size={44} color={colors.textDisabled} />
+              <Text style={styles.emptyTitle}>{emptyCopy}</Text>
+            </View>
+          }
+          ListFooterComponent={<View style={{ marginTop: spacing.lg }}><CoversGiven /></View>}
           contentContainerStyle={[styles.list, { paddingBottom: tabBarHeight + spacing.md }]}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
