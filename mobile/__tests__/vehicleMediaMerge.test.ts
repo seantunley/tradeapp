@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 
@@ -22,15 +22,17 @@ jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealersh
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 
 const noop = () => {};
+let rendered: any[] = []; // every record the screen committed (showed), to check nothing old shows at any point
 function useHarness({ id }: { id: string }) {
   const [sub, setSub] = useState<any>(null);
+  useEffect(() => { rendered.push(sub); });
   const [, setLoading] = useState(true);
   const data = useVehicleData({
     id, isAdmin: false, isCoverMode: false, sub, setSub, setLoading, kredoHistory: null, setKredoHistory: noop,
     setKredoLoading: noop, setCoverOffers: noop, setCoverOffersOpen: noop, setPriceHistoryOpen: noop, setCoverMeta: noop,
     cartrust: null, setCartrust: noop,
   } as any);
-  return { sub, loadSub: data.loadSub };
+  return { sub, loadSub: data.loadSub, loadError: data.loadError };
 }
 
 const calls = (path: string) => mockCalls.filter((c) => c.path === path);
@@ -52,6 +54,7 @@ const reload = async (hook: Awaited<ReturnType<typeof open>>, id = "A") => {
 
 beforeEach(() => {
   mockCalls = [];
+  rendered = [];
   mockScope.user = "u1";
   mockScope.acting = "DA";
 });
@@ -91,6 +94,7 @@ describe("car media after a light open", () => {
     const m1 = last("/api/submissions/A/media");
     mockScope.acting = "DB";
     await hook.rerender({ id: "A" });
+    await answer(last("/api/submissions/A?light=1"), record("A"));
     const m2 = last("/api/submissions/A/media");
     expect(m1).not.toBe(m2);
     expect(m1.signal?.aborted).toBe(true);
@@ -119,6 +123,64 @@ describe("car media after a light open", () => {
     expect(hook.result.current.sub.photos).toBeUndefined();
     expect(hook.result.current.sub.submitter_profile_pic).toBeUndefined();
     expect(hook.result.current.sub.reference).toBe("TA-A");
+  });
+
+  describe.each([
+    ["pending", async () => {}],
+    ["failing on the network", async () => { await act(async () => { last("/api/submissions/A/media").reject(new TypeError("Network request failed")); }); }],
+    ["refused (403)", async () => { await refuse(last("/api/submissions/A/media"), 403); }],
+  ])("the owner's photos, then a switch to another scope with its media %s", (_label, settleMedia) => {
+    it("never shows the owner's photos again", async () => {
+      const hook = await open();
+      await answer(last("/api/submissions/A/media"), media({ photos: { front: "f" }, license_disk_photo: "disc" }));
+      expect(hook.result.current.sub.license_disk_photo).toBe("disc");
+      const before = rendered.length;
+      mockScope.acting = "DB";
+      await hook.rerender({ id: "A" });
+      expect(hook.result.current.sub).toBeNull(); // cleared at once, before anything answers
+      expect(calls("/api/submissions/A?light=1")).toHaveLength(2); // the record is read again under the new scope
+      await answer(last("/api/submissions/A?light=1"), record("A"));
+      await settleMedia();
+      expect(hook.result.current.sub.reference).toBe("TA-A");
+      const after = rendered.slice(before);
+      expect(after.some((s) => s?.license_disk_photo !== undefined || s?.photos !== undefined)).toBe(false);
+    });
+  });
+
+  it("a switch to a scope that may not read the car fails closed", async () => {
+    const hook = await open();
+    await answer(last("/api/submissions/A/media"), media({ photos: { front: "f" }, license_disk_photo: "disc" }));
+    mockScope.user = "u2";
+    await hook.rerender({ id: "A" });
+    await refuse(last("/api/submissions/A?light=1"), 403);
+    expect(hook.result.current.sub).toBeNull();
+    expect(hook.result.current.loadError).toBe("HTTP 403");
+    expect(calls("/api/submissions/A/media")).toHaveLength(1);
+  });
+
+  it("two light refreshes answering in reverse order: only the newer is applied", async () => {
+    const hook = await open();
+    await act(async () => { void hook.result.current.loadSub(); });
+    const r1 = last("/api/submissions/A?light=1");
+    await act(async () => { void hook.result.current.loadSub(); });
+    const r2 = last("/api/submissions/A?light=1");
+    expect(r1.signal?.aborted).toBe(true);
+    await answer(r2, { submission: { id: "A", reference: "new" } });
+    await answer(r1, { submission: { id: "A", reference: "old" } });
+    expect(hook.result.current.sub.reference).toBe("new");
+    expect(calls("/api/submissions/A/media")).toHaveLength(2); // the open's and the newer refresh's, not the older's
+  });
+
+  it("a route change while a manual refresh is pending: the refresh is dropped", async () => {
+    const hook = await open("A");
+    await act(async () => { void hook.result.current.loadSub(); });
+    const pending = last("/api/submissions/A?light=1");
+    await hook.rerender({ id: "B" });
+    expect(pending.signal?.aborted).toBe(true);
+    await answer(last("/api/submissions/B?light=1"), record("B"));
+    await answer(pending, record("A"));
+    expect(hook.result.current.sub.id).toBe("B");
+    expect(calls("/api/submissions/A/media")).toHaveLength(1);
   });
 
   it("a media error keeps the page working, and a reload tries again", async () => {

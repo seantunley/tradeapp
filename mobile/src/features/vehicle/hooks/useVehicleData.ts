@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
@@ -60,7 +59,11 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [expired, setExpired] = useState(false);
   // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
   // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
-  const subRequest = useCallback(async () => (id ? (await apiFetch(`/api/submissions/${id}?light=1`)).submission : undefined), [id]);
+  // Both belong to one car, user and acting dealership (`scope`: the session and the X-Dealership-Id a read is sent
+  // under, api.ts); a change of any of them clears the record and its media at once and loads again (#514 review).
+  const { user } = useAuth();
+  const acting = useActingDealership();
+  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
   const [mediaLoad, setMediaLoad] = useState(0); // one per applied record: each fetches its car's media afresh
   const applySub = useCallback((s: any) => {
     if (s === undefined) return;
@@ -71,8 +74,6 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // The latest record's media, for this car, user and acting dealership only: a newer load, another car or a change of
   // user or dealership aborts the request in flight, and an aborted answer is never applied. 401/403 clears the
   // media; any other failure leaves the page working without them, and a reload tries again (#513 review).
-  const { user } = useAuth();
-  const acting = useActingDealership();
   const mediaId = sub?.id;
   useEffect(() => {
     if (!mediaId) return;
@@ -83,7 +84,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       (e: any) => { if (!c.signal.aborted && (e?.status === 401 || e?.status === 403)) put(null); },
     );
     return () => c.abort();
-  }, [mediaId, mediaLoad, user?.id, acting, setSub]);
+  }, [mediaId, mediaLoad, scope, setSub]);
   const failSub = useCallback((e: any) => {
     // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft
     // "expired" state: clear the stale sub so we can't accidentally show data from a previously-viewed vehicle, mark
@@ -98,16 +99,19 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
         "This submission is no longer available — its retention window has elapsed or it was archived. Please re-submit the vehicle to generate a fresh valuation.",
       );
     } else {
+      if (e?.status === 401 || e?.status === 403) setSub(null); // no access any more: nothing of the car stays
       setLoadError(e?.message || "Could not load this vehicle.");
     }
     setLoading(false);
   }, []);
-  // Reset all sub-scoped state when the route id changes, so the previously-viewed vehicle can never bleed into the
-  // current render (this used to briefly show FB-000140 when the user navigated to an expired FB-000105, until the
-  // fetch completed and the 404 was swallowed).
-  const [seenId, setSeenId] = useState(id);
-  if (id !== seenId) {
-    setSeenId(id);
+  // Reset all sub-scoped state when the route id, user or acting dealership changes, so the previously-viewed vehicle
+  // (or this one as another scope saw it, photos included) can never bleed into the current render (this used to
+  // briefly show FB-000140 when the user navigated to an expired FB-000105, until the fetch completed and the 404 was
+  // swallowed).
+  const view = `${id}|${scope}`;
+  const [seenView, setSeenView] = useState(view);
+  if (view !== seenView) {
+    setSeenView(view);
     if (id) {
       setSub(null);
       setCoverOffers([]);
@@ -118,16 +122,26 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       setLoading(true);
     }
   }
-  useLoadOnOpen(subRequest, { apply: applySub, fail: failSub });
+  // One light read in flight per screen: each load (on open, on a change of scope, or a reload) aborts the one before,
+  // so only the newest answer is applied and a late older one can't replace it or start a media load.
+  const flight = useRef<AbortController | null>(null);
   const loadSub = useCallback(async () => {
+    flight.current?.abort();
+    const c = new AbortController();
+    flight.current = c;
     setLoadError(null);
     setExpired(false);
     try {
-      applySub(await subRequest());
+      const s = id ? (await apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal })).submission : undefined;
+      if (!c.signal.aborted) applySub(s);
     } catch (e: any) {
-      failSub(e);
+      if (!c.signal.aborted) failSub(e);
     }
-  }, [subRequest, applySub, failSub]);
+  }, [id, applySub, failSub]);
+  useEffect(() => {
+    void loadSub();
+    return () => flight.current?.abort();
+  }, [loadSub, scope]);
   // Auto-load cached Kredo VIN history for admins on mount. `cache_only`
   // means we NEVER hit Kredo on page load — only surface a previously
   // fetched result. The user has to click the button to make a fresh call.
