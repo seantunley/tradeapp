@@ -248,6 +248,7 @@ export default function AppLayout() {
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
         <Tabs.Screen name="get-cover" options={{ href: null }} />
         <Tabs.Screen name="design" options={{ href: null }} />
+        <Tabs.Screen name="since" options={{ href: null }} />
       </Tabs>
       </Area>
       {!redesign && isWebDealerWide ? (
