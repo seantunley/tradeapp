@@ -5,7 +5,8 @@
  * whose answer was lost (timeout, network, 408, 5xx) is looked up by that key, and Try again resends the same key, so
  * the server returns the order already made instead of ordering twice (#244). Until it is found the form says it
  * couldn't confirm the order, never that it didn't go through. The screen is keyed by scope, so forms and pending
- * actions reset on a change. No prices (billing is removed, #47).
+ * actions reset on a change. No prices (billing is removed, #47). Car Feed (#482): a missing field is said under that
+ * field until it changes, a refusal under the form, and a placed order is a toast with the form cleared.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -14,6 +15,7 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
+import { withoutSource } from "@/src/utils/dataSources";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { useScopedLoad } from "../useScopedLoad";
 import { ambiguous, CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
@@ -39,8 +41,9 @@ export function useVinReports() {
   const [make, setMakeRaw] = useState("");
   const [pick, setPick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<null | "pending" | "ready">(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** What the form was missing at the last press of Order, kept only while the form is unchanged. */
+  const [gap, setGap] = useState<{ form: string; title: string; text: string } | null>(null);
   /** A press whose answer was lost and whose order hasn't been found yet. */
   const [unsure, setUnsure] = useState<Attempt | null>(null);
   const ordering = useRef(false);
@@ -77,7 +80,6 @@ export function useVinReports() {
       if (d.plate) setPlate((p) => p || d.plate);
       const found = makes.find((m) => m.toUpperCase() === d.make.toUpperCase());
       if (found) setMakeRaw((m) => m || found);
-      setDone(null);
     }).catch(() => {});
     return () => { live = false; };
   }, [makes, owner]));
@@ -86,14 +88,15 @@ export function useVinReports() {
   const reports = ready ? avail!.list : [];
 
   const clearForm = () => { setVin(""); setPlate(""); setKm(""); setMakeRaw(""); setPick(null); };
+  const formKey = [vin, plate, km, make, pick].join("|");
 
-  /** The server has an order for the press: show its real state. */
+  /** The server has an order for the press: say its real state, and the form starts afresh (the list shows it). */
   const settle = (o: Order) => {
     setUnsure(null);
     orders.reload();
     const out = outcomeOf(o);
     if ("failed" in out) { setFailed(out.failed); return; }
-    setDone(out.done);
+    toast.success(out.done === "pending" ? "Ordered. It appears in the list as Processing and we'll notify you when it's ready." : "Ready. Download it from the list.");
     clearForm();
   };
 
@@ -129,9 +132,10 @@ export function useVinReports() {
         setUnsure(a);
         toast.error("Couldn't confirm the order", `${raw}\n\nChecking whether it was placed.`);
       } else {
+        // A refusal is said under the form (role alert), in the server's own words unless they name a source.
         setUnsure(null);
-        if (e?.status === 404) toast.error("No report available", "The provider has no record for this VIN. Check the VIN and try again.");
-        else toast.error("Report couldn't be ordered", raw);
+        setFailed(e?.status === 404 ? "No report is available for this VIN. Check the VIN and try again."
+          : withoutSource(raw, "The report couldn't be ordered. Check the details and try again."));
       }
     } finally {
       ordering.current = false;
@@ -142,8 +146,9 @@ export function useVinReports() {
 
   const order = () => {
     if (unsure) return;
-    const gap = missing({ vin, make, pick, plate, km, reports });
-    if (gap) { toast.warning(gap[0], gap[1]); return; }
+    const g = missing({ vin, make, pick, plate, km, reports });
+    setGap(g ? { form: formKey, title: g[0], text: g[1] } : null);
+    if (g) return;
     send({
       id: newRequestId(),
       body: {
@@ -158,9 +163,9 @@ export function useVinReports() {
     orders: orders.data ?? [], makes, reports, reportsLoading: !!make && avail?.make !== make,
     reportsFailed: !!make && avail?.make === make && !!avail.failed, retryReports: () => { setAvail(null); setTries((n) => n + 1); },
     vin, setVin, plate, setPlate, km, setKm, make, setMake, pick, setPick, busy, failed,
+    gap: gap && gap.form === formKey ? gap : null,
     canOrder: !busy && !unsure && ready && reports.some((r) => r.id === pick),
     unsure: !!unsure, checkAgain: () => unsure && lookUp(unsure), tryAgain: () => unsure && send(unsure),
-    done, again: () => { setDone(null); setFailed(null); clearForm(); },
     order, download: (o: Order) => openVinReportPdf(o, "download").catch((e) => toast.error("Couldn't open the report PDF", e)),
     scan: () => router.push({ pathname: "/(app)/scan", params: { returnPath: "vinReports" } } as never),
   };
