@@ -358,7 +358,6 @@ def test_the_migration_is_leased_resumable_verified_and_done_only_when_clean(mon
     async def scenario(api, tokens, db):
         from services import cartrust_store as store
         monkeypatch.setattr(store, "CLEAN_PASS_AFTER_S", 0)
-        monkeypatch.setattr(store, "PASS_PAUSE_S", 0)
         for i in range(3):
             await db.submissions.insert_one({"id": f"m-{i}", "dealership_id": "DB", "photos": {"front": "x" * 1000},
                                              "reports": {"kredo_cartrust": legacy_report()}})
@@ -371,13 +370,17 @@ def test_the_migration_is_leased_resumable_verified_and_done_only_when_clean(mon
         await db.trash.insert_one({"id": "t-1", "collection": "submissions", "bundle": [
             {"collection": "submissions", "documents": [{"_id": "x", "id": "m-gone",
                                                          "reports": {"kredo_cartrust": legacy_report()}}]}]})
-        r = {"bounded": await store.seal_stored_reports(db, max_records=2)}
+        step = lambda **kw: asyncio.wait_for(store.migrate_step(db, **kw), 30)  # noqa: E731  (never hangs)
+        r = {"bounded": await step(max_records=2)}
         # Another replica holds the lease: nothing is done.
         await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_owner": "other",
                                                                              "lease_until": "2999-01-01T00:00:00+00:00"}})
-        r["leased"] = (await store.seal_stored_reports(db, max_records=50))["pass"]["changed"]
+        r["leased"] = (await step(max_records=50))["pass"]["changed"]
         await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_until": None}})
-        r["done"] = await store.seal_stored_reports(db, max_passes=4)  # runs on until a clean pass (capped: never hangs)
+        for _ in range(6):  # a fixed number of bounded steps: pass 1 seals, pass 2 verifies clean
+            r["done"] = await step(max_records=50)
+            if r["done"].get("done"):
+                break
         subs = [(await db.submissions.find_one({"id": f"m-{i}"}))["reports"]["kredo_cartrust"] for i in range(3)]
         order = (await db.vin_report_orders.find_one({"id": "o-2"}))["result_data"]
         trashed = (await db.trash.find_one({"id": "t-1"}))["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"]

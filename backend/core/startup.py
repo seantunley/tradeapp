@@ -180,7 +180,10 @@ async def _backfill_thumbnails(batch: int = 25) -> int:
 def _start_report_seal() -> None:
     """Ownership reports stored before #466 are sealed in the background (services/cartrust_store: bounded batches
     from a checkpoint; resumes on the next start). Start-up doesn't wait for it."""
+    from core.config import APP_ENV
     from services.cartrust_store import seal_stored_reports
+    if APP_ENV == "test":  # tests run the bounded step (migrate_step) themselves; no runner in the background
+        return
 
     task = asyncio.create_task(seal_stored_reports(db), name="cartrust-seal")
     _BACKGROUND.add(task)
