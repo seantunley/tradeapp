@@ -8,6 +8,7 @@ import { WEB_BADGE_TEAL } from "@/src/features/vehicle/webBadgeColours";
 import { webStyles } from "@/src/features/vehicle/webStyles";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
+import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 
 /** Cover mode panel, or pricing for admins (desktop). */
 export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
@@ -53,7 +54,7 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                   </View>
                   {coverMeta?.my_cover?.status === "declined" ? ( // the owner declined it; another price may be given (#442)
                     <View style={[webStyles.statusChip, webStyles.statusChipMuted]}>
-                      <Text style={[webStyles.statusChipText, { color: "#F5B971" }]}>Declined · give another price</Text>
+                      <Text style={[webStyles.statusChipText, { color: "#F5B971" }]}>{coverMeta?.can_place === false ? "Declined" : "Declined · give another price"}</Text>
                     </View>
                   ) : coverMeta?.my_cover ? (
                     <View style={[webStyles.statusChip, webStyles.statusChipOk]}>
@@ -81,6 +82,12 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                 <Text style={webStyles.cardBody}>
                   Binding subject to physical inspection.
                 </Text>
+                {coverMeta?.can_place === false ? ( // out of the live feed or concluded (#454): read-only
+                  <Text style={webStyles.cardBody} testID="web-vehicle-cover-off-feed">
+                    {coverMeta.my_cover ? offFeedMine(coverMeta.my_cover.status === "declined") : OFF_FEED}
+                  </Text>
+                ) : (
+                <>
                 <View style={webStyles.inputRow}>
                   <View style={webStyles.offerInputWrap}>
                     <Text style={webStyles.offerInputPrefix}>R</Text>
@@ -203,6 +210,8 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                     )}
                   </Pressable>
                 ) : null}
+                </>
+                )}
               </View>
             ) : (
   <View style={webStyles.card} testID="web-vehicle-my-offer">

@@ -41,7 +41,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
-from core.cover_expiry import cover_expires_at
 from core.deals import open_for_cover
 from core import cover_view, live_changes
 import docstore
@@ -116,16 +115,17 @@ _LIST_FIELDS = {
 def _open_for_cover_query(not_dealerships: list) -> dict:
     """core.deals.open_for_cover as a query (review #233), so discovery lists only cars that take a cover and a closed
     car never uses up a row of the cap: pending or priced, not retracted, no re-submit under way, no outcome recorded,
-    and a priced car inside its ARCHIVE_AFTER_DAYS window. Rows read are checked with open_for_cover as well."""
-    from core.config import ARCHIVE_AFTER_DAYS
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat()
+    and inside its COVER_FEED_DAYS in the live feed (#454). Rows read are checked with open_for_cover as well."""
+    from core.config import COVER_FEED_DAYS
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=COVER_FEED_DAYS)).isoformat()
     return {
         "status": {"$in": ["pending", "priced"]},
         "dealership_id": {"$nin": not_dealerships},
         "retracted": {"$ne": True},
         "resubmit_in_progress": {"$in": [None, ""]},
         "deal.done": {"$nin": [True, False]},
-        "$or": [{"status": "pending"}, {"created_at": {"$gte": cutoff}}, {"created_at": None}],
+        # The date core.deals._made reads (created_at, else submitted_at); none: not in the feed (fail closed).
+        "$or": [{"created_at": {"$gt": cutoff}}, {"created_at": None, "submitted_at": {"$gt": cutoff}}],
     }
 
 
@@ -135,13 +135,15 @@ WAITING_CAP, GIVEN_CAP, DECLINED_CAP = 500, 1000, 2000
 
 
 async def _list_cards(subs: list) -> dict:
-    """List rows by submission id: the allowlisted card plus its dealership's province and when it stops taking covers."""
-    from core.deals import open_until
+    """List rows by submission id: the allowlisted card plus its dealership's province, when it leaves the live feed
+    (`open_until`, the car's time left) and whether a cover can be given or changed now (`can_place_cover`, #454)."""
+    from core.deals import feed_until
     ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
-    return {s["id"]: cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
-                                           "open_until": open_until(s)}) for s in subs}
+    return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
+                                              "open_until": feed_until(s)}),
+                      "can_place_cover": open_for_cover(s)} for s in subs}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least
@@ -351,6 +353,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
+    my_cover = await db.cover_offers.find_one(
+        {"submission_id": sub_id, "agent_user_id": current["id"]},
+        {"_id": 0},
+    )
+    # Out of the live feed (#454): only a dealer who covered it still opens it, to see their cover; no one else does.
+    can_place = open_for_cover(sub)
+    if not can_place and not my_cover:
+        raise HTTPException(404, "This vehicle is no longer in the live feed.")
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
     # Load its report_orders — pricing agents see the reports the owning
@@ -358,14 +368,13 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
     ).to_list(50)
-    my_cover = await db.cover_offers.find_one(
-        {"submission_id": sub_id, "agent_user_id": current["id"]},
-        {"_id": 0},
-    )
+    from core.deals import feed_until
     return {
         "submission": _sanitise_sub_for_pricing_agent(sub, current["id"]),
         "report_orders": _agent_report_orders(reports, current["id"]),
         "my_cover": my_cover,
+        "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
+        "feed_until": feed_until(sub),
     }
 
 
@@ -416,12 +425,12 @@ async def place_cover_offer(
     # window, nor one whose outcome is recorded. Checked here for a quick answer, and again under the lock below.
     from core.deals import open_for_cover
     if not open_for_cover(sub):
-        raise HTTPException(409, "This vehicle is no longer open for cover.")
+        raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     note = (payload.note or "").strip() or None
-    # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and expiring its
-    # covers), so a sale, an expiry and a renewal never interleave (#231, #232).
+    # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and declining a
+    # cover), so a sale, a decline and a renewal never interleave (#231, #232, #442).
     from routes.submission_edits import cover_state_lock
     try:
         async with write_guard(current.get("dealership_id"), current):  # the right to act for it, checked again
@@ -429,14 +438,14 @@ async def place_cover_offer(
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
             car = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
-            if not open_for_cover(car):  # gone, decided or withdrawn
-                raise HTTPException(409, "This vehicle is no longer open for cover.")
+            if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
+                raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
             if existing:
                 if existing.get("status") in ("accepted", "closed"):
                     raise HTTPException(409, "This car's outcome has been recorded, so your cover can't change.")
-                # UPDATE path — push previous price to history, replace price/note; renewing reopens an expired
-                # cover. Cover remains binding subject to inspection.
+                # UPDATE path — push previous price to history, replace price/note. Covers have no timer (#454);
+                # a cover the old sweep closed is reopened. Cover remains binding subject to inspection.
                 was_declined = existing.get("status") == "declined"
                 prev_history = list(existing.get("history") or [])
                 prev_history.append({
@@ -589,13 +598,14 @@ def _car_title(sub: dict) -> str:
 async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineIn,
                               current: dict = Depends(get_current_user)):
     """The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership (an admin can't
-    decline for it, as an admin can't order its reports), only while the deal is open (open_for_cover), only an open
-    cover exactly as the owner saw it (`expected_version`, required). All of it is checked under the car's cover lock,
-    like a sale, an expiry and a renewal, with the car and the clock read after the lock. The cover becomes `declined`:
-    never offered to sell to and not the highest. Its dealer is told by a durable push, queued in the same transaction,
-    and may give another price while the deal is open (place_cover_offer reopens it)."""
+    decline for it, as an admin can't order its reports), only while the deal is open (deal_open: after the car leaves
+    the live feed too, #454), only an open cover exactly as the owner saw it (`expected_version`, required). All of it
+    is checked under the car's cover lock, like a sale and a renewal, with the car and the clock read after the lock.
+    The cover becomes `declined`: never offered to sell to and not the highest. Its dealer is told by a durable push,
+    queued in the same transaction, and may give another price while the car is in the live feed (place_cover_offer
+    reopens it)."""
     from core import notify_outbox
-    from core.cover_expiry import is_expired
+    from core.deals import deal_open
     from routes.submission_edits import cover_state_lock
     if current.get("role") == "admin":
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
@@ -610,7 +620,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
     async with write_guard(sub.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
-        now = datetime.now(timezone.utc)  # after the lock: a wait for it can't let an expired cover through
+        now = datetime.now(timezone.utc)
         sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
         if not sub or not await owns(current, sub):  # the car as it is now: moved or deleted while waiting
             raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
@@ -618,14 +628,14 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
         if not me or not is_manager(me):  # manager access removed while this waited for the lock
             raise HTTPException(403, "Only managers on this dealership can decline covers. Please ask your admin to "
                                      "enable manager access.")
-        if not open_for_cover(sub):
+        if not deal_open(sub):
             raise HTTPException(409, "This vehicle's deal is closed, so its covers can't change.")
         cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {"_id": 0})
         if not cover:
             raise HTTPException(404, "Cover not found")
         version = cover.get("updated_at") or cover.get("created_at")
-        if (cover.get("status") or "active") != "active" or is_expired(cover, now):
-            raise HTTPException(409, "That cover has closed or expired. Refresh and try again.")
+        if (cover.get("status") or "active") != "active":
+            raise HTTPException(409, "That cover has closed. Refresh and try again.")
         if payload.expected_version != version:
             raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
         res = await db.cover_offers.update_one(
@@ -637,7 +647,8 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
             await notify_outbox.enqueue(f"cover-declined:{cover_id}:{version}", "push", [cover["agent_user_id"]], {
                 "title": "Your cover was declined",
                 "message": f"Your cover of R{cover.get('price_zar') or 0:,} on {_car_title(sub)} was declined. "
-                           "You can give another price while the deal is open.",
+                           + ("You can give another price while it's in the live feed." if open_for_cover(sub)
+                              else "It has left the live feed, so its price can't change now."),
                 "action_url": f"/cover/{sub_id}",
             })
     scopes = {f"d:{sub.get('dealership_id')}", f"d:{cover.get('agent_dealership_id')}"}
@@ -665,14 +676,11 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             )
             return {"covers": [own] if own else []}
         raise HTTPException(403, "Not authorised.")
-    # Open covers first (active and in date, even before the expiry sweep marks them: the ones the owner can act on),
-    # then the rest, highest first within each, at most 100 in all: declined, closed or expired covers never crowd an
-    # open one out of the list. `counts` says how many are open and how many there are in all (#443 review).
-    from core.cover_expiry import is_expired
-    at = datetime.now(timezone.utc)
-    active = await db.cover_offers.find({"submission_id": sub_id, "status": "active"}, {"_id": 0}).sort(
+    # Open covers first (active: the ones the owner can act on; covers have no timer, #454), then the rest, highest
+    # first within each, at most 100 in all: declined or closed covers never crowd an open one out of the list.
+    # `counts` says how many are open and how many there are in all (#443 review).
+    open_ = await db.cover_offers.find({"submission_id": sub_id, "status": "active"}, {"_id": 0}).sort(
         "price_zar", -1).to_list(1000)  # one cover per dealer on a car
-    open_ = [c for c in active if not is_expired(c, at)]
     shown = {c["id"] for c in open_[:100]}
     rest = [c for c in await db.cover_offers.find({"submission_id": sub_id}, {"_id": 0}).sort("price_zar", -1)
             .to_list(100 + len(shown)) if c["id"] not in shown]
@@ -728,7 +736,6 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
         c["agent_dealership_name"] = d.get("name") or ""
         c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
-        c["expires_at"] = cover_expires_at(c)
     return {"covers": covers, "counts": counts}
 
 

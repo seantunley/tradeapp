@@ -5,14 +5,12 @@ import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
-import { useNow } from "../useNow";
 import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type Draft } from "./model";
 
 export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, covers: Cover[], reloadCovers?: () => void) {
   const [draft, setDraftState] = useState<Draft>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
-  const now = useNow(); // a cover passing its expiry time leaves the choices while the screen is open (#443 review)
-  const options = useMemo(() => buyerOptions(covers, now), [covers, now]);
+  const options = useMemo(() => buyerOptions(covers), [covers]);
   const resolved = resolveDraft(draft, options);
   const subId = sub?.id;
   // One save or decline at a time, however it is started (a double tap lands before `saving` re-renders): a ref,
@@ -63,7 +61,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       const asked = authGeneration();
       const ok = await dialog.confirm({
         title: "Decline this cover?",
-        message: `${c.agent_name || "The dealer"} is told, and can give you another price while the deal is open.`,
+        message: `${c.agent_name || "The dealer"} is told, and can give you another price while the car is in the live feed.`,
         confirmLabel: "Decline", destructive: true,
       });
       if (!ok || inFlight.current) return false; // the session or another action moved on while asking
@@ -89,7 +87,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     /** Record a ready-made draft at once (Covers received: Accept and Decline all). */
     record: (d: Draft) => {
       if (resolveDraft(d, options).canSave) return patch(outcomeBody(d, options), () => setDraftState(EMPTY_DRAFT));
-      toast.info("That cover is no longer open", "It was declined, closed or expired. Choose again.");
+      toast.info("That cover is no longer open", "It was declined or closed. Choose again.");
       reloadCovers?.();
       return Promise.resolve(false);
     },

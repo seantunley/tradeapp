@@ -71,7 +71,7 @@ def test_the_owner_declines_a_cover_and_its_dealer_can_price_again(monkeypatch):
     assert r["declined after the deal"] == 409 and r["priced after the deal"] == 409
 
 
-def test_a_decline_and_a_new_price_at_once_and_an_expired_cover(monkeypatch):
+def test_a_decline_and_a_new_price_at_once_and_an_old_cover(monkeypatch):
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
@@ -84,11 +84,11 @@ def test_a_decline_and_a_new_price_at_once_and_an_expired_cover(monkeypatch):
         cover = await db.cover_offers.find_one({"id": placed["id"]}, {"_id": 0})
         old = (datetime.now(timezone.utc) - timedelta(days=20)).isoformat()
         await db.cover_offers.update_one({"id": placed["id"]}, {"$set": {"updated_at": old, "status": "active"}})
-        expired = (await api.post(url, headers=b, json={"expected_version": old})).status_code
-        return declined.status_code, repriced.status_code, cover["status"], cover["price_zar"], expired
+        old_cover = (await api.post(url, headers=b, json={"expected_version": old})).status_code
+        return declined.status_code, repriced.status_code, cover["status"], cover["price_zar"], old_cover
 
-    declined, repriced, status, price, expired = run(monkeypatch, scenario)
+    declined, repriced, status, price, old_cover = run(monkeypatch, scenario)
     # Serialised by the car's cover lock: a decline first is then re-priced (active, the new price); a new price
     # first means the decline saw an older version and is refused. Either way the cover ends active at the new price.
     assert repriced == 200 and declined in (200, 409) and (status, price) == ("active", 110000)
-    assert expired == 409                                                   # past its 14 days, even before the sweep
+    assert old_cover == 200                                                 # covers have no timer (#454)

@@ -15,8 +15,11 @@ import React from "react";
 import { View, Text, TextInput, ActivityIndicator } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
+import { DECLINED_CAN_REPRICE, OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 
 export type CoverMeta = {
+  /** #454: false once the car left the live feed or its deal concluded. */
+  can_place?: boolean;
   my_cover: { price_zar: number; created_at: string; note?: string | null; status?: string } | null;
 };
 
@@ -47,6 +50,22 @@ export function CoverPlacementBar({
   colors,
   styles,
 }: CoverPlacementBarProps) {
+  if (coverMeta.can_place === false) { // out of the live feed or concluded (#454): read-only, no input or buttons
+    return (
+      <View style={[styles.coverPlaceBar, { bottom: kbHeight }]} testID="cover-place-bar">
+        <View style={{ flex: 1 }}>
+          {coverMeta.my_cover ? (
+            <Text style={styles.coverPlacedTitle} testID="cover-placed-summary">
+              {coverMeta.my_cover.status === "declined" ? "Cover declined" : "Cover placed"} · R{coverMeta.my_cover.price_zar.toLocaleString()}
+            </Text>
+          ) : null}
+          <Text style={styles.coverPlacedSub} testID="cover-off-feed">
+            {coverMeta.my_cover ? offFeedMine(coverMeta.my_cover.status === "declined") : OFF_FEED}
+          </Text>
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={[styles.coverPlaceBar, { bottom: kbHeight }]} testID="cover-place-bar">
       <View style={{ flex: 1 }}>
@@ -57,7 +76,7 @@ export function CoverPlacementBar({
             </Text>
             <Text style={styles.coverPlacedSub}>
               {coverMeta.my_cover.status === "declined" // the owner declined it (#442)
-                ? "The dealer declined this price. You can give another while the deal is open."
+                ? DECLINED_CAN_REPRICE
                 : "Binding subject to inspection. You can update it."}
             </Text>
           </>

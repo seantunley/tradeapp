@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 import docstore
 from core import economy, ops_jobs
 from core.db import db
-from core.deals import open_for_cover
+from core.deals import deal_open
 from services import live_listings as ll
 from services import live_listings_net as net
 
@@ -265,7 +265,7 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
                 break
             examined += 1
             sub = await db.submissions.find_one({"id": r.get("submission_id")}, _SUB_FIELDS)
-            if r.get("source") in link_only() or not open_for_cover(sub):
+            if r.get("source") in link_only() or not deal_open(sub):
                 await db[SEARCHES].delete_one({"id": r["id"]})
                 dropped += 1
                 continue
