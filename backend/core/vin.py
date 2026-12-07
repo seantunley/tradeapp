@@ -10,8 +10,8 @@ def clean_vin(raw) -> str:
     return (raw or "").strip().upper()
 
 
-# A VIN as typed by a dealer (#456): 17 characters, letters and digits, never I, O or Q (ISO 3779). No check digit:
-# only North American VINs carry one.
+# A VIN as typed by a dealer (#456): 17 characters, letters and digits, never I, O or Q (ISO 3779). A format check
+# only, with no check-digit test: it can't prove the VIN is genuine or belongs to the car.
 VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 VIN_RULE = "A VIN is 17 characters: letters and numbers only, with no I, O or Q."
 
