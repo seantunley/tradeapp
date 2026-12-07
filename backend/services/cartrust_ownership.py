@@ -253,6 +253,12 @@ def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
         return "unknown"
 
 
+_OWNERSHIP_DATE_KEYS = (
+    "PreviousOwnerDate", "OwnershipChangeDate", "TransferDate", "Date",
+    "date", "date_of_change", "change_date", "transfer_date",
+)
+
+
 def _parse_ownership_date(raw: Any) -> Optional[str]:
     """Return an ISO date string (YYYY-MM-DD) parsed from a variety of
     date shapes Kredo emits. Returns `None` on failure."""
