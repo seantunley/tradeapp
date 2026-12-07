@@ -17,8 +17,15 @@ VIN_RULE = "A VIN is 17 characters: letters and numbers only, with no I, O or Q.
 
 
 def typed_vin(raw) -> str:
-    """A typed VIN with every space removed and upper-cased ("" for none). Check it with VIN_RE."""
-    return "".join(str(raw or "").split()).upper()
+    """A typed VIN with every space removed and upper-cased ("" for none). Check it with VIN_RE. Upper case only for
+    plain ASCII: "ß" would otherwise become "SS" and pass; anything non-ASCII stays as typed and fails VIN_RE."""
+    s = "".join(str(raw or "").split())
+    return s.upper() if s.isascii() else s
+
+
+def vin_unknown(raw) -> bool:
+    """No VIN yet: nothing typed, or the "TBC" placeholder (any case, any spaces)."""
+    return typed_vin(raw) in ("", "TBC")
 
 
 # A VIN's first three characters name its maker (the WMI). Brands common in South Africa, with the makes a disc may

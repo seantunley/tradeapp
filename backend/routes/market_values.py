@@ -16,7 +16,7 @@ from core.db import db
 from core.tenancy import owns
 from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
-from core.vin import clean_vin
+from core.vin import VIN_RE, VIN_RULE, clean_vin, typed_vin
 from services import tu_valuation
 
 router = APIRouter()
@@ -226,6 +226,9 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
 
     if not vin or vin.upper() == "TBC":
         raise HTTPException(400, "VIN required for TU values lookup")
+    vin = typed_vin(vin)
+    if not VIN_RE.match(vin):  # a malformed VIN is never sent for a paid lookup (#456)
+        raise HTTPException(400, VIN_RULE)
     if not reg:
         raise HTTPException(
             400,

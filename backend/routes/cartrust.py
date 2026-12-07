@@ -29,7 +29,7 @@ from core.cover_view import ownership_report_view
 from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
-from core.vin import clean_vin
+from core.vin import VIN_RE, clean_vin, typed_vin
 
 router = APIRouter()
 
@@ -86,6 +86,8 @@ async def kredo_cartrust_order(
     vin = clean_vin(sub.get("vin"))
     if not vin or vin == "TBC":
         raise HTTPException(400, "Submission does not have a valid VIN")
+    if not VIN_RE.match(typed_vin(vin)):  # a malformed VIN is never sent to a paid supplier (#456)
+        raise HTTPException(400, "This car's VIN isn't a valid 17-character VIN, so this report can't be ordered.")
 
     # Claim the order before calling Kredo (RTE-11): only one request can flip the report to "ordering", so a
     # double tap can't pay Kredo twice. A report still "pending" after 24 h (Kredo never called back) can be

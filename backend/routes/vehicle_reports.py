@@ -133,6 +133,9 @@ async def order_submission_report(
     vin = (sub.get("vin") or "").strip()
     if not vin or vin.upper() == "TBC":
         raise HTTPException(400, "VIN is required to order a report")
+    from core.vin import VIN_RE, typed_vin
+    if not VIN_RE.match(typed_vin(vin)):  # a malformed VIN is never sent to a paid supplier (#456)
+        raise HTTPException(400, "This car's VIN isn't a valid 17-character VIN, so this report can't be ordered.")
 
     catalog = REPORT_CATALOG.get(payload.type)
     if not catalog:

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 import docstore
 from core import cover_expiry, notify_outbox
+from core.vin import VIN_RE, VIN_RULE, typed_vin
 from core.auth import get_current_user, is_manager
 from core.cover_view import without_vendor_report
 from core.db import db
@@ -314,7 +315,6 @@ class PatchIdentityPayload(BaseModel):
 
 
 # ISO 3779 / NIVB — alphanumeric minus I, O, Q, exactly 17 characters.
-_VIN_PATTERN = __import__("re").compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 
 
 @router.patch("/submissions/{sub_id}/identity")
@@ -358,11 +358,9 @@ async def patch_submission_identity(
             raise HTTPException(
                 400, "VIN is already set on this submission.",
             )
-        if not _VIN_PATTERN.match(new_vin):
-            raise HTTPException(
-                400,
-                "VIN must be exactly 17 characters, letters (excluding I, O, Q) and digits.",
-            )
+        new_vin = typed_vin(new_vin)
+        if not VIN_RE.match(new_vin):  # the one VIN rule (#456)
+            raise HTTPException(400, VIN_RULE)
         update["vin"] = new_vin
         history_fields.append("vin")
 

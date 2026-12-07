@@ -108,12 +108,14 @@ class VehicleSubmission(BaseModel):
     @field_validator("vin")
     @classmethod
     def _vin(cls, value):
-        """A VIN not yet known stays as sent (empty or "TBC"); any other must be a VIN (#456), stored without spaces
-        and in upper case."""
-        from core.vin import VIN_RE, VIN_RULE, typed_vin
+        """A VIN not yet known (missing, blank or "TBC" in any case or spacing) is stored as "TBC" (None stays None);
+        any other must be a VIN (#456), stored without spaces and in upper case."""
+        from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
+        if value is None:
+            return None
+        if vin_unknown(value):
+            return "TBC"
         vin = typed_vin(value)
-        if vin in ("", "TBC"):
-            return value
         if not VIN_RE.match(vin):
             raise ValueError(VIN_RULE)
         return vin

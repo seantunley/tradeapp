@@ -1,5 +1,5 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
-import { vinProblem } from "@/src/utils/vin";
+import { vinProblem, vinUnknown } from "@/src/utils/vin";
 import { useMemo } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -205,7 +205,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
       const badVin = vinProblem(vin);
       if (badVin) return `Check the VIN. ${badVin}`;
       // If no VIN from scan and no manual colour picked → force colour.
-      if ((!vin || vin === "TBC") && !colour) return "Please pick a colour (or scan the license disc).";
+      if (vinUnknown(vin) && !colour) return "Please pick a colour (or scan the license disc).";
       return null;
     }
     if (step === 3) for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
