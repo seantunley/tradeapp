@@ -85,7 +85,7 @@ def test_the_vin_is_checked_as_typed_and_one_canonical_vin_is_kept_and_sent(monk
     class Supplier:
         async def vin_history(self, vin):
             sent.append(("vin history", vin))
-            return {}
+            return {"claim-history": {"result": {"claim": [{}]}}}  # one claim: a report with nothing in it isn't sold
 
         async def order_cartrust_pdf(self, **kw):
             sent.append(("ownership", kw["vin"]))
@@ -97,7 +97,7 @@ def test_the_vin_is_checked_as_typed_and_one_canonical_vin_is_kept_and_sent(monk
 
     async def bimmer(vin):
         sent.append(("bmw", vin))
-        return {"status": "ok", "vin": vin, "options": []}
+        return {"status": "ok", "vin": vin, "options": [{"code": "S1AG"}]}
 
     for module in (cartrust, kredo_vin_history, market_values, vin_reports):
         monkeypatch.setattr(module, "get_kredo_client", Supplier)
