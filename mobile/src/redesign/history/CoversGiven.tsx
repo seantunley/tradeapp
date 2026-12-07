@@ -42,16 +42,33 @@ export function appendPage(held: any[], page: any[]) {
 
 const fetchPage = (p: number): Promise<any> => apiFetch(`/api/cover/mine?all=1&page=${p}&limit=${GIVEN_PAGE}`);
 
-export function CoversGiven() {
+/** Shown only to a cover agent; keyed by user and acting dealership, so another scope mounts a fresh list. */
+function useGivenScope() {
   const { user } = useAuth();
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? (user as any)?.is_pricing_agent);
-  return agent ? <GivenList key={`${user?.id ?? ""}|${acting ?? ""}`} /> : null;
+  return agent ? `${user?.id ?? ""}|${acting ?? ""}` : null;
 }
 
-function GivenList() {
-  const t = useTokens();
-  const router = useRouter();
+export function CoversGiven() {
+  const scope = useGivenScope();
+  return scope != null ? <GivenList key={scope} /> : null;
+}
+
+/** The Car Feed History's "Covers given" tab (#481): the same paged list, drawn by `render`. */
+export function CoversGivenPages({ render }: { render: (g: GivenPages) => React.ReactElement }) {
+  const scope = useGivenScope();
+  return scope != null ? <Pages key={scope} render={render} /> : null;
+}
+
+function Pages({ render }: { render: (g: GivenPages) => React.ReactElement }) {
+  return render(useGivenPages());
+}
+
+export type GivenPages = ReturnType<typeof useGivenPages>;
+
+/** The pages held, newest cover first: Load more fetches the next, Retry the one that failed. */
+function useGivenPages() {
   const [rows, setRows] = useState<any[]>([]);
   const [page, setPage] = useState(-1); // the last page held
   const [more, setMore] = useState(false);
@@ -81,6 +98,14 @@ function GivenList() {
     return () => { live.current = false; };
   }, []);
 
+  return { rows, more, busy, failed, loadMore: () => load(page + 1), retry: () => { if (failed) load(failed.page); } };
+}
+
+function GivenList() {
+  const t = useTokens();
+  const router = useRouter();
+  const { rows, more, busy, failed, loadMore, retry } = useGivenPages();
+
   return (
     <View style={{ gap: 10 }} testID="covers-given">
       <Text style={[heading(600), { fontSize: 22, color: t.text }]}>Covers I gave</Text>
@@ -105,11 +130,11 @@ function GivenList() {
       {failed ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text style={[body(400), { flex: 1, fontSize: 13, color: t.text }]}>{failed.message}</Text>
-          <Btn label="Retry" onPress={() => load(failed.page)} disabled={busy} testID="covers-given-retry" />
+          <Btn label="Retry" onPress={retry} disabled={busy} testID="covers-given-retry" />
         </View>
       ) : null}
       {more && !failed ? (
-        <Btn label={busy ? "Loading…" : "Load more"} onPress={() => load(page + 1)} disabled={busy} testID="covers-given-more" />
+        <Btn label={busy ? "Loading…" : "Load more"} onPress={loadMore} disabled={busy} testID="covers-given-more" />
       ) : null}
     </View>
   );
