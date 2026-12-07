@@ -47,21 +47,21 @@ describe("admin ownership report", () => {
     let finish: (v: string) => void = () => {};
     mockOpen.mockImplementation(() => new Promise((r) => { finish = r; }));
     await render(<SubmissionOwnershipReport screen={car("A", done)} />);
-    fireEvent.press(screen.getByTestId("admin-ownership-open"));
-    fireEvent.press(screen.getByTestId("admin-ownership-open"));  // a double tap while it opens
+    await fireEvent.press(screen.getByTestId("admin-ownership-open"));
+    await fireEvent.press(screen.getByTestId("admin-ownership-open"));  // a double tap while it opens
     expect(mockOpen).toHaveBeenCalledTimes(1);
     expect(mockOpen.mock.calls[0][0]).toMatch(/^\/api\/kredo\/cartrust\/pdf\/A\?t=\d+$/);
     await act(async () => finish("opened"));
     await tick();
     mockOpen.mockResolvedValue("opened");
-    fireEvent.press(screen.getByTestId("admin-ownership-original"));
+    await fireEvent.press(screen.getByTestId("admin-ownership-original"));
     expect(mockOpen.mock.calls[1][0]).toMatch(/&original=1$/);
   });
 
   it("stops an open when the admin switches car, even back to the same one, or leaves", async () => {
     mockOpen.mockImplementation(() => new Promise(() => {}));  // still opening
     const view = await render(<SubmissionOwnershipReport screen={car("A", done)} />);
-    fireEvent.press(screen.getByTestId("admin-ownership-open"));
+    await fireEvent.press(screen.getByTestId("admin-ownership-open"));
     const first = mockOpen.mock.calls[0][1] as { isCurrent: () => boolean; signal: AbortSignal };
     expect(first.isCurrent()).toBe(true);
     await view.rerender(<SubmissionOwnershipReport screen={car("B", done)} />);
@@ -69,7 +69,7 @@ describe("admin ownership report", () => {
     expect(first.isCurrent()).toBe(false);
     expect(first.signal.aborted).toBe(true);
     const leaving = await render(<SubmissionOwnershipReport screen={car("C", done)} />);
-    fireEvent.press(leaving.getAllByTestId("admin-ownership-open").slice(-1)[0]);
+    await fireEvent.press(leaving.getAllByTestId("admin-ownership-open").slice(-1)[0]);
     const second = mockOpen.mock.calls.slice(-1)[0][1] as { signal: AbortSignal };
     await leaving.unmount();
     expect(second.signal.aborted).toBe(true);
@@ -80,15 +80,15 @@ describe("admin ownership report", () => {
     await render(<SubmissionOwnershipReport screen={car("A", { status: "completed", has_original_pdf: false })} />);
     expect(screen.getByTestId("admin-ownership-no-original")).toBeTruthy();
     expect(screen.queryByTestId("admin-ownership-original")).toBeNull();
-    fireEvent.press(screen.getByTestId("admin-ownership-open"));
+    await fireEvent.press(screen.getByTestId("admin-ownership-open"));
     await tick();
     expect(mockToast.info).toHaveBeenCalledTimes(1);
     mockOpen.mockRejectedValue(new Error("This report isn't stored, or can't be opened."));
-    fireEvent.press(screen.getByTestId("admin-ownership-open"));
+    await fireEvent.press(screen.getByTestId("admin-ownership-open"));
     await tick();
     expect(mockToast.error).toHaveBeenCalledTimes(1);
     mockOpen.mockResolvedValue("stale");
-    fireEvent.press(screen.getByTestId("admin-ownership-open"));
+    await fireEvent.press(screen.getByTestId("admin-ownership-open"));
     await tick();
     expect(mockToast.error).toHaveBeenCalledTimes(1);
   });

@@ -21,8 +21,10 @@ let fetchMock: any;
 beforeEach(() => {
   tab = { closed: false, opener: {}, document: { title: "" }, location: { href: "" }, close: jest.fn(() => { tab.closed = true; }) };
   (window as any).open = jest.fn(() => tab);
-  (URL as any).createObjectURL = jest.fn(() => "blob:report");
-  (URL as any).revokeObjectURL = jest.fn();
+  // Replaced outright: reading the global URL here would load Expo's URL polyfill, which this environment can't.
+  Object.defineProperty(globalThis, "URL", {
+    configurable: true, writable: true, value: { createObjectURL: jest.fn(() => "blob:report"), revokeObjectURL: jest.fn() },
+  });
   fetchMock = jest.fn(async () => pdf());
   (global as any).fetch = fetchMock;
   mockSession.mockImplementation(async () => ({ headers: { Authorization: "Bearer t" } }));
