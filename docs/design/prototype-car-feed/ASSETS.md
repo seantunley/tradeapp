@@ -42,7 +42,7 @@ The Option 1 logo, icon, favicon and touch icon are TradeAPP's own, taken from t
 
 ## Listing-site logos (`brands/`)
 
-`autotrader.png`, `webuycars.png` and `carscoza_appicon.png` are trademarks of AutoTrader, WeBuyCars and Cars.co.za. They label links to each site's own listings, the use the app already makes of the same files (`mobile/assets/brands`). That the app ships them is **not** a rights clearance. Before they appear in production, the owner confirms TradeAPP may use each mark (a partner agreement or the site's brand terms).
+`autotrader.png`, `webuycars.png` and `carscoza_appicon.png` are trademarks of AutoTrader, WeBuyCars and Cars.co.za. They label links to each site's own listings, the use the app already makes of the same files (`mobile/assets/brands`). **Rights confirmed:** on 7 December 2026 the owner confirmed that TradeAPP may use all three marks this way (PR #486). Use them only to label links to each site's own listings, as here and in the app.
 
 ## TransUnion
 
