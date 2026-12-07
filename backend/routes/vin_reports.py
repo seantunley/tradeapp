@@ -166,20 +166,19 @@ async def list_supported_makes(current: dict = Depends(get_current_user)):
       3. ``Porsche`` and ``Ferrari`` — served by our own rule-based
          VIN decoders (no vendor dependency).
 
-    All three are merged case-insensitively, then sorted alphabetically.
+    All three are merged case-insensitively (the first spelling seen is kept), then sorted alphabetically. A make an
+    admin switched off in the catalogue is never offered to a dealer, even when a vendor covers it (#495 review);
+    admins see every make.
     """
-    from routes.vehicles import vehicle_options
-    names: list[str] = [m for m in (await vehicle_options(current=current)).get("makes", []) if m]
-
-    # Merge in vendor-supported makes we might not have in the catalog
-    # yet — Outvin covers ~30+ marques (very broad), plus Porsche and
-    # Ferrari for our rule-based decoders.
-    for extra in list(OUTVIN_SUPPORTED_MAKES) + ["Porsche", "Ferrari"]:
-        if not any(str(m).strip().upper() == extra.strip().upper() for m in names):
-            names.append(extra)
-
-    names.sort(key=lambda s: str(s).upper())
-    return {"makes": names}
+    from routes.vehicles import _load_catalogue_settings, vehicle_options
+    key = lambda m: " ".join(str(m).split()).upper()  # noqa: E731
+    off = set() if current.get("role") == "admin" else \
+        {key(m) for m in (await _load_catalogue_settings()).get("disabled_makes") or []}
+    names: dict[str, str] = {}
+    for make in [*(await vehicle_options(current=current)).get("makes", []), *OUTVIN_SUPPORTED_MAKES, "Porsche", "Ferrari"]:
+        if make and str(make).strip() and key(make) not in off:
+            names.setdefault(key(make), " ".join(str(make).split()))
+    return {"makes": sorted(names.values(), key=lambda s: s.upper())}
 
 
 @router.get("/vin-reports/available")
