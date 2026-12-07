@@ -5,12 +5,14 @@ import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
+import { useNow } from "../useNow";
 import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type Draft } from "./model";
 
 export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, covers: Cover[], reloadCovers?: () => void) {
   const [draft, setDraftState] = useState<Draft>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
-  const options = useMemo(() => buyerOptions(covers), [covers]);
+  const now = useNow(); // a cover passing its expiry time leaves the choices while the screen is open (#443 review)
+  const options = useMemo(() => buyerOptions(covers, now), [covers, now]);
   const resolved = resolveDraft(draft, options);
   const subId = sub?.id;
   // One save or decline at a time, however it is started (a double tap lands before `saving` re-renders): a ref,
@@ -39,13 +41,19 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
 
   return {
     draft,
-    // A price typed for the buyer shown by default is pinned to that buyer, so a refresh that changes the default
-    // never applies it to someone else (#443 review).
-    setDraft: (p: Partial<Draft>) => setDraftState((d) => ({
-      ...d,
-      ...(p.final !== undefined && !d.buyer && !("buyer" in p) && resolved.chosen ? { buyer: resolved.chosen.key } : {}),
-      ...p,
-    })),
+    // Every way a buyer is chosen pins it with its version: picking one, starting "Deal done" (the default shown) or
+    // typing a price for the default. A refresh that removes, re-prices or replaces it then asks the owner to choose
+    // again instead of applying a price to another offer (#443 review).
+    setDraft: (p: Partial<Draft>) => setDraftState((d) => {
+      const next = { ...d, ...p };
+      if ("buyer" in p && p.buyer && p.version === undefined) {
+        next.version = options.find((o) => o.key === p.buyer)?.version ?? null;
+      } else if (!next.buyer && next.outcome === "done" && resolved.chosen && (p.outcome === "done" || p.final !== undefined)) {
+        next.buyer = resolved.chosen.key;
+        next.version = resolved.chosen.version ?? null;
+      }
+      return next;
+    }),
     options,
     ...resolved,
     saving,
@@ -67,7 +75,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
           body: JSON.stringify({ expected_version: c.updated_at || c.created_at || null }), // as the owner saw it
         });
         setDraftState((d) => (d.buyer === c.id ? EMPTY_DRAFT : d));
-        toast.success("Cover declined", `${c.agent_name || "The dealer"} has been told.`);
+        toast.success("Cover declined", `${c.agent_name || "The dealer"} will be told.`); // queued, not yet delivered
         return true;
       } catch (e: any) {
         toast.error("Couldn't decline", e);

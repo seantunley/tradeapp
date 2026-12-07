@@ -36,6 +36,14 @@ describe("declined and closed covers", () => {
     expect(resolveDraft(draft, after)).toMatchObject({ chosen: null, stale: true, final: null, canSave: false });
   });
 
+  test("the same cover re-priced since it was chosen must be confirmed again", () => {
+    const options = buyerOptions([{ ...covers[2], updated_at: "2026-12-07T11:00:00Z" }], NOW);
+    const chosenThen = { ...EMPTY_DRAFT, outcome: "done" as const, buyer: "c2", final: 118000, version: "2026-12-06T09:00:00Z" };
+    expect(resolveDraft(chosenThen, options)).toMatchObject({ chosen: null, stale: true, final: null, canSave: false });
+    const chosenNow = { ...chosenThen, version: "2026-12-07T11:00:00Z" };
+    expect(resolveDraft(chosenNow, options)).toMatchObject({ stale: false, final: 118000, canSave: true });
+  });
+
   test("with nothing picked, the highest open cover is the default", () => {
     const r = resolveDraft({ ...EMPTY_DRAFT, outcome: "done" }, buyerOptions(covers, NOW));
     expect(r.chosen?.key).toBe("c2");

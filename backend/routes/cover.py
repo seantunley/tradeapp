@@ -599,6 +599,10 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
     from routes.submission_edits import cover_state_lock
     if current.get("role") == "admin":
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
+    # A decline changes a binding commercial offer: managers only, as recording the deal is (#443 review).
+    if not is_manager(current):
+        raise HTTPException(403, "Only managers on this dealership can decline covers. Please ask your admin to "
+                                 "enable manager access.")
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
@@ -610,6 +614,10 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
         sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
         if not sub or not await owns(current, sub):  # the car as it is now: moved or deleted while waiting
             raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
+        me = await db.users.find_one({"id": current["id"]}, {"_id": 0, "is_manager": 1, "is_pricing_agent": 1})
+        if not me or not is_manager(me):  # manager access removed while this waited for the lock
+            raise HTTPException(403, "Only managers on this dealership can decline covers. Please ask your admin to "
+                                     "enable manager access.")
         if not open_for_cover(sub):
             raise HTTPException(409, "This vehicle's deal is closed, so its covers can't change.")
         cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {"_id": 0})
@@ -657,15 +665,19 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             )
             return {"covers": [own] if own else []}
         raise HTTPException(403, "Not authorised.")
-    # Open covers first (the ones the owner can act on), then the rest, highest first within each, at most 100 in all:
-    # declined, closed or expired covers never crowd an open one out of the list (#443 review).
-    covers = await db.cover_offers.find(
-        {"submission_id": sub_id, "status": "active"}, {"_id": 0},
-    ).sort("price_zar", -1).to_list(100)
-    if len(covers) < 100:
-        covers += await db.cover_offers.find(
-            {"submission_id": sub_id, "status": {"$ne": "active"}}, {"_id": 0},
-        ).sort("price_zar", -1).to_list(100 - len(covers))
+    # Open covers first (active and in date, even before the expiry sweep marks them: the ones the owner can act on),
+    # then the rest, highest first within each, at most 100 in all: declined, closed or expired covers never crowd an
+    # open one out of the list. `counts` says how many are open and how many there are in all (#443 review).
+    from core.cover_expiry import is_expired
+    at = datetime.now(timezone.utc)
+    active = await db.cover_offers.find({"submission_id": sub_id, "status": "active"}, {"_id": 0}).sort(
+        "price_zar", -1).to_list(1000)  # one cover per dealer on a car
+    open_ = [c for c in active if not is_expired(c, at)]
+    shown = {c["id"] for c in open_[:100]}
+    rest = [c for c in await db.cover_offers.find({"submission_id": sub_id}, {"_id": 0}).sort("price_zar", -1)
+            .to_list(100 + len(shown)) if c["id"] not in shown]
+    covers = open_[:100] + rest[:max(0, 100 - len(shown))]
+    counts = {"open": len(open_), "all": await db.cover_offers.count_documents({"submission_id": sub_id})}
     # Enrich with agent name + WhatsApp phone from the user record.
     agent_ids = list({c["agent_user_id"] for c in covers})
     agents = {}
@@ -717,7 +729,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
         c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
         c["expires_at"] = cover_expires_at(c)
-    return {"covers": covers}
+    return {"covers": covers, "counts": counts}
 
 
 

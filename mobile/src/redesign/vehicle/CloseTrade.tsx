@@ -43,7 +43,7 @@ export function CloseTrade({ o, committed, validLine, canEdit }: {
                 <>
                   <Label style={{ marginTop: 4 }}>Who bought it?</Label>
                   {o.stale ? ( // the cover picked closed, was declined or expired: chosen again, never swapped (#443)
-                    <Text testID="buyer-stale" style={[s.text13, { color: t.warning }]}>The cover you picked is no longer open. Choose again.</Text>
+                    <Text testID="buyer-stale" style={[s.text13, { color: t.warning }]}>The cover you picked is no longer open or has changed. Choose again.</Text>
                   ) : null}
                   {o.options.map((b) => {
                     const on = b.key === o.chosen?.key;

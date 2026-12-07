@@ -25,7 +25,10 @@ def test_the_owner_declines_a_cover_and_its_dealer_can_price_again(monkeypatch):
                 "buyer": {"kind": "cover", "cover_id": cover["id"], "expected_price_zar": cover["price_zar"],
                           "expected_version": cover["updated_at"]}})
 
-        r = {"no version": (await api.post(url, headers=b, json={})).status_code,
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": False}})
+        not_manager = (await api.post(url, headers=b, json=seen)).status_code
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        r = {"not a manager": not_manager, "no version": (await api.post(url, headers=b, json={})).status_code,
              "not the owner": (await api.post(url, headers=a, json=seen)).status_code,
              "an admin": (await api.post(url, headers=auth(tokens["admin"]), json=seen)).status_code,
              "changed since seen": (await api.post(url, headers=b, json={"expected_version": "older"})).status_code}
@@ -33,6 +36,7 @@ def test_the_owner_declines_a_cover_and_its_dealer_can_price_again(monkeypatch):
         r["declined"] = (declined.status_code, declined.json()["cover"]["status"])
         r["declined again"] = (await api.post(url, headers=b, json=seen)).status_code
         r["highest"] = (await api.get("/api/submissions/sub-b", headers=b)).json()["submission"].get("highest_cover_zar")
+        r["counts"] = (await api.get("/api/submissions/sub-b/covers", headers=b)).json()["counts"]
         r["sold to declined"] = (await sell(placed)).status_code
         again = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 120000})).json()["cover"]
         r["priced again"] = (again["status"], again["price_zar"],
@@ -54,6 +58,7 @@ def test_the_owner_declines_a_cover_and_its_dealer_can_price_again(monkeypatch):
         return r
 
     r = run(monkeypatch, scenario)
+    assert r["not a manager"] == 403 and r["counts"] == {"open": 0, "all": 1}
     assert r["no version"] == 422 and r["not the owner"] == 403 and r["an admin"] == 403
     assert r["changed since seen"] == 409
     assert r["declined"] == (200, "declined") and r["declined again"] == 409
@@ -69,6 +74,7 @@ def test_the_owner_declines_a_cover_and_its_dealer_can_price_again(monkeypatch):
 def test_a_decline_and_a_new_price_at_once_and_an_expired_cover(monkeypatch):
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
         a, b = auth(tokens["a"]), auth(tokens["b"])
         placed = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 100000})).json()["cover"]
         url = f"/api/submissions/sub-b/covers/{placed['id']}/decline"
