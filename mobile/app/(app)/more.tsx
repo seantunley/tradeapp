@@ -9,7 +9,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { heading } from "@/src/redesign/fonts";
-import { MORE_LIST } from "@/src/redesign/nav";
+import { MORE_LIST, shownWith } from "@/src/redesign/nav";
+import { useFeatures } from "@/src/utils/features";
 import { NavIcon } from "@/src/redesign/NavIcon";
 import { useTokens } from "@/src/redesign/tokens";
 
@@ -17,13 +18,14 @@ export default function MoreScreen() {
   const t = useTokens();
   const { logout } = useAuth();
   const router = useRouter();
+  const features = useFeatures();
   const row = StyleSheet.flatten([s.row, { borderBottomColor: t.divider }]);
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <Text style={[s.title, { color: t.text }]}>More</Text>
       <ScrollView contentContainerStyle={s.content}>
         <View style={{ borderTopWidth: 1, borderTopColor: t.divider }}>
-          {MORE_LIST.map((i) => (
+          {shownWith(MORE_LIST, features).map((i) => (
             <Link key={i.to} href={i.to as never} asChild>
               <Pressable style={row} testID={`more-${i.to.slice(1)}`}>
                 <Text style={[s.label, { color: t.text }]}>{i.label}</Text>

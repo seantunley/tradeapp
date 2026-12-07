@@ -147,8 +147,10 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
 
 
 async def queue_reward(doc: dict) -> None:
-    """Inside the car's transaction: its rewards point, durably (a valued car only)."""
-    if doc.get("price") is not None:
+    """Inside the car's transaction: its rewards point, durably (a valued car only, and only while the rewards module
+    is on: #440)."""
+    from core.config import rewards_enabled
+    if doc.get("price") is not None and rewards_enabled():
         await notify_outbox.enqueue(f"reward:{doc['id']}", "reward_award", doc["id"], {})
 
 
