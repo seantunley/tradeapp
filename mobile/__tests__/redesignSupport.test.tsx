@@ -39,6 +39,7 @@ describe("Support feedback", () => {
     });
     expect(mockApiFetch).toHaveBeenCalledTimes(1);
     await act(async () => mockResolve({ ok: true }));
-    expect(screen.getByText("Thanks. We read every message.")).toBeTruthy();
+    expect(screen.getByText("Thanks, we've got it.")).toBeTruthy();
+    expect(screen.getByText("“Add dark mode please”")).toBeTruthy();
   });
 });
