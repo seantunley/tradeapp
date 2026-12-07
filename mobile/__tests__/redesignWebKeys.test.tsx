@@ -23,7 +23,7 @@ jest.mock("@/src/hooks/usePrefersReducedMotion", () => ({ usePrefersReducedMotio
 import { Pressable, Text } from "react-native";
 import { DTable, type Col } from "@/src/redesign/Table";
 import { Sheet } from "@/src/redesign/Sheet";
-import { SkipLink, MAIN_ID } from "@/src/redesign/SkipLink";
+import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { Field, Labelled, TabsBar } from "@/src/redesign/ui";
 /* eslint-enable import/first */
 
@@ -41,7 +41,10 @@ afterEach(() => { act(() => root.unmount()); });
 
 const show = (el: React.ReactElement) => act(() => { root.render(el); });
 const byId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement;
-const press = (el: Element, key: string, type = "keydown") => act(() => { el.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); });
+const press = (el: Element, key: string, type = "keydown", shiftKey = false) => act(() => { el.dispatchEvent(new KeyboardEvent(type, { key, shiftKey, bubbles: true, cancelable: true })); });
+/** A whole key press on the focused element: down, then up (react-native-web presses on key-up). */
+const tap = async (el: Element, key: string) => { await press(el, key); await press(el, key, "keyup"); };
+const title = (dialog: HTMLElement) => document.getElementById(dialog.getAttribute("aria-labelledby")!)!;
 const frames = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const selected = (prefix: string) => [...document.querySelectorAll(`[data-testid^="${prefix}-row-"]`)]
   .filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.getAttribute("data-testid")!.slice(prefix.length + 5));
@@ -124,6 +127,22 @@ describe("DTable keyboard and clicks", () => {
     expect(selected("A")).toEqual([]);
   });
 
+  it("Enter and Space open the focused row; Enter on a focused button in a row only does the button's job", async () => {
+    const open = jest.fn(), acted = jest.fn();
+    await show(<DTable label="A" testID="A" columns={cols(acted)} rows={rows("a", "b")} rowKey={(r) => r.id} onOpen={open} />);
+    await act(() => { byId("A-row-b").focus(); });
+    await tap(byId("A-row-b"), "Enter");
+    expect(open).toHaveBeenLastCalledWith({ id: "b" });
+    await act(() => { byId("A-row-a").focus(); });
+    await tap(byId("A-row-a"), " ");
+    expect(open).toHaveBeenLastCalledWith({ id: "a" });
+    expect(open).toHaveBeenCalledTimes(2);
+    await act(() => { byId("act-a").focus(); });
+    await tap(byId("act-a"), "Enter");
+    expect(acted).toHaveBeenCalledWith("a");
+    expect(open).toHaveBeenCalledTimes(2); // the row didn't open
+  });
+
   it("a click on a row opens it; a click on a button in the row only does the button's job", async () => {
     const open = jest.fn(), acted = jest.fn();
     await show(<DTable label="A" testID="A" columns={cols(acted)} rows={rows("a", "b")} rowKey={(r) => r.id} onOpen={open} />);
@@ -164,36 +183,71 @@ describe("TabsBar", () => {
 });
 
 describe("Sheet focus", () => {
-  it("takes the focus inside, keeps it there, closes on Esc and gives the focus back", async () => {
+  const actions = (p: string) => (<>
+    <Pressable testID={`${p}-del`} role="button" onPress={() => {}}><Text>Decline</Text></Pressable>
+    <Pressable testID={`${p}-cancel`} role="button" onPress={() => {}}><Text>Cancel</Text></Pressable>
+  </>);
+
+  it("first focus is the title, never the destructive button; Tab and Shift+Tab wrap; focus can't leave; Esc closes; focus goes back", async () => {
     const opener = document.createElement("button");
     document.body.appendChild(opener);
     opener.focus();
     const onClose = jest.fn();
-    const view = (open: boolean) => (
-      <Sheet open={open} onClose={onClose} title="Decline this car?" testID="dlg"
-        actions={<>
-          <Pressable testID="dlg-a" role="button" onPress={() => {}}><Text>Decline</Text></Pressable>
-          <Pressable testID="dlg-b" role="button" onPress={() => {}}><Text>Cancel</Text></Pressable>
-        </>} />
-    );
+    const view = (open: boolean) => <Sheet open={open} onClose={onClose} title="Decline this car?" testID="dlg" actions={actions("dlg")} />;
     await show(view(true));
     await frames();
     const dialog = byId("dlg");
     expect(dialog.getAttribute("role")).toBe("dialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe("Decline this car?");
-    expect(document.activeElement).toBe(byId("dlg-a")); // the first button, not the veil
+    expect(title(dialog).textContent).toBe("Decline this car?");
+    expect(document.activeElement).toBe(title(dialog)); // a safe first focus
+    expect(title(dialog).getAttribute("tabindex")).toBe("-1"); // focusable, but not a Tab stop
+    expect(byId("dlg-veil").getAttribute("tabindex")).toBe("-1");
 
-    await act(() => { opener.focus(); }); // Tab or a click tries to leave
+    await press(title(dialog), "Tab", "keydown", true); // Shift+Tab from the title goes to the last button
+    expect(document.activeElement).toBe(byId("dlg-cancel"));
+    await press(byId("dlg-cancel"), "Tab"); // Tab from the last wraps to the first
+    expect(document.activeElement).toBe(byId("dlg-del"));
+    await press(byId("dlg-del"), "Tab", "keydown", true); // Shift+Tab from the first wraps to the last
+    expect(document.activeElement).toBe(byId("dlg-cancel"));
+
+    await act(() => { opener.focus(); }); // a click or script tries to take the focus out
     expect(dialog.contains(document.activeElement)).toBe(true);
 
     await press(document.body, "Escape", "keyup");
-    expect(onClose).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     await show(view(false));
     await frames();
     expect(byId("dlg")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("a dialog opened from a dialog keeps the focus; Esc closes only it; the focus goes back into the first", async () => {
+    const outerClose = jest.fn(), innerClose = jest.fn();
+    function Two() {
+      const [inner, setInner] = useState(false);
+      return (
+        <Sheet open onClose={outerClose} title="Close the trade" testID="outer"
+          actions={<Pressable testID="open-inner" role="button" onPress={() => setInner(true)}><Text>Change the price</Text></Pressable>}>
+          <Sheet open={inner} onClose={() => { innerClose(); setInner(false); }} title="Are you sure?" testID="inner" actions={actions("inner")} />
+        </Sheet>
+      );
+    }
+    await show(<Two />);
+    await frames();
+    await act(() => { byId("open-inner").focus(); });
+    await act(() => { byId("open-inner").click(); });
+    await frames();
+    expect(document.activeElement).toBe(title(byId("inner")));
+    await act(() => { byId("open-inner").focus(); }); // the outer dialog can't pull the focus back
+    expect(byId("inner").contains(document.activeElement)).toBe(true);
+    await press(document.body, "Escape", "keyup");
+    expect(innerClose).toHaveBeenCalledTimes(1);
+    expect(outerClose).not.toHaveBeenCalled();
+    await frames();
+    expect(byId("inner")).toBeNull();
+    expect(document.activeElement).toBe(byId("open-inner"));
   });
 });
 
@@ -216,12 +270,11 @@ describe("Labelled field", () => {
 });
 
 describe("Skip to content", () => {
-  it("moves the focus past the top bar to the page", async () => {
-    const main = document.createElement("div");
-    main.id = MAIN_ID;
-    main.tabIndex = -1;
-    document.body.appendChild(main);
-    await show(<SkipLink />);
+  it("moves the focus past the top bar to the layout's content area", async () => {
+    await show(<><SkipLink /><MainArea><Text>page</Text></MainArea></>);
+    const main = byId("main-content");
+    expect(main.getAttribute("role")).toBe("main");
+    expect(main.getAttribute("tabindex")).toBe("-1"); // focusable from the link, not a Tab stop
     const link = byId("skip-to-content");
     expect(link.getAttribute("role")).toBe("link");
     expect(link.textContent).toBe("Skip to content");

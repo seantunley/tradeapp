@@ -1,9 +1,14 @@
 /** Skip to content (styles.css `.skip`, #486 acceptance): the dealer layout's first Tab stop on the web. */
 import React, { useState } from "react";
-import { Platform, Pressable, StyleSheet, Text } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { body } from "./fonts";
 import { C } from "./tokens";
+
+/** The dealer layout's content area: `main`, and focusable from a script (the skip link) without being a Tab stop. */
+export function MainArea({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View nativeID={MAIN_ID} role="main" testID="main-content" style={style} {...({ tabIndex: -1 } as object)}>{children}</View>;
+}
 
 /** The id of the dealer layout's content area, the Skip to content link's target. */
 export const MAIN_ID = "main";

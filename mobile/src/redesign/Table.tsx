@@ -3,7 +3,7 @@
  * the rows scroll inside the block, 14px text, rows on mist hairlines, slate on hover and on the selected row.
  *
  * Keyboard (web): the rows are one Tab stop (roving focus). With a row focused, J/K or the arrow keys move to the next
- * or previous row, and Enter opens it (the row's own press). Keys only act on this table's own focused row, so typing
+ * or previous row, and Enter or Space opens it. Keys only act on this table's own focused row, so typing
  * in a field, a focused button inside a row, an open dialog or another table never moves it. The selection follows a
  * row's key, so it survives filtering and re-ordering, and clears when that row goes. A button inside a row acts on
  * its own: it never opens the row. Phone screens list rows instead.
@@ -67,6 +67,12 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, flat, s
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; preventDefault: () => void }) => {
     let from: string | null = null;
     els.current.forEach((el, k) => { if (el === e.target) from = k; });
+    if (from != null && e.key === " " && onOpen && !e.defaultPrevented) { // Space opens the focused row, as Enter does
+      e.preventDefault();
+      const row = rows[keys.indexOf(from)];
+      if (row) onOpen(row);
+      return;
+    }
     const to = stepRow(keys, from, e);
     if (to == null) return;
     e.preventDefault();
@@ -101,8 +107,8 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, flat, s
           const on = k === sel;
           return (
             <Pressable key={k} ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
-              role="row" focusable={k === tabStop} accessibilityState={{ selected: on }}
-              onFocus={(e: { target: unknown; currentTarget: unknown }) => { if (e.target === e.currentTarget) setSel(k); }} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
+              role="row" tabIndex={k === tabStop ? 0 : -1} accessibilityState={{ selected: on }} aria-selected={on}
+              onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
               testID={testID ? `${testID}-row-${k}` : undefined}
               style={({ hovered }: any) => [s.tr, i < rows.length - 1 && s.line, (hovered || on) && { backgroundColor: C.slate }]}>
               {columns.map((c, j) => (

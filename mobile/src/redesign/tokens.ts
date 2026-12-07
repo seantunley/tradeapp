@@ -106,6 +106,10 @@ export const dealerWideFrom = (redesign: boolean) => (redesign ? LAYOUT.deskFrom
 /** The desktop layout: the web, 960 wide and up. */
 export const isDesk = (width: number, os: string = Platform.OS) => os === "web" && width >= LAYOUT.deskFrom;
 
+/** The desktop rail narrows with the window so the main column never gets squeezed (desktop.css Home: 380, 300 under
+ * 1360, 260 under 1100). */
+export const railWidth = (windowWidth: number) => (windowWidth >= 1360 ? 380 : windowWidth >= 1100 ? 300 : 260);
+
 /** True on the desktop layout (web, 960 wide and up). */
 export function useDesk(): boolean {
   return isDesk(useWindowDimensions().width);

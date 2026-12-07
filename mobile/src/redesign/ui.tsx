@@ -168,7 +168,7 @@ export function Toggle({ value, onChange, label, testID }: { value: boolean; onC
     Animated.timing(x, { toValue: value ? 1 : 0, duration: reduce ? 0 : MOTION.veil, easing: ease, useNativeDriver: !web }).start();
   }, [value, reduce, x]);
   return (
-    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }}
+    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value}
       testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }]}>
       <Animated.View style={[s.knob, { backgroundColor: value ? C.void : C.sand, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
     </Pressable>
@@ -208,7 +208,7 @@ export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key:
         const on = tb.key === value;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
-            onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} focusable={on}
+            onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} tabIndex={on ? 0 : -1}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
             style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
             <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
@@ -303,9 +303,11 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
   const [focus, setFocus] = useState(false);
   const invalid = !!(bad || info?.error);
   const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.mist }];
+  // The visible label names the field; a field given its own name keeps it (and never two names at once).
+  const own = props.accessibilityLabel;
   const named = info ? (Platform.OS === "web"
-    ? { "aria-labelledby": info.labelId, "aria-describedby": info.noteId, "aria-invalid": invalid || undefined }
-    : { accessibilityLabel: info.label, accessibilityHint: info.error || undefined }) : {};
+    ? { "aria-labelledby": own ? undefined : info.labelId, "aria-describedby": info.noteId, "aria-invalid": invalid || undefined }
+    : { accessibilityLabel: own ?? info.label, accessibilityHint: info.error || undefined }) : {};
   const input = (
     <TextInput
       placeholderTextColor={C.dusk}

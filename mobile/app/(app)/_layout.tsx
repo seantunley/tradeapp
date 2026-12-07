@@ -10,7 +10,7 @@ import { dealerWideFrom, REDESIGN, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
 import { TopBar } from "@/src/redesign/TopBar";
 import { TabBar } from "@/src/redesign/TabBar";
-import { MAIN_ID, SkipLink } from "@/src/redesign/SkipLink";
+import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
 
 export default function AppLayout() {
@@ -40,6 +40,7 @@ export default function AppLayout() {
   const t = useTokens();
   const fontsReady = useRedesignAssets(redesign);
   useToastPill(redesign); // the redesign's toast look while a dealer is in it
+  const Area = redesign ? MainArea : View; // the redesign's content area is the skip link's target
 
   // Active-pill resolution: Expo Router's usePathname() returns paths
   // WITHOUT the (app) group prefix, so we match on the simple suffix.
@@ -138,8 +139,7 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
-      <View style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}
-        {...(redesign ? { nativeID: MAIN_ID, role: "main" as const, focusable: false } : {})}>
+      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
@@ -249,7 +249,7 @@ export default function AppLayout() {
         <Tabs.Screen name="get-cover" options={{ href: null }} />
         <Tabs.Screen name="design" options={{ href: null }} />
       </Tabs>
-      </View>
+      </Area>
       {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.footer} testID="web-footer">
           <View style={webChromeStyles.footerInner}>

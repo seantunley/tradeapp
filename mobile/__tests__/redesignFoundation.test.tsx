@@ -17,8 +17,7 @@ import { toast, subscribeToasts } from "@/src/components/feedback/toast";
 import { ToastHost, useToastPill } from "@/src/components/feedback/ToastHost";
 import { Sheet } from "@/src/redesign/Sheet";
 import { stepRow } from "@/src/redesign/Table";
-import { railWidth } from "@/src/redesign/Page";
-import { dealerWideFrom, isDesk, LAYOUT } from "@/src/redesign/tokens";
+import { dealerWideFrom, isDesk, LAYOUT, railWidth } from "@/src/redesign/tokens";
 import { Btn, Chip, Field, Labelled, nextTab } from "@/src/redesign/ui";
 /* eslint-enable import/first */
 

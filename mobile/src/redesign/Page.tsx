@@ -10,7 +10,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
 import { HeaderActions, Logo } from "./TopBar";
-import { C, LAYOUT, useDesk } from "./tokens";
+import { C, LAYOUT, railWidth, useDesk } from "./tokens";
 
 type PageProps = {
   children: React.ReactNode;
@@ -54,10 +54,6 @@ export function Rail({ children, width }: { children: React.ReactNode; width?: n
   const w = useWindowDimensions().width;
   return <ScrollView style={[s.rail, { width: width ?? railWidth(w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
 }
-
-/** The rail narrows with the window so the main column never gets squeezed (desktop.css Home: 380, 300 under 1360,
- * 260 under 1100). */
-export const railWidth = (windowWidth: number) => (windowWidth >= 1360 ? 380 : windowWidth >= 1100 ? 300 : 260);
 
 /** `.mhead`: the phone's logo bar, with Help and the profile button. */
 export function PhoneHead() {
