@@ -9,7 +9,8 @@ import { apiFetch } from "@/src/api";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
-import { stageOf, type Cover } from "../vehicle/model";
+import { statusOf } from "../carStatus";
+import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
 import { readyCars, todo, type Row } from "./model";
 
@@ -49,9 +50,26 @@ export function useLastVisit(scope: string) {
   return seen[scope] ?? null;
 }
 
-/** Covers are read for at most this many cars ready to sell (one request each), soonest out of the feed first.
+/** Covers are read for at most this many cars ready to sell (one request each), soonest out of the feed first; the
+ * screen says how many cars it couldn't check (beyond this, or a read that failed).
  * ponytail: one request per car; a single "covers on my cars" endpoint if dealers carry many cars at once. */
-const COVER_READS = 12;
+export const COVER_READS = 12;
+
+/** The covers this dealer gave, newest first, from the full record (`/api/cover/mine?all=1`, #464): pages of 200 until
+ * one reaches back before this month, at most GIVEN_PAGES pages. `cut` when the pages ran out first.
+ * ponytail: paged reads for a month's count; an aggregate endpoint if an agent gives thousands of covers a month. */
+const GIVEN_PAGES = 5;
+export async function givenThisMonth(signal: AbortSignal, now: Date) {
+  const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const rows: Row[] = [];
+  for (let p = 0; p < GIVEN_PAGES; p++) {
+    const r: any = await apiFetch(`/api/cover/mine?all=1&page=${p}&limit=200`, { signal });
+    rows.push(...list(r));
+    const last = Date.parse(rows[rows.length - 1]?.my_cover?.created_at ?? "");
+    if (!r?.has_more || !(last >= start)) return { rows, cut: false };
+  }
+  return { rows, cut: true };
+}
 
 const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 
@@ -61,10 +79,11 @@ export function useHome() {
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
   const { data, error, loading, reload } = useScopedLoad(async (signal) => {
+    const at = Date.now();
     const [mineR, queueR, givenR] = await Promise.all([
       apiFetch("/api/submissions/my", { signal }),
       agent ? apiFetch("/api/cover/submissions", { signal }) : null,
-      agent ? apiFetch("/api/cover/mine", { signal }) : null,
+      agent ? givenThisMonth(signal, new Date(at)) : null,
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
     const ready = readyCars(mine).slice(0, COVER_READS);
@@ -72,20 +91,24 @@ export function useHome() {
       .then((r: any) => (r?.covers ?? []) as Cover[]).catch(() => undefined))); // a car whose covers fail shows its top cover
     const covers: Record<string, Cover[]> = {};
     ready.forEach((s, i) => { if (read[i]) covers[s.id] = read[i]!; });
-    return { mine, queue: agent ? list(queueR) : [], given: agent ? list(givenR) : null, covers,
-      mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at: Date.now() };
+    return { mine, queue: agent ? list(queueR) : [], given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
+      unread: readyCars(mine).length - Object.keys(covers).length, // cars whose covers weren't checked
+      mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
   }, { watch: true }); // new cars and covers show without a refresh (#332)
 
-  const now = data?.at ?? Date.now();
-  const items = data ? todo(data.mine, data.queue, data.given ?? [], data.covers, since, now) : [];
+  const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
+  const now = data?.at ?? mounted;
+  const items = data ? todo(data.mine, data.queue, data.covers, since) : [];
   const calls = items.filter((t) => t.k === "call").length;
   const gives = items.length - calls;
-  const valuing = data ? data.mine.filter((s) => stageOf(s) === "await").length : 0;
+  const valuing = data ? data.mine.filter((s) => statusOf(s) === "await").length : 0;
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
     dealership: dealershipLabel(user, acting), agent, since, data, error, loading, reload, items, now,
     calls, gives, valuing,
+    /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
+    unreadLine: data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
     /** The page's sub line, in parts: the ready count (amber when there are any), the queue and awaiting valuation. */
     readyLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} ready to sell` : data.mineCut ? "Cars incomplete — open Submissions" : "No cars ready to sell",
     waitLine: !agent || !data ? null : gives || !data.queueCut ? `${gives}${plus(data.queueCut)} waiting for your cover` : "Queue incomplete — open to check",

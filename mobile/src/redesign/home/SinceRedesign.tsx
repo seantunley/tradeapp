@@ -33,6 +33,7 @@ export function SinceRedesign() {
       <PageHead title="Since your last visit" sub={sub}
         right={<Btn kind="primary" label="Go to Home" onPress={() => router.push("/" as never)} testID="since-home" />} />
       {h.error ? <Btn small label="Retry" onPress={h.reload} style={{ alignSelf: "flex-start" }} testID="since-retry" /> : null}
+      {h.unreadLine ? <Text style={sand} testID="since-unread">{h.unreadLine}</Text> : null}
       <View style={desk ? s.grid : null}>
         {groups.map(({ s: car, all, fresh }) => {
           const top = Math.max(...all.map((c) => c.price_zar));

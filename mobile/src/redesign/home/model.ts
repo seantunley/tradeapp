@@ -2,9 +2,9 @@
  * Home (#477, prototype app.js `vHome`, `homeDesk`, `vSince`): the to-do list, the counts, the covers that are new
  * since the last visit and the recent activity, worked out from the dealer's cars, the cover queue and the covers given.
  */
-import { feedUntil } from "../carStatus";
+import { feedUntil, statusOf } from "../carStatus";
 import { ago, rand } from "../format";
-import { stageOf, titleOf, type Cover } from "../vehicle/model";
+import { titleOf, type Cover } from "../vehicle/model";
 
 export type Row = Record<string, any>;
 const HOUR = 3_600_000;
@@ -21,7 +21,7 @@ const openCount = (s: Row) => (s.open_cover_count ?? s.cover_count ?? 0) as numb
 
 /** Cars ready to sell: your call, with at least one open cover to choose from; soonest out of the live feed first. */
 export const readyCars = (mine: Row[]) =>
-  mine.filter((s) => stageOf(s) === "decide" && openCount(s) > 0).sort((a, b) => (feedUntil(a) ?? 0) - (feedUntil(b) ?? 0));
+  mine.filter((s) => statusOf(s) === "decide" && openCount(s) > 0).sort((a, b) => (feedUntil(a) ?? 0) - (feedUntil(b) ?? 0));
 
 /** The spread of a car's open covers, so no single price is suggested (prototype `coverRange`). */
 export function coverRange(s: Row, covers: Cover[] | undefined) {
@@ -36,17 +36,19 @@ export type Todo =
   | { k: "give"; id: string; at: number | null; s: Row; declined: number | null };
 
 /**
- * The to-do list, soonest first: cars ready to sell (by when they leave the live feed) and cars waiting for your cover
- * (by when they stop taking covers). A cover the owner declined comes back while the car still takes covers (#442).
+ * The to-do list: first the cars whose owner declined your cover (the queue lists them, #460/#464: give another price),
+ * then soonest first, cars ready to sell (by when they leave the live feed) and cars waiting for your cover (by when
+ * they stop taking covers). Each car once.
  */
-export function todo(mine: Row[], queue: Row[], given: Row[], covers: Record<string, Cover[]>, since: number | null, now = Date.now()): Todo[] {
+export function todo(mine: Row[], queue: Row[], covers: Record<string, Cover[]>, since: number | null): Todo[] {
   const open = (s: Row) => { const t = Date.parse(s.open_until ?? ""); return Number.isNaN(t) ? null : t; };
   const calls: Todo[] = readyCars(mine).map((s) => ({ k: "call", id: s.id, at: feedUntil(s), s,
     isNew: since != null && (covers[s.id] ?? []).some((c) => Date.parse(c.created_at ?? "") > since) }));
-  const back = given.filter((s) => s.my_cover?.status === "declined" && (open(s) ?? 0) > now);
-  const gives: Todo[] = [...back.map((s) => ({ s, declined: s.my_cover.price_zar as number })), ...queue.map((s) => ({ s, declined: null }))]
-    .map(({ s, declined }) => ({ k: "give", id: s.id, at: open(s), s, declined }));
-  return [...calls, ...gives].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  const seen = new Set<string>();
+  const gives: Todo[] = queue.filter((s) => !seen.has(s.id) && !!seen.add(s.id))
+    .map((s) => ({ k: "give", id: s.id, at: open(s), s, declined: s.my_cover?.status === "declined" ? (s.my_cover.price_zar as number) : null }));
+  const first = (t: Todo) => (t.k === "give" && t.declined != null ? 0 : 1);
+  return [...calls, ...gives].sort((a, b) => first(a) - first(b) || (a.at ?? Infinity) - (b.at ?? Infinity));
 }
 
 export type TodoFilter = "all" | "call" | "give" | "today";
@@ -67,13 +69,14 @@ export function sinceList(mine: Row[], covers: Record<string, Cover[]>, since: n
 
 export type Activity = { at: number; text: string; value: string; to: string };
 
-/** The six newest things that happened: covers on your cars, covers you gave, new cars in the queue. */
+/** The six newest things that happened: covers on your cars, covers you gave (the full record, `all=1`), new cars in
+ * the queue (not the ones whose owner declined your cover: those are covers you gave). */
 export function activity(mine: Row[], queue: Row[], given: Row[], covers: Record<string, Cover[]>, now = Date.now()): Activity[] {
   const short = (s: Row) => [s.make_name, s.model_name].filter(Boolean).join(" ");
   const items: Activity[] = [
     ...mine.flatMap((s) => (covers[s.id] ?? []).map((c) => ({ at: Date.parse(c.created_at ?? ""), text: `${c.agent_name || "A dealer"} covered your ${short(s)}`, value: rand(c.price_zar), to: `/covers/${s.id}` }))),
     ...given.map((s) => ({ at: Date.parse(s.my_cover?.created_at ?? ""), text: `You covered the ${short(s)}`, value: rand(s.my_cover?.price_zar), to: `/cover/${s.id}` })),
-    ...queue.map((s) => ({ at: Date.parse(s.created_at ?? ""), text: `New in the queue: ${titleOf(s)}`, value: "", to: `/cover/${s.id}` })),
+    ...queue.filter((s) => !s.my_cover).map((s) => ({ at: Date.parse(s.created_at ?? ""), text: `New in the queue: ${titleOf(s)}`, value: "", to: `/cover/${s.id}` })),
   ];
   return items.filter((x) => !Number.isNaN(x.at) && x.at <= now).sort((a, b) => b.at - a.at).slice(0, 6);
 }

@@ -67,7 +67,7 @@ function NewBanner({ h }: { h: Home }) {
   const router = useRouter();
   const groups = h.data ? sinceList(h.data.mine, h.data.covers, h.since) : [];
   const n = groups.reduce((a, g) => a + g.fresh.length, 0);
-  if (!n) return null;
+  if (!n) return h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null;
   return (
     <Callout tone="ok" testID="home-new">
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
@@ -75,6 +75,7 @@ function NewBanner({ h }: { h: Home }) {
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.green }]}>{`New cover${n > 1 ? "s" : ""} since your last visit`}</Text>
           <Text style={sand}>{`On ${groups.length} of your car${groups.length > 1 ? "s" : ""}. Any cover can be chosen.`}</Text>
+          {h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null}
         </View>
         <Btn kind="primary" small label="See what's new" onPress={() => router.push("/since" as never)} testID="home-since" />
       </View>
@@ -167,7 +168,7 @@ function RailPanels({ h }: { h: Home }) {
         <Rows>
           <Row label="Cars submitted" value={n(m?.submitted)} />
           <Row label="Deals done" value={n(m?.done)} />
-          {h.agent ? <Row label="Covers given" value={n(m?.given)} /> : null}
+          {h.agent ? <Row label="Covers given" value={`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
         </Rows>
       </Panel>
       <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
@@ -188,9 +189,10 @@ function RailPanels({ h }: { h: Home }) {
             ))}
           </Rows>
         ) : <Text style={sand}>{h.data ? "Nothing yet. Covers and new cars show here." : "Checking…"}</Text>}
+        {h.unreadLine ? <Text style={sand}>Covers on some of your cars aren't shown here.</Text> : null}
       </Panel>
       {/* Market and Industry news: sample data until real sources are chosen (see sample.ts). */}
-      <Panel title="Market" testID="home-market">
+      <Panel title="Market" right={<Text style={sand}>Sample figures</Text>} testID="home-market">
         <Rows>
           {SAMPLE_MARKET.map(([label, value, change, dir]) => (
             <View key={label} style={s.mkt}>
@@ -206,7 +208,7 @@ function RailPanels({ h }: { h: Home }) {
           ))}
         </Rows>
       </Panel>
-      <Panel title="Industry news" testID="home-news">
+      <Panel title="Industry news" right={<Text style={sand}>Sample headlines</Text>} testID="home-news">
         <Rows>
           {SAMPLE_NEWS.map(([headline, days]) => (
             <View key={headline} style={{ gap: 2, paddingVertical: 10 }}>
@@ -273,6 +275,7 @@ function Phone({ h }: { h: Home }) {
       </View>
       <View>
         <Sec title="Ready to sell" style={{ marginTop: 14 }} />
+        {h.unreadLine ? <Text style={[sand, { marginBottom: 12 }]} testID="home-unread">{h.unreadLine}</Text> : null}
         {calls.length ? calls.map((t) => {
           const n = t.s.open_cover_count ?? t.s.cover_count;
           return (

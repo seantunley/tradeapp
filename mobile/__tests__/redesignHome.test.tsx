@@ -42,11 +42,12 @@ const cover = (id: string, price: number, hoursAgo: number, status = "active") =
 describe("Home model", () => {
   it("lists cars ready to sell and cars waiting for cover, soonest out of the feed first", () => {
     const mine = [car("a", 2), car("b", 10), car("none", 1, { open_cover_count: 0 }), car("sold", 3, { deal: { done: true } })];
-    const queue = [{ id: "q1", created_at: iso(NOW), open_until: iso(NOW + 20 * H) }, { id: "q2", open_until: iso(NOW + 9 * 24 * H) }];
-    const given = [{ id: "back", my_cover: { status: "declined", price_zar: 280000 }, open_until: iso(NOW + 30 * H) },
-      { id: "gone", my_cover: { status: "declined", price_zar: 1 }, open_until: iso(NOW - H) }];
-    const items = todo(mine, queue, given, { a: [cover("c1", 300000, 1)] }, NOW - 5 * H, NOW);
-    expect(items.map((t) => t.id)).toEqual(["q1", "back", "b", "q2", "a"]);
+    // The queue (#464) lists the cars whose owner declined this agent's cover first, with my_cover; a repeat is dropped.
+    const back = { id: "back", my_cover: { status: "declined", price_zar: 280000 }, open_until: iso(NOW + 8 * 24 * H) };
+    const queue = [back, { id: "q1", created_at: iso(NOW), open_until: iso(NOW + 20 * H) }, { id: "q2", open_until: iso(NOW + 9 * 24 * H) }, back];
+    const items = todo(mine, queue, { a: [cover("c1", 300000, 1)] }, NOW - 5 * H);
+    expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a"]); // declined first, then soonest first
+    expect(todo([car("nv", 1, { status: "declined" })], [], {}, null)).toEqual([]); // no valuation: not ready to sell
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
@@ -124,6 +125,36 @@ describe("Home screen", () => {
     expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual(["/api/submissions/my"]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
+  });
+
+  it("checks covers on at most 12 cars and says when some couldn't be checked (a failure too)", async () => {
+    await render(<HomeRedesign />);
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+        ? { submissions: Array.from({ length: 14 }, (_, i) => car(`s${i}`, 1)), truncated: false }
+        : { submissions: [], has_more: false }));
+    });
+    const reads = mockPending.splice(0);
+    expect(reads.length).toBe(12); // 14 cars ready to sell, covers read for the first 12
+    await act(async () => { reads.forEach((p, i) => (i === 0 ? p.reject(new Error("down")) : p.resolve({ covers: [] }))); });
+    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+  });
+
+  it("counts the covers given from the full record, page by page back to this month", async () => {
+    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const given = (id: string, at: number) => ({ id, my_cover: { price_zar: 1, created_at: iso(at) } });
+    const pages: Record<string, unknown> = {
+      "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", Date.now())], has_more: true },
+      "/api/cover/mine?all=1&page=1&limit=200": { submissions: [given("g2", start - H)], has_more: true },
+    };
+    const { givenThisMonth } = require("@/src/redesign/home/useHome");
+    mockApiFetch.mockImplementation((path: string) => Promise.resolve(pages[path]));
+    const r = await givenThisMonth(new AbortController().signal, new Date());
+    expect(r.rows.map((x: any) => x.id)).toEqual(["g1", "g2"]); // stopped at the page that reached last month
+    expect(r.cut).toBe(false);
+    expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(Object.keys(pages));
+    mockApiFetch.mockImplementation((path: string) => new Promise((resolve, reject) => { mockPending.push({ path, resolve, reject }); }));
   });
 
   it("shows a cover queue cut at the server's limit as at least that many", async () => {

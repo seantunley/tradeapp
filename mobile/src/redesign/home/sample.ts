@@ -1,7 +1,8 @@
 /**
  * SAMPLE DATA, NOT REAL FIGURES. The desktop Home rail's Market and Industry news panels (#477) are laid out with the
  * prototype's sample figures and headlines until real data sources are chosen (owner's decision, 7 December 2026).
- * Replace both lists with a real source, or remove the panels, before the redesign flag is switched on for dealers.
+ * The panels say "Sample figures" and "Sample headlines", so nothing here passes as real. Replace both lists with a real
+ * source, or remove the panels, before the redesign flag is switched on for dealers.
  */
 
 /** Label, value, change, direction ("up", "down" or none). */
