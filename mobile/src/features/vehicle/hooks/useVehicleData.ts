@@ -8,6 +8,10 @@ import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
 
+/** The parts of a car's record that arrive after it opens (#513; backend routes/submissions.py _MEDIA). */
+export const MEDIA_KEYS = ["photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"] as const;
+export const keepMedia = (s: any) => Object.fromEntries(MEDIA_KEYS.filter((k) => s?.[k] !== undefined).map((k) => [k, s[k]]));
+
 /** Loading the submission, Kredo history, CarTrust status and cover offers. */
 export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal>) {
   const {
@@ -50,11 +54,18 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
-  const subRequest = useCallback(async () => (id ? (await apiFetch(`/api/submissions/${id}`)).submission : undefined), [id]);
+  // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
+  // /media and are merged in. A reload keeps the photos already here for the same car (#513).
+  const subRequest = useCallback(async () => (id ? (await apiFetch(`/api/submissions/${id}?light=1`)).submission : undefined), [id]);
   const applySub = useCallback((s: any) => {
     if (s === undefined) return;
-    setSub(s);
+    setSub((prev: any) => (s && prev && prev.id === s.id ? { ...keepMedia(prev), ...s } : s));
     setLoading(false);
+    if (s?.id) {
+      apiFetch(`/api/submissions/${s.id}/media`)
+        .then((r: any) => setSub((prev: any) => (prev && prev.id === s.id ? { ...prev, ...(r?.media || {}) } : prev)))
+        .catch(() => {}); // the page works without photos; a reload tries again
+    }
   }, []);
   const failSub = useCallback((e: any) => {
     // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft

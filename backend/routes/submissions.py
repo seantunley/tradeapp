@@ -524,8 +524,14 @@ async def submission_history(
     return {"submissions": results, "total": len(results)}
 
 
+# The heavy parts of a car's record (#513): its photos (base64), licence disc photo and the submitter's pictures, about
+# 3.7 MB of a 4 MB record. A car page asks for the record without them (light=1) so it shows at once, then fetches them
+# from /submissions/{id}/media. ponytail: still base64 in JSON; signed photo links (#436) are the upgrade.
+_MEDIA = ("photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo")
+
+
 @router.get("/submissions/{sub_id}")
-async def get_submission(sub_id: str, current: dict = Depends(get_current_user)):
+async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: bool = False):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
@@ -609,4 +615,14 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
             # and the certificate, only when stored (#471)
             sub["reports"]["kredo_cartrust"]["has_certificate"] = bool(sub["reports"]["kredo_cartrust"].get("certificate_b64"))
 
+    if light:
+        sub = {k: v for k, v in sub.items() if k not in _MEDIA}
     return {"submission": sub}
+
+
+@router.get("/submissions/{sub_id}/media")
+async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user)):
+    """The photos of a car page opened with light=1 (#513). Read through get_submission, so the same access check and
+    the same view rules (a cover agent's view included) apply as to the full record."""
+    sub = (await get_submission(sub_id, current=current))["submission"]
+    return {"media": {k: sub[k] for k in _MEDIA if k in sub}}
