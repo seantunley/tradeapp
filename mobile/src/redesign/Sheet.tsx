@@ -33,9 +33,9 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
   const win = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true); // opening mounts it at once; closing waits for the animation
   const [p] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    if (open) setShown(true);
     Animated.timing(p, { toValue: open ? 1 : 0, duration: desk ? MOTION.state : MOTION.sheet, easing: ease, useNativeDriver: native })
       .start(({ finished }) => { if (finished && !open) setShown(false); });
   }, [open, desk, p]);

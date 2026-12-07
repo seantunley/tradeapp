@@ -44,7 +44,7 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, keys = true, empty, f
   const [sel, setSel] = useState(-1);
   const refs = useRef<(View | null)[]>([]);
   const state = useRef({ rows, sel, onOpen });
-  state.current = { rows, sel, onOpen };
+  useEffect(() => { state.current = { rows, sel, onOpen }; });
 
   useEffect(() => {
     if (!keys || Platform.OS !== "web" || typeof document === "undefined") return;
