@@ -1,7 +1,7 @@
 /**
- * Request dealer access (10, prototype #1b): who you are and your dealership; stored and emailed to TradeAPP's support
- * address, and an admin creates the account once the dealership is verified (owner's decision). ?ref=CODE fills the
- * referral code, as today's /register links do.
+ * Request dealer access (app.js vRequest): what happens next beside the form (`.two`; stacked on the phone), then
+ * "Request received". Stored and emailed to TradeAPP's support address; an admin creates the account once the
+ * dealership is verified (owner's decision). ?ref=CODE fills the referral code, as today's /register links do.
  */
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -9,11 +9,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
-import { body, heading, mono } from "../fonts";
-import { NavIcon } from "../NavIcon";
+import { body, TYPE } from "../fonts";
 import { Select } from "../submit/controls";
-import { useTokens } from "../tokens";
-import { Btn, Field } from "../ui";
+import { PublicBar } from "../support/PublicBar";
+import { C, LAYOUT } from "../tokens";
+import { Btn, Field, Panel } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
 
 const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"];
@@ -23,10 +23,14 @@ const STEPS: [string, string][] = [
   ["We verify you", "Usually within one working day."],
   ["Start trading", "Submit cars and give cover straight away."],
 ];
-const R8 = { borderRadius: 8 } as const;
+
+/** What's missing from a request, or null when it can be sent. */
+export function requestProblem(f: { first_name: string; surname: string; dealership: string; email: string; mobile: string }): string | null {
+  return !f.first_name.trim() || !f.surname.trim() || !f.dealership.trim() || !/^\S+@\S+\.\S+$/.test(f.email.trim()) || f.mobile.replace(/\D/g, "").length < 9
+    ? "Fill in your name, dealership, a work email and your mobile number." : null;
+}
 
 function RequestAccess() {
-  const t = useTokens();
   const router = useRouter();
   const wide = useWide();
   const { ref } = useLocalSearchParams<{ ref?: string }>();
@@ -37,9 +41,8 @@ function RequestAccess() {
   const [done, setDone] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setError(null); };
   const send = async () => {
-    if (!f.first_name.trim() || !f.surname.trim() || !f.dealership.trim() || !/^\S+@\S+\.\S+$/.test(f.email.trim()) || f.mobile.replace(/\D/g, "").length < 9) {
-      return setError("Fill in your name, dealership, a work email and your mobile number.");
-    }
+    const problem = requestProblem(f);
+    if (problem) return setError(problem);
     setBusy(true);
     try {
       await apiFetch("/api/access-requests", { method: "POST", body: JSON.stringify({ ...f, referral_code: f.referral_code.trim() || null }) });
@@ -51,74 +54,64 @@ function RequestAccess() {
     }
   };
   const field = (k: keyof typeof f, label: string, extra: object = {}) => (
-    <Labelled label={label}><Field value={f[k]} onChangeText={set(k)} style={R8} testID={`ra-${k}`} {...extra} /></Labelled>
+    <Labelled label={label}><Field value={f[k]} onChangeText={set(k)} testID={`ra-${k}`} {...extra} /></Labelled>
   );
-  const pair = (a: React.ReactNode, b: React.ReactNode) => (
-    <View style={s.pair}><View style={s.half}>{a}</View><View style={s.half}>{b}</View></View>
-  );
+  // `.grid2`: two across on the desktop, one under the other on the phone.
+  const pair = (a: React.ReactNode, b: React.ReactNode) => (wide
+    ? <View style={s.pair}><View style={s.half}>{a}</View><View style={s.half}>{b}</View></View>
+    : <>{a}{b}</>);
+  const pad = wide ? LAYOUT.gutterDesk : LAYOUT.gutter;
 
-  const info = (
-    <View style={{ flex: 1, minWidth: 0, gap: 16 }}>
-      <TextLink label="← Sign in" onPress={() => router.replace("/(auth)/login")} />
-      <Text style={[heading(600), { fontSize: wide ? 52 : 40, lineHeight: wide ? 52 : 40, letterSpacing: wide ? -0.78 : -0.6, color: t.text }]}>Request dealer access</Text>
-      <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, maxWidth: 420, color: t.muted }]}>
-        TradeApp is for verified South African dealerships. We check every request before switching on access.
+  const content = done ? (
+    <View style={[s.done, { paddingHorizontal: pad }]} testID="ra-done">
+      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Request received</Text>
+      <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6, maxWidth: 560 }]}>
+        {`Thanks, ${f.first_name.trim()}. We'll verify your dealership and email you within one working day.`}
       </Text>
-      <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: t.divider }}>
-        {STEPS.map(([title, line], i) => (
-          <View key={title} style={[s.step, { borderBottomColor: t.divider }]}>
-            <View style={[s.num, { borderColor: t.divider }]}><Text style={[heading(600), { fontSize: 14, color: t.text }]}>{i + 1}</Text></View>
-            <View style={{ flex: 1 }}>
-              <Text style={[heading(600), { fontSize: 17, color: t.text }]}>{title}</Text>
-              <Text style={[body(400), { fontSize: 13, lineHeight: 20.15, color: t.muted }]}>{line}</Text>
-            </View>
-          </View>
-        ))}
+      <View style={{ marginTop: 24, flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+        <Btn kind="primary" label="Back to sign in" onPress={() => router.replace("/(auth)/login")} testID="ra-signin" />
+        <Btn label="Back to the form" onPress={() => setDone(false)} testID="ra-again" />
       </View>
     </View>
-  );
-  const card = (
-    <View style={[s.card, { borderColor: t.divider }, wide && { width: 560 }]}>
-      {done ? (
-        <>
-          <View style={[s.tick, { backgroundColor: t.accent }]}><NavIcon name="check" size={26} color={t.onAccent} /></View>
-          <Text style={[heading(600), { fontSize: 28, color: t.text }]}>Request received</Text>
-          <Text style={[body(400), { fontSize: 14, color: t.muted }]}>{"We'll verify your dealership and email you within one working day."}</Text>
-          <Btn label="Back to the form" onPress={() => setDone(false)} testID="ra-again" />
-        </>
-      ) : (
-        <>
-          <View style={{ gap: 12 }}>
-            {pair(field("first_name", "First name", { autoComplete: "given-name" }), field("surname", "Surname", { autoComplete: "family-name" }))}
-            {field("dealership", "Dealership name", { placeholder: "As registered" })}
-            {pair(field("email", "Work email", { placeholder: "you@dealer.co.za", autoCapitalize: "none", keyboardType: "email-address" }),
-              field("mobile", "Mobile", { placeholder: "082 000 0000", keyboardType: "phone-pad" }))}
-            {pair(
-              <Labelled label="Province"><Select title="Province" value={f.province} options={PROVINCES} onChange={set("province")} testID="ra-province" /></Labelled>,
-              <Labelled label="Your role"><Select title="Your role" value={f.role} options={ROLES} onChange={set("role")} testID="ra-role" /></Labelled>,
-            )}
-            {field("referral_code", "Referral code (optional)", { autoCapitalize: "characters", style: [R8, mono] })}
-          </View>
-          {error ? <Text style={[body(400), { fontSize: 13, color: t.danger }]} testID="ra-error">{error}</Text> : null}
-          <Btn kind="primary" size={17} label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy} style={{ minHeight: 48 }} testID="ra-send" />
-          <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: t.muted }]}>
-            {"By requesting access you agree to the "}
-            <Text onPress={() => router.push("/privacy" as never)} style={{ textDecorationLine: "underline" }}>privacy policy</Text>.
-          </Text>
-        </>
-      )}
+  ) : (
+    <View style={[s.two, { paddingHorizontal: pad }, !wide && { flexDirection: "column", gap: 28 }]}>
+      <View style={wide ? { flex: 1.6, minWidth: 0 } : null}>
+        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Request dealer access</Text>
+        <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6, maxWidth: 520 }]}>
+          TradeAPP is for verified South African dealerships. We check every request before switching on access.
+        </Text>
+        <View style={s.steps}>
+          {STEPS.map(([title, line]) => (
+            <View key={title} style={s.step}>
+              <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{title}</Text>
+              <Text style={[TYPE.textSm, { color: C.sand }]}>{line}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+      <Panel style={wide ? { flex: 1, minWidth: 0, gap: 14, paddingBottom: 22 } : { gap: 14 }} testID="ra-form">
+        {pair(field("first_name", "First name", { autoComplete: "given-name" }), field("surname", "Surname", { autoComplete: "family-name" }))}
+        {field("dealership", "Dealership name", { placeholder: "As registered", autoComplete: "organization" })}
+        {pair(field("email", "Work email", { placeholder: "you@example.com", autoCapitalize: "none", keyboardType: "email-address" }),
+          field("mobile", "Mobile", { placeholder: "082 000 0000", keyboardType: "phone-pad", autoComplete: "tel" }))}
+        {pair(
+          <Labelled label="Province"><Select title="Province" value={f.province} options={PROVINCES} onChange={set("province")} testID="ra-province" /></Labelled>,
+          <Labelled label="Your role"><Select title="Your role" value={f.role} options={ROLES} onChange={set("role")} testID="ra-role" /></Labelled>,
+        )}
+        {field("referral_code", "Referral code (optional)", { autoCapitalize: "characters" })}
+        {error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="ra-error">{error}</Text> : null}
+        <Btn kind="primary" block label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy} testID="ra-send" />
+        <Text style={[TYPE.textSm, { color: C.sand }]}>
+          {"By requesting access you agree to the "}
+          <TextLink label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
+        </Text>
+      </Panel>
     </View>
   );
-  if (wide) {
-    return (
-      <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.wide}>
-        {info}{card}
-      </ScrollView>
-    );
-  }
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView contentContainerStyle={s.phone} keyboardShouldPersistTaps="handled">{info}{card}</ScrollView>
+    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
+      <PublicBar signedOut right={done ? <View /> : <Btn small label="Sign in" onPress={() => router.replace("/(auth)/login")} testID="ra-bar-signin" />} />
+      <ScrollView contentContainerStyle={{ paddingBottom: 48 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>
     </SafeAreaView>
   );
 }
@@ -128,13 +121,10 @@ export function RequestAccessRedesign() {
 }
 
 const s = StyleSheet.create({
-  wide: { flexGrow: 1, flexDirection: "row", alignItems: "flex-start", gap: 64, paddingVertical: 56, paddingHorizontal: 72, minHeight: 680,
-    width: "100%" },
-  phone: { padding: 20, paddingBottom: 32, gap: 28 },
-  card: { padding: 28, borderWidth: 1, borderRadius: 14, gap: 14 },
-  pair: { flexDirection: "row", gap: 12 },
+  two: { flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: 32 },
+  done: { paddingTop: 56, alignItems: "flex-start" },
+  pair: { flexDirection: "row", gap: 14 },
   half: { flex: 1, flexBasis: 0, minWidth: 0 },
-  step: { flexDirection: "row", gap: 14, paddingVertical: 14, borderBottomWidth: 1 },
-  num: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  tick: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center" },
+  steps: { gap: 14, marginTop: 22 },
+  step: { gap: 2, paddingLeft: 14, borderLeftWidth: 1, borderLeftColor: C.mist },
 });

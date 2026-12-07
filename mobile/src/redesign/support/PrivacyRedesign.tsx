@@ -1,16 +1,16 @@
 /**
- * Privacy policy (16, prototype #3c): "On this page" on the left, one section at a time on the right (the phone shows
- * them all in turn). The words are the repo's policy (docs/privacy-policy.md, via features/legal/privacyPolicy).
+ * Privacy policy (app.js vPrivacy, `.pol`): "On this page" in its own block on the left, the whole policy in an ink
+ * block on the right, scrolling on its own (the phone shows the policy as one page). A link in the list jumps to its
+ * section. The words are the repo's policy (docs/privacy-policy.md, via features/legal/privacyPolicy).
  */
-import React, { useState } from "react";
+import React, { useRef } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BLOCKS, type Block, LAST_UPDATED, tokenizeInline } from "@/src/features/legal/privacyPolicy";
 import { FontGate, useWide } from "../auth/parts";
-import { body, heading, mono } from "../fonts";
-import { useTokens } from "../tokens";
-import { Label } from "../ui";
+import { body, heading, TYPE } from "../fonts";
+import { C, LAYOUT, radius } from "../tokens";
 import { PublicBar } from "./PublicBar";
 
 type Section = { title: string; blocks: Block[] };
@@ -22,8 +22,12 @@ export const SECTIONS: Section[] = BLOCKS.reduce<Section[]>((out, b) => {
   return out;
 }, []);
 
+/** What comes before the first numbered heading (the effective and updated dates). */
+const OPENING: Section = { title: "", blocks: BLOCKS.slice(0, Math.max(0, BLOCKS.findIndex((b) => b.kind === "h2"))) };
+
+const P = [TYPE.textMd, { color: C.paper, maxWidth: 680 }];
+
 function Inline({ src, style }: { src: string; style: any }) {
-  const t = useTokens();
   return (
     <Text style={style}>
       {src.split("\n").map((line, li) => (
@@ -31,79 +35,84 @@ function Inline({ src, style }: { src: string; style: any }) {
           {li ? "\n" : null}
           {tokenizeInline(line.replace(/\s+$/, "")).map((x, i) =>
             x.kind === "bold" ? <Text key={i} style={body(700)}>{x.value}</Text>
-            : x.kind === "code" ? <Text key={i} style={mono}>{x.value}</Text>
-            : x.kind === "link" ? <Text key={i} style={{ textDecorationLine: "underline", color: t.accentLink }} onPress={() => Linking.openURL(x.value).catch(() => {})}>{x.value}</Text>
-            : <Text key={i}>{x.value}</Text>)}
+            : x.kind === "code" ? <Text key={i} style={{ fontFamily: heading(400).fontFamily, letterSpacing: 0.6 }}>{x.value}</Text>
+            : x.kind === "link" ? (
+              <Text key={i} accessibilityRole="link" style={{ color: C.white, textDecorationLine: "underline", textDecorationColor: C.fog }}
+                onPress={() => Linking.openURL(x.value).catch(() => {})}>{x.value}</Text>
+            ) : <Text key={i}>{x.value}</Text>)}
         </React.Fragment>
       ))}
     </Text>
   );
 }
 
-function SectionBody({ section }: { section: Section }) {
-  const t = useTokens();
-  const p = [body(400), { fontSize: 15, lineHeight: 24.75, color: t.text }];
+function SectionBody({ section, onLayout }: { section: Section; onLayout?: (y: number) => void }) {
   return (
-    <>
-      <Text style={[heading(600), { fontSize: 25, lineHeight: 28, letterSpacing: -0.375, marginTop: 14, color: t.text }]}>{section.title}</Text>
+    <View onLayout={(e) => onLayout?.(e.nativeEvent.layout.y)} style={{ gap: 8 }}>
+      {section.title ? <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white, marginTop: 24, marginBottom: 2 }]}>{section.title}</Text> : <View style={{ height: 6 }} />}
       {section.blocks.map((b, i) =>
-        b.kind === "h3" ? <Text key={i} style={[heading(600), { fontSize: 18, color: t.text }]}>{b.text}</Text>
-        : b.kind === "p" ? <Inline key={i} src={b.text} style={p} />
+        b.kind === "h3" ? <Text key={i} style={[TYPE.displaySm, { color: C.white, marginTop: 8 }]}>{b.text}</Text>
+        : b.kind === "p" ? <Inline key={i} src={b.text} style={P} />
         : b.kind === "ul" ? (
-          <View key={i} style={{ gap: 6 }}>
+          <View key={i} style={{ gap: 4, paddingLeft: 4 }}>
             {b.items.map((item, j) => (
               <View key={j} style={{ flexDirection: "row", gap: 10 }}>
-                <Text style={p}>•</Text>
-                <View style={{ flex: 1 }}><Inline src={item} style={p} /></View>
+                <Text style={P}>•</Text>
+                <View style={{ flex: 1 }}><Inline src={item} style={P} /></View>
               </View>
             ))}
           </View>
         ) : b.kind === "table" ? (
-          <View key={i} style={{ borderWidth: 1, borderColor: t.divider, borderRadius: 10, overflow: "hidden" }}>
+          <View key={i} style={{ marginVertical: 4 }}>
             {[b.headers, ...b.rows].map((row, r) => (
-              <View key={r} style={{ flexDirection: "row", borderTopWidth: r ? 1 : 0, borderTopColor: t.divider, backgroundColor: r ? "transparent" : t.surface }}>
+              <View key={r} style={s.tr}>
                 {row.map((cell, c) => (
-                  <View key={c} style={{ flex: 1, padding: 10 }}><Inline src={cell} style={[body(r ? 400 : 600), { fontSize: 13, lineHeight: 20, color: t.text }]} /></View>
+                  <View key={c} style={{ flex: 1, padding: 10 }}>
+                    <Inline src={cell} style={[r ? TYPE.textSm : [body(600), { fontSize: 14, lineHeight: 21 }], { color: r ? C.paper : C.sand }]} />
+                  </View>
                 ))}
               </View>
             ))}
           </View>
         ) : null)}
-    </>
+    </View>
   );
 }
 
 function Privacy() {
-  const t = useTokens();
   const wide = useWide();
-  const [cur, setCur] = useState(0);
+  const article = useRef<ScrollView>(null);
+  const at = useRef<number[]>([]);
   const head = (
     <>
-      <Text style={[heading(600), { fontSize: 42, lineHeight: 47.04, letterSpacing: -0.63, color: t.text }]}>Privacy policy</Text>
-      <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{`Last updated ${LAST_UPDATED} · POPIA compliant`}</Text>
+      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Privacy policy</Text>
+      <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{`Last updated ${LAST_UPDATED} · POPIA compliant`}</Text>
+      <SectionBody section={OPENING} />
     </>
   );
+  const sections = SECTIONS.map((sec, i) => <SectionBody key={sec.title} section={sec} onLayout={(y) => { at.current[i] = y; }} />);
   return (
-    <SafeAreaView edges={wide ? [] : ["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      <PublicBar back={{ label: "← Support", to: "/support" }} />
-      <ScrollView contentContainerStyle={[s.page, wide ? s.row : { padding: 16, paddingBottom: 32 }]}>
-        {wide ? (
-          <>
-            <View style={{ width: 260, gap: 2 }}>
-              <Label style={{ letterSpacing: 1.32, marginBottom: 8 }}>On this page</Label>
-              {SECTIONS.map((sec, i) => (
-                <Pressable key={sec.title} onPress={() => setCur(i)} testID={`privacy-nav-${i}`} accessibilityRole="button" accessibilityState={{ selected: i === cur }}
-                  style={[s.nav, { borderLeftColor: i === cur ? t.accent : "transparent", backgroundColor: i === cur ? t.selected : "transparent" }]}>
-                  <Text style={[body(400), { fontSize: 14, lineHeight: 21.7, color: t.text }]}>{sec.title}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={{ flex: 1, maxWidth: 680, gap: 14 }}>{head}<SectionBody section={SECTIONS[cur]} /></View>
-          </>
-        ) : (
-          <View style={{ gap: 14 }}>{head}{SECTIONS.map((sec) => <SectionBody key={sec.title} section={sec} />)}</View>
-        )}
-      </ScrollView>
+    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
+      <PublicBar />
+      {wide ? (
+        <View style={s.pol}>
+          <View style={s.nav} role="navigation" accessibilityLabel="On this page">
+            <Text style={[TYPE.textSm, { color: C.sand, marginHorizontal: 12, marginBottom: 8 }]}>On this page</Text>
+            {SECTIONS.map((sec, i) => (
+              <Pressable key={sec.title} onPress={() => article.current?.scrollTo({ y: Math.max(0, (at.current[i] ?? 0) - 8), animated: false })}
+                testID={`privacy-nav-${i}`} accessibilityRole="link"
+                style={({ hovered }: any) => [s.navLink, hovered && { backgroundColor: C.slate }]}>
+                {({ hovered }: any) => <Text style={[TYPE.textSm, { color: hovered ? C.white : C.sand }]}>{sec.title}</Text>}
+              </Pressable>
+            ))}
+          </View>
+          <ScrollView ref={article} style={s.policy} contentContainerStyle={{ paddingVertical: 28, paddingHorizontal: 32 }}>
+            {head}{sections}
+          </ScrollView>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingHorizontal: LAYOUT.gutter, paddingTop: 20, paddingBottom: 40 }}>{head}{sections}</ScrollView>
+      )}
     </SafeAreaView>
   );
 }
@@ -113,7 +122,9 @@ export function PrivacyRedesign() {
 }
 
 const s = StyleSheet.create({
-  page: { width: "100%" },
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 48, padding: 40 },
-  nav: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, borderLeftWidth: 2 },
+  pol: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 48, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: LAYOUT.pageBottom },
+  nav: { width: 240, gap: 2, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 10 },
+  navLink: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8 },
+  policy: { flex: 1, alignSelf: "stretch", maxWidth: 920, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block },
+  tr: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
 });
