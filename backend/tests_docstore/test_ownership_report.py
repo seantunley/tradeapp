@@ -402,10 +402,12 @@ def test_ordering_returns_no_vendor_acknowledgement_or_payload(monkeypatch, stor
 
 
 def test_a_stored_error_reaches_a_dealer_only_as_a_fixed_message():
-    from core.cover_view import REPORT_FAILED, ownership_report_view, vin_order_view
+    from core.cover_view import REPORT_FAILED, failed_message, ownership_report_view, vin_order_view
     view = ownership_report_view({"status": "failed", "error": "Kredo upstream said: boom at 10.0.0.1"})
-    order = vin_order_view({**ORDER, "status": "failed", "error": "CarTrust: boom"})
-    assert view["error"] == REPORT_FAILED and order["error"] == REPORT_FAILED
+    stored = {**ORDER, "status": "failed", "error": "CarTrust: boom"}
+    order = vin_order_view(stored)
+    assert view["error"] == REPORT_FAILED
+    assert order["error"] == failed_message(stored) and "boom" not in order["error"] and "CarTrust" not in order["error"]
 
 
 def test_identifiers_of_any_shape_are_hidden_and_vehicle_ones_kept():
