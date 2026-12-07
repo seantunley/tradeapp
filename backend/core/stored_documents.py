@@ -55,9 +55,13 @@ MAX_PDF_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_BYTES") or 10 * 1024 * 
 MAX_VERSIONS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_VERSIONS") or 5))
 # Every kind (valuation, profit, reconditioning, five report types) for the owner and one cover agent's view.
 MAX_PER_CAR = max(MAX_VERSIONS, int(os.environ.get("STORED_DOCUMENTS_MAX_PER_CAR") or MAX_VERSIONS * 8 * 2))
+MAX_CAR_BYTES = max(MAX_PDF_BYTES, int(os.environ.get("STORED_DOCUMENTS_MAX_CAR_BYTES") or 50 * 1024 * 1024))
+MAX_TOTAL_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_TOTAL_BYTES") or 2 * 1024 * 1024 * 1024)  # every car
 MAX_BUILDS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_BUILDS") or 4))
-ADMISSION_WAIT = 30  # seconds a download waits for a build slot before 503
-BUILD_TIMEOUT = 120  # seconds: a stuck build doesn't hold its key's lock forever
+MAX_WAITING = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_WAITING") or MAX_BUILDS * 4))  # queued for a slot
+ADMISSION_WAIT = 30  # seconds a download waits for a build slot, or for its key's build, before 503
+BUILD_TIMEOUT = 120  # seconds a caller waits for a build before 503 (the build itself keeps its slot until it ends)
+PRUNE_BATCH = 200    # rows read and deleted at a time by prune
 BUSY = "Many documents are being prepared right now. Please try again in a minute."
 CHANGED = "This vehicle changed while its document was being prepared. Please download it again."
 
@@ -73,8 +77,9 @@ BUILDER_CODE = hashlib.sha256(b"".join(p.read_bytes() for p in sorted([
 # waits for the first's stored copy. The app runs as one process; with several, they'd each build once, and the
 # submission's row lock in _commit still keeps versions consistent (no duplicates, every served PDF stored).
 _locks: "weakref.WeakValueDictionary[tuple, asyncio.Lock]" = weakref.WeakValueDictionary()
-# The build slots, per event loop (the app runs one; tests start one per test). ponytail: per process, like _locks.
-_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+# The build slots and how many wait for one, per event loop (the app runs one; tests start one per test).
+# ponytail: per process, like _locks.
+_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = weakref.WeakKeyDictionary()
 # Read inside _commit's transaction (the recheck): their tables made before it takes its connection.
 _TX_COLLECTIONS = ("users", "dealerships", "dealer_groups", "submissions", "stored_documents", "report_orders",
                    "cover_offers", "vin_report_orders")
@@ -129,16 +134,34 @@ async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Call
     stored_fp = f"{fp}:{BUILDER_CODE}"
     where = {"submission_id": sub_id, "kind": kind, "audience": audience}
     lock = _locks.setdefault((sub_id, kind, audience), asyncio.Lock())
-    async with lock:
+    try:  # a second download of the same PDF waits for the first's copy, but not for ever
+        await asyncio.wait_for(lock.acquire(), ADMISSION_WAIT)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, BUSY) from None
+    try:
         _, pdf = await _matching(where, stored_fp)
         if pdf is None:
             pdf = await _build(build)
-            if len(pdf) <= MAX_PDF_BYTES:
+            if len(pdf) > MAX_PDF_BYTES:
+                logger.warning("stored_documents: %s for %s is %d bytes, over the %d limit; served without storing",
+                               kind, sub_id, len(pdf), MAX_PDF_BYTES)
+            elif not await _room_for(len(pdf)):
+                logger.error("stored_documents: the %d-byte total for stored PDFs is reached; %s for %s served "
+                             "without storing", MAX_TOTAL_BYTES, kind, sub_id)
+            else:
                 return await _commit(where, stored_fp, pdf, key, requested_by, recheck)
-            logger.warning("stored_documents: %s for %s is %d bytes, over the %d limit; served without storing",
-                           kind, sub_id, len(pdf), MAX_PDF_BYTES)
-        await _still_current(key, requested_by, recheck)  # a stored copy, or one too big to store
+        await _still_current(key, requested_by, recheck)  # a stored copy, or one not stored
         return pdf
+    finally:
+        lock.release()
+
+
+async def _room_for(size: int) -> bool:
+    """Is there room for `size` more bytes under MAX_TOTAL_BYTES, across every car? ponytail: reads every row's size
+    (the projection is applied in Postgres, so only the numbers leave the database); a running total kept in one
+    row when the table grows large."""
+    rows = await db.stored_documents.find({}, {"_id": 0, "size_bytes": 1}).to_list(None)
+    return sum(int(r.get("size_bytes") or 0) for r in rows) + size <= MAX_TOTAL_BYTES
 
 
 async def _still_current(key: tuple, requested_by: dict, recheck: Recheck) -> None:
@@ -148,16 +171,46 @@ async def _still_current(key: tuple, requested_by: dict, recheck: Recheck) -> No
 
 
 async def _build(build: Callable[[], Awaitable[bytes]]) -> bytes:
-    """One build, once a slot is free (at most MAX_BUILDS at once), and no longer than BUILD_TIMEOUT."""
-    slots = _slots.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(MAX_BUILDS))
+    """One build, once a slot is free: at most MAX_BUILDS run at once and at most MAX_WAITING wait for a slot (more,
+    or no slot within ADMISSION_WAIT: 503). The build runs as its own task, shielded from the caller: a caller that
+    times out (BUILD_TIMEOUT: 503) or goes away leaves it running, and its slot is held until the build really ends,
+    worker threads included (a builder's asyncio.to_thread can't be stopped), so timeouts and disconnects can never
+    start more than MAX_BUILDS at once. A late failure is collected, never left unretrieved (review of #430)."""
+    state = _slots.setdefault(asyncio.get_running_loop(), {"sem": asyncio.Semaphore(MAX_BUILDS), "waiting": 0})
+    sem = state["sem"]
+    if state["waiting"] >= MAX_WAITING:
+        raise HTTPException(503, BUSY)
+    state["waiting"] += 1
     try:
-        await asyncio.wait_for(slots.acquire(), ADMISSION_WAIT)
+        await asyncio.wait_for(sem.acquire(), ADMISSION_WAIT)
     except asyncio.TimeoutError:
         raise HTTPException(503, BUSY) from None
-    try:
-        return await asyncio.wait_for(build(), BUILD_TIMEOUT)
     finally:
-        slots.release()
+        state["waiting"] -= 1
+    try:
+        task = asyncio.ensure_future(build())
+    except BaseException:
+        sem.release()
+        raise
+
+    abandoned = []  # set while the build still runs, when its caller timed out or went away
+
+    def done(t: asyncio.Future) -> None:
+        sem.release()
+        failed = None if t.cancelled() else t.exception()  # always retrieved: never "exception was never retrieved"
+        if failed is not None and abandoned:
+            logger.warning("stored_documents: a build failed after its caller had gone (%s)", type(failed).__name__)
+    task.add_done_callback(done)
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), BUILD_TIMEOUT)
+    except asyncio.TimeoutError:
+        abandoned.append(True)
+        logger.warning("stored_documents: a build passed %ss; the caller gets 503, the build keeps its slot until it "
+                       "ends", BUILD_TIMEOUT)
+        raise HTTPException(503, BUSY) from None
+    except asyncio.CancelledError:
+        abandoned.append(True)  # the caller went away: the shielded build runs on and frees its slot when it ends
+        raise
 
 
 async def _commit(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dict, recheck: Recheck) -> bytes:
@@ -187,18 +240,27 @@ async def _commit(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: di
 
 
 async def prune(sub_id: str) -> None:
-    """Keep this car's newest MAX_VERSIONS per kind and audience, and its newest MAX_PER_CAR in all; delete the rest
-    permanently. Called after every store and every restore from the trash."""
-    rows = await db.stored_documents.find(
-        {"submission_id": sub_id}, {"_id": 0, "id": 1, "kind": 1, "audience": 1, "version": 1, "created_at": 1},
-    ).to_list(None)
-    rows.sort(key=lambda r: (r.get("created_at") or "", r.get("version") or 0), reverse=True)  # newest first
-    per_key, kept, drop = Counter(), 0, []
-    for r in rows:
-        per_key[(r.get("kind"), r.get("audience"))] += 1
-        if per_key[(r.get("kind"), r.get("audience"))] > MAX_VERSIONS or kept >= MAX_PER_CAR:
-            drop.append(r["id"])
-        else:
-            kept += 1
-    if drop:
-        await db.stored_documents.delete_many({"id": {"$in": drop}})
+    """Keep this car's newest MAX_VERSIONS per kind and audience, at most MAX_PER_CAR in all and MAX_CAR_BYTES in all
+    (the newest copy is always kept); delete the rest permanently. Called after every store and every restore from
+    the trash. Bounded however many rows an older car has: it reads only the rows it may keep plus one batch, and
+    deletes a batch at a time, until nothing is left to drop."""
+    while True:
+        rows = await db.stored_documents.find(
+            {"submission_id": sub_id},
+            {"_id": 0, "id": 1, "kind": 1, "audience": 1, "version": 1, "created_at": 1, "size_bytes": 1},
+            sort=[("created_at", -1), ("version", -1)], limit=MAX_PER_CAR + PRUNE_BATCH,  # newest first
+        ).to_list(None)
+        per_key, kept, kept_bytes, drop = Counter(), 0, 0, []
+        for r in rows:
+            size = int(r.get("size_bytes") or 0)
+            per_key[(r.get("kind"), r.get("audience"))] += 1
+            if per_key[(r.get("kind"), r.get("audience"))] > MAX_VERSIONS or kept >= MAX_PER_CAR \
+                    or (kept and kept_bytes + size > MAX_CAR_BYTES):
+                drop.append(r["id"])
+            else:
+                kept += 1
+                kept_bytes += size
+        for i in range(0, len(drop), PRUNE_BATCH):
+            await db.stored_documents.delete_many({"id": {"$in": drop[i:i + PRUNE_BATCH]}})
+        if not drop or len(rows) < MAX_PER_CAR + PRUNE_BATCH:
+            return

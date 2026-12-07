@@ -1,6 +1,7 @@
 """Passwords, sign-in tokens, the current user and the permission checks (admin, manager, cover agent)."""
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -231,9 +232,10 @@ async def reload_user(user: dict) -> dict:
     account, its home dealership, the session, the second factor, the group's reach), for work that must not act on
     what was read when the request began: a stored PDF before it is served (core/stored_documents). Raises as
     signing in would."""
-    acting = "all" if user.get("view_all") else user.get("dealership_id") if user.get("dealership_ids") else None
-    return await _user_for_claims({**(user.get("_session") or {}), "sub": user.get("id")}, acting,
-                                  bool(user.get("_writing")))
+    claims = user.get("_session") or {}
+    if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] <= time.time():  # ran out while waiting
+        raise HTTPException(401, "Token expired")
+    return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
 
 
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
@@ -262,9 +264,12 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
-    # The claims reload_user checks again (the session's binding, how it signed in, and whether it is a download grant).
+    # The validated claims reload_user checks again: the session's binding, how it signed in, whether it is a download
+    # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
+    # returned (routes/auth.py drops "_" keys) nor audited.
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
-                        "amr": decoded.get("amr"), "typ": decoded.get("typ")}
+                        "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
+                        "path": decoded.get("path"), "acting": acting, "writing": writing}
     return user
 
 

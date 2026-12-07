@@ -527,3 +527,29 @@ def test_per_car_quota_and_restore_never_exceed_the_bounds(monkeypatch, on):
     assert per_kind == [("valuation", 2), ("valuation", 3)]
     assert per_car == [("profit", 1), ("profit", 2), ("valuation", 3)]
     assert back == 200 and restored == [("profit", 2)]                      # a restore never brings back more
+
+
+def test_stored_bytes_are_bounded_per_car_and_in_all(monkeypatch, on):
+    """Review of #430: a byte limit per car (the newest copy always kept) and in all; past the total, a PDF is
+    served as built and not stored."""
+    from core import stored_documents as sd
+    same_user(monkeypatch)
+    monkeypatch.setattr(sd, "MAX_CAR_BYTES", 20)                            # one of these small PDFs fits, two don't
+
+    async def store(kind, fp):
+        async def build():
+            return f"%PDF-{kind}-{fp}".encode()
+        return await sd.stored_pdf("sub-b", kind, "owner", fp, build, requested_by={"id": "ub", "role": "dealer"},
+                                   recheck=unchanged("owner", fp))
+
+    async def scenario(api, tokens, db):
+        await store("valuation", "1")
+        await store("profit", "1")
+        per_car = sorted(r["kind"] for r in await rows(db))
+        monkeypatch.setattr(sd, "MAX_TOTAL_BYTES", 1)                       # no room left anywhere
+        served = await store("valuation", "2")
+        return per_car, served, sorted((r["kind"], r["version"]) for r in await rows(db))
+
+    per_car, served, after = run(monkeypatch, scenario)
+    assert per_car == ["profit"]                                            # the older copy went
+    assert served == b"%PDF-valuation-2" and after == [("profit", 1)]       # served, not stored
