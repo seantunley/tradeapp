@@ -25,6 +25,7 @@ import { spacing } from "@/src/theme";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import OwnerTimelineModal from "@/src/components/vehicle/OwnerTimelineModal";
 import type { Submission, ReportOrder } from "@/src/types/vehicle";
+import { withoutSource } from "@/src/utils/dataSources";
 
 export type CartrustState = {
   status: "pending" | "completed" | "failed" | string;
@@ -415,10 +416,10 @@ export function VinLinkedReportsCard({
                     ) : (
                       <Text style={styles.reportStatusMeta}>
                         {cartrust.status === "pending"
-                          ? "Kredo is preparing your report…"
+                          ? "Preparing your report…"
                           : cartrust.status === "completed"
                             ? "Ready to view"
-                            : (cartrust.error || "Please try again")}
+                            : withoutSource(cartrust.error, "Please try again")}
                       </Text>
                     )}
                   </View>
@@ -472,8 +473,8 @@ export function VinLinkedReportsCard({
             <Text style={styles.vinRequiredTitle}>License disk required</Text>
             <Text style={styles.vinRequiredHint}>
               The VIN-Linked report requires you to capture the license
-              disk. Scan it to unlock Lightstone, Kredo accident history,
-              CarTrust and factory-option reports. Won&apos;t create a
+              disk. Scan it to unlock the accident history, ownership
+              and factory-option reports. Won&apos;t create a
               new valuation.
             </Text>
             {!isAdmin && !isCoverMode ? (

@@ -41,6 +41,8 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 # service modules remain on disk so the integration can be re-enabled
 # by restoring both the imports and the matching catalog entries.
 from services.outvin_client import (
+    NOT_SET_UP as OUTVIN_NOT_SET_UP,
+    configured as outvin_configured,
     fetch_outvin_spec,
     is_outvin_supported_make,
     OUTVIN_SUPPORTED_MAKES,
@@ -52,6 +54,7 @@ from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 # at the bottom of `server.py` once all these names are defined.
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
+from core.cover_view import vin_order_view
 from core.db import db
 from core.util import now_utc
 
@@ -80,20 +83,21 @@ REPORT_CATALOG: list[dict[str, Any]] = [
     {
         "id": "vin_history",
         "label": "Accident & Claim History",
-        "blurb": "Kredo VIN-based accident and insurance claim history.",
+        # Blurbs are shown to dealers: what the report holds, never who supplies it (owner, 5 December 2026).
+        "blurb": "VIN-based accident and insurance claim history.",
         "supports": lambda make: True,
     },
     {
         "id": "kredo_service_history",
         "label": "Service History",
-        "blurb": "Kredo Service History (via /vehicle/outvin) — ownership, maintenance and OEM spec records.",
+        "blurb": "Ownership, maintenance and factory specification records.",
         # Service History is VIN-based across all SA-registered makes.
         "supports": lambda make: True,
     },
     {
         "id": "outvin",
         "label": "OEM Spec Decode",
-        "blurb": "Outvin multi-make OEM datacard — supports 30+ marques.",
+        "blurb": "Factory specification and options decoded from the VIN, for 30+ makes.",
         "supports": is_outvin_supported_make,
     },
     {
@@ -235,6 +239,8 @@ async def order_vin_report(
         logger.exception("vin_reports: could not check whether %s covers make=%s", payload.report_type, make)
         raise HTTPException(500, f"TradeAPP couldn't check whether {entry['label']} is available for {make} vehicles. "
                                  "Nothing was ordered or charged. Try again.")
+    if entry["id"] == "outvin" and not outvin_configured():  # no account on this server: say so, order nothing (#368)
+        raise HTTPException(503, OUTVIN_NOT_SET_UP)
 
     order_id = str(uuid.uuid4())
     now = now_utc()
@@ -270,7 +276,7 @@ async def order_vin_report(
     if replay:
         if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
             raise HTTPException(409, "This request was already used for a different report.")
-        return {"order": replay, "async_pending": replay.get("status") == "pending", "replayed": True}
+        return {"order": _for(current, replay), "async_pending": replay.get("status") == "pending", "replayed": True}
 
     # Dispatch to the appropriate vendor.
     result: Optional[dict[str, Any]] = None
@@ -301,10 +307,10 @@ async def order_vin_report(
             # /api/kredo/cartrust/callback fill in the PDF once ready.
             reg = (payload.registration_number or "").strip().upper().replace(" ", "")
             if len(reg) < 4:
-                raise HTTPException(400, "Registration number is required to order a CarTrust report.")
+                raise HTTPException(400, "Registration number is required to order an ownership report.")
             mileage_val = int(payload.mileage or 0)
             if mileage_val <= 0:
-                raise HTTPException(400, "A valid mileage (km) is required to order a CarTrust report.")
+                raise HTTPException(400, "A valid mileage (km) is required to order an ownership report.")
             condition = (payload.vehicle_condition or "Used").strip() or "Used"
 
             # Build a friendly requester profile from whatever the caller
@@ -378,7 +384,7 @@ async def order_vin_report(
         error = str(getattr(e, "detail", e))
     except Exception as e:  # pragma: no cover — vendor edge cases
         logger.exception("vin_reports: vendor call failed for %s / %s", entry["id"], vin)
-        error = f"{type(e).__name__}: {e}"
+        error = "The report couldn't be completed just now. Try again later."
 
     if error is not None:
         await db.vin_report_orders.update_one(
@@ -397,7 +403,7 @@ async def order_vin_report(
     # will flip it to `completed` (PDF stamped there).
     if is_async_pending:
         row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
-        return {"order": row, "async_pending": True}
+        return {"order": _for(current, row), "async_pending": True}
 
     # Some vendors return empty payloads for VINs they don't have —
     # treat those as failed. Bimmervin /
@@ -444,7 +450,13 @@ async def order_vin_report(
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
 
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
-    return {"order": row}
+    return {"order": _for(current, row)}
+
+
+def _for(current: dict, row: Any) -> Any:
+    """An order as the caller may see it: a dealer's ownership report order without the vendor's PDF, callback,
+    links or acknowledgement (core.cover_view.vin_order_view, #390 review); admins see the row as stored."""
+    return row if current.get("role") == "admin" else vin_order_view(row)
 
 
 # ---------------------------------------------------------------------------
@@ -464,7 +476,7 @@ async def my_orders(
     if current.get("role") != "admin":
         q["user_id"] = current["id"]
     cursor = db.vin_report_orders.find(q, {"_id": 0}).sort("ordered_at", -1).limit(limit)
-    return {"orders": [r async for r in cursor]}
+    return {"orders": [_for(current, r) async for r in cursor]}
 
 
 @router.get("/vin-reports/request/{request_id}")
@@ -475,7 +487,7 @@ async def order_by_request(request_id: str, current: dict = Depends(get_current_
                                               {"_id": 0, "result_data": 0})
     if not row:
         raise HTTPException(404, "No order for this request")
-    return {"order": row}
+    return {"order": _for(current, row)}
 
 
 # ---------------------------------------------------------------------------
@@ -491,7 +503,7 @@ async def get_order(
         raise HTTPException(404, "Order not found")
     if current.get("role") != "admin" and row.get("user_id") != current["id"]:
         raise HTTPException(403, "You cannot access this order")
-    return {"order": row}
+    return {"order": _for(current, row)}
 
 
 # ---------------------------------------------------------------------------
@@ -499,12 +511,14 @@ async def get_order(
 # ---------------------------------------------------------------------------
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
+from routes.cartrust_reports import NO_STORE, REPORT_KEY, ownership_report_pdf, recheck_after_render
 from core.vin import clean_vin
 
 
 @router.get("/vin-reports/{order_id}/pdf")
 async def get_order_pdf(
     order_id: str,
+    original: bool = False,
     current: dict = Depends(get_user_flexible),
 ):
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
@@ -515,25 +529,27 @@ async def get_order_pdf(
     if (row.get("status") or "") != "completed":
         raise HTTPException(400, "Report is not ready yet.")
 
-    # CarTrust is a vendor-hosted PDF — Kredo delivers a fully-formatted
-    # NaTIS report we cannot recreate. Serve those bytes directly rather
-    # than the local ReportLab builder.
+    # The ownership report: always TradeAPP's own render of the stored vendor PDF and JSON, never the vendor's
+    # branded PDF (#390). An admin may open the original with ?original=1. No submission, so no tyre estimate or
+    # recalls.
     if row.get("report_type") == "kredo_cartrust":
-        rd = row.get("result_data") or {}
-        pdf_b64 = rd.get("pdf_b64")
-        if pdf_b64:
-            import base64 as _b64
-            try:
-                pdf_bytes = _b64.b64decode(pdf_b64)
-            except Exception as e:
-                raise HTTPException(500, "Failed to decode the report PDF.") from None
-            fn = f"cartrust_{row.get('vin') or order_id[:8]}.pdf"
-            return Response(
-                content=pdf_bytes,
-                media_type="application/pdf",
-                headers={"Content-Disposition": f'inline; filename="{fn}"'},
-            )
-        raise HTTPException(500, "CarTrust PDF is not available on this order.")
+        admin = current.get("role") == "admin"
+        pdf_bytes = await ownership_report_pdf(
+            row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
+            original=original and admin)
+        # The render can take a while: the caller, the order and its report are read again (admins too).
+        again = await db.vin_report_orders.find_one({"id": order_id}, {
+            "_id": 0, "user_id": 1, **{f"result_data.{k}": 1 for k in REPORT_KEY}})
+
+        async def may(fresh: dict) -> bool:
+            return bool(again) and again.get("user_id") == fresh.get("id")
+        await recheck_after_render(current, admin, may, row.get("result_data"), (again or {}).get("result_data"))
+        fn = f"ownership-report_{row.get('vin') or order_id[:8]}.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{fn}"', **NO_STORE},
+        )
 
     try:
         pdf_bytes = await asyncio.to_thread(_build_vin_report_pdf, row)

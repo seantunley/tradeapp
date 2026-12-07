@@ -10,12 +10,19 @@ from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.deals import _compute_deal_profit, compute_bucket
-from core.pdf_support import _fmt_zar, _pdf_http, _prefetch_pdf_images
+from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
+from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from pdf_documents.profit import _build_profit_pdf
 
 router = APIRouter()
+# Bump when the builder changes what it renders, so stored copies from older code are rebuilt (#383). The valuation
+# PDF's is core.pdf_support.VALUATION_PDF_VERSION.
+PROFIT_PDF_VERSION = "2026-12-07"
+RECONDITIONING_PDF_VERSION = "2026-12-07"
+# Stored PDFs (core/stored_documents) are private to the caller: never kept by a browser or proxy cache.
+PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 
 
 @router.get("/submissions/{sub_id}/profit-analysis.pdf")
@@ -29,15 +36,20 @@ async def download_profit_analysis_pdf(
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
-    if current.get("role") != "admin":
-        if not await owns(current, sub):
-            raise HTTPException(403, "Not authorized")
+    async def allowed(s: dict) -> bool:
+        return current.get("role") == "admin" or await owns(current, s)
+
+    if not await allowed(sub):
+        raise HTTPException(403, "Not authorized")
     deal = sub.get("deal") or {}
     profit = _compute_deal_profit(deal)
     if profit.get("profit_zar") is None:
         raise HTTPException(400, "Enter the purchase, recon and sale figures first.")
-    try:
-        pdf_bytes = await _build_profit_pdf(sub, deal)
+    try:  # stored and reused like the valuation (#383)
+        pdf_bytes = await stored_pdf(sub_id, "profit", "owner", fingerprint(PROFIT_PDF_VERSION, sub=sub, deal=deal),
+                                     lambda: _build_profit_pdf(sub, deal), requested_by=current, allowed=allowed)
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Profit PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
@@ -45,7 +57,7 @@ async def download_profit_analysis_pdf(
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={"Content-Disposition": f'inline; filename="{filename}"', **PDF_HEADERS},
     )
 
 
@@ -83,15 +95,30 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
         {"_id": 0},
     ).sort("created_at", -1).to_list(50)
 
-    # Always built fresh: PDFs aren't stored (nothing is stored), and a legacy `pdf_cache_url` (an externally
-    # hosted copy from before) is never followed.
+    # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned (#383): the latest copy is served while
+    # nothing it was built from has changed, otherwise a new version is built and kept beside it. A legacy `pdf_cache_url` (an externally hosted
+    # copy from before) is never followed.
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # never print an AI result whose inputs changed since it was made
+    # The submitter's and dealership's details the PDF prints (pdf_valuation/vehicle.py), read once: the fingerprint
+    # and the builder get the same records, so a stored copy always matches its fingerprint.
+    submitter_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
+    submitter = submitter_id and await db.users.find_one(
+        {"id": submitter_id}, {"_id": 0, "email": 1, "dealer_info": 1, "profile_pic": 1, "role": 1})
+    dealership = sub.get("dealership_id") and await db.dealerships.find_one(
+        {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1})
+    submitter, dealership = submitter or {}, dealership or {}
+    fp = _compute_valuation_pdf_etag(sub, reports, cover_offers, expired=expired, submitter=submitter, dealership=dealership)
 
     try:
-        pdf_bytes = await _build_valuation_pdf(
-            sub, reports, expired=expired, cover_offers=cover_offers,
+        pdf_bytes = await stored_pdf(
+            sub_id, "valuation", "owner", fp,
+            lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_offers=cover_offers,
+                                         submitter=submitter, dealership=dealership),
+            requested_by=current, allowed=lambda s: owns(current, s),
         )
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
@@ -103,7 +130,7 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={"Content-Disposition": f'inline; filename="{filename}"', **PDF_HEADERS},
     )
 
 
@@ -134,8 +161,12 @@ async def download_reconditioning_pdf(sub_id: str, current: dict = Depends(get_u
             "Reconditioning sheet is available only after the deal has been marked as done.",
         )
 
-    try:
-        pdf_bytes = await _build_reconditioning_pdf(sub)
+    try:  # stored and reused like the valuation (#383)
+        pdf_bytes = await stored_pdf(sub_id, "reconditioning", "owner", fingerprint(RECONDITIONING_PDF_VERSION, sub=sub),
+                                     lambda: _build_reconditioning_pdf(sub), requested_by=current,
+                                     allowed=lambda s: owns(current, s))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Reconditioning PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
@@ -144,5 +175,5 @@ async def download_reconditioning_pdf(sub_id: str, current: dict = Depends(get_u
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={"Content-Disposition": f'inline; filename="{filename}"', **PDF_HEADERS},
     )

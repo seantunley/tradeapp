@@ -25,7 +25,7 @@ import CoverPlacementBar from "@/src/components/vehicle/CoverPlacementBar";
 import MileageIndicator from "@/src/components/vehicle/MileageIndicator";
 import AssignSuppliersModal from "@/src/components/vehicle/modals/AssignSuppliersModal";
 import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
-import { PriceModal, DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
+import { DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
 import { apiFetch } from "@/src/api";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
 import PhotoCarousel from "@/src/components/PhotoCarousel";

@@ -1,6 +1,6 @@
 /**
  * "Your cover" (#6c right column, #6d bottom bar): where the number sits against the TransUnion values, the input,
- * −5k / −1k / +1k / +5k, the terms (owner's decision: Subject to view or Firm, chosen here), Give cover and Decline.
+ * −5k / −1k / +1k / +5k, Give cover and Decline. No terms choice (#335).
  */
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -8,11 +8,10 @@ import { StyleSheet, Text, View } from "react-native";
 import { parseRand, rand, randK } from "../format";
 import { body, heading } from "../fonts";
 import { useTokens } from "../tokens";
-import { Btn, Card, Field, Label, Seg } from "../ui";
-import type { CarDetail, Terms } from "./useCarDetail";
+import { Btn, Card, Field, Label } from "../ui";
+import type { CarDetail } from "./useCarDetail";
 
 const ADJ: [string, number][] = [["−5k", -5000], ["−1k", -1000], ["+1k", 1000], ["+5k", 5000]];
-const TERMS = [{ key: "subject_to_view", label: "Subject to view" }, { key: "firm", label: "Firm" }];
 
 /** The value band: TransUnion trade ±5% (one trade value, not a range), retail as a dashed line, your cover a diamond. */
 function Band({ trade, retail, val }: { trade: number | null; retail: number | null; val: number | null }) {
@@ -49,14 +48,12 @@ export function CoverBox({ d, label, onGive, onDecline, compact }: {
       {ADJ.map(([l, n]) => <Btn key={l} label={l} onPress={() => d.adjust(n)} style={[{ flex: 1 }, compact && { minHeight: 40 }]} />)}
     </View>
   );
-  const terms = <Seg size={14} options={TERMS} value={d.terms} onChange={(k) => d.setTerms(k as Terms)} testID="cover-terms" />;
   if (compact) {
     return (
       <View style={[s.bar, { borderTopColor: t.divider, backgroundColor: t.bg }]}>
         <View style={s.barHead}><Label>Your cover</Label><Text style={[body(400), { fontSize: 12, color: t.muted }]}>{d.hint}</Text></View>
         {input}
         {adj}
-        {terms}
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Btn label="Decline" onPress={onDecline} disabled={d.busy} style={{ width: 110, minHeight: 50 }} testID="cover-decline" />
           <Btn kind="primary" size={16} label={label} onPress={onGive} disabled={!d.val || d.busy} style={{ flex: 1, minHeight: 50 }} testID="cover-give" />
@@ -70,7 +67,6 @@ export function CoverBox({ d, label, onGive, onDecline, compact }: {
       <Band trade={sub?.tu_values_trade ?? null} retail={sub?.tu_values_retail ?? null} val={d.val} />
       {input}
       {adj}
-      {terms}
       <Btn kind="primary" size={16} label={label} onPress={onGive} disabled={!d.val || d.busy} style={{ paddingVertical: 12 }} testID="cover-give" />
       <Btn label="Decline this car" onPress={onDecline} disabled={d.busy} testID="cover-decline" />
       <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: t.mode === "dark" ? "rgba(244,244,242,0.55)" : "rgba(12,12,12,0.55)" }]}>

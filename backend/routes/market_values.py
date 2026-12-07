@@ -17,6 +17,7 @@ from core.tenancy import owns
 from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
 from core.vin import clean_vin
+from services import tu_valuation
 
 router = APIRouter()
 
@@ -144,6 +145,15 @@ def _extract_vin_from_submission(sub: dict) -> Optional[str]:
 async def fetch_tu_values(
     payload: TUValuesRequest, current: dict = Depends(get_current_user)
 ):
+    """A pre-submit lookup (#331) runs one at a time per person, dealership and car, so two identical requests
+    (two tabs, a double tap) can't both pay: the second finds the first's quote (services/tu_valuation)."""
+    if payload.submission_id:
+        return await _fetch_tu_values(payload, current)
+    async with tu_valuation.lookup_lock(current.get("id"), current.get("dealership_id"), payload):
+        return await _fetch_tu_values(payload, current)
+
+
+async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
     """Fetch TransUnion trade + retail values via Kredo's TU Values
     passthrough. Preferred form:
         { "submission_id": "<uuid>" }
@@ -226,6 +236,20 @@ async def fetch_tu_values(
     condition = (payload.condition or "G").strip().upper() or "G"
     if condition not in ("G", "F", "P"):
         condition = "G"
+
+    if sub is None:
+        # A pre-submit lookup (#331): the same car asked again by the same person and dealership, within the quote's
+        # life, gets the lookup already paid for; and each person has an hourly cap on fresh (paid) lookups.
+        canonical = {"user_id": current.get("id"), "dealership_id": current.get("dealership_id"), "vin": vin,
+                     "plate": reg, "mileage": mileage, "manufacture_year": manufacture_year, "condition": condition,
+                     "guide_year": payload.guide_year, "guide_month": payload.guide_month}
+        reused = await tu_valuation.recent_quote(canonical)
+        if reused:
+            return {**{k: reused.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
+                                                   "result_description", "make", "model", "derivative", "year")},
+                    "raw": None, "source": "kredo-tu-values", "fetched_at": reused.get("fetched_at"),
+                    "quote_id": reused["id"], "dealership_id": reused.get("dealership_id"), "reused": True}
+    await tu_valuation.charge_lookup(current.get("id"))  # every fresh (paid) lookup, the detail refresh too
 
     kredo = get_kredo_client()
     try:
@@ -400,6 +424,7 @@ async def fetch_tu_values(
     # value checks that need an audit trail (Dave Feb 2026). Vehicle-
     # detail refreshes already persist on the submission doc, so we
     # skip those to keep the audit collection clean.
+    quote_id: Optional[str] = None
     if sub is None:
         try:
             dealer_info = (current.get("dealer_info") or {})
@@ -412,14 +437,22 @@ async def fetch_tu_values(
                 or current.get("email")
                 or None
             )
+            log_id = str(uuid.uuid4())
             await db.tu_lookup_log.insert_one({
-                "id": str(uuid.uuid4()),
+                "id": log_id,
                 "user_id": current.get("id"),
                 "user_email": current.get("email"),
                 "user_name": user_name,
                 "dealership_id": current.get("dealership_id"),
                 "vin": vin,
                 "plate": reg,
+                # The lookup's canonical inputs: a submission's quote must match them (services/tu_valuation.py, #331).
+                "mileage": mileage,
+                "manufacture_year": manufacture_year,
+                "condition": condition,
+                "guide_year": payload.guide_year,
+                "guide_month": payload.guide_month,
+                "fetched_at": fetched_at,
                 "timestamp": datetime.now(timezone.utc),
                 "result_code": result_code,
                 "result_description": result_description,
@@ -433,8 +466,11 @@ async def fetch_tu_values(
                 "derivative": catalogue_derivative,
                 "source": "tu-values-guide",
             })
-        except Exception:
-            logger.exception("tu_lookup_log write failed vin=%s reg=%s", vin, reg)
+            quote_id = log_id  # submitting with it values the car at this trade value (#331)
+        except Exception as e:
+            # No recorded quote, no value shown: the dealer would accept a value the submission can't carry (#331).
+            logger.error("tu_lookup_log write failed (%s): the lookup is refused rather than shown", type(e).__name__)
+            raise HTTPException(503, "Couldn't record the TransUnion lookup just now. Try again in a moment.") from None
 
     return {
         "trade": trade,
@@ -450,4 +486,6 @@ async def fetch_tu_values(
         "raw": data,
         "source": "kredo-tu-values",
         "fetched_at": fetched_at,
+        "quote_id": quote_id,
+        "dealership_id": current.get("dealership_id") if quote_id else None,  # the quote's dealership (#331)
     }

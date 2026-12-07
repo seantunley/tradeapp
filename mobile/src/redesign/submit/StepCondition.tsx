@@ -1,6 +1,6 @@
 /** Step 3 Condition & photos (#5a-3): Overall, the four areas, the six photos, paint work and accident damage. */
 import React from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ACCIDENT_DAMAGE_OPTIONS, PAINT_QUALITY_OPTIONS, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -62,11 +62,24 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
       <Box label={`Photos · ${taken} of 6 photos`}>
         <Grid cols={cols === 1 ? 3 : 6} gap={8}>
           {PHOTO_ORDER.map(({ key }) => {
-            const on = !!vm.photos[key];
+            const uri = vm.photos[key];
+            if (uri) {
+              // A taken photo shows itself (owner, 5 December 2026), its name on a strip and a tick; tap to replace it.
+              return (
+                <Pressable key={key} onPress={() => vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
+                  accessibilityLabel={`${PHOTO_LABEL[key]} photo, tap to replace`} style={[s.slot, s.taken, { borderColor: t.text }]}>
+                  <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" testID={`photo-preview-${key}`} />
+                  <View style={s.badge}><NavIcon name="check" size={12} color="#FFFFFF" /></View>
+                  <View style={s.strip}>
+                    <Text numberOfLines={1} style={[body(600), { fontSize: 11, color: "#FFFFFF" }]}>{PHOTO_LABEL[key]}</Text>
+                  </View>
+                </Pressable>
+              );
+            }
             return (
               <Pressable key={key} onPress={() => vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
-                style={[s.slot, { borderColor: on ? t.text : t.divider }]}>
-                {on ? <NavIcon name="check" size={18} color={t.text} /> : <Text style={[ARIAL, { fontSize: 18, lineHeight: 20.7, color: t.text }]}>+</Text>}
+                accessibilityLabel={`Add the ${PHOTO_LABEL[key]} photo`} style={[s.slot, { borderColor: t.divider }]}>
+                <Text style={[ARIAL, { fontSize: 18, lineHeight: 20.7, color: t.text }]}>+</Text>
                 <Text numberOfLines={1} style={[body(600), { fontSize: 11, color: t.text }]}>{PHOTO_LABEL[key]}</Text>
               </Pressable>
             );
@@ -104,4 +117,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
 const s = StyleSheet.create({
   card: { flexGrow: 1, padding: 12, borderWidth: 1, borderRadius: 10 },
   slot: { aspectRatio: 4 / 3, borderWidth: 1, borderStyle: "dashed", borderRadius: 8, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 6 },
+  taken: { borderStyle: "solid", overflow: "hidden", paddingHorizontal: 0, justifyContent: "flex-end" },
+  badge: { position: "absolute", top: 6, right: 6, width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.6)" },
+  strip: { alignSelf: "stretch", paddingVertical: 4, paddingHorizontal: 6, backgroundColor: "rgba(0,0,0,0.55)" },
 });

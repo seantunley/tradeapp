@@ -79,7 +79,7 @@ We use the following third-party processors. Each handles only the data strictly
 | **Meta (WhatsApp)** | WhatsApp alerts you choose to receive | Mobile number, name, vehicle description | USA (region as configured by the provider) |
 | **Apple, Google (Firebase) and your web browser's push service** | Push notifications | Device push token, notification content | USA (region as configured by the provider) |
 | **Google** | Text and image processing provider (licence disc reading) | Licence disc photos (the vehicle details printed on the disc) | USA (region as configured by the provider) |
-| **OpenAI or Anthropic** (one at a time, as chosen by TradeAPP) | Text processing provider (market estimates, tyre estimates, recall guidance, advert copy) | Vehicle details only (VIN, make, model, year, mileage, condition, specification, market values, vehicle report findings); never a person's name, contact details or ID number | USA (region as configured by the provider) |
+| **OpenAI or Anthropic** (one at a time, as chosen by TradeAPP) | Text processing provider (market estimates, tyre estimates, recall guidance, advert copy) | Vehicle details only (VIN, make, model, year, mileage, condition, specification, market values, vehicle report findings) | USA (region as configured by the provider) |
 | **Vehicle data providers** | VIN reports (ownership, accident history, factory options, service history) and vehicle values | VIN, plate, make, model, year | South Africa, Netherlands, United Kingdom |
 
 ### 5.2 Legal disclosures
@@ -92,8 +92,7 @@ If TradeAPP is sold or restructured, data may transfer to the new entity under t
 
 Some of our processors are located outside South Africa or process data outside it: Neon (Germany), Railway (Netherlands), Vercel and Cloudflare (global networks), Cloudinary, Resend, Meta, Apple, Google, OpenAI, Anthropic, and some vehicle data providers. In line with POPIA Section 72, we only transfer personal information to countries that:
 - Have substantially similar data protection laws, OR
-- Where the processor is bound by binding corporate rules / adequate safeguards, OR
-- Where you have consented to the transfer (by using the service)
+- Where the processor is bound by binding corporate rules / adequate safeguards
 
 ## 7. How long we keep your information
 
