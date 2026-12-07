@@ -91,8 +91,9 @@ REPORT_CATALOG: list[dict[str, Any]] = [
         "id": "kredo_service_history",
         "label": "Service History",
         "blurb": "Ownership, maintenance and factory specification records.",
-        # Service History is VIN-based across all SA-registered makes.
-        "supports": lambda make: True,
+        # Kredo's Service History is OutVIN's (POST /vehicle/outvin): only makes OutVIN covers. A Suzuki failed with a
+        # 502 on 7 December 2026 (#496).
+        "supports": is_outvin_supported_make,
     },
     {
         "id": "outvin",
