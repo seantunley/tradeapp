@@ -428,9 +428,9 @@ function VinReportsNewScreen() {
 
         {unsure ? (
           <View testID="vin-unsure" style={[styles.card, { borderColor: colors.warning + "77", backgroundColor: colors.warning + "12", marginTop: spacing.md }]}>
-            <Text style={{ color: colors.text, fontWeight: "700" }}>We couldn't confirm your last order</Text>
+            <Text style={{ color: colors.text, fontWeight: "700" }}>{"We couldn't confirm your last order"}</Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19 }}>
-              It may still have gone through. Check again looks for it; Try again sends the same order, so it can't be ordered twice.
+              {"It may still have gone through. Check again looks for it; Try again sends the same order, so it can't be ordered twice."}
             </Text>
             <View style={styles.pdfActionRow}>
               <TouchableOpacity testID="vin-check-again" style={[styles.pdfBtn, { borderWidth: 1, borderColor: colors.primary }]}
