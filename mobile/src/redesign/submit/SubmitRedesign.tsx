@@ -152,7 +152,7 @@ export function SubmitRedesign() {
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[s.head, { borderBottomColor: t.divider }]}>
-        <Btn kind="ghost" label={<NavIcon name="back" size={20} color={t.text} />} onPress={() => router.push(home as never)} accessibilityLabel="Back" />
+        <Btn kind="link" label={<NavIcon name="back" size={20} color={t.text} />} onPress={() => router.push(home as never)} accessibilityLabel="Back" />
         <Label style={{ flex: 1, letterSpacing: 1.32 }}>Submit vehicle</Label>
         <Strip step={step} go={go} />
       </View>
@@ -160,7 +160,7 @@ export function SubmitRedesign() {
         {form}
         <View style={{ flexDirection: "row", gap: 10, justifyContent: "center" }}>
           <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft} testID="save-draft" />
-          <Btn kind="ghost" label="Reset" onPress={reset} testID="reset" />
+          <Btn kind="link" label="Reset" onPress={reset} testID="reset" />
         </View>
       </ScrollView>
     </SafeAreaView>

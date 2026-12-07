@@ -91,7 +91,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
               style={{ justifyContent: "space-between", paddingVertical: 12, paddingHorizontal: 14 }}
               label={
                 <>
-                  <Text style={[heading(600), { fontSize: 14, color: t.text }]}>Download valuation PDF</Text>
+                  <Text style={[heading(600), { fontSize: 14, color: t.text }]}>Download Trust Report</Text>
                   <Text style={[heading(600), { fontSize: 12, color: t.text, opacity: 0.7 }]}>PDF</Text>
                 </>
               }

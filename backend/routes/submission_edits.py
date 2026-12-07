@@ -246,27 +246,40 @@ async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict
         deal["no_deal_reason"] = None
 
 
+# A cover the owner can still act on: active, or a legacy one stored without a status (read as active everywhere).
+OPEN_COVER = ["active", None]
+
+
 async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     """Covers follow the outcome. Covers have no timer (#454), so `active` must mean the owner can still act on it:
     - sold to a cover dealer: that cover is accepted and every other open one closed; the winner gets a push
       (owner's decision: the others see their cover closed, with no push);
     - any other outcome recorded (no deal, sold elsewhere, kept for stock): every open or accepted cover closes;
-    - the outcome cleared ("Change outcome"): the accepted and closed ones are open again.
-    Declined covers stay declined, and covers the old 14-day sweep expired stay expired. Runs inside
+    - the outcome cleared ("Change outcome"): the covers an outcome closed (or accepted) are open again, but only
+      when the deal is then open (deal_open: not archived, retracted or re-submitting); otherwise they stay closed,
+      so `active` never means a cover nobody can act on.
+    An outcome's closure is marked closed_reason "outcome". Covers closed before that mark existed (#455) were only
+    ever closed by an outcome, so they count as such. Declined covers stay declined, and covers the old 14-day sweep
+    expired stay expired (owner, 7 December 2026: past expiries are not restored). Runs inside
     update_submission_deal's transaction and lock (#231)."""
+    from core.deals import deal_open
     sub_id = sub["id"]
     if deal.get("done") is None:
-        if prev.get("done") is not None:
-            await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": ["accepted", "closed"]}},
-                                              {"$set": {"status": "active"}})
+        if prev.get("done") is not None and deal_open({**sub, "deal": deal}):
+            await db.cover_offers.update_many(
+                {"submission_id": sub_id, "$or": [{"status": "accepted"},
+                                                  {"status": "closed", "closed_reason": {"$in": ["outcome", None]}}]},
+                {"$set": {"status": "active"}, "$unset": {"closed_reason": ""}})
         return
     was = (prev.get("buyer") or {}).get("cover_id") if prev.get("done") is True else None
     now = (deal.get("buyer") or {}).get("cover_id") if deal.get("done") is True else None
-    await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": ["active", "accepted"]},
-                                       **({"id": {"$ne": now}} if now else {})}, {"$set": {"status": "closed"}})
+    await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": [*OPEN_COVER, "accepted"]},
+                                       **({"id": {"$ne": now}} if now else {})},
+                                      {"$set": {"status": "closed", "closed_reason": "outcome"}})
     if not now or was == now:
         return
-    won = await db.cover_offers.update_one({"id": now, "submission_id": sub_id, "status": "active"}, {"$set": {"status": "accepted"}})
+    won = await db.cover_offers.update_one({"id": now, "submission_id": sub_id, "status": {"$in": OPEN_COVER}},
+                                           {"$set": {"status": "accepted"}})
     if not won.modified_count:  # checked above under the same lock; anything else rolls the whole change back
         raise HTTPException(409, "That cover has closed. Refresh and choose again.")
     winner = await db.cover_offers.find_one({"id": now}, {"_id": 0, "agent_user_id": 1, "price_zar": 1})
