@@ -72,7 +72,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         {openN ? `${openN} cover${openN > 1 ? "s" : ""} · ${range}` : "No open covers yet"}
       </Text>
       <Text style={[sand, { textAlign: "right", maxWidth: 300 }]}>
-        {[openN ? "Choose any cover below and press Sell to. Covers stay open until you record the outcome." : "Dealers in the network see this car and place blind covers.", feedLine(x.sub)].filter(Boolean).join(" ")}
+        {[openN ? "Choose any cover below and press Sell to. Covers stay open until you record the outcome." : "Dealers in the network see this car and place covers without seeing each other's.", feedLine(x.sub)].filter(Boolean).join(" ")}
       </Text>
       {x.canEdit ? (
         <View style={s.btns}>
@@ -133,7 +133,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           {x.covers.length ? (
             <DTable label="Covers on this car, highest first" columns={columns} rows={x.covers} rowKey={(c) => c.id} testID="covers" />
           ) : (
-            <Panel title="Covers"><Text style={sand}>No covers yet. Dealers in the network will see this vehicle and place blind covers.</Text></Panel>
+            <Panel title="Covers"><Text style={sand}>No covers yet. Dealers in the network will see this vehicle and place covers without seeing each other's.</Text></Panel>
           )}
         </Main>
         <Rail width={width >= 1280 ? 440 : 400}>

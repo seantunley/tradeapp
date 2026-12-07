@@ -268,7 +268,7 @@ function Phone({ h }: { h: Home }) {
           ) : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[TYPE.displaySm, { color: C.white }]}>{!h.agent ? "Give cover" : !h.data ? (h.error ? "Couldn't check" : "Checking…") : waiting.length ? `${waiting.length}${h.data.queueCut ? "+" : ""} car${waiting.length === 1 && !h.data.queueCut ? "" : "s"} waiting` : "Queue clear"}</Text>
-            <Text style={sand}>{!h.agent ? NO_AGENT : waiting.length ? "Place your blind cover, one car at a time" : "New cars appear here as dealers submit them"}</Text>
+            <Text style={sand}>{!h.agent ? NO_AGENT : waiting.length ? "Place your cover, one car at a time" : "New cars appear here as dealers submit them"}</Text>
           </View>
           {h.agent ? <NavIcon name="chevron" size={22} color={C.white} /> : null}
         </Pressable>

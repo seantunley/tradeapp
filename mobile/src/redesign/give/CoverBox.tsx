@@ -57,7 +57,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact }: {
         </View>
       ) : null}
       <CoverField d={d} />
-      <Text style={[TYPE.textSm, { color: C.sand }]}>Blind: the submitting dealer sees your number; other dealers never do.</Text>
+      <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer who loaded the car sees your number and your name; other dealers never do.</Text>
       <Btn kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} testID="cover-give" />
       <Btn label="Decline this car" onPress={onDecline} disabled={d.busy} testID="cover-decline" />
     </View>

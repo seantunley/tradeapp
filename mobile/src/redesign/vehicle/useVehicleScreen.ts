@@ -57,7 +57,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
           : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),
       });
     }
-    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: "Offer, condition, tyre estimate and purchased reports",
+    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: "Condition, tyre estimate and purchased reports",
       cta: v.downloadingPdf ? "Preparing…" : "Download", disabled: !!v.downloadingPdf, onPress: v.handleDownloadPdf });
     return rows;
   }, [sub, v]);
