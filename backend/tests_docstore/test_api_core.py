@@ -223,7 +223,8 @@ def test_deal_rules_permissions_and_ai_access(monkeypatch):
 
 def test_recording_an_outcome(monkeypatch):
     """Redesign (#211): buy-in at any time and kept; deal done names a buyer and accepts that cover (the rest close);
-    no deal takes one of the reasons and reopens the covers."""
+    no deal takes one of the reasons and closes the covers (#454 review: a concluded deal leaves none open); clearing
+    the outcome ("Change outcome") reopens them."""
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
         await db.cover_offers.insert_many([
@@ -241,10 +242,13 @@ def test_recording_an_outcome(monkeypatch):
         covers = {c["id"]: c["status"] for c in await statuses()}
         out["bad reason"] = (await patch({"done": False, "no_deal_reason": "Bored"})).status_code
         no = (await patch({"done": False, "no_deal_reason": "Covers too low"})).json()["deal"]
+        closed = {c["id"]: c["status"] for c in await statuses()}
+        await patch({"done": None})
         reopened = {c["id"]: c["status"] for c in await statuses()}
-        return out, done.json()["deal"], covers, no, reopened
+        return out, done.json()["deal"], covers, no, (closed, reopened)
 
-    out, done, covers, no, reopened = run(monkeypatch, scenario)
+    out, done, covers, no, (closed, reopened) = run(monkeypatch, scenario)
+    assert closed == {"c1": "closed", "c2": "closed"}
     assert out == {"buy-in alone": 200, "other car's cover": 400, "done": 200, "bad reason": 400}
     assert done["buyer"] == {"kind": "cover", "cover_id": "c1"} and done["sale_price_zar"] == 118000
     assert covers == {"c1": "accepted", "c2": "closed"}
@@ -306,7 +310,7 @@ def test_saved_search_alerts(monkeypatch):
         listed = (await api.get("/api/cover/saved-searches", headers=h)).json()["saved_searches"]
         quiet = (await api.post("/api/cover/saved-searches", headers=h, json={"name": "Quiet", "filters": {"q": "kia"}, "channels": []})).json()
         suv = {"id": "n1", "dealership_id": "DB", "make_name": "Kia", "model_name": "Seltos", "body_type": "SUV",
-               "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000}
+               "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000, "created_at": RECENT}
         await db.submissions.insert_many([suv, {**suv, "id": "n2", "body_type": "Sedan", "make_name": "Audi"},
                                           {**suv, "id": "n3", "dealership_id": "DA"}])
         out = {"match": await saved_searches.queue_alerts("n1"), "again": await saved_searches.queue_alerts("n1"),
@@ -472,7 +476,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
         rows = {d["channel"]: d["status"] for d in await db.notify_outbox.find({"id": {"$regex": f"^saved-search:{new}"}}).to_list(None)}
         r["channels"] = (rows, list(sent))
 
-        await db.submissions.insert_one({"id": "p2", "dealership_id": "DB", "model_name": "Polo"})
+        await db.submissions.insert_one({"id": "p2", "dealership_id": "DB", "model_name": "Polo", "created_at": RECENT})
         await saved_searches.queue_alerts("p2")
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": False}})
         before = len(sent)
@@ -481,7 +485,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
 
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_group_id": "g1"}})
         await db.dealer_groups.insert_one({"id": "g1", "name": "AB group", "dealership_ids": ["DA", "DB"]})
-        await db.submissions.insert_one({"id": "p3", "dealership_id": "DB", "model_name": "Polo"})
+        await db.submissions.insert_one({"id": "p3", "dealership_id": "DB", "model_name": "Polo", "created_at": RECENT})
         r["own group"] = await saved_searches.queue_alerts("p3")
 
         await db.dealer_groups.delete_many({})
@@ -489,7 +493,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
 
         # Queued, then the dealer drops Email, deletes the search, or the car is withdrawn: checked again at sending.
         async def queued_then(car_id, change):
-            await db.submissions.insert_one({"id": car_id, "dealership_id": "DB", "model_name": "Polo"})
+            await db.submissions.insert_one({"id": car_id, "dealership_id": "DB", "model_name": "Polo", "created_at": RECENT})
             await saved_searches.queue_alerts(car_id)
             await change()
             emails.clear()
