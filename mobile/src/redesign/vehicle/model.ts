@@ -1,5 +1,5 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
-import { dayMonth, daysLeft, expiry, km, rand, randK } from "../format";
+import { dayMonth, daysLeft, km, rand, randK } from "../format";
 
 export type Cover = {
   id: string;
@@ -7,7 +7,6 @@ export type Cover = {
   status?: string;
   created_at?: string;
   updated_at?: string;
-  expires_at?: string | null;
   agent_name?: string | null;
   agent_phone?: string | null;
   agent_dealership_name?: string | null;
@@ -96,30 +95,28 @@ export const coverPlace = (c: Cover) => [c.agent_dealership_name, c.agent_dealer
 /** Every cover on the car, highest first. */
 export const liveCovers = (covers: Cover[]) => [...covers].sort((a, b) => b.price_zar - a.price_zar);
 
-/** A cover the owner can still act on: active, and not past its expiry time even before the expiry sweep marks it
- *  (#443 review). Declined, closed, accepted and expired covers are not. */
-export const isOpen = (c: Cover, now = Date.now()) =>
-  (!c.status || c.status === "active") && !(c.expires_at && Date.parse(c.expires_at) <= now);
+/** A cover the owner can still act on: active. Covers have no timer (#454); declined, closed and accepted ones are
+ *  not open. */
+export const isOpen = (c: Cover) => !c.status || c.status === "active";
 
-/** The cover marked "Highest": the highest open one (#442, #443 review); a declined or closed price never is. */
-export const bestCoverId = (covers: Cover[], now = Date.now()) => liveCovers(covers).find((c) => isOpen(c, now))?.id ?? null;
+/** The cover marked "Highest": the highest open one (#442, #443 review); a declined or closed price never is, and
+ *  none once the outcome is recorded (`deal`), even if a stale cover still reads active (#465 review). */
+export const bestCoverId = (covers: Cover[], deal?: any) =>
+  deal?.done != null ? null : liveCovers(covers).find(isOpen)?.id ?? null;
 
 /** Covers still open: highest first. These can be accepted. */
-export const openCovers = (covers: Cover[], now = Date.now()) => liveCovers(covers).filter((c) => isOpen(c, now));
+export const openCovers = (covers: Cover[]) => liveCovers(covers).filter(isOpen);
 
-/** Covers received banner (README §5): the soonest-expiring cover, and when the highest one expires. */
-export function expiryBanner(covers: Cover[], now = Date.now()) {
-  const open = openCovers(covers, now);
-  if (!open.length) return null;
-  const left = (c: Cover) => (c.expires_at ? Date.parse(c.expires_at) : Infinity);
-  const soonest = [...open].sort((a, b) => left(a) - left(b))[0];
-  const best = open[0];
-  const fmt = (c: Cover) => expiry(c.expires_at, now).text.replace(/^Expires in /, "");
-  const soonText = expiry(soonest.expires_at, now);
-  return {
-    title: soonText.expired ? `${soonest.agent_name}'s cover has expired` : `${soonest.agent_name}'s cover expires in ${fmt(soonest)}`,
-    sub: `Highest cover (${best.agent_name}, ${rand(best.price_zar)}) expires in ${fmt(best)}. Covers stay open 14 days.`,
-  };
+/** Covers received banner (#454): the car is in the live feed for 14 days from loading; covers given stay open after
+ *  that, until the outcome is recorded. `feedUntil`: the submission's feed_until. */
+export function feedBanner(feedUntil: string | null | undefined, now = Date.now()) {
+  const t = feedUntil ? Date.parse(feedUntil) : NaN;
+  if (Number.isNaN(t)) return null;
+  return t > now
+    ? { title: `In the live feed until ${dayMonth(feedUntil)}`,
+        sub: "Dealers can give and change covers until then. The covers you have stay open until you record the outcome." }
+    : { title: "No longer in the live feed",
+        sub: "No new covers come in now. The covers you have stay open until you record the outcome." };
 }
 
 // ---- Recording an outcome (README §5) ----
@@ -133,9 +130,9 @@ export const EMPTY_DRAFT: Draft = { outcome: null, buyer: null, final: null, rea
 
 export type BuyerOption = { key: string; name: string; sub: string; price: number | null; version?: string | null };
 
-export function buyerOptions(covers: Cover[], now = Date.now()): BuyerOption[] {
+export function buyerOptions(covers: Cover[]): BuyerOption[] {
   return [
-    ...openCovers(covers, now).map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
+    ...openCovers(covers).map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
       price: c.price_zar, version: c.updated_at || c.created_at || null })),
     { key: "outside", name: "A dealer outside TradeAPP", sub: "Sold dealer-to-dealer, off platform", price: null },
     { key: "stock", name: "Kept for my stock", sub: "Not traded", price: null },
@@ -168,6 +165,29 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
       ? { kind, cover_id: chosen.key, expected_price_zar: chosen.price, expected_version: chosen.version ?? null }
       : { kind, cover_id: null } };
 }
+
+/** What became of a cover once the deal is closed (#462, #465 review), from the recorded outcome. Null while the deal
+ *  is open, and for a cover the owner declined (its own tag says so).
+ *  - The buyer's cover: bought. Only a sale to this cover counts, never a stale "accepted".
+ *  - A cover the old 14-day timer expired: "Expired before the outcome", whatever the outcome.
+ *  - Otherwise by outcome: another cover bought it, sold outside TradeAPP, kept for stock, or no deal.
+ *  A legacy cover with no status reads as an open one. */
+export function coverResult(c: Cover, deal: any): { bought: boolean; text: string } | null {
+  if (deal?.done == null || c.status === "declined") return null;
+  const buyer = deal.done === true ? deal.buyer ?? null : null;
+  if (buyer?.kind === "cover" && buyer.cover_id === c.id) {
+    return { bought: true, text: `Bought for ${rand(deal.sale_price_zar ?? c.price_zar)}` };
+  }
+  if (c.status === "expired") return { bought: false, text: "Expired before the outcome" };
+  if (deal.done === false) return { bought: false, text: "Closed, no deal" };
+  if (buyer?.kind === "cover") return { bought: false, text: "Closed: sold to another dealer's cover" };
+  if (buyer?.kind === "outside") return { bought: false, text: "Closed: sold outside TradeAPP" };
+  if (buyer?.kind === "stock") return { bought: false, text: "Closed: kept for stock" };
+  return { bought: false, text: deal.sold ? "Closed with the sale" : "Closed: deal done" };
+}
+
+/** A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added. */
+export const buyInLocked = (deal: any) => deal?.done === true && deal?.purchase_price_zar != null;
 
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */
 export function recordedOutcome(sub: any, covers: Cover[]) {

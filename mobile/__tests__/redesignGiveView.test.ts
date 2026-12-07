@@ -25,6 +25,8 @@ describe("list tags", () => {
   const car = { id: "a" };
   it("a declined cover asks for another price; a standing cover is yours; a declined car says so", () => {
     expect(rowTag({ ...car, my_cover: { price_zar: 280000, status: "declined" } }, "waiting")).toEqual({ label: "Declined R 280 000 · give another price", tone: "white" });
+    // Out of the live feed (#454): no other price can be given, so the tag doesn't offer one.
+    expect(rowTag({ ...car, can_place_cover: false, my_cover: { price_zar: 280000, status: "declined" } }, "given")?.label).toBe("Declined R 280 000");
     expect(rowTag({ ...car, my_cover: { price_zar: 280000, status: "active" } }, "given")).toEqual({ label: "Your cover R 280 000", tone: "green" });
     expect(rowTag(car, "declined")).toEqual({ label: "Declined by you", tone: "dim" });
     expect(rowTag(car, "waiting")).toBeNull();

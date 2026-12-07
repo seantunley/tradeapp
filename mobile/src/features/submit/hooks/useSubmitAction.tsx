@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import { typedVin, vinUnknown } from "@/src/utils/vin";
 import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
@@ -120,7 +121,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
             variantYearRange && yearRegistered && yearRegistered > variantYearRange.max
           ),
           colour: colour || (licenseDiskInfo?.colour ?? "TBC"),
-          vin: vin || "TBC", engine_number: engineNo || "TBC",
+          vin: vinUnknown(vin) ? "TBC" : typedVin(vin), engine_number: engineNo || "TBC",
           license_disk_data: licenseDisk,
           license_disk_photo: licenseDiskPhoto,
           // Phase A primary-lookup inputs for the TU values / CarTrust

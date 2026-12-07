@@ -14,6 +14,7 @@ import { useNow } from "../useNow";
 import { Btn, Label, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { useMarket } from "../vehicle/useMarket";
+import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { CoverBox } from "./CoverBox";
 import { ConditionService, facts, Identity, Listings, MileageIndicator, Recalls, Recon, Reports, TuValues } from "./DetailSections";
 import { timeLeft, yearOf, type GiveCar } from "./filters";
@@ -103,10 +104,16 @@ export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, 
       <Btn label="Retry" onPress={d.retry} testID="detail-retry" />
     </View>
   ) : d.loading ? <Text testID="detail-loading" style={[body(400), { fontSize: 14, color: t.muted }]}>Loading the car…</Text>
-    : declined ? (
+    : !d.canPlace && sub ? ( // out of the live feed or concluded (#454): no cover is given or changed
+      <View testID="detail-off-feed" style={[s.status, { borderColor: t.divider }]}>
+        <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
+          {d.mine ? `${offFeedMine(declined)} Your cover: ${rand(d.mine.price_zar)}.` : OFF_FEED}
+        </Text>
+      </View>
+    ) : declined ? (
       <View testID="detail-declined" style={[s.status, { borderColor: t.divider }]}>
         <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
-          {`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the deal is open.`}
+          {`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}
         </Text>
       </View>
     ) : null;
@@ -147,7 +154,7 @@ export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, 
             <View style={{ flexDirection: "row", gap: 20, alignItems: "flex-start" }}>
               <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{body1}</View>
               <View style={{ width: 320, gap: 20 }}>
-                {sub ? <CoverBox d={d} label={label} onGive={give} onDecline={decline} /> : null}
+                {sub && d.canPlace ? <CoverBox d={d} label={label} onGive={give} onDecline={decline} /> : null}
                 {sub ? <TuValues sub={sub} /> : null}
                 {sub ? <Listings sites={market} /> : null}
               </View>
@@ -188,7 +195,7 @@ export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, 
               {sub ? <Listings sites={market} /> : null}
             </View>
           </ScrollView>
-          {sub ? <View style={{ paddingBottom: insets.bottom }}><CoverBox compact d={d} label={label} onGive={give} onDecline={decline} /></View> : null}
+          {sub && d.canPlace ? <View style={{ paddingBottom: insets.bottom }}><CoverBox compact d={d} label={label} onGive={give} onDecline={decline} /></View> : null}
         </View>
       )}
     </Modal>

@@ -18,7 +18,7 @@ import { CoverBox, CoverField } from "./CoverBox";
 import { fuelOf, timeLeft, transOf, yearOf, type GiveCar } from "./filters";
 import { useCarDetail } from "./useCarDetail";
 import type { Tab } from "./useGiveCover";
-import { takesCovers } from "./view";
+import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 
 export const carTitle = (c: GiveCar | null) => (c ? [yearOf(c), c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ") : "");
 
@@ -61,8 +61,8 @@ export function OpenCar({ car, tab, session, onDetails, onProcessed, onClose }: 
     action = <Callout lead="Couldn't open this car" testID="open-error">{d.error}<Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>;
   } else if (!sub) {
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
-  } else if (!takesCovers(car) || !takesCovers(sub)) {
-    action = <Callout tone="dim" lead="No longer in the live feed">{mine ? `Your cover of ${rand(mine.price_zar)} stands until the dealer records the outcome.` : "Covers can no longer be given."}</Callout>;
+  } else if (!d.canPlace) { // out of the live feed or concluded: the server's can_place_cover (#454)
+    action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (tab === "declined" && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
   } else if (mine && !declinedMine) {
@@ -117,12 +117,12 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
   return (
     <Sheet open={!!car} onClose={onClose} title={again ? "Give another price" : "Place cover"} testID="place-sheet"
       actions={<>
-        <Btn kind="primary" block label="Confirm cover" onPress={give} disabled={!d.sub || !d.val || d.busy} testID="place-confirm" />
+        <Btn kind="primary" block label="Confirm cover" onPress={give} disabled={!d.sub || !d.canPlace || !d.val || d.busy} testID="place-confirm" />
         <Btn block label="Cancel" onPress={onClose} />
       </>}>
       <View style={{ gap: 12 }}>
         <Text style={[TYPE.textMd, { color: C.sand }]}>{title}</Text>
-        {d.error ? <Callout lead="Couldn't open this car">{d.error}</Callout> : !d.sub ? <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text> : (
+        {d.error ? <Callout lead="Couldn't open this car">{d.error}</Callout> : !d.sub ? <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text> : !d.canPlace ? <Callout tone="dim" lead="No longer in the live feed">{OFF_FEED}</Callout> : (
           <>
             <View style={{ flexDirection: "row", gap: 24 }}>
               {[["Trade value", d.sub.tu_values_trade], ["Retail value", d.sub.tu_values_retail]].map(([k, v]) => (

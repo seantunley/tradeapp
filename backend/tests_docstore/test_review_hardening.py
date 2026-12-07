@@ -5,7 +5,7 @@ import io
 import time
 
 import pytest
-from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from test_api_core import RECENT, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 from test_lifecycle import CAR
 
 DATA = "data:image/jpeg;base64," + "A" * 600
@@ -132,7 +132,7 @@ def test_cover_rules(monkeypatch):
         await db.submissions.insert_many([
             {**base, "id": "s-old", "reference": "TA-OLD", "status": "priced", "price": 1, "created_at": "2025-01-01T00:00:00+00:00"},
             {**base, "id": "s-ret", "reference": "TA-RET", "status": "pending", "retracted": True, "created_at": "2026-12-01T00:00:00+00:00"},
-            {**base, "id": "s-live", "reference": "TA-LIVE", "status": "pending", "created_at": "2026-12-02T00:00:00+00:00"}])
+            {**base, "id": "s-live", "reference": "TA-LIVE", "status": "pending", "created_at": RECENT}])
         cover_ = lambda sid, **body: api.post(f"/api/submissions/{sid}/covers", headers=a, json=body)  # noqa: E731
         r = {"archived": (await cover_("s-old", price_zar=50000)).status_code, "retracted": (await cover_("s-ret", price_zar=50000)).status_code}
         for name, price in {"R1": 1, "huge": 10**15, "fraction": 99.9, "true": True, "text": "50000"}.items():
