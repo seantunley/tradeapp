@@ -218,6 +218,16 @@ STORED = {"status": "completed", "pdf_b64": base64.b64encode(VENDOR).decode(), "
           "ownership_status": "populated", "ordered_at": "2026-12-01T10:00:00+00:00",
           "ownership_summary": {"count": 2, "last_change": "2026-04-14",
                                 "timeline": [{"name": "EXAMPLE HOLDINGS", "kind": "current", "date_iso": "2026-04-14"}]}}
+
+
+def _stamp(report: dict) -> None:
+    """A stored report derived by the current version (#473): the status poll leaves it alone."""
+    from services.cartrust_ownership import OWNERSHIP_DERIVATION_VERSION, source_fingerprint
+    report["ownership_derivation"] = {"v": OWNERSHIP_DERIVATION_VERSION,
+                                      "source": source_fingerprint(report["callback_payload"], report["pdf_b64"])}
+
+
+_stamp(STORED)
 ORDER = {"id": "o1", "user_id": "u1", "status": "completed", "report_type": "kredo_cartrust", "vin": SUB["vin"],
          "make": "Testmake", "report_label": "NaTIS Ownership History", "kredo_ack": {"client_guid": "guid-1"},
          "kredo_client_guid": "guid-1", "registration_number": "XYZ123GP", "result_data": STORED}
