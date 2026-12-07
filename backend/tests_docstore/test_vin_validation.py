@@ -10,6 +10,9 @@ BAD = ["WVWZZZ1KZAW00000", "WVWZZZ1KZAW0000011", "WVWZZZ1KZAW00000I", "WVWZZZ1KZ
 def test_a_wrong_vin_does_not_move_forward(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {  # a submission carries its dealer's details (as test_lifecycle)
+            "dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+            "company_info": {"company_name": "A Motors"}}})
         submit = lambda vin: api.post("/api/submissions", headers=a, json={**CAR, "vin": vin})  # noqa: E731
         r = {"bad": [(await submit(v)).status_code for v in BAD]}
         good = await submit(" wvwzzz6rzey 000123 ")  # not sub-b's VIN
