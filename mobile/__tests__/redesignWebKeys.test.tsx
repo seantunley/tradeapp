@@ -1,0 +1,231 @@
+/**
+ * @jest-environment jsdom
+ */
+/**
+ * The redesign's shared parts in a real browser DOM (react-native-web, #476 review): the desktop table's row keys and
+ * clicks, the tabs' arrow keys, the dialog's focus (first focus inside, kept inside, Esc, focus back on close), the
+ * labelled field's names, and Skip to content.
+ */
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import React, { act, useState } from "react";
+type Root = { render: (node: React.ReactNode) => void; unmount: () => void };
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { createRoot } = require("react-dom/client") as { createRoot: (el: Element) => Root };
+
+jest.mock("react-native", () => jest.requireActual("react-native-web"));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
+jest.mock("@/src/components/feedback/ToastHost", () => ({ ToastHost: () => null }));
+jest.mock("@/src/redesign/NavIcon", () => ({ NavIcon: () => null }));
+jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {}, tabular: {}, TYPE: {} }));
+jest.mock("@/src/hooks/usePrefersReducedMotion", () => ({ usePrefersReducedMotion: () => true })); // no animation waits
+
+/* eslint-disable import/first */
+import { Pressable, Text } from "react-native";
+import { DTable, type Col } from "@/src/redesign/Table";
+import { Sheet } from "@/src/redesign/Sheet";
+import { SkipLink, MAIN_ID } from "@/src/redesign/SkipLink";
+import { Field, Labelled, TabsBar } from "@/src/redesign/ui";
+/* eslint-enable import/first */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root;
+let host: HTMLElement;
+beforeEach(() => {
+  document.body.innerHTML = "";
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); });
+
+const show = (el: React.ReactElement) => act(() => { root.render(el); });
+const byId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+const press = (el: Element, key: string, type = "keydown") => act(() => { el.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); });
+const frames = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+const selected = (prefix: string) => [...document.querySelectorAll(`[data-testid^="${prefix}-row-"]`)]
+  .filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.getAttribute("data-testid")!.slice(prefix.length + 5));
+
+type Row = { id: string };
+const cols = (onAct: (id: string) => void, extra?: (r: Row) => React.ReactNode): Col<Row>[] => [
+  { key: "name", label: "Car", render: (r) => r.id },
+  { key: "act", label: "", width: 100, render: (r) => (
+    <>
+      <Pressable testID={`act-${r.id}`} role="button" onPress={() => onAct(r.id)}><Text>Act</Text></Pressable>
+      {extra?.(r)}
+    </>
+  ) },
+];
+const rows = (...ids: string[]) => ids.map((id) => ({ id }));
+
+describe("DTable keyboard and clicks", () => {
+  it("is one Tab stop, and J/K move the focus and the selection between its own rows only", async () => {
+    const open = jest.fn();
+    await show(<>
+      <DTable label="A" testID="A" columns={cols(() => {})} rows={rows("a", "b", "c")} rowKey={(r) => r.id} onOpen={open} />
+      <DTable label="B" testID="B" columns={cols(() => {})} rows={rows("x", "y")} rowKey={(r) => r.id} onOpen={open} />
+    </>);
+    expect(byId("A-row-a").getAttribute("tabindex")).toBe("0");
+    expect(byId("A-row-b").getAttribute("tabindex")).toBe("-1");
+    expect(document.querySelector('[role="table"]')).toBeTruthy();
+    expect(byId("A-row-a").getAttribute("role")).toBe("row");
+
+    await act(() => { byId("A-row-a").focus(); });
+    await press(byId("A-row-a"), "j");
+    expect(document.activeElement).toBe(byId("A-row-b"));
+    expect(selected("A")).toEqual(["b"]);
+    expect(selected("B")).toEqual([]); // the other table never moves
+    await press(byId("A-row-b"), "ArrowDown");
+    await press(byId("A-row-c"), "j"); // the last row stays put
+    expect(selected("A")).toEqual(["c"]);
+    await press(byId("A-row-c"), "k");
+    expect(selected("A")).toEqual(["b"]);
+    expect(byId("A-row-b").getAttribute("tabindex")).toBe("0"); // roving: the selected row is the Tab stop
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("keeps the selection on the same car when the rows are re-ordered, and drops it when that car goes", async () => {
+    const view = (ids: string[]) => <DTable label="A" testID="A" columns={cols(() => {})} rows={rows(...ids)} rowKey={(r) => r.id} />;
+    await show(view(["a", "b", "c"]));
+    await act(() => { byId("A-row-b").focus(); });
+    expect(selected("A")).toEqual(["b"]);
+    await show(view(["c", "b", "a"]));
+    expect(selected("A")).toEqual(["b"]);
+    await show(view(["a", "c"])); // filtered out
+    expect(selected("A")).toEqual([]);
+    expect(byId("A-row-a").getAttribute("tabindex")).toBe("0");
+  });
+
+  it("ignores keys from a focused button in a row, keys already handled, and keys with a modifier", async () => {
+    await show(<DTable label="A" testID="A" columns={cols(() => {})} rows={rows("a", "b")} rowKey={(r) => r.id} />);
+    await act(() => { byId("A-row-a").focus(); });
+    await act(() => { byId("act-a").focus(); });
+    await press(byId("act-a"), "j");
+    expect(document.activeElement).toBe(byId("act-a"));
+    expect(selected("A")).toEqual(["a"]);
+
+    await act(() => { byId("A-row-a").focus(); });
+    const stop = (e: Event) => e.preventDefault();
+    window.addEventListener("keydown", stop, { capture: true });
+    await press(byId("A-row-a"), "j");
+    window.removeEventListener("keydown", stop, { capture: true });
+    expect(selected("A")).toEqual(["a"]);
+    await act(() => { byId("A-row-a").dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true })); });
+    expect(selected("A")).toEqual(["a"]);
+  });
+
+  it("ignores keys inside an open dialog, even one opened from a row", async () => {
+    const extra = (r: Row) => r.id === "a" ? (
+      <Sheet open title="Decline this car?" onClose={() => {}} actions={<Pressable testID="dlg-ok" role="button" onPress={() => {}}><Text>OK</Text></Pressable>} />
+    ) : null;
+    await show(<DTable label="A" testID="A" columns={cols(() => {}, extra)} rows={rows("a", "b")} rowKey={(r) => r.id} />);
+    await frames();
+    await press(byId("dlg-ok"), "j");
+    expect(selected("A")).toEqual([]);
+  });
+
+  it("a click on a row opens it; a click on a button in the row only does the button's job", async () => {
+    const open = jest.fn(), acted = jest.fn();
+    await show(<DTable label="A" testID="A" columns={cols(acted)} rows={rows("a", "b")} rowKey={(r) => r.id} onOpen={open} />);
+    await act(() => { byId("act-b").click(); });
+    expect(acted).toHaveBeenCalledWith("b");
+    expect(open).not.toHaveBeenCalled();
+    await act(() => { byId("A-row-b").click(); });
+    expect(open).toHaveBeenCalledWith({ id: "b" });
+  });
+});
+
+describe("TabsBar", () => {
+  function Tabs({ onChange }: { onChange: (k: string) => void }) {
+    const [v, setV] = useState("market");
+    return <TabsBar label="Car" testID="t" value={v} onChange={(k) => { setV(k); onChange(k); }}
+      tabs={[{ key: "market", label: "Market" }, { key: "covers", label: "Covers" }, { key: "photos", label: "Photos" }]} />;
+  }
+
+  it("is one Tab stop; the arrow keys, Home and End move to and select a tab", async () => {
+    const changed = jest.fn();
+    await show(<Tabs onChange={changed} />);
+    expect(document.querySelector('[role="tablist"]')).toBeTruthy();
+    expect(byId("t-market").getAttribute("role")).toBe("tab");
+    expect(byId("t-market").getAttribute("aria-selected")).toBe("true");
+    expect(byId("t-market").getAttribute("tabindex")).toBe("0");
+    expect(byId("t-covers").getAttribute("tabindex")).toBe("-1");
+    await act(() => { byId("t-market").focus(); });
+    await press(byId("t-market"), "ArrowRight");
+    expect(changed).toHaveBeenLastCalledWith("covers");
+    expect(document.activeElement).toBe(byId("t-covers"));
+    await press(byId("t-covers"), "End");
+    expect(changed).toHaveBeenLastCalledWith("photos");
+    await press(byId("t-photos"), "ArrowRight"); // wraps
+    expect(changed).toHaveBeenLastCalledWith("market");
+    await press(byId("t-market"), "ArrowLeft");
+    expect(changed).toHaveBeenLastCalledWith("photos");
+  });
+});
+
+describe("Sheet focus", () => {
+  it("takes the focus inside, keeps it there, closes on Esc and gives the focus back", async () => {
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    opener.focus();
+    const onClose = jest.fn();
+    const view = (open: boolean) => (
+      <Sheet open={open} onClose={onClose} title="Decline this car?" testID="dlg"
+        actions={<>
+          <Pressable testID="dlg-a" role="button" onPress={() => {}}><Text>Decline</Text></Pressable>
+          <Pressable testID="dlg-b" role="button" onPress={() => {}}><Text>Cancel</Text></Pressable>
+        </>} />
+    );
+    await show(view(true));
+    await frames();
+    const dialog = byId("dlg");
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe("Decline this car?");
+    expect(document.activeElement).toBe(byId("dlg-a")); // the first button, not the veil
+
+    await act(() => { opener.focus(); }); // Tab or a click tries to leave
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await press(document.body, "Escape", "keyup");
+    expect(onClose).toHaveBeenCalled();
+
+    await show(view(false));
+    await frames();
+    expect(byId("dlg")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe("Labelled field", () => {
+  it("names the input by its label and describes it by the hint; an error marks it invalid and is announced", async () => {
+    await show(<>
+      <Labelled label="Email" hint="The one you sign in with"><Field testID="em" /></Labelled>
+      <Labelled label="Mobile" error="Enter a 10-digit mobile number."><Field testID="mo" /></Labelled>
+    </>);
+    const em = byId("em"), mo = byId("mo");
+    expect(document.getElementById(em.getAttribute("aria-labelledby")!)?.textContent).toBe("Email");
+    expect(document.getElementById(em.getAttribute("aria-describedby")!)?.textContent).toBe("The one you sign in with");
+    expect(em.getAttribute("aria-invalid")).toBeNull();
+    expect(document.getElementById(mo.getAttribute("aria-labelledby")!)?.textContent).toBe("Mobile");
+    const err = document.getElementById(mo.getAttribute("aria-describedby")!)!;
+    expect(err.textContent).toBe("Enter a 10-digit mobile number.");
+    expect(err.getAttribute("role")).toBe("alert");
+    expect(mo.getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
+describe("Skip to content", () => {
+  it("moves the focus past the top bar to the page", async () => {
+    const main = document.createElement("div");
+    main.id = MAIN_ID;
+    main.tabIndex = -1;
+    document.body.appendChild(main);
+    await show(<SkipLink />);
+    const link = byId("skip-to-content");
+    expect(link.getAttribute("role")).toBe("link");
+    expect(link.textContent).toBe("Skip to content");
+    await act(() => { link.click(); });
+    expect(document.activeElement).toBe(main);
+  });
+});

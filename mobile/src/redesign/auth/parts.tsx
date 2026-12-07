@@ -4,7 +4,7 @@ import { View } from "react-native";
 
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useRedesignAssets } from "../fonts";
-import { Toasts } from "../Sheet";
+import { useToastPill } from "@/src/components/feedback/ToastHost";
 import { C, useDesk } from "../tokens";
 
 export { Labelled, TextLink } from "../ui";
@@ -15,7 +15,8 @@ export const useWide = useDesk;
 /** Signed-out pages load the design's fonts themselves (the dealer layout isn't mounted); blank until they're in. */
 export function FontGate({ children }: { children: React.ReactNode }) {
   const ready = useRedesignAssets(true);
-  return ready ? <>{children}<Toasts /></> : <View style={{ flex: 1, backgroundColor: C.void }} />;
+  useToastPill(true);
+  return ready ? <>{children}</> : <View style={{ flex: 1, backgroundColor: C.void }} />;
 }
 
 export function BrandMark({ height }: { height: number }) {

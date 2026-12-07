@@ -6,11 +6,12 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
-import { COLUMN, REDESIGN, useTokens } from "@/src/redesign/tokens";
+import { dealerWideFrom, REDESIGN, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
 import { TopBar } from "@/src/redesign/TopBar";
 import { TabBar } from "@/src/redesign/TabBar";
-import { Toasts } from "@/src/redesign/Sheet";
+import { MAIN_ID, SkipLink } from "@/src/redesign/SkipLink";
+import { useToastPill } from "@/src/components/feedback/ToastHost";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -31,13 +32,14 @@ export default function AppLayout() {
   // null. Admins have a dedicated WebAdminDashboard above, so this
   // chrome is scoped to dealers only.
   // Dealer portal redesign (#211, re-skinned to Car Feed in #476), behind EXPO_PUBLIC_DEALER_REDESIGN: the top bar and
-  // 1600 column on the desktop (from 960 wide), the five-tab bar on the phone. Admin and classic screens are unchanged
+  // full window on the desktop (from 960 wide; no centred column), the five-tab bar on the phone. Admin and classic screens are unchanged
   // (classic keeps its 1024 breakpoint).
   const redesign = REDESIGN && isDealer;
   const isWebDealerWide =
-    Platform.OS === "web" && width >= (redesign ? COLUMN.wideFrom : 1024) && isDealer;
+    Platform.OS === "web" && width >= dealerWideFrom(redesign) && isDealer;
   const t = useTokens();
   const fontsReady = useRedesignAssets(redesign);
+  useToastPill(redesign); // the redesign's toast look while a dealer is in it
 
   // Active-pill resolution: Expo Router's usePathname() returns paths
   // WITHOUT the (app) group prefix, so we match on the simple suffix.
@@ -86,6 +88,7 @@ export default function AppLayout() {
   return (
     <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
       <DealershipSwitcher />
+      {redesign ? <SkipLink /> : null}
       {redesign && isWebDealerWide ? <TopBar /> : null}
       {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.topNav} testID="web-top-nav">
@@ -135,7 +138,8 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
-      <View style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
+      <View style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}
+        {...(redesign ? { nativeID: MAIN_ID, role: "main" as const, focusable: false } : {})}>
       <Tabs
         key={acting ?? "home"}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
@@ -271,7 +275,6 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
-      {redesign ? <Toasts /> : null}
     </View>
   );
 }
@@ -281,7 +284,7 @@ export default function AppLayout() {
  * background still fills the window.
  */
 const layoutStyles = StyleSheet.create({
-  column: { width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
+  column: { width: "100%" },
 });
 
 // =====================================================================

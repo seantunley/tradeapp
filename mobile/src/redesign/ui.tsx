@@ -3,17 +3,25 @@
  * (docs/design/prototype-car-feed/styles.css, and desktop.css from 960 wide, where controls are more compact).
  * The class each one copies is named in its comment. Screens (#477–#485) build from these.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 
 import { body, heading, TYPE } from "./fonts";
 import { NavIcon, type IconName } from "./NavIcon";
 import { C, MOTION, radius, useDesk } from "./tokens";
+import { useReduceMotion } from "./useReduceMotion";
 
 const ease = Easing.bezier(...MOTION.ease);
 const web = Platform.OS === "web";
-/** Web-only attributes (aria-pressed, cursor) that React Native's types don't list. */
-const webOnly = (o: object) => (web ? (o as object) : {});
+/** Web-only attributes (aria-*, cursor, key handlers) that React Native's types don't list. */
+const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
+let seq = 0;
+/** The element (of `els`) a DOM event came from, by key: null for anything else (a field, a button, another list). */
+const keyOf = (els: Map<string, unknown>, target: unknown) => {
+  let k: string | null = null;
+  els.forEach((el, key) => { if (el === target) k = key; });
+  return k;
+};
 
 // ---------------------------------------------------------------- buttons
 
@@ -154,10 +162,11 @@ export function Seg({ options, value, onChange, testID }: {
 
 /** `.toggle`: a 52 by 30 switch; mist with a sand knob, white with a void knob when on. */
 export function Toggle({ value, onChange, label, testID }: { value: boolean; onChange: (v: boolean) => void; label: string; testID?: string }) {
+  const reduce = useReduceMotion();
   const [x] = useState(() => new Animated.Value(value ? 1 : 0));
   useEffect(() => {
-    Animated.timing(x, { toValue: value ? 1 : 0, duration: MOTION.veil, easing: ease, useNativeDriver: !web }).start();
-  }, [value, x]);
+    Animated.timing(x, { toValue: value ? 1 : 0, duration: reduce ? 0 : MOTION.veil, easing: ease, useNativeDriver: !web }).start();
+  }, [value, reduce, x]);
   return (
     <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }}
       testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }]}>
@@ -166,14 +175,40 @@ export function Toggle({ value, onChange, label, testID }: { value: boolean; onC
   );
 }
 
-/** `.tabsbar`: in-page tabs on a mist hairline; the selected tab is white with a 2px white underline. */
-export function TabsBar({ tabs, value, onChange, testID }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; testID?: string }) {
+/** The tab an arrow key, Home or End moves to (wrapping), or null for any other key. */
+export function nextTab(keys: string[], current: string, key: string): string | null {
+  const i = keys.indexOf(current);
+  if (i < 0 || !keys.length) return null;
+  if (key === "ArrowRight") return keys[(i + 1) % keys.length];
+  if (key === "ArrowLeft") return keys[(i - 1 + keys.length) % keys.length];
+  if (key === "Home") return keys[0];
+  if (key === "End") return keys[keys.length - 1];
+  return null;
+}
+
+/**
+ * `.tabsbar`: in-page tabs on a mist hairline; the selected tab is white with a 2px white underline. Real tabs: one Tab
+ * stop (the selected tab), Left/Right/Home/End move to and select the next tab (web), screen readers hear tab and
+ * selected. `label` names the tab list.
+ */
+export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label?: string; testID?: string }) {
+  const els = useRef(new Map<string, unknown>());
+  const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const from = keyOf(els.current, e.target);
+    const to = from == null ? null : nextTab(tabs.map((t) => t.key), from, e.key);
+    if (to == null) return;
+    e.preventDefault();
+    onChange(to);
+    (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
+  };
   return (
-    <View style={s.tabsbar} accessibilityRole="tablist" testID={testID}>
+    <View style={s.tabsbar} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
       {tabs.map((tb) => {
         const on = tb.key === value;
         return (
-          <Pressable key={tb.key} onPress={() => onChange(tb.key)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+          <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
+            onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} focusable={on}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
             style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
             <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
@@ -228,14 +263,28 @@ export function Callout({ lead, children, tone = "amber", style, testID }: { lea
 
 // ---------------------------------------------------------------- fields
 
-/** `.field` label (and hint): 14 sand above the control, 6 apart; an error turns the hint red. */
+/** What a Labelled gives the Field inside it: its label, and the hint or error that describes it. */
+const FieldInfo = createContext<{ label: string; labelId: string; noteId?: string; error?: string } | null>(null);
+
+/**
+ * `.field` label (and hint): 14 sand above the control, 6 apart; an error turns the hint red. The Field inside is
+ * named by the label (aria-labelledby on the web, the accessibility label on iOS and Android) and described by the
+ * hint or error (aria-describedby); an error marks it invalid and is announced when it appears.
+ */
 export function Labelled({ label, hint, error, children, style }: { label: string; hint?: string; error?: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const [id] = useState(() => `field-${++seq}`);
+  const note = error || hint;
   return (
-    <View style={[{ gap: 6, minWidth: 0 }, style]}>
-      <Text style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>
-      {children}
-      {error || hint ? <Text style={[TYPE.textSm, { color: error ? C.red : C.sand }]}>{error || hint}</Text> : null}
-    </View>
+    <FieldInfo.Provider value={{ label, labelId: `${id}-label`, noteId: note ? `${id}-note` : undefined, error }}>
+      <View style={[{ gap: 6, minWidth: 0 }, style]}>
+        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>
+        {children}
+        {note ? (
+          <Text nativeID={`${id}-note`} role={error ? "alert" : undefined} accessibilityLiveRegion={error ? "polite" : "none"}
+            style={[TYPE.textSm, { color: error ? C.red : C.sand }]}>{note}</Text>
+        ) : null}
+      </View>
+    </FieldInfo.Provider>
   );
 }
 
@@ -250,11 +299,18 @@ type FieldProps = TextInputProps & {
 /** `.input`: 52 high (44 on desktop), ink fill, 1.5 mist stroke, 14 radius (10 on desktop); white stroke on focus. */
 export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldProps) {
   const desk = useDesk();
+  const info = useContext(FieldInfo);
   const [focus, setFocus] = useState(false);
-  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: bad ? C.red : focus ? C.white : C.mist }];
+  const invalid = !!(bad || info?.error);
+  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.mist }];
+  const named = info ? (Platform.OS === "web"
+    ? { "aria-labelledby": info.labelId, "aria-describedby": info.noteId, "aria-invalid": invalid || undefined }
+    : { accessibilityLabel: info.label, accessibilityHint: info.error || undefined }) : {};
   const input = (
     <TextInput
       placeholderTextColor={C.dusk}
+      {...named}
+      {...webOnly(invalid && !info ? { "aria-invalid": true } : {})}
       {...props}
       onFocus={(e) => { setFocus(true); onFocus?.(e); }}
       onBlur={(e) => { setFocus(false); onBlur?.(e); }}

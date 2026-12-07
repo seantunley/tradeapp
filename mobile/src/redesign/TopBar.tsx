@@ -1,7 +1,7 @@
 /**
  * Desktop top bar (desktop.css `.topbar`): 56 high, void with a mist rule under it, the logo, the menu (16px icon and
  * 14px label in dusk; white on hover; the current page white with a 2px white underline), then Help and the profile
- * button. Its content sits in the page column and gutter.
+ * button. It spans the window, in the 40px gutter.
  */
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
@@ -90,8 +90,8 @@ export function TopBar() {
                   const color = on || hover ? C.white : C.dusk;
                   return (
                     <>
-                      <NavIcon name={i.icon} size={16} color={color} />
-                      <Text style={[body(500), s.small, { color }]}>{i.label}</Text>
+                      <View style={{ flexShrink: 0 }}><NavIcon name={i.icon} size={16} color={color} /></View>
+                      <Text style={[body(500), s.small, { color, flexShrink: 1 }]}>{i.label}</Text>
                     </>
                   );
                 }}
@@ -108,11 +108,11 @@ export function TopBar() {
 const s = StyleSheet.create({
   wrap: { backgroundColor: C.void, borderBottomWidth: 1, borderBottomColor: C.mist },
   bar: {
-    width: "100%", maxWidth: LAYOUT.col, alignSelf: "center", height: LAYOUT.bar - 1, flexDirection: "row", alignItems: "center", gap: 28,
+    width: "100%", height: LAYOUT.bar - 1, flexDirection: "row", alignItems: "center", gap: 28,
     paddingHorizontal: LAYOUT.gutterDesk,
   },
-  menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 2, alignSelf: "stretch" },
-  item: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, borderBottomWidth: 2 },
+  menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 2, alignSelf: "stretch", overflow: "hidden" },
+  item: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, borderBottomWidth: 2, flexShrink: 1, minWidth: 0 },
   small: { fontSize: 14, lineHeight: 20, color: C.white },
   actions: { flexDirection: "row", alignItems: "center", gap: 8 },
   pill: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderColor: C.mist, borderRadius: 999 },

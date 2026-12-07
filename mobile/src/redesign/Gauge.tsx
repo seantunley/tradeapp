@@ -5,11 +5,12 @@
  * Every figure comes from the caller (the backend): the gauge draws, it never values a car.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 
 import { body, heading, TYPE } from "./fonts";
 import { C } from "./tokens";
+import { useReduceMotion } from "./useReduceMotion";
 
 const rand = (n: number) => `R ${Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")}`;
 const kRand = (v: number) => `${Math.round(v / 1000)}k`;
@@ -47,26 +48,25 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
   const target = -90 + 180 * t(amount);
 
   // The needle's angle: from -90 (pointing left) to the amount, once, then to each new amount.
-  const [deg, setDeg] = useState(-90);
+  // With reduced motion it simply points at the amount.
+  const reduce = useReduceMotion();
+  const [swept, setDeg] = useState(-90);
   const from = useRef(-90);
   useEffect(() => {
-    let raf = 0, cancelled = false;
-    const start = from.current;
-    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      if (cancelled) return;
-      if (reduce || typeof requestAnimationFrame === "undefined") { from.current = target; setDeg(target); return; }
-      const t0 = Date.now();
-      const step = () => {
-        const p = Math.min(1, (Date.now() - t0) / SWEEP_MS);
-        const d = start + (target - start) * easeOut(p);
-        from.current = d;
-        setDeg(d);
-        if (p < 1) raf = requestAnimationFrame(step);
-      };
-      raf = requestAnimationFrame(step);
-    }, () => { from.current = target; setDeg(target); });
-    return () => { cancelled = true; if (raf) cancelAnimationFrame(raf); };
-  }, [target]);
+    if (reduce || typeof requestAnimationFrame === "undefined") { from.current = target; return; }
+    let raf = 0;
+    const start = from.current, t0 = Date.now();
+    const step = () => {
+      const p = Math.min(1, (Date.now() - t0) / SWEEP_MS);
+      const d = start + (target - start) * easeOut(p);
+      from.current = d;
+      setDeg(d);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, reduce]);
+  const deg = reduce || typeof requestAnimationFrame === "undefined" ? target : swept;
 
   const lbl = (v: number, rad: number) => {
     const [x, y] = pt(v, rad), a = t(v);

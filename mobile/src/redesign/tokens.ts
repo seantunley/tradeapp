@@ -91,18 +91,24 @@ export const stroke = { control: 1.5, hair: 1 } as const;
 
 /**
  * Layout (styles.css, desktop.css). Desktop starts at 960. The top bar is 56 high (desktop.css sets --bar:56px; DESIGN.md
- * still says 64) and the phone tab bar 72 plus the safe area. Gutters are 18 on the phone and 40 on desktop; the column
- * stops growing at 1600 (owner exception, so the gutter grows past 1680 wide).
+ * still says 64) and the phone tab bar 72 plus the safe area. Gutters are 18 on the phone and 40 on desktop.
+ * No centred column at any width (owner's standing rule): every page fills the window from its left gutter, and narrow
+ * content stops short on the right.
  */
-export const LAYOUT = { deskFrom: 960, bar: 56, tab: 72, gutter: 18, gutterDesk: 40, col: 1600, pageTop: 28, pageBottom: 20 } as const;
+export const LAYOUT = { deskFrom: 960, bar: 56, tab: 72, gutter: 18, gutterDesk: 40, pageTop: 28, pageBottom: 20 } as const;
 
-/** Old name: the column, the bar's side padding and the desktop breakpoint. */
-export const COLUMN = { maxWidth: LAYOUT.col, barPadX: LAYOUT.gutterDesk, wideFrom: LAYOUT.deskFrom } as const;
+/** Old name: the bar's side padding and the desktop breakpoint. */
+export const COLUMN = { barPadX: LAYOUT.gutterDesk, wideFrom: LAYOUT.deskFrom } as const;
+
+/** Where the dealer web chrome switches to desktop: 960 for the redesign, 1024 for the classic screens (unchanged). */
+export const dealerWideFrom = (redesign: boolean) => (redesign ? LAYOUT.deskFrom : 1024);
+
+/** The desktop layout: the web, 960 wide and up. */
+export const isDesk = (width: number, os: string = Platform.OS) => os === "web" && width >= LAYOUT.deskFrom;
 
 /** True on the desktop layout (web, 960 wide and up). */
 export function useDesk(): boolean {
-  const { width } = useWindowDimensions();
-  return Platform.OS === "web" && width >= LAYOUT.deskFrom;
+  return isDesk(useWindowDimensions().width);
 }
 
 /** Easing and durations (DESIGN.md Motion). */

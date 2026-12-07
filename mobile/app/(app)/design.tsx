@@ -50,7 +50,7 @@ const COLS: Col<Car>[] = [
       <Text style={sand}>left in the feed</Text>
     </View>
   ) },
-  { key: "act", label: "", width: 200, align: "right", render: (c) => <Btn small kind={c.hot ? "primary" : "ghost"} label={c.act} /> },
+  { key: "act", label: "", width: 160, align: "right", render: (c) => <Btn small kind={c.hot ? "primary" : "ghost"} label={c.act} /> },
 ];
 
 export default function DesignGallery() {
@@ -85,7 +85,7 @@ export default function DesignGallery() {
         <Toggle value={email} onChange={setEmail} label="Email" />
         <Toggle value={sms} onChange={setSms} label="SMS" />
         <View style={{ flex: 1, minWidth: 200 }}>
-          <TabsBar tabs={[{ key: "market", label: "Market" }, { key: "covers", label: "Covers" }, { key: "photos", label: "Photos" }]} value={tab} onChange={setTab} />
+          <TabsBar label="Car details" tabs={[{ key: "market", label: "Market" }, { key: "covers", label: "Covers" }, { key: "photos", label: "Photos" }]} value={tab} onChange={setTab} />
         </View>
       </View>
     </Panel>
@@ -164,7 +164,7 @@ export default function DesignGallery() {
       <Columns>
         <Main>
           {controls}
-          <DTable columns={COLS} rows={CARS} rowKey={(c) => c.name} onOpen={() => {}} testID="gallery-table" />
+          <DTable label="Cars to do" columns={COLS} rows={CARS} rowKey={(c) => c.name} onOpen={() => {}} testID="gallery-table" />
         </Main>
         <Rail>{rail}</Rail>
       </Columns>

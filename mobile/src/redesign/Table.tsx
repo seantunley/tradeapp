@@ -1,10 +1,15 @@
 /**
  * The desktop table (desktop.css `.dtab`, `.tscroll`): its own bordered ink block, a #0F1013 head that stays put while
  * the rows scroll inside the block, 14px text, rows on mist hairlines, slate on hover and on the selected row.
- * J and K move the selection, Enter opens it (web, while no field has the focus). Phone screens list rows instead.
+ *
+ * Keyboard (web): the rows are one Tab stop (roving focus). With a row focused, J/K or the arrow keys move to the next
+ * or previous row, and Enter opens it (the row's own press). Keys only act on this table's own focused row, so typing
+ * in a field, a focused button inside a row, an open dialog or another table never moves it. The selection follows a
+ * row's key, so it survives filtering and re-ordering, and clears when that row goes. A button inside a row acts on
+ * its own: it never opens the row. Phone screens list rows instead.
  */
-import React, { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import React, { useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { body } from "./fonts";
 import { C, radius } from "./tokens";
@@ -23,10 +28,10 @@ type Props<T> = {
   columns: Col<T>[];
   rows: T[];
   rowKey: (row: T) => string;
-  /** A row was clicked, or Enter pressed on the selected row. */
+  /** A row was clicked, or Enter pressed on it. */
   onOpen?: (row: T) => void;
-  /** J/K row keys. On by default; only one table on a page should have them. */
-  keys?: boolean;
+  /** What the table lists, for screen readers ("Cars to do"). */
+  label: string;
   /** Shown in place of the rows when there are none. */
   empty?: React.ReactNode;
   /** Inside a Panel: no surface of its own and no side padding (`:is(.dh-block,.panel) .dtab`). */
@@ -35,37 +40,39 @@ type Props<T> = {
   testID?: string;
 };
 
-const typing = () => {
-  const el = typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
-};
+const DOWN = new Set(["j", "J", "ArrowDown"]);
+const UP = new Set(["k", "K", "ArrowUp"]);
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, keys = true, empty, flat, style, testID }: Props<T>) {
-  const [sel, setSel] = useState(-1);
-  const refs = useRef<(View | null)[]>([]);
-  const state = useRef({ rows, sel, onOpen });
-  useEffect(() => { state.current = { rows, sel, onOpen }; });
+/**
+ * The row a key moves to from the focused row `from`, or null when the key isn't a row key or there is nowhere to go.
+ * `from` is null when the event didn't come from one of this table's rows (a field, a button, a dialog, another table).
+ */
+export function stepRow(keys: string[], from: string | null, e: { key: string; defaultPrevented?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }): string | null {
+  if (from == null || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return null;
+  const step = DOWN.has(e.key) ? 1 : UP.has(e.key) ? -1 : 0;
+  const at = keys.indexOf(from);
+  if (!step || at < 0) return null;
+  const to = keys[Math.max(0, Math.min(keys.length - 1, at + step))];
+  return to === from ? null : to;
+}
 
-  useEffect(() => {
-    if (!keys || Platform.OS !== "web" || typeof document === "undefined") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || typing()) return;
-      const { rows: list, sel: i, onOpen: open } = state.current;
-      if (!list.length) return;
-      const k = e.key.toLowerCase();
-      if (k === "j" || k === "k") {
-        const next = Math.max(0, Math.min(list.length - 1, i + (k === "j" ? 1 : -1)));
-        setSel(next);
-        (refs.current[next] as unknown as HTMLElement | null)?.scrollIntoView?.({ block: "nearest" });
-        e.preventDefault();
-      } else if (k === "enter" && i >= 0 && list[i]) {
-        open?.(list[i]);
-        e.preventDefault();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [keys]);
+
+export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, flat, style, testID }: Props<T>) {
+  const keys = rows.map(rowKey);
+  const [sel, setSel] = useState<string | null>(null);
+  if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
+  const els = useRef(new Map<string, unknown>());
+  const tabStop = sel ?? keys[0];
+
+  const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; preventDefault: () => void }) => {
+    let from: string | null = null;
+    els.current.forEach((el, k) => { if (el === e.target) from = k; });
+    const to = stepRow(keys, from, e);
+    if (to == null) return;
+    e.preventDefault();
+    setSel(to);
+    (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
+  };
 
   const pad = (i: number) => ({
     paddingLeft: i === 0 ? (flat ? 0 : 22) : 12,
@@ -78,26 +85,34 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, keys = true, empty, f
   });
 
   return (
-    <View style={[flat ? s.flat : s.block, style]} testID={testID}>
-      <View style={[s.head, !flat && { backgroundColor: C.head }]} accessibilityRole={"row" as never}>
-        {columns.map((c, i) => (
-          <View key={c.key} style={[cell(c, i), s.th]}>
-            <Text style={[body(500), s.thText]}>{c.label}</Text>
-          </View>
-        ))}
+    <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
+      <View role="rowgroup">
+        <View style={[s.head, !flat && { backgroundColor: C.head }]} role="row">
+          {columns.map((c, i) => (
+            <View key={c.key} style={[cell(c, i), s.th]} role="columnheader">
+              <Text style={[body(500), s.thText]}>{c.label}</Text>
+            </View>
+          ))}
+        </View>
       </View>
-      <ScrollView style={s.body}>
-        {rows.length ? rows.map((r, i) => (
-          <Pressable key={rowKey(r)} ref={(el) => { refs.current[i] = el; }} onPress={onOpen ? () => { setSel(i); onOpen(r); } : undefined}
-            testID={testID ? `${testID}-row-${rowKey(r)}` : undefined}
-            style={({ hovered }: any) => [s.tr, i < rows.length - 1 && s.line, (hovered || i === sel) && { backgroundColor: C.slate }]}>
-            {columns.map((c, j) => (
-              <View key={c.key} style={[cell(c, j), s.td]}>
-                {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
-              </View>
-            ))}
-          </Pressable>
-        )) : empty}
+      <ScrollView style={s.body} role="rowgroup">
+        {rows.length ? rows.map((r, i) => {
+          const k = keys[i];
+          const on = k === sel;
+          return (
+            <Pressable key={k} ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
+              role="row" focusable={k === tabStop} accessibilityState={{ selected: on }}
+              onFocus={(e: { target: unknown; currentTarget: unknown }) => { if (e.target === e.currentTarget) setSel(k); }} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
+              testID={testID ? `${testID}-row-${k}` : undefined}
+              style={({ hovered }: any) => [s.tr, i < rows.length - 1 && s.line, (hovered || on) && { backgroundColor: C.slate }]}>
+              {columns.map((c, j) => (
+                <View key={c.key} style={[cell(c, j), s.td]} role="cell">
+                  {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
+                </View>
+              ))}
+            </Pressable>
+          );
+        }) : empty}
       </ScrollView>
     </View>
   );

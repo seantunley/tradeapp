@@ -40,7 +40,7 @@ export function Page({ children, fit, head = true, style, testID }: PageProps) {
 /**
  * Desktop columns inside a `fit` Page: they take the height left under the page head, and each column handles its
  * own overflow. Main holds blocks stacked 16 apart (give the list block `scroll`, or use a DTable, so it takes the
- * rest); Rail is a fixed-width column of blocks that scrolls inside itself (Home's rail is 380, 300 under 1360).
+ * rest); Rail is a column of blocks that scrolls inside itself, 380/300/260 wide by window (railWidth).
  */
 export function Columns({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[s.columns, style]}>{children}</View>;
@@ -50,9 +50,14 @@ export function Main({ children, style }: { children: React.ReactNode; style?: S
   return <View style={[s.main, style]}>{children}</View>;
 }
 
-export function Rail({ children, width = 380 }: { children: React.ReactNode; width?: number }) {
-  return <ScrollView style={[s.rail, { width }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
+export function Rail({ children, width }: { children: React.ReactNode; width?: number }) {
+  const w = useWindowDimensions().width;
+  return <ScrollView style={[s.rail, { width: width ?? railWidth(w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
 }
+
+/** The rail narrows with the window so the main column never gets squeezed (desktop.css Home: 380, 300 under 1360,
+ * 260 under 1100). */
+export const railWidth = (windowWidth: number) => (windowWidth >= 1360 ? 380 : windowWidth >= 1100 ? 300 : 260);
 
 /** `.mhead`: the phone's logo bar, with Help and the profile button. */
 export function PhoneHead() {

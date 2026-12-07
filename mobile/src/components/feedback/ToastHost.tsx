@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useReducer, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 
+import { ToastPills } from "@/src/redesign/ToastPill";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 import { DURATION_MS, subscribeToasts, toast, type Toast, type ToastKind } from "./toast";
@@ -34,7 +35,24 @@ function mountHost(id: number, rerender: () => void): () => void {
   };
 }
 
-export function useIsTopHost(): boolean {
+// The dealer redesign's look (#476): while a redesign screen is mounted (the dealer layout, the signed-out pages), the
+// toasts are the Car Feed's white pill at the top centre. Still one host, so pop-ups and the iOS overlay keep working;
+// a count, because the signed-out pages and the dealer layout can overlap for a moment at sign-in and sign-out.
+let pillUsers = 0;
+const lookListeners = new Set<() => void>();
+const changePillUsers = (d: number) => { pillUsers += d; lookListeners.forEach((fn) => fn()); };
+const subscribeLook = (fn: () => void) => { lookListeners.add(fn); return () => { lookListeners.delete(fn); }; };
+
+/** While mounted with `on`, every toast takes the redesign's look. Off (the flag off, or not a dealer): no change. */
+export function useToastPill(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    changePillUsers(1);
+    return () => changePillUsers(-1);
+  }, [on]);
+}
+
+function useIsTopHost(): boolean {
   const [id] = useState(newHostId);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   useEffect(() => mountHost(id, rerender), [id]);
@@ -48,9 +66,10 @@ export function ToastHost() {
   const top = useIsTopHost();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const pill = useSyncExternalStore(subscribeLook, () => pillUsers > 0, () => false);
   useEffect(() => subscribeToasts(setItems), []);
   if (!top || !items.length) return null;
-  const stack = (
+  const stack = pill ? <ToastPills items={items} top={18 + insets.top} /> : (
     <View
       pointerEvents="box-none"
       style={[styles.host, { right: 16 + insets.right, bottom: 16 + insets.bottom, width: Math.min(380, width - 32) },
