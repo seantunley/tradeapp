@@ -7,7 +7,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 const mockOpen = jest.fn<(...a: any[]) => Promise<string>>();
 const mockToast = { error: jest.fn(), info: jest.fn() };
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: any[]) => mockOpen(...a) }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
+jest.mock("@/src/components/feedback/toast", () => ({  // looked up when called: the factory runs before mockToast is set
+  toast: { error: (...a: any[]) => mockToast.error(...a), info: (...a: any[]) => mockToast.info(...a) },
+}));
 jest.mock("lucide-react-native", () => ({ FileText: () => null }));
 jest.mock("@/src/features/admin-shell/ui", () => {
   const React = require("react");
