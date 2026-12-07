@@ -162,7 +162,8 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
 export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;
-  const save = async () => { if (await o.save()) onClose(); };
+  // Not returned to the press: the dialog closes when the save answers, whichever layout is showing by then.
+  const save = () => { void o.save().then((ok) => { if (ok) onClose(); }); };
   const btn = desk ? { minWidth: 140 } : null;
   return (
     <>

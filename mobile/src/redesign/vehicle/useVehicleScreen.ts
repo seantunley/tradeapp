@@ -11,6 +11,7 @@ import {
 import type { ReportRow, TabKey } from "./Tabs";
 import { useMarket } from "./useMarket";
 import { useOutcome } from "./useOutcome";
+import { useOutcomeSheet } from "./useOutcomeSheet";
 
 const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "OWN" };
 const SUB: Record<string, string> = {
@@ -25,6 +26,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
   const stage = stageOf(sub, covers.length);
   const valuation = valuationOf(sub);
   const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
+  const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   const [tab, setTab] = useState<TabKey>("market");
   const market = useMarket(sub, tab === "market");
   const [buyIn, setBuyIn] = useState<string | null>(null);
@@ -62,7 +64,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
 
   const cond = conditionLabel(sub);
   return {
-    v, sub, covers, stage, stageLabel: STAGE_LABEL[stage], valuation, outcome, tab, setTab, market, reportRows,
+    v, sub, covers, stage, stageLabel: STAGE_LABEL[stage], valuation, outcome, sheet, tab, setTab, market, reportRows,
     title: titleOf(sub),
     reference: sub?.reference ?? "",
     meta: metaLine(sub),

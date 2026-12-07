@@ -70,18 +70,15 @@ export function CoverItem({ c, best, deal, valuation, now, last, can, disabled, 
 export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   const now = useNow();
   const router = useRouter();
-  const [sheet, setSheet] = useState<"sale" | "nodeal" | null>(null);
   const [bar, setBar] = useState(false);
   const o = x.outcome;
+  const { sell, record, noDeal } = x.sheet;
   const open = !x.committed && x.canEdit;
   const best = bestCoverId(x.covers, x.sub?.deal);
   const photos = photoList(x.sub);
   const trade = x.sub?.tu_values_trade, retail = x.sub?.tu_values_retail;
   const plate = x.sub?.license_number;
   const n = x.covers.length;
-  const sell = (c: Cover) => { o.setDraft({ outcome: "done", buyer: c.id, final: null }); setSheet("sale"); };
-  const record = () => { o.setDraft({ outcome: "done", buyer: null, final: null, reason: null }); setSheet("sale"); };
-  const noDeal = () => { o.setDraft({ outcome: "nodeal", buyer: null, final: null, reason: null }); setSheet("nodeal"); };
   const canClose = open && x.stage !== "await";
 
   return (
@@ -153,7 +150,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           <Btn small kind="primary" label="Deal done" onPress={record} />
         </View>
       ) : null}
-      <OutcomeSheets x={x} which={sheet} onClose={() => setSheet(null)} />
+      <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
       <Overlays v={x.v} />
     </SafeAreaView>
   );

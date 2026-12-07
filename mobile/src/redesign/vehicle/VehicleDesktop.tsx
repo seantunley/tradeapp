@@ -3,7 +3,7 @@
  * block (covers and range, Record a sale / No deal, the buy-in); the spec bar with the TransUnion values and the Trust
  * Report PDF; then the covers table beside the gauge and the tabs. Fills the window; each block scrolls inside itself.
  */
-import React, { useState } from "react";
+import React from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -41,17 +41,14 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const now = useNow();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const [sheet, setSheet] = useState<"sale" | "nodeal" | null>(null);
   const o = x.outcome;
+  const { sell, record, noDeal } = x.sheet;
   const open = !x.committed && x.canEdit;
   const deal = x.sub?.deal;
   const best = bestCoverId(x.covers, deal);
   const photos = photoList(x.sub);
   const openN = x.covers.filter(isOpen).length;
   const range = coverRange(x.covers);
-  const sell = (c: Cover) => { o.setDraft({ outcome: "done", buyer: c.id, final: null }); setSheet("sale"); };
-  const record = () => { o.setDraft({ outcome: "done", buyer: null, final: null, reason: null }); setSheet("sale"); };
-  const noDeal = () => { o.setDraft({ outcome: "nodeal", buyer: null, final: null, reason: null }); setSheet("nodeal"); };
   const trade = x.sub?.tu_values_trade, retail = x.sub?.tu_values_retail;
   const plate = x.sub?.license_number;
 
@@ -150,7 +147,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           </Panel>
         </Rail>
       </Columns>
-      <OutcomeSheets x={x} which={sheet} onClose={() => setSheet(null)} />
+      <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
       <Overlays v={x.v} />
     </Page>
   );
