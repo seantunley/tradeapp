@@ -182,13 +182,14 @@ MIGRATION_ID = "cartrust-seal-466"
 LEASE_S = 120
 CLEAN_PASS_AFTER_S = 600
 ID_PAGE = 100
-PASS_PAUSE_S = 5.0  # between passes that found work
+PASS_PAUSE_S = 30.0  # between passes that found work
 MAX_INVALID_LISTED = 200
 _SEALED_FIELDS = (("pdf_b64", field_crypto.CARTRUST_PDF), ("certificate_b64", field_crypto.CARTRUST_CERT))
 # A report's version: every writer changes one of these (callbacks: last_callback_at / callback_signed_at /
-# certificate_signed_at; re-derives: ownership_status / ownership_summary).
+# certificate_signed_at; re-derives: ownership_status). Scalars only: a stored object's key order isn't kept by the
+# database (JSONB), so it can't be compared for equality.
 _VERSION = ("status", "last_callback_at", "callback_signed_at", "certificate_signed_at", "ownership_status",
-            "ownership_summary", "pdf_size_bytes", "certificate_size_bytes")
+            "pdf_size_bytes", "certificate_size_bytes")
 
 
 def report_changes(report: dict) -> tuple[dict, list, int]:
@@ -313,8 +314,9 @@ async def _write(db, coll: str, doc: dict, changes: dict) -> bool:
     return bool((await db[coll].update_one(cas, update)).modified_count)
 
 
-async def seal_stored_reports(db, max_records: Optional[int] = None) -> dict:
-    """Run the migration (one replica at a time) until it is done, or `max_records` records were looked at (tests).
+async def seal_stored_reports(db, max_records: Optional[int] = None, max_passes: Optional[int] = None) -> dict:
+    """Run the migration (one replica at a time) until it is done, or `max_records` records were looked at, or
+    `max_passes` passes ended (tests).
     Never raises: a failure is recorded on the migration and the next start resumes. Returns the stored state."""
     me = uuid.uuid4().hex
     try:
@@ -325,7 +327,7 @@ async def seal_stored_reports(db, max_records: Optional[int] = None) -> dict:
                                                 "first_started_at": now.isoformat(), "pass": _fresh_pass(now)})
             except Exception:  # noqa: BLE001  (another replica created it first)
                 pass
-        looked = 0
+        looked = passes = 0
         while True:
             now = datetime.now(timezone.utc)
             state = await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0}) or {}
@@ -380,7 +382,8 @@ async def seal_stored_reports(db, max_records: Optional[int] = None) -> dict:
             await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": update})
             if clean and late:
                 return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0})
-            if max_records is not None:
+            passes += 1
+            if max_records is not None or (max_passes is not None and passes >= max_passes):
                 return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0})
             wait = (first + timedelta(seconds=CLEAN_PASS_AFTER_S) - datetime.now(timezone.utc)).total_seconds()
             await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": {"lease_until": None}})
