@@ -297,13 +297,34 @@ def test_kredo_signed_variants_of_one_callback_are_one_delivery_on_a_matched_ord
         in_flight = await api.post(cb, content=old, headers=oh)
         await db.cartrust_callback_deliveries.update_one({"_id": cartrust._delivery_key(old, ts)}, {"$set": {"state": "applied"}})
         replay = await api.post(cb, content=old, headers=oh)
-        return (during.status_code, first.status_code, after.json(), fetches, row["status"],
-                in_flight.status_code, replay.json(), await db.cartrust_unmatched_callbacks.count_documents({}))
 
-    during, first, after, fetches, status, in_flight, replay, quarantined = run_app(monkeypatch, scenario)
+        # An old-key claim whose process died (lease ran out): taken over once, the old holder fenced off.
+        import docstore
+        from fastapi import HTTPException
+        dead = json.dumps({"client_guid": "nope-dead", "status": "completed"}).encode()
+        dh = signed_headers(cartrust, body=dead)
+        dead_key = cartrust._delivery_key(dead, dh[cartrust.CARTRUST_TIMESTAMP_HEADER])
+        await db.cartrust_callback_deliveries.insert_one({"_id": dead_key, "state": "processing", "lease_token": "old",
+                                                          "lease_until": "2000-01-01T00:00:00+00:00"})
+        recovered = await api.post(cb, content=dead, headers=dh)
+        try:  # the dead process's claim can never commit now
+            async with docstore.transaction(db):
+                await cartrust._mark_applied((dead_key, "old"))
+            fenced = None
+        except HTTPException as e:
+            fenced = e.status_code
+        dead_again = await api.post(cb, content=dead, headers=dh)
+        return (during.status_code, first.status_code, after.json(), fetches, row["status"],
+                in_flight.status_code, replay.json(), recovered.json().get("quarantined"), fenced, dead_again.json(),
+                await db.cartrust_unmatched_callbacks.count_documents({}))
+
+    (during, first, after, fetches, status, in_flight, replay, recovered, fenced, dead_again,
+     quarantined) = run_app(monkeypatch, scenario)
     assert during == 503 and first == 200 and after == {"ok": True, "duplicate": True}
     assert len(fetches) == 1 and status == "completed"
-    assert in_flight == 503 and replay == {"ok": True, "duplicate": True} and quarantined == 0
+    assert in_flight == 503 and replay == {"ok": True, "duplicate": True}
+    assert recovered is True and fenced == 503 and dead_again == {"ok": True, "duplicate": True}
+    assert quarantined == 1                                 # only the recovered delivery was applied, once
 
 
 @needs_db

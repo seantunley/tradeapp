@@ -298,18 +298,28 @@ def _delivery_key(body: bytes, timestamp: str) -> str:
 async def _claim_delivery(body: bytes, timestamp: str, legacy_body: Optional[bytes] = None) -> Optional[tuple[str, str]]:
     """Claim this delivery for applying: (key, lease token), or None when it was applied already. While another
     request's claim holds, raises a 503 to retry; a claim whose lease ran out (its process died) is taken over.
-    `body` is the signed content (canonical); `legacy_body`, the bytes as sent, finds a delivery applied before
-    #459 under its old key."""
+    `body` is the signed content (canonical); `legacy_body`, the bytes as sent, finds a delivery handled before
+    #459 under its old key: applied (a duplicate), being applied (retry), or left by a process that died. A dead
+    claim is fenced off once (its holder can never mark it applied) and the delivery is claimed under the new key."""
     coll = db.cartrust_callback_deliveries
     await coll.create_index("at", expireAfterSeconds=DELIVERY_KEEP_SECONDS)  # in-process
+    now = datetime.now(timezone.utc)
     if legacy_body is not None and legacy_body != body:
         # ponytail: only needed for DELIVERY_KEEP_SECONDS after #459 is deployed (old rows expire); then removable.
-        old = await coll.find_one({"_id": _delivery_key(legacy_body, timestamp)}, {"state": 1})
-        if (old or {}).get("state") == "applied":
+        old_key = _delivery_key(legacy_body, timestamp)
+        old = await coll.find_one({"_id": old_key}, {"state": 1, "lease_until": 1, "lease_token": 1}) or {}
+        if old.get("state") == "applied":
             return None
-        if (old or {}).get("state") == "processing":  # an old process is applying it: Kredo retries
-            raise _retry_later()
-    key, token, now = _delivery_key(body, timestamp), uuid.uuid4().hex, datetime.now(timezone.utc)
+        if old.get("state") == "processing":
+            if (old.get("lease_until") or "") >= now.isoformat():  # an old process is applying it: Kredo retries
+                raise _retry_later()
+            fenced = await coll.update_one(  # its process died: _mark_applied under that claim can never match now
+                {"_id": old_key, "state": "processing", "lease_token": old.get("lease_token")},
+                {"$set": {"state": "superseded", "lease_until": None}})
+            if not fenced.modified_count:  # it changed meanwhile: look again on Kredo's retry
+                raise _retry_later()
+            logger.warning("cartrust_callback: took over an old-key delivery whose claim ran out")
+    key, token = _delivery_key(body, timestamp), uuid.uuid4().hex
     lease = {"state": "processing", "lease_token": token,
              "lease_until": (now + timedelta(seconds=DELIVERY_LEASE_SECONDS)).isoformat()}
     try:
