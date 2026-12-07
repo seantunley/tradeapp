@@ -603,5 +603,8 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         await _enrich_submissions_with_covers([sub])
         if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
             sub = without_vendor_report(sub)
+        elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
+            # The admin cockpit offers Kredo's original only when one is stored (#469 review).
+            sub["reports"]["kredo_cartrust"]["has_original_pdf"] = bool(sub["reports"]["kredo_cartrust"].get("pdf_b64"))
 
     return {"submission": sub}
