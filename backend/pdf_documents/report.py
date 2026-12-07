@@ -102,7 +102,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
     if order.get("mocked"):
         story.append(Spacer(1, 6))
         story.append(Paragraph(
-            "<i>MOCK DATA — this dossier is generated locally while the real provider APIs are being integrated. Structure mirrors the live provider response.</i>",
+            "<i>MOCK DATA — this dossier is built locally while the real provider APIs are being integrated. Structure mirrors the live provider response.</i>",
             small,
         ))
 

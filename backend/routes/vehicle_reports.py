@@ -23,7 +23,7 @@ from core.tenancy import owns, write_guard
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()
-REPORT_PDF_VERSION = "2026-12-06"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
+REPORT_PDF_VERSION = "2026-12-07"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
 
 
 # Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
@@ -406,34 +406,35 @@ async def download_report_pdf(
     if report_type not in REPORT_CATALOG:
         raise HTTPException(400, "Unknown report type")
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
-    if not sub:
-        raise HTTPException(404, "Submission not found")
-    if not await _can_access_submission(sub, current):
-        raise HTTPException(403, "Not authorized")
+    async def prepare(user: dict) -> tuple:
+        """The checks and reads for `user`: run for this request, and again (the user read afresh) before any stored
+        or new copy is served (core/stored_documents)."""
+        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+        if not sub:
+            raise HTTPException(404, "Submission not found")
+        if not await _can_access_submission(sub, user):
+            raise HTTPException(403, "Not authorized")
+        order = await db.report_orders.find_one(
+            {"submission_id": sub_id, "type": report_type}, {"_id": 0}
+        )
+        if not order:
+            raise HTTPException(404, "Report has not been ordered for this submission")
+        if (order.get("status") or "") != "delivered":
+            raise HTTPException(400, "Report has not been delivered yet")
+        owner = await owns(user, sub)
+        if not owner:  # a cover agent's PDF is built from the allowlisted view (core/cover_view)
+            from core import cover_view
+            sub = cover_view.for_cover_agent(sub, user["id"])
+            order = cover_view.report_orders([order], user["id"])[0]
+        return (audience(owner, user), fingerprint(REPORT_PDF_VERSION, sub=sub, order=order),
+                lambda: _build_report_pdf(sub, order), sub)
 
-    order = await db.report_orders.find_one(
-        {"submission_id": sub_id, "type": report_type}, {"_id": 0}
-    )
-    if not order:
-        raise HTTPException(404, "Report has not been ordered for this submission")
-    if (order.get("status") or "") != "delivered":
-        raise HTTPException(400, "Report has not been delivered yet")
-    owner = await owns(current, sub)
-    if not owner:  # a cover agent's PDF is built from the allowlisted view (core/cover_view)
-        from core import cover_view
-        sub = cover_view.for_cover_agent(sub, current["id"])
-        order = cover_view.report_orders([order], current["id"])[0]
-
-    async def allowed(s: dict) -> bool:  # still allowed, and still the same audience, when the copy is stored
-        return await _can_access_submission(s, current) and await owns(current, s) == owner
-
+    aud, fp, build, sub = await prepare(current)
     try:
         # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned, per audience (#383): an agent's copy
         # is built from, and kept apart as, their own allowlisted view, so the owner's copy is never served to them.
-        pdf_bytes = await stored_pdf(
-            sub_id, f"report:{report_type}", audience(owner, current), fingerprint(REPORT_PDF_VERSION, sub=sub, order=order),
-            lambda: _build_report_pdf(sub, order), requested_by=current, allowed=allowed)
+        pdf_bytes = await stored_pdf(sub_id, f"report:{report_type}", aud, fp, build, requested_by=current,
+                                     recheck=prepare)
     except HTTPException:
         raise
     except Exception:

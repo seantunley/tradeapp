@@ -149,7 +149,7 @@ export function Recalls({ sub }: { sub: any }) {
               ))}
             </View>
           ))}
-          <Text style={[body(400), { fontSize: 11, color: t.muted }]}>AI summary · confirm recall status with the manufacturer by VIN</Text>
+          <Text style={[body(400), { fontSize: 11, color: t.muted }]}>General guidance · confirm recall status with the manufacturer by VIN</Text>
         </View>
       ) : (
         <View style={[s.idle, { borderColor: t.divider }]}>
