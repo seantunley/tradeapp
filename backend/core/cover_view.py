@@ -350,9 +350,15 @@ REPORT_FAILED = "This report couldn't be completed. Please try again, or contact
 _failed = lambda v: REPORT_FAILED if v else None  # noqa: E731
 
 
-# An owner as a dealer's timeline shows it: their status and the date, never a name (owner decision, 7 December
-# 2026: no personal data for dealers; #404 had shown names).
-_OWNER_EVENT = _obj(kind=_enum("current", "previous"), date_iso=_date)
+def _owner_name(v: Any) -> Optional[str]:
+    """An owner's name as the timeline shows it: the report's cleaner for a person's section, so no identifier rides
+    along in the summary (#404 review)."""
+    from services.cartrust_ownership import person_text
+    s = _label(120)(v)
+    return (person_text(s) or None) if s else None
+
+
+_OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), date_iso=_date)
 _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
                          last_callback_at=_date, error=_failed,
                          ownership_status=_enum("populated", "no_record", "pending", "unknown"),

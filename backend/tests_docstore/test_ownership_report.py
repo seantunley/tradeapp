@@ -114,13 +114,13 @@ def test_sections_merged_and_no_source_or_ai_wording():
     out = render()
     text = pdf_text(out)
     for expected in ("Ownership Report", "FB-TEST01",
-                     "Requested By", "Name: [hidden]",                                     # requested-by
+                     "Requested By", "Jane Dealer",                                        # requested-by
                      "Vehicle Confirmation", "XYZ123GP", "Colour: WHITE (verified)",       # a branded token, line kept
-                     "Ownership History", "Owner 3", "Current owner", "14/04/2026",         # owner history:
-                     "Owner 2", "Previous owner", "25/11/2020", "Owner 1", "02/02/2018",    # numbered, never named
+                     "Ownership History", "EXAMPLE HOLDINGS (PTY) LTD", "Current owner", "14/04/2026",
+                     "DOE", "Previous owner", "25/11/2020", "SMITH", "02/02/2018",          # owner history
                      "Mileage History", "12/03/2022 45 000 km", "81 500 km",               # mileage over time
                      "Financial Interest", "SAMPLE BANK", "OTHER BANK", "Active",          # JSON rows merged in
-                     "Microdot Verification", "PIN MATCHED",                               # JSON-only sections
+                     "Microdot Verification", "PIN MATCHED", "NKOSI",                      # JSON-only sections
                      "Tyre replacement estimate", "205/55 R16", "BrandOne",
                      "Recalls and known issues", "Airbag inflator recall", "Water pump leak",
                      "General guidance, not an official recall check",
@@ -133,9 +133,6 @@ def test_sections_merged_and_no_source_or_ai_wording():
     assert text.count("Vehicle Confirmation") == 1 and text.count("Financial Interest") == 1
     assert text.count("SAMPLE BANK") == 1  # a JSON row the PDF already carries is not printed twice
     assert "every field" not in text
-    # No personal data for dealers (owner decision, 7 December 2026; #404 had shown owners' names).
-    for name in ("Jane Dealer", "EXAMPLE HOLDINGS", "DOE", "SMITH", "NKOSI"):
-        assert name not in text, name
 
 
 def test_privacy_canaries_never_in_text_or_metadata():
@@ -147,7 +144,7 @@ def test_privacy_canaries_never_in_text_or_metadata():
     for canary in CANARIES:
         assert canary not in text, canary
         assert canary not in meta, canary
-    assert "[hidden]" in text and "SMITH" not in text and "NKOSI" not in text  # no names either (7 December 2026)
+    assert "[hidden]" in text and "SMITH" in text and "NKOSI" in text  # names stay, identifiers go
 
 
 def test_report_text_is_the_one_cleaner():
@@ -408,16 +405,13 @@ def test_identifiers_of_any_shape_are_hidden_and_vehicle_ones_kept():
     assert report_text("Policy 9876543210 Engine number: CZE1234567") == f"Policy {HIDDEN} Engine number: CZE1234567"
     assert report_text("VIN WVWZZZ1KZ6W612345 on 14/04/2026, price R1,250,000") == \
         "VIN WVWZZZ1KZ6W612345 on 14/04/2026, price R1,250,000"
-    assert person_text("DOE X12345 PREVIOUS OWNER 25/11/2020") == f"{HIDDEN} PREVIOUS OWNER 25/11/2020"
-    assert person_text("Name: Jane Dealer") == f"Name: {HIDDEN}"
+    assert person_text("DOE X12345 PREVIOUS OWNER 25/11/2020") == f"DOE {HIDDEN} PREVIOUS OWNER 25/11/2020"
     ct = {"pdf_sections": {"owners": {"heading": "Previous Owners", "columns": ["Surname", "Reference", "Date"],
                                       "rows": [["DOE", "X99887", "2020-11-25"], ["SMITH", "AB12", "2018-02-02", "QQ5"]]}}}
     rows = _json_sections(ct, set())[0]["rows"]
-    # Names and unknown columns hidden (no personal data for dealers, 7 December 2026)
-    assert rows == [[HIDDEN, HIDDEN, "2020-11-25"], [HIDDEN, HIDDEN, "2018-02-02", HIDDEN]]
+    assert rows == [["DOE", HIDDEN, "2020-11-25"], ["SMITH", HIDDEN, "2018-02-02", HIDDEN]]  # unknown columns hidden
     summary = ownership_report_view({"ownership_summary": {"timeline": [{"name": "SMITH X1234567", "kind": "previous"}]}})
-    event = summary["ownership_summary"]["timeline"][0]
-    assert "name" not in event and event["kind"] == "previous"
+    assert summary["ownership_summary"]["timeline"][0]["name"] == f"SMITH {HIDDEN}"
 
 
 def test_nested_cuts_malformed_sections_and_the_cell_total_are_said(monkeypatch):
@@ -450,8 +444,7 @@ def test_dealer_json_never_carries_the_vendor_pdf_or_payload(monkeypatch, role):
     if role == "dealer":
         assert not leaked, leaked
         # What the app shows is still there.
-        assert '"ownership_status": "populated"' in blob and '"kind": "current"' in blob and '"report_label"' in blob
-        assert "EXAMPLE HOLDINGS" not in blob  # the timeline carries no names (7 December 2026)
+        assert '"ownership_status": "populated"' in blob and "EXAMPLE HOLDINGS" in blob and '"report_label"' in blob
     else:
         assert "pdf_b64" in leaked  # admins may see the stored record
 

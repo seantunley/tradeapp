@@ -1,7 +1,7 @@
 """#467: a completed ownership report reads its owners from the PDF when the callback JSON's ownership block is all
 "No Record Found" (TA-000001's real shape: six empty-marker keys, nine owners in the PDF). Never "pending" on a
 finished report: "no_record" when neither has owners, "unknown" with no ownership block. Stored reports are derived
-again at start-up (and by the status poll), once. The dealer's timeline carries no names. All data is synthetic."""
+again at start-up (and by the status poll), once. The dealer's timeline shows owners' names (#404), never an ID number. All data is synthetic."""
 import base64
 
 import pytest
@@ -28,7 +28,8 @@ def test_owners_come_from_the_pdf_when_the_json_is_empty():
     assert derive_ownership(with_owner, None)[0] == "populated"
     view = ownership_report_view({"status": "completed", "ownership_status": status, "ownership_summary": summary})
     assert view["ownership_status"] == "populated" and len(view["ownership_summary"]["timeline"]) == 2
-    assert all("name" not in e for e in view["ownership_summary"]["timeline"])  # no names for dealers
+    names = [e.get("name") or "" for e in view["ownership_summary"]["timeline"]]  # names shown as #404
+    assert any("DOE" in n for n in names) and "8001015009087" not in json.dumps(view)  # ID numbers hidden
     assert ownership_report_view({"ownership_status": "no_record"})["ownership_status"] == "no_record"
 
 
@@ -59,4 +60,4 @@ def test_stored_reports_are_derived_again_once(monkeypatch):
     assert empty["ownership_status"] == "no_record"
     assert order["ownership_status"] == "populated"
     assert polled["report"]["ownership_status"] == "populated"
-    assert all("name" not in e for e in polled["report"]["ownership_summary"]["timeline"])
+    assert any("DOE" in (e.get("name") or "") for e in polled["report"]["ownership_summary"]["timeline"])

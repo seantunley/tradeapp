@@ -4,7 +4,7 @@
  * Opened when the dealer/admin taps the green owner-history chip on
  * the Kredo CarTrust card. Displays a full vertical timeline of every
  * owner recorded in the NaTIS callback / PDF, including:
- *   • Owner number, oldest first (never a name: no personal data for dealers, 7 December 2026)
+ *   • Owner name (dealership or private person as recorded on NaTIS)
  *   • Kind — current or previous
  *   • Ownership start date (dd MMM yyyy)
  *
@@ -114,7 +114,7 @@ export default function OwnerTimelineModal({
               <Ionicons name="information-circle-outline" size={22} color={colors.textSecondary} />
               <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
                 A full ownership timeline isn&apos;t available for this vehicle
-                yet. The ownership history appears here as soon as NaTIS syncs the data.
+                yet. Owner names appear here as soon as NaTIS syncs the data.
               </Text>
             </View>
           ) : (
@@ -169,7 +169,7 @@ export default function OwnerTimelineModal({
                           style={[styles.ownerName, { color: colors.text }]}
                           numberOfLines={2}
                         >
-                          {`Owner ${rows.length - i}`}
+                          {r.name || "Unknown owner"}
                         </Text>
                         <View
                           style={[

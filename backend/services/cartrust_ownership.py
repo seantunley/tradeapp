@@ -374,14 +374,8 @@ _AMOUNT_TOKEN = re.compile(r"R?\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?(?:km)?", re.I)
 _VEHICLE_LABEL = re.compile(r"(?:engine|chassis|vin|registration|reg)\.?\s*(?:no\.?|number)?\s*:?\s*$", re.I)
 _PERSON_SECTION = re.compile(r"owner|title\s*holder|requested\s+by|requester|person|buyer|seller|applicant|driver"
                              r"|contact|personal", re.I)
-# The only columns a person's section shows; any other column there is hidden whole. No names, surnames or initials
-# (owner decision, 7 December 2026: no personal data for dealers; #404 had kept names).
-_PERSON_COLUMN = re.compile(r"owner\s*type|^type$|kind|status|date|^from$|^to$|period|role", re.I)
-# The words a person's section line keeps: its column headings and an owner's status. Everything else (a name, an
-# identifier, a contact detail) is hidden; labels ("Name:") and dates stay.
-_PERSON_WORDS = {"current", "previous", "owner", "owners", "title", "holder", "holders", "type", "date", "dates",
-                 "status", "from", "to", "period", "role", "kind", "no", "number", "id", "name", "names", "of", "the",
-                 "and", "since", "until"}
+# The only columns a person's section shows; any other column there is hidden whole.
+_PERSON_COLUMN = re.compile(r"name|surname|initial|owner\s*type|^type$|kind|status|date|^from$|^to$|period|role", re.I)
 
 
 def _hide_numbers(s: str, min_digits: int, vehicle_labels: bool) -> str:
@@ -398,24 +392,10 @@ def _hide_numbers(s: str, min_digits: int, vehicle_labels: bool) -> str:
     return "".join(out) + s[pos:]
 
 
-def person_line(text: str) -> str:
-    """A line of a person's section (owners, the requester) as a dealer sees it: labels ("Name:"), dates and the
-    section's own words (current, previous, owner, …) kept; every other word, a name included, is hidden, and runs
-    of hidden words shown as one [hidden]. Fails closed: an unknown word is hidden."""
-    out: list[str] = []
-    for tok in str(text or "").split():
-        core = tok.strip(".,;()[]")
-        keep = tok.endswith(":") or core.lower() in _PERSON_WORDS or _DATE_TOKEN.fullmatch(core) is not None
-        word = tok if keep else HIDDEN
-        if word == HIDDEN and out and out[-1] == HIDDEN:
-            continue
-        out.append(word)
-    return " ".join(out)
-
-
 def person_text(value: Any) -> str:
-    """Text in a person's section: report_text, then person_line (no names, identifiers or contact details)."""
-    return person_line(report_text(value))
+    """Text in a person's section (owners, the requester): report_text, then any token with 5 or more digits that is
+    not a date hidden."""
+    return _hide_numbers(report_text(value), 5, False)
 
 
 def is_person_section(heading: Any) -> bool:
@@ -535,7 +515,7 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
         if not sections:
             sections.append({"heading": "Report details", "lines": [], "legal": False})
         if is_person_section(sections[-1]["heading"]):
-            text = person_line(text)  # a person's section keeps labels, kinds and dates only: no names
+            text = _hide_numbers(text, 5, False)  # a person's section keeps names, kinds and dates only
         sections[-1]["lines"].append(text)
     return [s for s in sections if s["lines"] and not _NOT_DATA.match(s["heading"])], notes
 
@@ -585,9 +565,8 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
         if len(rows) > MAX_ROWS:
             notes.add(SHORTENED)
             rows = rows[:MAX_ROWS]
-        # A private column (owner ID, contact details) is hidden; in a person's section every column but a kind or
-        # date one is hidden too (names included, owner decision 7 December 2026), and so is any column without a
-        # header (fail closed, #404 review).
+        # A private column (owner ID, contact details) is hidden; in a person's section every column but a name, kind
+        # or date one is hidden too, and so is any column without a header (fail closed, #404 review).
         private = [bool(_PRIVATE_FIELD.search(str(c))) or (person and not _PERSON_COLUMN.search(str(c)))
                    for c in raw_cols]
         data = []
