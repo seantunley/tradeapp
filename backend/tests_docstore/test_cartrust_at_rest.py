@@ -236,7 +236,7 @@ def test_the_certificate_is_retried_once_at_a_time_and_never_replaced_by_a_failu
         racing = [asyncio.create_task(api.post(cb, content=body, headers=headers)) for _ in range(2)]
         await asyncio.sleep(0.3)
         mode["certificate_gate"].set()
-        r["racing"] = (sorted([(await t).status_code for t in racing]), calls.count("certificate"),
+        r["racing"] = (sorted([(await asyncio.wait_for(t, 20)).status_code for t in racing]), calls.count("certificate"),
                        bool((await report())["reports"]["kredo_cartrust"].get("certificate_b64")))
         mode.pop("certificate_gate")
         r["after"] = (await api.post(cb, content=body, headers=headers)).json()  # stored: nothing more to fetch
@@ -377,7 +377,7 @@ def test_the_migration_is_leased_resumable_verified_and_done_only_when_clean(mon
                                                                              "lease_until": "2999-01-01T00:00:00+00:00"}})
         r["leased"] = (await store.seal_stored_reports(db, max_records=50))["pass"]["changed"]
         await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_until": None}})
-        r["done"] = await store.seal_stored_reports(db)  # runs on until a clean pass
+        r["done"] = await store.seal_stored_reports(db, max_passes=4)  # runs on until a clean pass (capped: never hangs)
         subs = [(await db.submissions.find_one({"id": f"m-{i}"}))["reports"]["kredo_cartrust"] for i in range(3)]
         order = (await db.vin_report_orders.find_one({"id": "o-2"}))["result_data"]
         trashed = (await db.trash.find_one({"id": "t-1"}))["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"]
