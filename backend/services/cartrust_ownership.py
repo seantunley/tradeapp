@@ -297,6 +297,7 @@ MAX_CELL = 300                 # characters in one line or table cell (a row mus
 MAX_SECTIONS = 60              # sections in the JSON
 MAX_ROWS = 500                 # rows in one JSON section
 MAX_COLS = 12                  # columns in one JSON section
+MAX_CELLS = 20_000             # cells in all JSON sections together
 
 # Notes printed at the top of the report when the source could not be read in full. No vendor name.
 SHORTENED = ("This report was shortened: the source report is longer than TradeAPP reads, so its last part is not "
@@ -339,6 +340,45 @@ _PRIVATE_FIELD = re.compile(r"(?:^|[^a-z])id(?:$|[^a-z])|ownerid|idnumber|identi
                             r"|cell|mobile|telephone|^tel|contact", re.I)
 
 
+# Fail closed (#404 review): the patterns above can't know every identifier's shape (a bare foreign ID in its own
+# table cell, an account or policy number). Any other token holding 7 or more digits is hidden too, unless it is a
+# VIN, a date, an amount or reading written with separators, or follows a vehicle label (engine, chassis, VIN,
+# registration). In a person's section (owners, the requester) a token with 5 or more digits is hidden unless it is a
+# date: there only names, kinds and dates are kept.
+_VIN_TOKEN = re.compile(r"[A-HJ-NPR-Z0-9]{17}", re.I)
+_DATE_TOKEN = re.compile(r"\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}(?:T[\d:.]+Z?)?")
+_AMOUNT_TOKEN = re.compile(r"R?\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?(?:km)?", re.I)
+_VEHICLE_LABEL = re.compile(r"(?:engine|chassis|vin|registration|reg)\.?\s*(?:no\.?|number)?\s*:?\s*$", re.I)
+_PERSON_SECTION = re.compile(r"owner|title\s*holder|requested\s+by|requester|person|buyer|seller|applicant|driver"
+                             r"|contact|personal", re.I)
+# The only columns a person's section shows; any other column there is hidden whole.
+_PERSON_COLUMN = re.compile(r"name|surname|initial|owner\s*type|^type$|kind|status|date|^from$|^to$|period|role", re.I)
+
+
+def _hide_numbers(s: str, min_digits: int, vehicle_labels: bool) -> str:
+    out, pos = [], 0
+    for m in re.finditer(r"\S+", s):
+        token = m.group(0).strip(".,;:()[]")
+        digits = sum(c.isdigit() for c in token)
+        keep = (digits < min_digits or _DATE_TOKEN.fullmatch(token) is not None
+                or (vehicle_labels and (_VIN_TOKEN.fullmatch(token) is not None
+                                        or _AMOUNT_TOKEN.fullmatch(token) is not None
+                                        or _VEHICLE_LABEL.search(s[:m.start()]) is not None)))
+        out.append(s[pos:m.start()] + (m.group(0) if keep else HIDDEN))
+        pos = m.end()
+    return "".join(out) + s[pos:]
+
+
+def person_text(value: Any) -> str:
+    """Text in a person's section (owners, the requester): report_text, then any token with 5 or more digits that is
+    not a date hidden."""
+    return _hide_numbers(report_text(value), 5, False)
+
+
+def is_person_section(heading: Any) -> bool:
+    return bool(_PERSON_SECTION.search(str(heading or "")))
+
+
 def report_text(value: Any) -> str:
     """Text from the source report as TradeAPP prints it, on the page and in the PDF metadata: links and the
     vendors' names removed (the rest of the line kept), and owner identifiers and contact details hidden: South
@@ -351,6 +391,7 @@ def report_text(value: Any) -> str:
     s = _PRIVATE_LABEL.sub(lambda m: m.group(1) + m.group(2) + HIDDEN, s)
     for pattern in (_SA_ID, _PHONE, _PASSPORT, _STREET):
         s = pattern.sub(HIDDEN, s)
+    s = _hide_numbers(s, 7, True)
     s = white_label(_BRAND.sub(" ", s))
     s = re.sub(r"\(\s*\)", " ", s)  # "(by <vendor>)" leaves "()"
     s = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", s))
@@ -365,10 +406,11 @@ def has_fact(text: str) -> bool:
 
 def cell(value: Any, notes: set) -> str:
     """One line or table cell: flattened, cleaned by report_text and cut at MAX_CELL (the report then says so)."""
-    if isinstance(value, list):
-        value = ", ".join(str(v) for v in value[:MAX_COLS])
-    elif isinstance(value, dict):
-        value = "; ".join(f"{k}: {v}" for k, v in list(value.items())[:MAX_COLS])
+    if isinstance(value, (list, dict)):
+        if len(value) > MAX_COLS:  # a nested list or object is cut too, and the report says so
+            notes.add(SHORTENED)
+        value = (", ".join(str(v) for v in value[:MAX_COLS]) if isinstance(value, list)
+                 else "; ".join(f"{k}: {v}" for k, v in list(value.items())[:MAX_COLS]))
     s = report_text(value)
     if len(s) > MAX_CELL:
         notes.add(SHORTENED)
@@ -449,6 +491,8 @@ def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[s
             continue
         if not sections:
             sections.append({"heading": "Report details", "lines": [], "legal": False})
+        if is_person_section(sections[-1]["heading"]):
+            text = _hide_numbers(text, 5, False)  # a person's section keeps names, kinds and dates only
         sections[-1]["lines"].append(text)
     return [s for s in sections if s["lines"] and not _NOT_DATA.match(s["heading"])], notes
 
@@ -469,16 +513,24 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
             return []
     secs = payload.get("pdf_sections") if isinstance(payload, dict) else None
     if not isinstance(secs, dict):
+        # Present but malformed: said, not dropped. Nothing stored at all is not a note.
+        if secs not in (None, "", [], {}) or (payload not in (None, "", {}, []) and not isinstance(payload, dict)):
+            notes.add(UNREADABLE_JSON)
         return []
     items = list(secs.items())
     if len(items) > MAX_SECTIONS:
         notes.add(SHORTENED)
         items = items[:MAX_SECTIONS]
     out = []
+    cells_left = MAX_CELLS
     for name, sec in items:
         if not isinstance(sec, dict):
             notes.add(UNREADABLE_JSON)
             continue
+        if cells_left <= 0:
+            notes.add(SHORTENED)
+            break
+        person = is_person_section(sec.get("heading")) or is_person_section(name)
         heading = cell(sec.get("heading") or name, notes)
         heading = heading if has_fact(heading) else "Further details"
         raw_cols = sec.get("columns") if isinstance(sec.get("columns"), list) else []
@@ -490,9 +542,15 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
         if len(rows) > MAX_ROWS:
             notes.add(SHORTENED)
             rows = rows[:MAX_ROWS]
-        private = [bool(_PRIVATE_FIELD.search(str(c))) for c in raw_cols]
+        # A private column (owner ID, contact details) is hidden; in a person's section every column but a name, kind
+        # or date one is hidden too, and so is any column without a header (fail closed, #404 review).
+        private = [bool(_PRIVATE_FIELD.search(str(c))) or (person and not _PERSON_COLUMN.search(str(c)))
+                   for c in raw_cols]
         data = []
         for r in rows:
+            if cells_left <= 0:
+                notes.add(SHORTENED)
+                break
             if isinstance(r, dict) and raw_cols:
                 vals = [r.get(c) if isinstance(c, str) else None for c in raw_cols]
             elif isinstance(r, (list, tuple)):
@@ -501,7 +559,9 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
                 vals = list(r)[:MAX_COLS]
             else:
                 vals = [r]
-            vals = [HIDDEN if i < len(private) and private[i] and v not in (None, "") else cell(v, notes)
+            cells_left -= len(vals)
+            vals = [HIDDEN if v not in (None, "") and (private[i] if i < len(private) else person)
+                    else _hide_numbers(cell(v, notes), 5, False) if person else cell(v, notes)
                     for i, v in enumerate(vals)]
             if any(vals):
                 data.append(vals)

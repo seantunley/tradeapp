@@ -511,7 +511,7 @@ async def get_order(
 # ---------------------------------------------------------------------------
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
-from routes.cartrust_reports import NO_STORE, account_still_good, ownership_report_pdf
+from routes.cartrust_reports import NO_STORE, REPORT_KEY, ownership_report_pdf, recheck_after_render
 from core.vin import clean_vin
 
 
@@ -537,10 +537,13 @@ async def get_order_pdf(
         pdf_bytes = await ownership_report_pdf(
             row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
             original=original and admin)
-        if not admin:  # the render can take a while: the order and the account must still be the caller's
-            again = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0, "user_id": 1})
-            if not again or again.get("user_id") != current["id"] or not await account_still_good(current):
-                raise HTTPException(403, "You cannot access this order", headers=NO_STORE)
+        # The render can take a while: the caller, the order and its report are read again (admins too).
+        again = await db.vin_report_orders.find_one({"id": order_id}, {
+            "_id": 0, "user_id": 1, **{f"result_data.{k}": 1 for k in REPORT_KEY}})
+
+        async def may(fresh: dict) -> bool:
+            return bool(again) and again.get("user_id") == fresh.get("id")
+        await recheck_after_render(current, admin, may, row.get("result_data"), (again or {}).get("result_data"))
         fn = f"ownership-report_{row.get('vin') or order_id[:8]}.pdf"
         return Response(
             content=pdf_bytes,
