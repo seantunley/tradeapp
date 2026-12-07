@@ -153,13 +153,13 @@ def _available_for_make(make: str) -> list[dict[str, Any]]:
 # GET /api/vin-reports/available?make=X
 # ---------------------------------------------------------------------------
 @router.get("/vin-reports/makes")
-async def list_supported_makes(_: dict = Depends(get_current_user)):
+async def list_supported_makes(current: dict = Depends(get_current_user)):
     """Return a de-duplicated list of makes the platform knows about.
 
     Union of THREE sources so no dealer ever gets stuck without a make:
-      1. ``db.makes`` — the canonical catalog seeded from admin. This
-         matches what dealers see when submitting a valuation and is
-         the source of truth for "makes the platform supports today".
+      1. The vehicle catalogue, exactly as Submit's make picker lists it (``vehicle_options``: cached, and without
+         the makes an admin has switched off). The legacy ``makes`` table it replaces is empty, which left every
+         make OutVIN doesn't cover (Suzuki among them) off this list (#494).
       2. Outvin's supported-marque list — even if a make isn't in the
          admin catalog yet, if Outvin covers it we should still let
          users pull an OEM decode.
@@ -168,10 +168,8 @@ async def list_supported_makes(_: dict = Depends(get_current_user)):
 
     All three are merged case-insensitively, then sorted alphabetically.
     """
-    # Start with the admin-managed catalog — this is the same list the
-    # /submit picker uses so dealers see a coherent set of makes.
-    catalog = await db.makes.find({}, {"_id": 0, "name": 1}).to_list(1000)
-    names: list[str] = [m.get("name") for m in catalog if m.get("name")]
+    from routes.vehicles import vehicle_options
+    names: list[str] = [m for m in (await vehicle_options(current=current)).get("makes", []) if m]
 
     # Merge in vendor-supported makes we might not have in the catalog
     # yet — Outvin covers ~30+ marques (very broad), plus Porsche and
