@@ -43,7 +43,28 @@ def test_switched_off_makes_stay_off_for_dealers_and_spellings_collapse(monkeypa
     assert sum(m.upper() == "SUZUKI" for m in dealer) == 1                # one entry, whichever spelling sorts first
     assert not any(m.upper() in ("BMW", "FERRARI") for m in dealer)        # off for dealers, though vendors cover them
     assert {"BMW", "Ferrari"} <= set(admin)                                # admins see every make
-    assert {"kredo_service_history", "vin_history", "kredo_cartrust"} <= set(suzuki)
+    assert {"vin_history", "kredo_cartrust"} <= set(suzuki)
+    assert "kredo_service_history" not in suzuki  # its provider (OutVIN, via Kredo) doesn't cover Suzuki (#496)
+
+
+def test_service_history_only_for_makes_its_provider_covers(monkeypatch):
+    """#496: Service History (Kredo's /vehicle/outvin) is offered for an OutVIN make and not for Suzuki; ordering it for
+    Suzuki is refused before any supplier call, with nothing ordered or charged."""
+    async def scenario(api, tokens, db):
+        from routes import vin_reports
+        called = []
+        monkeypatch.setattr(vin_reports, "get_kredo_client", lambda: called.append("kredo") or 1 / 0)
+        a = auth(tokens["a"])
+        offered = {m: [r["id"] for r in (await api.get(f"/api/vin-reports/available?make={m}", headers=a)).json()["reports"]]
+                   for m in ("BMW", "Suzuki")}
+        refused = await api.post("/api/vin-reports/order", headers=a, json={
+            "make": "Suzuki", "vin": "JSAGJB74V00164500", "report_type": "kredo_service_history", "request_id": "sh-suzuki-1"})
+        return offered, refused.status_code, refused.json().get("detail"), called, await db.vin_report_orders.count_documents({})
+
+    offered, status, detail, called, rows = run(monkeypatch, scenario)
+    assert "kredo_service_history" in offered["BMW"] and "kredo_service_history" not in offered["Suzuki"]
+    assert status == 400 and "Nothing was ordered or charged" in detail
+    assert called == [] and rows == 0
 
 
 def test_porsche_and_ferrari_keep_their_decoders(monkeypatch):
