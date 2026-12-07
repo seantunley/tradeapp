@@ -17,7 +17,7 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push
 from core.rewards import points_already_spent
 from core.util import now_utc
-from core.vin import VIN_RE, clean_vin
+from core.vin import VIN_RE, clean_vin, typed_vin
 
 router = APIRouter()
 
@@ -116,7 +116,7 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
     if not sub:
         raise HTTPException(404, "Submission not found")
 
-    vin = clean_vin(sub.get("vin"))
+    vin = typed_vin(sub.get("vin"))  # checked as stored, never upper-cased first (#456)
     if not VIN_RE.match(vin):  # #456
         raise HTTPException(400, "Submission has no valid 17-character VIN yet.")
 

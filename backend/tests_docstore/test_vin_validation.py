@@ -66,3 +66,99 @@ def test_the_rule_itself():
     assert not any(VIN_RE.match(typed_vin(v)) for v in BAD)
     assert typed_vin("wvwzzz1kzaw00000ß") == "wvwzzz1kzaw00000ß"  # non-ASCII is never upper-cased into a pass
     assert vin_unknown(" t b c ") and vin_unknown("") and not vin_unknown("WVWZZZ1KZAW000001")
+
+
+# 15 characters and a sharp s: Python's upper() makes it "WVWZZZ1KZAW0000SS", 17 valid characters. It must never pass.
+LEGACY = "WVWZZZ1KZAW0000ß"
+SPACED = " wvwzzz6rzey 000125 "
+CANONICAL = "WVWZZZ6RZEY000125"
+
+
+def test_the_vin_is_checked_as_typed_and_one_canonical_vin_is_kept_and_sent(monkeypatch):
+    """Every paid route and the identity PATCH: a stored or typed VIN with legacy Unicode is refused before any
+    upper-casing, with no supplier call and no row; a valid lower-case, spaced VIN is kept and sent as one canonical
+    VIN. The supplier clients are fakes: no paid or live call is made."""
+    import services.bimmervin_client as bimmervin
+    from routes import cartrust, kredo_vin_history, market_values, vin_reports
+    sent = []
+
+    class Supplier:
+        async def vin_history(self, vin):
+            sent.append(("vin history", vin))
+            return {}
+
+        async def order_cartrust_pdf(self, **kw):
+            sent.append(("ownership", kw["vin"]))
+            return {"client_guid": "guid-canonical"}
+
+        async def tu_values(self, **kw):
+            sent.append(("values", kw["vin_number"]))
+            raise RuntimeError("the fake supplier stops here")
+
+    async def bimmer(vin):
+        sent.append(("bmw", vin))
+        return {"status": "ok", "vin": vin, "options": []}
+
+    for module in (cartrust, kredo_vin_history, market_values, vin_reports):
+        monkeypatch.setattr(module, "get_kredo_client", Supplier)
+    monkeypatch.setattr(bimmervin, "fetch_bimmer_spec", bimmer)
+
+    async def scenario(api, tokens, db):
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+
+        async def car(sub_id, vin, **extra):
+            await db.submissions.insert_one({"id": sub_id, "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
+                                             "vin": vin, "make_name": "BMW", "license_plate": "CA123456",
+                                             "created_at": RECENT, **extra})
+
+        async def paid(vin, tag):
+            """Every paid route for a car stored with this VIN: the status codes."""
+            await car(f"{tag}-ct", vin)
+            await car(f"{tag}-rep", vin)
+            await car(f"{tag}-adm", vin)
+            await car(f"{tag}-hist", vin)
+            await car(f"{tag}-tu", vin)
+            return [
+                (await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": f"{tag}-ct"})).status_code,
+                (await api.post(f"/api/submissions/{tag}-rep/reports", headers=a, json={"type": "bmw_options"})).status_code,
+                (await api.post(f"/api/admin/submissions/{tag}-adm/bimmer-spec", headers=admin)).status_code,
+                (await api.post("/api/kredo/vin-history", headers=a,
+                                json={"vin": vin, "submission_id": f"{tag}-hist"})).status_code,
+                (await api.post("/api/kredo/tu-values", headers=a, json={"submission_id": f"{tag}-tu"})).status_code,
+                (await api.post("/api/kredo/tu-values", headers=a, json={
+                    "vin": vin, "reg": "CA123456", "mileage": 1000, "manufacture_year": 2020})).status_code,
+                (await api.post("/api/vin-reports/order", headers=a, json={
+                    "make": "VW", "vin": vin, "report_type": "vin_history", "request_id": f"{tag}-order"})).status_code,
+            ]
+
+        r = {"legacy": [await paid(v, f"legacy{i}") for i, v in enumerate((LEGACY, LEGACY.lower()))]}
+        r["legacy sent"] = list(sent)
+        r["legacy rows"] = (await db.report_orders.count_documents({}), await db.vin_report_orders.count_documents({}),
+                            await db.submissions.count_documents({"reports.kredo_cartrust": {"$exists": True}}),
+                            await db.submissions.count_documents({"bimmer_spec": {"$exists": True}}))
+
+        r["good"] = await paid(SPACED, "good")
+        r["good sent"] = sent[len(r["legacy sent"]):]
+        ct = await db.submissions.find_one({"id": "good-ct"})
+        r["good kept"] = {ct["reports"]["kredo_cartrust"]["vin"],
+                          *[o["vin"] for o in await db.report_orders.find({}).to_list(None)],
+                          *[o["vin"] for o in await db.vin_report_orders.find({}).to_list(None)],
+                          (await db.submissions.find_one({"id": "good-adm"}))["bimmer_spec"]["vin"]}
+
+        # Identity PATCH: a car whose VIN is still " t b c " takes a VIN; the legacy one is refused and nothing changes.
+        await car("ident", " t b c ")
+        patch = lambda vin: api.patch("/api/submissions/ident/identity", headers=a, json={"vin": vin})  # noqa: E731
+        r["patch"] = [(await patch(LEGACY)).status_code, (await db.submissions.find_one({"id": "ident"}))["vin"],
+                      (await patch(SPACED)).status_code, (await db.submissions.find_one({"id": "ident"}))["vin"]]
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["legacy"] == [[400] * 7] * 2
+    assert r["legacy sent"] == [] and r["legacy rows"] == (0, 0, 0, 0)
+    # TU's fake stops after the call (502); every other route completes.
+    assert r["good"] == [200, 200, 200, 200, 502, 502, 200], r["good"]
+    assert sorted(r["good sent"]) == sorted([("ownership", CANONICAL), ("bmw", CANONICAL), ("bmw", CANONICAL),
+                                             ("vin history", CANONICAL), ("values", CANONICAL), ("values", CANONICAL),
+                                             ("vin history", CANONICAL)])
+    assert r["good kept"] == {CANONICAL}
+    assert r["patch"] == [400, " t b c ", 200, CANONICAL]

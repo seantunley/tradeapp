@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 import docstore
 from core import cover_expiry, notify_outbox
-from core.vin import VIN_RE, VIN_RULE, typed_vin
+from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
 from core.cover_view import without_vendor_report
 from core.db import db
@@ -348,17 +348,16 @@ async def patch_submission_identity(
         s = str(v).strip().upper()
         return s or None
 
-    existing_vin = _norm(sub.get("vin"))
     existing_eng = _norm(sub.get("engine_number"))
     existing_plate = _norm(sub.get("license_number"))
 
-    new_vin = _norm(payload.vin)
-    if new_vin is not None:
-        if existing_vin and existing_vin != "TBC":
+    # The VIN is checked as typed, never upper-cased first ("ß" would become "SS" and pass) (#456).
+    if payload.vin is not None and str(payload.vin).strip():
+        if not vin_unknown(sub.get("vin")):
             raise HTTPException(
                 400, "VIN is already set on this submission.",
             )
-        new_vin = typed_vin(new_vin)
+        new_vin = typed_vin(payload.vin)
         if not VIN_RE.match(new_vin):  # the one VIN rule (#456)
             raise HTTPException(400, VIN_RULE)
         update["vin"] = new_vin

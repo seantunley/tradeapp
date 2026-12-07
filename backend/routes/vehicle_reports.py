@@ -130,11 +130,12 @@ async def order_submission_report(
     # valid VIN. Admins are still blocked
     # from ordering on behalf of a dealer.
 
-    vin = (sub.get("vin") or "").strip()
-    if not vin or vin.upper() == "TBC":
+    from core.vin import VIN_RE, typed_vin, vin_unknown
+    if vin_unknown(sub.get("vin")):
         raise HTTPException(400, "VIN is required to order a report")
-    from core.vin import VIN_RE, typed_vin
-    if not VIN_RE.match(typed_vin(vin)):  # a malformed VIN is never sent to a paid supplier (#456)
+    # One canonical VIN, checked as stored (never upper-cased first) and the same one kept and sent (#456).
+    vin = typed_vin(sub.get("vin"))
+    if not VIN_RE.match(vin):  # a malformed VIN is never sent to a paid supplier (#456)
         raise HTTPException(400, "This car's VIN isn't a valid 17-character VIN, so this report can't be ordered.")
 
     catalog = REPORT_CATALOG.get(payload.type)
