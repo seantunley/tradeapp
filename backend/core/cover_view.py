@@ -366,20 +366,79 @@ _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date
 _VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
                   status=_label(20), ordered_at=_date, completed_at=_date, error=_failed, request_id=_code(128))
 
-
 def ownership_report_view(report: Any) -> Optional[dict]:
     """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it."""
     return _OWNERSHIP_REPORT(report) if isinstance(report, dict) else None
 
 
+# The Service History report (#431): each part's title and its sections of label and value rows. Never the
+# vendor's PDF links (pdf_download_url), its reference numbers (client_guid, reference_number) or its error text.
+SH_MAX_SECTIONS = 50
+SH_MAX_ROWS = 2_000  # rows in all parts together; past it the view says it was shortened
+_SH_PRIVATE = re.compile(r"customer|owner|driver", re.I)  # a person's details have no place in a service history
+
+
+def service_history_view(result: Any) -> Optional[dict]:
+    """A Service History result as a dealer may see it (#435 review). Every title, label and value goes through the
+    ownership report's cleaner (links and vendor names removed, identifiers and contact details hidden; a VIN,
+    mileage and dates kept, cut at its cell limit). A row labelled with a person's or contact details shows its value
+    hidden; a row of only branding is dropped. ``shortened`` is set when anything was cut or left out."""
+    from services.cartrust_ownership import _PRIVATE_FIELD, HIDDEN, cell, has_fact
+    if not isinstance(result, dict):
+        return None
+    notes: set = set()
+    left = SH_MAX_ROWS
+    parts = result.get("reports") if isinstance(result.get("reports"), dict) else {}
+    reports = {}
+    for name in ("history", "vehicle"):
+        part = parts.get(name)
+        if not isinstance(part, dict):
+            continue
+        raw_sections = part.get("sections") if isinstance(part.get("sections"), list) else []
+        if len(raw_sections) > SH_MAX_SECTIONS:
+            notes.add("cut")
+        sections = []
+        for sec in raw_sections[:SH_MAX_SECTIONS]:
+            raw_rows = sec.get("rows") if isinstance(sec, dict) and isinstance(sec.get("rows"), list) else None
+            if raw_rows is None:
+                notes.add("malformed")
+                continue
+            rows = []
+            for r in raw_rows:
+                if left <= 0:
+                    notes.add("cut")
+                    break
+                if not isinstance(r, dict):
+                    notes.add("malformed")
+                    continue
+                label, value = cell(r.get("label"), notes), cell(r.get("value"), notes)
+                if value and (_PRIVATE_FIELD.search(label) or _SH_PRIVATE.search(label)):
+                    value = HIDDEN
+                if has_fact(f"{label} {value}"):
+                    rows.append({"label": label, "value": value})
+                    left -= 1
+            if rows:
+                sections.append({"title": cell(sec.get("title"), notes), "rows": rows})
+        if sections:
+            reports[name] = {"title": cell(part.get("title"), notes), "sections": sections}
+    out: dict = {"vin": _VIN(result.get("vin")), "reports": reports}
+    if notes:
+        out["shortened"] = True
+    return out
+
+
+_RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view}
+
+
 def vin_order_view(row: Any) -> Any:
-    """A VIN report order as a dealer may see it. An ownership report order is cut to _VIN_ORDER with its result
-    through ownership_report_view; other report types are returned as they are (their result is what the app
-    shows)."""
-    if not isinstance(row, dict) or row.get("report_type") != "kredo_cartrust":
+    """A VIN report order as a dealer may see it. Ownership report and Service History orders are cut to
+    _VIN_ORDER with an allowlisted result; other report types are returned as they are (their result is what the
+    app shows)."""
+    view = _RESULT_VIEWS.get(row.get("report_type")) if isinstance(row, dict) else None
+    if view is None:
         return row
     out = _VIN_ORDER(row) or {}
-    out["result_data"] = ownership_report_view(row.get("result_data"))
+    out["result_data"] = view(row.get("result_data"))
     return out
 
 
