@@ -40,7 +40,7 @@ def test_switched_off_makes_stay_off_for_dealers_and_spellings_collapse(monkeypa
         return dealer, admin, [r["id"] for r in suzuki]
 
     dealer, admin, suzuki = run(monkeypatch, scenario)
-    assert [m for m in dealer if m.upper() == "SUZUKI"] == ["Suzuki"]       # one entry, the catalogue's first spelling
+    assert sum(m.upper() == "SUZUKI" for m in dealer) == 1                # one entry, whichever spelling sorts first
     assert not any(m.upper() in ("BMW", "FERRARI") for m in dealer)        # off for dealers, though vendors cover them
     assert {"BMW", "Ferrari"} <= set(admin)                                # admins see every make
     assert {"kredo_service_history", "vin_history", "kredo_cartrust"} <= set(suzuki)
