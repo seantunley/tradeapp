@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from core.config import logger
-from services.cartrust_store import payload_content
+from services.cartrust_store import MAX_PDF_BYTES, payload_content  # noqa: F401  (MAX_PDF_BYTES: one source)
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +291,6 @@ _OWNER_ROW = re.compile(
 # TradeAPP's own ownership report (#390): what is read from the stored vendor PDF and callback JSON
 # ---------------------------------------------------------------------------
 # Limits on what is read (review of #404): a source beyond them is read in part, and the report says so.
-MAX_PDF_BYTES = 10_000_000     # the stored PDF; a bigger one is not opened
 MAX_JSON_CHARS = 2_000_000     # the callback JSON; a bigger one is not parsed
 MAX_PAGES = 60
 MAX_PAGE_CHARS = 30_000        # characters on one page; a page with more is not read
