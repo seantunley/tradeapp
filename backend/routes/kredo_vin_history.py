@@ -13,7 +13,7 @@ from core.auth import get_current_user
 from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
-from core.vin import clean_vin
+from core.vin import VIN_RE, VIN_RULE, clean_vin, typed_vin
 
 router = APIRouter()
 
@@ -147,6 +147,9 @@ async def kredo_vin_history(
         # the report to.
         raise HTTPException(400, "submission_id is required for dealer lookups")
 
+    vin = typed_vin(payload.vin)  # the paid lookup: checked as typed, never upper-cased first (#456)
+    if not VIN_RE.match(vin):
+        raise HTTPException(400, VIN_RULE)
     try:
         raw = await get_kredo_client().vin_history(vin)
     except KredoAPIError as e:

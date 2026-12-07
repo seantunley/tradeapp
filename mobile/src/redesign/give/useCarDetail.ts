@@ -22,7 +22,7 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
  */
 export function useCarDetail(id: string | null, session = "") {
   const key = id ? `${session}#${id}` : null;
-  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any } | null>(null);
+  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any; canPlace: boolean } | null>(null);
   const [val, setVal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
@@ -37,7 +37,8 @@ export function useCarDetail(id: string | null, session = "") {
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
         if (!live) return;
-        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null });
+        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null,
+          canPlace: r?.can_place_cover !== false }); // #454: false once it left the live feed or the deal concluded
         setVal(r?.my_cover?.price_zar ?? null);
       })
       .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car" }); });
@@ -67,7 +68,7 @@ export function useCarDetail(id: string | null, session = "") {
   };
 
   return {
-    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, loading: !!id && !current && !error, error,
+    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, canPlace: current?.canPlace ?? false, loading: !!id && !current && !error, error,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? sub?.tu_values_trade ?? 0) + n)),
     busy,

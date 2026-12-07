@@ -171,6 +171,9 @@ logger = logging.getLogger("server")  # the name every log line has always carri
 # so a dealer always has the same predictable window to record an
 # outcome regardless of how quickly TradeAPP priced the car.
 ARCHIVE_AFTER_DAYS = 30
+# A loaded car is in the live feed (Give cover) for this many days from submission; a re-submitted car is a new
+# submission, so it starts again. Covers given in that time stay valid after it, until the outcome (owner, #454).
+COVER_FEED_DAYS = 14
 
 
 # ============ TradeAPP Rewards ============
