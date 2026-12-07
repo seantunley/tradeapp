@@ -8,7 +8,7 @@ import { useNow } from "../useNow";
 import { Btn, Card, Field, Label } from "../ui";
 import { CloseTrade } from "./CloseTrade";
 import { CoverCard } from "./CoverCard";
-import { bestCoverId, isOpen } from "./model";
+import { bestCoverId, buyInLocked, coverResult, isOpen } from "./model";
 import { Header } from "./Header";
 import { Overlays } from "./Overlays";
 import { HistoryTab, MarketTab, PhotosTab, ReconTab, ReportsTab, TabStrip } from "./Tabs";
@@ -20,8 +20,8 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const o = x.outcome;
   const open = !x.committed && x.canEdit;
   const n = x.covers.length;
-  const best = bestCoverId(x.covers, now);
-  const openCount = x.covers.filter((c) => isOpen(c, now)).length;
+  const best = bestCoverId(x.covers, x.sub?.deal);
+  const openCount = x.covers.filter(isOpen).length;
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
@@ -44,21 +44,26 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
                 best={c.id === best}
                 valuation={x.valuation}
                 now={now}
-                pickable={open && isOpen(c, now)}
+                result={coverResult(c, x.sub?.deal)}
+                pickable={open && isOpen(c)}
                 selected={open && o.draft.outcome === "done" && o.chosen?.key === c.id}
                 onPick={() => o.setDraft({ outcome: "done", buyer: c.id, final: null })}
-                declinable={open && isOpen(c, now) && !o.saving}
+                declinable={open && isOpen(c) && !o.saving}
                 onDecline={() => void o.decline(c)}
               />
             ))}
             <View style={[s.buyIn, { borderColor: t.divider }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[heading(600), { fontSize: 16, color: t.text }]}>My buy-in price</Text>
-                <Text style={[s.text12, { color: t.muted }]}>What you paid for it. Private to your dealership.</Text>
+                <Text style={[s.text12, { color: t.muted }]}>
+                  {buyInLocked(x.sub?.deal) ? "Locked: the deal is done." : "What you paid for it. Private to your dealership."}
+                </Text>
               </View>
               <Field testID="buy-in" value={x.buyIn.text} onChangeText={x.buyIn.onChange} placeholder="R 0" keyboardType="number-pad"
-                style={{ width: 160, fontVariant: ["tabular-nums"] }} editable={x.canEdit} />
-              <Btn label={x.buyIn.flash ? "Saved" : "Save"} onPress={x.buyIn.save} disabled={!x.canEdit || o.saving} testID="save-buy-in" />
+                style={{ width: 160, fontVariant: ["tabular-nums"] }} editable={x.canEdit && !buyInLocked(x.sub?.deal)} />
+              {buyInLocked(x.sub?.deal) ? null : (
+                <Btn label={x.buyIn.flash ? "Saved" : "Save"} onPress={x.buyIn.save} disabled={!x.canEdit || o.saving} testID="save-buy-in" />
+              )}
             </View>
             <TabStrip value={x.tab} onChange={x.setTab} />
             {x.tab === "market" ? (
