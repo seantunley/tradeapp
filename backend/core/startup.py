@@ -234,6 +234,8 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    from routes import cartrust_reports
+    cartrust_reports.start_ownership_rederive(_BACKGROUND)  # #467: stored ownership reports derived again, in the background
     from core.auth import load_mfa_test_since
     await load_mfa_test_since()  # MFA_TEST_OFF: sessions it allows count from when it was last turned on
     await _first_security_operator()
