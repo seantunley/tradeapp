@@ -155,7 +155,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                       color="#E5E5E5"
                       style={{ marginRight: 2 }}
                     />
-                    <Text style={webStyles.cardTitle}>Valuation PDF</Text>
+                    <Text style={webStyles.cardTitle}>Trust Report</Text>
                   </View>
                 </View>
                 <Text style={webStyles.cardBody}>
@@ -182,7 +182,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                         color="#0C0C0C"
                       />
                       <Text style={webStyles.pdfBtnText}>
-                        Download Valuation PDF
+                        Download Trust Report
                       </Text>
                     </>
                   )}

@@ -467,7 +467,7 @@ async def public_valuation_pdf(reference: str, t: str = ""):
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'inline; filename="valuation_{reference}.pdf"',
+            "Content-Disposition": f'inline; filename="TradeAPP_Trust_Report_{reference}.pdf"',
             # The link is the credential (?t=): no shared cache may keep the seller's PDF (DS-06)
             "Cache-Control": "private, no-store",
         },
