@@ -9,6 +9,7 @@ import DealerOfferCard from "@/src/components/vehicle/DealerOfferCard";
 import CheckLiveListingsCard from "@/src/components/vehicle/CheckLiveListingsCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
+import { withoutSource } from "@/src/utils/dataSources";
 
 /** Market analysis, live listings, covers received, market values and VIN reports (phone). */
 export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
@@ -210,7 +211,7 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
               ? "loading"
               : "idle"
           }
-          error={marketValues?.error}
+          error={marketValues?.error && withoutSource(marketValues.error, "Market values are unavailable for this vehicle right now.")}
           snapshot={{
             mmCode: marketValues?.mm_code ?? null,
             newListPriceZar:

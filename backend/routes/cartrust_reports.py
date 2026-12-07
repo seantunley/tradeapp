@@ -193,7 +193,7 @@ async def kredo_cartrust_pdf(
             raise HTTPException(403, "You cannot access this report")
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report or report.get("status") != "completed":
-        raise HTTPException(404, "No completed CarTrust report for this submission")
+        raise HTTPException(404, "No completed ownership report for this submission")
 
     # v3: Prefer Kredo's own PDF — it contains sections (Owner history,
     # Requested-By metadata, Mileage-over-time) that the callback JSON
@@ -224,7 +224,7 @@ async def kredo_cartrust_pdf(
             "PDF bytes missing — report may have been ordered before PDF hosting was enabled. Please re-order.",
         )
 
-    filename = f"cartrust_{sub.get('reference') or submission_id}.pdf"
+    filename = f"ownership-report_{sub.get('reference') or submission_id}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

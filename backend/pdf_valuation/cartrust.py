@@ -31,7 +31,7 @@ def add_cartrust(ctx: PdfContext) -> None:
     if ct_data:
         story.append(PageBreak())
         story.append(Paragraph(
-            "CARTRUST VEHICLE REPORT",
+            "OWNERSHIP REPORT",
             ParagraphStyle("ctHdr", parent=styles["Heading2"], fontSize=14, textColor=INK, spaceAfter=6),
         ))
 

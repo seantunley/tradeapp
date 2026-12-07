@@ -33,6 +33,7 @@ import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 from core.vin import clean_vin
 
 logger = logging.getLogger("fourbuy.landrover_osh")
@@ -257,9 +258,8 @@ def parse_osh_home_page(html: str, vin: str) -> dict:
         return {
             "status": "error",
             "error": (
-                "JLR OSH returned no structured data for this VIN — the "
-                "vehicle may not be in their South African service database "
-                "or the page structure changed."
+                "No service history was found for this VIN — the vehicle may not "
+                "be in the South African service records yet."
             ),
         }
 
@@ -303,7 +303,7 @@ async def fetch_landrover_osh(vin: str, *, country_label: str = "South Africa", 
     except asyncio.TimeoutError:
         logger.warning("JLR service-history lookup timed out after %ss for vin=%s", _TOTAL_TIMEOUT_SEC, (vin or "")[:3] + "...")
         return {"status": "error",
-                "error": "JLR's service-history site took too long to respond. Please try again in a few minutes."}
+                "error": "The service history took too long to come back. Please try again in a few minutes."}
 
 
 async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
@@ -425,12 +425,11 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                 result_url = page.url
                 if "/home" not in result_url:
                     # Common failure: server 5xx or the VIN is unknown to JLR SA.
-                    body_txt = (await page.inner_text("body"))[:300]
-                    # Vendor internals (URL, page body) go to the log, not to the dealer (RPT-17..24).
-                    logger.warning("JLR OSH no result page (URL=%s) body=%r", result_url, body_txt)
+                    # The page's path only: its text and query can hold the owner's details or a session (DS-03).
+                    logger.warning("JLR OSH no result page (path=%s)", urlsplit(result_url).path[:80])
                     return {
                         "status": "error",
-                        "error": "JLR's service-history site didn't return a result for this VIN. Please try again later.",
+                        "error": "No service history came back for this VIN. Please try again later.",
                     }
 
                 html = await page.content()
@@ -463,9 +462,8 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                         )
                         try:
                             await page.wait_for_load_state("networkidle", timeout=10000)
-                        except Exception:
-                            logger.warning("fetch_landrover_osh: handled failure, continuing with: pass", exc_info=True)
-                            pass
+                        except Exception as e:  # noqa: BLE001  (the page is still read as it is)
+                            logger.info("landrover_osh: service history tab did not go idle (%s)", type(e).__name__)
                         sh_html = await page.content()
                         # Re-parse with the service-history HTML — it
                         # contains the fuller vehicle-details block AND
@@ -486,22 +484,18 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                             services = sh_parsed.get("services") or []
                             if services:
                                 parsed["services"] = services
-                            parsed["service_history_url"] = page.url
-                    except Exception:
-                        logger.exception(
-                            "landrover_osh: SERVICE HISTORY tab enrichment failed "
-                            "(returning /home data only)"
-                        )
+                    except Exception as e:  # noqa: BLE001  (by type only: browser errors quote URLs and page text)
+                        logger.warning("landrover_osh: service history tab failed (%s); returning /home data only",
+                                       type(e).__name__)
                 return parsed
             finally:
                 try:
                     await browser.close()
-                except Exception:
-                    logger.warning("fetch_landrover_osh: handled failure, continuing with: pass", exc_info=True)
-                    pass
-    except Exception as exc:
-        logger.exception("JLR OSH scrape failed unexpectedly")
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("landrover_osh: browser close failed (%s)", type(e).__name__)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("landrover_osh: lookup failed unexpectedly (%s)", type(exc).__name__)
         return {
             "status": "error",
-            "error": f"Service history lookup failed unexpectedly ({exc.__class__.__name__}). Please try again shortly.",
+            "error": "The service history lookup failed. Please try again shortly.",
         }

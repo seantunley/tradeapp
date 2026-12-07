@@ -1,4 +1,6 @@
 /** VIN reports: the checks before an order is sent, the key for one press of Order, and what an order's state means. */
+import { withoutSource } from "@/src/utils/dataSources";
+
 export const CARTRUST = "kredo_cartrust";
 
 export type Order = { id: string; make?: string; vin?: string; report_type?: string; report_label?: string; status?: string; ordered_at?: string; error?: string | null };
@@ -29,6 +31,6 @@ export const newRequestId = () => `${Date.now().toString(36)}-${Math.random().to
 
 /** What the form shows for an order the server has: done (ready or processing), or the provider's failure. */
 export function outcomeOf(o: Order): { done: "ready" | "pending" } | { failed: string } {
-  if (o.status === "failed" || o.status === "expired") return { failed: `The order failed: ${o.error || "the provider returned no report."}` };
+  if (o.status === "failed" || o.status === "expired") return { failed: `The order failed: ${withoutSource(o.error, "the provider returned no report.")}` };
   return { done: o.status === "completed" ? "ready" : "pending" };
 }
