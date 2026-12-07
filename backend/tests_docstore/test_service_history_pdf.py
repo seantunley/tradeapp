@@ -32,7 +32,7 @@ def test_the_pdf_shows_the_sections_cleaned():
         text = pdf_for(ROW, role)
         for expected in ("Engine & Performance", "2.0 TSI", "Service date", "2024-06-18", "81 500 km",
                          "WVWZZZ1KZ6W612345", "could not be shown in full"):
-            assert expected in text, (role, expected)
+            assert expected.lower() in text.lower(), (role, expected)  # section headings print in capitals
         for leak in LEAKS:
             assert leak not in text, (role, leak)
 
