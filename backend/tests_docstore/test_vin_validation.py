@@ -12,7 +12,8 @@ def test_a_wrong_vin_does_not_move_forward(monkeypatch):
         a = auth(tokens["a"])
         submit = lambda vin: api.post("/api/submissions", headers=a, json={**CAR, "vin": vin})  # noqa: E731
         r = {"bad": [(await submit(v)).status_code for v in BAD]}
-        good = await submit(" wvwzzz1kzaw 000001 ")
+        good = await submit(" wvwzzz6rzey 000123 ")  # not sub-b's VIN
+        assert good.status_code == 200, good.text
         r["good"] = (good.status_code, (await db.submissions.find_one({"id": good.json()["id"]}))["vin"])
         r["tbc"] = (await submit("TBC")).status_code
         order = lambda vin: api.post("/api/vin-reports/order", headers=a, json={  # noqa: E731
@@ -22,7 +23,7 @@ def test_a_wrong_vin_does_not_move_forward(monkeypatch):
 
     r = run(monkeypatch, scenario)
     assert r["bad"] == [422] * len(BAD)
-    assert r["good"] == (200, "WVWZZZ1KZAW000001")
+    assert r["good"] == (200, "WVWZZZ6RZEY000123")
     assert r["tbc"] == 200
     assert {o for o in r["orders"]} == {(400, "A VIN is 17 characters: letters and numbers only, with no I, O or Q.")}
 
