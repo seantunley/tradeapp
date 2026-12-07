@@ -12,7 +12,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Field, Label, Tag } from "../ui";
-import { coverPlace, versus } from "./model";
+import { bestCoverId, coverPlace, versus } from "./model";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { Overlays } from "./Overlays";
 import { HistoryTab, MarketTab, PhotosTab, ReconTab, ReportsTab, type TabKey } from "./Tabs";
@@ -39,6 +39,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
     { k: "Valuation PDF", v: "Ready", panel: "reports", onPress: x.v.handleDownloadPdf },
   ];
   const n = x.covers.length;
+  const best = bestCoverId(x.covers);
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[s.head, { borderBottomColor: t.divider }]}>
@@ -62,21 +63,32 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           {typeof trade === "number" ? <Text style={[body(400), { fontSize: 11, color: t.muted }]}>{`Trade ${rand(trade)}`}</Text> : null}
         </View>
         <View style={{ borderWidth: 1, borderColor: t.divider }}>
-          {x.covers.map((c, i) => (
-            <View key={c.id} style={[s.cover, { borderBottomColor: t.divider }]}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={s.nameRow}>
-                  <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{c.agent_name || "Dealer"}</Text>
-                  {i === 0 ? <Tag label="Highest" style={{ paddingVertical: 1, paddingHorizontal: 6 }} /> : null}
+          {x.covers.map((c) => {
+            const declined = c.status === "declined"; // the owner declined it; its dealer may give another price (#442)
+            const declinable = !x.committed && x.canEdit && (!c.status || c.status === "active") && !x.outcome.saving;
+            return (
+              <View key={c.id} style={[s.cover, { borderBottomColor: t.divider }, declined && { opacity: 0.6 }]}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={s.nameRow}>
+                    <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{c.agent_name || "Dealer"}</Text>
+                    {declined ? <Tag label="Declined" tone="neutral" style={{ paddingVertical: 1, paddingHorizontal: 6 }} />
+                      : c.id === best ? <Tag label="Highest" style={{ paddingVertical: 1, paddingHorizontal: 6 }} /> : null}
+                  </View>
+                  <Text numberOfLines={1} style={[s.text12, { color: t.muted }]}>{coverPlace(c)}</Text>
+                  {declinable ? (
+                    <Pressable onPress={() => void x.outcome.decline(c)} accessibilityRole="button" testID={`decline-cover-${c.id}`}
+                      hitSlop={8} style={{ alignSelf: "flex-start", marginTop: 4 }}>
+                      <Text style={[body(500), { fontSize: 12, color: t.text, textDecorationLine: "underline" }]}>Decline</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
-                <Text numberOfLines={1} style={[s.text12, { color: t.muted }]}>{coverPlace(c)}</Text>
+                <View style={{ alignItems: "flex-end" }}>
+                  <Text style={[heading(600), { fontSize: 21, lineHeight: 21, color: t.text }]}>{rand(c.price_zar)}</Text>
+                  <Text style={[body(400), { fontSize: 11, color: t.muted }]}>{versus(c.price_zar, x.valuation, true)}</Text>
+                </View>
               </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Text style={[heading(600), { fontSize: 21, lineHeight: 21, color: t.text }]}>{rand(c.price_zar)}</Text>
-                <Text style={[body(400), { fontSize: 11, color: t.muted }]}>{versus(c.price_zar, x.valuation, true)}</Text>
-              </View>
-            </View>
-          ))}
+            );
+          })}
           {n === 0 ? <Text style={[s.text13, { padding: 16, color: t.text }]}>No covers yet. Dealers are looking.</Text> : null}
         </View>
         <View style={{ borderTopWidth: 1, borderTopColor: t.divider }}>

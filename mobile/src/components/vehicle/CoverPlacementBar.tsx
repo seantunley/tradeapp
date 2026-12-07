@@ -17,7 +17,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 
 export type CoverMeta = {
-  my_cover: { price_zar: number; created_at: string; note?: string | null } | null;
+  my_cover: { price_zar: number; created_at: string; note?: string | null; status?: string } | null;
 };
 
 export type CoverPlacementBarProps = {
@@ -53,10 +53,12 @@ export function CoverPlacementBar({
         {coverMeta.my_cover ? (
           <>
             <Text style={styles.coverPlacedTitle} testID="cover-placed-summary">
-              Cover placed · R{coverMeta.my_cover.price_zar.toLocaleString()}
+              {coverMeta.my_cover.status === "declined" ? "Cover declined" : "Cover placed"} · R{coverMeta.my_cover.price_zar.toLocaleString()}
             </Text>
             <Text style={styles.coverPlacedSub}>
-              Binding subject to inspection. You can update it.
+              {coverMeta.my_cover.status === "declined" // the owner declined it (#442)
+                ? "The dealer declined this price. You can give another while the deal is open."
+                : "Binding subject to inspection. You can update it."}
             </Text>
           </>
         ) : null}

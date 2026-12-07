@@ -440,12 +440,15 @@ async def place_cover_offer(
                     "price_zar": existing.get("price_zar"),
                     "note": existing.get("note"),
                     "at": existing.get("updated_at") or existing.get("created_at"),
+                    # A price the owner declined stays on record as declined (#442).
+                    **({"declined_at": existing.get("declined_at")} if existing.get("status") == "declined" else {}),
                 })
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
                     {"$set": {"price_zar": price, "note": note, "status": "active",
                               "updated_at": now_iso, "history": prev_history},
-                     "$unset": {"expired_at": ""}},  # a renewed cover is no longer expired (#232 review)
+                     # A renewed cover is no longer expired (#232 review), nor a re-priced one declined (#442).
+                     "$unset": {"expired_at": "", "declined_at": "", "declined_by": ""}},
                 )
                 if not res.modified_count:
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
@@ -476,7 +479,19 @@ async def place_cover_offer(
         cover_id = existing["id"]
         # A binding cover that drops is news to the owner (#161): they may be relying on the higher figure.
         was = existing.get("price_zar")
-        if isinstance(was, int) and price < was and sub.get("dealer_id"):
+        if existing.get("status") == "declined" and sub.get("dealer_id"):  # a new price after the owner's decline (#442)
+            try:
+                info = current.get("dealer_info") or {}
+                who = (info.get("first_name") or "A dealer") + (
+                    f" · {(current.get('company_info') or {}).get('company_name')}"
+                    if (current.get("company_info") or {}).get("company_name") else "")
+                await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
+                    "title": "New price on a cover you declined",
+                    "message": f"{who} gave a new cover of R{price:,} on {sub.get('reference') or 'your submission'}",
+                    "action_url": f"/vehicle/{sub_id}"})
+            except Exception:
+                logger.warning("Re-priced cover push failed (non-blocking)", exc_info=True)
+        elif isinstance(was, int) and price < was and sub.get("dealer_id"):
             try:
                 await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
                     "title": "Cover reduced",
@@ -550,6 +565,62 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
             continue
         out.append({**cards[sid], "my_cover": c})  # another dealership's car: allowlisted fields
     return {"submissions": out, "truncated": truncated, "limit": GIVEN_CAP}
+
+
+class CoverDeclineIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    expected_version: Optional[str] = None  # the cover's updated_at as the owner saw it: a changed cover isn't declined
+
+
+def _car_title(sub: dict) -> str:
+    return " ".join(str(sub[k]) for k in ("year", "make_name", "model_name") if sub.get(k)) or \
+        sub.get("reference") or "a vehicle"
+
+
+@router.post("/submissions/{sub_id}/covers/{cover_id}/decline")
+async def decline_cover_offer(sub_id: str, cover_id: str, payload: Optional[CoverDeclineIn] = None,
+                              current: dict = Depends(get_current_user)):
+    """The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership, only while the
+    deal is open (open_for_cover), only an open cover as the owner saw it. The cover becomes `declined`: never offered
+    to sell to and not the highest. Its dealer is told by push and may give another price while the deal is open
+    (place_cover_offer reopens it). Taken under the car's cover lock, like a sale, an expiry and a renewal."""
+    from core import notify_outbox
+    from core.cover_expiry import is_expired
+    from routes.submission_edits import cover_state_lock
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    if not await owns(current, sub):
+        raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
+    now = datetime.now(timezone.utc)
+    async with write_guard(sub.get("dealership_id"), current):
+        await docstore.lock(cover_state_lock(sub_id))
+        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+        if not open_for_cover(sub):
+            raise HTTPException(409, "This vehicle's deal is closed, so its covers can't change.")
+        cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {"_id": 0})
+        if not cover:
+            raise HTTPException(404, "Cover not found")
+        version = cover.get("updated_at") or cover.get("created_at")
+        if (cover.get("status") or "active") != "active" or is_expired(cover, now):
+            raise HTTPException(409, "That cover has closed or expired. Refresh and try again.")
+        if payload and payload.expected_version is not None and payload.expected_version != version:
+            raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
+        res = await db.cover_offers.update_one(
+            {"id": cover_id, "status": "active", "updated_at": cover.get("updated_at")},
+            {"$set": {"status": "declined", "declined_at": now.isoformat(), "declined_by": current["id"]}})
+        if not res.modified_count:
+            raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
+        if cover.get("agent_user_id"):
+            await notify_outbox.enqueue(f"cover-declined:{cover_id}:{version}", "push", [cover["agent_user_id"]], {
+                "title": "Your cover was declined",
+                "message": f"Your cover of R{cover.get('price_zar') or 0:,} on {_car_title(sub)} was declined. "
+                           "You can give another price while the deal is open.",
+                "action_url": f"/cover/{sub_id}",
+            })
+    scopes = {f"d:{sub.get('dealership_id')}", f"d:{cover.get('agent_dealership_id')}"}
+    docstore.after_commit(lambda: live_changes.bump(scopes))
+    return {"ok": True, "cover": await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})}
 
 
 @router.get("/submissions/{sub_id}/covers")

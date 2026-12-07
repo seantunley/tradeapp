@@ -96,7 +96,10 @@ export const coverPlace = (c: Cover) => [c.agent_dealership_name, c.agent_dealer
 /** Every cover on the car, highest first. */
 export const liveCovers = (covers: Cover[]) => [...covers].sort((a, b) => b.price_zar - a.price_zar);
 
-/** Covers still open (not expired, closed or accepted): highest first. These can be accepted. */
+/** The cover marked "Highest": the highest the owner hasn't declined (#442). */
+export const bestCoverId = (covers: Cover[]) => liveCovers(covers).find((c) => c.status !== "declined")?.id ?? null;
+
+/** Covers still open (not expired, closed, accepted or declined): highest first. These can be accepted. */
 export const openCovers = (covers: Cover[]) => liveCovers(covers).filter((c) => !c.status || c.status === "active");
 
 /** Covers received banner (README §5): the soonest-expiring cover, and when the highest one expires. */
@@ -123,7 +126,7 @@ export type BuyerOption = { key: string; name: string; sub: string; price: numbe
 
 export function buyerOptions(covers: Cover[]): BuyerOption[] {
   return [
-    ...liveCovers(covers).filter((c) => c.status !== "expired").map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
+    ...liveCovers(covers).filter((c) => c.status !== "expired" && c.status !== "declined").map((c) => ({ key: c.id, name: c.agent_name || "Dealer", sub: coverPlace(c),
       price: c.price_zar, version: c.updated_at || c.created_at || null })),
     { key: "outside", name: "A dealer outside TradeAPP", sub: "Sold dealer-to-dealer, off platform", price: null },
     { key: "stock", name: "Kept for my stock", sub: "Not traded", price: null },

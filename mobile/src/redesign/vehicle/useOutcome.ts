@@ -2,7 +2,9 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
 import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type Draft } from "./model";
 
 export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, covers: Cover[], reloadCovers?: () => void) {
@@ -35,6 +37,32 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     options,
     ...resolved,
     saving,
+    /** Decline one cover while the deal is open (#442): its dealer is told, and may give another price. */
+    decline: async (c: Cover) => {
+      const asked = authGeneration();
+      const ok = await dialog.confirm({
+        title: "Decline this cover?",
+        message: `${c.agent_name || "The dealer"} is told, and can give you another price while the deal is open.`,
+        confirmLabel: "Decline", destructive: true,
+      });
+      if (!ok) return false;
+      setSaving(true);
+      try {
+        await apiFetch(`/api/submissions/${subId}/covers/${c.id}/decline`, {
+          method: "POST", generation: asked,
+          body: JSON.stringify({ expected_version: c.updated_at || c.created_at || null }), // as the owner saw it
+        });
+        setDraftState((d) => (d.buyer === c.id ? EMPTY_DRAFT : d));
+        toast.success("Cover declined", `${c.agent_name || "The dealer"} has been told.`);
+        return true;
+      } catch (e: any) {
+        toast.error("Couldn't decline", e);
+        return false;
+      } finally {
+        setSaving(false);
+        reloadCovers?.();
+      }
+    },
     /** Record a ready-made draft at once (Covers received: Accept and Decline all). */
     record: (d: Draft) => patch(outcomeBody(d, options), () => setDraftState(EMPTY_DRAFT)),
     save: () => patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)),
