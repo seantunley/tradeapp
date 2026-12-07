@@ -609,6 +609,34 @@ function ResultBody({ data, reportType, colors }: { data: any; reportType?: stri
       </View>
     );
   }
+  // Service History: the server's cleaned view (core.cover_view.service_history_view), section by section (#434).
+  if (reportType === "kredo_service_history") {
+    const sections = ["history", "vehicle"].flatMap((p) => {
+      const secs = data?.reports?.[p]?.sections;
+      return Array.isArray(secs) ? secs : [];
+    });
+    return (
+      <View style={{ gap: 12 }} testID="service-history-result">
+        {sections.length === 0 ? (
+          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>No service records came back for this VIN.</Text>
+        ) : sections.map((sec: any, i: number) => (
+          <View key={i} style={{ gap: 4 }}>
+            <Text style={{ color: colors.text, fontSize: 14, fontWeight: "800" }}>{sec.title || "Details"}</Text>
+            {(Array.isArray(sec.rows) ? sec.rows : []).map((r: any, j: number) => (
+              <View key={j} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8,
+                paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: "700", flexShrink: 1 }}>{r.label}</Text>
+                <Text style={{ color: colors.text, fontSize: 12, fontWeight: "700", flex: 1, textAlign: "right" }}>{r.value || "—"}</Text>
+              </View>
+            ))}
+          </View>
+        ))}
+        {data.shortened ? (
+          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Part of this report could not be shown in full. Contact TradeAPP if you need it.</Text>
+        ) : null}
+      </View>
+    );
+  }
   // Bimmervin, MBTools, Outvin — surface a short summary + option count.
   const options = data?.options || data?.factory_options || data?.equipment || [];
   const summary = data?.summary || data?.header || data?.vehicle || {};

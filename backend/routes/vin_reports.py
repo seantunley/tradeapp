@@ -54,7 +54,7 @@ from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 # at the bottom of `server.py` once all these names are defined.
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
-from core.cover_view import vin_order_view
+from core.cover_view import service_history_view, vin_order_view
 from core.db import db
 from core.util import now_utc
 
@@ -551,6 +551,8 @@ async def get_order_pdf(
             headers={"Content-Disposition": f'inline; filename="{fn}"', **NO_STORE},
         )
 
+    if row.get("report_type") == "kredo_service_history":  # built from the same cleaned view the dealer's app shows (#434)
+        row = {**row, "result_data": service_history_view(row.get("result_data"))}
     try:
         pdf_bytes = await asyncio.to_thread(_build_vin_report_pdf, row)
     except Exception as e:  # pragma: no cover

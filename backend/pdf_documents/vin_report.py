@@ -319,6 +319,23 @@ def _build_vin_report_pdf(order: dict) -> bytes:
             f"<font color='#64748B'>{rd.get('disclaimer') or ''}</font>",
             small,
         ))
+    elif rtype == "kredo_service_history":
+        # From core.cover_view.service_history_view, which the route passes (#434): each part's sections as label and
+        # value rows, already cleaned.
+        from xml.sax.saxutils import escape
+        parts = rd.get("reports") if isinstance(rd.get("reports"), dict) else {}
+        shown = False
+        for name in ("history", "vehicle"):
+            for sec in (parts.get(name) or {}).get("sections") or []:
+                story.append(Paragraph(escape(sec.get("title") or "Details"), h_section))
+                story.append(_kv_table([(escape(r.get("label") or "—"), r.get("value")) for r in sec.get("rows") or []]))
+                story.append(Spacer(1, 4 * mm))
+                shown = True
+        if not shown:
+            story.append(Paragraph("No service records came back for this VIN.", body))
+        if rd.get("shortened"):
+            story.append(Paragraph("Part of this report could not be shown in full. Contact TradeAPP if you need it.",
+                                   small))
     else:
         # OEM datacard style — build meta first, then options table.
         summary = rd.get("summary") or rd.get("header") or rd.get("vehicle") or {}
