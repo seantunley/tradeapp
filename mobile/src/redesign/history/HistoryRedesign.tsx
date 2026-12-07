@@ -78,6 +78,9 @@ function Top({ h }: { h: History }) {
     <>
       <Timeframe h={h} />
       <Text accessibilityRole="header" style={[s.h3, { fontSize: desk ? 18 : 24, lineHeight: desk ? 21 : 26 }]} testID="history-summary">{h.summary}</Text>
+      {h.partial ? (
+        <Text style={s.sand} testID="history-partial">Only your newest 4 000 cars are listed here; older ones are not shown.</Text>
+      ) : null}
       {h.refreshError ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }} testID="history-refresh-error">
           <Text style={[s.sand, { flex: 1 }]}>{"Couldn't refresh your history. Showing what loaded before."}</Text>
@@ -132,7 +135,7 @@ function Desktop({ h }: { h: History }) {
   return (
     <Page fit testID="history-page">
       <PageHead title="History" right={
-        <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" />
+        h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } />
       <Top h={h} />
       {h.tab === "mine" ? (
@@ -141,7 +144,7 @@ function Desktop({ h }: { h: History }) {
           <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table"
             onOpen={(r) => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} />
         </>
-      ) : <GivenTab />}
+      ) : <GivenTab h={h} />}
     </Page>
   );
 }
@@ -174,13 +177,16 @@ const givenAt = (s: Given) => dayMonthYear(s.my_cover?.updated_at || s.my_cover?
  * History's one "Covers I gave" (CoversGiven, #464): paged from /api/cover/mine?all=1, Load more, Retry on the page
  * that failed, each cover held once, a fresh list per scope. Drawn here as the prototype's table or phone list.
  */
-function GivenTab() {
+function GivenTab({ h }: { h: History }) {
   const desk = useDesk();
   const router = useRouter();
   const open = (s: Given) => router.push(`/cover/${s.id}` as never);
   return (
     <CoversGivenPages render={(g) => {
-      const empty = <Empty text={g.busy && !g.rows.length ? "Loading your covers…" : g.failed && !g.rows.length ? "Couldn't load your covers." : NO_GIVEN} />;
+      // The pages come newest first; the timeframe keeps the covers placed in it, and Load more reaches further back.
+      const rows = g.rows.filter((r) => h.inTimeframe(r.my_cover?.updated_at || r.my_cover?.created_at));
+      const empty = <Empty text={g.busy && !g.rows.length ? "Loading your covers…" : g.failed && !g.rows.length ? "Couldn't load your covers."
+        : !g.rows.length ? NO_GIVEN : g.more ? "No covers in this timeframe among those loaded. Load more to look further back." : "No covers given in this timeframe."} />;
       const foot = g.failed ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text style={[s.sand, { flex: 1, color: C.white }]}>{g.failed.message}</Text>
@@ -199,19 +205,19 @@ function GivenTab() {
         ];
         return (
           <>
-            <DTable label="Covers given" columns={COLS} rows={g.rows} rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={empty} testID="history-given" />
+            <DTable label="Covers given" columns={COLS} rows={rows} rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={empty} testID="history-given" />
             {foot}
           </>
         );
       }
       return (
         <View testID="history-given">
-          {g.rows.map((r) => (
+          {rows.map((r) => (
             <ListRow key={r.my_cover?.id ?? r.id} uri={photo(r)} name={titleOf(r) || r.reference} line={[r.reference, `placed ${givenAt(r)}`].filter(Boolean).join(" · ")}
               tag={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} amount={rand(r.my_cover?.price_zar ?? 0)}
               onPress={() => open(r)} testID={`given-${r.id}`} />
           ))}
-          {!g.rows.length ? empty : null}
+          {!rows.length ? empty : null}
           {foot ? <View style={{ marginTop: 12 }}>{foot}</View> : null}
         </View>
       );
@@ -224,7 +230,7 @@ function Phone({ h }: { h: History }) {
   return (
     <Page testID="history-page">
       <PageHead title="History" right={
-        <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" />
+        h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
       <Top h={h} />
       {h.tab === "mine" ? (
@@ -239,7 +245,7 @@ function Phone({ h }: { h: History }) {
             {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
           </View>
         </>
-      ) : <GivenTab />}
+      ) : <GivenTab h={h} />}
     </Page>
   );
 }

@@ -56,7 +56,8 @@ export function range(tf: Timeframe, now: Date, custom: [number, number]): { spa
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-const inSpan = (iso: unknown, span: [number, number] | null) => {
+/** Is a date inside the timeframe's months (null: all time)? */
+export const inSpan = (iso: unknown, span: [number, number] | null) => {
   if (!span) return true;
   const d = new Date(String(iso ?? ""));
   return !Number.isNaN(d.getTime()) && monthOf(d) >= span[0] && monthOf(d) <= span[1];

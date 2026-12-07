@@ -13,7 +13,10 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useScopedLoad } from "../useScopedLoad";
-import { monthLabel, monthOf, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
+import { inSpan, monthLabel, monthOf, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
+
+/** /api/history reads at most this many newest cars (routes/submissions.py); a list this long may be cut. */
+export const HISTORY_CAP = 4000;
 
 /** Web: a download. Phone: a file only for the share sheet, uniquely named and deleted afterwards (it holds VINs). */
 async function saveCsv(csv: string, name: string) {
@@ -53,7 +56,9 @@ export function useHistory() {
 
   /** Custom from / to: every month from the oldest car (at least a year back) to this month, newest last. */
   const months = useMemo(() => {
-    const first = Math.min(monthOf(now) - 12, ...(rows ?? []).map((s) => monthOf(new Date(s.created_at))).filter(Number.isFinite));
+    // From January of the oldest year on record (at least last year), so every historical year can be chosen.
+    const oldest = Math.min(monthOf(now) - 12, ...(rows ?? []).map((s) => monthOf(new Date(s.created_at))).filter(Number.isFinite));
+    const first = oldest - (oldest % 12);
     return Array.from({ length: monthOf(now) - first + 1 }, (_, i) => first + i).map((m) => ({ m, label: monthLabel(m) }));
   }, [rows, now]);
 
@@ -63,7 +68,11 @@ export function useHistory() {
   };
 
   return { loading: !rows && !load.error, error: rows ? null : load.error, refreshError: rows ? load.error : null, reload: load.reload, ...v, agent,
-    tab: agent ? tab : "mine", setTab, tf, setTf, chip, setChip, q, setQ, custom, setCustom, months, exportCsv };
+    tab: agent ? tab : "mine", setTab,
+    /** The list may be cut at the server's limit: older cars are then missing, and the screen says so. */
+    partial: (rows?.length ?? 0) >= HISTORY_CAP,
+    /** Is a date in the chosen timeframe (for Covers given, whose pages load separately)? */
+    inTimeframe: (iso: unknown) => inSpan(iso, range(tf, now, custom).span), tf, setTf, chip, setChip, q, setQ, custom, setCustom, months, exportCsv };
 }
 
 export type History = ReturnType<typeof useHistory>;
