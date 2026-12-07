@@ -1031,21 +1031,24 @@ def _certificate_fence(target: dict, missing: bool = False) -> tuple[dict, str]:
 
 
 async def _write_certificate(target: dict, signed_at: Optional[float], certificate: Optional[dict],
-                             error: Optional[str], missing_only: bool = False) -> None:
+                             error: Optional[str], missing_only: bool = False) -> bool:
     """Store a fetched certificate, sealed, inside the caller's transaction, fenced to the order it was matched to
     (_certificate_fence) and to certificates signed no later (with `missing_only`: only while none is stored). A failure
-    is recorded only while no certificate is stored, so it never replaces a good one."""
+    is recorded only while no certificate is stored, so it never replaces a good one. True when a write matched."""
     if not target.get("id") or not target.get("guid"):
-        return
+        return False
     fence, p = _certificate_fence(target, missing=missing_only)
     coll = db[target["coll"]]
     if certificate:
-        await coll.update_one({**fence, **_newest_so_far(p + "certificate_signed_at", signed_at)}, {"$set": {
+        res = await coll.update_one({**fence, **_newest_so_far(p + "certificate_signed_at", signed_at)}, {"$set": {
             p + "certificate_b64": seal_pdf(certificate["pdf_b64"], field_crypto.CARTRUST_CERT),
             p + "certificate_size_bytes": certificate["size_bytes"], p + "certificate_error": None,
             **({p + "certificate_signed_at": signed_at} if signed_at is not None else {})}})
-    elif error:
-        await coll.update_one({**fence, p + "certificate_b64": None}, {"$set": {p + "certificate_error": error}})
+        return bool(res.matched_count)
+    if error:
+        res = await coll.update_one({**fence, p + "certificate_b64": None}, {"$set": {p + "certificate_error": error}})
+        return bool(res.matched_count)
+    return False
 
 
 async def _certificate_pending(delivery: tuple[str, str], target: dict) -> None:
@@ -1057,24 +1060,32 @@ async def _certificate_pending(delivery: tuple[str, str], target: dict) -> None:
 
 async def _retry_certificate(key: str, payload: dict, signed_at: Optional[float]) -> None:
     """A repeat of an applied delivery whose certificate is pending: fetch it now for the order it was matched to.
-    One retry at a time (its own lease), at most CERTIFICATE_RETRIES; the order is checked again before the download
-    and in the write (same guid, completed, same VIN, still no certificate). Raises a 503 when the download may pass
-    again (Kredo retries while its link lasts) or another retry holds the lease."""
+    - Claim: a compare-and-swap on the delivery (pending, this attempt count, below CERTIFICATE_RETRIES, no live lease)
+      that takes a lease token. A delivery past the limit gives up only while no retry holds a live lease.
+    - The order is checked again before the download (same id and guid, completed, same VIN, still no certificate).
+    - Commit, in one transaction: the delivery is first updated under our lease token (which also locks it: a retry
+      taking over after our lease ran out makes this fail, and nothing is written), then the certificate under the
+      order's fence; the state records what the write actually matched (stored, failed, or void when nothing did).
+    Raises a 503 when the download may pass again (Kredo retries while its link lasts) or another retry holds it."""
     coll = db.cartrust_callback_deliveries
     row = await coll.find_one({"_id": key}, {"_id": 0, "state": 1, "certificate": 1}) or {}
     cert = row.get("certificate") or {}
     if row.get("state") != "applied" or cert.get("state") != "pending" or not isinstance(cert.get("target"), dict):
         return
+    now = datetime.now(timezone.utc)
+    free = [{"certificate.lease_until": None}, {"certificate.lease_until": {"$lt": now.isoformat()}}]
     attempts = int(cert.get("attempts") or 0)
     if attempts >= CERTIFICATE_RETRIES:
-        await coll.update_one({"_id": key, "certificate.state": "pending"}, {"$set": {"certificate.state": "gave_up"}})
+        gave_up = await coll.update_one(
+            {"_id": key, "certificate.state": "pending", "certificate.attempts": {"$gte": CERTIFICATE_RETRIES},
+             "$or": free}, {"$set": {"certificate.state": "gave_up"}})
+        if not gave_up.modified_count:
+            raise _retry_later()  # a retry still holds a live lease: it decides
         logger.warning("cartrust_callback: certificate retries used up (ref=%s)", cert["target"].get("id"))
         return
-    now = datetime.now(timezone.utc)
     token = uuid.uuid4().hex
     claimed = await coll.update_one(
-        {"_id": key, "certificate.state": "pending", "certificate.attempts": attempts,
-         "$or": [{"certificate.lease_until": None}, {"certificate.lease_until": {"$lt": now.isoformat()}}]},
+        {"_id": key, "certificate.state": "pending", "certificate.attempts": attempts, "$or": free},
         {"$set": {"certificate.lease_until": (now + timedelta(seconds=DELIVERY_LEASE_SECONDS)).isoformat(),
                   "certificate.lease_token": token, "certificate.attempts": attempts + 1}})
     if not claimed.modified_count:
@@ -1082,13 +1093,20 @@ async def _retry_certificate(key: str, payload: dict, signed_at: Optional[float]
     target = cert["target"]
     fence, _p = _certificate_fence(target, missing=True)
     if not await db[target["coll"]].find_one(fence, {"_id": 0, "id": 1}):
-        await coll.update_one({"_id": key, "certificate.lease_token": token}, {"$set": {"certificate.state": "void"}})
+        await coll.update_one({"_id": key, "certificate.state": "pending", "certificate.lease_token": token},
+                              {"$set": {"certificate.state": "void", "certificate.lease_until": None}})
         return  # re-ordered, failed, another VIN, or a certificate arrived meanwhile: nothing to fetch
     certificate, error, may_pass = await _fetch_certificate(payload, target["id"], time.monotonic())
     async with docstore.transaction(db):
-        await _write_certificate(target, signed_at, certificate, error, missing_only=True)
-        await coll.update_one({"_id": key, "certificate.lease_token": token}, {"$set": {
-            "certificate.state": "pending" if may_pass else ("stored" if certificate else "failed"),
-            "certificate.lease_until": None}})
+        held = await coll.update_one(
+            {"_id": key, "certificate.state": "pending", "certificate.lease_token": token,
+             "certificate.lease_until": {"$gte": datetime.now(timezone.utc).isoformat()}},
+            {"$set": {"certificate.lease_until": None}})
+        if not held.modified_count:
+            logger.warning("cartrust_callback: certificate retry lost its lease; nothing written (ref=%s)", target["id"])
+            raise _retry_later()
+        wrote = await _write_certificate(target, signed_at, certificate, error, missing_only=True)
+        state = "pending" if may_pass else ("stored" if certificate and wrote else "failed" if wrote else "void")
+        await coll.update_one({"_id": key, "certificate.lease_token": token}, {"$set": {"certificate.state": state}})
     if may_pass:
         raise _retry_later()

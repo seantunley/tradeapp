@@ -169,64 +169,97 @@ def trimmed_ack(ack: Any) -> Optional[dict]:
     return {"client_guid": guid} if isinstance(guid, str) and guid else None
 
 
-# ---- Migration of reports stored before #466 (review of #472) ----
+# ---- Migration of reports stored before #466 (reviews of #472) ----
 #
-# One record in memory at a time (ids paged first, each record read with a narrow projection), its crypto in a worker
-# thread. Progress, counts and invalid records persist in db.migrations, so a restart resumes where it stopped. One
-# replica works at a time (a lease). Each write is a compare-and-swap on the record's version fields, so a callback or
-# a re-derive landing meanwhile wins and the record is looked at again. Done only after a full pass that changed
-# nothing and lost no race, begun CLEAN_PASS_AFTER_S after the first: by then any old process writing plain copies
-# during a deploy has stopped.
+# Records are read with a narrow projection (no photos) to decide whether they need anything; after the first pass
+# almost none do. One that does is changed in a transaction that first renews the migration's lease (a fenced update,
+# which also locks the lease row, so a replica taking over waits) and then locks the record itself (find_locked) and
+# works out its change again from the locked, current value: a callback, a re-derive or a restore landing meanwhile is
+# never overwritten, without comparing large values. One record in memory at a time, its crypto in a worker thread.
+#
+# A step looks at no more than STEP_RECORDS records and returns; the background runner steps until done. Progress,
+# counts and problems persist in db.migrations. "Done" means a full pass that changed nothing, lost nothing to a
+# takeover and found nothing it couldn't verify, begun CLEAN_PASS_AFTER_S after the first (old processes from a deploy
+# have stopped). A value that can't be verified (it doesn't open under any listed key, isn't in the sealed shape, or
+# is too large) blocks "done": it is listed with its record and logged with what to do (restore the key that sealed it,
+# or re-order the report, or delete the record), and the migration keeps checking it on every pass.
 
 MIGRATION_ID = "cartrust-seal-466"
 LEASE_S = 120
 CLEAN_PASS_AFTER_S = 600
 ID_PAGE = 100
+STEP_RECORDS = 200  # records looked at per step, at most
+RENEW_EVERY = 20    # records between lease renewals while only reading
 PASS_PAUSE_S = 5.0  # between the background runner's steps
 MAX_INVALID_LISTED = 200
+MAX_SEALED_PDF = 16 * 1024 * 1024  # a sealed PDF at the 10 MB cap (base64 twice, with room)
+REMEDY = ("restore the FIELD_ENCRYPTION_KEY that sealed it (listed keys open old values), or order the report again, "
+          "or delete the record; then the next pass verifies it")
 _SEALED_FIELDS = (("pdf_b64", field_crypto.CARTRUST_PDF), ("certificate_b64", field_crypto.CARTRUST_CERT))
-# A report's version: every writer changes one of these (callbacks: last_callback_at / callback_signed_at /
-# certificate_signed_at; re-derives: ownership_status). Scalars only: a stored object's key order isn't kept by the
-# database (JSONB), so it can't be compared for equality.
-_VERSION = ("status", "last_callback_at", "callback_signed_at", "certificate_signed_at", "ownership_status",
-            "pdf_size_bytes", "certificate_size_bytes")
+
+
+def _opens_as_pdf_b64(sealed: str, kind: str) -> bool:
+    if len(sealed) > MAX_SEALED_PDF:
+        return False
+    text = field_crypto.reveal(sealed, kind)
+    if not text:
+        return False
+    try:
+        import base64
+        return base64.b64decode(text, validate=True)[:4] == b"%PDF"
+    except ValueError:
+        return False
+
+
+def _opens_as_content(sealed: Any) -> bool:
+    if not isinstance(sealed, str) or len(sealed) > MAX_SEALED:
+        return False
+    text = field_crypto.reveal(sealed, CONTENT)
+    try:
+        return isinstance(json.loads(text), dict) if text else False
+    except (ValueError, RecursionError):
+        return False
 
 
 def report_changes(report: dict) -> tuple[dict, list, int]:
-    """For one stored report: ($set, $unset, invalid). Each field is sealed once; a sealed field is checked to open
-    (one that doesn't is counted invalid and left as it is, never re-sealed or dropped)."""
+    """For one stored report: ($set, $unset, invalid). Each field is sealed once; every sealed value is verified (it
+    opens, parses to the right shape, within its size). A value that can't be verified is counted invalid and left as
+    it is, never re-sealed or dropped."""
     sets, unsets, invalid = {}, [], 0
     cb = report.get("callback_payload")
-    if isinstance(cb, dict):
-        if "sealed" not in cb:
-            sets["callback_payload"] = seal_payload(cb)
-        elif not envelope_ok(cb):  # a sealed value beside unexpected plain fields: opened and sealed again properly
-            opened = field_crypto.reveal(cb.get("sealed"), CONTENT) if isinstance(cb.get("sealed"), str) else None
-            try:
-                inner = json.loads(opened) if opened else None
-            except ValueError:
-                inner = None
-            if isinstance(inner, dict):
-                sets["callback_payload"] = seal_payload({**inner, **{k: v for k, v in cb.items() if k != "sealed"}})
-            else:
-                invalid += 1
-        elif not field_crypto.reveal(cb["sealed"], CONTENT):
+    if cb is not None and not isinstance(cb, dict):
+        invalid += 1  # a payload that isn't an object at all
+    elif isinstance(cb, dict) and "sealed" not in cb:
+        sets["callback_payload"] = seal_payload(cb)
+    elif isinstance(cb, dict) and not envelope_ok(cb):
+        # A sealed value beside unexpected plain fields: opened and sealed again properly, if it opens.
+        if _opens_as_content(cb.get("sealed")):
+            inner = json.loads(field_crypto.reveal(cb["sealed"], CONTENT))
+            sets["callback_payload"] = seal_payload({**inner, **{k: v for k, v in cb.items() if k != "sealed"}})
+        else:
             invalid += 1
+    elif isinstance(cb, dict) and not _opens_as_content(cb["sealed"]):
+        invalid += 1
     for field, kind in _SEALED_FIELDS:
         value = report.get(field)
-        if isinstance(value, str) and value:
-            if not value.startswith(field_crypto.PREFIX + ":"):
-                sets[field] = field_crypto.seal(value, kind)
-            elif not field_crypto.reveal(value, kind):
-                invalid += 1
+        if value is None or value == "":
+            continue
+        if not isinstance(value, str):
+            invalid += 1
+        elif not value.startswith(field_crypto.PREFIX + ":"):
+            sets[field] = field_crypto.seal(value, kind)
+        elif not _opens_as_pdf_b64(value, kind):
+            invalid += 1
     summary = report.get("ownership_summary")
     if isinstance(summary, dict):
         sets["ownership_summary"] = seal_summary(summary)
-    elif isinstance(summary, str) and open_summary(summary) is None:
+    elif summary is not None and open_summary(summary) is None:
         invalid += 1
     ack = report.get("ack")
     if isinstance(ack, dict) and ack != trimmed_ack(ack):
         sets["ack"] = trimmed_ack(ack)
+    elif ack is not None and not isinstance(ack, dict):
+        invalid += 1
     for field in ("pdf_url", "certificate_filename"):  # links and raw supplier file names are not kept
         if field in report:
             unsets.append(field)
@@ -239,20 +272,29 @@ def _report_of(coll: str, doc: dict) -> tuple[Optional[dict], str]:
     return doc.get("result_data"), "result_data."
 
 
-def _doc_changes(coll: str, doc: dict) -> tuple[dict, int]:
-    """A whole document's update (for a trash bundle: the document changed in memory) and its invalid count."""
+def _doc_changes(coll: Optional[str], doc: dict) -> tuple[dict, int]:
+    """A document's update ({path: value or _UNSET}) and its invalid count."""
     if coll == "cartrust_unmatched_callbacks":
         cb = doc.get("payload")
-        if isinstance(cb, dict) and not envelope_ok(cb):
-            if "sealed" in cb:
-                return {}, 1
-            return {"payload": seal_payload(cb)}, 0
-        if isinstance(cb, dict) and not field_crypto.reveal(cb["sealed"], CONTENT):
+        if cb is None:
+            return {}, 0
+        if not isinstance(cb, dict):
             return {}, 1
+        if "sealed" not in cb:
+            return {"payload": seal_payload(cb)}, 0
+        if envelope_ok(cb) and _opens_as_content(cb["sealed"]):
+            return {}, 0
+        if _opens_as_content(cb.get("sealed")):  # sealed, beside extra plain fields: sealed again properly
+            inner = json.loads(field_crypto.reveal(cb["sealed"], CONTENT))
+            return {"payload": seal_payload({**inner, **{k: v for k, v in cb.items() if k != "sealed"}})}, 0
+        return {}, 1
+    if coll not in ("submissions", "vin_report_orders"):
         return {}, 0
     report, prefix = _report_of(coll, doc)
-    if not isinstance(report, dict):
+    if report is None:
         return {}, 0
+    if not isinstance(report, dict):
+        return {}, 1
     sets, unsets, invalid = report_changes(report)
     out = {f"{prefix}{k}": v for k, v in sets.items()}
     out.update({f"{prefix}{k}": _UNSET for k in unsets})
@@ -260,11 +302,10 @@ def _doc_changes(coll: str, doc: dict) -> tuple[dict, int]:
 
 
 _UNSET = object()
-_TARGETS = (  # collection, which documents, the narrow projection read for one
+_TARGETS = (  # collection, which documents, the narrow projection read to decide
     ("submissions", {"reports.kredo_cartrust": {"$exists": True}}, {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}),
-    ("vin_report_orders", {"report_type": "kredo_cartrust"},
-     {"_id": 0, "id": 1, "result_data": 1, "status": 1, "callback_signed_at": 1}),
-    ("cartrust_unmatched_callbacks", {}, {"_id": 0, "id": 1, "payload": 1, "resolved": 1}),
+    ("vin_report_orders", {"report_type": "kredo_cartrust"}, {"_id": 0, "id": 1, "result_data": 1}),
+    ("cartrust_unmatched_callbacks", {}, {"_id": 0, "id": 1, "payload": 1}),
     ("trash", {"collection": {"$in": ["submissions", "vin_report_orders", "cartrust_unmatched_callbacks"]}},
      {"_id": 0, "id": 1, "bundle": 1}),
 )
@@ -283,7 +324,8 @@ def _apply(doc: dict, changes: dict) -> None:
 
 
 def _process(coll: str, doc: dict) -> tuple[dict, int]:
-    """Worker thread: the update for one document ({} when nothing changes) and its invalid count."""
+    """Worker thread: the update for one document ({} when nothing changes) and its invalid count. A trash entry's
+    update is its whole bundle, changed in memory."""
     if coll != "trash":
         return _doc_changes(coll, doc)
     bundle, changed, invalid = doc.get("bundle") or [], False, 0
@@ -297,92 +339,119 @@ def _process(coll: str, doc: dict) -> tuple[dict, int]:
     return ({"bundle": bundle} if changed else {}), invalid
 
 
-async def _write(db, coll: str, doc: dict, changes: dict) -> bool:
-    """The compare-and-swap: lands only if the document's version is what was read."""
-    if coll == "trash":
-        cas = {"id": doc["id"]}  # a trash entry never changes; a restore or purge removes it
-    elif coll == "cartrust_unmatched_callbacks":
-        cas = {"id": doc["id"], "resolved": doc.get("resolved")}
-    else:
-        report, prefix = _report_of(coll, doc)
-        cas = {"id": doc["id"], **{f"{prefix}{k}": (report or {}).get(k) for k in _VERSION}}
-        if coll == "vin_report_orders":
-            cas.update(status=doc.get("status"), callback_signed_at=doc.get("callback_signed_at"))
-    sets = {k: v for k, v in changes.items() if v is not _UNSET}
-    unsets = {k: "" for k, v in changes.items() if v is _UNSET}
-    update = {**({"$set": sets} if sets else {}), **({"$unset": unsets} if unsets else {})}
-    return bool((await db[coll].update_one(cas, update)).modified_count)
+async def _renew(db, me: str, generation: int) -> bool:
+    """Renew the lease, fenced on its owner and generation (inside a transaction this also locks the lease row, so a
+    replica taking over waits for the transaction). False when it was taken over."""
+    until = (datetime.now(timezone.utc) + timedelta(seconds=LEASE_S)).isoformat()
+    res = await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me, "generation": generation},
+                                         {"$set": {"lease_until": until}})
+    return bool(res.matched_count)
 
 
-STEP_RECORDS = 200  # records looked at per step, at most
+async def _change_one(db, me: str, generation: int, coll: str, doc_id: str) -> str:
+    """Change one record under the lease, from its locked current value: 'changed', 'unchanged' (nothing to do once
+    locked, or it is gone, e.g. a trash entry restored meanwhile) or 'lost' (the lease was taken over)."""
+    import docstore
+    async with docstore.transaction(db):
+        if not await _renew(db, me, generation):
+            return "lost"
+        locked = await db[coll].find_locked({"id": doc_id})
+        if not locked:
+            return "unchanged"
+        doc = locked[0]
+        changes, _invalid = await asyncio.to_thread(_process, coll, doc)
+        if not changes:
+            return "unchanged"
+        sets = {k: v for k, v in changes.items() if v is not _UNSET}
+        unsets = {k: "" for k, v in changes.items() if v is _UNSET}
+        await db[coll].update_one({"_id": doc["_id"]}, {**({"$set": sets} if sets else {}),
+                                                         **({"$unset": unsets} if unsets else {})})
+        return "changed"
 
 
 async def migrate_step(db, max_records: int = STEP_RECORDS) -> dict:
-    """One bounded step of the migration: under its lease (one replica at a time), look at no more than `max_records`
-    records from the checkpoint, then stop. When a pass ends: done if it was clean (nothing changed, no race lost) and
-    begun CLEAN_PASS_AFTER_S after the first; else a new pass starts on the next step. Never loops, waits or sleeps;
-    never raises (a failure is recorded on the migration). Returns the stored state ({} after a failure)."""
+    """One bounded step: claim the lease (fenced on "not done" and on it being free or expired), read the state after
+    the claim, look at no more than `max_records` records from the checkpoint, save, release only our own lease. Never
+    loops, waits or sleeps; never raises (a failure is recorded). Returns the stored state ({} after a failure)."""
     me = uuid.uuid4().hex
     try:
         now = datetime.now(timezone.utc)
         if not await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0, "id": 1}):
             try:
-                await db.migrations.insert_one({"_id": MIGRATION_ID, "id": MIGRATION_ID, "done": False,
+                await db.migrations.insert_one({"_id": MIGRATION_ID, "id": MIGRATION_ID, "done": False, "generation": 0,
                                                 "first_started_at": now.isoformat(), "pass": _fresh_pass(now)})
             except Exception:  # noqa: BLE001  (another replica created it first)
                 pass
+        claimed = await db.migrations.update_one(
+            {"id": MIGRATION_ID, "done": {"$ne": True},
+             "$or": [{"lease_until": None}, {"lease_until": {"$lt": now.isoformat()}}]},
+            {"$set": {"lease_owner": me, "lease_until": (now + timedelta(seconds=LEASE_S)).isoformat()},
+             "$inc": {"generation": 1}})
         state = await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0}) or {}
-        if state.get("done"):
-            return state
-        lease = await db.migrations.update_one(
-            {"id": MIGRATION_ID, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now.isoformat()}}]},
-            {"$set": {"lease_owner": me, "lease_until": (now + timedelta(seconds=LEASE_S)).isoformat()}})
-        if not lease.modified_count:
-            return state  # another replica is running a step
+        if not claimed.modified_count or state.get("lease_owner") != me:
+            return state  # done, or another replica holds the lease
+        generation = state.get("generation") or 0
         p = state.get("pass") or _fresh_pass(now)
-        looked = 0
+        looked, lost = 0, False
         for coll, query, projection in _TARGETS:
             last = (p.get("checkpoint") or {}).get(coll, "")
-            while last != "done" and looked < max_records:  # bounded: every round looks at 1 to ID_PAGE records
+            while last != "done" and looked < max_records and not lost:  # bounded: each round looks at >= 1 record
                 page = min(ID_PAGE, max_records - looked)
                 ids = [r["id"] for r in await db[coll].find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1})
                        .sort("id", 1).limit(page).to_list(page)]
                 for doc_id in ids:
                     looked += 1
+                    if looked % RENEW_EVERY == 0 and not await _renew(db, me, generation):
+                        lost = True
+                        break
                     doc = await db[coll].find_one({"id": doc_id}, projection)
-                    if doc:
-                        changes, invalid = await asyncio.to_thread(_process, coll, doc)
-                        if invalid:
-                            p["invalid"] += invalid
-                            p["invalid_ids"] = ((p.get("invalid_ids") or []) + [f"{coll}:{doc_id}"])[:MAX_INVALID_LISTED]
-                        if changes:
-                            p["changed" if await _write(db, coll, doc, changes) else "lost_race"] += 1
+                    changes, invalid = await asyncio.to_thread(_process, coll, doc) if doc else ({}, 0)
+                    if invalid:
+                        p["invalid"] += invalid
+                        p["invalid_ids"] = ((p.get("invalid_ids") or []) + [f"{coll}:{doc_id}"])[:MAX_INVALID_LISTED]
+                    if changes:
+                        outcome = await _change_one(db, me, generation, coll, doc_id)
+                        if outcome == "lost":
+                            lost = True
+                            break
+                        if outcome == "changed":
+                            p["changed"] += 1
+                    last = doc_id
+                    p.setdefault("checkpoint", {})[coll] = last
+                if lost:
+                    break
                 last = ids[-1] if len(ids) == page else "done"
                 p.setdefault("checkpoint", {})[coll] = last
-            if last != "done":
+            if lost or last != "done":
                 break
+        if lost:  # taken over: the new owner carries on from the checkpoint it saved
+            logger.warning("cartrust seal (#466): the lease was taken over; this step stops")
+            return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0}) or {}
         pass_done = all((p.get("checkpoint") or {}).get(c) == "done" for c, _q, _p in _TARGETS)
         update: dict = {"pass": p, "lease_until": None, "last_run_at": datetime.now(timezone.utc).isoformat()}
         if pass_done:
             first = datetime.fromisoformat(state.get("first_started_at") or now.isoformat())
-            clean = p["changed"] == 0 and p["lost_race"] == 0
+            summary = {k: p[k] for k in ("changed", "invalid")}
+            scanned_clean = p["changed"] == 0
+            verified = p["invalid"] == 0
             late = datetime.fromisoformat(p["started_at"]) >= first + timedelta(seconds=CLEAN_PASS_AFTER_S)
-            summary = {k: p[k] for k in ("changed", "lost_race", "invalid")}
             logger.info("cartrust seal (#466): pass done %s", summary)
-            if p["invalid"]:
-                logger.error("cartrust seal (#466): %d stored values can't be opened (listed on the migration)",
-                             p["invalid"])
-            update["last_pass"] = {**summary, "invalid_ids": p.get("invalid_ids") or [],
+            if not verified:
+                logger.error("cartrust seal (#466): %d stored values can't be verified (listed on the migration as "
+                             "last_pass.invalid_ids); the migration isn't done until they are resolved: %s",
+                             p["invalid"], REMEDY)
+            update["last_pass"] = {**summary, "invalid_ids": p.get("invalid_ids") or [], "verified": verified,
                                    "finished_at": datetime.now(timezone.utc).isoformat()}
             update["pass"] = _fresh_pass(datetime.now(timezone.utc))  # the next pass starts on the next step
-            if clean and late:
+            if scanned_clean and verified and late:
                 update.update(done=True, done_at=datetime.now(timezone.utc).isoformat())
-        await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": update})
+        await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me, "generation": generation},
+                                       {"$set": update})
         return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0}) or {}
-    except Exception as e:  # noqa: BLE001  (resumes from its checkpoint on the next step)
+    except Exception as e:  # noqa: BLE001  (the next step resumes from the checkpoint)
         logger.exception("cartrust seal (#466): a step failed; the next one resumes")
         try:
-            await db.migrations.update_one({"id": MIGRATION_ID}, {"$set": {
+            await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": {
                 "last_error": type(e).__name__, "last_error_at": datetime.now(timezone.utc).isoformat(),
                 "lease_until": None}})
         except Exception:  # noqa: BLE001
@@ -398,5 +467,4 @@ async def seal_stored_reports(db) -> None:
 
 
 def _fresh_pass(now: datetime) -> dict:
-    return {"started_at": now.isoformat(), "checkpoint": {}, "changed": 0, "lost_race": 0, "invalid": 0,
-            "invalid_ids": []}
+    return {"started_at": now.isoformat(), "checkpoint": {}, "changed": 0, "invalid": 0, "invalid_ids": []}

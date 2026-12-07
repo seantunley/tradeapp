@@ -355,13 +355,25 @@ def test_no_dealer_response_carries_identifiers_links_or_report_bytes(monkeypatc
 
 
 def test_the_migration_is_leased_resumable_verified_and_done_only_when_clean(monkeypatch):
+    """Reviews of #472: bounded steps; unverifiable values (a payload that isn't an object, a sealed value too large or
+    that doesn't open, beside extra plain fields or not) block "done" until resolved; a malformed envelope that opens is
+    sealed again; the lease is claimed fenced, renewed and taken over cleanly; a same-status summary refresh and a
+    restore landing during a pass are never overwritten; trash is sealed too."""
     async def scenario(api, tokens, db):
+        from core import field_crypto
         from services import cartrust_store as store
         monkeypatch.setattr(store, "CLEAN_PASS_AFTER_S", 0)
+        step = lambda **kw: asyncio.wait_for(store.migrate_step(db, **kw), 30)  # noqa: E731  (never hangs)
         for i in range(3):
             await db.submissions.insert_one({"id": f"m-{i}", "dealership_id": "DB", "photos": {"front": "x" * 1000},
                                              "reports": {"kredo_cartrust": legacy_report()}})
-        await db.submissions.insert_one({"id": "m-bad", "reports": {"kredo_cartrust": {"pdf_b64": "fe1:00000000:AAAA"}}})
+        good = store.seal_payload({"client_guid": "g-env", "cartrust_json": CT})
+        await db.submissions.insert_many([
+            {"id": "m-env", "reports": {"kredo_cartrust": {"callback_payload": {**good, "owner": "Jane Owner"}}}},
+            {"id": "m-not-object", "reports": {"kredo_cartrust": {"callback_payload": "Jane Owner 8001015009087"}}},
+            {"id": "m-unreadable", "reports": {"kredo_cartrust": {"pdf_b64": "fe1:00000000:AAAA"}}},
+            {"id": "m-oversized", "reports": {"kredo_cartrust": {"callback_payload": {
+                "client_guid": "g", "sealed": "fe1:" + "A" * (store.MAX_SEALED + 10)}}}}])
         await db.vin_report_orders.insert_one({"id": "o-2", "report_type": "kredo_cartrust", "status": "completed",
                                                "result_data": legacy_report()})
         await db.cartrust_unmatched_callbacks.insert_many([
@@ -370,38 +382,151 @@ def test_the_migration_is_leased_resumable_verified_and_done_only_when_clean(mon
         await db.trash.insert_one({"id": "t-1", "collection": "submissions", "bundle": [
             {"collection": "submissions", "documents": [{"_id": "x", "id": "m-gone",
                                                          "reports": {"kredo_cartrust": legacy_report()}}]}]})
-        step = lambda **kw: asyncio.wait_for(store.migrate_step(db, **kw), 30)  # noqa: E731  (never hangs)
+        await db.trash.insert_one({"id": "t-restored", "collection": "submissions", "bundle": [
+            {"collection": "submissions", "documents": [{"_id": "y", "id": "m-back",
+                                                         "reports": {"kredo_cartrust": legacy_report()}}]}]})
         r = {"bounded": await step(max_records=2)}
-        # Another replica holds the lease: nothing is done.
+        # Another replica holds a live lease: nothing is done. Once it has expired, the lease is claimed again and
+        # the step goes on from the checkpoint that was saved (never a stale one).
         await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_owner": "other",
                                                                              "lease_until": "2999-01-01T00:00:00+00:00"}})
         r["leased"] = (await step(max_records=50))["pass"]["changed"]
+        await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_until": "2000-01-01T00:00:00+00:00"}})
+        # During the pass: a same-status refresh of m-2's owner history, a restore of t-restored, and a takeover.
+        refreshed = {"count": 2, "timeline": [{"name": "Jane Owner", "kind": "previous"}, {"name": "John New", "kind": "current"}]}
+        real_change = store._change_one
+
+        async def change_one(db_, me, generation, coll, doc_id):
+            if doc_id == "m-2":  # after the narrow read, before the lock: the same-status refresh lands
+                await db.submissions.update_one({"id": "m-2"}, {"$set": {"reports.kredo_cartrust.ownership_summary": refreshed}})
+            if doc_id == "t-restored":  # restored from the trash meanwhile: the entry is gone
+                await db.trash.delete_one({"id": "t-restored"})
+            return await real_change(db_, me, generation, coll, doc_id)
+        monkeypatch.setattr(store, "_change_one", change_one)
+        resumed = await step(max_records=50)
+        r["resumed"] = resumed["last_pass"]["changed"]  # this pass, from the saved checkpoint: 2 earlier + 5 now
+        monkeypatch.setattr(store, "_change_one", real_change)
+        # A takeover in the middle of a step: its next record write is refused, and it stops.
+        steal_once = {"armed": True}
+
+        async def steal(db_, me, generation, coll, doc_id):
+            if steal_once["armed"]:
+                steal_once["armed"] = False
+                await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_owner": "thief"}})
+            return await real_change(db_, me, generation, coll, doc_id)
+        await db.submissions.insert_one({"id": "m-late", "reports": {"kredo_cartrust": legacy_report()}})
+        monkeypatch.setattr(store, "_change_one", steal)
+        await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {
+            "pass": {**store._fresh_pass(store.datetime.now(store.timezone.utc)), "checkpoint": {}}}})
+        taken = await step(max_records=50)
+        r["takeover"] = (taken.get("lease_owner"),
+                         (await db.submissions.find_one({"id": "m-late"}))["reports"]["kredo_cartrust"]["pdf_b64"][:4])
+        monkeypatch.setattr(store, "_change_one", real_change)
         await db.migrations.update_one({"id": store.MIGRATION_ID}, {"$set": {"lease_until": None}})
-        for _ in range(6):  # a fixed number of bounded steps: pass 1 seals, pass 2 verifies clean
-            r["done"] = await step(max_records=50)
-            if r["done"].get("done"):
+        # Steps to the end: done is blocked while unverifiable values remain.
+        for _ in range(8):
+            state = await step(max_records=50)
+        r["blocked"] = (state.get("done"), sorted(state["last_pass"]["invalid_ids"]), state["last_pass"]["verified"])
+        # Resolved (deleted): the next clean pass is done.
+        await db.submissions.delete_many({"id": {"$in": ["m-not-object", "m-unreadable", "m-oversized"]}})
+        await db.cartrust_unmatched_callbacks.delete_one({"id": "q-bad"})
+        for _ in range(8):
+            state = await step(max_records=50)
+            if state.get("done"):
                 break
+        r["done"] = state.get("done")
         subs = [(await db.submissions.find_one({"id": f"m-{i}"}))["reports"]["kredo_cartrust"] for i in range(3)]
         order = (await db.vin_report_orders.find_one({"id": "o-2"}))["result_data"]
         trashed = (await db.trash.find_one({"id": "t-1"}))["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"]
         r["sealed"] = [(sorted(x["callback_payload"]), "pdf_url" in x, x["pdf_b64"][:4], x["ownership_summary"][:4],
                         x["ack"]) for x in (*subs, order, trashed)]
+        r["refreshed kept"] = store.open_summary(subs[2]["ownership_summary"]) == refreshed
+        env = (await db.submissions.find_one({"id": "m-env"}))["reports"]["kredo_cartrust"]["callback_payload"]
+        r["envelope"] = (sorted(env), store.payload_content(env).get("owner"))
         r["quarantine"] = sorted((await db.cartrust_unmatched_callbacks.find_one({"id": "q-1"}))["payload"])
-        # A stale read loses: the record changed after it was read, so the write doesn't land.
-        await db.submissions.insert_one({"id": "m-race", "reports": {"kredo_cartrust": legacy_report()}})
-        stale = await db.submissions.find_one({"id": "m-race"}, {"_id": 0, "id": 1, "reports.kredo_cartrust": 1})
-        await db.submissions.update_one({"id": "m-race"}, {"$set": {"reports.kredo_cartrust.last_callback_at": "later"}})
-        changes, _bad = store._process("submissions", stale)
-        r["race"] = (await store._write(db, "submissions", stale, changes),
-                     (await db.submissions.find_one({"id": "m-race"}))["reports"]["kredo_cartrust"]["pdf_b64"][:4])
         return r
 
     r = run(monkeypatch, scenario)
     assert r["bounded"]["pass"]["changed"] == 2 and r["bounded"]["pass"]["checkpoint"]["submissions"] == "m-1"
-    assert r["leased"] == 2  # unchanged: the other replica's lease held
-    done = r["done"]
-    assert done["done"] is True and done["last_pass"]["changed"] == 0 and done["last_pass"]["lost_race"] == 0
-    assert sorted(done["last_pass"]["invalid_ids"]) == ["cartrust_unmatched_callbacks:q-bad", "submissions:m-bad"]
+    assert r["leased"] == 2                     # the other replica's live lease held
+    assert r["resumed"] == 7                     # m-2, m-env, o-2, q-1, t-1 after the 2 before; t-restored was gone
+    assert r["takeover"] == ("thief", base64.b64encode(REPORT_PDF).decode()[:4])  # refused after the takeover
+    assert r["blocked"] == (False, ["cartrust_unmatched_callbacks:q-bad", "submissions:m-not-object",
+                                    "submissions:m-oversized", "submissions:m-unreadable"], False)
+    assert r["done"] is True
     assert r["sealed"] == [(["client_guid", "request_id", "sealed"], False, "fe1:", "fe1:", {"client_guid": "g-old"})] * 5
+    assert r["refreshed kept"] is True           # the refresh that landed meanwhile was sealed, not overwritten
+    assert r["envelope"] == (["client_guid", "sealed"], "Jane Owner")  # extra plain field sealed in
     assert r["quarantine"] == ["client_guid", "request_id", "sealed"]
-    assert r["race"] == (False, base64.b64encode(REPORT_PDF).decode()[:4])
+
+
+def test_a_certificate_retry_is_fenced_on_its_lease_and_records_what_it_wrote(monkeypatch):
+    """Third review of #472: a retry whose lease expired loses to the one that took over (nothing written); at the last
+    attempt two retries race and one fetches; a delivery past the limit gives up only with no live lease; an order
+    re-ordered during the download is recorded as void."""
+    _keyed(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from routes import cartrust as kredo
+        mode, calls = {"certificate": "busy"}, []
+        _fake_downloads(monkeypatch, mode, calls)
+        await _order(db)
+        cb = "/api/kredo/cartrust/callback"
+        body = json.dumps(supplier_callback()).encode()
+        headers = _sign(body)
+        await api.post(cb, content=body, headers=headers)  # applied; certificate pending
+        key = kredo._delivery_key(kredo._canonical(kredo._callback_payload(json.loads(body))), headers[kredo.CARTRUST_TIMESTAMP_HEADER])
+        deliveries = db.cartrust_callback_deliveries
+        state = lambda: deliveries.find_one({"_id": key}, {"_id": 0, "certificate": 1})  # noqa: E731
+        r = {}
+        # The last attempt: two at once, one fetches, the other is told to retry.
+        await deliveries.update_one({"_id": key}, {"$set": {"certificate.attempts": kredo.CERTIFICATE_RETRIES - 1}})
+        mode.update(certificate="busy", certificate_gate=asyncio.Event())
+        calls.clear()
+        racing = [asyncio.create_task(api.post(cb, content=body, headers=headers)) for _ in range(2)]
+        await asyncio.sleep(0.3)
+        mode["certificate_gate"].set()
+        r["last attempt"] = (sorted([(await asyncio.wait_for(t, 20)).status_code for t in racing]),
+                             calls.count("certificate"))
+        mode.pop("certificate_gate")
+        # Past the limit while another retry holds a live lease: it doesn't give up under it.
+        await deliveries.update_one({"_id": key}, {"$set": {"certificate.lease_token": "other",
+                                                            "certificate.lease_until": "2999-01-01T00:00:00+00:00"}})
+        live = await api.post(cb, content=body, headers=headers)
+        r["live lease"] = (live.status_code, (await state())["certificate"]["state"])
+        await deliveries.update_one({"_id": key}, {"$set": {"certificate.lease_until": None}})
+        r["gave up"] = ((await api.post(cb, content=body, headers=headers)).status_code,
+                        (await state())["certificate"]["state"])
+        # A retry whose lease ran out while it downloaded: the one that took over decides; nothing of the first lands.
+        await deliveries.update_one({"_id": key}, {"$set": {"certificate.state": "pending", "certificate.attempts": 0,
+                                                            "certificate.lease_until": None}})
+        mode["certificate"] = "ok"
+        real_fetch = kredo._fetch_and_host_cartrust_pdf
+
+        async def slow_then_taken_over(ref, url):
+            out = await real_fetch(ref, url)
+            await deliveries.update_one({"_id": key}, {"$set": {"certificate.lease_token": "newer"}})
+            return out
+        monkeypatch.setattr(kredo, "_fetch_and_host_cartrust_pdf", slow_then_taken_over)
+        expired = await api.post(cb, content=body, headers=headers)
+        doc = await db.submissions.find_one({"id": "sub-b"})
+        r["lease lost"] = (expired.status_code, bool(doc["reports"]["kredo_cartrust"].get("certificate_b64")))
+        # Re-ordered during the download: nothing matches; the retry records void, not stored.
+        await deliveries.update_one({"_id": key}, {"$set": {"certificate.lease_token": None, "certificate.lease_until": None}})
+
+        async def reordered(ref, url):
+            out = await real_fetch(ref, url)
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.ack.client_guid": "g-new"}})
+            return out
+        monkeypatch.setattr(kredo, "_fetch_and_host_cartrust_pdf", reordered)
+        await api.post(cb, content=body, headers=headers)
+        doc = await db.submissions.find_one({"id": "sub-b"})
+        r["void"] = ((await state())["certificate"]["state"], bool(doc["reports"]["kredo_cartrust"].get("certificate_b64")))
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["last attempt"] == ([503, 503], 1)  # one fetched (and may pass again: 503), the other refused the lease
+    assert r["live lease"] == (503, "pending")
+    assert r["gave up"] == (200, "gave_up")
+    assert r["lease lost"] == (503, False)
+    assert r["void"] == ("void", False)
