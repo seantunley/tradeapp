@@ -35,7 +35,7 @@ export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboar
     mounted.current = false;
   }, []);
   if (!selected) return null;
-  const report = (selected as { reports?: { kredo_cartrust?: Record<string, any> } }).reports?.kredo_cartrust ?? null;
+  const report = selected.reports?.kredo_cartrust ?? null;
   const state = ownershipState(report);
   const open = (which: "report" | "original") => {
     if (busy.current) return;  // a second tap while one is opening

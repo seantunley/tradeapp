@@ -2,21 +2,23 @@
  *  Kredo's original, each asking for the right PDF; one open at a time; a failure told, a stale one not. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { Pressable, Text } from "react-native";
 
 const mockOpen = jest.fn<(...a: any[]) => Promise<string>>();
 const mockToast = { error: jest.fn(), info: jest.fn() };
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: any[]) => mockOpen(...a) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("lucide-react-native", () => ({ FileText: () => null }));
-jest.mock("@/src/features/admin-shell/ui", () => ({
-  useAdminUi: () => ({ c: { textSecondary: "#888" } }),
-  Badge: ({ label, testID }: any) => <Text testID={testID}>{label}</Text>,
-  Card: ({ children, actions }: any) => <>{actions}{children}</>,
-  Button: ({ label, onPress, disabled, testID }: any) => (
-    <Pressable testID={testID} onPress={disabled ? undefined : onPress}><Text>{label}</Text></Pressable>
-  ),
-}));
+jest.mock("@/src/features/admin-shell/ui", () => {
+  const React = require("react");
+  const { Pressable, Text, View } = require("react-native");
+  return {
+    useAdminUi: () => ({ c: { textSecondary: "#888" } }),
+    Badge: ({ label, testID }: any) => React.createElement(Text, { testID }, label),
+    Card: ({ children, actions }: any) => React.createElement(View, null, actions, children),
+    Button: ({ label, onPress, disabled, testID }: any) =>
+      React.createElement(Pressable, { testID, onPress: disabled ? undefined : onPress }, React.createElement(Text, null, label)),
+  };
+});
 
 import { ownershipState, SubmissionOwnershipReport } from "@/src/features/admin-dashboard/sections/SubmissionOwnershipReport";
 
