@@ -91,7 +91,7 @@ export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboar
                 loading={opening === "original"} disabled={!!opening} testID="admin-ownership-original" />
             ) : (
               <Text style={{ fontSize: 13, color: c.textSecondary }} testID="admin-ownership-no-original">
-                Kredo's original PDF isn't stored for this report.
+                {"Kredo's original PDF isn't stored for this report."}
               </Text>
             )}
           </View>
