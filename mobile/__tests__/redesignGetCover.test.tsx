@@ -74,6 +74,14 @@ describe("Get cover desktop", () => {
     expect(screen.getByText("Resume Golf")).toBeTruthy();
   });
 
+  it("opens the car itself from Current covers, as the prototype does (#515)", async () => {
+    await render(<GetCoverDesktop />);
+    await reply("/api/submissions/my", { submissions: [{ id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger" }] });
+    await reply("/api/drafts", { drafts: [] });
+    await act(async () => { fireEvent.press(screen.getByTestId("current-row-s1")); });
+    expect(mockPush).toHaveBeenCalledWith("/vehicle/s1");
+  });
+
   it("sends once however fast it is pressed", async () => {
     await render(<GetCoverDesktop />);
     await lists();

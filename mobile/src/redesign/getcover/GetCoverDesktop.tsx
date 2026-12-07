@@ -306,7 +306,7 @@ function GetCover() {
       </View>
       <View style={[s.recent, !desk && { minHeight: 0 }]}>
         <Sec title="Current covers" style={{ marginTop: 8 }} right={<TextLink label="All submissions" onPress={() => router.push("/submissions" as never)} />} />
-        <DTable label="Current covers" columns={columns} rows={cars} rowKey={(c) => c.id} onOpen={(c) => router.push(`/covers/${c.id}` as never)}
+        <DTable label="Current covers" columns={columns} rows={cars} rowKey={(c) => c.id} onOpen={(c) => router.push(`/vehicle/${c.id}` as never)}
           empty={<Text style={[TYPE.textSm, { color: C.sand, padding: 22 }]}>No covers yet</Text>} testID="current" />
       </View>
     </Page>

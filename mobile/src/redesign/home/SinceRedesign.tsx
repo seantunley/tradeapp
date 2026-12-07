@@ -63,7 +63,7 @@ export function SinceRedesign() {
               </View>
               <View style={s.act}>
                 <Text style={[sand, { flex: 1 }]}>{feedLine(car, h.now)}</Text>
-                <Btn small label="Choose a cover" onPress={() => router.push(`/covers/${car.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(car)}`} />
+                <Btn small label="Choose a cover" onPress={() => router.push(`/vehicle/${car.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(car)}`} />
               </View>
             </View>
           );
