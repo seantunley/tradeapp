@@ -39,7 +39,7 @@ async function typed(hook: any, code = "123456") {
 }
 
 describe("useSecondStep", () => {
-  beforeEach(() => { jest.clearAllMocks(); });
+  beforeEach(() => { jest.resetAllMocks(); }); // queued replies never leak into the next test
 
   test("two submits in the same frame send one request", async () => {
     const verify = deferred();
@@ -90,7 +90,8 @@ describe("useSecondStep", () => {
   });
 
   test("the recovery codes finish once, say when finishing fails, and can be tried again", async () => {
-    mockApi.mockResolvedValueOnce({ token: "s1", recovery_codes: ["a", "b"] });
+    mockApi.mockResolvedValueOnce({ secret: "KEY", otpauth_uri: "otpauth://x" })   // the set-up, on mount
+      .mockResolvedValueOnce({ token: "s1", recovery_codes: ["a", "b"] });         // the confirmed code
     const failing = deferred();
     mockAuth.finishSignIn.mockReturnValueOnce(failing.promise).mockResolvedValueOnce(undefined);
     const { hook, onDone } = await setUp(enrol("e1"));
@@ -127,7 +128,7 @@ describe.each([
   ["flag off (SecondStepForm)", (p: any) => <SecondStepForm {...p} colors={lightPalette} />],
   ["redesign (SecondStepRedesign)", (p: any) => <SecondStepRedesign {...p} phone={false} />],
 ])("%s", (_name, Screen) => {
-  beforeEach(() => { jest.clearAllMocks(); });
+  beforeEach(() => { jest.resetAllMocks(); });
 
   test("Back while a code is being checked: the late answer signs nobody in", async () => {
     const verify = deferred();
@@ -136,7 +137,8 @@ describe.each([
     const onCancel = jest.fn();
     await render(<Screen step={totp()} onDone={onDone} onCancel={onCancel} />);
     await fireEvent.changeText(screen.getByTestId("mfa-code-input"), "123456");
-    await fireEvent.press(screen.getByTestId("mfa-submit"));
+    // Enter in the code field, not waiting for the check it starts (it is held open on purpose).
+    await act(async () => { void screen.getByTestId("mfa-code-input").props.onSubmitEditing(); });
     await fireEvent.press(screen.getByTestId("mfa-back"));
     expect(onCancel).toHaveBeenCalledTimes(1);
     await act(async () => { verify.resolve({ token: "late" }); });
