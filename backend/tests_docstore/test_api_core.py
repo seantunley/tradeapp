@@ -877,7 +877,8 @@ def test_cartrust_callback_endpoint_with_kredo_signatures(monkeypatch):
         r["stored"] = (len(rows), "hmac" in rows[0]["payload"])
         raw = json.dumps({"client_guid": "raw-1", "status": "completed"}).encode()
         r["raw-signed"] = (await post(raw, now, sig(now, raw))).status_code
-        for bad in (b'{"vin":"a","vin":"b"}', b'{"km": NaN}', b"[1, 2]", b"\xff\xfe"):
+        for bad in (b'{"vin":"a","vin":"b"}', b'{"km": NaN}', b'{"km": 1e400}', b'{"a": {"b": [1e999]}}', b"[1, 2]",
+                    b"\xff\xfe"):
             r.setdefault("malformed", []).append((await post(bad, now, sig(now, bad))).status_code)
         r["kept at the end"] = (len(await stored()), await deliveries(), fetched)
         return r
@@ -888,7 +889,7 @@ def test_cartrust_callback_endpoint_with_kredo_signatures(monkeypatch):
     assert r["again"] == {"ok": True, "duplicate": True}      # same signed content: one delivery
     assert r["stored"] == (1, False)                          # the unsigned hmac object is never kept
     assert r["raw-signed"] == 200                             # Kredo's documented scheme still verifies
-    assert r["malformed"] == [400] * 4                        # signed, but not one strict JSON object
+    assert r["malformed"] == [400] * 6                        # signed, but not one strict JSON object (1e400 too)
     assert r["kept at the end"] == (2, 2, [])
 
 

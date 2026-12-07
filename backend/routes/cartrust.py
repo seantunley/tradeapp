@@ -307,6 +307,8 @@ async def _claim_delivery(body: bytes, timestamp: str, legacy_body: Optional[byt
         old = await coll.find_one({"_id": _delivery_key(legacy_body, timestamp)}, {"state": 1})
         if (old or {}).get("state") == "applied":
             return None
+        if (old or {}).get("state") == "processing":  # an old process is applying it: Kredo retries
+            raise _retry_later()
     key, token, now = _delivery_key(body, timestamp), uuid.uuid4().hex, datetime.now(timezone.utc)
     lease = {"state": "processing", "lease_token": token,
              "lease_until": (now + timedelta(seconds=DELIVERY_LEASE_SECONDS)).isoformat()}
@@ -373,7 +375,6 @@ def _link_for_record(url: Optional[str]) -> Optional[str]:
 
 _SIG_RE = re.compile(r"^[A-Za-z0-9+/]{16,200}={0,2}$")  # base64 (hex is a subset); nothing else reaches a MAC
 CALLBACK_MAX_DEPTH = 32  # a callback is a flat object with one JSON string in it
-_UNPARSED = object()
 
 
 def _depth(value: Any) -> int:
@@ -405,9 +406,16 @@ def _strict_json(body: bytes) -> Optional[dict]:
 
     def no_constants(name: str) -> Any:
         raise ValueError(name)
+
+    def finite(text: str) -> float:  # 1e400 would otherwise decode as Infinity
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError("number out of range")
+        return value
     try:
-        obj = _json.loads(body.decode("utf-8"), object_pairs_hook=no_repeats, parse_constant=no_constants)
-        _json.dumps(obj, ensure_ascii=False).encode("utf-8")  # a lone surrogate fails here
+        obj = _json.loads(body.decode("utf-8"), object_pairs_hook=no_repeats, parse_constant=no_constants,
+                          parse_float=finite)
+        _json.dumps(obj, ensure_ascii=False, allow_nan=False).encode("utf-8")  # a lone surrogate fails here
     except (ValueError, RecursionError, UnicodeError):  # JSONDecodeError and UnicodeDecodeError are ValueErrors
         return None
     if not isinstance(obj, dict) or _depth(obj) > CALLBACK_MAX_DEPTH:
@@ -419,7 +427,8 @@ def _canonical(obj: dict, ascii_only: bool = True) -> bytes:
     """The callback as Kredo signs it (their reply, 7 December 2026, #458): without its `hmac` object, compact JSON,
     keys sorted, values as sent (`cartrust_json` stays a string)."""
     signed = {k: v for k, v in obj.items() if k != "hmac"}
-    return _json.dumps(signed, separators=(",", ":"), sort_keys=True, ensure_ascii=ascii_only).encode("utf-8")
+    return _json.dumps(signed, separators=(",", ":"), sort_keys=True, ensure_ascii=ascii_only,
+                       allow_nan=False).encode("utf-8")
 
 
 def _canonical_bodies(obj: Optional[dict]) -> list[bytes]:
@@ -442,7 +451,7 @@ def _verify_cartrust_signature(
     body: bytes,
     provided_signature: str,
     timestamp: str = "",
-    payload: Any = _UNPARSED,
+    parsed: Optional[dict] = None,
 ) -> bool:
     """Verify the HMAC-SHA256 signature Kredo sends on callback POSTs.
 
@@ -454,8 +463,9 @@ def _verify_cartrust_signature(
         and ``body`` is the exact request bytes (the document) or, as Kredo
         actually signs (their reply, 7 December 2026, #458), the JSON
         without its ``hmac`` object, compact, keys sorted
-        (``_canonical_bodies``). ``payload`` is the body as parsed by
-        ``_strict_json`` (parsed here when not given).
+        (``_canonical_bodies``). ``parsed``, when given, is a dict the
+        body's one strict parse is kept in (``"obj"``), made only after the
+        cheap checks and only if the raw form doesn't verify.
       * Encoding: base64 of the raw digest (NOT hex).
 
     The signing key is ``KREDO_CALLBACK_SECRET`` when Kredo issues a
@@ -501,8 +511,10 @@ def _verify_cartrust_signature(
             return _hmac.compare_digest(provided, _base64.b64encode(mac).decode("ascii"))
         if signs(body):
             return True
-        obj = _strict_json(body) if payload is _UNPARSED else payload
-        if any(signs(form) for form in _canonical_bodies(obj)):
+        cache = parsed if parsed is not None else {}
+        if "obj" not in cache:
+            cache["obj"] = _strict_json(body)
+        if any(signs(form) for form in _canonical_bodies(cache["obj"])):
             return True
 
     if not _legacy_signatures():
@@ -691,12 +703,12 @@ async def kredo_cartrust_callback(request: Request):
         or request.headers.get(CARTRUST_TIMESTAMP_HEADER.title())
         or ""
     )
-    parsed = _strict_json(body)  # once, for the signature check and the callback (#459 review)
-    if not _verify_cartrust_signature(body, provided, timestamp=timestamp, payload=parsed):
+    parsed: dict = {}  # the body's one strict parse, made after the cheap checks (#459 review)
+    if not _verify_cartrust_signature(body, provided, timestamp=timestamp, parsed=parsed):
         logger.warning("cartrust_callback: HMAC verification failed")
         raise HTTPException(status_code=401, detail="signature verification failed")
 
-    payload = _callback_payload(parsed)
+    payload = _callback_payload(parsed["obj"] if "obj" in parsed else _strict_json(body))
     # One delivery however it was formatted: its identity is the signed content (canonical, without the unsigned
     # hmac object), not the bytes as sent (#459 review).
     delivery = await _claim_delivery(_canonical(payload), timestamp, legacy_body=body)
