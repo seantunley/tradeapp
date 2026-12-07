@@ -222,9 +222,9 @@ async def order_vin_report(
 ):
     """Order a VIN-linked report. Failed vendor calls are stored as `status=failed`."""
     make = payload.make.strip()
-    vin = clean_vin(payload.vin)
-    if len(vin) < 6:
-        raise HTTPException(400, "Please enter a valid VIN.")
+    vin = typed_vin(payload.vin)
+    if not VIN_RE.match(vin):  # #456
+        raise HTTPException(400, VIN_RULE)
     entry = _catalog_entry(payload.report_type)
     if not entry:
         raise HTTPException(400, f"Unknown report_type '{payload.report_type}'.")
@@ -510,7 +510,7 @@ async def get_order(
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
 from routes.cartrust_reports import NO_STORE, REPORT_KEY, certificate_pdf, ownership_report_pdf, recheck_after_render
-from core.vin import clean_vin
+from core.vin import VIN_RE, VIN_RULE, typed_vin
 
 
 @router.get("/vin-reports/{order_id}/pdf")

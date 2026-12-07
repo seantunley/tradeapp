@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 import docstore
 from core import notify_outbox
+from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
 from core.cover_view import without_vendor_report
 from core.db import db
@@ -323,7 +324,6 @@ class PatchIdentityPayload(BaseModel):
 
 
 # ISO 3779 / NIVB — alphanumeric minus I, O, Q, exactly 17 characters.
-_VIN_PATTERN = __import__("re").compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 
 
 @router.patch("/submissions/{sub_id}/identity")
@@ -357,21 +357,18 @@ async def patch_submission_identity(
         s = str(v).strip().upper()
         return s or None
 
-    existing_vin = _norm(sub.get("vin"))
     existing_eng = _norm(sub.get("engine_number"))
     existing_plate = _norm(sub.get("license_number"))
 
-    new_vin = _norm(payload.vin)
-    if new_vin is not None:
-        if existing_vin and existing_vin != "TBC":
+    # The VIN is checked as typed, never upper-cased first ("ß" would become "SS" and pass) (#456).
+    if payload.vin is not None and str(payload.vin).strip():
+        if not vin_unknown(sub.get("vin")):
             raise HTTPException(
                 400, "VIN is already set on this submission.",
             )
-        if not _VIN_PATTERN.match(new_vin):
-            raise HTTPException(
-                400,
-                "VIN must be exactly 17 characters, letters (excluding I, O, Q) and digits.",
-            )
+        new_vin = typed_vin(payload.vin)
+        if not VIN_RE.match(new_vin):  # the one VIN rule (#456)
+            raise HTTPException(400, VIN_RULE)
         update["vin"] = new_vin
         history_fields.append("vin")
 
@@ -432,6 +429,8 @@ async def patch_submission_identity(
     for f in ("vin", "engine_number", "license_number"):
         if f in update:
             guard[f] = {"$in": [None, "", "TBC", "tbc"]}
+    if "vin" in update:  # or still the unknown VIN read above, e.g. a spaced "t b c" (#456)
+        guard["vin"]["$in"].append(sub.get("vin"))
     res = await db.submissions.update_one(guard, {"$set": update, "$push": {"license_disk_history": history_entry}})
     if res.matched_count == 0:
         raise HTTPException(409, "These details were just set by someone else. Refresh to see them.")

@@ -16,7 +16,7 @@ from core.db import db
 from core.tenancy import owns
 from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
-from core.vin import clean_vin
+from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from services import tu_valuation
 
 router = APIRouter()
@@ -191,7 +191,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
         except (TypeError, ValueError):
             manufacture_year = 0
     else:
-        vin = clean_vin(payload.vin)
+        vin = typed_vin(payload.vin)  # never upper-cased before the check below (#456)
         reg = (payload.reg or "").strip().upper()
         mileage = int(payload.mileage or 0)
         manufacture_year = int(payload.manufacture_year or 0)
@@ -224,8 +224,11 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
                     decoded -= 30
                 manufacture_year = decoded
 
-    if not vin or vin.upper() == "TBC":
+    if vin_unknown(vin):
         raise HTTPException(400, "VIN required for TU values lookup")
+    vin = typed_vin(vin)
+    if not VIN_RE.match(vin):  # a malformed VIN is never sent for a paid lookup (#456)
+        raise HTTPException(400, VIN_RULE)
     if not reg:
         raise HTTPException(
             400,
