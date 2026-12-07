@@ -250,6 +250,7 @@ def test_each_sites_status_is_said_when_no_adverts_were_used(sites):
     assert asyncio.run(ll.estimate_comparables(SUB, user_id="u-status-1", sources=failed)) == []
     assert failed == {"AutoTrader": "couldn't be read", "WeBuyCars": "couldn't be read"}
     state["fail"] = False
+    ll._failed.clear()  # the failed-search pause would otherwise hold both sites back (it is "couldn't be read" too)
     state["adverts"] = lambda site: [_advert("1.0 TSI Comfortline", 2020, 190000 + n, 50000, n, site) for n in range(3)]
     unconfirmed: dict = {}
     asyncio.run(ll.estimate_comparables(SUB, user_id="u-status-2", sources=unconfirmed))
