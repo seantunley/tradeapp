@@ -1,88 +1,153 @@
-/** Give cover browse, phone (#6b): title with Help and avatar, tabs, search, quick chips, then the cars as rows. */
-import React from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+/**
+ * Give cover, phone (Car Feed #478, app.js vGive, styles.css `.feed` `.card` `.rail`): a full-screen feed, one car per
+ * screen, with the title, count and Waiting · Given · Declined in the header over the photo, and the glyph rail: Place
+ * cover (or Give another price), Details and Skip. Given and Declined are lists. Place cover opens the cover sheet.
+ */
+import React, { useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { body, heading } from "../fonts";
-import { NavIcon } from "../NavIcon";
-import { HeaderActions } from "../TopBar";
-import { useTokens } from "../tokens";
-import { Tag } from "../ui";
-import { CarRow } from "./CarCard";
-import { Chip } from "./FilterSidebar";
+import { km, rand } from "../format";
+import { body, heading, TYPE } from "../fonts";
+import { Hatch } from "../Hatch";
+import { NavIcon, type IconName } from "../NavIcon";
+import { C, LAYOUT } from "../tokens";
+import { Btn, Chip, Chips, Empty, Tag } from "../ui";
+import { conditionLabel } from "../vehicle/model";
+import { BAND_LABELS, bandOf, timeLeft, transOf, type GiveCar } from "./filters";
 import { ListStatus } from "./ListStatus";
-import { BODY_TYPES, isNew, type GiveCar } from "./filters";
+import { carTitle } from "./OpenCar";
 import { TABS, type GiveScreenProps } from "./shared";
+import { feedCount, rowTag, takesCovers } from "./view";
 
-export function GiveMobile({ g, open }: GiveScreenProps) {
-  const t = useTokens();
-  const rows = (cars: GiveCar[]) => cars.map((c) => <CarRow key={c.id} c={c} isNew={isNew(c, g.lastVisit)} onPress={() => open(c)} />);
+function Glyph({ icon, label, onPress, primary, testID }: { icon: IconName; label: string; onPress: () => void; primary?: boolean; testID?: string }) {
+  const size = primary ? 64 : 52;
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={s.top}>
-        <View style={s.titleRow}>
-          <Text style={[heading(600), s.h2, { color: t.text }]}>Give cover</Text>
-          <HeaderActions />
-        </View>
-        <View style={[s.seg, { borderColor: t.divider }]}>
-          {TABS.map(([k, l], i) => {
-            const on = g.tab === k;
-            return (
-              <Pressable key={k} onPress={() => g.setTab(k)} testID={`give-tab-${k}`}
-                style={[s.segBtn, i < 2 && { borderRightWidth: 1, borderRightColor: t.divider }, { backgroundColor: on ? t.accent : "transparent" }]}>
-                <Text style={[heading(600), { fontSize: 14, color: on ? t.onAccent : t.text }]}>{`${l} · ${g.counts[k]}`}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <View style={{ justifyContent: "center" }}>
-          <View style={s.searchIcon}><NavIcon name="search" size={18} color={t.muted} /></View>
-          <TextInput value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make or model" placeholderTextColor={t.muted}
-            style={[body(400), s.search, { backgroundColor: t.surface, borderColor: t.divider, color: t.text }]} />
-        </View>
-        <View style={s.chips}>
-          <Pressable onPress={() => g.setSort(g.sort === "km" ? "new" : "km")} style={[s.chip, { borderColor: t.text }]}>
-            <Text style={[body(600), { fontSize: 13, color: t.text }]}>{g.sort === "km" ? "Sort: Lowest mileage" : "Sort: Newest"}</Text>
-          </Pressable>
-          <Chip big label="New only" on={g.f.newOnly} onPress={() => g.set({ newOnly: !g.f.newOnly })} />
-          {BODY_TYPES.map((b) => <Chip big key={b} label={b} on={g.f.body === b} onPress={() => g.set({ body: g.f.body === b ? null : b })} />)}
-        </View>
-      </View>
-      <ScrollView contentContainerStyle={s.list}>
-        <ListStatus g={g} />
-        {g.fresh.length ? (
-          <>
-            <View style={s.freshHead}>
-              <Text style={[heading(600), { fontSize: 18, color: t.text }]}>New since your last visit</Text>
-              <Tag label={String(g.fresh.length)} />
+    <View style={s.cell}>
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID}
+        style={({ pressed }) => [s.glyph, { width: size, height: size }, primary ? { backgroundColor: C.white, borderColor: C.white } : null, pressed && { transform: [{ scale: 0.96 }] }]}>
+        <NavIcon name={icon} size={primary ? 26 : 22} color={primary ? C.void : C.white} />
+      </Pressable>
+      <Text style={s.lb}>{label}</Text>
+    </View>
+  );
+}
+
+function List({ g, open }: { g: GiveScreenProps["g"]; open: GiveScreenProps["open"] }) {
+  if (!g.res.length && !g.loading) {
+    return <Empty text={g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
+      : "No declined cars. Cars you decline leave Waiting and show here."} />;
+  }
+  return (
+    <View>
+      {g.res.map((c, i) => {
+        const tag = rowTag(c, g.tab);
+        return (
+          <Pressable key={c.id} onPress={() => open(c)} testID={`car-${c.id}`} accessibilityRole="button" accessibilityLabel={carTitle(c)}
+            style={[s.li, i < g.res.length - 1 && s.rule]}>
+            <View style={s.th}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}</View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={[body(700), { fontSize: 16, lineHeight: 22, color: C.white }]}>{carTitle(c)}</Text>
+              <Text style={[TYPE.textSm, { color: C.sand }]}>{[km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
+              {tag ? <Text style={[TYPE.textSm, { color: tag.tone === "green" ? C.green : C.sand }]}>{tag.label}{takesCovers(c) ? "" : " · no longer in the live feed"}</Text> : null}
             </View>
-            {rows(g.fresh)}
-          </>
-        ) : null}
-        {g.older.length ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{g.fresh.length ? "Earlier" : "All cars"}</Text> : null}
-        {rows(g.older)}
-        {!g.loading && !g.error && !g.res.length ? (
-          <View style={[s.empty, { borderColor: t.divider }]}>
-            <Text style={[body(400), { fontSize: 14, color: t.text }]}>No cars match.</Text>
-            <Pressable onPress={g.clear}><Text style={[heading(600), { fontSize: 14, color: t.text, textDecorationLine: "underline", textDecorationColor: t.accent }]}>Clear</Text></Pressable>
-          </View>
-        ) : null}
+            <NavIcon name="chevron" size={16} color={C.sand} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (c: GiveCar) => void }) {
+  const [h, setH] = useState(0);
+  const [cur, setCur] = useState(0);
+  const feed = useRef<ScrollView>(null);
+  const cars = g.res;
+  const go = (i: number) => feed.current?.scrollTo({ y: Math.max(0, Math.min(cars.length - 1, i)) * h, animated: true });
+  const waiting = g.tab === "waiting";
+  const head = (
+    <View style={s.head} pointerEvents="box-none">
+      <View style={s.headRow}>
+        <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Give cover</Text>
+        <Text style={[TYPE.textMd, { color: C.sand }]}>{waiting ? feedCount(cur, cars.length) : ""}</Text>
+      </View>
+      <View role="tablist" aria-label="Give cover lists">
+        <Chips>
+          {TABS.map(([k, l]) => <Chip key={k} label={`${l} · ${g.counts[k]}`} on={g.tab === k} onPress={() => { setCur(0); g.setTab(k); }} testID={`give-tab-${k}`} />)}
+        </Chips>
+      </View>
+    </View>
+  );
+  if (!waiting || !cars.length) {
+    return (
+      <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
+        {head}
+        <ScrollView contentContainerStyle={{ paddingHorizontal: LAYOUT.gutter, paddingBottom: 24, gap: 12 }}>
+          <ListStatus g={g} />
+          {waiting ? (
+            g.loading ? null : (
+              <Empty text={g.counts.waiting ? "No cars match." : "You're through the queue. New cars appear here as dealers submit them."}>
+                {g.counts.waiting ? <Btn small label="Clear filters" onPress={g.clear} /> : <Btn label="See covers you've given" onPress={() => g.setTab("given")} />}
+              </Empty>
+            )
+          ) : <List g={g} open={open} />}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+  return (
+    <View style={{ flex: 1, backgroundColor: C.void }} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
+      <ScrollView ref={feed} pagingEnabled showsVerticalScrollIndicator={false} scrollEventThrottle={64} testID="give-feed"
+        accessibilityLabel="Car feed" onScroll={(e) => h && setCur(Math.round(e.nativeEvent.contentOffset.y / h))}>
+        {h ? cars.map((c, i) => {
+          const tag = rowTag(c, g.tab);
+          const again = c.my_cover?.status === "declined";
+          const left = timeLeft(c).replace(/ left$/, "");
+          return (
+            <View key={c.id} style={{ height: h }} accessibilityLabel={carTitle(c)} testID={`card-${c.id}`}>
+              {c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+              <LinearGradient colors={["rgba(10,10,10,0.7)", "rgba(10,10,10,0)"]} style={[s.scrim, { top: 0, height: 180 }]} />
+              <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.92)"]} style={[s.scrim, { bottom: 0, height: "60%" }]} />
+              <View style={s.info}>
+                {tag ? <Tag label={tag.label} tone={tag.tone} /> : null}
+                <Text style={[TYPE.displayMd, { color: C.white }]}>{carTitle(c)}</Text>
+                <Text style={[TYPE.textMd, { color: C.sand }]}>{[c.body_type, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
+                <View style={s.figs}>
+                  {[["Mileage for its age", BAND_LABELS[bandOf(c)]], ["Condition", conditionLabel(c) || "—"], ["Gearbox", transOf(c) || "—"]].map(([k, v]) => (
+                    <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{v}</Text></View>
+                  ))}
+                </View>
+                {left ? <Text style={[body(600), { fontSize: 14, lineHeight: 21, color: /^\d+h$/.test(left) ? C.amber : C.sand }]}>{`Leaves the live feed in ${left}`}</Text> : null}
+                {c.my_cover && !again ? <Text style={[TYPE.textSm, { color: C.green }]}>{`Your cover ${rand(c.my_cover.price_zar)}`}</Text> : null}
+              </View>
+              <View style={s.rail}>
+                {takesCovers(c) && onPlace ? <Glyph primary icon="plus" label={again ? "Give another price" : "Place cover"} onPress={() => onPlace(c)} testID={`place-${c.id}`} /> : null}
+                <Glyph icon="info" label="Details" onPress={() => open(c)} testID={`details-${c.id}`} />
+                <Glyph icon="downArrow" label="Skip" onPress={() => go(i + 1)} testID={`skip-${c.id}`} />
+              </View>
+            </View>
+          );
+        }) : null}
       </ScrollView>
-    </SafeAreaView>
+      <SafeAreaView edges={["top"]} style={s.over} pointerEvents="box-none">{head}</SafeAreaView>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  top: { paddingTop: 4, paddingHorizontal: 16, paddingBottom: 10, gap: 10 },
-  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  h2: { fontSize: 30, lineHeight: 33.6, letterSpacing: -0.45 },
-  seg: { flexDirection: "row", borderWidth: 1, borderRadius: 10, overflow: "hidden" },
-  segBtn: { flex: 1, alignItems: "center", paddingVertical: 9, paddingHorizontal: 4 },
-  searchIcon: { position: "absolute", left: 13, zIndex: 1 },
-  search: { minHeight: 46, paddingLeft: 40, paddingRight: 10, fontSize: 14, borderWidth: 1, borderRadius: 10 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1 },
-  list: { paddingTop: 4, paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
-  freshHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  empty: { padding: 28, alignItems: "center", gap: 6, borderWidth: 1, borderStyle: "dashed", borderRadius: 10 },
+  head: { paddingHorizontal: LAYOUT.gutter, paddingTop: 12, paddingBottom: 8, gap: 10 },
+  headRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  over: { position: "absolute", top: 0, left: 0, right: 0 },
+  scrim: { position: "absolute", left: 0, right: 0 },
+  info: { position: "absolute", left: LAYOUT.gutter, right: 96, bottom: 24, gap: 8 },
+  figs: { flexDirection: "row", flexWrap: "wrap", gap: 18 },
+  rail: { position: "absolute", right: 12, bottom: 24, alignItems: "center", gap: 14 },
+  cell: { alignItems: "center", gap: 6, width: 84 },
+  glyph: { borderRadius: 999, borderWidth: 1.5, borderColor: C.white, backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
+  lb: { ...TYPE.textXs, color: C.white, textAlign: "center" },
+  li: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
+  rule: { borderBottomWidth: 1, borderBottomColor: C.mist },
+  th: { width: 72, height: 56, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate },
 });
