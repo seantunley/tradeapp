@@ -10,6 +10,7 @@ import { SubmissionCoversAndPricing } from "./SubmissionCoversAndPricing";
 import { SubmissionHeader } from "./SubmissionHeader";
 import { SubmissionOverview } from "./SubmissionOverview";
 import { SubmissionRightRail } from "./SubmissionRightRail";
+import { SubmissionOwnershipReport } from "./SubmissionOwnershipReport";
 import { SubmissionVendorReports } from "./SubmissionVendorReports";
 
 type Tab = "vehicle" | "photos" | "reports" | "deal";
@@ -59,6 +60,7 @@ export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
       {tab === "photos" ? <SubmissionConditionAndPhotos screen={screen} part="photos" /> : null}
       {tab === "reports" ? (
         <>
+          <SubmissionOwnershipReport screen={screen} />
           <SubmissionVendorReports screen={screen} />
           <SubmissionAiAnalysis screen={screen} />
         </>

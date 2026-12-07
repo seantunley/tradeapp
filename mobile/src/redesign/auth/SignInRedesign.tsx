@@ -14,7 +14,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { COLUMN, useTokens } from "../tokens";
+import { useTokens } from "../tokens";
 import { Btn, Field, Label, PasswordField } from "../ui";
 import { BrandMark, FontGate, Labelled, TextLink, useWide } from "./parts";
 
@@ -141,7 +141,7 @@ export function SignInRedesign() {
 
 const s = StyleSheet.create({
   wide: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 64, paddingVertical: 56, paddingHorizontal: 72, minHeight: 680,
-    width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
+    width: "100%" },
   card: { width: 480, padding: 32, borderWidth: 1, borderRadius: 14, gap: 14 },
   phone: { flexGrow: 1, justifyContent: "center", gap: 14, paddingHorizontal: 20, paddingBottom: 28 },
   input: { borderRadius: 8 },

@@ -42,7 +42,7 @@ jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
 });
-jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
+jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {}, tabular: {}, TYPE: {} }));
 
 // eslint-disable-next-line import/first
 import { clearScan, decodePhoto, endScanSession, stashScan, takeScan, takeScannedDisc, usableDisc } from "@/src/features/scan/discScan";

@@ -91,8 +91,9 @@ REPORT_CATALOG: list[dict[str, Any]] = [
         "id": "kredo_service_history",
         "label": "Service History",
         "blurb": "Ownership, maintenance and factory specification records.",
-        # Service History is VIN-based across all SA-registered makes.
-        "supports": lambda make: True,
+        # Kredo's Service History is OutVIN's (POST /vehicle/outvin): only makes OutVIN covers. A Suzuki failed with a
+        # 502 on 7 December 2026 (#496).
+        "supports": is_outvin_supported_make,
     },
     {
         "id": "outvin",
@@ -153,35 +154,32 @@ def _available_for_make(make: str) -> list[dict[str, Any]]:
 # GET /api/vin-reports/available?make=X
 # ---------------------------------------------------------------------------
 @router.get("/vin-reports/makes")
-async def list_supported_makes(_: dict = Depends(get_current_user)):
+async def list_supported_makes(current: dict = Depends(get_current_user)):
     """Return a de-duplicated list of makes the platform knows about.
 
     Union of THREE sources so no dealer ever gets stuck without a make:
-      1. ``db.makes`` — the canonical catalog seeded from admin. This
-         matches what dealers see when submitting a valuation and is
-         the source of truth for "makes the platform supports today".
+      1. The vehicle catalogue, exactly as Submit's make picker lists it (``vehicle_options``: cached, and without
+         the makes an admin has switched off). The legacy ``makes`` table it replaces is empty, which left every
+         make OutVIN doesn't cover (Suzuki among them) off this list (#494).
       2. Outvin's supported-marque list — even if a make isn't in the
          admin catalog yet, if Outvin covers it we should still let
          users pull an OEM decode.
       3. ``Porsche`` and ``Ferrari`` — served by our own rule-based
          VIN decoders (no vendor dependency).
 
-    All three are merged case-insensitively, then sorted alphabetically.
+    All three are merged case-insensitively (the first spelling seen is kept), then sorted alphabetically. A make an
+    admin switched off in the catalogue is never offered to a dealer, even when a vendor covers it (#495 review);
+    admins see every make.
     """
-    # Start with the admin-managed catalog — this is the same list the
-    # /submit picker uses so dealers see a coherent set of makes.
-    catalog = await db.makes.find({}, {"_id": 0, "name": 1}).to_list(1000)
-    names: list[str] = [m.get("name") for m in catalog if m.get("name")]
-
-    # Merge in vendor-supported makes we might not have in the catalog
-    # yet — Outvin covers ~30+ marques (very broad), plus Porsche and
-    # Ferrari for our rule-based decoders.
-    for extra in list(OUTVIN_SUPPORTED_MAKES) + ["Porsche", "Ferrari"]:
-        if not any(str(m).strip().upper() == extra.strip().upper() for m in names):
-            names.append(extra)
-
-    names.sort(key=lambda s: str(s).upper())
-    return {"makes": names}
+    from routes.vehicles import _load_catalogue_settings, vehicle_options
+    key = lambda m: " ".join(str(m).split()).upper()  # noqa: E731
+    off = set() if current.get("role") == "admin" else \
+        {key(m) for m in (await _load_catalogue_settings()).get("disabled_makes") or []}
+    names: dict[str, str] = {}
+    for make in [*(await vehicle_options(current=current)).get("makes", []), *OUTVIN_SUPPORTED_MAKES, "Porsche", "Ferrari"]:
+        if make and str(make).strip() and key(make) not in off:
+            names.setdefault(key(make), " ".join(str(make).split()))
+    return {"makes": sorted(names.values(), key=lambda s: s.upper())}
 
 
 @router.get("/vin-reports/available")
@@ -511,7 +509,7 @@ async def get_order(
 # ---------------------------------------------------------------------------
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
-from routes.cartrust_reports import NO_STORE, REPORT_KEY, ownership_report_pdf, recheck_after_render
+from routes.cartrust_reports import NO_STORE, REPORT_KEY, certificate_pdf, ownership_report_pdf, recheck_after_render
 from core.vin import VIN_RE, VIN_RULE, typed_vin
 
 
@@ -519,6 +517,7 @@ from core.vin import VIN_RE, VIN_RULE, typed_vin
 async def get_order_pdf(
     order_id: str,
     original: bool = False,
+    certificate: bool = False,
     current: dict = Depends(get_user_flexible),
 ):
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
@@ -534,9 +533,14 @@ async def get_order_pdf(
     # recalls.
     if row.get("report_type") == "kredo_cartrust":
         admin = current.get("role") == "admin"
-        pdf_bytes = await ownership_report_pdf(
-            row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
-            original=original and admin)
+        if certificate and not admin:  # the supplier's certificate is for admins (#471)
+            raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
+        if certificate:
+            pdf_bytes = await certificate_pdf(row.get("result_data") or {})
+        else:
+            pdf_bytes = await ownership_report_pdf(
+                row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},
+                original=original and admin)
         # The render can take a while: the caller, the order and its report are read again (admins too).
         again = await db.vin_report_orders.find_one({"id": order_id}, {
             "_id": 0, "user_id": 1, **{f"result_data.{k}": 1 for k in REPORT_KEY}})
