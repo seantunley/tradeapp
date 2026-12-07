@@ -164,6 +164,19 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
       : { kind, cover_id: null } };
 }
 
+/** What became of a cover once the deal is closed (#462): the buyer's cover is bought, the rest closed with the
+ *  sale or with no deal. Null while the deal is open, and for a cover the owner declined. */
+export function coverResult(c: Cover, deal: any): { bought: boolean; text: string } | null {
+  if (deal?.done == null || c.status === "declined") return null;
+  if (deal.done === true && (deal.buyer?.cover_id === c.id || c.status === "accepted")) {
+    return { bought: true, text: `Bought for ${rand(deal.sale_price_zar ?? c.price_zar)}` };
+  }
+  return { bought: false, text: deal.done === true ? "Closed with the sale" : "Closed, no deal" };
+}
+
+/** A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added. */
+export const buyInLocked = (deal: any) => deal?.done === true && deal?.purchase_price_zar != null;
+
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */
 export function recordedOutcome(sub: any, covers: Cover[]) {
   const deal = sub?.deal || {};

@@ -12,7 +12,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Field, Label, Tag } from "../ui";
-import { bestCoverId, coverPlace, isOpen, versus } from "./model";
+import { bestCoverId, buyInLocked, coverPlace, coverResult, isOpen, versus } from "./model";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { Overlays } from "./Overlays";
 import { HistoryTab, MarketTab, PhotosTab, ReconTab, ReportsTab, type TabKey } from "./Tabs";
@@ -67,15 +67,18 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           {x.covers.map((c) => {
             const declined = c.status === "declined"; // the owner declined it; its dealer may give another price (#442)
             const declinable = !x.committed && x.canEdit && isOpen(c) && !x.outcome.saving;
+            const result = coverResult(c, x.sub?.deal); // what became of it once the deal is closed (#462)
             return (
               <View key={c.id} style={[s.cover, { borderBottomColor: t.divider }, declined && { opacity: 0.6 }]}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <View style={s.nameRow}>
                     <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{c.agent_name || "Dealer"}</Text>
-                    {declined ? <Tag label="Declined" tone="neutral" style={{ paddingVertical: 1, paddingHorizontal: 6 }} />
+                    {result?.bought ? <Tag label="Bought" style={{ paddingVertical: 1, paddingHorizontal: 6 }} />
+                      : declined ? <Tag label="Declined" tone="neutral" style={{ paddingVertical: 1, paddingHorizontal: 6 }} />
                       : c.id === best ? <Tag label="Highest" style={{ paddingVertical: 1, paddingHorizontal: 6 }} /> : null}
                   </View>
                   <Text numberOfLines={1} style={[s.text12, { color: t.muted }]}>{coverPlace(c)}</Text>
+                  {result ? <Text style={[s.text12, { color: t.muted }]} testID={`cover-result-${c.id}`}>{result.text}</Text> : null}
                   {declinable ? (
                     <Pressable onPress={() => void x.outcome.decline(c)} accessibilityRole="button" testID={`decline-cover-${c.id}`}
                       hitSlop={8} style={{ alignSelf: "flex-start", marginTop: 4 }}>
@@ -154,9 +157,14 @@ function PanelView({ x, panel, onClose }: { x: VehicleScreen; panel: Panel | nul
             </>
           ) : panel === "buyin" ? (
             <>
-              <Text style={[s.text13, { color: t.muted }]}>What you paid for it. Private to your dealership.</Text>
-              <Field value={x.buyIn.text} onChangeText={x.buyIn.onChange} placeholder="R 0" keyboardType="number-pad" editable={x.canEdit} />
-              <Btn kind="primary" label="Save" onPress={x.buyIn.save} disabled={!x.canEdit || !x.buyIn.dirty} style={{ minHeight: 48 }} />
+              <Text style={[s.text13, { color: t.muted }]}>
+                {buyInLocked(x.sub?.deal) ? "Locked: the deal is done." : "What you paid for it. Private to your dealership."}
+              </Text>
+              <Field value={x.buyIn.text} onChangeText={x.buyIn.onChange} placeholder="R 0" keyboardType="number-pad"
+                editable={x.canEdit && !buyInLocked(x.sub?.deal)} />
+              {buyInLocked(x.sub?.deal) ? null : (
+                <Btn kind="primary" label="Save" onPress={x.buyIn.save} disabled={!x.canEdit || !x.buyIn.dirty} style={{ minHeight: 48 }} />
+              )}
             </>
           ) : panel === "market" ? (
             <MarketTab trade={x.sub?.tu_values_trade ?? null} sites={x.market} columns={2} onOpen={(m) => x.openListings(m.site)} />

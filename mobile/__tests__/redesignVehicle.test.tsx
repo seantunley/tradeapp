@@ -3,7 +3,8 @@ import { describe, expect, it } from "@jest/globals";
 import { rand, randK, signed } from "@/src/redesign/format";
 import { hidesTabBar } from "@/src/redesign/nav";
 import {
-  buyerOptions, conditionLabel, feedBanner, openCovers, outcomeBody, recordedOutcome, resolveDraft, stageOf, versus,
+  buyerOptions, buyInLocked, conditionLabel, coverResult, feedBanner, openCovers, outcomeBody, recordedOutcome,
+  resolveDraft, stageOf, versus,
 } from "@/src/redesign/vehicle/model";
 
 const covers = [
@@ -84,6 +85,28 @@ describe("covers received", () => {
     expect(feedBanner("2026-12-17T10:00:00Z", now)?.title).toBe("In the live feed until 17 Dec");
     expect(feedBanner("2026-12-02T10:00:00Z", now)?.title).toBe("No longer in the live feed");
     expect(feedBanner(null, now)).toBeNull();
+  });
+});
+
+describe("a closed deal's covers and buy-in (#462, #463)", () => {
+  const bought = { id: "a", price_zar: 338000, status: "accepted" };
+  const other = { id: "b", price_zar: 322000, status: "closed" };
+  const declined = { id: "c", price_zar: 300000, status: "declined" };
+
+  it("says what became of each cover once the deal is closed, never 'Expired'", () => {
+    const sold = { done: true, sale_price_zar: 335000, buyer: { kind: "cover", cover_id: "a" } };
+    expect(coverResult(bought as any, sold)).toEqual({ bought: true, text: "Bought for R 335 000" });
+    expect(coverResult(other as any, sold)).toEqual({ bought: false, text: "Closed with the sale" });
+    expect(coverResult(other as any, { done: false })).toEqual({ bought: false, text: "Closed, no deal" });
+    expect(coverResult(declined as any, sold)).toBeNull();
+    expect(coverResult({ ...other, status: "active" } as any, {})).toBeNull(); // deal still open
+  });
+
+  it("locks a recorded buy-in once the deal is done", () => {
+    expect(buyInLocked({ done: true, purchase_price_zar: 300000 })).toBe(true);
+    expect(buyInLocked({ done: true, purchase_price_zar: null })).toBe(false); // not entered yet: may be added
+    expect(buyInLocked({ done: false, purchase_price_zar: 300000 })).toBe(false);
+    expect(buyInLocked({ done: null, purchase_price_zar: 300000 })).toBe(false); // outcome reopened
   });
 });
 

@@ -140,9 +140,13 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
             deal["sale_price_zar"] = None
 
     if "purchase_price_zar" in payload:
-        deal["purchase_price_zar"] = _sanitise_deal_int(
-            payload.get("purchase_price_zar"), "purchase_price_zar"
-        )
+        buy_in = _sanitise_deal_int(payload.get("purchase_price_zar"), "purchase_price_zar")
+        # A done deal locks the buy-in it was recorded with, so the profit on the sale can't be changed after the
+        # fact (#463). One not yet entered can still be added; changing the outcome ("Change outcome") unlocks it.
+        if (prev.get("done") is True and deal.get("done") is True and prev.get("purchase_price_zar") is not None
+                and buy_in != prev.get("purchase_price_zar")):
+            raise HTTPException(409, "The deal is done, so the buy-in is locked. Change the outcome to edit it.")
+        deal["purchase_price_zar"] = buy_in
 
     if "sold" in payload:
         sold_val = payload.get("sold")

@@ -12,9 +12,11 @@ const digits = (p: string) => p.replace(/[^\d+]/g, "");
 /** South African numbers for WhatsApp: 082… → 2782…. */
 const waNumber = (p: string) => { const d = digits(p).replace(/^\+/, ""); return d.startsWith("0") ? `27${d.slice(1)}` : d; };
 
-export function CoverCard({ cover, best, valuation, selected, onPick, pickable, onDecline, declinable, now }: {
+export function CoverCard({ cover, best, valuation, selected, onPick, pickable, onDecline, declinable, now, result }: {
   cover: Cover; best: boolean; valuation: number | null; selected: boolean; onPick: () => void; pickable: boolean;
   onDecline: () => void; declinable: boolean; now: number;
+  /** What became of it once the deal is closed (#462, coverResult). */
+  result?: { bought: boolean; text: string } | null;
 }) {
   const t = useTokens();
   const declined = cover.status === "declined"; // the owner declined it; its dealer may give another price (#442)
@@ -23,10 +25,12 @@ export function CoverCard({ cover, best, valuation, selected, onPick, pickable, 
       <View style={s.who}>
         <View style={s.nameRow}>
           <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{cover.agent_name || "Dealer"}</Text>
-          {declined ? <Tag label="Declined" tone="neutral" /> : best ? <Tag label="Highest" /> : null}
+          {result?.bought ? <Tag label="Bought" /> : declined ? <Tag label="Declined" tone="neutral" /> : best ? <Tag label="Highest" /> : null}
         </View>
         <Text style={[s.line13, { color: t.text65 }]}>{[coverPlace(cover), ago(cover.updated_at || cover.created_at, now)].filter(Boolean).join(" · ")}</Text>
-        {declined ? (
+        {result ? (
+          <Text style={[s.line12, { color: t.muted }]} testID={`cover-result-${cover.id}`}>{result.text}</Text>
+        ) : declined ? (
           <Text style={[s.line12, { color: t.muted }]}>You declined this cover. The dealer can give you another price while the car is in the live feed.</Text>
         ) : null}
         {cover.agent_phone ? (
