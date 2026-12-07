@@ -1,6 +1,6 @@
 /** Dealer portal redesign (#211): which menu item and phone tab each page lights up. */
 import { describe, expect, it } from "@jest/globals";
-import { activeKey, activeTab, MENU, TABS } from "@/src/redesign/nav";
+import { activeKey, activeTab, MENU, MORE_LIST, shownWith, TABS } from "@/src/redesign/nav";
 
 describe("redesign navigation", () => {
   it("has the design's seven menu items and five tabs, in order", () => {
@@ -18,6 +18,12 @@ describe("redesign navigation", () => {
     expect(activeKey("/support")).toBe("");
     expect(activeKey("/coverage")).toBe("");
     expect(activeKey("/covers/abc")).toBe("getCover");
+  });
+
+  it("shows Rewards only while the rewards module is on (#440)", () => {
+    expect(shownWith(MENU, { rewards: false }).map((i) => i.label)).not.toContain("Rewards");
+    expect(shownWith(MORE_LIST, { rewards: false }).map((i) => i.to)).not.toContain("/rewards");
+    expect(shownWith(MENU, { rewards: true })).toEqual(MENU);
   });
 
   it("puts sections without a tab under More on the phone", () => {

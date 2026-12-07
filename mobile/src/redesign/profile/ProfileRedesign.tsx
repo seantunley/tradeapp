@@ -17,6 +17,7 @@ import { Btn } from "../ui";
 import { Box, DetailCard, NotificationsCard, SecurityCard, Title } from "./cards";
 import { cards, fullName, initials, roleLine } from "./model";
 import { useDetails } from "./useDetails";
+import { useFeatures } from "@/src/utils/features";
 
 /** The left list: the first five scroll to their card (row of the grid), the rest open their page. */
 const SECTIONS: [string, number | string][] = [
@@ -98,6 +99,7 @@ function Identity({ v, big }: { v: V; big?: boolean }) {
 
 function Desktop({ v }: { v: V }) {
   const t = useTokens();
+  const features = useFeatures(); // no Rewards link while the module is off (#440)
   const scroll = useRef<ScrollView>(null);
   const rows = useRef<number[]>([]);
   const [active, setActive] = useState("Contact");
@@ -110,7 +112,7 @@ function Desktop({ v }: { v: V }) {
     <ScrollView ref={scroll} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.page}>
       <View style={s.side}>
         <Identity v={v} />
-        {SECTIONS.map(([label, to]) => (
+        {SECTIONS.filter(([, to]) => features.rewards || to !== "/rewards").map(([label, to]) => (
           <Pressable key={label} onPress={() => go(label, to)} testID={`profile-nav-${label}`}
             style={[s.nav, { backgroundColor: active === label ? t.selected : "transparent" }]}>
             <Text style={[body(400), s.val, { color: t.text }]}>{label}</Text>

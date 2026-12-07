@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Car, CircleCheck, Download, Gift, Inbox, RefreshCw } from "lucide-react-native";
 import { apiFetch } from "@/src/api";
+import { useFeatures } from "@/src/utils/features";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import {
   Badge,
@@ -24,7 +25,9 @@ const TASK_ICON: Record<TaskKind, typeof Inbox> = {
 function useAttentionData() {
   const [vouchers, setVouchers] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
+  const { rewards } = useFeatures(); // no voucher requests while the rewards module is off (#440)
   useEffect(() => {
+    if (!rewards) return;
     let live = true;
     void apiFetch("/api/admin/reward-redemptions?status=pending").then(
       (v) => { if (live) setVouchers(Number(v?.pending_count ?? v?.redemptions?.length ?? 0)); },
@@ -33,9 +36,9 @@ function useAttentionData() {
     return () => {
       live = false;
     };
-  }, [version]);
+  }, [version, rewards]);
   const reload = useCallback(() => setVersion((n) => n + 1), []);
-  return { vouchers, reload };
+  return { vouchers: rewards ? vouchers : 0, reload };
 }
 
 function today(): string {

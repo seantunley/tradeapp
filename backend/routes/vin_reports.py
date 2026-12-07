@@ -54,7 +54,7 @@ from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 # at the bottom of `server.py` once all these names are defined.
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
-from core.cover_view import vin_order_view
+from core.cover_view import service_history_view, vin_order_view
 from core.db import db
 from core.util import now_utc
 
@@ -551,17 +551,33 @@ async def get_order_pdf(
             headers={"Content-Disposition": f'inline; filename="{fn}"', **NO_STORE},
         )
 
+    build_row = row
+    if row.get("report_type") == "kredo_service_history":  # built from the same cleaned view the dealer's app shows (#434)
+        build_row = {**row, "result_data": service_history_view(row.get("result_data"))}
+    # Bounded like every other PDF build (core.stored_documents._build: a few at once, a bounded queue, a shielded
+    # build that keeps its slot until it ends, 503 when busy), review of #437.
+    from core.stored_documents import _build
     try:
-        pdf_bytes = await asyncio.to_thread(_build_vin_report_pdf, row)
-    except Exception as e:  # pragma: no cover
+        pdf_bytes = await _build(lambda: asyncio.to_thread(_build_vin_report_pdf, build_row))
+    except HTTPException:
+        raise
+    except Exception:  # pragma: no cover
         logger.exception("vin_reports: PDF build failed")
-        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.",
+                            headers=NO_STORE) from None
+    # The build can take a while: the caller (read again through every session check, admins too) and the order are
+    # checked again, and the order must be the one that was built (its status and dates).
+    again = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0, "user_id": 1, **{k: 1 for k in REPORT_KEY}})
+
+    async def may(fresh: dict) -> bool:
+        return bool(again) and again.get("user_id") == fresh.get("id")
+    await recheck_after_render(current, current.get("role") == "admin", may, row, again)
     fn_report = (row.get("report_type") or "report").replace("_", "-")
     fn = f"vin-report_{fn_report}_{row.get('vin') or order_id[:8]}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{fn}"'},
+        headers={"Content-Disposition": f'inline; filename="{fn}"', **NO_STORE},
     )
 
 
