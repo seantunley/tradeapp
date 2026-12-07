@@ -453,7 +453,7 @@ export function useHomeScreen() {
   // "handshake-outline" glyphs for Evaluations and Suppliers, while
   // keeping Ionicons for the two tiles where its outline variants are
   // already a clean fit (Rewards, VIN Reports).
-  const shortcutTiles: Array<{
+  const allShortcutTiles: Array<{
     key: string;
     label: string;
     iconLib: "ion" | "mci";
@@ -466,7 +466,8 @@ export function useHomeScreen() {
     { key: "rewards",     label: "Rewards",        iconLib: "ion", icon: "medal-outline",          to: "/(app)/rewards",     badge: rewardsBadge,         testID: "web-tile-rewards" },
     { key: "suppliers",   label: "Suppliers",      iconLib: "mci", icon: "handshake-outline",      to: "/(app)/suppliers",   testID: "web-tile-suppliers" },
     { key: "vin-reports", label: "VIN Reports",    iconLib: "ion", icon: "document-text-outline",  to: "/(app)/vin-reports", testID: "web-tile-vin-reports" },
-  ].filter((t) => rewardsOn || t.key !== "rewards");
+  ];
+  const shortcutTiles = allShortcutTiles.filter((t) => rewardsOn || t.key !== "rewards"); // no Rewards while off (#440)
 
 
   return {
