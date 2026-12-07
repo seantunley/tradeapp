@@ -124,7 +124,8 @@ def _open_for_cover_query(not_dealerships: list) -> dict:
         "retracted": {"$ne": True},
         "resubmit_in_progress": {"$in": [None, ""]},
         "deal.done": {"$nin": [True, False]},
-        "created_at": {"$gt": cutoff},  # no date: not in the feed (fail closed, as open_for_cover)
+        # The date core.deals._made reads (created_at, else submitted_at); none: not in the feed (fail closed).
+        "$or": [{"created_at": {"$gt": cutoff}}, {"created_at": None, "submitted_at": {"$gt": cutoff}}],
     }
 
 

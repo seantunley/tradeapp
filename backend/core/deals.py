@@ -164,23 +164,38 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         }
     }
     try:
-        result = await db.submissions.update_many(query, update)
-        n = getattr(result, "modified_count", 0) or 0
-        if n:
-            logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
-            # The outcome is recorded, so the cars' covers close, as a recorded no deal closes them (#454 review).
-            # No cover lock needed: these cars are past the feed (no cover is given or re-priced) and archived (none
-            # is declined), and a sale racing the sweep loses on deal.updated_at.
-            swept = [s["id"] for s in await db.submissions.find(
-                {"deal.auto_expired": True, "deal.expired_at": now_iso}, {"_id": 0, "id": 1}).to_list(None)]
-            if swept:
-                await db.cover_offers.update_many(
-                    {"submission_id": {"$in": swept}, "status": {"$in": ["active", "accepted"]}},
-                    {"$set": {"status": "closed"}})
-        return n
+        ids = [s["id"] for s in await db.submissions.find(query, {"_id": 0, "id": 1}).to_list(None)]
+        if ids:
+            import docstore
+            await docstore.prepare(db, ["submissions", "cover_offers"])
     except Exception as e:  # pragma: no cover — defensive; sweep is non-fatal
         logging.warning("auto_expire_pending_deal_outcomes failed: %s", e)
         return 0
+    n = 0
+    for sub_id in ids:
+        try:
+            n += await _expire_one(sub_id, query, update)
+        except Exception as e:  # this car is left as it was (rolled back) for the next sweep; the others go on
+            logging.warning("auto_expire_pending_deal_outcomes: %s not swept: %s", sub_id, e)
+    if n:
+        logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
+    return n
+
+
+async def _expire_one(sub_id: str, query: dict, update: dict) -> int:
+    """One car, under its cover lock in one transaction (#455 re-review): eligibility is checked again after the lock
+    (an outcome a manager recorded meanwhile wins), then the no deal is written and the car's covers close, both or
+    neither, as a recorded no deal closes them (#454 review). 1 when this car was swept."""
+    import docstore
+    from routes.submission_edits import OPEN_COVER, cover_state_lock
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(sub_id))
+        res = await db.submissions.update_one({"$and": [{"id": sub_id}, query]}, update)
+        if not res.modified_count:
+            return 0
+        await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": OPEN_COVER}},
+                                          {"$set": {"status": "closed", "closed_reason": "outcome"}})
+        return 1
 
 
 async def _enrich_submissions_with_covers(subs: list) -> None:

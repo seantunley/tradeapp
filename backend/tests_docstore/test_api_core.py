@@ -620,6 +620,61 @@ def test_the_car_is_in_the_feed_14_days_and_its_covers_never_expire(monkeypatch)
     assert importlib.util.find_spec("core.cover_expiry") is None
 
 
+def test_the_30_day_sweep_is_one_change_per_car(monkeypatch):
+    """#455 re-review: the 30-day automatic no deal handles each car under its cover lock in one transaction. A
+    failure between writing the outcome and closing the covers leaves the car as it was, and the next sweep does it
+    whole. A sale recorded at the same moment either wins (the sweep then skips the car) or loses with a 409, and never
+    leaves a mix. A legacy cover with no status closes too. Clearing the outcome of an archived car doesn't reopen its
+    covers: nobody can act on them."""
+    async def scenario(api, tokens, db):
+        import asyncio
+        from core.deals import auto_expire_pending_deal_outcomes as sweep
+        old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "created_at": old}
+        await db.submissions.insert_many([{**car, "id": "s-fail", "reference": "TA-21"},
+                                          {**car, "id": "s-race", "reference": "TA-22"}])
+        await db.cover_offers.insert_many([
+            {"id": "f1", "submission_id": "s-fail", "agent_user_id": "ua", "price_zar": 1000, "status": "active"},
+            {"id": "legacy", "submission_id": "s-fail", "agent_user_id": "uz", "price_zar": 900},  # no status
+            {"id": "r1", "submission_id": "s-race", "agent_user_id": "ua", "price_zar": 1000, "status": "active",
+             "updated_at": old}])
+        statuses = lambda sid: db.cover_offers.find({"submission_id": sid}, {"_id": 0}).to_list(None)  # noqa: E731
+        done = lambda sid: db.submissions.find_one({"id": sid})  # noqa: E731
+        r = {}
+
+        real = type(db.cover_offers).update_many
+
+        async def lost(self, flt, *a, **k):
+            if self.name == "cover_offers" and flt.get("submission_id") == "s-fail":
+                raise RuntimeError("connection lost between the two writes")
+            return await real(self, flt, *a, **k)
+        monkeypatch.setattr(type(db.cover_offers), "update_many", lost)
+        await sweep({"id": "s-fail"})
+        monkeypatch.setattr(type(db.cover_offers), "update_many", real)
+        r["after failure"] = ((await done("s-fail")).get("deal"), {c["id"]: c.get("status") for c in await statuses("s-fail")})
+        r["retried"] = (await sweep({"id": "s-fail"}), (await done("s-fail"))["deal"]["done"],
+                        {c["id"]: c.get("status") for c in await statuses("s-fail")})
+        r["reopened archived"] = ((await api.patch("/api/submissions/s-fail/deal", headers=auth(tokens["b"]),
+                                                   json={"done": None})).status_code,
+                                  {c["id"]: c.get("status") for c in await statuses("s-fail")})
+
+        sale = api.patch("/api/submissions/s-race/deal", headers=auth(tokens["b"]), json={
+            "done": True, "sold": True, "sale_price_zar": 1000,
+            "buyer": {"kind": "cover", "cover_id": "r1", "expected_price_zar": 1000, "expected_version": old}})
+        swept, sold = await asyncio.gather(sweep({"id": "s-race"}), sale)
+        r["race"] = (swept, sold.status_code, (await done("s-race"))["deal"]["done"],
+                     (await db.cover_offers.find_one({"id": "r1"}))["status"])
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["after failure"][0] is None or r["after failure"][0].get("done") is None  # rolled back: no outcome
+    assert r["after failure"][1] == {"f1": "active", "legacy": None}
+    assert r["retried"] == (1, False, {"f1": "closed", "legacy": "closed"})
+    assert r["reopened archived"] == (200, {"f1": "closed", "legacy": "closed"})
+    assert r["race"] in [(0, 200, True, "accepted"), (1, 409, False, "closed")]
+
+
 def test_outcome_and_covers_change_together(monkeypatch):
     """#231: a cover is chosen only while open (a declined one is not) and at the price the dealer saw; two outcomes at once leave
     one winner; a failure mid-change rolls the deal and the covers back; the winner's push is queued with the change
@@ -796,6 +851,102 @@ def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     unsigned, wrong, right = run(monkeypatch, scenario)
     assert unsigned == 401 and wrong == 401
     assert right == 200  # valid signature accepted (no matching order, so nothing changes)
+
+
+def test_cartrust_callback_signed_over_canonical_json(monkeypatch):
+    """#458, Kredo's reply: the signature is over the body without its `hmac` object, as compact JSON with sorted
+    keys (`cartrust_json` kept a string), not over the raw body. Tampering, a wrong key or an old timestamp fail."""
+    monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
+    monkeypatch.delenv("KREDO_CALLBACK_SECRET", raising=False)
+    monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
+    monkeypatch.delenv("KREDO_CARTRUST_LEGACY_SIGNATURES", raising=False)
+    import time
+    from routes.cartrust import _verify_cartrust_signature as ok
+    fields = {"status": "completed", "client_guid": "g-1", "vin": "WVWZZZ1KZAW000001",
+              "cartrust_json": '{"owner": "Zoë", "km": 1}'}
+    signed = json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+    # As sent: keys out of order, with spaces, and the hmac object Kredo leaves out of the signature.
+    raw = json.dumps({"vin": fields["vin"], "hmac": {"algorithm": "sha256"}, "status": "completed",
+                      "cartrust_json": fields["cartrust_json"], "client_guid": "g-1"}, indent=2).encode()
+
+    def sig(ts, text, key=b"test-shared-secret"):
+        return base64.b64encode(hmac.new(key, f"{ts}.{text}".encode(), hashlib.sha256).digest()).decode()
+    now, old = str(int(time.time())), str(int(time.time()) - 3600)
+    assert ok(raw, sig(now, signed), timestamp=now)
+    assert ok(raw, sig(now, signed.replace("Zoë", "Zo\\u00eb")), timestamp=now)  # non-ASCII escaped also verifies
+    assert not ok(raw.replace(b"g-1", b"g-2"), sig(now, signed), timestamp=now)  # tampered
+    assert not ok(raw, sig(now, signed, key=b"another-key"), timestamp=now)       # wrong key
+    assert not ok(raw, sig(old, signed), timestamp=old)                            # an hour old
+    assert not ok(b"not json", sig(now, "not json") + "x", timestamp=now)
+
+
+def test_cartrust_callback_endpoint_with_kredo_signatures(monkeypatch):
+    """#459 review, through the callback route itself: a supplier-shaped callback signed Kredo's way is applied once
+    (quarantined here: no order matches), without its unsigned `hmac` object. The same signed content again, however it
+    is formatted or whatever its `hmac` object holds, is a duplicate. A raw-signed callback still works. A wrong key, a
+    missing, old or future timestamp, a malformed signature header and malformed JSON keep nothing."""
+    monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
+    for k in ("KREDO_CALLBACK_SECRET", "KREDO_CARTRUST_SKIP_HMAC", "KREDO_CARTRUST_LEGACY_SIGNATURES", "KREDO_CALLBACK_IPS"):
+        monkeypatch.delenv(k, raising=False)
+    import time
+
+    async def scenario(api, tokens, db):
+        from routes import cartrust as kredo
+        fetched = []
+
+        async def no_download(url):
+            fetched.append(url)
+            raise AssertionError("no report is downloaded for these callbacks")
+        monkeypatch.setattr(kredo, "_download_pdf", no_download)
+        cb, now = "/api/kredo/cartrust/callback", int(time.time())
+        fields = {"client_guid": "nope", "status": "completed", "vin": "WVWZZZ1KZAW000001",
+                  "cartrust_json": '{"owner":"Zoë","km":1}'}
+        signed = json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+        pretty = json.dumps({"vin": fields["vin"], "hmac": {"alg": "sha256"}, "status": "completed",
+                             "cartrust_json": fields["cartrust_json"], "client_guid": "nope"}, indent=2).encode()
+
+        def sig(ts, text, key=b"test-shared-secret"):
+            return base64.b64encode(hmac.new(key, f"{ts}.".encode() + text, hashlib.sha256).digest()).decode()
+
+        def post(body, ts, signature):
+            h = {kredo.CARTRUST_HMAC_HEADER: signature}
+            if ts is not None:
+                h[kredo.CARTRUST_TIMESTAMP_HEADER] = str(ts)
+            return api.post(cb, content=body, headers=h)
+        stored = lambda: db.cartrust_unmatched_callbacks.find({}, {"_id": 0}).to_list(None)  # noqa: E731
+        deliveries = lambda: db.cartrust_callback_deliveries.count_documents({})  # noqa: E731
+        good = sig(now, signed.encode())
+        r = {"refused": [
+            (await post(pretty, now, sig(now, signed.encode(), key=b"wrong"))).status_code,  # wrong key
+            (await post(pretty, None, good)).status_code,                                     # no timestamp
+            (await post(pretty, now - 3600, sig(now - 3600, signed.encode()))).status_code,   # an hour old
+            (await post(pretty, now + 3600, sig(now + 3600, signed.encode()))).status_code,   # an hour ahead
+            (await post(pretty, now, ("ü" + good[1:]).encode("latin-1"))).status_code,       # not base64
+        ]}
+        r["kept after refusals"] = (len(await stored()), await deliveries())
+        first = await post(pretty, now, good)
+        r["first"] = (first.status_code, first.json().get("quarantined"))
+        compact = json.dumps({**fields, "hmac": {"alg": "changed", "extra": [1, 2]}}).encode()  # other format and hmac
+        again = await post(compact, now, good)
+        r["again"] = again.json()
+        rows = await stored()
+        r["stored"] = (len(rows), "hmac" in rows[0]["payload"])
+        raw = json.dumps({"client_guid": "raw-1", "status": "completed"}).encode()
+        r["raw-signed"] = (await post(raw, now, sig(now, raw))).status_code
+        for bad in (b'{"vin":"a","vin":"b"}', b'{"km": NaN}', b'{"km": 1e400}', b'{"a": {"b": [1e999]}}', b"[1, 2]",
+                    b"\xff\xfe"):
+            r.setdefault("malformed", []).append((await post(bad, now, sig(now, bad))).status_code)
+        r["kept at the end"] = (len(await stored()), await deliveries(), fetched)
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["refused"] == [401] * 5 and r["kept after refusals"] == (0, 0)
+    assert r["first"] == (200, True)
+    assert r["again"] == {"ok": True, "duplicate": True}      # same signed content: one delivery
+    assert r["stored"] == (1, False)                          # the unsigned hmac object is never kept
+    assert r["raw-signed"] == 200                             # Kredo's documented scheme still verifies
+    assert r["malformed"] == [400] * 6                        # signed, but not one strict JSON object (1e400 too)
+    assert r["kept at the end"] == (2, 2, [])
 
 
 def test_pdf_builders_return_pdfs(monkeypatch):

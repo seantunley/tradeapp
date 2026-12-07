@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { body, heading } from "../fonts";
 import { Logo } from "../TopBar";
-import { COLUMN, useTokens } from "../tokens";
+import { useTokens } from "../tokens";
 import { Btn, Label } from "../ui";
 import { FontGate, useWide } from "./parts";
 
@@ -60,7 +60,7 @@ export function WhyRedesign() {
 
 const s = StyleSheet.create({
   bar: { flexDirection: "row", alignItems: "center", gap: 22, paddingVertical: 14, borderBottomWidth: 1 },
-  column: { width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
+  column: { width: "100%" },
   cells: { borderWidth: 1, borderRadius: 14, overflow: "hidden" },
   cell: { padding: 24, gap: 8 },
 });

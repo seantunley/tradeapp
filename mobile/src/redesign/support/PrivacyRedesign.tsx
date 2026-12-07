@@ -9,7 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BLOCKS, type Block, LAST_UPDATED, tokenizeInline } from "@/src/features/legal/privacyPolicy";
 import { FontGate, useWide } from "../auth/parts";
 import { body, heading, mono } from "../fonts";
-import { COLUMN, useTokens } from "../tokens";
+import { useTokens } from "../tokens";
 import { Label } from "../ui";
 import { PublicBar } from "./PublicBar";
 
@@ -113,7 +113,7 @@ export function PrivacyRedesign() {
 }
 
 const s = StyleSheet.create({
-  page: { width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
+  page: { width: "100%" },
   row: { flexDirection: "row", alignItems: "flex-start", gap: 48, padding: 40 },
   nav: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, borderLeftWidth: 2 },
 });

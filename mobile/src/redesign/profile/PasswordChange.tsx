@@ -81,7 +81,7 @@ export function PasswordChange({ visible, onClose }: { visible: boolean; onClose
             {field("confirm", "New password again", "new-password")}
             {error ? <Text style={[body(400), s.note, { color: t.danger }]} testID="password-error">{error}</Text> : null}
             <View style={s.row}>
-              <Btn label="Cancel" kind="ghost" onPress={close} disabled={busy} testID="password-cancel" />
+              <Btn label="Cancel" kind="link" onPress={close} disabled={busy} testID="password-cancel" />
               <Btn label={busy ? "Changing…" : "Change password"} kind="primary" onPress={() => { void save(); }} disabled={busy}
                 accessibilityLabel="Change your password" testID="password-save" />
             </View>

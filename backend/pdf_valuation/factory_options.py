@@ -8,8 +8,14 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table
 
-from .theme import PAPER, row_style, section_title, small, value_cell
+from .theme import CONTENT_W_MM, PAPER, esc, row_style, section, small, value_cell
 from .context import PdfContext
+from services.cartrust_ownership import cell
+
+
+def _clean(value) -> str:
+    """Supplier text as the report prints it: nested values flattened key by key, then cleaned (#492 review)."""
+    return cell(value, set())
 
 
 def add_factory_options(ctx: PdfContext) -> None:
@@ -23,7 +29,7 @@ def add_factory_options(ctx: PdfContext) -> None:
     # details table above.
     bs = sub.get("bimmer_spec") or {}
     if isinstance(bs, dict) and bs.get("status") == "ok":
-        story.append(Paragraph("FACTORY FITTED VEHICLE OPTIONS", section_title))
+        story.append(section("FACTORY FITTED VEHICLE OPTIONS"))
         # Caption row — VIN reminder + a compact SA / E / HO count
         # summary so the dealer can gauge the scope at a glance without
         # counting rows.
@@ -46,11 +52,11 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{described_n}/{total_n} named")
         story.append(Paragraph(
             f'<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
+            esc(_clean(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
-        opts = bs.get("options") or []
+        opts = [o for o in (bs.get("options") or []) if isinstance(o, dict)] if isinstance(bs.get("options"), list) else []
         if opts:
             # Nicer typography and colour-blocked "Kind" column so SA /
             # E / HO groups read like proper section chips. Also uses
@@ -60,7 +66,7 @@ def add_factory_options(ctx: PdfContext) -> None:
             order = {"SA": 0, "E": 1, "HO": 2}
             sorted_opts = sorted(
                 opts,
-                key=lambda x: (order.get(x.get("kind"), 9), x.get("code") or ""),
+                key=lambda x: (order.get(str(x.get("kind")), 9), str(x.get("code") or "")),
             )
             for o in sorted_opts:
                 kind = o.get("kind") or ""
@@ -68,16 +74,16 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(_clean(kind))}</font>',
                         ParagraphStyle("opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(_clean(code))}</font>',
                         ParagraphStyle("opt_code", parent=small, leading=10),
                     ),
-                    value_cell(desc),
+                    value_cell(_clean(desc) or "—"),
                 ])
-            t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, 150 * mm], repeatRows=1)
+            t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, (CONTENT_W_MM - 36) * mm], repeatRows=1)
             ts_opts = row_style()
             ts_opts.add("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8)
             ts_opts.add("BACKGROUND", (0, 0), (-1, 0), PAPER)
@@ -86,6 +92,7 @@ def add_factory_options(ctx: PdfContext) -> None:
             # can print poorly.
             ts_opts.add("BACKGROUND", (0, 1), (0, -1), rl_colors.HexColor("#FAFAFA"))
             ts_opts.add("ALIGN", (0, 0), (0, -1), "CENTER")
+            ts_opts.add("LEFTPADDING", (0, 0), (-1, -1), 6)
             ts_opts.add("TOPPADDING", (0, 1), (-1, -1), 3)
             ts_opts.add("BOTTOMPADDING", (0, 1), (-1, -1), 3)
             t_opts.setStyle(ts_opts)
@@ -104,7 +111,7 @@ def add_factory_options(ctx: PdfContext) -> None:
     # `salesTerm` from the API fall back to code-only rows.
     ms = sub.get("mb_spec") or {}
     if isinstance(ms, dict) and ms.get("status") == "ok":
-        story.append(Paragraph("FACTORY FITTED VEHICLE OPTIONS", section_title))
+        story.append(section("FACTORY FITTED VEHICLE OPTIONS"))
         cap_bits = [f"VIN {ms.get('vin') or '—'}"]
         if ms.get("series"):
             cap_bits.append(f"Chassis W{ms['series']}")
@@ -125,18 +132,18 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{with_desc}/{total_n} named")
         story.append(Paragraph(
             '<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
+            esc(_clean(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
 
-        opts = ms.get("options") or []
+        opts = [o for o in (ms.get("options") or []) if isinstance(o, dict)] if isinstance(ms.get("options"), list) else []
         if opts:
             # Sort: named codes first (more useful to dealers), then
             # unnamed alphanumerically. Same visual style as BMW section.
             sorted_opts = sorted(
                 opts,
-                key=lambda x: (0 if x.get("description") else 1, x.get("code") or ""),
+                key=lambda x: (0 if x.get("description") else 1, str(x.get("code") or "")),
             )
             opt_rows: list[list[Any]] = [["Kind", "Code", "Description"]]
             for o in sorted_opts:
@@ -145,21 +152,22 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(_clean(kind))}</font>',
                         ParagraphStyle("mb_opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(_clean(code))}</font>',
                         ParagraphStyle("mb_opt_code", parent=small, leading=10),
                     ),
-                    value_cell(desc),
+                    value_cell(_clean(desc) or "—"),
                 ])
-            t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, 150 * mm], repeatRows=1)
+            t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, (CONTENT_W_MM - 36) * mm], repeatRows=1)
             ts_opts = row_style()
             ts_opts.add("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8)
             ts_opts.add("BACKGROUND", (0, 0), (-1, 0), PAPER)
             ts_opts.add("BACKGROUND", (0, 1), (0, -1), rl_colors.HexColor("#FAFAFA"))
             ts_opts.add("ALIGN", (0, 0), (0, -1), "CENTER")
+            ts_opts.add("LEFTPADDING", (0, 0), (-1, -1), 6)
             ts_opts.add("TOPPADDING", (0, 1), (-1, -1), 3)
             ts_opts.add("BOTTOMPADDING", (0, 1), (-1, -1), 3)
             t_opts.setStyle(ts_opts)
@@ -177,8 +185,8 @@ def add_factory_options(ctx: PdfContext) -> None:
     # Section title is dynamic — "VOLKSWAGEN FACTORY OPTIONS", etc.
     os_ = sub.get("outvin_spec") or {}
     if isinstance(os_, dict) and os_.get("status") == "ok":
-        _mk_upper = (os_.get("make") or sub.get("make_name") or "VEHICLE").upper()
-        story.append(Paragraph(f"{_mk_upper} FACTORY OPTIONS", section_title))
+        _mk_upper = _clean(os_.get("make") or sub.get("make_name")).upper() or "VEHICLE"
+        story.append(section(esc(f"{_mk_upper} FACTORY OPTIONS")))
         cap_bits: list[str] = []
         if os_.get("vin"):
             cap_bits.append(f"VIN {os_['vin']}")
@@ -206,17 +214,17 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{total_n} options ({with_desc} named)")
         story.append(Paragraph(
             '<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
+            esc(_clean(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
 
-        opts = os_.get("options") or []
+        opts = [o for o in (os_.get("options") or []) if isinstance(o, dict)] if isinstance(os_.get("options"), list) else []
         if opts:
             # Named first, then coded-only alphabetically.
             sorted_opts = sorted(
                 opts,
-                key=lambda x: (0 if x.get("description") else 1, x.get("code") or ""),
+                key=lambda x: (0 if x.get("description") else 1, str(x.get("code") or "")),
             )
             opt_rows: list[list[Any]] = [["Kind", "Code", "Description"]]
             for o in sorted_opts:
@@ -225,21 +233,22 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(_clean(kind))}</font>',
                         ParagraphStyle("ov_opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(_clean(code))}</font>',
                         ParagraphStyle("ov_opt_code", parent=small, leading=10),
                     ),
-                    value_cell(desc),
+                    value_cell(_clean(desc) or "—"),
                 ])
-            t_opts = Table(opt_rows, colWidths=[14 * mm, 26 * mm, 146 * mm], repeatRows=1)
+            t_opts = Table(opt_rows, colWidths=[14 * mm, 26 * mm, (CONTENT_W_MM - 40) * mm], repeatRows=1)
             ts_opts = row_style()
             ts_opts.add("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8)
             ts_opts.add("BACKGROUND", (0, 0), (-1, 0), PAPER)
             ts_opts.add("BACKGROUND", (0, 1), (0, -1), rl_colors.HexColor("#FAFAFA"))
             ts_opts.add("ALIGN", (0, 0), (0, -1), "CENTER")
+            ts_opts.add("LEFTPADDING", (0, 0), (-1, -1), 6)
             ts_opts.add("TOPPADDING", (0, 1), (-1, -1), 3)
             ts_opts.add("BOTTOMPADDING", (0, 1), (-1, -1), 3)
             t_opts.setStyle(ts_opts)
