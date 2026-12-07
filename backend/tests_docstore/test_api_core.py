@@ -620,6 +620,61 @@ def test_the_car_is_in_the_feed_14_days_and_its_covers_never_expire(monkeypatch)
     assert importlib.util.find_spec("core.cover_expiry") is None
 
 
+def test_the_30_day_sweep_is_one_change_per_car(monkeypatch):
+    """#455 re-review: the 30-day automatic no deal handles each car under its cover lock in one transaction. A
+    failure between writing the outcome and closing the covers leaves the car as it was, and the next sweep does it
+    whole. A sale recorded at the same moment either wins (the sweep then skips the car) or loses with a 409, and never
+    leaves a mix. A legacy cover with no status closes too. Clearing the outcome of an archived car doesn't reopen its
+    covers: nobody can act on them."""
+    async def scenario(api, tokens, db):
+        import asyncio
+        from core.deals import auto_expire_pending_deal_outcomes as sweep
+        old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "created_at": old}
+        await db.submissions.insert_many([{**car, "id": "s-fail", "reference": "TA-21"},
+                                          {**car, "id": "s-race", "reference": "TA-22"}])
+        await db.cover_offers.insert_many([
+            {"id": "f1", "submission_id": "s-fail", "agent_user_id": "ua", "price_zar": 1000, "status": "active"},
+            {"id": "legacy", "submission_id": "s-fail", "agent_user_id": "uz", "price_zar": 900},  # no status
+            {"id": "r1", "submission_id": "s-race", "agent_user_id": "ua", "price_zar": 1000, "status": "active",
+             "updated_at": old}])
+        statuses = lambda sid: db.cover_offers.find({"submission_id": sid}, {"_id": 0}).to_list(None)  # noqa: E731
+        done = lambda sid: db.submissions.find_one({"id": sid})  # noqa: E731
+        r = {}
+
+        real = type(db.cover_offers).update_many
+
+        async def lost(self, flt, *a, **k):
+            if self.name == "cover_offers" and flt.get("submission_id") == "s-fail":
+                raise RuntimeError("connection lost between the two writes")
+            return await real(self, flt, *a, **k)
+        monkeypatch.setattr(type(db.cover_offers), "update_many", lost)
+        await sweep({"id": "s-fail"})
+        monkeypatch.setattr(type(db.cover_offers), "update_many", real)
+        r["after failure"] = ((await done("s-fail")).get("deal"), {c["id"]: c.get("status") for c in await statuses("s-fail")})
+        r["retried"] = (await sweep({"id": "s-fail"}), (await done("s-fail"))["deal"]["done"],
+                        {c["id"]: c.get("status") for c in await statuses("s-fail")})
+        r["reopened archived"] = ((await api.patch("/api/submissions/s-fail/deal", headers=auth(tokens["b"]),
+                                                   json={"done": None})).status_code,
+                                  {c["id"]: c.get("status") for c in await statuses("s-fail")})
+
+        sale = api.patch("/api/submissions/s-race/deal", headers=auth(tokens["b"]), json={
+            "done": True, "sold": True, "sale_price_zar": 1000,
+            "buyer": {"kind": "cover", "cover_id": "r1", "expected_price_zar": 1000, "expected_version": old}})
+        swept, sold = await asyncio.gather(sweep({"id": "s-race"}), sale)
+        r["race"] = (swept, sold.status_code, (await done("s-race"))["deal"]["done"],
+                     (await db.cover_offers.find_one({"id": "r1"}))["status"])
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["after failure"][0] is None or r["after failure"][0].get("done") is None  # rolled back: no outcome
+    assert r["after failure"][1] == {"f1": "active", "legacy": None}
+    assert r["retried"] == (1, False, {"f1": "closed", "legacy": "closed"})
+    assert r["reopened archived"] == (200, {"f1": "closed", "legacy": "closed"})
+    assert r["race"] in [(0, 200, True, "accepted"), (1, 409, False, "closed")]
+
+
 def test_outcome_and_covers_change_together(monkeypatch):
     """#231: a cover is chosen only while open (a declined one is not) and at the price the dealer saw; two outcomes at once leave
     one winner; a failure mid-change rolls the deal and the covers back; the winner's push is queued with the change
