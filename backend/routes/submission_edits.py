@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import docstore
-from core import notify_outbox
+from core import cover_expiry, notify_outbox
 from core.auth import get_current_user, is_manager
+from core.cover_view import without_vendor_report
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
@@ -264,8 +265,11 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
     sub_id = sub["id"]
     at = datetime.now(timezone.utc)
     for c in await db.cover_offers.find({"submission_id": sub_id, "status": {"$in": ["accepted", "closed"]}}, {"_id": 0}).to_list(500):
+        reopened = not _expired(c, at)
         await db.cover_offers.update_one({"id": c["id"], "status": c["status"]},
-                                         {"$set": {"status": "expired" if _expired(c, at) else "active"}})
+                                         {"$set": {"status": "active" if reopened else "expired"}})
+        if reopened:  # active again with its old deadline, which may come before the expiry sweep next wakes
+            docstore.after_commit(cover_expiry.wake)
     if not now:
         return
     await db.cover_offers.update_many({"submission_id": sub_id, "status": "active", "id": {"$ne": now}},
@@ -423,4 +427,6 @@ async def patch_submission_identity(
     if res.matched_count == 0:
         raise HTTPException(409, "These details were just set by someone else. Refresh to see them.")
     refreshed = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if refreshed and current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
+        refreshed = without_vendor_report(refreshed)
     return {"submission": refreshed}

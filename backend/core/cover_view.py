@@ -245,7 +245,11 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
-AI_PROMPT_SOURCE = "18e23451d89d6dc4"
+# d139231a799e83c8: the market context no longer names its data source (#368, owner 5 December 2026); it carries
+# the same vehicle data, so vehicle-only-6 still describes it.
+# 7d91c5ec9ff7abfa: #379 rewords only the error messages inside these functions (no AI wording for dealers); the
+# prompts and the vehicle data they carry are unchanged, so vehicle-only-6 still describes them.
+AI_PROMPT_SOURCE = "7d91c5ec9ff7abfa"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
@@ -336,6 +340,121 @@ _SUBMISSION = _obj(
 )
 _REPORT_ORDER = _obj(id=_code(64), type=_code(40), name=_label(80), vin=_VIN, status=_label(20), ordered_at=_date,
                      delivered_at=_date, mocked=_bool)
+
+# The ownership report as a dealer's own app reads it (#390 review): its state, dates, a plain error and the owner
+# history peek (VinLinkedReportsCard, OwnerTimelineModal, useVehicleData, the VIN reports screens). Never the vendor's
+# PDF (pdf_b64), its callback (callback_payload), links, acknowledgement or download error: the dealer gets the
+# report only as TradeAPP's own PDF. Admins see the stored record as it is.
+# A stored error can hold a vendor's own words: a dealer gets one fixed message, admins the stored text (#404 review).
+REPORT_FAILED = "This report couldn't be completed. Please try again, or contact TradeAPP if it keeps failing."
+_failed = lambda v: REPORT_FAILED if v else None  # noqa: E731
+
+
+def _owner_name(v: Any) -> Optional[str]:
+    """An owner's name as the timeline shows it: the report's cleaner for a person's section, so no identifier rides
+    along in the summary (#404 review)."""
+    from services.cartrust_ownership import person_text
+    s = _label(120)(v)
+    return (person_text(s) or None) if s else None
+
+
+_OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), date_iso=_date)
+_OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
+                         last_callback_at=_date, error=_failed,
+                         ownership_status=_enum("populated", "pending", "unknown"),
+                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50)))
+_VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
+                  status=_label(20), ordered_at=_date, completed_at=_date, error=_failed, request_id=_code(128))
+
+def ownership_report_view(report: Any) -> Optional[dict]:
+    """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it."""
+    return _OWNERSHIP_REPORT(report) if isinstance(report, dict) else None
+
+
+# The Service History report (#431): each part's title and its sections of label and value rows. Never the
+# vendor's PDF links (pdf_download_url), its reference numbers (client_guid, reference_number) or its error text.
+SH_MAX_SECTIONS = 50
+SH_MAX_ROWS = 2_000  # rows in all parts together; past it the view says it was shortened
+_SH_PRIVATE = re.compile(r"customer|owner|driver", re.I)  # a person's details have no place in a service history
+
+
+def service_history_view(result: Any) -> Optional[dict]:
+    """A Service History result as a dealer may see it (#435 review). Every title, label and value goes through the
+    ownership report's cleaner (links and vendor names removed, identifiers and contact details hidden; a VIN,
+    mileage and dates kept, cut at its cell limit). A row labelled with a person's or contact details shows its value
+    hidden; a row of only branding is dropped. ``shortened`` is set when anything was cut or left out."""
+    from services.cartrust_ownership import _PRIVATE_FIELD, HIDDEN, cell, has_fact
+    if not isinstance(result, dict):
+        return None
+    notes: set = set()
+    left = SH_MAX_ROWS
+    parts = result.get("reports") if isinstance(result.get("reports"), dict) else {}
+    reports = {}
+    for name in ("history", "vehicle"):
+        part = parts.get(name)
+        if not isinstance(part, dict):
+            continue
+        raw_sections = part.get("sections") if isinstance(part.get("sections"), list) else []
+        if len(raw_sections) > SH_MAX_SECTIONS:
+            notes.add("cut")
+        sections = []
+        for sec in raw_sections[:SH_MAX_SECTIONS]:
+            raw_rows = sec.get("rows") if isinstance(sec, dict) and isinstance(sec.get("rows"), list) else None
+            if raw_rows is None:
+                notes.add("malformed")
+                continue
+            rows = []
+            for r in raw_rows:
+                if left <= 0:
+                    notes.add("cut")
+                    break
+                if not isinstance(r, dict):
+                    notes.add("malformed")
+                    continue
+                label, value = cell(r.get("label"), notes), cell(r.get("value"), notes)
+                if value and (_PRIVATE_FIELD.search(label) or _SH_PRIVATE.search(label)):
+                    value = HIDDEN
+                if has_fact(f"{label} {value}"):
+                    rows.append({"label": label, "value": value})
+                    left -= 1
+            if rows:
+                sections.append({"title": cell(sec.get("title"), notes), "rows": rows})
+        if sections:
+            reports[name] = {"title": cell(part.get("title"), notes), "sections": sections}
+    out: dict = {"vin": _VIN(result.get("vin")), "reports": reports}
+    if notes:
+        out["shortened"] = True
+    # A part the source reported an error for, and that showed nothing: named only ("history", "vehicle"), never with
+    # the source's own error text, so the dealer is told it couldn't be retrieved rather than that it is empty.
+    errors = result.get("errors") if isinstance(result.get("errors"), dict) else {}
+    unavailable = [p for p in ("history", "vehicle") if p in errors and p not in reports]
+    if unavailable:
+        out["unavailable"] = unavailable
+    return out
+
+
+_RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view}
+
+
+def vin_order_view(row: Any) -> Any:
+    """A VIN report order as a dealer may see it. Ownership report and Service History orders are cut to
+    _VIN_ORDER with an allowlisted result; other report types are returned as they are (their result is what the
+    app shows)."""
+    view = _RESULT_VIEWS.get(row.get("report_type")) if isinstance(row, dict) else None
+    if view is None:
+        return row
+    out = _VIN_ORDER(row) or {}
+    out["result_data"] = view(row.get("result_data"))
+    return out
+
+
+def without_vendor_report(sub: dict) -> dict:
+    """A submission for its own dealership: the same record, with the ownership report through
+    ownership_report_view."""
+    reports = sub.get("reports")
+    if isinstance(reports, dict) and "kredo_cartrust" in reports:
+        sub["reports"] = {**reports, "kredo_cartrust": ownership_report_view(reports["kredo_cartrust"])}
+    return sub
 
 
 def report_orders(orders: Any, agent_id: Optional[str]) -> list:

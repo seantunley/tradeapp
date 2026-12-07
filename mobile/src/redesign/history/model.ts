@@ -1,6 +1,6 @@
 /**
  * History (11, prototype #2a): the timeframes, the status each car shows, the summary line and the CSV, worked out from
- * /api/history. Statuses: Pending (TradeAPP still valuing), Valued, No valuation (TradeAPP declined), and once an
+ * /api/history. Statuses: Pending (a legacy car not yet valued), Valued, No valuation (declined), and once an
  * outcome is recorded Deal done / No deal (the "Closed" chip).
  */
 import { titleOf } from "../vehicle/model";

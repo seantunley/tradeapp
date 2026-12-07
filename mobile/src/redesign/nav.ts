@@ -27,6 +27,11 @@ export const MORE_LIST = [
   { label: "Support", to: "/support" },
 ] as const;
 
+/** A menu as the server's switched-on modules allow (src/utils/features): no Rewards while it is off (#440). */
+export function shownWith<T extends { to: string }>(items: readonly T[], features: { rewards: boolean }): T[] {
+  return items.filter((i) => features.rewards || i.to !== "/rewards");
+}
+
 const SECTIONS: [string, NavKey][] = [
   ["/get-cover", "getCover"],
   ["/submit", "getCover"],

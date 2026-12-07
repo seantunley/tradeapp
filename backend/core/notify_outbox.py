@@ -49,6 +49,14 @@ class Failed(Exception):
     """The provider refused the notice for good: record it, don't retry it."""
 
 
+class Defer(Exception):
+    """Not now, and not a failure (its module is switched off, #440): kept pending, looked at again after `seconds`,
+    and no attempt is counted, so a pause never runs a notice out of attempts."""
+    def __init__(self, reason: str, seconds: int = 3600):
+        super().__init__(reason)
+        self.seconds = seconds
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -61,6 +69,7 @@ async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
     try:
         async with docstore.transaction(db):  # a savepoint inside the caller's transaction
             await db[COLL].insert_one(doc)
+        docstore.after_commit(_nudge)  # the worker wakes once the caller's change (and this row) is committed
         return True
     except DuplicateKeyError:
         return False
@@ -99,6 +108,12 @@ async def _deliver(row: dict, token: str) -> bool:
         if sender is None:
             raise RuntimeError(f"no sender for channel {row['channel']!r}")
         ok = bool(await asyncio.wait_for(sender(row["to"], row["payload"]), SEND_TIMEOUT_S))
+    except Defer as d:  # the claim counted an attempt: given back, and the row waits
+        await db[COLL].update_one({"id": row["id"], "lease_token": token}, {
+            "$set": {"next_at": (_now() + timedelta(seconds=d.seconds)).isoformat(), "lease_until": None,
+                     "last_error": f"deferred: {d}"},
+            "$inc": {"attempts": -1}})
+        return False
     except Retry as r:
         error, payload = str(r), r.payload
     except Failed as f:
@@ -173,11 +188,46 @@ def kick() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
+_wake: Optional[asyncio.Event] = None
+
+
+def _nudge() -> None:
+    """A notice was queued: the worker drains now instead of at its next sweep."""
+    if _wake is not None:
+        _wake.set()
+
+
+async def _next_wait() -> float:
+    """How long the worker sleeps: EVERY_S, or in economy mode until the earliest pending notice is due (a retry's
+    back-off), else the shared wake-up. An idle outbox then never touches the database, so Neon can suspend; a new
+    notice wakes the worker itself (_nudge)."""
+    from core import economy
+    if not economy.enabled():
+        return EVERY_S
+    wait = economy.until_shared_wake()
+    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).to_list(1)
+    if first:
+        due = (datetime.fromisoformat(first[0]["next_at"]) - _now()).total_seconds()
+        wait = min(wait, max(EVERY_S, due))  # a backlog or a leased send: keep sweeping while there is work
+    return wait
+
+
 async def run_forever() -> None:
     """The worker, started once at server start (server.py)."""
+    global _wake
+    _wake = asyncio.Event()
     while True:
+        _wake.clear()  # a notice queued from here on wakes the next wait
         try:
             await drain()
         except Exception:  # noqa: BLE001 - keep the worker alive
             logger.warning("notify_outbox drain failed", exc_info=True)
-        await asyncio.sleep(EVERY_S)
+        try:
+            wait = await _next_wait()
+        except Exception:  # noqa: BLE001 - the database is failing: sweep as usual until it answers
+            logger.warning("notify_outbox: next due time not read", exc_info=True)
+            wait = EVERY_S
+        try:
+            await asyncio.wait_for(_wake.wait(), wait)
+        except asyncio.TimeoutError:
+            pass

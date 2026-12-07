@@ -1,6 +1,7 @@
 """Passwords, sign-in tokens, the current user and the permission checks (admin, manager, cover agent)."""
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -217,6 +218,27 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
         raise HTTPException(401, "Invalid token")
+    from core import live_changes
+    fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
+    user = await _user_for_claims(decoded, acting, writing)
+    governance.set_actor(user)
+    if decoded.get("typ") != "download":
+        live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
+    return user, decoded
+
+
+async def reload_user(user: dict) -> dict:
+    """This request's user read again now, through every check a new request with the same session makes (the
+    account, its home dealership, the session, the second factor, the group's reach), for work that must not act on
+    what was read when the request began: a stored PDF before it is served (core/stored_documents). Raises as
+    signing in would."""
+    claims = user.get("_session") or {}
+    if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] <= time.time():  # ran out while waiting
+        raise HTTPException(401, "Token expired")
+    return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
+
+
+async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
     user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
@@ -242,9 +264,13 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
-    user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv")}
-    governance.set_actor(user)
-    return user, decoded
+    # The validated claims reload_user checks again: the session's binding, how it signed in, whether it is a download
+    # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
+    # returned (routes/auth.py drops "_" keys) nor audited.
+    user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
+                        "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
+                        "path": decoded.get("path"), "acting": acting, "writing": writing}
+    return user
 
 
 def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPException]:

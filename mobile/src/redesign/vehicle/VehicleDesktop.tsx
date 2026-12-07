@@ -8,6 +8,7 @@ import { useNow } from "../useNow";
 import { Btn, Card, Field, Label } from "../ui";
 import { CloseTrade } from "./CloseTrade";
 import { CoverCard } from "./CoverCard";
+import { bestCoverId, isOpen } from "./model";
 import { Header } from "./Header";
 import { Overlays } from "./Overlays";
 import { HistoryTab, MarketTab, PhotosTab, ReconTab, ReportsTab, TabStrip } from "./Tabs";
@@ -19,6 +20,8 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const o = x.outcome;
   const open = !x.committed && x.canEdit;
   const n = x.covers.length;
+  const best = bestCoverId(x.covers, now);
+  const openCount = x.covers.filter((c) => isOpen(c, now)).length;
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
@@ -26,7 +29,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         <View style={s.grid}>
           <View style={s.main}>
             <View style={s.headRow}>
-              <Label>{n ? `${n} cover${n > 1 ? "s" : ""} from dealers, highest first` : "No covers yet"}</Label>
+              <Label>{n ? `${n} cover${n > 1 ? "s" : ""} from dealers (${openCount} open), highest first` : "No covers yet"}</Label>
               <Text style={[s.text12, { color: t.muted }]}>{x.marketLine}</Text>
             </View>
             {n === 0 ? (
@@ -34,16 +37,18 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
                 <Text style={[s.text14, { color: t.text70 }]}>No covers yet. Dealers in the network will see this vehicle and place blind covers.</Text>
               </Card>
             ) : null}
-            {x.covers.map((c, i) => (
+            {x.covers.map((c) => (
               <CoverCard
                 key={c.id}
                 cover={c}
-                best={i === 0}
+                best={c.id === best}
                 valuation={x.valuation}
                 now={now}
-                pickable={open && c.status !== "expired"}
+                pickable={open && isOpen(c, now)}
                 selected={open && o.draft.outcome === "done" && o.chosen?.key === c.id}
                 onPick={() => o.setDraft({ outcome: "done", buyer: c.id, final: null })}
+                declinable={open && isOpen(c, now) && !o.saving}
+                onDecline={() => void o.decline(c)}
               />
             ))}
             <View style={[s.buyIn, { borderColor: t.divider }]}>

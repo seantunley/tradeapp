@@ -182,7 +182,7 @@ async def kredo_vin_history(
                 "ordered_at": now,
                 "ordered_by": current["id"],
                 "delivered_at": now,
-                "note": "Kredo VIN accident / claim history live lookup.",
+                "note": "Accident and claim history, looked up from the VIN.",
                 "result_data": normalised,
             })
         else:

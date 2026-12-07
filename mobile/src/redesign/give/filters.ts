@@ -6,7 +6,7 @@ export type GiveCar = {
   id: string; reference?: string; make_name?: string; model_name?: string; derivative_name?: string;
   year_registered?: number; year_of_production?: number; mileage?: number; colour?: string; fuel_type?: string;
   transmission?: string; created_at?: string; body_type?: string; dealership_province?: string; open_until?: string;
-  thumbnail?: string | null; my_cover?: { price_zar: number; terms?: string } | null; declined_at?: string;
+  thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
   [k: string]: any;
 };
 

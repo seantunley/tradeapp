@@ -1,39 +1,92 @@
-"""Regenerate API_REFERENCE.md from the running app's own routes (ARCH-11), so it can't drift.
+"""Regenerate API_REFERENCE.md from the app's own routes (ARCH-11), so it can't drift.
 
-    cd backend && DATABASE_URL=postgresql://x JWT_SECRET=x ADMIN_PASSWORD=x DB_NAME=x python scripts/gen_api_reference.py
+    cd backend && python scripts/gen_api_reference.py          # rewrite API_REFERENCE.md
+    cd backend && python scripts/gen_api_reference.py --check  # exit 1 if it is out of date (CI runs this)
+
+It imports the app with placeholder development settings only: every key, secret, token, password and database
+address in the environment is removed first, so no real database or provider is reachable. It refuses to write when
+it finds no routes, a route twice, or an override for a route that no longer exists.
 """
 import inspect
 import os
+import re
 import sys
 from collections import defaultdict
 
+# Placeholder development settings: nothing real is reachable while the app is imported.
+for k in list(os.environ):
+    if re.search(r"(KEY|SECRET|TOKEN|PASSWORD|_URL|_DSN)$", k, re.I):
+        del os.environ[k]
+os.environ.update({"APP_ENV": "development", "DATABASE_URL": "postgresql://placeholder.invalid/x",
+                   "JWT_SECRET": "placeholder-" + "x" * 40, "ADMIN_PASSWORD": "placeholder", "DB_NAME": "placeholder"})
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-for k, v in {"DATABASE_URL": "postgresql://unused", "JWT_SECRET": "x", "ADMIN_PASSWORD": "x", "DB_NAME": "x"}.items():
-    os.environ.setdefault(k, v)
 
 import server  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
 
+TARGET = os.path.join(os.path.dirname(__file__), "..", "..", "API_REFERENCE.md")
 
-def auth_of(route: APIRoute) -> str:
-    names = set()
-    stack = list(route.dependant.dependencies)
-    while stack:
-        d = stack.pop()
-        names.add(getattr(d.call, "__name__", ""))
-        stack.extend(d.dependencies)
-    if names & {"require_admin", "_dep_require_admin", "_require_admin"}:
-        return "admin"
-    if "require_pricing_agent" in names:
-        return "cover agent"
-    if names & {"get_current_user", "get_user_flexible", "_dep_current_user", "current_session", "recent_session"}:
-        return "signed in"
-    if "require_partner" in names or any("partner" in n for n in names):
-        return "partner key"
-    return "public"
+# The least each route's dependencies require, first match wins. The handler may check more (the dealership, a
+# manager, the role on the row, a step-up): see the overrides and the route's own documentation.
+LABELS = [
+    ({"operator"}, "security operator, recent step-up"),
+    ({"operator_any_age"}, "security operator"),
+    ({"require_admin", "_require_admin", "_dep_require_admin", "admin_session"}, "admin"),
+    ({"require_pricing_agent"}, "cover agent"),
+    ({"_resolve_partner_client"}, "partner key"),
+    ({"recent_session"}, "signed in, recent step-up"),
+    ({"get_current_user", "get_user_flexible", "current_session"}, "signed in"),
+    ({"get_optional_user"}, "session optional"),
+]
+
+# Reviewed rows the routes' code can't say by itself: access checked in the handler, and fuller summaries. Each key
+# must be a route that exists (a stale one stops the generator). Values: "access" and/or "summary" (replaces it).
+STEP_UP = " Needs a recent step-up (428)."
+OVERRIDES = {
+    ("POST", "/api/kredo/cartrust/callback"): {"access": "signed webhook (HMAC, checked in the handler)"},
+    ("POST", "/api/auth/register"): {"access": "no session",
+                                     "summary": "Public self-registration is closed: always refused (403)."},
+    ("DELETE", "/api/admin/users/{user_id}/mfa"): {
+        "access": "admin (checked in the handler)",
+        "summary": "For someone who lost their phone or passkeys: removes all their passkeys and their authenticator "
+                   "app, and ends their sessions, sign-in tickets and challenges, together." + STEP_UP},
+    ("GET", "/api/auth/mfa"): {
+        "summary": "Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one."},
+    ("POST", "/api/auth/mfa/enrol/confirm"): {
+        "access": "sign-in ticket",
+        "summary": "With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends "
+                   "older sessions, returns a session and recovery codes."},
+    ("POST", "/api/auth/mfa/enrol/start"): {
+        "access": "sign-in ticket",
+        "summary": "An admin or manager with no second factor, straight after their password: set up an authenticator "
+                   "app. Rate limited per account."},
+    ("DELETE", "/api/auth/mfa/totp"): {
+        "summary": "Removes the authenticator app (not an admin's or manager's last factor)." + STEP_UP[:-1]
+                   + "; ends every other session and returns this device's new `token`."},
+    ("POST", "/api/auth/mfa/totp/confirm"): {
+        "summary": "Sets up or replaces the app, from the session that started the set-up, after a recent step-up; "
+                   "every other session ends and this device gets a new `token`." + STEP_UP[:-1]
+                   + "; a set-up from another session, older than 10 minutes, or from before the sessions were ended "
+                     "is refused (409). Rate limited per account."},
+    ("POST", "/api/auth/mfa/totp/setup"): {"summary": "A new pending authenticator secret." + STEP_UP},
+    ("POST", "/api/auth/mfa/verify"): {
+        "access": "sign-in ticket",
+        "summary": "Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes "
+                   "are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across "
+                   "all keys)."},
+    ("POST", "/api/auth/passkey/options"): {
+        "summary": "A passkey sign-in challenge. Limited per address (5 unfinished in 15 minutes); each verify uses one."},
+    ("POST", "/api/auth/passkeys/register/options"): {"summary": "Starts adding a passkey." + STEP_UP},
+    ("DELETE", "/api/auth/passkeys/{passkey_id}"): {
+        "summary": "Ends every session of the account; this device gets a new one (`token`)." + STEP_UP},
+    ("POST", "/api/auth/step-up"): {
+        "summary": "Confirm it's you before changing sign-in factors: a code if you have an authenticator app, "
+                   "otherwise your password. Passkey-only accounts sign in with the passkey again instead. Returns a "
+                   "renewed token."},
+}
 
 
-def api_routes():
+def _routes():
     for r in server.app.routes:
         if isinstance(r, APIRoute):
             yield r
@@ -43,26 +96,79 @@ def api_routes():
                 yield ctx
 
 
-groups = defaultdict(list)
-for r in api_routes():
-    if r.path.startswith("/api"):
-        doc = inspect.getdoc(r.endpoint) or ""
-        summary = doc.split("\n\n")[0].replace("\n", " ").strip() if doc else ""
-        section = r.path.split("/")[2] if len(r.path.split("/")) > 2 else ""
-        if section == "admin" and len(r.path.split("/")) > 3:
-            section = "admin/" + r.path.split("/")[3]
-        for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
-            groups[section or "root"].append((r.path, m, auth_of(r), summary[:160]))
+def _deps(route) -> set:
+    names, stack = set(), list(route.dependant.dependencies)
+    while stack:
+        d = stack.pop()
+        names.add(getattr(d.call, "__name__", ""))
+        stack.extend(d.dependencies)
+    return names
 
-out = ["# TradeAPP API reference", "",
-       "Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regenerate after changing endpoints. "
-       "Interactive documentation: `<backend>/docs`.", "",
-       f"{sum(len(v) for v in groups.values())} operations. Access: public, signed in (any user), cover agent, admin, partner key.", ""]
-for section in sorted(groups):
-    out += [f"## {section}", "", "| Method | Path | Access | Summary |", "|---|---|---|---|"]
-    for path, m, auth, summary in sorted(groups[section]):
-        out.append(f"| {m} | `{path}` | {auth} | {summary.replace('|', '/')} |")
-    out.append("")
-target = os.path.join(os.path.dirname(__file__), "..", "..", "API_REFERENCE.md")
-open(target, "w", encoding="utf-8", newline="\n").write("\n".join(out))
-print("written", os.path.abspath(target), sum(len(v) for v in groups.values()), "operations")
+
+def access_of(route) -> str:
+    deps = _deps(route)
+    label = next((text for need, text in LABELS if deps & need), "no session")
+    return label + (" (Rewards switched on)" if "_rewards_on" in deps else "")
+
+
+def rows() -> list:
+    """(section, path, method, access, summary) for every route, sorted. Stops on no routes, a duplicate, or a stale
+    override."""
+    out, seen = [], set()
+    for r in _routes():
+        doc = inspect.getdoc(r.endpoint) or ""
+        summary = doc.split("\n\n")[0].replace("\n", " ").strip()[:160]
+        parts = r.path.split("/")
+        section = (parts[2] if len(parts) > 2 and r.path.startswith("/api") else "") or "root"
+        if section == "admin" and len(parts) > 3:
+            section = "admin/" + parts[3]
+        for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
+            if (m, r.path) in seen:
+                sys.exit(f"Route listed twice: {m} {r.path}")
+            seen.add((m, r.path))
+            o = OVERRIDES.get((m, r.path), {})
+            out.append((section, r.path, m, o.get("access") or access_of(r), o.get("summary", summary)))
+    if not out:
+        sys.exit("No routes found: API_REFERENCE.md left as it was.")
+    stale = sorted(set(OVERRIDES) - seen)
+    if stale:
+        sys.exit(f"Overrides for routes that no longer exist: {stale}")
+    return sorted(out)
+
+
+def render(table: list) -> str:
+    out = ["# TradeAPP API reference", "",
+           "Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python "
+           "scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: "
+           "`<backend>/docs`.", "",
+           f"{len(table)} operations. Access is the least a route's dependencies require: no session, session optional, "
+           "signed in (any user), signed in with a recent step-up, cover agent, admin, security operator, partner key, "
+           "a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the "
+           "dealership, manager rights, the row's owner and feature switches, as each route's documentation says.", ""]
+    groups = defaultdict(list)
+    for section, path, m, access, summary in table:
+        groups[section].append((path, m, access, summary))
+    for section in sorted(groups):
+        out += [f"## {section}", "", "| Method | Path | Access | Summary |", "|---|---|---|---|"]
+        for path, m, access, summary in groups[section]:
+            out.append(f"| {m} | `{path}` | {access} | {summary.replace('|', '/')} |")
+        out.append("")
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    table = rows()
+    text = render(table)
+    if "--check" in sys.argv:
+        try:
+            with open(TARGET, encoding="utf-8", newline="") as f:
+                current = f.read()
+        except FileNotFoundError:
+            current = ""
+        if current != text:
+            sys.exit("API_REFERENCE.md is out of date: run `cd backend && python scripts/gen_api_reference.py`.")
+        print("API_REFERENCE.md is current")
+    else:
+        with open(TARGET, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        print("written", os.path.abspath(TARGET), len(table), "operations")

@@ -1,14 +1,14 @@
 # TradeAPP API reference
 
-Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regenerate after changing endpoints. Interactive documentation: `<backend>/docs`.
+Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-233 operations. Access: public, signed in (any user), cover agent, admin, partner key.
+235 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/access-requests` | public |  |
+| POST | `/api/access-requests` | no session |  |
 
 ## admin/ads
 
@@ -24,15 +24,15 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/ai` | admin |  |
-| PUT | `/api/admin/ai/anthropic/key` | admin |  |
-| POST | `/api/admin/ai/anthropic/remove` | admin |  |
-| POST | `/api/admin/ai/chatgpt/cancel` | admin |  |
-| POST | `/api/admin/ai/chatgpt/complete` | admin |  |
-| POST | `/api/admin/ai/chatgpt/disconnect` | admin |  |
-| POST | `/api/admin/ai/chatgpt/retry-revoke` | admin |  |
-| POST | `/api/admin/ai/chatgpt/start` | admin |  |
+| PUT | `/api/admin/ai/anthropic/key` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/anthropic/remove` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/cancel` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/complete` | security operator |  |
+| POST | `/api/admin/ai/chatgpt/disconnect` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/retry-revoke` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/start` | security operator, recent step-up |  |
 | GET | `/api/admin/ai/models` | admin |  |
-| PUT | `/api/admin/ai/settings` | admin |  |
+| PUT | `/api/admin/ai/settings` | security operator, recent step-up |  |
 
 ## admin/audit
 
@@ -120,17 +120,17 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/reward-redemptions` | admin | Admin inbox — every voucher request across all dealerships. Filter by status (pending / fulfilled / rejected) or omit for all. |
-| POST | `/api/admin/reward-redemptions/{redemption_id}/fulfill` | admin |  |
-| POST | `/api/admin/reward-redemptions/{redemption_id}/reject` | admin |  |
+| GET | `/api/admin/reward-redemptions` | admin (Rewards switched on) | Admin inbox — every voucher request across all dealerships. Filter by status (pending / fulfilled / rejected) or omit for all. |
+| POST | `/api/admin/reward-redemptions/{redemption_id}/fulfill` | admin (Rewards switched on) |  |
+| POST | `/api/admin/reward-redemptions/{redemption_id}/reject` | admin (Rewards switched on) |  |
 
 ## admin/rewards
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/admin/rewards/grant` | admin | Admin credit / debit of a dealer's reward balance. Positive `points` adds a bonus, negative removes. Everything is written to the ledger with the admin's identi |
-| GET | `/api/admin/rewards/leaderboard` | admin | Rewards leaderboard. |
-| GET | `/api/admin/rewards/users` | admin | List all dealer users with their current reward balance. Powers the admin "grant bonus points" picker. |
+| POST | `/api/admin/rewards/grant` | admin (Rewards switched on) | Admin credit / debit of a dealer's reward balance. Positive `points` adds a bonus, negative removes. Everything is written to the ledger with the admin's identi |
+| GET | `/api/admin/rewards/leaderboard` | admin (Rewards switched on) | Rewards leaderboard. |
+| GET | `/api/admin/rewards/users` | admin (Rewards switched on) | List all dealer users with their current reward balance. Powers the admin "grant bonus points" picker. |
 
 ## admin/staff
 
@@ -155,7 +155,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
-| POST | `/api/admin/submissions/{sub_id}/price` | admin |  |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
 
 ## admin/system-logs
@@ -178,7 +177,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | PUT | `/api/admin/users/{user_id}/dealer-group` | admin | Make a dealer user a group manager (or stop them being one). Takes effect on their next request. |
-| DELETE | `/api/admin/users/{user_id}/mfa` | admin | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
+| DELETE | `/api/admin/users/{user_id}/mfa` | admin (checked in the handler) | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
 | PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
 | PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
 | PUT | `/api/admin/users/{user_id}/security-operator` | admin |  |
@@ -201,7 +200,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/app-config` | public | Public. Lets installed apps check whether they are still supported. |
+| GET | `/api/app-config` | no session | Public. Lets installed apps check whether they are still supported. |
 
 ## auth
 
@@ -209,28 +208,34 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 |---|---|---|---|
 | POST | `/api/auth/change-password` | signed in | Change your password: the current password first (limited like sign-in), then the password rules. Every session ends, this one too: sign in again with the new p |
 | POST | `/api/auth/download-grant` | signed in | A five-minute link token for one document path, for opening it outside the app (in-app browser, file download). It ends with the session that asked for it. The  |
-| POST | `/api/auth/forgot-password` | public | Kick off a password-reset flow. Always returns the same generic payload so callers can't enumerate which emails are registered. |
-| POST | `/api/auth/login` | public |  |
-| POST | `/api/auth/logout` | public | Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app holding a bearer token simply forgets it. No session  |
+| POST | `/api/auth/forgot-password` | no session | Kick off a password-reset flow. Always returns the same generic payload so callers can't enumerate which emails are registered. |
+| POST | `/api/auth/login` | no session |  |
+| POST | `/api/auth/logout` | no session | Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app holding a bearer token simply forgets it. No session  |
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
 | GET | `/api/auth/me` | signed in |  |
 | PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
 | GET | `/api/auth/mfa` | signed in | Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one. |
-| POST | `/api/auth/mfa/enrol/confirm` | public | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
-| POST | `/api/auth/mfa/enrol/start` | public | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |
-| DELETE | `/api/auth/mfa/totp` | signed in | Removes the authenticator app (not an admin's or manager's last factor). Needs a recent step-up (428); ends every other session and returns this device's new `token`. |
-| POST | `/api/auth/mfa/totp/confirm` | signed in | Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other session ends and this device gets a new `token`. Needs a recent step-up (428); a set-up from another session, older than 10 minutes, or from before the sessions were ended is refused (409). Rate limited per account. |
-| POST | `/api/auth/mfa/totp/setup` | signed in | A new pending authenticator secret. Needs a recent step-up (428). |
-| POST | `/api/auth/mfa/verify` | public | Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys). |
-| POST | `/api/auth/passkey/options` | public | A passkey sign-in challenge. Limited per address (5 unfinished in 15 minutes); each verify uses one. |
-| POST | `/api/auth/passkey/verify` | public |  |
+| POST | `/api/auth/mfa/enrol/confirm` | sign-in ticket | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
+| POST | `/api/auth/mfa/enrol/start` | sign-in ticket | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |
+| DELETE | `/api/auth/mfa/totp` | signed in, recent step-up | Removes the authenticator app (not an admin's or manager's last factor). Needs a recent step-up (428); ends every other session and returns this device's new `token`. |
+| POST | `/api/auth/mfa/totp/confirm` | signed in, recent step-up | Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other session ends and this device gets a new `token`. Needs a recent step-up (428); a set-up from another session, older than 10 minutes, or from before the sessions were ended is refused (409). Rate limited per account. |
+| POST | `/api/auth/mfa/totp/setup` | signed in, recent step-up | A new pending authenticator secret. Needs a recent step-up (428). |
+| POST | `/api/auth/mfa/verify` | sign-in ticket | Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys). |
+| POST | `/api/auth/passkey/options` | no session | A passkey sign-in challenge. Limited per address (5 unfinished in 15 minutes); each verify uses one. |
+| POST | `/api/auth/passkey/verify` | no session |  |
 | GET | `/api/auth/passkeys` | signed in |  |
-| POST | `/api/auth/passkeys/register/options` | signed in | Starts adding a passkey. Needs a recent step-up (428). |
+| POST | `/api/auth/passkeys/register/options` | signed in, recent step-up | Starts adding a passkey. Needs a recent step-up (428). |
 | POST | `/api/auth/passkeys/register/verify` | signed in |  |
-| DELETE | `/api/auth/passkeys/{passkey_id}` | signed in | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
-| POST | `/api/auth/register` | public | Public self-registration is disabled. |
-| POST | `/api/auth/reset-password` | public | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |
+| DELETE | `/api/auth/passkeys/{passkey_id}` | signed in, recent step-up | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
+| POST | `/api/auth/register` | no session | Public self-registration is closed: always refused (403). |
+| POST | `/api/auth/reset-password` | no session | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |
 | POST | `/api/auth/step-up` | signed in | Confirm it's you before changing sign-in factors: a code if you have an authenticator app, otherwise your password. Passkey-only accounts sign in with the passkey again instead. Returns a renewed token. |
+
+## changes
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/changes` | no session |  |
 
 ## cover
 
@@ -272,14 +277,14 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/kredo/cartrust/callback` | public | Webhook receiver for Kredo CarTrust PDF completions. |
+| POST | `/api/kredo/cartrust/callback` | signed webhook (HMAC, checked in the handler) | Webhook receiver for Kredo CarTrust PDF completions. |
 | POST | `/api/kredo/cartrust/order` | signed in | Order a CarTrust PDF report for a submission. |
 | GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in | Stream the CarTrust PDF back to authorised callers. |
 | GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll the current CarTrust order status for a submission. |
 | GET | `/api/kredo/derivatives` | signed in |  |
 | GET | `/api/kredo/makes` | signed in | Return the list of vehicle makes Kredo supports. |
 | GET | `/api/kredo/models` | signed in |  |
-| POST | `/api/kredo/tu-values` | signed in | Fetch TransUnion trade + retail values via Kredo's TU Values passthrough. Preferred form:     { "submission_id": "<uuid>" } which resolves VIN / reg / mileage / |
+| POST | `/api/kredo/tu-values` | signed in | A pre-submit lookup (#331) runs one at a time per person, dealership and car, so two identical requests (two tabs, a double tap) can't both pay: the second find |
 | POST | `/api/kredo/value` | signed in | Fetch a real Kredo valuation for a fully specified vehicle. |
 | POST | `/api/kredo/vin-history` | signed in | Fetch (or return cached) Kredo VIN history. |
 | GET | `/api/kredo/years` | signed in |  |
@@ -309,7 +314,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/operations/alerts/replay-failed` | admin | Queue up to `limit` alerts that were given up on again (after the webhook is fixed), oldest first. Operator only, with a reason; recorded with who and why in th |
+| POST | `/api/operations/alerts/replay-failed` | security operator, recent step-up | Queue up to `limit` alerts that were given up on again (after the webhook is fixed), oldest first. Operator only, with a reason; recorded with who and why in th |
 | GET | `/api/operations/database` | admin | Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables, replication, and size against the plan limit (OPS_D |
 | GET | `/api/operations/deployments` | admin |  |
 | GET | `/api/operations/encryption` | admin | What is encrypted, checked from here: the database connection's TLS, keys present (never their values), and certificate expiry for the public hosts. At-rest enc |
@@ -318,12 +323,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | GET | `/api/operations/history` | admin | Stored minutes for the last `hours` (up to 7 days), in at most ~360 buckets (core/operations_store.history). |
 | GET | `/api/operations/incidents` | admin |  |
 | POST | `/api/operations/incidents/acknowledge` | admin | An operations operator (an admin granted `security_operator`, the one operator model) says someone is on it, with a note; recorded with who and when, and shown  |
-| POST | `/api/operations/incidents/close-retired` | admin | Retire the server that raised this incident (it has stopped reporting): closes everything it raised. |
-| POST | `/api/operations/incidents/retire-stopped` | admin | Retire the stopped servers the operator lists, closing all they raised (with the reason). |
+| POST | `/api/operations/incidents/close-retired` | security operator, recent step-up | Retire the server that raised this incident (it has stopped reporting): closes everything it raised. |
+| POST | `/api/operations/incidents/retire-stopped` | security operator, recent step-up | Retire the stopped servers the operator lists, closing all they raised (with the reason). |
 | GET | `/api/operations/incidents/{incident_id}/actions` | admin |  |
-| GET | `/api/operations/live` | public |  |
+| GET | `/api/operations/live` | no session |  |
 | GET | `/api/operations/operator-actions/{action_id}` | admin | Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer instead of a guess. 404: it never happened, so trying |
-| GET | `/api/operations/ready` | public |  |
+| GET | `/api/operations/ready` | no session |  |
 | GET | `/api/operations/scan-metrics` | admin | Success = any read (live, photo, upload, ocr); manual and cancelled are not. The median counts reads only. |
 | GET | `/api/operations/security` | admin | Counts are exact. `events` is one page, newest first, ordered by (at, id) so findings with the same time are neither skipped nor repeated: pass `next_cursor` ba |
 | POST | `/api/operations/security/addresses/{ip}/release` | admin |  |
@@ -331,16 +336,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | POST | `/api/operations/security/events/{event_id}/close` | admin |  |
 | POST | `/api/operations/security/users/{user_id}/{action}` | admin | lock: block the account until unlocked. unlock: clear a lock and any hold. release: clear a hold. sign-out: end every session now (the user signs in again, with |
 | GET | `/api/operations/snapshot` | admin |  |
-| GET | `/api/operations/status` | public |  |
+| GET | `/api/operations/status` | no session |  |
 | GET | `/api/operations/thresholds` | admin |  |
-| PATCH | `/api/operations/thresholds` | admin | Changes only the measures named; null puts one back to its default. |
+| PATCH | `/api/operations/thresholds` | security operator, recent step-up | Changes only the measures named; null puts one back to its default. |
 | GET | `/api/operations/topology` | admin | Every declared service (core.operations_catalogue) with its live or planned status, the edges between them, and the measured traffic on the API's outbound flows |
 
 ## partner
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/partner/v1/health` | public |  |
+| GET | `/api/partner/v1/health` | no session |  |
 | GET | `/api/partner/v1/usage/current-month` | partner key |  |
 | GET | `/api/partner/v1/vin-lookup/{vin}` | partner key | Return factory-options data for the given VIN. |
 
@@ -348,29 +353,29 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/partner-api/docs.pdf` | public | Public — anyone with the URL can download the integration guide. |
+| GET | `/api/partner-api/docs.pdf` | no session | Public — anyone with the URL can download the integration guide. |
 
 ## public
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/public/license-disk/decode` | public | Public shim around the private license-disc decoder. |
-| POST | `/api/public/valuation` | public |  |
-| GET | `/api/public/valuation/{reference}/pdf` | public | Tokenised, expiring PDF download used inside WhatsApp messages. |
+| POST | `/api/public/license-disk/decode` | no session | Public shim around the private license-disc decoder. |
+| POST | `/api/public/valuation` | no session |  |
+| GET | `/api/public/valuation/{reference}/pdf` | no session | Tokenised, expiring PDF download used inside WhatsApp messages. |
 
 ## push
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/push/events/{event_id}` | signed in | The details behind a notification, for its recipient only: a notification delivered late, or to a phone now signed in as someone else, shows nothing (#37 RR-7). |
-| POST | `/api/push/release` | public | Logout from a device, without needing a session (which may have expired while the phone was offline): the device proves it is the one registered with the secret |
-| GET | `/api/push/web-key` | public | The VAPID public key a browser subscribes with (#178); null when web push is switched off. |
+| POST | `/api/push/release` | no session | Logout from a device, without needing a session (which may have expired while the phone was offline): the device proves it is the one registered with the secret |
+| GET | `/api/push/web-key` | no session | The VAPID public key a browser subscribes with (#178); null when web push is switched off. |
 
 ## referral
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/referral/lookup` | public | PUBLIC endpoint — no auth required. Given a referral code, return a minimal safe payload the register/invitation screen can use to render "Referred by <name>" f |
+| GET | `/api/referral/lookup` | no session | PUBLIC endpoint — no auth required. Given a referral code, return a minimal safe payload the register/invitation screen can use to render "Referred by <name>" f |
 
 ## register-push
 
@@ -388,14 +393,15 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/rewards/me` | signed in | Dealer's own rewards summary: balance, next threshold, ledger and redemption history. |
-| POST | `/api/rewards/redeem` | signed in | Dealer requests a voucher: status pending until an admin fulfils it (or rejects it, refunding the points). The request and its points debit are one transaction, |
+| GET | `/api/rewards/me` | signed in (Rewards switched on) | Dealer's own rewards summary: balance, next threshold, ledger and redemption history. |
+| POST | `/api/rewards/redeem` | signed in (Rewards switched on) | Dealer requests a voucher: status pending until an admin fulfils it (or rejects it, refunding the points). The request and its points debit are one transaction, |
 
 ## root
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/` | public |  |
+| GET | `/api/` | no session |  |
+| GET | `/robots.txt` | no session |  |
 
 ## scan-events
 
@@ -441,12 +447,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | POST | `/api/submissions/{sub_id}/ad-blurb` | signed in |  |
 | GET | `/api/submissions/{sub_id}/covers` | signed in | List covers on a submission. Visible to (a) the submission owner's dealership, (b) admins, (c) the pricing agent who placed each cover. Not visible to other pri |
 | POST | `/api/submissions/{sub_id}/covers` | cover agent | Place OR update a binding cover offer. |
+| POST | `/api/submissions/{sub_id}/covers/{cover_id}/decline` | signed in | The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership (an admin can't decline for it, as an admin can't order its report |
 | PATCH | `/api/submissions/{sub_id}/deal` | signed in | Deal-tracking updates. Accepts (any subset of):   { "dealer_offer_zar": int,       # dealer's own pre-purchase offer     "done": bool/null,             # Stage  |
 | PATCH | `/api/submissions/{sub_id}/identity` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
 | POST | `/api/submissions/{sub_id}/market-analysis` | signed in |  |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
-| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in | Downloadable profit-analysis PDF. Restricted to the owning dealership (dealer or their teammates) and admin. Pricing agents are blocked even if they have a quer |
+| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in | Downloadable profit-analysis PDF (see _profit for who may have it). |
 | GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
 | POST | `/api/submissions/{sub_id}/reconditioning/{index}/supplier` | signed in | Attach (or detach) a supplier to a specific reconditioning line item on `sub_id`. Body: `{ "supplier_id": "..." }` to attach, or `{ "supplier_id": null }` to cl |
 | GET | `/api/submissions/{sub_id}/reports` | signed in |  |
@@ -482,8 +489,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/vehicles/license-disk/decode` | signed in | Decode a SA license-disc PDF-417 barcode from either a raw scanned string OR an uploaded photograph. |
-| GET | `/api/vehicles/options` | public | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
+| POST | `/api/vehicles/license-disk/decode` | signed in | The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the outcome, the barcode pass that read it, the time to  |
+| GET | `/api/vehicles/options` | session optional | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
 
 ## vin-reports
 
@@ -492,7 +499,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | GET | `/api/vin-reports/available` | signed in |  |
 | GET | `/api/vin-reports/makes` | signed in | Return a de-duplicated list of makes the platform knows about. |
 | GET | `/api/vin-reports/mine` | signed in | List the caller's own VIN report orders (newest first). |
-| POST | `/api/vin-reports/order` | signed in | Order a VIN-linked report and (on successful vendor response) bill the caller their tier's flat fee. |
+| POST | `/api/vin-reports/order` | signed in | Order a VIN-linked report. Failed vendor calls are stored as `status=failed`. |
 | GET | `/api/vin-reports/request/{request_id}` | signed in | The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the same for another user's key. How the app settles |
 | GET | `/api/vin-reports/{order_id}` | signed in |  |
 | GET | `/api/vin-reports/{order_id}/pdf` | signed in |  |

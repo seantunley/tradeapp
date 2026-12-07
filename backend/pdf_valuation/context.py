@@ -16,6 +16,10 @@ class PdfContext:
     cover_offers: Optional[list]
     images: PdfImages
     story: list = field(default_factory=list)
+    # The submitter's user record and the dealership, when the caller has already read them (so the stored copy's
+    # fingerprint covers exactly what is printed, core/stored_documents). None: read here.
+    submitter: Optional[dict] = None
+    dealership: Optional[dict] = None
 
     @property
     def unseen(self) -> bool:

@@ -14,6 +14,7 @@ from routes.kredo import _ensure_market_values
 
 from core.auth import get_current_user, is_cover_agent
 from core.config import logger
+from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
@@ -21,6 +22,7 @@ from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, co
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
 from models.submission import VehicleSubmission
+from services import tu_valuation
 from services.submission_builder import _build_submission_doc, next_version_reference
 
 router = APIRouter()
@@ -73,6 +75,8 @@ async def create_submission(
     )
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
+    # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
+    doc.update(await _valued(doc, payload.tu_quote_id, current))
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -81,6 +85,7 @@ async def create_submission(
             await db.submissions.insert_one(doc)
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
+            await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
     except DuplicateKeyError:
         if not idempotency_key:
             raise
@@ -89,6 +94,15 @@ async def create_submission(
     doc.pop("_id", None)
     notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
+
+
+async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
+    """The TransUnion valuation fields (services/tu_valuation), or 409 when the quote the dealer accepted can't be
+    used for this car: they were shown a value, so the car is never saved without one behind their back."""
+    try:
+        return await tu_valuation.value(doc, quote_id, current["id"])
+    except tu_valuation.QuoteRefused as e:
+        raise HTTPException(409, str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -209,6 +223,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc["replaces_id"] = original["id"]
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
+    doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
     async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
 
@@ -300,6 +315,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # must not clutter the active workflow.
     visible = []
     for s in subs:
+        without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         bucket = compute_bucket(s)
         s["bucket"] = bucket
         s["front_photo"] = s.pop("thumbnail", None)  # small JPEG of the first real photo (#160)
@@ -479,6 +495,8 @@ async def submission_history(
 
     results = []
     for s in subs:
+        if current["role"] != "admin":
+            without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         s["bucket"] = compute_bucket(s)
         s["front_photo"] = s.pop("thumbnail", None)
         if q and not _match_search(s, q):
@@ -582,5 +600,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
         await _enrich_submissions_with_covers([sub])
+        if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
+            sub = without_vendor_report(sub)
 
     return {"submission": sub}

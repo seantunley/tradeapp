@@ -10,6 +10,7 @@ import { COLUMN, useTokens } from "../tokens";
 import { Btn, Field } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { useVinReports, type Order, type VinReports } from "./useVinReports";
+import { withoutSource } from "@/src/utils/dataSources";
 
 const STATUS: Record<string, string> = { completed: "Ready", pending: "Processing", failed: "Failed", expired: "Expired" };
 
@@ -22,7 +23,7 @@ function Row({ o, v, phone }: { o: Order; v: VinReports; phone: boolean }) {
       <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: t.muted }]}>
         <Text style={mono}>{o.vin}</Text>{` · ${o.report_label || o.report_type} · ${dayMonthYear(o.ordered_at)}`}
       </Text>
-      {o.status === "failed" && o.error ? <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: t.danger }]}>{o.error}</Text> : null}
+      {o.status === "failed" && o.error ? <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: t.danger }]}>{withoutSource(o.error, "The report couldn't be completed.")}</Text> : null}
     </View>
   );
   const end = (

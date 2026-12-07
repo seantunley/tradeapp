@@ -82,7 +82,8 @@ async def expire_covers(now: Optional[datetime] = None) -> int:
     now = now or datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=COVER_OPEN_DAYS)).isoformat()
     due = await db.cover_offers.find(
-        {"status": "active", "$or": [{"updated_at": {"$lt": cutoff}}, {"updated_at": None, "created_at": {"$lt": cutoff}}]},
+        # Inclusive, as is_expired is: a sweep woken at the deadline itself (next_wait) finds the cover.
+        {"status": "active", "$or": [{"updated_at": {"$lte": cutoff}}, {"updated_at": None, "created_at": {"$lte": cutoff}}]},
         {"_id": 0, "id": 1, "submission_id": 1, "updated_at": 1, "created_at": 1},
     ).to_list(1000)
     await docstore.prepare(db, ["cover_offers", "submissions", "users", notify_outbox.COLL])
@@ -96,15 +97,57 @@ async def expire_covers(now: Optional[datetime] = None) -> int:
     return closed
 
 
+async def next_wait(now: Optional[datetime] = None) -> float:
+    """Seconds to the next sweep: SWEEP_EVERY_SECONDS, or in economy mode until the next active cover falls due (a
+    second past its deadline; else the shared wake-up), so the database can suspend in between. One already overdue
+    (its close failed) is retried every SWEEP_EVERY_SECONDS, never in a busy loop.
+
+    Placing or re-placing a cover sets its time to now, so its deadline is 14 days out and never earlier than the one
+    slept towards. A write that makes an older cover active again (reopening a deal outcome, routes/submission_edits)
+    can, so it calls wake() after its commit."""
+    from core import economy
+    if not economy.enabled():
+        return SWEEP_EVERY_SECONDS
+    now = now or datetime.now(timezone.utc)
+    wait = economy.until_shared_wake(now.timestamp())
+    for c in await db.cover_offers.find({"status": "active"}, {"_id": 0, "updated_at": 1, "created_at": 1}).to_list(None):
+        placed = _placed(c)
+        if placed:
+            due = (placed + timedelta(days=COVER_OPEN_DAYS) - now).total_seconds()
+            wait = min(wait, due + 1 if due > 0 else SWEEP_EVERY_SECONDS)
+    return wait
+
+
+_wake: Optional[asyncio.Event] = None
+
+
+def wake() -> None:
+    """An older cover is active again: work out the next deadline now (use with docstore.after_commit)."""
+    if _wake is not None:
+        _wake.set()
+
+
 def start(background: set) -> None:
-    """Sweep at start-up and then every ten minutes, for as long as the server runs."""
+    """Sweep at start-up and then every ten minutes (in economy mode, when the next cover falls due), for as long as
+    the server runs."""
     async def run():
+        global _wake
+        _wake = asyncio.Event()
         while True:
+            _wake.clear()
             try:
                 await expire_covers()
             except Exception:
                 logger.exception("Cover expiry sweep failed; it runs again shortly")
-            await asyncio.sleep(SWEEP_EVERY_SECONDS)
+            try:
+                wait = await next_wait()
+            except Exception:
+                logger.exception("Cover expiry: the next due time could not be read; sweeping again shortly")
+                wait = SWEEP_EVERY_SECONDS
+            try:
+                await asyncio.wait_for(_wake.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
     task = asyncio.create_task(run(), name="cover-expiry")
     background.add(task)
     task.add_done_callback(background.discard)

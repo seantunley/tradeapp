@@ -54,6 +54,20 @@ beforeEach(async () => {
 });
 
 describe("requests go out under the session they were asked for", () => {
+  test("a scan measurement (#261) whose credentials are read across a sign-in is not sent under the new account", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { recordScan } = require("@/src/features/scan/scanEvents");
+    const release = deferRead();
+    recordScan({ result: "cancelled", ms_to_result: 10 }, { generation: authGeneration() });
+    await signIn("tokB"); // B signs in while A's measurement reads the token
+    release();
+    await flush();
+    expect(sent).toEqual([]);
+    recordScan({ result: "live", ms_to_result: 10 }, { generation: authGeneration() }); // B's own goes out, as B
+    await flush();
+    expect(sent.map((s) => [s.url.endsWith("/api/scan-events"), s.headers.Authorization])).toEqual([[true, "Bearer tokB"]]);
+  });
+
   test("a sign-in of another account while the token is read: nothing is sent", async () => {
     const release = deferRead();
     const request = api.apiFetch("/api/admin/dealers/d1/archive", { method: "POST" });
@@ -128,6 +142,29 @@ describe("requests go out under the session they were asked for", () => {
     toast.error("Couldn't revoke the API key", new api.SessionChanged());
     expect(shown).toHaveLength(0);
     expect(describeError(new api.SessionChanged()).detail).toMatch(/session changed/);
+    stop();
+  });
+
+  test("a screen reloading as its user signs out gets a quiet 401; a failed sign-in still reports", async () => {
+    let shown: unknown[] = [];
+    const stop = subscribeToasts((l: unknown[]) => { shown = l; });
+    await api.endSession(); // signed out: no token from here on
+    const board = api.apiFetch("/api/submissions/my").catch((e: any) => e);
+    await flush();
+    replies.shift()!({ status: 401, body: { detail: "Missing or invalid Authorization header" } });
+    const quiet = await board;
+    expect(sent[0].headers.Authorization).toBeUndefined();
+    expect(quiet.status).toBe(401);
+    expect(quiet.cancelled).toBe(true);
+    toast.error("Couldn't load your submissions", quiet);
+    expect(shown).toHaveLength(0);
+    const signIn = api.apiFetch("/api/auth/login", { method: "POST", body: "{}" }).catch((e: any) => e);
+    await flush();
+    replies.shift()!({ status: 401, body: { detail: "Invalid email or password" } });
+    const failed = await signIn;
+    expect(failed.cancelled).toBeUndefined();
+    toast.error("Couldn't sign in", failed);
+    expect(shown).toHaveLength(1);
     stop();
   });
 });

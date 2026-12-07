@@ -33,6 +33,12 @@ export function fmtZar(v: number | null | undefined): string {
   return `R ${Number(v).toLocaleString("en-ZA", { maximumFractionDigits: 0 })}`;
 }
 
+/** Where the car's valuation comes from (#331): its TransUnion trade value, none, or an offer made before that. */
+export function valuationSource(s: { price: number | null; price_source?: string | null }): string {
+  if (s.price == null) return "No TransUnion valuation";
+  return s.price_source === "transunion" ? "TransUnion trade value" : "Earlier TradeAPP offer";
+}
+
 /** Turn a report_orders type slug into a human title matching the mobile UI. */
 export function formatReportName(type: string): string {
   const map: Record<string, string> = {

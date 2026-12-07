@@ -12,7 +12,7 @@ import type { ReportRow, TabKey } from "./Tabs";
 import { useMarket } from "./useMarket";
 import { useOutcome } from "./useOutcome";
 
-const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "CT" };
+const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "OWN" };
 const SUB: Record<string, string> = {
   kredo_vin_history: "Accident and claim records for this VIN",
   kredo_cartrust: "Ownership, finance and microdot",
@@ -48,7 +48,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
     if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") {
       const ct = v.cartrust;
       rows.push({
-        key: "kredo_cartrust", badge: "CT", title: "CarTrust ownership report", sub: SUB.kredo_cartrust,
+        key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: SUB.kredo_cartrust,
         cta: ct?.status === "completed" ? "Open" : ct?.status === "pending" ? "Ordered" : "Order",
         disabled: ct?.status === "pending" || v.cartrustLoading,
         onPress: ct?.status === "completed" ? gate(v.openCartrust)

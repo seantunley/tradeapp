@@ -68,6 +68,15 @@ logger = logging.getLogger("outvin")
 OUTVIN_API_BASE = os.environ.get("OUTVIN_API_BASE", "https://www.outvin.com/api/v1").rstrip("/")
 OUTVIN_USERNAME = os.environ.get("OUTVIN_USERNAME", "")
 OUTVIN_PASSWORD = os.environ.get("OUTVIN_PASSWORD", "")
+# What a dealer is told. Never the vendor's name or an exception's text: dealers must not learn who supplies the
+# data (owner, 5 December 2026). NOT_SET_UP: this server has no account (#368); OUTVIN_API_BASE has a default, so
+# the username and password are what "set up" means.
+NOT_SET_UP = "Factory options reports aren't available right now. Nothing was ordered or charged."
+UNAVAILABLE = "The factory options report couldn't be fetched just now. Nothing was charged. Try again later."
+
+
+def configured() -> bool:
+    return bool(OUTVIN_USERNAME and OUTVIN_PASSWORD)
 
 # The 30+ marques Outvin's homepage lists as "Active brands". Kept in
 # TITLE-case here so we can compare case-insensitively at the call
@@ -365,12 +374,16 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
     vin = vin.strip().upper()
     if len(vin) < 11:
         return {"status": "error", "error": f"VIN {vin!r} looks too short."}
+    if not configured():  # expected on a server without the account: a plain answer, not a logged failure
+        return {"status": "error", "not_set_up": True, "error": NOT_SET_UP}
 
+    # Every "error" below reaches dealers, so none names the vendor or carries an exception's text (owner, 5 December
+    # 2026). The logs keep the detail.
     try:
         raw = await _fetch_raw(vin)
-    except Exception as e:
+    except Exception:
         logger.exception("outvin: raw fetch failed for VIN %s", vin)
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": UNAVAILABLE}
 
     if raw.get("__outvin_status__") == "not_found":
         # Distinguish a genuine "no data on file" from a transient
@@ -378,36 +391,42 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
         # exhaustion — helps the app show a slightly better message
         # ("try again shortly" vs "not in dataset yet").
         if raw.get("__outvin_transient__"):
-            us = raw.get("__upstream_status__") or "network"
+            us = raw.get("__upstream_status__")
+            if not isinstance(us, int) or us < 100:  # no HTTP answer at all: a timeout or a network failure
+                return {"status": "not_found",
+                        "error": "The factory options report couldn't be fetched just now. Nothing was charged. "
+                                 "Try again in a few minutes."}
+            logger.warning("outvin: answered %s after retries for VIN %s", us, vin)
             return {
                 "status": "not_found",
+                # The provider answers "try again later" (503) both when it is down and when the VIN belongs to a
+                # make it doesn't cover (a Suzuki, 4 December 2026), so the message covers both.
                 "error": (
-                    "No factory data available for this vehicle right now "
-                    f"(vendor upstream returned {us}). Please try again in "
-                    "a few minutes — no charge has been applied."
+                    "This VIN couldn't be decoded just now. Nothing was charged. If factory options are offered "
+                    "for this make, try again in a few minutes; if not, trying again won't help."
                 ),
             }
         return {
             "status": "not_found",
             "error": (
-                "No factory data available for this VIN on Outvin's "
-                "dataset. Not all models are covered — please try again "
-                "in a few weeks. No charge has been applied."
+                "No factory options are on file for this VIN yet. Not all models are covered; try again in a few "
+                "weeks. Nothing was charged."
             ),
         }
 
     veh = (raw.get("data") or {}).get("vehicle")
     if not isinstance(veh, dict) or not veh.get("vin"):
+        logger.warning("outvin: empty payload for VIN %s", vin)
         return {
             "status": "not_found",
-            "error": "Outvin returned an empty payload for this VIN.",
+            "error": "No factory options are on file for this VIN. Nothing was charged.",
         }
 
     try:
         normalised = _normalise_datacard(raw)
-    except Exception as e:
+    except Exception:
         logger.exception("outvin: normalise failed for VIN %s", vin)
-        return {"status": "error", "error": f"Could not parse Outvin response: {e}"}
+        return {"status": "error", "error": UNAVAILABLE}
 
     logger.info(
         "outvin: decoded VIN=%s make=%s model=%s options=%d/%d (%d requests remaining)",

@@ -15,7 +15,8 @@ const mockAuth = { login: jest.fn<any>(), passkeyLogin: jest.fn<any>(), finishSi
 
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
-jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
+const mockApi = jest.fn<any>();
+jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a) }));
 jest.mock("@/src/redesign/fonts", () => ({
   ...jest.requireActual<object>("@/src/redesign/fonts"),
   useRedesignAssets: () => true,
@@ -54,7 +55,7 @@ describe("redesigned sign-in", () => {
     await act(async () => { tap("login-submit-button"); tap("login-submit-button"); }); // before the button re-renders disabled
     expect(mockAuth.login).toHaveBeenCalledTimes(1);
     await finish();
-    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled(); // signed in: the root layout navigates (#337)
   });
 
   test("the passkey can't start while a password sign-in is in flight", async () => {
@@ -85,5 +86,24 @@ describe("redesigned sign-in", () => {
     await finish();
     expect(await screen.findByTestId("second-step")).toBeTruthy();
     expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  test("the code step, in the redesign's look, says why a code failed and then signs in (#396)", async () => {
+    const finish = pendingLogin({ method: "totp", ticket: "t1" });
+    await fill();
+    await act(async () => { enter(); });
+    await finish();
+    await screen.findByTestId("second-step");
+    expect(screen.getByLabelText("Authenticator or recovery code")).toBeTruthy();
+    mockApi.mockRejectedValueOnce(new Error("That code didn't work."));
+    await fireEvent.changeText(screen.getByTestId("mfa-code-input"), "000000");
+    await act(async () => { tap("mfa-submit"); });
+    expect((await screen.findByTestId("mfa-error")).props.accessibilityRole).toBe("alert");
+    mockApi.mockResolvedValueOnce({ token: "s1", user: { id: "adm" } });
+    await fireEvent.changeText(screen.getByTestId("mfa-code-input"), "123456");
+    expect(screen.queryByTestId("mfa-error")).toBeNull();
+    await act(async () => { tap("mfa-submit"); });
+    expect(mockApi).toHaveBeenLastCalledWith("/api/auth/mfa/verify", { method: "POST", body: JSON.stringify({ ticket: "t1", code: "123456" }) });
+    expect(mockAuth.finishSignIn).toHaveBeenCalledWith({ token: "s1", user: { id: "adm" } });
   });
 });

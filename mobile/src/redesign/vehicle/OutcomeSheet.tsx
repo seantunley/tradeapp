@@ -42,6 +42,11 @@ export function OutcomeSheet({ o, visible, onClose }: { o: Outcome; visible: boo
             {choice("No deal", "It didn't trade.", () => { o.setDraft({ outcome: "nodeal" }); setStep("reason"); }, "sheet-nodeal")}
           </>
         ) : null}
+        {(step === "buyer" || step === "price") && o.stale ? ( // the cover picked closed, changed or expired (#443)
+          <Text testID="sheet-buyer-stale" style={[s.text13, { color: t.warning }]}>
+            The cover you picked is no longer open or has changed. Choose again.
+          </Text>
+        ) : null}
         {step === "buyer"
           ? o.options.map((b) => (
             <Pressable key={b.key} testID={`sheet-buyer-${b.key}`} onPress={() => { o.setDraft({ buyer: b.key, final: null }); setStep("price"); }}

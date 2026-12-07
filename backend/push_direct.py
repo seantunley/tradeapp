@@ -92,6 +92,23 @@ def _apns_jwt() -> str | None:
     return _apns["token"]
 
 
+# Android paints the status-bar icon as a white silhouette (the app's notification-icon.png, app.json); the colour
+# goes on the accent and, for the full-colour logo, the notification's image: shown as a thumbnail beside the text,
+# larger when expanded. FCM has no large-icon field. The image must be a public https URL (the Vercel address sits
+# behind its sign-in, so it is a setting of its own); unset, notifications carry no image.
+ANDROID_ACCENT = "#B0F800"
+
+
+def _push_image_url() -> str | None:
+    url = (os.environ.get("PUSH_IMAGE_URL") or "").strip()
+    return url if url.startswith("https://") and len(url) <= 500 else None
+
+
+def _android(image: str | None) -> dict:
+    notification = {"color": ANDROID_ACCENT, **({"image": image} if image else {})}
+    return {"priority": "high", "notification": notification}
+
+
 async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | str | None:
     auth = await asyncio.to_thread(_fcm_token)
     if not auth:
@@ -102,17 +119,17 @@ async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str
         "token": token,
         "notification": {"title": title, "body": body},
         "data": {k: str(v) for k, v in {**data, "title": title, "message": body, "body": json.dumps(data)}.items()},
-        "android": {"priority": "high"},
+        "android": _android(_push_image_url()),
     }}
     r = await client.post(f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
                           headers={"Authorization": f"Bearer {access}"}, json=payload)
     if r.status_code in (404, 410) or (r.status_code == 400 and "registration token" in r.text.lower()):
         return False  # token no longer valid
     if _transient(r.status_code):
-        logger.warning("FCM send to retry: %s %s", r.status_code, r.text[:200])
+        logger.warning("FCM send to retry: %s %s", r.status_code, _reason(r))
         return "retry"
     if r.status_code >= 400:
-        logger.warning("FCM send refused: %s %s", r.status_code, r.text[:200])
+        logger.warning("FCM send refused: %s %s", r.status_code, _reason(r))
         return "refused"
     return True
 
@@ -133,10 +150,10 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
     if r.status_code == 410 or (r.status_code == 400 and "BadDeviceToken" in r.text):
         return False
     if _transient(r.status_code):
-        logger.warning("APNs send to retry: %s %s", r.status_code, r.text[:200])
+        logger.warning("APNs send to retry: %s %s", r.status_code, _reason(r))
         return "retry"
     if r.status_code >= 400:
-        logger.warning("APNs send refused: %s %s", r.status_code, r.text[:200])
+        logger.warning("APNs send refused: %s %s", r.status_code, _reason(r))
         return "refused"
     return True
 
@@ -144,6 +161,34 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
 def _transient(status: int) -> bool:
     """Worth trying again later: the provider is throttling us or failing itself (#231)."""
     return status == 429 or status >= 500
+
+
+# The error codes the providers document: APNs `reason` and FCM `error.status`. Anything else is logged as "unknown",
+# so nothing the provider sends (a value, a newline) reaches the log as it is (DS-03).
+_APNS_REASONS = frozenset((
+    "BadCollapseId", "BadDeviceToken", "BadExpirationDate", "BadMessageId", "BadPriority", "BadTopic",
+    "DeviceTokenNotForTopic", "DuplicateHeaders", "IdleTimeout", "InvalidPushType", "MissingDeviceToken",
+    "MissingTopic", "PayloadEmpty", "TopicDisallowed", "BadCertificate", "BadCertificateEnvironment",
+    "ExpiredProviderToken", "Forbidden", "InvalidProviderToken", "MissingProviderToken", "UnrelatedKeyIdInToken",
+    "BadPath", "MethodNotAllowed", "ExpiredToken", "Unregistered", "PayloadTooLarge", "TooManyProviderTokenUpdates",
+    "TooManyRequests", "InternalServerError", "ServiceUnavailable", "Shutdown"))
+_FCM_STATUSES = frozenset((
+    "INVALID_ARGUMENT", "UNREGISTERED", "SENDER_ID_MISMATCH", "QUOTA_EXCEEDED", "UNAVAILABLE", "INTERNAL",
+    "THIRD_PARTY_AUTH_ERROR", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED"))
+
+
+def _reason(r: httpx.Response) -> str:
+    """The provider's documented error code (APNs `reason`, FCM `error.status`), "unknown" for anything else, and
+    never the body it came in (DS-03)."""
+    try:
+        j = r.json()
+        error = j.get("error")
+        code = j.get("reason") or (error.get("status") if isinstance(error, dict) else None)
+    except Exception:  # silent-ok: no JSON body, the status is logged alone
+        return ""
+    if code is None:
+        return ""
+    return code if isinstance(code, str) and code in _APNS_REASONS | _FCM_STATUSES else "unknown"
 
 
 # A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets

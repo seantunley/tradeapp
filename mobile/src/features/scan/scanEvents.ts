@@ -30,7 +30,9 @@ const validStream = (s: unknown): s is string => {
   return !!m && [m[1], m[2]].every((v) => Number(v) >= 1 && Number(v) <= 8192);
 };
 
-export function recordScan(e: ScanEvent): void {
+/** `generation`: the session generation the scan happened under (src/context/authGeneration.ts); apiFetch refuses
+ * to send it under any other, even one that begins while the credentials are being read. */
+export function recordScan(e: ScanEvent, { generation }: { generation?: number } = {}): void {
   try {
     const web = Platform.OS !== "ios" && Platform.OS !== "android";
     const ms = e.ms_to_result;
@@ -41,7 +43,7 @@ export function recordScan(e: ScanEvent): void {
       browser: web ? browserFamily(typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "") : null,
       stream: validStream(e.stream) ? e.stream : null,
     };
-    apiFetch("/api/scan-events", { method: "POST", body: JSON.stringify(body) }).catch(() => {});
+    apiFetch("/api/scan-events", { method: "POST", body: JSON.stringify(body), generation }).catch(() => {});
   } catch {
     /* measurement never gets in the way of a scan */
   }

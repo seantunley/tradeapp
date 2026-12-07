@@ -120,7 +120,7 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
                   <Text style={styles.docBtnSubtitle}>
                     {sub.status === "priced"
                       ? "Includes offer, condition, tyre estimate & any purchased reports"
-                      : "Snapshot of your submission — offer will be added once TradeAPP prices the vehicle"}
+                      : "Snapshot of your submission (no valuation yet)"}
                   </Text>
                 </View>
               </View>

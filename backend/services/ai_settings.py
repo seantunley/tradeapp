@@ -18,13 +18,12 @@ One document, `ai_settings` / id "ai":
     chatgpt_login   a sign-in in progress, bound to the admin and session that started it
     revoke_backlog  sign-ins replaced or disconnected but not yet confirmed revoked at OpenAI (encrypted)
 
-THE SUBSCRIPTION SERVES ONLY ITS OWNER, AND IS FOR TESTING. OpenAI's Sign in with ChatGPT terms bar one person's
-subscription from serving other users' requests. So with provider "chatgpt", only the admin who connected it has
-their own AI requests answered on it; everyone else's stay on the API key (llm_compat), and the cockpit says whose
-account it serves. The commercial service runs on the API key: the mode is refused there (APP_ENV=production and
-APP_STAGE=production) whatever the setting says, and on elsewhere, including the hosted development server
-(APP_STAGE=development), unless AI_CHATGPT_SUBSCRIPTION is set off. Switched off, the owner's own requests are refused plainly, never moved to
-another provider.
+THE SUBSCRIPTION IS FOR TESTING. Where it is allowed (local runs and the hosted development server, APP_STAGE=
+development, unless AI_CHATGPT_SUBSCRIPTION is set off), provider "chatgpt" answers every user's AI requests on the
+connecting admin's plan, so the owner can test every screen (owner's decision, 5 December 2026; personal-use terms
+are the owner's call). The commercial service runs on the API key: the mode is refused there (APP_ENV=production and
+APP_STAGE=production) whatever the setting says. Switched off, the connecting admin's requests are refused plainly,
+never moved to another provider, and everyone else's use the API key.
 
 Tokens are encrypted with AI_TOKEN_ENCRYPTION_KEY: one Fernet key, or several separated by commas to rotate (the
 first encrypts, any decrypts). Production refuses to store a sign-in without it; development and tests fall back
@@ -163,14 +162,18 @@ def model_ids(provider: str) -> list[str]:
 
 
 async def check_deployment() -> Optional[str]:
-    """At startup: in production the provider must be the API key. A settings document carried over from a test
-    database with "chatgpt" chosen would refuse its owner's requests, so say so loudly (cockpit > AI fixes it)."""
+    """At startup: on the commercial service the provider must be the API key. A settings document carried over
+    from a test database with "chatgpt" chosen would refuse its owner's requests, so say so loudly (cockpit > AI fixes
+    it). The hosted development server (APP_STAGE=development) may use the subscription: it is allowed there
+    (subscription_enabled) and serves every user, so it is no fault."""
     if not config.IS_PRODUCTION:
         return None
     doc = await load()
     if doc["provider"] == "chatgpt":
-        return ("AI provider is set to the ChatGPT subscription, which production refuses: choose the OpenAI API key "
-                "in cockpit > AI.")
+        # Allowed here, it serves every user (llm_compat): nothing missing. Refused here: say so.
+        return None if subscription_enabled() else (
+            "AI provider is set to the ChatGPT subscription, which production refuses: choose the OpenAI API key "
+            "in cockpit > AI.")
     if doc["provider"] == "anthropic_api":
         if not ((doc.get("anthropic") or {}).get("api_key_enc") or os.environ.get("ANTHROPIC_API_KEY")):
             return "AI provider is Claude but no Anthropic API key is loaded: load one in cockpit > AI."

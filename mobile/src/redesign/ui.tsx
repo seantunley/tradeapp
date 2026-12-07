@@ -2,7 +2,8 @@
  * The design system's pieces (prototype _ds/styles.css with the handoff's overrides), measured from the prototype:
  * tag 23.05 high, button 32.39, card radius 12, inputs square. Hover: primary → accent-pressed, secondary → 7% tint.
  */
-import React from "react";
+import React, { useState } from "react";
+import { Eye, EyeOff } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 
 import { body, heading } from "./fonts";
@@ -102,6 +103,25 @@ export function Field(props: TextInputProps & { style?: StyleProp<TextStyle> }) 
       {...props}
       style={[body(400), s.input, { backgroundColor: t.surface, borderColor: t.divider, color: t.text }, props.style]}
     />
+  );
+}
+
+/** A password Field with an eye button: hidden until the person chooses to see what they typed. The crossed-out eye
+ *  hides it again. */
+export function PasswordField({ testID, style, ...props }: TextInputProps & { style?: StyleProp<TextStyle> }) {
+  const t = useTokens();
+  const [shown, setShown] = useState(false);
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <View style={{ justifyContent: "center" }}>
+      <Field autoCapitalize="none" autoCorrect={false} {...props} secureTextEntry={!shown} testID={testID}
+        style={[style, { paddingRight: 48 }]} />
+      <Pressable onPress={() => setShown((v) => !v)} hitSlop={10} accessibilityRole="button"
+        accessibilityLabel={shown ? "Hide password" : "Show password"} testID={testID ? `${testID}-toggle` : undefined}
+        style={{ position: "absolute", right: 10, padding: 6 }}>
+        <Icon size={20} color={t.muted} />
+      </Pressable>
+    </View>
   );
 }
 

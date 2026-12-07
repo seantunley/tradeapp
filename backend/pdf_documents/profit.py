@@ -250,7 +250,7 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
 
     now_str = datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
     story.append(Paragraph(
-        f"Generated {now_str} · TradeAPP · Confidential — for the "
+        f"Issued {now_str} · TradeAPP · Confidential — for the "
         "submitting dealership and TradeAPP admin only.",
         muted,
     ))
