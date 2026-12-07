@@ -47,7 +47,7 @@ def test_a_wrong_vin_does_not_move_forward(monkeypatch):
         await db.submissions.insert_one({"id": "bad-vin", "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
                                          "vin": "ABC-123", "make_name": "VW", "created_at": RECENT})
         r["paid"] = ((await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": "bad-vin"})).status_code,
-                     (await api.post("/api/submissions/bad-vin/reports", headers=a, json={"type": "vin_history"})).status_code,
+                     (await api.post("/api/submissions/bad-vin/reports", headers=a, json={"type": "kredo_vin_history"})).status_code,
                      await db.report_orders.count_documents({"submission_id": "bad-vin"}), called)
         return r
 
