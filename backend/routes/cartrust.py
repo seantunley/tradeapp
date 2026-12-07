@@ -20,12 +20,12 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import _derive_ownership_status, _derive_ownership_summary, _pdf_extract_ownership_summary
+from services.cartrust_ownership import derive_bounded, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
 from core import field_crypto
-from services.cartrust_store import MAX_PDF_BYTES, seal_payload, seal_pdf, seal_summary, trimmed_ack
+from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, seal_pdf, trimmed_ack
 from core.auth import get_current_user, get_user_flexible
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view
@@ -651,7 +651,11 @@ def _content_refresh(fields: dict, ownership_status: str, prefix: str) -> dict:
     taken away: an empty or unreadable ownership section doesn't replace the stored one."""
     if ownership_status == "populated":
         return fields
-    return {k: v for k, v in fields.items() if not k.startswith(prefix + "ownership_")}
+    kept = {k: v for k, v in fields.items() if not k.startswith(prefix + "ownership_")}
+    # The new content isn't derived here: the report is unstamped, so the status poll and the background worker
+    # derive it from what is now stored (#473 re-review).
+    kept[prefix + "ownership_derivation"] = None
+    return kept
 
 
 @router.post("/kredo/cartrust/callback")
@@ -892,45 +896,20 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         set_updates["reports.kredo_cartrust.pdf_b64"] = seal_pdf(fetched["pdf_b64"], field_crypto.CARTRUST_PDF)
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
 
-    # Compute an at-a-glance ownership_status derived from the callback
-    # payload so the mobile app doesn't need to walk the whole cartrust
-    # JSON on every render. Kredo returns literal `"No Record Found"`
-    # strings for every ownership field when their downstream data feed
-    # has nothing on the VIN (verified on FB-000155 & FB-000156). We
-    # surface this as `pending` on the report so the UI can show a
-    # small "ownership pending" banner, and flip to `populated` on any
-    # subsequent callback that carries a real value.
-    ownership_status = _derive_ownership_status(payload)
-    set_updates["reports.kredo_cartrust.ownership_status"] = ownership_status
-    set_updates["reports.kredo_cartrust.last_callback_at"] = now
+    # Ownership at a glance (#467, #473 review): the PDF's confirmed owner rows, else the callback JSON; "no_record"
+    # only when that is authoritative, "unknown" when the evidence couldn't be read. Stamped with the derivation's
+    # version and source, so it isn't derived again from the same data. A later callback with owners replaces it
+    # (_content_refresh writes ownership only when populated).
+    # Derived from the content as kept, through the same bounded admission as every derivation (#473 re-review):
+    # busy or slow, the report is left unstamped and the status poll or the background worker derives it.
+    pdf_b64 = (fetched or {}).get("pdf_b64")
+    derived = await derive_bounded(f"callback:{sub_id or vin_order_id}", lambda: (
+        payload_content(kept), _base64.b64decode(pdf_b64) if pdf_b64 else None))
+    ownership_status = derived[0] if derived else None
 
-    # Owner-history peek — surfaced inline on the CarTrust card once the
-    # NaTIS query resolves. Best-effort; JSON first, PDF fallback if the
-    # JSON block came back empty but the PDF text has the data.
-    if ownership_status == "populated":
-        summary = _derive_ownership_summary(payload)
-        # If the JSON-derived summary is thin (count/date/timeline), try
-        # the PDF as a fallback. Kredo generally only publishes the full
-        # ownership timeline inside the PDF.
-        needs_pdf = (
-            summary.get("count") is None
-            or summary.get("last_change") is None
-            or not summary.get("timeline")
-        )
-        if needs_pdf and fetched and fetched.get("pdf_b64"):
-            try:
-                pdf_summary = await asyncio.to_thread(_pdf_extract_ownership_summary, 
-                    _base64.b64decode(fetched["pdf_b64"])
-                )
-                if summary.get("count") is None and pdf_summary.get("count"):
-                    summary["count"] = pdf_summary["count"]
-                if summary.get("last_change") is None and pdf_summary.get("last_change"):
-                    summary["last_change"] = pdf_summary["last_change"]
-                if not summary.get("timeline") and pdf_summary.get("timeline"):
-                    summary["timeline"] = pdf_summary["timeline"]
-            except Exception:
-                logger.exception("cartrust callback: PDF ownership summary scan failed")
-        set_updates["reports.kredo_cartrust.ownership_summary"] = seal_summary(summary)  # owners' names: sealed
+    ownership = ownership_fields(*derived[:2], None, derived[2]) if derived else {"ownership_derivation": None}
+    set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
+    set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
     applied = 0
     async with docstore.transaction(db):  # state, content and the delivery's "applied" commit together or not at all
@@ -947,14 +926,13 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
         if vin_order_id:
             completed_ok = bool(fetched)
+            order_pdf = seal_pdf((fetched or {}).get("pdf_b64"), field_crypto.CARTRUST_PDF)
             result_data = {
                 "callback_payload": kept,
-                "pdf_b64": seal_pdf((fetched or {}).get("pdf_b64"), field_crypto.CARTRUST_PDF),
+                "pdf_b64": order_pdf,
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
-                "ownership_status": ownership_status,
+                **ownership,
             }
-            if ownership_status == "populated" and "reports.kredo_cartrust.ownership_summary" in set_updates:
-                result_data["ownership_summary"] = set_updates["reports.kredo_cartrust.ownership_summary"]
             # Status and completion date are set once, on first completion; a report arriving after its order
             # expired is still delivered.
             once = {"status": "completed" if completed_ok else "failed", "completed_at": now}
@@ -973,6 +951,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             if certificate_may_pass:
                 await _certificate_pending(delivery, certificate_target)
 
+    if applied:
+        await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:
@@ -980,6 +960,25 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                        "(sub=%s order=%s)", sub_id, vin_order_id)
         return {"ok": True, "matched": True, "ignored": True}
     return {"ok": True, "matched": True, "status": "completed", "ownership_status": ownership_status}
+
+
+async def _ask_for_derivation_if_unstamped(sub_id: Optional[str], vin_order_id: Optional[str]) -> None:
+    """After the commit (#473 re-review): a completed report left unstamped (a busy derivation, or a refresh not
+    derived inline) has the background worker derive it. Asked after the commit, so the worker's scan sees it."""
+    unstamped = False
+    if sub_id:
+        s = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust.status": 1,
+                                                          "reports.kredo_cartrust.ownership_derivation": 1}) or {}
+        r = (s.get("reports") or {}).get("kredo_cartrust") or {}
+        unstamped = r.get("status") == "completed" and not r.get("ownership_derivation")
+    if vin_order_id and not unstamped:
+        o = await db.vin_report_orders.find_one({"id": vin_order_id}, {"_id": 0, "status": 1,
+                                                                       "result_data.ownership_derivation": 1}) or {}
+        unstamped = o.get("status") == "completed" and not (o.get("result_data") or {}).get("ownership_derivation")
+    if unstamped:
+        from core.startup import _BACKGROUND
+        from routes.cartrust_reports import start_ownership_rederive
+        start_ownership_rederive(_BACKGROUND)
 
 
 # ---- The certificate (#471) ----

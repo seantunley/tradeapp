@@ -1,149 +1,312 @@
 """Ownership history from CarTrust results: whether the vendor PDF or JSON has owner rows, the ownership status and the owner timeline."""
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json as _json
 import re
+import threading
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from core.config import logger
-from services.cartrust_store import MAX_PDF_BYTES, payload_content  # noqa: F401  (MAX_PDF_BYTES: one source)
+from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_summary
 
 
 # ---------------------------------------------------------------------------
 # Ownership-status helpers
 # ---------------------------------------------------------------------------
 
-_OWNERSHIP_KEYS = (
-    "OwnerID", "OwnerInitials", "OwnerSurname", "OwnerNationality",
-    "PreviousOwnerID", "PreviousOwnerDate",
-)
-
-
 _OWNERSHIP_EMPTY_MARKERS = {
     "no record found", "", "n/a", "na", "none", "null", "—", "-", "unknown",
 }
 
 
-def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
-    """Aug 2026 — some Kredo callbacks land with an empty ownership
-    block ("No Record Found" everywhere) but the actual owner
-    history is populated inside the delivered PDF. This scanner
-    extracts the PDF text and looks for markers that mean "we have
-    a populated Ownership History section", so we can flip
-    ownership_status → populated even when the JSON schema stayed
-    stale.
+OWNERSHIP_DERIVATION_VERSION = 3  # bump to derive every stored report again (start-up worker, status poll)
+MAX_OWNERS = 50  # owner rows kept from the PDF; more makes the read partial (the count is "at least")
+# One owner row in the vendor PDF's ownership table: anything before the status is the owner (a name, possibly an
+# ID cell or the vendor's [HIDDEN] marker, which are dropped), then CURRENT|PREVIOUS OWNER and a dd/mm/yyyy date.
+_PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
+                            re.I)
 
-    Never raises — bad PDF just returns False so we fall back to
-    the JSON-only derivation.
-    """
+
+def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
+    """The vendor PDF's owner rows, read once and bounded (#473 review): at most MAX_PDF_BYTES, MAX_PAGES pages and
+    MAX_PAGE_CHARS per page. ``outcome``: ``absent`` (no PDF), ``complete`` (every page read), ``partial`` (some
+    pages held no text, were too dense, or lay past MAX_PAGES) or ``unreadable`` (corrupt, truncated, scanned, too
+    big). ``rows``: confirmed owner rows {name, kind, date_iso}, one per owner (the same name, status and date
+    once), never a heading alone. Never raises."""
+    if pdf_bytes is None:
+        return {"outcome": "absent", "rows": []}
+    if not pdf_bytes or len(pdf_bytes) > MAX_PDF_BYTES:
+        return {"outcome": "unreadable", "rows": []}
+    rows: list[dict[str, Any]] = []
+    seen: set = set()
+    read = unread = 0
     try:
-        import pdfplumber  # local import — pdfplumber is heavy
         import io as _io
+        import pdfplumber  # local import: pdfplumber is heavy
         with pdfplumber.open(_io.BytesIO(pdf_bytes)) as pdf:
-            text_parts = []
-            for page in pdf.pages[:10]:  # generous — most reports are 4-6 pages
+            pages = pdf.pages
+            more = len(pages) > MAX_PAGES
+            for page in pages[:MAX_PAGES]:
                 try:
-                    t = page.extract_text() or ""
-                    text_parts.append(t)
-                except Exception:
-                    logger.warning("CarTrust PDF: could not read a page's text; ownership rows on it are missed", exc_info=True)
+                    text = page.extract_text() or ""
+                except Exception:  # noqa: BLE001
+                    text = ""
+                if not text.strip() or len(text) > MAX_PAGE_CHARS:
+                    unread += 1
                     continue
-            text = "\n".join(text_parts)
-    except Exception:
-        logger.warning("_pdf_has_ownership_rows: handled failure, continuing with: return False", exc_info=True)
-        return False
-    if not text:
-        return False
-    upper = text.upper()
-    # Kredo's PDF-only ownership section is rendered as a table with
-    # these distinctive headings. Presence of any of these strongly
-    # indicates the report carries populated owner data.
-    signals = (
-        "OWNERSHIP HISTORY",
-        "OWNERSHIP TYPE",
-        "OWNERSHIP STATUS",
-        "TITLE_HOLDER",
-        "CURRENT OWNER",
-        "PREVIOUS OWNER",
-    )
-    hits = sum(1 for s in signals if s in upper)
-    return hits >= 2  # two independent markers to avoid false positives
+                read += 1
+                for line in text.splitlines():
+                    m = _PDF_OWNER_ROW.match(line)
+                    if not m:
+                        continue
+                    name = " ".join(t for t in m.group("lead").split()
+                                    if t.strip("[]").upper() != "HIDDEN" and not any(c.isdigit() for c in t))
+                    iso = _parse_ownership_date(m.group("date"))
+                    row = {"name": name or None, "kind": m.group("kind").lower(),
+                           "date_iso": iso if iso and iso >= "1980" else None}
+                    key = (name.upper(), row["kind"], row["date_iso"])
+                    if key not in seen:
+                        seen.add(key)
+                        rows.append(row)
+    except Exception:  # noqa: BLE001
+        logger.warning("CarTrust PDF: the owner rows could not be read", exc_info=True)
+        return {"outcome": "unreadable", "rows": []}
+    if not read:
+        return {"outcome": "unreadable", "rows": []}
+    # More owners than kept (MAX_OWNERS) is a partial read too: the count says "at least" (#473 re-review).
+    return {"outcome": "partial" if unread or more or len(rows) > MAX_OWNERS else "complete", "rows": rows[:MAX_OWNERS]}
+
+
+def _summary_from_rows(rows: list[dict[str, Any]], complete: bool) -> dict[str, Any]:
+    """count, last_change and the timeline (newest first) from the same rows, so the count never disagrees with the
+    owners listed. ``complete`` False: the PDF was read in part, so there may be more owners."""
+    today = datetime.now().date().isoformat()
+    timeline = sorted(rows, key=lambda r: r.get("date_iso") or "", reverse=True)
+    past = [r["date_iso"] for r in timeline if r.get("date_iso") and r["date_iso"] <= today]
+    return {"count": len(timeline), "last_change": max(past) if past else None, "timeline": timeline,
+            "complete": complete}
+
+
+def derive_ownership(callback_payload: dict[str, Any], pdf_bytes: Optional[bytes]) -> tuple[str, Optional[dict]]:
+    """A completed report's ownership (#467, #473 review): ``(status, summary)``, the one derivation the callback,
+    the status poll and the start-up worker use.
+
+    - Owner rows in the PDF: ``populated``, the summary (count, last change, timeline) from those rows. Kredo often
+      leaves its JSON ownership block all "No Record Found" while its PDF carries the owners (TA-000001: nine).
+    - Owners in the JSON only: ``populated``, the JSON's summary (no timeline).
+    - ``no_record`` only when it is authoritative: the JSON block says "No Record Found" and the PDF was read in
+      full (or there is none) with no owner rows.
+    - Otherwise ``unknown``: no ownership block, or a PDF that couldn't be read in full (scanned, corrupt,
+      truncated, too long). Never ``pending``, and never "no record" from evidence that couldn't be read.
+    Never raises."""
+    cb = callback_payload or {}
+    json_status = _derive_ownership_status(cb)
+    pdf = read_pdf_owners(pdf_bytes)
+    if pdf["rows"]:
+        return "populated", _summary_from_rows(pdf["rows"], pdf["outcome"] == "complete")
+    if json_status == "populated":
+        return "populated", {**_derive_ownership_summary(cb), "timeline": [], "complete": pdf["outcome"] == "complete"}
+    if json_status == "pending" and pdf["outcome"] in ("complete", "absent"):
+        return "no_record", None
+    return "unknown", None
+
+
+def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
+    """What a derivation read (#473 re-review): the callback's content as opened (every key: cartrust_json,
+    cartrustJson or an inline datacard) and the PDF's bytes. The same content sealed again has the same
+    fingerprint."""
+    h = hashlib.sha256(_json.dumps(content if isinstance(content, dict) else {}, sort_keys=True, default=str)
+                       .encode("utf-8"))
+    # No PDF, an unreadable one (b"") and its bytes fingerprint apart: a change between them is a new source.
+    h.update(b"\x00none" if pdf is None else b"\x01" + hashlib.sha256(pdf).digest())
+    return h.hexdigest()[:32]
+
+
+def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str) -> dict[str, Any]:
+    """The fields a derivation writes (unprefixed), stamped with its version and the full content it read (source:
+    source_fingerprint of the opened callback and PDF). ``populated`` writes its summary, sealed (#466); an authoritative
+    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); ``unchanged`` (the same
+    content, sealed again) writes the stamp only."""
+    fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source}}
+    if status == "populated":
+        fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
+    elif status == "no_record":
+        fields.update(ownership_status="no_record", ownership_summary=None)
+    elif status == "unknown" and existing_status != "populated":
+        # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
+        fields["ownership_status"] = "unknown"
+    return fields
+
+
+def needs_ownership(report: dict) -> bool:
+    """A completed report never derived by this version (unstamped, or an older version): it is derived in full. A
+    stamped one is still verified (derive_bounded with its known source: the content is opened and fingerprinted in
+    full in the derivation slot, so corruption or a decryption failure is seen) but not parsed again."""
+    stamp = report.get("ownership_derivation") or {}
+    return report.get("status") == "completed" and stamp.get("v") != OWNERSHIP_DERIVATION_VERSION
+
+
+# Derivations at once, in worker threads, beside the report renders: one per report (singleflight), the slot held
+# until the worker really ends (#404's pattern). Every caller goes through derive_bounded: the callback, the status
+# poll and the start-up worker (#473 re-review).
+DERIVE_SLOTS = 1
+DERIVE_TIMEOUT_S = 45
+_derive_slots = threading.BoundedSemaphore(DERIVE_SLOTS)
+_deriving: set = set()
+
+
+async def derive_bounded(key: str, load: Callable[[], tuple], known_source: Optional[str] = None) -> Optional[tuple]:
+    """``(status, summary, source)`` for one report: ``load()`` (run in the worker) opens its content and PDF; when
+    their fingerprint equals ``known_source`` nothing is parsed and the status is ``unchanged``. None when another
+    derivation of this report runs, every slot is busy, or it passes DERIVE_TIMEOUT_S: the caller derives later."""
+    if key in _deriving or not _derive_slots.acquire(blocking=False):
+        return None
+    _deriving.add(key)
+
+    def work():
+        try:
+            content, pdf = load()
+            source = source_fingerprint(content, pdf)
+            if known_source is not None and source == known_source:
+                return "unchanged", None, source
+            return (*derive_ownership(content, pdf), source)
+        finally:
+            _derive_slots.release()
+    try:
+        fut = asyncio.get_running_loop().run_in_executor(None, work)
+    except BaseException:
+        _derive_slots.release()
+        _deriving.discard(key)
+        raise
+    fut.add_done_callback(lambda f: (_deriving.discard(key), f.cancelled() or f.exception()))
+    try:
+        return await asyncio.wait_for(asyncio.shield(fut), DERIVE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        logger.warning("cartrust: ownership derivation passed %ss; it keeps its slot until it ends", DERIVE_TIMEOUT_S)
+        return None
+
+
+def _pdf_has_ownership_rows(pdf_bytes: bytes) -> bool:
+    """Owner rows in the PDF (read_pdf_owners: confirmed rows, not headings)."""
+    return bool(read_pdf_owners(pdf_bytes)["rows"])
+
+
+def _key(k: Any) -> str:
+    return str(k).lower().replace("_", "")
+
+
+# The owner fields Kredo's callbacks use, as a closed list (#473 re-review): after an optional Owner / PreviousOwner /
+# PreviousOwner2 prefix, a name field or a date field. Anything else (sourceName, reportFileName, a nationality, a
+# timestamp) is never owner evidence.
+_NAME_FIELDS = frozenset({"surname", "initials", "initial", "name", "firstname", "firstnames", "fullname", "lastname",
+                          "names"})
+_DATE_FIELDS = frozenset({"date", "ownerdate", "ownershipdate", "changedate", "ownershipchangedate", "transferdate",
+                          "dateofchange", "dateofownership"})
+_ID_FIELDS = frozenset({"id", "idnumber", "idno"})
+_OWNER_PREFIX = re.compile(r"(previous)?owner(\d*)(.*)")
+
+
+def _owner_key(k: Any) -> tuple[Optional[str], tuple]:
+    """(kind, owner) for an ownership key: kind "name", "date" or "id" (None for anything else); owner the prefix it
+    belongs to (previous or current, and its number), (False, "") without one."""
+    kk = _key(k)
+    if kk in _DATE_FIELDS:  # OwnershipChangeDate, TransferDate: about the current change
+        return "date", (False, "")
+    m = _OWNER_PREFIX.fullmatch(kk)
+    field, owner = (m.group(3), (bool(m.group(1)), m.group(2))) if m else (kk, (False, ""))
+    if field in _NAME_FIELDS:
+        return "name", owner
+    if field in _DATE_FIELDS:
+        return "date", owner
+    if field in _ID_FIELDS:
+        return "id", owner
+    return None, owner
+
+
+def _evidence(k: Any, v: Any) -> bool:
+    """A real owner field: a name field holding non-empty text (not a "no record" marker), or a date field holding a
+    valid date. Booleans, numbers and malformed dates are not evidence."""
+    kind, _owner = _owner_key(k)
+    if kind == "name":
+        return isinstance(v, str) and v.strip().lower() not in _OWNERSHIP_EMPTY_MARKERS
+    if kind == "date":
+        return isinstance(v, str) and _parse_ownership_date(v) is not None
+    return False
+
+
+def _absence_key(k: Any) -> bool:
+    """A key that, read "No Record Found", says there is no owner: a name, date or owner-ID field."""
+    return _owner_key(k)[0] is not None
+
+
+def _ownership_block(callback_payload: Any) -> Any:
+    """The callback's ownership block (a dict, or a list of owners), from cartrust_json, cartrustJson or a datacard
+    inline at the top level; None when there is none. The one place the status and the count both read."""
+    data = payload_content(callback_payload)  # stored sealed (#466)
+    ct_raw = data.get("cartrust_json") or data.get("cartrustJson")
+    if isinstance(ct_raw, str):
+        data = _json.loads(ct_raw)
+    elif ct_raw is not None:
+        data = ct_raw
+    found = None
+
+    def _find(o, depth: int = 0):
+        nonlocal found
+        if depth > 3 or found is not None:
+            return
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if isinstance(k, str) and k.lower() in ("ownership", "owner_history", "owners",
+                                                        "ownershiphistory", "previousowners"):
+                    if isinstance(v, (dict, list)):
+                        found = v
+                        return
+                _find(v, depth + 1)
+        elif isinstance(o, list):
+            for x in o[:20]:
+                _find(x, depth + 1)
+    _find(data)
+    return found
+
+
+def _block_items(block: Any) -> list[dict]:
+    return [i for i in (block if isinstance(block, list) else [block])[:200] if isinstance(i, dict)]
+
+
+def _block_owners(block: Any) -> set:
+    """The owners an ownership block shows, by the evidence rule (_evidence): a list holds one owner per item with
+    distinct evidence; a dict names owners by key prefix (Owner…, PreviousOwner…, PreviousOwner2_…), one owner per
+    prefix with evidence. Values nested deeper are not read."""
+    owners: set = set()
+    if isinstance(block, list):
+        for item in _block_items(block):
+            who = tuple(sorted((_key(k), str(v).strip().upper()) for k, v in item.items() if _evidence(k, v)))
+            if who:
+                owners.add(who)
+    elif isinstance(block, dict):
+        owners = {_owner_key(k)[1] for k, v in block.items() if _evidence(k, v)}
+    return owners
 
 
 def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
-    """Peek into a Kredo cartrust callback and decide whether the
-    ownership section actually contains real data.
-
-    Returns one of:
-      * ``"populated"`` — at least one ownership field has a real value
-      * ``"pending"``   — every ownership field is either missing or a
-        recognised empty marker (``"No Record Found"``, ``"N/A"``, …)
-      * ``"unknown"``   — we couldn't locate an ownership block at all
-        (schema drift, or the callback JSON was not the datacard shape)
-
-    Never raises — defensive by design because it runs on the webhook
-    hot path.
-    """
+    """The callback JSON's own verdict on ownership (#473 reviews): ``populated`` when the block shows an owner by
+    the same rule the count uses (_block_owners); ``pending`` (an explicit, authoritative absence) only when owner
+    fields are there (_absence_key) and every one reads "No Record Found"; otherwise ``unknown``. Never raises."""
     try:
-        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
-        ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
-        if ct_raw is None:
-            # Some Kredo payloads inline the datacard at top level.
-            data = callback_payload
-        elif isinstance(ct_raw, str):
-            import json as _json
-            data = _json.loads(ct_raw)
-        else:
-            data = ct_raw
-
-        ownership = None
-        # Walk shallowly (max 3 levels) for an "ownership" dict.
-        def _find(o, depth: int = 0):
-            nonlocal ownership
-            if depth > 3 or ownership is not None:
-                return
-            if isinstance(o, dict):
-                for k, v in o.items():
-                    if isinstance(k, str) and k.lower() in ("ownership", "owner_history", "owners"):
-                        if isinstance(v, dict):
-                            ownership = v
-                            return
-                    _find(v, depth + 1)
-            elif isinstance(o, list):
-                for x in o[:20]:
-                    _find(x, depth + 1)
-        _find(data)
-
-        if ownership is None:
-            return "unknown"
-
-        populated = False
-        for k in _OWNERSHIP_KEYS:
-            v = ownership.get(k)
-            if v is None:
-                continue
-            s = str(v).strip().lower()
-            if s not in _OWNERSHIP_EMPTY_MARKERS:
-                populated = True
-                break
-        return "populated" if populated else "pending"
+        block = _ownership_block(callback_payload)
+        if _block_owners(block):
+            return "populated"
+        values = [str(v).strip().lower() for item in _block_items(block) for k, v in item.items()
+                  if _absence_key(k) and v is not None and not isinstance(v, (dict, list))]
+        return "pending" if values and all(v == "no record found" for v in values) else "unknown"
     except Exception:
         logger.exception("_derive_ownership_status: unexpected failure")
         return "unknown"
 
 
-# ---------------------------------------------------------------------------
-# Ownership summary derivation
-# ---------------------------------------------------------------------------
-# Once `ownership_status` flips to `populated` we also try to derive a tiny
-# summary the mobile card can render inline — the total number of registered
-# owners and the most-recent ownership change date. Kredo's callback JSON
-# doesn't have a single canonical schema across VINs (some payloads carry a
-# list under `owner_history`, others carry sibling `PreviousOwner1_ID`
-# fields, others only carry a single `PreviousOwnerDate`). This helper walks
-# every shape we've seen, keeps whatever it can extract, and returns `None`
-# for the fields we couldn't confidently derive. Never raises.
 _OWNERSHIP_DATE_KEYS = (
     "PreviousOwnerDate", "OwnershipChangeDate", "TransferDate", "Date",
     "date", "date_of_change", "change_date", "transfer_date",
@@ -187,96 +350,18 @@ def _parse_ownership_date(raw: Any) -> Optional[str]:
 
 
 def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any]:
-    """Peek at the Kredo callback payload and try to extract:
-      * ``count``       — total number of registered owners (int or None)
-      * ``last_change`` — ISO date of the most recent ownership change (or None)
-      * ``timeline``    — list of {name, kind, date_iso} rows (usually
-        empty from JSON — Kredo only publishes the timeline in the PDF)
-
-    Robust across shapes. Never raises.
-    """
+    """The JSON's owner summary: ``count`` (the owners _block_owners finds, the same rule as the status), the latest
+    ``last_change`` among the block's dates, and no ``timeline`` (Kredo publishes that in the PDF). Never raises."""
     result: dict[str, Any] = {"count": None, "last_change": None, "timeline": []}
     try:
-        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
-        ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
-        if ct_raw is None:
-            data = callback_payload
-        elif isinstance(ct_raw, str):
-            data = _json.loads(ct_raw)
-        else:
-            data = ct_raw
-
-        # Collect ownership blocks — could be dict OR list.
-        found_blocks: list[Any] = []
-
-        def _walk(o, depth: int = 0):
-            if depth > 4:
-                return
-            if isinstance(o, dict):
-                for k, v in o.items():
-                    if isinstance(k, str) and k.lower() in (
-                        "ownership", "owner_history", "owners",
-                        "ownershiphistory", "previousowners",
-                    ):
-                        found_blocks.append(v)
-                    _walk(v, depth + 1)
-            elif isinstance(o, list):
-                for x in o[:20]:
-                    _walk(x, depth + 1)
-
-        _walk(data)
-
-        dates_found: list[str] = []
-        count: Optional[int] = None
-
-        for block in found_blocks:
-            if isinstance(block, list):
-                # A list of owner objects — count each with any real value.
-                real = 0
-                for item in block:
-                    if isinstance(item, dict):
-                        has_data = any(
-                            (str(v).strip().lower() not in _OWNERSHIP_EMPTY_MARKERS)
-                            for v in item.values()
-                            if v is not None and str(v).strip()
-                        )
-                        if has_data:
-                            real += 1
-                            for dk in _OWNERSHIP_DATE_KEYS:
-                                iso = _parse_ownership_date(item.get(dk))
-                                if iso:
-                                    dates_found.append(iso)
-                if real:
-                    count = max(count or 0, real)
-            elif isinstance(block, dict):
-                # Count non-empty PreviousOwnerN_ID or PreviousOwnerID keys.
-                prev_owners = 0
-                has_current = False
-                for k, v in block.items():
-                    if v is None:
-                        continue
-                    s = str(v).strip().lower()
-                    if not s or s in _OWNERSHIP_EMPTY_MARKERS:
-                        continue
-                    lk = str(k).lower()
-                    if "previousowner" in lk and ("id" in lk or "surname" in lk):
-                        prev_owners += 1
-                    elif lk.startswith("ownerid") or lk in ("ownerid", "owner_id"):
-                        has_current = True
-                # Dates
-                for dk in _OWNERSHIP_DATE_KEYS:
-                    iso = _parse_ownership_date(block.get(dk))
-                    if iso:
-                        dates_found.append(iso)
-                block_total = (1 if has_current else 0) + prev_owners
-                if block_total:
-                    count = max(count or 0, block_total)
-
-        if dates_found:
-            # Latest ownership change wins.
-            result["last_change"] = max(dates_found)
-        if count is not None:
-            result["count"] = int(count)
+        block = _ownership_block(callback_payload)
+        owners = _block_owners(block)
+        if owners:
+            result["count"] = len(owners)
+        dates = [iso for item in _block_items(block) for dk in _OWNERSHIP_DATE_KEYS
+                 for iso in [_parse_ownership_date(item.get(dk))] if iso]
+        if dates:
+            result["last_change"] = max(dates)
     except Exception:
         logger.exception("_derive_ownership_summary: unexpected failure")
     return result
@@ -572,120 +657,10 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
 
 
 def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
-    """Fallback: scrape the CarTrust PDF text for owner count, last
-    ownership-change date, AND the full per-owner timeline. Kredo
-    sometimes ships fully populated owner tables inside the PDF while
-    leaving the JSON stub empty.
+    """The owner summary from the PDF's confirmed rows (read_pdf_owners; #473 review: one bounded read)."""
+    owners = read_pdf_owners(pdf_bytes)
+    if not owners["rows"]:
+        return {"count": None, "last_change": None, "timeline": []}
+    return _summary_from_rows(owners["rows"], owners["outcome"] == "complete")
 
-    Kredo's PDF ownership table is rendered as one row per owner with
-    the shape:
-        NAME [HIDDEN] (CURRENT|PREVIOUS) OWNER dd/mm/yyyy
-    We split each row into `{name, kind, date}` for the mobile
-    timeline drilldown, then use the same rows to derive `count`
-    and `last_change`.
 
-    Returns
-    -------
-    dict with keys:
-      * ``count`` (int|None)
-      * ``last_change`` (ISO date str|None)
-      * ``timeline`` (list of {name, kind, date_iso})
-    """
-    result: dict[str, Any] = {"count": None, "last_change": None, "timeline": []}
-    try:
-        import pdfplumber  # local — heavy
-        import io as _io
-        with pdfplumber.open(_io.BytesIO(pdf_bytes)) as pdf:
-            text_parts = []
-            for page in pdf.pages[:10]:
-                try:
-                    text_parts.append(page.extract_text() or "")
-                except Exception:
-                    logger.warning("CarTrust PDF: could not read a page's text; ownership rows on it are missed", exc_info=True)
-                    continue
-            text = "\n".join(text_parts)
-    except Exception:
-        logger.warning("_pdf_extract_ownership_summary: handled failure, continuing with: return result", exc_info=True)
-        return result
-    if not text:
-        return result
-
-    # Match the ENTIRE row so we capture the owner name too. Grabs
-    # everything from the start of the line up to "[HIDDEN]" (or the
-    # first "  " gap) as the name — Kredo hides the ID column value
-    # with the literal "[HIDDEN]" marker.
-    #
-    # Line shape examples (_OWNER_ROW):
-    #   TRADEAPP WHOLESALE (PTY) LTD [HIDDEN] CURRENT OWNER 14/04/2026
-    #   SMITH [HIDDEN] PREVIOUS OWNER 25/11/2020
-    timeline: list[dict[str, Any]] = []
-    today = datetime.now().date().isoformat()
-    for m in _OWNER_ROW.finditer(text):
-        name = (m.group("name") or "").strip().rstrip(",").strip()
-        # Clean up double whitespace + odd unicode.
-        name = re.sub(r"\s+", " ", name)
-        kind = (m.group("kind") or "").strip().lower()
-        iso = _parse_ownership_date(m.group("date"))
-        # Sanity: drop rows with clearly bogus dates (before 1980).
-        if iso and iso < "1980":
-            iso = None
-        # Keep the row even if the date is future — dealers still want
-        # to see it — but flag it so the UI can render an asterisk if
-        # we ever surface that.
-        entry: dict[str, Any] = {
-            "name": name or "Unknown owner",
-            "kind": kind if kind in ("current", "previous") else "previous",
-            "date_iso": iso,
-        }
-        timeline.append(entry)
-
-    if timeline:
-        # Sort newest → oldest by date (undated rows sink to the bottom).
-        timeline.sort(key=lambda r: (r.get("date_iso") or ""), reverse=True)
-        result["timeline"] = timeline[:50]  # cap defensively
-        result["count"] = len(timeline)
-        # Most-recent ownership change (ignore future dates so the
-        # summary line stays believable).
-        past_dates = [r["date_iso"] for r in timeline if r.get("date_iso") and r["date_iso"] <= today]
-        if past_dates:
-            result["last_change"] = max(past_dates)
-        return result
-
-    # ---- Fallback path: table-less PDFs -------------------------------
-    # Loose owner-row match — no name captured — kept for VINs whose
-    # PDFs use a different layout (e.g. Kredo's older "Owner 1 / Owner 2"
-    # rendering). Timeline stays empty in that case.
-    owner_row_re = re.compile(
-        r"(CURRENT|PREVIOUS)\s+OWNER\s+(\d{2}/\d{2}/\d{4})", re.I
-    )
-    matches = owner_row_re.findall(text)
-    if matches:
-        result["count"] = len(matches)
-        iso_dates: list[str] = []
-        for _kind, dstr in matches:
-            iso = _parse_ownership_date(dstr)
-            if iso and "1980" <= iso <= today:
-                iso_dates.append(iso)
-        if iso_dates:
-            result["last_change"] = max(iso_dates)
-        return result
-
-    # ---- Very-last-ditch fallback for exotic PDFs ---------------------
-    m = re.search(r"(?:number\s+of\s+owners|total\s+owners|owner\s+count)\s*[:\-]?\s*(\d{1,2})", text, re.I)
-    if m:
-        try:
-            result["count"] = int(m.group(1))
-        except Exception:
-            logger.warning("_pdf_extract_ownership_summary: handled failure, continuing with: pass", exc_info=True)
-            pass
-
-    m = re.search(
-        r"(?:latest\s+change|ownership\s+change\s+date|transfer\s+date|date\s+of\s+ownership)"
-        r"[:\-\s]+([\d]{1,4}[-/][\d]{1,2}[-/][\d]{1,4})",
-        text, re.I,
-    )
-    if m:
-        iso = _parse_ownership_date(m.group(1))
-        if iso:
-            result["last_change"] = iso
-    return result

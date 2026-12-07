@@ -176,6 +176,75 @@ def test_later_callback_never_removes_ownership(monkeypatch):
     assert "pdf_url" not in a["result_data"] and "pdf_url" not in s  # no link is kept (#466)
 
 
+def test_a_late_ownership_update_is_taken_and_an_unreadable_one_keeps_what_was_known(monkeypatch):
+    """#473 review: a first delivery whose PDF can't be read and whose JSON is empty is "unknown", never "no record";
+    a later delivery with owners makes it populated; an unreadable one after that keeps the owners."""
+    async def scenario(db, callback):
+        await db.submissions.insert_one({"id": "S1", "reports": {"kredo_cartrust": {"status": "requested",
+                                                                                    "ack": {"client_guid": "g1"}}}})
+        states = []
+        for payload in (NO_OWNERS, OWNERS, NO_OWNERS):
+            await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed", **payload)
+            states.append((await db.submissions.find_one({"id": "S1"}))["reports"]["kredo_cartrust"]["ownership_status"])
+        return states
+
+    assert run(monkeypatch, scenario) == ["unknown", "populated", "populated"]
+
+
+def test_a_callback_never_parses_past_the_derivation_slots(monkeypatch):
+    """#473 re-review: the callback's derivation goes through the same bounded admission. All slots busy: the report
+    is still applied, left unstamped, and the background worker is asked to derive it, which it does once free."""
+    import docstore
+    from routes import cartrust_reports as cr
+    from services import cartrust_ownership as co
+    asked = []  # asked only after the commit (#473 re-review): never inside the callback's transaction
+    monkeypatch.setattr(cr, "start_ownership_rederive", lambda background: asked.append(docstore._TX_CONN.get() is None))
+
+    async def scenario(db, callback):
+        await db.submissions.insert_one({"id": "S1", "reports": {"kredo_cartrust": {"status": "requested",
+                                                                                    "ack": {"client_guid": "g1"}}}})
+        co._derive_slots.acquire()
+        try:
+            res = await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed", **OWNERS)
+        finally:
+            co._derive_slots.release()
+        busy = (await db.submissions.find_one({"id": "S1"}))["reports"]["kredo_cartrust"]
+        await cr.rederive_stored_ownership()
+        done = (await db.submissions.find_one({"id": "S1"}))["reports"]["kredo_cartrust"]
+        return res, busy, done
+
+    res, busy, done = run(monkeypatch, scenario)
+    assert res["_code"] == 200 and busy["status"] == "completed" and busy.get("ownership_derivation") is None
+    assert "ownership_status" not in busy and asked == [True]
+    assert done["ownership_status"] == "populated" and done["ownership_derivation"]["v"] >= 3
+
+
+def test_a_refresh_not_derived_inline_unstamps_the_report_and_asks_the_worker_after_the_commit(monkeypatch):
+    """#473 re-review: a later delivery whose ownership isn't populated is applied without its ownership fields; the
+    report as persisted is unstamped, so the worker is asked, after the commit, and derives it from what is stored."""
+    import docstore
+    from routes import cartrust_reports as cr
+    asked = []
+    monkeypatch.setattr(cr, "start_ownership_rederive", lambda background: asked.append(docstore._TX_CONN.get() is None))
+
+    async def scenario(db, callback):
+        await db.submissions.insert_one({"id": "S1", "reports": {"kredo_cartrust": {"status": "requested",
+                                                                                    "ack": {"client_guid": "g1"}}}})
+        await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed", **OWNERS)
+        first = list(asked)
+        await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed", **NO_OWNERS)
+        report = (await db.submissions.find_one({"id": "S1"}))["reports"]["kredo_cartrust"]
+        await cr.rederive_stored_ownership()
+        after = (await db.submissions.find_one({"id": "S1"}))["reports"]["kredo_cartrust"]
+        return first, list(asked), report, after
+
+    first, asked_now, report, after = run(monkeypatch, scenario)
+    assert first == []  # derived inline and stamped: nothing to ask
+    assert asked_now == [True] and report.get("ownership_derivation") is None
+    assert report["ownership_status"] == "populated"  # owners once seen are kept
+    assert after["ownership_status"] == "populated" and after["ownership_derivation"]["v"] >= 3
+
+
 def test_completion_is_set_once(monkeypatch):
     async def scenario(db, callback):
         await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
