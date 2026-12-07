@@ -98,8 +98,17 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
         return {}
     fields = ownership_fields(status, summary, report.get("ownership_status"), source)
     paths = (*version_fields, *(prefix + k for k in (
-        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "callback_payload")))  # the stored callback exactly: sealed, or plain from before #472
-    done = await coll.update_one({"id": doc.get("id"), **{p: _at(doc, p) for p in paths}},
+        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64")))
+    match = {p: _at(doc, p) for p in paths}
+    # The stored callback exactly (sealed, or plain from before #472), compared key by key: a projected read returns
+    # its keys in jsonb order and the docstore compares objects in key order, so the whole object never matches.
+    # ponytail: values are compared whole; a nested object in a legacy plain callback (sealed ones hold text only)
+    # never matches, so that report is left for the next round until the migration seals it.
+    cb = report.get("callback_payload")
+    match.update({f"{prefix}callback_payload.{k}": v for k, v in cb.items()} if isinstance(cb, dict)
+                 else {prefix + "callback_payload": cb})
+    match.setdefault(prefix + "callback_payload.sealed", None)  # sealed since it was read: a change
+    done = await coll.update_one({"id": doc.get("id"), **match},
                                  {"$set": {prefix + k: v for k, v in fields.items()}})
     if not done.matched_count:
         logger.info("cartrust: ownership not written for %s: the report changed while it was derived", doc.get("id"))
