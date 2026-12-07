@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from core.config import logger
+from services.cartrust_store import MAX_PDF_BYTES, payload_content  # noqa: F401  (MAX_PDF_BYTES: one source)
 
 
 # ---------------------------------------------------------------------------
@@ -85,6 +86,7 @@ def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
     hot path.
     """
     try:
+        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
         ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
         if ct_raw is None:
             # Some Kredo payloads inline the datacard at top level.
@@ -195,6 +197,7 @@ def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any
     """
     result: dict[str, Any] = {"count": None, "last_change": None, "timeline": []}
     try:
+        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
         ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
         if ct_raw is None:
             data = callback_payload
@@ -288,7 +291,6 @@ _OWNER_ROW = re.compile(
 # TradeAPP's own ownership report (#390): what is read from the stored vendor PDF and callback JSON
 # ---------------------------------------------------------------------------
 # Limits on what is read (review of #404): a source beyond them is read in part, and the report says so.
-MAX_PDF_BYTES = 10_000_000     # the stored PDF; a bigger one is not opened
 MAX_JSON_CHARS = 2_000_000     # the callback JSON; a bigger one is not parsed
 MAX_PAGES = 60
 MAX_PAGE_CHARS = 30_000        # characters on one page; a page with more is not read

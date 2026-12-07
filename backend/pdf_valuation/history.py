@@ -27,7 +27,8 @@ def add_ownership_history(ctx: PdfContext) -> None:
 
     # The per-owner timeline captured from NaTIS, in our own layout: no vendor page, no vendor branding.
     kct_report = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-    ownership_summary = kct_report.get("ownership_summary") or {}
+    from services.cartrust_store import open_summary
+    ownership_summary = open_summary(kct_report.get("ownership_summary")) or {}  # stored sealed (#466)
     timeline = ownership_summary.get("timeline") if isinstance(ownership_summary, dict) else None
     if not (isinstance(timeline, list) and timeline):
         return

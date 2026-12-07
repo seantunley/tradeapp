@@ -49,7 +49,9 @@ def add_cartrust(ctx: PdfContext) -> None:
 
     # The callback's data lives on the submission, not in report_orders.
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-    ct_json_raw = (kct.get("callback_payload") or {}).get("cartrust_json")
+    from services.cartrust_store import payload_content
+    ct_payload = payload_content(kct.get("callback_payload"))  # stored sealed (#466)
+    ct_json_raw = ct_payload.get("cartrust_json") if ct_payload else None
     ct_data = None
     if isinstance(ct_json_raw, str):
         try:
