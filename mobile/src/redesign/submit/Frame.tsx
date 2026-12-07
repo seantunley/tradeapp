@@ -46,7 +46,7 @@ export function Rail({ step, go, back, onSave, onReset, saving }: {
       })}
       <View style={{ marginTop: "auto", gap: 6 }}>
         <Btn label={saving ? "Saving…" : "Save draft"} onPress={onSave} disabled={saving} testID="save-draft" />
-        <Btn kind="ghost" label="Reset" onPress={onReset} testID="reset" style={{ alignSelf: "center" }} />
+        <Btn kind="link" label="Reset" onPress={onReset} testID="reset" style={{ alignSelf: "center" }} />
       </View>
     </View>
   );

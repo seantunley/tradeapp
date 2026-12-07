@@ -34,7 +34,7 @@ function mountHost(id: number, rerender: () => void): () => void {
   };
 }
 
-function useIsTopHost(): boolean {
+export function useIsTopHost(): boolean {
   const [id] = useState(newHostId);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   useEffect(() => mountHost(id, rerender), [id]);

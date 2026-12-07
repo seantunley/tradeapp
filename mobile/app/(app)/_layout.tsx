@@ -10,6 +10,7 @@ import { COLUMN, REDESIGN, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
 import { TopBar } from "@/src/redesign/TopBar";
 import { TabBar } from "@/src/redesign/TabBar";
+import { Toasts } from "@/src/redesign/Sheet";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -29,11 +30,12 @@ export default function AppLayout() {
   // see nothing — the gate below returns false and the wrap renders
   // null. Admins have a dedicated WebAdminDashboard above, so this
   // chrome is scoped to dealers only.
-  const isWebDealerWide =
-    Platform.OS === "web" && width >= COLUMN.wideFrom && isDealer;
-  // Dealer portal redesign (#211), behind EXPO_PUBLIC_DEALER_REDESIGN: the design's top bar and 1280 column on the
-  // desktop, its five-tab bar on the phone. Admin screens are unchanged.
+  // Dealer portal redesign (#211, re-skinned to Car Feed in #476), behind EXPO_PUBLIC_DEALER_REDESIGN: the top bar and
+  // 1600 column on the desktop (from 960 wide), the five-tab bar on the phone. Admin and classic screens are unchanged
+  // (classic keeps its 1024 breakpoint).
   const redesign = REDESIGN && isDealer;
+  const isWebDealerWide =
+    Platform.OS === "web" && width >= (redesign ? COLUMN.wideFrom : 1024) && isDealer;
   const t = useTokens();
   const fontsReady = useRedesignAssets(redesign);
 
@@ -74,7 +76,7 @@ export default function AppLayout() {
     );
   }
 
-  // Barlow is bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
+  // The fonts are bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
   if (redesign && !fontsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
@@ -241,6 +243,7 @@ export default function AppLayout() {
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
         <Tabs.Screen name="get-cover" options={{ href: null }} />
+        <Tabs.Screen name="design" options={{ href: null }} />
       </Tabs>
       </View>
       {!redesign && isWebDealerWide ? (
@@ -268,12 +271,13 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
+      {redesign ? <Toasts /> : null}
     </View>
   );
 }
 
 /**
- * Redesign: every dealer page sits in the top bar's centred 1280 column (each page sets its own side padding); the
+ * Redesign: every dealer page sits in the top bar's 1600 column (each page sets its own side padding); the
  * background still fills the window.
  */
 const layoutStyles = StyleSheet.create({

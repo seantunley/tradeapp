@@ -168,7 +168,7 @@ function GetCover() {
               {link?.reconnecting ? <Text style={[body(400), { fontSize: 12, color: t.text65 }]}>Reconnecting…</Text> : null}
               <Btn kind="primary" size={16} label={link?.phase === "waiting" ? "Send again" : link ? "Send a new link" : "Send scan link"} onPress={send}
                 disabled={sending} style={{ paddingVertical: 11, paddingHorizontal: 20 }} testID="send-scan-link" />
-              <Btn kind="ghost" size={13} label="or upload a photo of the disc" onPress={() => router.push("/scan" as never)} />
+              <Btn kind="link" size={13} label="or upload a photo of the disc" onPress={() => router.push("/scan" as never)} />
             </View>
             </View>
             <View style={{ flex: 1, flexBasis: 0, minWidth: 0, gap: 12, paddingVertical: 4 }}>

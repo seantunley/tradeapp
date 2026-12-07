@@ -1,80 +1,109 @@
 /**
- * Dealer portal redesign (#211): design tokens from docs/design/design_handoff_trade_flow_redesign (README §4),
- * checked against the prototype's own theme values. Dark is the default.
+ * Dealer portal design tokens: the Car Feed design system (#474, #476), taken from the prototype's own CSS
+ * (docs/design/prototype-car-feed/styles.css `:root`, desktop.css) and DESIGN.md. The prototype has one mode, dark,
+ * so the redesign is dark whatever the app's theme setting says.
  */
-import { useThemeMode, type ThemeMode } from "@/src/theme/ThemeContext";
+import { Platform, useWindowDimensions } from "react-native";
 
 /** On while the redesign is built step by step; off in every hosted build until the owner switches it on. */
 export const REDESIGN = process.env.EXPO_PUBLIC_DEALER_REDESIGN === "true";
 
-const DARK = {
-  bg: "#0A0A0A",
-  surface: "#161616",
-  text: "#F4F4F2",
-  /** Text at 70%, 65% and 60%: the prototype's three muted steps. */
-  text70: "rgba(244,244,242,0.7)",
-  text65: "rgba(244,244,242,0.65)",
-  muted: "rgba(244,244,242,0.6)",
-  divider: "rgba(244,244,242,0.15)",
-  accent: "#C9D6A3",
-  accentPressed: "#B8C78E",
-  onAccent: "#0A0A0A",
-  accentTint: "#C9D6A3",
-  accentTagText: "#0A0A0A",
-  accentLink: "#DBE3C4",
-  /** Selected row: accent at 12%. */
-  selected: "rgba(201,214,163,0.12)",
-  /** Accent at 8%: the "Licence disc decoded" banner. */
-  accentWash: "rgba(201,214,163,0.08)",
-  /** Neutral tag (terms, badges). */
-  neutralTint: "#232323",
-  neutralText: "#D6D6D4",
-  /** Table row lines: text at 8%. */
-  rowLine: "rgba(244,244,242,0.08)",
-};
-
-const LIGHT: typeof DARK = {
-  bg: "#F5F5F3",
-  surface: "#EAEAE8",
-  text: "#0C0C0C",
-  text70: "rgba(12,12,12,0.7)",
-  text65: "rgba(12,12,12,0.65)",
-  muted: "rgba(12,12,12,0.6)",
-  divider: "rgba(12,12,12,0.15)",
-  accent: "#56643A",
-  accentPressed: "#47532F",
-  onAccent: "#F5F5F3",
-  accentTint: "#E6EAD9",
-  accentTagText: "#2E3519",
-  accentLink: "#0C0C0C",
-  selected: "rgba(86,100,58,0.12)",
-  accentWash: "rgba(86,100,58,0.08)",
-  neutralTint: "#E4E4E1",
-  neutralText: "#2A2A2A",
-  rowLine: "rgba(12,12,12,0.08)",
-};
-
-const SHARED = {
-  warning: "#E2B33C",
-  danger: "#E04A5F",
-  /** Mileage bands: very low, low, average, high, very high. */
-  mileage: ["#3BA3D4", "#4FC3A1", "#E2B33C", "#E57A3B", "#E04A5F"] as const,
-};
-
-export type Tokens = typeof DARK & typeof SHARED & { mode: ThemeMode };
-
-export const tokens = (mode: ThemeMode): Tokens => ({ ...(mode === "light" ? LIGHT : DARK), ...SHARED, mode });
-
-export function useTokens(): Tokens {
-  return tokens(useThemeMode());
-}
-
-/** Radii (README §4 Shape). */
-export const radius = { button: 10, input: 8, card: 12, pill: 999 } as const;
+/** The palette (`:root`). White is the only control colour; amber, green and red are status only. */
+export const C = {
+  void: "#0A0A0A",
+  ink: "#121316",
+  slate: "#1E2026",
+  mist: "#2A2F39",
+  fog: "#5A6472",
+  dusk: "#8B857E",
+  sand: "#C7B9A6",
+  paper: "#E9E4DC",
+  white: "#FFFFFF",
+  amber: "#FFB86B",
+  green: "#7FD8A4",
+  red: "#FF6B6B",
+  /** Brand lime: inside the logo only. */
+  lime: "#B6FF00",
+  /** Desktop table heads and the darker strip under a block (desktop.css #0F1013). */
+  head: "#0F1013",
+  /** Tinted callouts: 12% amber (default), 12% green (ok). */
+  amberTint: "rgba(255,184,107,0.12)",
+  greenTint: "rgba(127,216,164,0.12)",
+  /** Translucent void behind controls over a photo, the sheet's veil, and the white hover washes. */
+  overPhoto: "rgba(10,10,10,0.55)",
+  veil: "rgba(10,10,10,0.6)",
+  wash: "rgba(255,255,255,0.08)",
+  washGlyph: "rgba(255,255,255,0.14)",
+} as const;
 
 /**
- * Desktop layout: the bar and every page sit in one centred column, 1600 wide (the design's 1280, widened twice at the
- * owner's request on 3 December 2026: smaller side margins, until Give cover shows four cards across). The bar's side padding is the 1180
- * frames' 28; each page keeps its own desktop padding from its frame (owner's decision, 3 December 2026).
+ * The names the redesign screens already use, pointed at the Car Feed palette so every screen keeps working until it
+ * is rebuilt (#477–#485). New code reads `C` directly.
  */
-export const COLUMN = { maxWidth: 1600, barPadX: 28, wideFrom: 1024 } as const;
+const LEGACY = {
+  bg: C.void,
+  surface: C.ink,
+  text: C.white,
+  text70: C.sand,
+  text65: C.sand,
+  muted: C.sand,
+  divider: C.mist,
+  accent: C.white,
+  accentPressed: C.sand,
+  onAccent: C.void,
+  accentTint: C.white,
+  accentTagText: C.void,
+  accentLink: C.white,
+  selected: C.slate,
+  accentWash: C.greenTint,
+  neutralTint: C.mist,
+  neutralText: C.white,
+  rowLine: C.mist,
+  warning: C.amber,
+  danger: C.red,
+  /** Mileage bands: very low, low, average, high, very high (status hues only). */
+  mileage: [C.green, C.green, C.sand, C.amber, C.red] as const,
+};
+
+type Widen<T> = { [K in keyof T]: T[K] extends string ? string : T[K] };
+export type Tokens = Widen<typeof LEGACY & typeof C> & { mode: "dark" };
+
+const TOKENS: Tokens = { ...C, ...LEGACY, mode: "dark" };
+
+/** The prototype is dark only: the mode is accepted for old callers and ignored. */
+export const tokens = (_mode?: unknown): Tokens => TOKENS;
+
+export function useTokens(): Tokens {
+  return TOKENS;
+}
+
+/** Radii (DESIGN.md `rounded`). Phone fields and callouts are 14; desktop compacts them to 10 (desktop.css). */
+export const radius = {
+  bar: 2, barThick: 3, plate: 5, focus: 6, nav: 8, thumb: 10, thumbLg: 12, field: 14, tile: 20, panel: 24, pill: 999,
+  /** Desktop blocks, tables, dialogs and media (desktop.css). */
+  block: 14,
+  /** Old names, still read by screens not yet rebuilt. */
+  button: 999, input: 14, card: 14,
+} as const;
+
+/** Strokes: 1.5 on controls, 1 on hairlines. */
+export const stroke = { control: 1.5, hair: 1 } as const;
+
+/**
+ * Layout (styles.css, desktop.css). Desktop starts at 960. The top bar is 56 high (desktop.css sets --bar:56px; DESIGN.md
+ * still says 64) and the phone tab bar 72 plus the safe area. Gutters are 18 on the phone and 40 on desktop; the column
+ * stops growing at 1600 (owner exception, so the gutter grows past 1680 wide).
+ */
+export const LAYOUT = { deskFrom: 960, bar: 56, tab: 72, gutter: 18, gutterDesk: 40, col: 1600, pageTop: 28, pageBottom: 20 } as const;
+
+/** Old name: the column, the bar's side padding and the desktop breakpoint. */
+export const COLUMN = { maxWidth: LAYOUT.col, barPadX: LAYOUT.gutterDesk, wideFrom: LAYOUT.deskFrom } as const;
+
+/** True on the desktop layout (web, 960 wide and up). */
+export function useDesk(): boolean {
+  const { width } = useWindowDimensions();
+  return Platform.OS === "web" && width >= LAYOUT.deskFrom;
+}
+
+/** Easing and durations (DESIGN.md Motion). */
+export const MOTION = { ease: [0.16, 1, 0.3, 1] as const, state: 200, veil: 250, sheet: 350, zoom: 600 } as const;

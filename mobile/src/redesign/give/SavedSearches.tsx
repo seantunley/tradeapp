@@ -100,7 +100,7 @@ export function PingCard({ ping, onView, onClose }: { ping: Ping; onView: (c: Gi
         <Text style={[body(400), { fontSize: 13, marginTop: 2, color: t.text }]}>{[car, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
         <View style={{ flexDirection: "row", gap: 6, marginTop: 10 }}>
           <Btn kind="primary" label="View car" onPress={() => onView(c)} style={{ paddingVertical: 7, paddingHorizontal: 14 }} />
-          <Btn kind="ghost" label="Dismiss" onPress={onClose} />
+          <Btn kind="link" label="Dismiss" onPress={onClose} />
         </View>
       </View>
     </View>
