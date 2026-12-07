@@ -24,6 +24,8 @@ export type CoverSub = {
   } | null;
   // Only present on rows returned from the declined-silo endpoint.
   declined_at?: string;
+  // #454: false once the car left the live feed or its deal concluded (no cover given or changed).
+  can_place_cover?: boolean;
   // M&M catalogue code — stored at submit time; TU fallback.
   mm_code?: string | null;
   tu_values_mm_code?: string | null;

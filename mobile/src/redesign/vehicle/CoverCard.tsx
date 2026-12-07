@@ -1,8 +1,8 @@
-/** A cover on the owner's car (desktop #1a): dealer, tags, expiry, Call / WhatsApp, price, vs valuation, Sell to. */
+/** A cover on the owner's car (desktop #1a): dealer, tags, Call / WhatsApp, price, vs valuation, Sell to. */
 import React from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 
-import { ago, expiry, rand } from "../format";
+import { ago, rand } from "../format";
 import { body, heading } from "../fonts";
 import { useTokens } from "../tokens";
 import { Btn, Card, Tag } from "../ui";
@@ -18,7 +18,6 @@ export function CoverCard({ cover, best, valuation, selected, onPick, pickable, 
 }) {
   const t = useTokens();
   const declined = cover.status === "declined"; // the owner declined it; its dealer may give another price (#442)
-  const exp = expiry(cover.expires_at, now);
   return (
     <Card selected={selected} style={[s.card, declined && { opacity: 0.6 }]}>
       <View style={s.who}>
@@ -28,9 +27,7 @@ export function CoverCard({ cover, best, valuation, selected, onPick, pickable, 
         </View>
         <Text style={[s.line13, { color: t.text65 }]}>{[coverPlace(cover), ago(cover.updated_at || cover.created_at, now)].filter(Boolean).join(" · ")}</Text>
         {declined ? (
-          <Text style={[s.line12, { color: t.muted }]}>You declined this cover. The dealer can give you another price.</Text>
-        ) : exp.text ? (
-          <Text style={[exp.warn ? body(700) : body(400), s.line12, { color: exp.warn ? t.warning : t.muted }]}>{exp.text}</Text>
+          <Text style={[s.line12, { color: t.muted }]}>You declined this cover. The dealer can give you another price while the car is in the live feed.</Text>
         ) : null}
         {cover.agent_phone ? (
           <View style={s.contact}>

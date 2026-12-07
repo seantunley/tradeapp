@@ -245,7 +245,8 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // `isCoverMode`. Kept out of `coverOffers` because that array is for
   // the OWNER's Cover Offers Received panel.
   const [coverMeta, setCoverMeta] = useState<
-    { my_cover: { price_zar: number; created_at: string; note?: string | null; status?: string } | null } | null
+    { my_cover: { price_zar: number; created_at: string; note?: string | null; status?: string } | null;
+      /** #454: false once the car left the live feed or its deal concluded. */ can_place?: boolean } | null
   >(null);
   const [placingCover, setPlacingCover] = useState(false);
   const [decliningCover, setDecliningCover] = useState(false);

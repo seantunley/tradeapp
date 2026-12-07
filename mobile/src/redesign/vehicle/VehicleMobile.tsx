@@ -40,7 +40,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   ];
   const n = x.covers.length;
   const best = bestCoverId(x.covers);
-  const openCount = x.covers.filter((c) => isOpen(c)).length;
+  const openCount = x.covers.filter(isOpen).length;
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[s.head, { borderBottomColor: t.divider }]}>

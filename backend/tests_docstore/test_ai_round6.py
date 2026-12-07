@@ -5,11 +5,11 @@ import pytest
 
 from test_ai_hardening import fake_api
 from test_ai_provider import fake  # noqa: F401
-from test_api_core import URL, auth, run
+from test_api_core import RECENT, URL, auth, run
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 SUB = {"id": "sub-6", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo",
-       "derivative_name": "1.0 TSI", "year": 2020, "vin": "WVWZZZ1KZAW000001"}
+       "derivative_name": "1.0 TSI", "year": 2020, "vin": "WVWZZZ1KZAW000001", "created_at": RECENT}  # in the feed (#454)
 
 
 def test_unreadable_reports_refuse_the_run_and_hide_results(monkeypatch, fake):
