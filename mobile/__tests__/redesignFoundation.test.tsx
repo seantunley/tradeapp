@@ -147,7 +147,9 @@ describe("Sheet", () => {
     await render(<Sheet open onClose={onClose} title="Decline this car?" testID="dlg" actions={<Btn label="Decline" testID="ok" />}>Text</Sheet>);
     expect(screen.getByText("Decline this car?")).toBeTruthy();
     expect(screen.getByTestId("ok")).toBeTruthy();
-    expect(screen.getByTestId("dlg-veil").props.accessible).toBe(false);
+    // The veil closes it on a tap but is outside the dialog's modal part: screen readers never reach it.
+    expect(screen.queryByTestId("dlg-veil")).toBeNull();
+    expect(screen.getByTestId("dlg-veil", { includeHiddenElements: true }).props.accessible).toBe(false);
     await act(async () => { fireEvent(screen.getByTestId("dlg"), "requestClose"); }); // Esc on the web, back on Android
     expect(onClose).toHaveBeenCalledTimes(1);
   });

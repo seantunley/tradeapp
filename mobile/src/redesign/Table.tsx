@@ -9,7 +9,7 @@
  * its own: it never opens the row. Phone screens list rows instead.
  */
 import React, { useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { body } from "./fonts";
 import { C, radius } from "./tokens";
@@ -107,7 +107,7 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, flat, s
           const on = k === sel;
           return (
             <Pressable key={k} ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
-              role="row" tabIndex={k === tabStop ? 0 : -1} accessibilityState={{ selected: on }} aria-selected={on}
+              role="row" {...(Platform.OS === "web" ? { tabIndex: k === tabStop ? 0 : -1 } : {})} accessibilityState={{ selected: on }} aria-selected={on}
               onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
               testID={testID ? `${testID}-row-${k}` : undefined}
               style={({ hovered }: any) => [s.tr, i < rows.length - 1 && s.line, (hovered || on) && { backgroundColor: C.slate }]}>

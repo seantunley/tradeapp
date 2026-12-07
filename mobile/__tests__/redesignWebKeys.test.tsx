@@ -18,6 +18,8 @@ jest.mock("@/src/components/feedback/ToastHost", () => ({ ToastHost: () => null 
 jest.mock("@/src/redesign/NavIcon", () => ({ NavIcon: () => null }));
 jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {}, tabular: {}, TYPE: {} }));
 jest.mock("@/src/hooks/usePrefersReducedMotion", () => ({ usePrefersReducedMotion: () => true })); // no animation waits
+// The dialog's web layer (a portal into the body), as the web build uses it; the test runner would otherwise pick the native one.
+jest.mock("@/src/redesign/Layer", () => jest.requireActual("@/src/redesign/Layer.web"));
 
 /* eslint-disable import/first */
 import { Pressable, Text } from "react-native";
@@ -137,10 +139,15 @@ describe("DTable keyboard and clicks", () => {
     await tap(byId("A-row-a"), " ");
     expect(open).toHaveBeenLastCalledWith({ id: "a" });
     expect(open).toHaveBeenCalledTimes(2);
+    // Enter on a focused button in a row: the row never opens. The button itself is a real <button>, so the browser
+    // turns Enter into its click (a default action this test page doesn't perform; check_keys.py checks it in Chrome).
     await act(() => { byId("act-a").focus(); });
+    expect(byId("act-a").tagName).toBe("BUTTON");
     await tap(byId("act-a"), "Enter");
-    expect(acted).toHaveBeenCalledWith("a");
     expect(open).toHaveBeenCalledTimes(2); // the row didn't open
+    await act(() => { byId("act-a").click(); }); // the browser's click for that Enter
+    expect(acted).toHaveBeenCalledWith("a");
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it("a click on a row opens it; a click on a button in the row only does the button's job", async () => {
@@ -214,7 +221,7 @@ describe("Sheet focus", () => {
     await act(() => { opener.focus(); }); // a click or script tries to take the focus out
     expect(dialog.contains(document.activeElement)).toBe(true);
 
-    await press(document.body, "Escape", "keyup");
+    await press(document.body, "Escape");
     expect(onClose).toHaveBeenCalledTimes(1);
 
     await show(view(false));
@@ -242,12 +249,14 @@ describe("Sheet focus", () => {
     expect(document.activeElement).toBe(title(byId("inner")));
     await act(() => { byId("open-inner").focus(); }); // the outer dialog can't pull the focus back
     expect(byId("inner").contains(document.activeElement)).toBe(true);
-    await press(document.body, "Escape", "keyup");
+    await press(document.body, "Escape");
     expect(innerClose).toHaveBeenCalledTimes(1);
     expect(outerClose).not.toHaveBeenCalled();
     await frames();
     expect(byId("inner")).toBeNull();
     expect(document.activeElement).toBe(byId("open-inner"));
+    await press(document.body, "Escape"); // now the outer one answers
+    expect(outerClose).toHaveBeenCalledTimes(1);
   });
 });
 

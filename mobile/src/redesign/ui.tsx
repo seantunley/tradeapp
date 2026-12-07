@@ -64,7 +64,7 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
       onPress={disabled ? undefined : onPress}
       disabled={disabled}
       testID={testID}
-      accessibilityRole={link ? "link" : "button"}
+      accessibilityRole="button" // an action, even when it looks like a link: Enter and Space press it
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled, selected: on }}
       style={({ hovered, pressed }: any) => [
@@ -208,7 +208,7 @@ export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key:
         const on = tb.key === value;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
-            onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} tabIndex={on ? 0 : -1}
+            onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
             style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
             <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>

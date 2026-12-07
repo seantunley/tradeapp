@@ -50,7 +50,7 @@ const COLS: Col<Car>[] = [
       <Text style={sand}>left in the feed</Text>
     </View>
   ) },
-  { key: "act", label: "", width: 160, align: "right", render: (c) => <Btn small kind={c.hot ? "primary" : "ghost"} label={c.act} /> },
+  { key: "act", label: "", width: 160, align: "right", render: (c) => <Btn small kind={c.hot ? "primary" : "ghost"} label={c.act} onPress={() => toast.info(`${c.act}: ${c.name}`)} testID={`act-${c.name}`} /> },
 ];
 
 export default function DesignGallery() {
@@ -61,6 +61,7 @@ export default function DesignGallery() {
   const [sms, setSms] = useState(false);
   const [tab, setTab] = useState("market");
   const [open, setOpen] = useState(false);
+  const [sure, setSure] = useState(false);
   if (!__DEV__ || !REDESIGN) return <Redirect href="/" />;
 
   const controls = (
@@ -122,12 +123,17 @@ export default function DesignGallery() {
   );
 
   const sheet = (
-    <Sheet open={open} onClose={() => setOpen(false)} title="Decline this car?"
+    <Sheet open={open} onClose={() => setOpen(false)} title="Decline this car?" testID="gallery-dialog"
       actions={<>
         <Btn kind="danger" block={!desk} label="Decline" onPress={() => setOpen(false)} style={desk && s.dlgBtn} />
         <Btn block={!desk} label="Cancel" onPress={() => setOpen(false)} style={desk && s.dlgBtn} />
       </>}>
-      It moves to Declined. You can still give a cover while it&apos;s in the live feed.
+      <Text style={[TYPE.textMd, { color: C.sand }]}>It moves to Declined. You can still give a cover while it&apos;s in the live feed.</Text>
+      <Btn kind="link" label="More options" onPress={() => setSure(true)} testID="gallery-more" />
+      <Sheet open={sure} onClose={() => setSure(false)} title="Are you sure?" testID="gallery-inner"
+        actions={<Btn block={!desk} label="Cancel" onPress={() => setSure(false)} style={desk && s.dlgBtn} />}>
+        A dialog opened from a dialog.
+      </Sheet>
     </Sheet>
   );
 
@@ -164,7 +170,7 @@ export default function DesignGallery() {
       <Columns>
         <Main>
           {controls}
-          <DTable label="Cars to do" columns={COLS} rows={CARS} rowKey={(c) => c.name} onOpen={() => {}} testID="gallery-table" />
+          <DTable label="Cars to do" columns={COLS} rows={CARS} rowKey={(c) => c.name} onOpen={(c) => toast.info(`Opened ${c.name}`)} testID="gallery-table" />
         </Main>
         <Rail>{rail}</Rail>
       </Columns>

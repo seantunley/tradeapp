@@ -4,29 +4,43 @@
  * sliding up over 0.35s. Desktop: a centred 600-wide dialog (14 radius, mist stroke) that fades in over 0.2s, its
  * buttons in a row on the right. With reduced motion it simply appears and goes.
  *
- * Focus (web; tested in redesignWebKeys): the title takes the first focus (never a destructive button), Tab and
- * Shift+Tab wrap inside, Esc closes the newest dialog only, and the focus goes back to what opened it. The veil
- * closes it on a click but is never focused. The dialog mounts the app's toast host, so a toast raised while it is open shows above it (Android and iOS
- * draw a modal in its own window).
+ * One focus lifecycle on the web (tested in redesignWebKeys, and in a real browser by docs/design/reskin-476/
+ * check_keys.py): the dialog draws in its own layer (Layer.web: a portal, not react-native-web's Modal, whose own
+ * focus trap and restore fought this one). The title takes the first focus (never a destructive button); Tab and
+ * Shift+Tab wrap over the visible controls inside; focus that wanders out comes back; Esc closes the newest dialog
+ * only; on close the focus goes back to what opened it. The veil closes it on a click but is never focused.
+ * On iOS and Android the layer is a Modal (its own window; the back button closes it). The dialog and the app's
+ * toast host sit together inside the modal part, so a toast raised while it is open shows above it and is read out;
+ * the veil is outside it, hidden from screen readers.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { body, heading } from "./fonts";
+import { Layer } from "./Layer";
 import { C, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
 
 const ease = Easing.bezier(...MOTION.ease);
 const native = Platform.OS !== "web";
+const web = (o: object) => (Platform.OS === "web" ? o : {});
 let nextId = 1;
 
-/** Dialogs open on the web, newest last: only the newest one keeps the focus (a dialog opened from a dialog). */
+/** Dialogs open on the web, newest last: only the newest one holds the focus and answers Esc. */
 const openStack: number[] = [];
 const isTop = (id: number) => openStack[openStack.length - 1] === id;
-const tabbables = (box: HTMLElement) => Array.from(box.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,[tabindex]"))
-  .filter((el) => el.tabIndex >= 0 && !el.hasAttribute("disabled") && el.getAttribute("aria-disabled") !== "true");
+
+/** The controls Tab can reach inside a dialog: enabled, a Tab stop, and not hidden. */
+export function tabbables(box: HTMLElement): HTMLElement[] {
+  return Array.from(box.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,[tabindex]")).filter((el) => {
+    if (el.tabIndex < 0 || el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true") return false;
+    if (el.closest("[hidden],[inert],[aria-hidden='true']")) return false;
+    const st = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    return !st || (st.display !== "none" && st.visibility !== "hidden");
+  });
+}
 
 type SheetProps = {
   open: boolean;
@@ -48,11 +62,13 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
   const [id] = useState(() => nextId++);
   const titleId = `sheet-title-${id}`;
 
-  // Web focus. The title takes the first focus: a safe place, never a destructive button. Tab and Shift+Tab wrap
-  // inside the dialog, focus that wanders out comes back, and on close the focus returns to what opened it.
+  // Web focus. The title's arrival opens the lifecycle (remember the opener, take the focus); its removal ends it
+  // (give the focus back). Nothing else moves the focus.
   const boxEl = useRef<HTMLElement | null>(null);
   const headEl = useRef<HTMLElement | null>(null);
   const returnTo = useRef<HTMLElement | null>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; });
   const attachHead = useCallback((el: unknown) => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     if (el) {
@@ -61,7 +77,8 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
       headEl.current.focus?.();
     } else if (headEl.current) {
       headEl.current = null;
-      openStack.splice(openStack.indexOf(id), 1);
+      const at = openStack.indexOf(id);
+      if (at >= 0) openStack.splice(at, 1);
       const back = returnTo.current;
       returnTo.current = null;
       if (back && document.contains(back)) back.focus?.();
@@ -91,8 +108,14 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
       const box = boxEl.current, head = headEl.current;
       if (box && head && isTop(id) && !box.contains(document.activeElement)) head.focus();
     };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || !isTop(id)) return;
+      e.preventDefault();
+      closeRef.current();
+    };
     document.addEventListener("focusin", keepIn);
-    return () => document.removeEventListener("focusin", keepIn);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("focusin", keepIn); document.removeEventListener("keydown", esc); };
   }, [shown, id]);
   if (!shown) return null;
 
@@ -102,36 +125,37 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
     : [s.sheet, { maxHeight: win.height * 0.88, paddingBottom: 24 + insets.bottom,
       transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] }) }] }];
   return (
-    <Modal transparent visible onRequestClose={onClose} animationType="none" statusBarTranslucent>
-      <View style={[StyleSheet.absoluteFill, desk ? s.center : s.bottom]} testID={testID ? `${testID}-layer` : undefined}>
-        <Animated.View style={box} role="dialog" accessibilityViewIsModal accessibilityLabel={title} testID={testID}
-          {...(Platform.OS === "web" ? { "aria-modal": true, "aria-labelledby": titleId } : {})}>
-          <View ref={attachBox as never} style={s.inner} {...({ onKeyDown } as object)}>
-          {desk ? null : <View style={s.grab} />}
-          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: desk ? 12 : 0 }}>
-            <Text ref={attachHead as never} nativeID={titleId} role="heading" {...(Platform.OS === "web" ? { tabIndex: -1 } : {})} style={[heading(700), desk ? { fontSize: 24, lineHeight: 28 } : { fontSize: 40, lineHeight: 46 }, { color: C.white }]}>{title}</Text>
-            {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
-            {actions ? <View style={desk ? s.actionsDesk : s.actionsPhone}>{actions}</View> : null}
-          </ScrollView>
-          </View>
+    <Layer onRequestClose={onClose}>
+      <View style={StyleSheet.absoluteFill} testID={testID ? `${testID}-layer` : undefined}>
+        {/* The veil: under the dialog, outside its modal part, so screen readers and Tab never reach it. */}
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: C.veil, opacity: p }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} testID={testID ? `${testID}-veil` : undefined} {...web({ tabIndex: -1 })} />
         </Animated.View>
-        {/* After the dialog in the page, under it on screen: so the first focus lands inside the dialog. */}
-        <Animated.View style={[StyleSheet.absoluteFill, s.veil, { opacity: p }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} tabIndex={-1} accessible={false} testID={testID ? `${testID}-veil` : undefined} />
-        </Animated.View>
-        <ToastHost />
+        <View style={[StyleSheet.absoluteFill, desk ? s.center : s.bottom, { pointerEvents: "box-none" }]} accessibilityViewIsModal>
+          <Animated.View style={box} role="dialog" accessibilityLabel={title} testID={testID} {...web({ "aria-modal": true, "aria-labelledby": titleId })}>
+            <View ref={attachBox as never} style={s.inner} {...({ onKeyDown } as object)}>
+              {desk ? null : <View style={s.grab} />}
+              <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: desk ? 12 : 0 }}>
+                <Text ref={attachHead as never} nativeID={titleId} role="heading" {...web({ tabIndex: -1 })}
+                  style={[heading(700), desk ? { fontSize: 24, lineHeight: 28 } : { fontSize: 40, lineHeight: 46 }, { color: C.white }]}>{title}</Text>
+                {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
+                {actions ? <View style={desk ? s.actionsDesk : s.actionsPhone}>{actions}</View> : null}
+              </ScrollView>
+            </View>
+          </Animated.View>
+          <ToastHost />
+        </View>
       </View>
-    </Modal>
+    </Layer>
   );
 }
 
 const s = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
   bottom: { justifyContent: "flex-end" },
-  veil: { backgroundColor: C.veil, zIndex: 0 },
   inner: { flexShrink: 1, minHeight: 0 },
-  dialog: { zIndex: 1, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 24, paddingHorizontal: 28 },
-  sheet: { zIndex: 1, backgroundColor: C.ink, borderTopLeftRadius: radius.panel, borderTopRightRadius: radius.panel, borderTopWidth: 1, borderTopColor: C.mist, paddingTop: 10, paddingHorizontal: 22 },
+  dialog: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 24, paddingHorizontal: 28 },
+  sheet: { backgroundColor: C.ink, borderTopLeftRadius: radius.panel, borderTopRightRadius: radius.panel, borderTopWidth: 1, borderTopColor: C.mist, paddingTop: 10, paddingHorizontal: 22 },
   grab: { width: 44, height: 5, borderRadius: 3, backgroundColor: C.mist, alignSelf: "center", marginBottom: 6 },
   actionsDesk: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" },
   actionsPhone: { gap: 12, marginTop: 12 },
