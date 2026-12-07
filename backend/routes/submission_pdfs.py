@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
+from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
 from core.auth import get_user_flexible
@@ -124,7 +125,13 @@ async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_f
     # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned (#383): the latest copy is served while
     # nothing it was built from has changed, otherwise a new version is built and kept beside it. A legacy `pdf_cache_url` (an externally hosted
     # copy from before) is never followed.
-    aud, fp, build, sub = await _valuation(sub_id, current)
+    try:
+        aud, fp, build, sub = await _valuation(sub_id, current)
+    except SealError:
+        # The sealing certificate is configured and cannot be used (review of #492): nothing is served, and no stored
+        # copy is looked up, because the fingerprint that would find it includes the certificate.
+        logger.exception("the Trust Report cannot be sealed")
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     try:
         pdf_bytes = await stored_pdf(sub_id, "valuation", aud, fp, build, requested_by=current,
                                      recheck=lambda u: _valuation(sub_id, u))

@@ -1,0 +1,170 @@
+"""Review of #492 (P1 privacy): nothing private reaches the Trust Report, by any path.
+
+Synthetic private values (ID and passport numbers, phones, e-mail and street addresses, a claim reference, a report
+link) are planted in every place supplier data is read from: the owner timeline, the stored report's table sections
+(dict rows, list rows, a section about a person, an identifier column, text with an identifier inside it), the loose
+fields beside the sections (in several spellings and nestings), and every kind of ordered report. The full text of
+the PDF is then searched for each of them. What a dealer may see (owners' names, initials, dates and status, the
+vehicle's own details) must still be there. Run for the stored report as a JSON string, as an object, and sealed at
+rest."""
+import asyncio
+import io
+import json
+import os
+import re
+
+import pytest
+
+ID_1, ID_2, ID_3 = "8001015009087", "9002026009088", "7503035009081"
+PASSPORT = "A12345678"
+PHONE, PHONE_SPACED = "0825550142", "082 555 0142"
+EMAIL = "private.owner@example.com"
+STREET = "12 Sentinel Street"
+CLAIM_REF = "2025-11-11.ZA.N1442544NETASS01"
+LINK = "https://reports.example.com/r.pdf?sig=SECRETSIG"
+PRIVATE = (ID_1, ID_2, ID_3, PASSPORT, PHONE, "5550142", EMAIL, "private.owner", "Sentinel Street", "N1442544",
+           "SECRETSIG", "reports.example.com")
+
+CARTRUST = {
+    "pdf_sections": {
+        "vehicle_confirmation": {"heading": "Vehicle Confirmation",
+                                 "columns": ["Description", "Information Supplied", "Information Verified"], "rows": [
+            {"Description": "Manufacturer", "Information Supplied": "Suzuki", "Information Verified": "Suzuki"},
+            {"Description": "Vin or Chassis Number", "Information Supplied": "JSAGJB74V00164500",
+             "Information Verified": "MATCH"},
+            {"Description": "Requested by", "Information Supplied": f"Dave, ID {ID_1}, call {PHONE_SPACED}",
+             "Information Verified": f"mail {EMAIL} at {STREET}, Sandton"}]},
+        "owners": {"heading": "Registered Owners",
+                   "columns": ["Owner Name", "Initials", "ID Number", "Passport", "Cell", "Email", "Address", "Date",
+                               "Status", "Account"],
+                   "rows": [{"Owner Name": "VISIBLEOWNER", "Initials": "JQ", "ID Number": ID_1, "Passport": PASSPORT,
+                             "Cell": PHONE, "Email": EMAIL, "Address": STREET, "Date": "2024-09-18",
+                             "Status": "CURRENT", "Account": ID_3},
+                            ["LISTOWNER", "LM", ID_2, PASSPORT, PHONE_SPACED, EMAIL, STREET, "2023-05-23", "PREVIOUS",
+                             ID_3]]},
+        "contact": {"heading": "Contact Person", "columns": [], "rows": [[f"Call {PHONE}", ID_2, EMAIL]]},
+        "financial_interest": {"heading": "Financial Interest (Kredo CarTrust)", "columns": ["Description", "Value"],
+                               "rows": [{"Description": "Open Account #", "Value": "No"},
+                                        {"Description": "Account holder ID", "Value": ID_2},
+                                        {"Description": "Report link", "Value": LINK},
+                                        {"Description": "Note", "Value": f"Holder {ID_3} passport {PASSPORT}"}]},
+        f"ID {ID_1}": {"heading": f"Notes for {EMAIL}", "columns": [f"Phone {PHONE}", "Value"],
+                       "rows": [{f"Phone {PHONE}": "x", "Value": "FACTVALUE"}]},
+    },
+    # Loose fields beside the sections: none of these is printed.
+    "ownership": {"OwnerId": ID_1, "OwnerID": ID_1, "Owner_ID_Number": ID_2, "owneridnumber": ID_2,
+                  "PreviousOwnerId": ID_3, "OwnerSurname": "LOOSESURNAME", "OwnerPhone": PHONE, "OwnerEmail": EMAIL,
+                  "nested": {"owner": {"id_number": ID_1, "passport": PASSPORT, "address": STREET}}},
+    "vehicle_confirmation": {"owner_passport": PASSPORT, "contact": PHONE_SPACED, "ID Number": ID_1},
+    "vehicle": {"registered_to": f"{ID_2} {EMAIL}"},
+    "accident_claims": [{"accident_date": "2025-01-01", "description": f"Driver {ID_1} {PHONE}", "insurer": EMAIL}],
+    "notes": [f"Call the owner on {PHONE}", f"ID {ID_3}", {"email": EMAIL}],
+    "contact": EMAIL,
+    "third_party_checks": {"police_interest": {"outcome": "no_data", "message": f"owner {ID_1}"}},
+    "pdf_download_url": LINK,
+}
+TIMELINE = {"count": 3, "last_change": "2024-09-18", "timeline": [
+    {"name": f"TIMELINEOWNER {ID_1}", "kind": "current", "date_iso": "2024-09-18"},
+    {"name": f"SECONDOWNER (tel {PHONE_SPACED}, {EMAIL})", "kind": "previous", "date_iso": "2023-05-23"},
+    {"name": "THIRDOWNER", "kind": f"previous {ID_2}", "date_iso": f"2021-03-05 {PASSPORT}"},
+]}
+REPORTS = [
+    {"type": "kredo_vin_history", "name": f"Accident / Claim History (Kredo VIN) {EMAIL}", "status": "delivered",
+     "ordered_at": "2026-12-05T09:00:00+00:00",
+     "result_data": {"claim_count": 1, "last_claim_date": f"2025-11-04 {ID_2}", "claims": [
+         {"accident_date": "2025-11-04", "manufacturer": f"Suzuki [50] {PHONE}", "model": f"Jimny 2021 [53] {EMAIL}",
+          "mileage_at_claim": 0, "damage_locations": ["rear-left", f"owner {ID_1}"], "id": CLAIM_REF}]}},
+    {"type": "landrover_osh", "name": "Online Service History", "status": "delivered",
+     "ordered_at": "2026-12-05T09:00:00+00:00",
+     "result_data": {"vehicle": {"vin": "SALGS2SE5LA000001", "model_name": f"Range Rover {EMAIL}", "colour": "Black"},
+                     "last_service": {"type": "A Service", "date": "2026-01-10", "job_number": ID_3,
+                                      "repairer_name": "VISIBLEREPAIRER", "repairer_location": f"{STREET}, Sandton",
+                                      "service_items": [f"Oil change, customer {PHONE}", "Brake fluid"]},
+                     "services": [{"job_date": "2025-01-10", "odometer": "84089", "repairer": "VISIBLEREPAIRER",
+                                   "job_number": ID_1, "details": f"Booked by {EMAIL} tel {PHONE_SPACED}"}],
+                     "alerts": [f"Recall outstanding, owner ID {ID_2}"], "captured_at": "2026-12-05T09:00:00+00:00"}},
+    {"type": "something_new", "name": f"Custom report for {EMAIL}", "status": "delivered",
+     "ordered_at": f"{ID_1}",
+     "result_data": {"summary": f"Owner ID {ID_1}, phone {PHONE_SPACED}. See {LINK}. VISIBLESUMMARY stays.",
+                     "sections": {"Owner details": {"ID Number": ID_1, "Passport No": PASSPORT, "Cell": PHONE,
+                                                    "E-mail": EMAIL, "Address": STREET, "Name": "GENERICNAME",
+                                                    f"Field {ID_3}": "v"},
+                                  f"Notes {PHONE}": [f"Mail {EMAIL}", f"Lives at {STREET}", "VISIBLENOTE"],
+                                  "Scalar": f"ID {ID_2}"}}},
+]
+
+
+def _sub(cartrust, summary=TIMELINE):
+    return {"reference": "TA-000777", "year": 2021, "make_name": "Suzuki", "model_name": "Jimny", "mileage": 88000,
+            "vin": "JSAGJB74V00164500", "photos": {},
+            "reports": {"kredo_cartrust": {"ownership_summary": summary, "callback_payload": cartrust}}}
+
+
+def _text(sub, reports) -> str:
+    for key, value in (("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only"), ("DB_NAME", "unused"),
+                       ("DATABASE_URL", "postgresql://unused")):
+        os.environ.setdefault(key, value)
+    os.environ.pop("PDF_SEAL_P12_BASE64", None)
+    import pdfplumber
+    from pdf_valuation import build_valuation_pdf
+    pdf = asyncio.run(build_valuation_pdf(sub, reports=reports))
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        return "\n".join(p.extract_text() or "" for p in doc.pages)
+
+
+def _leaks(text: str) -> list:
+    squeezed = re.sub(r"\s+", "", text)  # a value wrapped across lines or cells is still a leak
+    return [p for p in PRIVATE if p in text or re.sub(r"\s+", "", p) in squeezed]
+
+
+def _stored(shape: str):
+    """The stored callback and owner history in each shape they are kept in."""
+    if shape == "json string":
+        return {"cartrust_json": json.dumps(CARTRUST)}, TIMELINE
+    if shape == "object":
+        return {"cartrust_json": CARTRUST}, TIMELINE
+    from services.cartrust_store import seal_payload, seal_summary
+    return seal_payload({"cartrust_json": json.dumps(CARTRUST)}), seal_summary(TIMELINE)
+
+
+@pytest.mark.parametrize("shape", ["json string", "object", "sealed at rest"])
+def test_no_private_value_reaches_the_report_by_any_path(shape):
+    payload, summary = _stored(shape)
+    text = _text(_sub(payload, summary), REPORTS)
+    assert _leaks(text) == []
+    # None of the loose fields is printed, whatever it is called.
+    assert "LOOSESURNAME" not in text and "no_data" not in text and "retryable" not in text
+    # What a dealer may see is still there: owners' names, initials, dates and status; the vehicle's own details.
+    for visible in ("TIMELINEOWNER", "SECONDOWNER", "THIRDOWNER", "Current", "Previous", "18 Sep 2024", "23 May 2023",
+                    "VISIBLEOWNER", "LISTOWNER", "JQ", "LM", "2024-09-18", "CURRENT", "JSAGJB74V00164500", "MATCH",
+                    "Jimny 2021", "Rear Left", "VISIBLEREPAIRER", "SALGS2SE5LA000001", "84089 km",
+                    "Brake fluid", "VISIBLESUMMARY", "GENERICNAME", "VISIBLENOTE", "[hidden]"):
+        assert visible in text, visible
+    # Supplier names are gone from titles and headings too.
+    assert "kredo" not in text.lower() and "cartrust" not in text.lower()
+
+
+def test_the_report_says_when_personal_details_were_hidden():
+    text = _text(_sub({"cartrust_json": CARTRUST}), [])
+    assert "Personal identifiers and contact details are not shown" in text
+
+
+def test_a_report_with_nothing_private_is_printed_in_full():
+    clean = {"pdf_sections": {"police": {"heading": "Police Interest", "columns": ["Description", "Value"],
+                                         "rows": [{"Description": "Police Interest", "Value": "No thefts, vehicle OK"}]}}}
+    text = _text(_sub({"cartrust_json": clean}, None), [])
+    assert "POLICE INTEREST" in text and "No thefts, vehicle OK" in text
+    assert "[hidden]" not in text and "not shown" not in text
+
+
+def test_long_lists_are_cut_and_the_report_says_so():
+    rows = [{"Description": f"Row {i}", "Value": f"Value {i}"} for i in range(700)]
+    big = {"pdf_sections": {"big": {"heading": "Big Section", "columns": ["Description", "Value"], "rows": rows}}}
+    services = [{"job_date": "2025-01-10", "odometer": str(1000 + i), "repairer": "R", "details": f"D{i}"}
+                for i in range(200)]
+    text = _text(_sub({"cartrust_json": big}, None),
+                 [{"type": "landrover_osh", "name": "Service history", "status": "delivered",
+                   "result_data": {"services": services}}])
+    assert "Row 499" in text and "Row 500" not in text      # the cleaner's own row limit
+    assert "D59" in text and "D60" not in text               # this report's list limit
+    assert text.count("This report was shortened") == 2      # said on each page it happened on

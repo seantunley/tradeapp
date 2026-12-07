@@ -460,7 +460,16 @@ async def public_valuation_pdf(reference: str, t: str = ""):
         "dealer_name": sub["seller"]["full_name"],
         "company_name": "Private Seller",
     }
-    pdf_bytes = await _build_valuation_pdf(shim, reports=[], expired=False)
+    # The same admission as every other PDF build (#492 review): the build signs the report and lays it out in a
+    # worker thread, so at most MAX_BUILDS run at once across the public link and the dealer routes together, a
+    # bounded number wait, and the rest get 503. The signed, expiring link is the access check.
+    from core.pdf_seal import SealError
+    from core.stored_documents import _build as admitted_build
+    try:
+        pdf_bytes = await admitted_build(lambda: _build_valuation_pdf(shim, reports=[], expired=False))
+    except SealError:
+        logger.exception("public valuation PDF could not be sealed")
+        raise HTTPException(500, "This report could not be prepared. Please try again later.") from None
 
     from fastapi import Response
     return Response(

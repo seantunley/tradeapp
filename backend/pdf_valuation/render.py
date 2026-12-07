@@ -99,7 +99,12 @@ async def render(ctx: PdfContext) -> bytes:
 
     # ============ CLOSING BLOCK ============
     # Kept with the last thing before it, so it is never alone on an otherwise empty final page.
-    panel = SealPanel(ref, fmt_datetime(now_utc())) if pdf_seal.configured() else None
+    # Decided before anything is drawn (#492 review): the certificate is opened and checked here, so a page never
+    # says "sealed" for a certificate that cannot sign (SealError: nothing is built), and a server that must seal
+    # never builds an unsealed report.
+    if pdf_seal.required():
+        raise pdf_seal.SealError("This server must seal its reports and no sealing certificate is configured.")
+    panel = SealPanel(ref, fmt_datetime(now_utc())) if pdf_seal.signer() is not None else None
     closing = [
         Spacer(1, SECTION_GAP),
         *([panel, Spacer(1, 6)] if panel else []),
@@ -192,6 +197,9 @@ async def render(ctx: PdfContext) -> bytes:
     pdf = buf.getvalue()
     # Vendor PDFs are never appended (client, Feb 2027): the ownership timeline is printed natively above.
     if panel is not None:
-        # Certified with no changes allowed, the signature attached to the panel the page shows (#489).
+        # Certified with no changes allowed, the signature attached to the panel the page shows (#489). seal()
+        # verifies its result and raises otherwise: the pages say "sealed", so an unsealed copy must never leave here.
+        if panel.box is None:
+            raise pdf_seal.SealError("The seal panel was not drawn.")
         pdf = await pdf_seal.seal(pdf, page=panel.page or 0, box=panel.box)
     return pdf

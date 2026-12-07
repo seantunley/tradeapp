@@ -127,7 +127,7 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
 
 async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Callable[[], Awaitable[bytes]], *,
                      requested_by: dict, recheck: Recheck) -> bytes:
-    """The PDF for this submission, kind and audience. Off: `build()`. On: the latest stored version while its
+    """The PDF for this submission, kind and audience. Off: `build()`, under the build bounds. On: the latest stored version while its
     fingerprint is `fp`, otherwise `build()`, stored as the next version and served.
 
     `recheck(user)` is the route's own preparation run again for `user` (read afresh): it reads the car and what the
@@ -135,7 +135,7 @@ async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Call
     (audience, fingerprint, ...). It runs before any PDF is served or stored; another audience or fingerprint than
     this request's means the car changed meanwhile: 409, nothing served or stored."""
     if not enabled():
-        return await build()
+        return await _build(build)  # not stored, but admitted like any build: bounded at once, 503 past the queue (#492 review)
     key = (audience, fp)
     stored_fp = f"{fp}:{BUILDER_CODE}"
     where = {"submission_id": sub_id, "kind": kind, "audience": audience}

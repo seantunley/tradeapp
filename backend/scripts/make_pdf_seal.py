@@ -16,11 +16,13 @@ from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
 
-def make(common_name: str = "TradeAPP Document Seal (development)", years: int = 5) -> tuple[str, str]:
+def make(common_name: str = "TradeAPP Document Seal (development)", years: int = 5,
+         starts: datetime | None = None) -> tuple[str, str]:
+    """(PKCS#12 as base64, passphrase). `starts` back-dates the certificate (tests: an expired one)."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "TradeAPP"),
                       x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
-    now = datetime.now(timezone.utc)
+    now = starts or datetime.now(timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=365 * years))
