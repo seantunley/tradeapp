@@ -60,6 +60,15 @@ describe("admin ownership report", () => {
     expect(mockOpen.mock.calls[1][0]).toMatch(/&original=1$/);
   });
 
+  it("offers the certificate only when the server says one is stored, and asks for it (#471)", async () => {
+    mockOpen.mockResolvedValue("opened");
+    const view = await render(<SubmissionOwnershipReport screen={car("A", { status: "completed" })} />);
+    expect(screen.queryByTestId("admin-ownership-certificate")).toBeNull();
+    await view.rerender(<SubmissionOwnershipReport screen={car("A", { status: "completed", has_certificate: true })} />);
+    await fireEvent.press(screen.getByTestId("admin-ownership-certificate"));
+    expect(mockOpen.mock.calls[0][0]).toMatch(/^\/api\/kredo\/cartrust\/pdf\/A\?t=\d+&certificate=1$/);
+  });
+
   it("stops an open when the admin switches car, even back to the same one, or leaves", async () => {
     mockOpen.mockImplementation(() => new Promise(() => {}));  // still opening
     const view = await render(<SubmissionOwnershipReport screen={car("A", done)} />);

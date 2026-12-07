@@ -6,8 +6,8 @@ import re
 from datetime import datetime
 from typing import Any, Optional
 
-from core import field_crypto
 from core.config import logger
+from services.cartrust_store import payload_content
 
 
 # ---------------------------------------------------------------------------
@@ -86,8 +86,8 @@ def _derive_ownership_status(callback_payload: dict[str, Any]) -> str:
     hot path.
     """
     try:
-        ct_raw = field_crypto.open_text(callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson"),
-                                        field_crypto.CARTRUST_JSON)  # sealed at rest (#466)
+        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
+        ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
         if ct_raw is None:
             # Some Kredo payloads inline the datacard at top level.
             data = callback_payload
@@ -197,8 +197,8 @@ def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any
     """
     result: dict[str, Any] = {"count": None, "last_change": None, "timeline": []}
     try:
-        ct_raw = field_crypto.open_text(callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson"),
-                                        field_crypto.CARTRUST_JSON)  # sealed at rest (#466)
+        callback_payload = payload_content(callback_payload)  # stored sealed (#466)
+        ct_raw = callback_payload.get("cartrust_json") or callback_payload.get("cartrustJson")
         if ct_raw is None:
             data = callback_payload
         elif isinstance(ct_raw, str):
@@ -504,7 +504,7 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
     """The callback JSON's ``pdf_sections`` as ``[{"heading", "columns", "rows"}]``, every cell through ``cell``, a
     private column's values (owner ID, contact details: _PRIVATE_FIELD) hidden, and within the limits (MAX_SECTIONS,
     MAX_ROWS, MAX_COLS; past them the report says it was shortened). Malformed parts are skipped; never raises."""
-    payload = field_crypto.open_text(cartrust_json, field_crypto.CARTRUST_JSON)  # sealed at rest (#466)
+    payload = cartrust_json
     if isinstance(payload, str):
         if len(payload) > MAX_JSON_CHARS:
             notes.add(UNREADABLE_JSON)

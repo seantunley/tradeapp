@@ -13,6 +13,7 @@ from services.cartrust_ownership import (MAX_PDF_BYTES, _derive_ownership_status
                                          _pdf_extract_ownership_summary, _pdf_has_ownership_rows)
 
 from core import field_crypto
+from services.cartrust_store import open_summary, payload_content, seal_summary
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
 from core.cover_view import ownership_report_view
@@ -103,7 +104,7 @@ async def kredo_cartrust_status(
                             except Exception:
                                 logger.exception("cartrust status: PDF ownership summary scan failed")
                     report["ownership_summary"] = summary
-                    update_set["reports.kredo_cartrust.ownership_summary"] = summary
+                    update_set["reports.kredo_cartrust.ownership_summary"] = seal_summary(summary)  # sealed (#466)
                 await db.submissions.update_one(
                     {"id": submission_id},
                     {"$set": update_set},
@@ -112,10 +113,10 @@ async def kredo_cartrust_status(
         # prior callback (predating the owner-history peek feature) still
         # need `ownership_summary` derived once so the card can render it.
         elif current_ownership == "populated" and cb and (
-            not report.get("ownership_summary")
-            or not (report.get("ownership_summary") or {}).get("timeline")
+            not open_summary(report.get("ownership_summary"))  # stored sealed (#466)
+            or not (open_summary(report.get("ownership_summary")) or {}).get("timeline")
         ):
-            legacy_summary = report.get("ownership_summary") or _derive_ownership_summary(cb)
+            legacy_summary = open_summary(report.get("ownership_summary")) or _derive_ownership_summary(cb)
             if not isinstance(legacy_summary, dict):
                 legacy_summary = _derive_ownership_summary(cb)
             # Ensure timeline key exists so the merge branch below is
@@ -142,7 +143,7 @@ async def kredo_cartrust_status(
             report["ownership_summary"] = legacy_summary
             await db.submissions.update_one(
                 {"id": submission_id},
-                {"$set": {"reports.kredo_cartrust.ownership_summary": legacy_summary}},
+                {"$set": {"reports.kredo_cartrust.ownership_summary": seal_summary(legacy_summary)}},
             )
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     return {"status": report.get("status", "unknown"),
@@ -196,9 +197,21 @@ def _render_in_slot(sub: dict, ct_raw, b64) -> bytes:
         _render_slots.release()
 
 
-def certificate_pdf(report: dict) -> bytes:
-    """The supplier's certificate (#471), stored sealed beside the report: admins only (checked by the caller)."""
-    cert = _decode(report.get("certificate_b64"), field_crypto.CARTRUST_CERT)
+async def _opened_in_slot(b64: Any, field: str) -> Optional[bytes]:
+    """A stored supplier document opened (decrypted and decoded) in a render slot, as a render is: a request past the
+    slots is told to try again (503), never queued (#472 review)."""
+    if not _render_slots.acquire(blocking=False):
+        raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"})
+    try:
+        return await asyncio.to_thread(_decode, b64, field)
+    finally:
+        _render_slots.release()
+
+
+async def certificate_pdf(report: dict) -> bytes:
+    """The supplier's certificate (#471), stored sealed beside the report: admins only (checked by the caller). 404
+    when none is stored, or it can't be opened (corrupt, or sealed under a key no longer listed)."""
+    cert = await _opened_in_slot(report.get("certificate_b64"), field_crypto.CARTRUST_CERT)
     if not cert:
         raise HTTPException(404, "No certificate is stored for this report, or it can't be opened.", headers=NO_STORE)
     return cert
@@ -212,12 +225,12 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
     generic: the cause is logged."""
     b64 = report.get("pdf_b64")
     if original:
-        vendor_pdf = _decode(b64)
+        vendor_pdf = await _opened_in_slot(b64, field_crypto.CARTRUST_PDF)
         if not vendor_pdf:
             raise HTTPException(404, "The original PDF is not stored for this report, or can't be opened.",
                                 headers=NO_STORE)
         return vendor_pdf
-    ct_raw = (report.get("callback_payload") or {}).get("cartrust_json")
+    ct_raw = payload_content(report.get("callback_payload")).get("cartrust_json")  # stored sealed (#466)
     if not (isinstance(b64, str) and b64) and not ct_raw:
         raise HTTPException(404, "This ownership report has no stored data. Please contact TradeAPP.", headers=NO_STORE)
     if not _render_slots.acquire(blocking=False):
@@ -335,7 +348,7 @@ async def kredo_cartrust_pdf(
     if certificate and not admin:  # the supplier's own documents are for admins (#390, #471)
         raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
     if certificate:
-        pdf_bytes = certificate_pdf(report)
+        pdf_bytes = await certificate_pdf(report)
     else:
         pdf_bytes = await ownership_report_pdf(report, sub, original=original and admin)
     # The render can take a while: the caller, the car and the report are read again (admins too).

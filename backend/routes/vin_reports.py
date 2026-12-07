@@ -538,7 +538,7 @@ async def get_order_pdf(
         if certificate and not admin:  # the supplier's certificate is for admins (#471)
             raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
         if certificate:
-            pdf_bytes = certificate_pdf(row.get("result_data") or {})
+            pdf_bytes = await certificate_pdf(row.get("result_data") or {})
         else:
             pdf_bytes = await ownership_report_pdf(
                 row.get("result_data") or {}, {"vin": row.get("vin"), "make_name": row.get("make")},

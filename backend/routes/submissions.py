@@ -606,5 +606,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
             # The admin cockpit offers Kredo's original only when one is stored (#469 review).
             sub["reports"]["kredo_cartrust"]["has_original_pdf"] = bool(sub["reports"]["kredo_cartrust"].get("pdf_b64"))
+            # and the certificate, only when stored (#471)
+            sub["reports"]["kredo_cartrust"]["has_certificate"] = bool(sub["reports"]["kredo_cartrust"].get("certificate_b64"))
 
     return {"submission": sub}

@@ -63,23 +63,14 @@ def reveal(sealed: Optional[str], field: str) -> Optional[str]:
         return None
 
 
-# Raw supplier reports, sealed in place (#466): the field keeps its name and holds "fe1:…" instead of the plain text,
-# so a value stored before sealing still reads (open_text passes it through) until the start-up migration seals it.
-CARTRUST_JSON = "cartrust.cartrust_json"   # the callback's report JSON (owners' names, ID numbers, addresses)
+# Supplier documents sealed in place (#466, services/cartrust_store): the field keeps its name and holds "fe1:…".
 CARTRUST_PDF = "cartrust.pdf_b64"          # the supplier's own report PDF, base64
 CARTRUST_CERT = "cartrust.certificate_b64"  # the supplier's certificate PDF, base64 (#471)
 
 
-def seal_text(value, field: str):
-    """A text value sealed in place; anything else (None, already sealed) as it is."""
-    if isinstance(value, str) and value and not value.startswith(PREFIX + ":"):
-        return seal(value, field)
-    return value
-
-
 def open_text(value, field: str):
-    """A value sealed in place by seal_text: its plain text (None when it can't be opened). A plain value (stored
-    before sealing) as it is."""
+    """A value sealed in place: its plain text (None when it can't be opened). A plain value (stored before sealing)
+    as it is."""
     if isinstance(value, str) and value.startswith(PREFIX + ":"):
         return reveal(value, field)
     return value

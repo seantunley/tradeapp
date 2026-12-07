@@ -18,13 +18,16 @@ export function ownershipState(report: { status?: string } | null | undefined): 
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-ZA") : null);
 
+type Doc = "report" | "original" | "certificate";
+const QUERY: Record<Doc, string> = { report: "", original: "&original=1", certificate: "&certificate=1" };
+
 /** The car's ownership (CarTrust) report in the admin cockpit (#468): its state, TradeAPP's report as the dealer gets
- * it, and Kredo's original when one is stored, which only admins may open (#390). One open at a time; an open begun
+ * it, and Kredo's original and certificate when stored, which only admins may open (#390, #471). One open at a time; an open begun
  * for one car never shows after the admin moves to another, leaves the screen or signs out (#469 review). */
 export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboardVM }) {
   const { c } = useAdminUi();
   const { selected } = screen;
-  const [opening, setOpening] = useState<"report" | "original" | null>(null);
+  const [opening, setOpening] = useState<Doc | null>(null);
   const busy = useRef(false);
   // Each car shown is a new visit (A → B → A is three), counted before paint; an open belongs to the visit it began in.
   const visit = useRef(0);
@@ -44,7 +47,7 @@ export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboar
   if (!selected) return null;
   const report = selected.reports?.kredo_cartrust ?? null;
   const state = ownershipState(report);
-  const open = (which: "report" | "original") => {
+  const open = (which: Doc) => {
     if (busy.current) return;  // a second tap while one is opening
     busy.current = true;
     const mine = visit.current;
@@ -52,7 +55,7 @@ export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboar
     const ctrl = new AbortController();
     pending.current = ctrl;
     setOpening(which);
-    const path = `/api/kredo/cartrust/pdf/${encodeURIComponent(selected.id)}?t=${Date.now()}${which === "original" ? "&original=1" : ""}`;
+    const path = `/api/kredo/cartrust/pdf/${encodeURIComponent(selected.id)}?t=${Date.now()}${QUERY[which]}`;
     // Called in the click itself: the new tab is reserved before anything is awaited.
     openAuthedPdfWeb(path, { isCurrent, signal: ctrl.signal })
       .then((how) => {
@@ -94,6 +97,10 @@ export function SubmissionOwnershipReport({ screen }: { screen: WebAdminDashboar
                 {"Kredo's original PDF isn't stored for this report."}
               </Text>
             )}
+            {report?.has_certificate ? (
+              <Button label="Open certificate" onPress={() => open("certificate")}
+                loading={opening === "certificate"} disabled={!!opening} testID="admin-ownership-certificate" />
+            ) : null}
           </View>
         ) : null}
       </View>
