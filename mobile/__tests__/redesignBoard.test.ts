@@ -1,32 +1,45 @@
-/** Dealer portal redesign (#211), My submissions board: the quick outcomes (#236). */
+/** Submissions (#480): rows, where each car stands in the live feed (#454), the chips and the search. */
 import { describe, expect, it } from "@jest/globals";
-import { card, quickBody, quickQuestion } from "@/src/redesign/submissions/board";
+import { feedLine, feedUntil } from "@/src/redesign/carStatus";
+import { card, counts, pick } from "@/src/redesign/submissions/board";
 
-const car = { id: "s1", status: "priced", price: 300000, cover_count: 3, highest_cover_zar: 330000, highest_cover_id: "old",
-  top_cover_id: "c2", top_cover_zar: 320000, top_cover_by: "Sipho Ndlovu", open_cover_count: 2 };
+const DAY = 86_400_000;
+const NOW = Date.parse("2026-12-07T10:00:00Z");
+const car = { id: "s1", status: "priced", reference: "TA-1", year_registered: 2019, make_name: "Toyota", model_name: "Hilux",
+  created_at: "2026-12-01T10:00:00Z", cover_count: 3, highest_cover_zar: 330000, top_cover_zar: 320000, vin: "AHT123", mileage: 86000 };
 
-describe("quick outcomes", () => {
-  it("sells to the top open cover at its price, naming the price the dealer confirmed", () => {
-    expect(quickBody(car, true)).toEqual({ done: true, sold: true, sale_price_zar: 320000,
-      buyer: { kind: "cover", cover_id: "c2", expected_price_zar: 320000, expected_version: null } });
-    expect(quickQuestion(car, true)).toBe("Sold to Sipho Ndlovu at R 320 000?");
+describe("submissions rows", () => {
+  it("shows an open car's top open cover, a decided car's highest", () => {
+    expect(card(car, NOW).top).toBe("R 320 000");
+    const sold = { ...car, deal: { done: true, sold: true, sale_price_zar: 318000, sold_at: "2026-12-05T09:00:00Z" } };
+    expect([card(sold, NOW).top, card(sold, NOW).amount]).toEqual(["R 330 000", "R 318 000"]);
+    expect(card({ ...car, top_cover_zar: null }, NOW).top).toBe("—");
   });
-  it("has no quick sale without an open cover", () => {
-    expect(quickBody({ ...car, top_cover_id: null, top_cover_zar: null }, true)).toBeNull();
+
+  it("says where each car stands", () => {
+    expect(card(car, NOW).standing).toBe("In the live feed until 15 Dec 2026");
+    expect(card({ ...car, created_at: new Date(NOW - 15 * DAY).toISOString() }, NOW).standing).toBe("No longer in the live feed");
+    expect(card({ ...car, status: "pending", created_at: new Date(NOW - 2 * 3_600_000).toISOString() }, NOW).standing).toBe("Submitted 2h ago");
+    expect(card({ ...car, deal: { done: true, sale_price_zar: 318000, sold_at: "2026-12-05T09:00:00Z" } }, NOW).standing).toBe("Sold 5 Dec 2026 · R 318 000");
+    expect(card({ ...car, deal: { done: true, buyer: { kind: "stock" } } }, NOW).standing).toBe("Kept for stock");
+    expect(card({ ...car, deal: { done: false } }, NOW).standing).toBe("Closed without a trade");
   });
-  it("records no deal without a reason", () => {
-    expect(quickBody(car, false)).toEqual({ done: false, no_deal_reason: null });
+
+  it("takes the server's feed_until when it sends one", () => {
+    expect(feedUntil({ ...car, feed_until: "2026-12-20T10:00:00Z" })).toBe(Date.parse("2026-12-20T10:00:00Z"));
+    expect(feedUntil(car)).toBe(Date.parse(car.created_at) + 14 * DAY);
+    expect(feedLine({})).toBe("");
   });
-  it("shows an open car's top open cover, the one the quick sale takes, not an expired higher one", () => {
-    const c = card({ ...car, highest_cover_zar: 300000, highest_cover_by: "Expired Ed", top_cover_zar: 250000, top_cover_by: "Open Olga" });
-    expect([c.best, c.bestKey, c.topCover]).toEqual(["R 250 000", "Top cover: Open Olga", "R 250k"]);
-    expect(quickBody({ ...car, top_cover_zar: 250000, top_cover_version: "v1" }, true)?.buyer)
-      .toEqual({ kind: "cover", cover_id: "c2", expected_price_zar: 250000, expected_version: "v1" });
-    expect(card({ ...car, top_cover_id: null, top_cover_zar: null, top_cover_by: null }).bestKey).toBe("No open covers");
+
+  it("uses the list's thumbnail", () => {
+    expect(card({ ...car, front_photo: "data:image/jpeg;base64,x" }, NOW).thumbnail).toBe("data:image/jpeg;base64,x");
   });
-  it("names the buyer of a recorded sale from the server", () => {
-    const sold = { ...car, deal: { done: true, sold: true, sale_price_zar: 320000, buyer: { kind: "cover", cover_id: "c2" } },
-      deal_buyer_name: "Sipho Ndlovu" };
-    expect(card(sold).line2).toBe("Sold to Sipho Ndlovu · R 320 000");
+
+  it("counts each chip and filters by chip and search", () => {
+    const cards = [car, { ...car, id: "s2", status: "pending", make_name: "BMW" }, { ...car, id: "s3", deal: { done: false } }].map((c) => card(c, NOW));
+    expect(counts(cards)).toEqual({ all: 3, decide: 1, await: 1, done: 0, nodeal: 1 });
+    expect(pick(cards, "await", "").map((c) => c.id)).toEqual(["s2"]);
+    expect(pick(cards, "all", "bmw").map((c) => c.id)).toEqual(["s2"]);
+    expect(pick(cards, "all", "aht123").length).toBe(3);
   });
 });
