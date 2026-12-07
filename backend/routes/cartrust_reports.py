@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_bounded,
-                                         needs_ownership, ownership_fields, stored_digest)
+                                         ownership_fields)
 
 from core import field_crypto
 from services.cartrust_store import payload_content
@@ -39,10 +39,10 @@ async def kredo_cartrust_status(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report:
         return {"status": "not_ordered", "report": None}
-    if report.get("status") == "completed" and needs_ownership(report):
-        # Derived once per source (#467, #473 review): bounded, one at a time, and written only if the report is
-        # still the one read. Busy: answered as stored, the next poll derives it. Then the caller and the record are
-        # read again, admins too: the derivation took a while (#473 re-review).
+    if report.get("status") == "completed":
+        # Verified in the bounded derivation slot (#467, #473 reviews): the stored content is opened and fingerprinted
+        # in full; derived (and written, compare-and-set) only when it isn't what the stamp says. Busy: answered as
+        # stored, the next poll checks it. Then the caller and the record are read again, admins too.
         await rederive_ownership(db.submissions, sub, "reports.kredo_cartrust.", SUB_VERSION)
         current = await reload_user(current)  # signed out, suspended or demoted meanwhile: refused here
         sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0})
@@ -83,8 +83,10 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     only if the record is still the one read: compare-and-set on its version fields (status, completion, the last
     callback, the order's client GUID), the report's ownership status and stamp, and the stored callback and PDF
     themselves, exactly (content identity: a same-size replacement, a legacy plain callback changed or sealed by
-    the migration, is a change). A callback or a re-order meanwhile wins. Returns the fields
-    written; False when the record changed meanwhile; None when busy or timed out (derive later)."""
+    the migration, is a change). A callback or a re-order meanwhile wins. Returns the fields written ({} when the
+    content is what the stamp says: nothing to write); False when the record changed meanwhile; None when busy or
+    timed out (derive later). The content is always opened and fingerprinted in full (never a sampled digest): a
+    stored value that no longer decrypts reads as unreadable, so its "no record" becomes "unknown"."""
     report = _at(doc, prefix.rstrip(".")) or {}
     stamp = report.get("ownership_derivation") or {}
     known = stamp.get("source") if stamp.get("v") == OWNERSHIP_DERIVATION_VERSION else None
@@ -92,11 +94,11 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     if out is None:
         return None
     status, summary, source = out
-    fields = ownership_fields(status, summary, report.get("ownership_status"), source,
-                              stored_digest(report.get("callback_payload"), report.get("pdf_b64")))
+    if status == "unchanged":
+        return {}
+    fields = ownership_fields(status, summary, report.get("ownership_status"), source)
     paths = (*version_fields, *(prefix + k for k in (
-        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "ownership_derivation.stored",
-        "pdf_b64", "callback_payload")))  # the stored callback exactly: sealed, or plain from before #472
+        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "callback_payload")))  # the stored callback exactly: sealed, or plain from before #472
     done = await coll.update_one({"id": doc.get("id"), **{p: _at(doc, p) for p in paths}},
                                  {"$set": {prefix + k: v for k, v in fields.items()}})
     if not done.matched_count:
@@ -113,16 +115,14 @@ ORDER_VERSION = ("status", "completed_at", "callback_signed_at", "kredo_client_g
 
 async def rederive_stored_ownership() -> tuple[int, int]:
     """Every completed ownership report whose stamp isn't this version's, on cars and on VIN report orders, derived
-    again (#467, #473 review). A report whose content changes is unstamped by the callback that wrote it, so it is
-    picked up here too. Pages of REDERIVE_PAGE ids in id order (none starved behind the first page), each report then
+    again (#467, #473 review), and every stamped one verified: its content opened and fingerprinted in full, so
+    corruption or a decryption failure is seen (a periodic integrity pass, one report at a time, once per start and
+    per round). Pages of REDERIVE_PAGE ids in id order (none starved behind the first page), each report then
     read on its own (one stored PDF in memory at a time); the stamp each write carries is the checkpoint. A report still busy after REDERIVE_TRIES is left for the next round. Returns
     (written, left)."""
-    stale = {"$ne": OWNERSHIP_DERIVATION_VERSION}
-    jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed",
-                              "reports.kredo_cartrust.ownership_derivation.v": stale},
+    jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed"},
              {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}, "reports.kredo_cartrust.", SUB_VERSION),
-            (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed",
-                                    "result_data.ownership_derivation.v": stale},
+            (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed"},
              {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "kredo_client_guid": 1,
               "result_data": 1},
              "result_data.", ORDER_VERSION))
@@ -139,9 +139,6 @@ async def rederive_stored_ownership() -> tuple[int, int]:
                 last = row["id"]
                 doc = await coll.find_one({**query, "id": last}, projection)
                 if not doc:  # derived or changed since the page was read
-                    continue
-                report = _at(doc, prefix.rstrip(".")) or {}
-                if not needs_ownership({**report, "status": report.get("status") or doc.get("status")}):
                     continue
                 for _ in range(REDERIVE_TRIES):
                     out = await rederive_ownership(coll, doc, prefix, version)

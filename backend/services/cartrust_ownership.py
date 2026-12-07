@@ -125,35 +125,12 @@ def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
     return h.hexdigest()[:32]
 
 
-def _identity(value: Any) -> Any:
-    """What identifies a stored value cheaply: a sealed value ("fe1:" + key id + nonce … ciphertext … GCM tag) by
-    its length, head (key and nonce) and tail (the tag, which authenticates the whole value): any re-seal or change
-    alters them, and nothing near the full ciphertext is hashed (#473 re-review). A plain value (stored before
-    #472's migration seals it) as it is."""
-    if isinstance(value, str) and value.startswith("fe1:"):
-        return f"{len(value)}:{value[:96]}:{value[-48:]}"
-    if isinstance(value, dict):
-        return {k: _identity(v) for k, v in value.items()}
-    return value
-
-
-def stored_digest(callback_payload: Any, pdf_b64: Any) -> str:
-    """The stored callback and PDF as stored (sealed or not), by their identity (_identity): a cheap check, no
-    decryption, that they are the ones a derivation was stamped for. When it differs the content is opened (in the
-    derivation slot) and compared by source_fingerprint."""
-    h = hashlib.sha256(_json.dumps(_identity(callback_payload), sort_keys=True, default=str).encode("utf-8"))
-    h.update(b"\x00" + _json.dumps(_identity(pdf_b64), default=str).encode("utf-8"))
-    return h.hexdigest()[:32]
-
-
-def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str,
-                     stored: str) -> dict[str, Any]:
-    """The fields a derivation writes (unprefixed), stamped with its version, the content it read (source) and the
-    stored form it read it from (stored). ``populated`` writes its summary, sealed (#466); an authoritative
+def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str) -> dict[str, Any]:
+    """The fields a derivation writes (unprefixed), stamped with its version and the full content it read (source:
+    source_fingerprint of the opened callback and PDF). ``populated`` writes its summary, sealed (#466); an authoritative
     ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); ``unchanged`` (the same
     content, sealed again) writes the stamp only."""
-    fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source,
-                                                       "stored": stored}}
+    fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source}}
     if status == "populated":
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
     elif status == "no_record":
@@ -165,12 +142,11 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
 
 
 def needs_ownership(report: dict) -> bool:
-    """A completed report whose ownership was derived by an older version, from other stored data, or never. Cheap:
-    no decryption (stored_digest)."""
+    """A completed report never derived by this version (unstamped, or an older version): it is derived in full. A
+    stamped one is still verified (derive_bounded with its known source: the content is opened and fingerprinted in
+    full in the derivation slot, so corruption or a decryption failure is seen) but not parsed again."""
     stamp = report.get("ownership_derivation") or {}
-    return (report.get("status") == "completed"
-            and (stamp.get("v") != OWNERSHIP_DERIVATION_VERSION
-                 or stamp.get("stored") != stored_digest(report.get("callback_payload"), report.get("pdf_b64"))))
+    return report.get("status") == "completed" and stamp.get("v") != OWNERSHIP_DERIVATION_VERSION
 
 
 # Derivations at once, in worker threads, beside the report renders: one per report (singleflight), the slot held

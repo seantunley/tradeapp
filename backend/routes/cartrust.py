@@ -20,7 +20,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import derive_bounded, ownership_fields, stored_digest
+from services.cartrust_ownership import derive_bounded, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
@@ -907,12 +907,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         payload_content(kept), _base64.b64decode(pdf_b64) if pdf_b64 else None))
     ownership_status = derived[0] if derived else None
 
-    def ownership_for(stored_pdf: Optional[str]) -> dict:
-        if derived is None:
-            return {"ownership_derivation": None}
-        status, summary, source = derived
-        return ownership_fields(status, summary, None, source, stored_digest(kept, stored_pdf))
-    ownership = ownership_for(set_updates.get("reports.kredo_cartrust.pdf_b64"))
+    ownership = ownership_fields(*derived[:2], None, derived[2]) if derived else {"ownership_derivation": None}
     set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
@@ -936,7 +931,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 "callback_payload": kept,
                 "pdf_b64": order_pdf,
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
-                **ownership_for(order_pdf),  # stamped for this copy as stored (sealed on its own)
+                **ownership,
             }
             # Status and completion date are set once, on first completion; a report arriving after its order
             # expired is still delivered.

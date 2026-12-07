@@ -121,18 +121,18 @@ def test_no_record_only_on_explicit_absence_and_owners_only_from_owner_fields():
 def test_fingerprints_stamps_and_sealed_writes():
     from core.cover_view import ownership_report_view
     from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_ownership, needs_ownership,
-                                             ownership_fields, source_fingerprint, stored_digest)
+                                             ownership_fields, source_fingerprint)
     from services.cartrust_store import open_summary, payload_content
     status, summary = derive_ownership(REAL_SHAPE, pdf(ROWS))
-    fields = ownership_fields(status, summary, None, "s" * 32, "d" * 32)
-    assert fields["ownership_derivation"] == {"v": OWNERSHIP_DERIVATION_VERSION, "source": "s" * 32, "stored": "d" * 32}
+    fields = ownership_fields(status, summary, None, "s" * 32)
+    assert fields["ownership_derivation"] == {"v": OWNERSHIP_DERIVATION_VERSION, "source": "s" * 32}
     assert isinstance(fields["ownership_summary"], str) and fields["ownership_summary"].startswith("fe1:")  # sealed
     assert open_summary(fields["ownership_summary"])["count"] == 2
-    assert set(ownership_fields("unknown", None, "populated", "s", "d")) == {"ownership_derivation"}  # owners kept
-    assert ownership_fields("unknown", None, "no_record", "s", "d")["ownership_status"] == "unknown"  # evidence gone
-    assert ownership_fields("unknown", None, None, "s", "d")["ownership_status"] == "unknown"
-    assert ownership_fields("no_record", None, "populated", "s", "d")["ownership_summary"] is None  # cleared
-    assert set(ownership_fields("unchanged", None, "populated", "s", "d")) == {"ownership_derivation"}
+    assert set(ownership_fields("unknown", None, "populated", "s")) == {"ownership_derivation"}  # owners kept
+    assert ownership_fields("unknown", None, "no_record", "s")["ownership_status"] == "unknown"  # evidence gone
+    assert ownership_fields("unknown", None, None, "s")["ownership_status"] == "unknown"
+    assert ownership_fields("no_record", None, "populated", "s")["ownership_summary"] is None  # cleared
+    assert set(ownership_fields("unchanged", None, "populated", "s")) == {"ownership_derivation"}
     # The fingerprint is the content as opened: sealing it again changes nothing; a same-size PDF change does.
     doc = pdf(ROWS)  # one PDF: ReportLab stamps each build with its own creation time and ID
     one, two = sealed_report(REAL_SHAPE, doc), sealed_report(REAL_SHAPE, doc)
@@ -141,11 +141,10 @@ def test_fingerprints_stamps_and_sealed_writes():
     assert source_fingerprint(content, doc) == source_fingerprint(payload_content(two["callback_payload"]), doc)
     a, b = pdf(["OWNER A [HIDDEN] CURRENT OWNER 14/04/2026"]), pdf(["OWNER B [HIDDEN] CURRENT OWNER 14/04/2026"])
     assert source_fingerprint(content, a) != source_fingerprint(content, b)  # one owner's name changed
-    report = {**one, **ownership_fields(status, summary, None, source_fingerprint(content, doc),
-                                        stored_digest(one["callback_payload"], one["pdf_b64"]))}
-    assert not needs_ownership(report)  # stamped: not read again
-    assert needs_ownership({**report, "pdf_b64": two["pdf_b64"]})  # the stored form changed: checked again
+    report = {**one, **ownership_fields(status, summary, None, source_fingerprint(content, doc))}
+    assert not needs_ownership(report)  # stamped by this version: verified, not derived in full
     assert needs_ownership({**report, "ownership_derivation": None})  # unstamped by a later callback
+    assert needs_ownership({**report, "ownership_derivation": {"v": 1, "source": "x"}})  # an older version
     view = ownership_report_view(report)  # the sealed summary opened for the dealer: names, never an ID number
     assert "DOE" in [e.get("name") for e in view["ownership_summary"]["timeline"]]
     assert "8001015009087" not in json.dumps(view) and "fe1:" not in json.dumps(view)
@@ -275,9 +274,9 @@ def test_absent_unreadable_and_present_pdfs_are_different_sources():
     assert absent[0] == "no_record"
     unreadable = asyncio.run(derive(b"", absent[2]))  # the known source no longer matches: derived again
     assert unreadable[0] == "unknown"
-    assert ownership_fields(unreadable[0], unreadable[1], "no_record", unreadable[2], "d")["ownership_status"] == "unknown"
+    assert ownership_fields(unreadable[0], unreadable[1], "no_record", unreadable[2])["ownership_status"] == "unknown"
     back = asyncio.run(derive(None, unreadable[2]))
-    assert back[0] == "no_record" and ownership_fields(back[0], back[1], "unknown", back[2], "d")["ownership_status"] == "no_record"
+    assert back[0] == "no_record" and ownership_fields(back[0], back[1], "unknown", back[2])["ownership_status"] == "no_record"
     assert asyncio.run(derive(None, back[2]))[0] == "unchanged"  # the same source: not parsed again
 
 
@@ -340,17 +339,27 @@ def test_owner_evidence_is_a_closed_list_of_typed_owner_fields():
         assert _derive_ownership_status(cb) == "populated" and _derive_ownership_summary(cb)["count"] == count, shape
 
 
-def test_the_stored_digest_is_cheap_and_still_sees_every_change():
-    """#473 re-review: the status poll's check reads a sealed value's length, key and nonce, and GCM tag only (never
-    hashing the whole ciphertext), and still notices any re-seal or change; a plain legacy value is compared whole."""
-    from services import cartrust_ownership as co
-    doc = pdf(ROWS)
-    one, two = sealed_report(REAL_SHAPE, doc), sealed_report(REAL_SHAPE, doc)
-    big = one["pdf_b64"]
-    ident = co._identity(big)
-    assert len(ident) < 200 and big[:96] in ident and big[-48:] in ident
-    assert co.stored_digest(one["callback_payload"], big) == co.stored_digest(one["callback_payload"], big)
-    assert co.stored_digest(one["callback_payload"], big) != co.stored_digest(one["callback_payload"], two["pdf_b64"])
-    assert co.stored_digest(one["callback_payload"], big) != co.stored_digest(two["callback_payload"], big)
-    legacy = base64.b64encode(doc).decode()
-    assert co.stored_digest(REAL_SHAPE, legacy) != co.stored_digest(REAL_SHAPE, legacy[:-4] + "AAAA")
+def test_corruption_or_a_failed_decryption_is_seen_and_a_no_record_becomes_unknown():
+    """#473 re-review: a report is verified by opening and fingerprinting its full content (never a sampled digest).
+    A same-length change in the middle of a sealed PDF keeps its head (key, nonce) and tail (tag) but no longer
+    decrypts: it reads as unreadable, so a "no record" made from it becomes "unknown"; the intact one is unchanged."""
+    import asyncio
+    from routes.cartrust_reports import _sources
+    from services.cartrust_ownership import derive_bounded, derive_ownership, ownership_fields, source_fingerprint
+    intact = sealed_report(REAL_SHAPE, pdf(["Ownership History", "Name ID Type Date"]))
+    content, opened = _sources(intact)
+    status, _summary = derive_ownership(content, opened)
+    assert status == "no_record"
+    known = source_fingerprint(content, opened)
+    sealed = intact["pdf_b64"]
+    mid = len(sealed) // 2
+    corrupt = {**intact, "pdf_b64": sealed[:mid] + ("A" if sealed[mid] != "A" else "B") + sealed[mid + 1:]}
+    assert len(corrupt["pdf_b64"]) == len(sealed) and corrupt["pdf_b64"][:96] == sealed[:96]
+    assert corrupt["pdf_b64"][-48:] == sealed[-48:]  # same head and tag: only decryption tells them apart
+    assert _sources(corrupt)[1] == b""  # the decryption fails: unreadable
+    again = asyncio.run(derive_bounded("t", lambda: _sources(intact), known))
+    assert again[0] == "unchanged"
+    seen = asyncio.run(derive_bounded("t", lambda: _sources(corrupt), known))
+    assert seen[0] == "unknown"
+    assert ownership_fields(seen[0], seen[1], "no_record", seen[2])["ownership_status"] == "unknown"
+
