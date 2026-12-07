@@ -1,12 +1,13 @@
 /**
- * History (11, prototype #2a): the timeframes, the status each car shows, the summary line and the CSV, worked out from
- * /api/history. Statuses: Pending (a legacy car not yet valued), Valued, No valuation (declined), and once an
- * outcome is recorded Deal done / No deal (the "Closed" chip).
+ * History (#481, prototype app.js `vHistory`): the timeframes, the status each car shows, the summary line and the
+ * CSV, worked out from /api/history. Statuses: Awaiting valuation (a legacy car not
+ * yet valued), Ready to sell (valued, no outcome yet), No valuation (declined), and once an outcome is recorded Deal
+ * done / No deal.
  */
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Status = "Pending" | "Valued" | "No valuation" | "Deal done" | "No deal";
+export type Status = "Ready to sell" | "Awaiting valuation" | "Deal done" | "No deal" | "No valuation";
 export type Timeframe = "this" | "last" | "3m" | "year" | "all" | "custom";
 
 export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
@@ -14,8 +15,13 @@ export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
   { key: "year", label: "This year" }, { key: "all", label: "All time" }, { key: "custom", label: "Custom" },
 ];
 
-export const CHIPS = ["All", "Pending", "Valued", "Closed", "No valuation"] as const;
+export const CHIPS = ["All", "Ready to sell", "Awaiting valuation", "Deal done", "No deal", "No valuation"] as const;
 export type Chip = (typeof CHIPS)[number];
+
+/** The status tag's colour (prototype `histTable`): green once sold, amber while it's your call, mist while it waits. */
+export const TONE: Record<Status, "green" | "amber" | "dim" | "line"> = {
+  "Deal done": "green", "Ready to sell": "amber", "Awaiting valuation": "dim", "No deal": "line", "No valuation": "line",
+};
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -23,10 +29,10 @@ const LONG = ["January", "February", "March", "April", "May", "June", "July", "A
 export function statusOf(s: Row): Status {
   if (s?.deal?.done === true) return "Deal done";
   if (s?.deal?.done === false) return "No deal";
-  return s?.status === "priced" ? "Valued" : s?.status === "declined" ? "No valuation" : "Pending";
+  return s?.status === "priced" ? "Ready to sell" : s?.status === "declined" ? "No valuation" : "Awaiting valuation";
 }
 
-const inChip = (chip: Chip, st: Status) => chip === "All" || (chip === "Closed" ? st === "Deal done" || st === "No deal" : st === chip);
+const inChip = (chip: Chip, st: Status) => chip === "All" || st === chip;
 
 /** A month as a number (year * 12 + month), so ranges are simple comparisons. */
 export const monthOf = (d: Date) => d.getFullYear() * 12 + d.getMonth();
@@ -50,16 +56,19 @@ export function range(tf: Timeframe, now: Date, custom: [number, number]): { spa
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+/** Is a date inside the timeframe's months (null: all time)? */
+export const inSpan = (iso: unknown, span: [number, number] | null) => {
+  if (!span) return true;
+  const d = new Date(String(iso ?? ""));
+  return !Number.isNaN(d.getTime()) && monthOf(d) >= span[0] && monthOf(d) <= span[1];
+};
+
 /** Everything the screen shows for the chosen timeframe, chip and search, newest first. */
 export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, custom: [number, number]) {
   const { span, label } = range(tf, now, custom);
   const inTime = rows
     .filter((s) => !s.retracted)
-    .filter((s) => {
-      if (!span) return true;
-      const d = new Date(s.created_at);
-      return !Number.isNaN(d.getTime()) && monthOf(d) >= span[0] && monthOf(d) <= span[1];
-    })
+    .filter((s) => inSpan(s.created_at, span))
     .map((s) => ({ raw: s, status: statusOf(s) }))
     .sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at)));
   const counts = Object.fromEntries(CHIPS.map((c) => [c, inTime.filter((r) => inChip(c, r.status)).length])) as Record<Chip, number>;
