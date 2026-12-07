@@ -387,7 +387,7 @@ def test_the_signed_link_is_never_kept(cartrust, monkeypatch):
 
     code, row = run_app(monkeypatch, scenario)
     assert code == 200 and row["status"] == "completed"
-    assert row["result_data"]["pdf_url"] == "https://x.s3.amazonaws.com/r.pdf"
+    assert "pdf_url" not in row["result_data"]  # no link is kept at all (#466)
     assert "SECRETSIG" not in json.dumps(row, default=str)
 
 

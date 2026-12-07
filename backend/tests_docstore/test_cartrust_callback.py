@@ -15,6 +15,12 @@ URL = os.environ.get("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
 
+
+def size_of(url: str) -> int:
+    """The fake download's size for a link: each link its own, so a test can tell which delivery's PDF is kept."""
+    import zlib
+    return zlib.crc32(url.encode()) % 100000 + 10
+
 def run(monkeypatch, scenario):
     os.environ.setdefault("JWT_SECRET", "test-only")
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
@@ -26,7 +32,7 @@ def run(monkeypatch, scenario):
     async def fake_fetch(_ref, url):
         if "broken" in url:
             raise RuntimeError("download failed")
-        return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+        return {"pdf_b64": "JVBERi0=", "size_bytes": size_of(url)}
 
     async def go():
         client = AsyncIOMotorClient(URL)
@@ -138,7 +144,7 @@ def test_failed_fetch_racing_a_completion_never_overwrites_it(monkeypatch):
 
         async def fetch_while_b_completes(_ref, url):
             await db.submissions.update_one({"id": "S1"}, {"$set": {  # B finishes first, with a verified PDF
-                "reports.kredo_cartrust.status": "completed", "reports.kredo_cartrust.pdf_url": "https://k/b.pdf",
+                "reports.kredo_cartrust.status": "completed", "reports.kredo_cartrust.pdf_size_bytes": size_of("https://k/b.pdf"),
                 "reports.kredo_cartrust.fetch_error": None, "reports.kredo_cartrust.ownership_status": "populated",
                 "reports.kredo_cartrust.ownership_summary": {"count": 2}}})
             raise RuntimeError("download failed")
@@ -147,7 +153,7 @@ def test_failed_fetch_racing_a_completion_never_overwrites_it(monkeypatch):
         return (await db.submissions.find_one({"id": "S1"}, {"_id": 0}))["reports"]["kredo_cartrust"]
 
     report = run(monkeypatch, scenario)
-    assert report["status"] == "completed" and report["pdf_url"] == "https://k/b.pdf"
+    assert report["status"] == "completed" and report["pdf_size_bytes"] == size_of("https://k/b.pdf")
     assert report["fetch_error"] is None and report["ownership_status"] == "populated"
     assert report["ownership_summary"] == {"count": 2}
 
@@ -165,8 +171,9 @@ def test_later_callback_never_removes_ownership(monkeypatch):
         return a, s
 
     a, s = run(monkeypatch, scenario)
-    assert a["result_data"]["pdf_url"] == "https://k/ok2.pdf" and a["result_data"]["ownership_status"] == "populated"
-    assert s["pdf_url"] == "https://k/ok2.pdf" and s["ownership_status"] == "populated"
+    assert a["result_data"]["pdf_size_bytes"] == size_of("https://k/ok2.pdf") and a["result_data"]["ownership_status"] == "populated"
+    assert s["pdf_size_bytes"] == size_of("https://k/ok2.pdf") and s["ownership_status"] == "populated"
+    assert "pdf_url" not in a["result_data"] and "pdf_url" not in s  # no link is kept (#466)
 
 
 def test_completion_is_set_once(monkeypatch):
@@ -182,7 +189,7 @@ def test_completion_is_set_once(monkeypatch):
     first, late_fail, after = run(monkeypatch, scenario)
     assert late_fail.get("ignored") and after["status"] == "completed"   # a failure never undoes a delivered report
     assert after["completed_at"] == first["completed_at"]
-    assert after["result_data"]["pdf_url"] == "https://k/ok2.pdf"       # the ownership update refreshes the content
+    assert after["result_data"]["pdf_size_bytes"] == size_of("https://k/ok2.pdf")  # the ownership update refreshes it
 
 def test_a_report_arriving_after_its_order_expired_is_delivered(monkeypatch):
     async def scenario(db, callback):
@@ -191,7 +198,7 @@ def test_a_report_arriving_after_its_order_expired_is_delivered(monkeypatch):
         return await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})
 
     row = run(monkeypatch, scenario)
-    assert row["status"] == "completed" and row["result_data"]["pdf_url"] == "https://k/ok.pdf"
+    assert row["status"] == "completed" and row["result_data"]["pdf_size_bytes"] == size_of("https://k/ok.pdf")
 
 
 def test_an_older_callback_arriving_late_never_overwrites_a_newer_one(monkeypatch):
@@ -205,7 +212,7 @@ def test_an_older_callback_arriving_late_never_overwrites_a_newer_one(monkeypatc
 
     late, late_fail, row = run(monkeypatch, scenario)
     assert late.get("ignored") and late_fail.get("ignored")
-    assert row["status"] == "completed" and row["result_data"]["pdf_url"] == "https://k/new.pdf"
+    assert row["status"] == "completed" and row["result_data"]["pdf_size_bytes"] == size_of("https://k/new.pdf")
     assert row["callback_signed_at"] == 2000
 
 
@@ -220,7 +227,7 @@ def test_a_callback_for_a_replaced_order_never_lands_on_the_new_one(monkeypatch)
         async def fetch_while_reordered(_ref, url):
             await db.submissions.update_one({"id": "S1"}, {"$set": {"reports.kredo_cartrust": {
                 "status": "pending", "ack": {"client_guid": "g2"}}}})
-            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+            return {"pdf_b64": "JVBERi0=", "size_bytes": size_of(url)}
         monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", fetch_while_reordered)
         res = await callback(client_guid="g1", download_url="https://k/old.pdf", status="completed")
         return res, (await db.submissions.find_one({"id": "S1"}, {"_id": 0}))["reports"]["kredo_cartrust"]
@@ -253,7 +260,7 @@ def test_a_download_that_fails_for_now_keeps_nothing_and_the_same_delivery_is_ap
             tries.append(url)
             if len(tries) == 1:
                 raise cartrust.CartrustPdfUnavailable("storage answered 503")
-            return {"pdf_b64": "JVBERi0=", "size_bytes": 5}
+            return {"pdf_b64": "JVBERi0=", "size_bytes": size_of(url)}
         monkeypatch.setattr(cartrust, "_fetch_and_host_cartrust_pdf", flaky)
         first = await callback(_ts=3000, client_guid="guid-a", download_url="https://k/ok.pdf")
         after_first = await db.vin_report_orders.find_one({"id": "A"}, {"_id": 0})

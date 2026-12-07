@@ -19,7 +19,8 @@ def add_ownership_history(ctx: PdfContext) -> None:
     # NaTIS instead of embedding the vendor's raw PDF page. Same data,
     # our layout, no vendor branding leaks into the export.
     kct_report = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-    ownership_summary = kct_report.get("ownership_summary") or {}
+    from services.cartrust_store import open_summary
+    ownership_summary = open_summary(kct_report.get("ownership_summary")) or {}  # stored sealed (#466)
     timeline = ownership_summary.get("timeline") if isinstance(ownership_summary, dict) else None
     if isinstance(timeline, list) and timeline:
         story.append(Paragraph("OWNERSHIP HISTORY", section_title))

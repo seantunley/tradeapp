@@ -177,6 +177,19 @@ async def _backfill_thumbnails(batch: int = 25) -> int:
     return done
 
 
+def _start_report_seal() -> None:
+    """Ownership reports stored before #466 are sealed in the background (services/cartrust_store: bounded batches
+    from a checkpoint; resumes on the next start). Start-up doesn't wait for it."""
+    from core.config import APP_ENV
+    from services.cartrust_store import seal_stored_reports
+    if APP_ENV == "test":  # tests run the bounded step (migrate_step) themselves; no runner in the background
+        return
+
+    task = asyncio.create_task(seal_stored_reports(db), name="cartrust-seal")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
 def _start_thumbnail_backfill() -> None:
     async def run():
         try:
@@ -226,6 +239,7 @@ async def _seed_and_migrate():
     await _first_security_operator()
     from core import field_crypto
     await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
+    _start_report_seal()  # #466: ownership reports stored before sealing: sealed, links removed, in the background
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
