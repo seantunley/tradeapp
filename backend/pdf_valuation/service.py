@@ -8,176 +8,126 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from core.pdf_support import _compute_service_gap, _fmt_zar
-from .theme import BLACK, DANGER, INK, OK, PAPER, WARN, body, row_style, section_title, small, val_style, value_cell
+from .theme import (
+    BLACK, CONTENT_W_MM, DANGER, HALF_W_MM, INK, MUTED, OK, PAPER, WARN, body, esc, fmt_date, kv_table, section,
+    side_by_side, small, val_style,
+)
 from .context import PdfContext
 from .images import as_rlimage
 
 
+def _coloured(text, colour, bold: bool = True) -> Paragraph:
+    return Paragraph(esc(text), ParagraphStyle("status", parent=val_style, textColor=colour,
+                                               fontName="Helvetica-Bold" if bold else "Helvetica"))
+
+
 async def add_service_and_reconditioning(ctx: PdfContext) -> None:
     sub, story = ctx.sub, ctx.story
-    unseen = ctx.unseen
+    # An "unseen" vehicle had no physical inspection: service and reconditioning content would be undefined or
+    # auto-defaulted, and misleading to print.
+    if ctx.unseen:
+        return
 
-    # ============ SERVICE + RECONDITIONING (side-by-side) ============
-    # When flagged as "unseen", skip this entire block — there was no
-    # physical inspection and any service/recon content is either
-    # undefined or auto-defaulted, and misleading to include on the PDF.
-    srv_block = None
-    recon_block = None
-    if not unseen:
-        # Warranty & Maintenance Plan status (dealer-declared at valuation).
-        fw = sub.get("factory_warranty_status")
-        mp = sub.get("maintenance_plan_status")
-        sp = sub.get("service_plan_status")
-        if fw or mp or sp or sub.get("factory_warranty") is not None:
-            def _lbl(v: Optional[str], legacy_b: Optional[bool] = None) -> tuple:
-                if v == "active": return ("Active", OK)
-                if v == "expired": return ("Expired", DANGER)
-                if legacy_b is True: return ("Active", OK)
-                if legacy_b is False: return ("Expired / None", DANGER)
-                return ("Not answered", INK)
-            fw_txt, fw_col = _lbl(fw, sub.get("factory_warranty"))
-            mp_txt, mp_col = _lbl(mp, None)
-            sp_txt, sp_col = _lbl(sp, None)
-            fw_style = ParagraphStyle("wfw", parent=val_style, textColor=fw_col, fontName="Helvetica-Bold")
-            mp_style = ParagraphStyle("wmp", parent=val_style, textColor=mp_col, fontName="Helvetica-Bold")
-            sp_style = ParagraphStyle("wsp", parent=val_style, textColor=sp_col, fontName="Helvetica-Bold")
-            warr_rows = [
-                ["Factory Warranty", Paragraph(fw_txt, fw_style)],
-                ["Maintenance Plan", Paragraph(mp_txt, mp_style)],
-                ["Service Plan", Paragraph(sp_txt, sp_style)],
-            ]
-            t_w = Table(warr_rows, colWidths=[42 * mm, 142 * mm])
-            t_w.setStyle(row_style())
-            hdr_w = Paragraph("WARRANTY, MAINTENANCE &amp; SERVICE PLAN", section_title)
-            warr_table = Table(
-                [[hdr_w], [t_w]],
-                colWidths=[184 * mm],
-            )
-            warr_table.setStyle(TableStyle([
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-            ]))
-            story.append(Spacer(1, 6))
-            story.append(warr_table)
+    # Warranty and plans, as the dealer declared them at valuation.
+    warranty: list = []
+    fw = sub.get("factory_warranty_status")
+    mp = sub.get("maintenance_plan_status")
+    sp = sub.get("service_plan_status")
+    if fw or mp or sp or sub.get("factory_warranty") is not None:
+        def status(v: Optional[str], legacy_b: Optional[bool] = None) -> Paragraph:
+            if v == "active" or (v != "expired" and legacy_b is True):
+                return _coloured("Active", OK)
+            if v == "expired":
+                return _coloured("Expired", DANGER)
+            if legacy_b is False:
+                return _coloured("Expired / None", DANGER)
+            return _coloured("Not answered", MUTED, bold=False)
+        warranty = [
+            ["Factory warranty", status(fw, sub.get("factory_warranty"))],
+            ["Maintenance plan", status(mp)],
+            ["Service plan", status(sp)],
+        ]
 
-        if sub.get("service_history"):
-            srv_rows = [
-                ["History", value_cell(sub.get("service_history") or "—")],
-                ["Last Service", value_cell(sub.get("last_service_date") if sub.get("last_service_date") and sub.get("last_service_date") != "TBC" else "TBC")],
-                ["Service Mileage", value_cell(f"{int(sub.get('last_service_mileage')):,} km" if sub.get("last_service_mileage") else "TBC")],
-            ]
-            gap = _compute_service_gap(sub)
-            months = gap["months_ago"]
-            km_since = gap["km_since"]
-            if months is not None or km_since is not None:
-                time_colour = DANGER if (months is not None and months >= 24) else (WARN if (months is not None and months >= 12) else OK)
-                km_colour = DANGER if (km_since is not None and km_since >= 30000) else (WARN if (km_since is not None and km_since >= 15000) else OK)
-                time_style = ParagraphStyle("srvT", parent=val_style, textColor=time_colour, fontName="Helvetica-Bold")
-                km_style = ParagraphStyle("srvK", parent=val_style, textColor=km_colour, fontName="Helvetica-Bold")
-                srv_rows.append(["Time Since", Paragraph(str(gap["label_time"]), time_style)])
-                srv_rows.append(["Mileage Since", Paragraph(str(gap["label_km"]), km_style)])
-            t_s = Table(srv_rows, colWidths=[30 * mm, 62 * mm])
-            t_s.setStyle(row_style())
-            srv_block = t_s
+    service: list = []
+    if sub.get("service_history"):
+        last = sub.get("last_service_date")
+        service = [
+            ["History", sub.get("service_history")],
+            ["Last service", fmt_date(last) if last and last != "TBC" else "To be confirmed"],
+            ["Service mileage", f"{int(sub.get('last_service_mileage')):,} km" if sub.get("last_service_mileage")
+             else "To be confirmed"],
+        ]
+        gap = _compute_service_gap(sub)
+        months = gap["months_ago"]
+        km_since = gap["km_since"]
+        if months is not None or km_since is not None:
+            time_colour = DANGER if (months is not None and months >= 24) else (WARN if (months is not None and months >= 12) else OK)
+            km_colour = DANGER if (km_since is not None and km_since >= 30000) else (WARN if (km_since is not None and km_since >= 15000) else OK)
+            service.append(["Time since", _coloured(gap["label_time"], time_colour)])
+            service.append(["Mileage since", _coloured(gap["label_km"], km_colour)])
 
-        recon_block = None
-        recon_items = sub.get("reconditioning_items") or []
-        if recon_items:
-            # Recon items now render as one full-width block per line so we
-            # can attach photos underneath each one. This is separate from
-            # the two-column service-history / recon layout below because
-            # photos need proper horizontal breathing room.
-            recon_block = "RENDER_BELOW"  # sentinel — handled after two_col2
+    if warranty and service:
+        story.append(side_by_side(
+            [section("WARRANTY AND PLANS", HALF_W_MM), kv_table(warranty, HALF_W_MM, 34)],
+            [section("SERVICE HISTORY", HALF_W_MM), kv_table(service, HALF_W_MM, 34)],
+        ))
+    elif warranty or service:
+        story.append(section("WARRANTY AND PLANS" if warranty else "SERVICE HISTORY"))
+        story.append(kv_table(warranty or service))
 
-        if srv_block is not None:
-            hdr_left = Paragraph("SERVICE HISTORY", section_title)
-            two_col2 = Table(
-                [[hdr_left], [srv_block]],
-                colWidths=[184 * mm],
-            )
-            two_col2.setStyle(TableStyle([
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-            ]))
-            story.append(Spacer(1, 4))
-            story.append(two_col2)
-
-        # Recon lines with per-line photo strip (up to 5 thumbs, ~35 mm wide).
-        if recon_items:
-            story.append(Spacer(1, 6))
-            story.append(Paragraph("RECONDITIONING", section_title))
-            total = sub.get("reconditioning_total_zar") or sum((r.get("amount_zar") or 0) for r in recon_items)
-            recon_head_style = ParagraphStyle(
-                "reconHead", parent=body, fontName="Helvetica-Bold", fontSize=10,
-                textColor=INK, leading=13,
-            )
-            for r in recon_items:
-                heading = r.get("category") or r.get("label") or "Reconditioning"
-                amount = _fmt_zar(r.get("amount_zar") or 0)
-                # Grab all photos (new `photos` list first, legacy `photo` next).
-                raw_photos = []
-                if isinstance(r.get("photos"), list):
-                    raw_photos.extend([p for p in r["photos"] if p])
-                if r.get("photo") and r["photo"] not in raw_photos:
-                    raw_photos.append(r["photo"])
-                # Render photo row: 5 slots × 35 mm wide.
-                photo_row_widget = None
-                if raw_photos:
-                    thumbs: list = []
-                    for uri in raw_photos[:5]:
-                        raw = await ctx.images.fetch(uri)
-                        img = as_rlimage(raw, max_w_mm=34, max_h_mm=26) if raw else None
-                        thumbs.append(img or Paragraph("", small))
-                    # Pad to 5 cells so column widths stay consistent.
-                    while len(thumbs) < 5:
-                        thumbs.append(Paragraph("", small))
-                    photo_row_widget = Table([thumbs], colWidths=[36 * mm] * 5)
-                    photo_row_widget.setStyle(TableStyle([
-                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 1),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 1),
-                        ("TOPPADDING", (0, 0), (-1, -1), 2),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-                    ]))
-                head_row = Table(
-                    [[Paragraph(heading, recon_head_style), Paragraph(
-                        f'<para align="right"><font name="Courier-Bold" size="10">{amount}</font></para>',
-                        body,
-                    )]],
-                    colWidths=[140 * mm, 44 * mm],
-                )
-                head_row.setStyle(TableStyle([
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("BACKGROUND", (0, 0), (-1, -1), PAPER),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                    ("TOPPADDING", (0, 0), (-1, -1), 4),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ]))
-                grouping: list = [head_row]
-                if photo_row_widget is not None:
-                    grouping.append(photo_row_widget)
-                grouping.append(Spacer(1, 4))
-                story.append(KeepTogether(grouping))
-            # Total row
-            total_row = Table(
-                [[Paragraph('<font color="#F6F6F4">TOTAL RECONDITIONING</font>', body),
-                  Paragraph(f'<para align="right"><font name="Courier-Bold" size="11" color="#F6F6F4">{_fmt_zar(total)}</font></para>', body)]],
-                colWidths=[140 * mm, 44 * mm],
-            )
-            total_row.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), BLACK),
+    # Reconditioning: one full-width line per item, its photos (up to five) underneath, then the total.
+    recon_items = sub.get("reconditioning_items") or []
+    if not recon_items:
+        return
+    story.append(section("RECONDITIONING"))
+    total = sub.get("reconditioning_total_zar") or sum((r.get("amount_zar") or 0) for r in recon_items)
+    head_style = ParagraphStyle("reconHead", parent=body, fontName="Helvetica-Bold", fontSize=9.5, leading=12,
+                                textColor=INK)
+    amount_w = 44.0
+    thumb_w = CONTENT_W_MM / 5
+    for r in recon_items:
+        heading = r.get("category") or r.get("label") or "Reconditioning"
+        raw_photos = []
+        if isinstance(r.get("photos"), list):
+            raw_photos.extend([p for p in r["photos"] if p])
+        if r.get("photo") and r["photo"] not in raw_photos:
+            raw_photos.append(r["photo"])
+        photo_row = None
+        if raw_photos:
+            thumbs: list = []
+            for uri in raw_photos[:5]:
+                raw = await ctx.images.fetch(uri)
+                img = as_rlimage(raw, thumb_w - 2, (thumb_w - 2) * 0.75, fill=True) if raw else None
+                thumbs.append(img or Paragraph("", small))
+            while len(thumbs) < 5:  # five cells always, so the thumbnails keep one size
+                thumbs.append(Paragraph("", small))
+            photo_row = Table([thumbs], colWidths=[thumb_w * mm] * 5, hAlign="LEFT")
+            photo_row.setStyle(TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
+                ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
             ]))
-            story.append(total_row)
+        head_row = Table(
+            [[Paragraph(esc(heading), head_style),
+              Paragraph(f'<para align="right"><b>{_fmt_zar(r.get("amount_zar") or 0)}</b></para>', body)]],
+            colWidths=[(CONTENT_W_MM - amount_w) * mm, amount_w * mm], hAlign="LEFT",
+        )
+        head_row.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("BACKGROUND", (0, 0), (-1, -1), PAPER),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(KeepTogether([head_row, *([photo_row] if photo_row is not None else []), Spacer(1, 4)]))
+    total_row = Table(
+        [[Paragraph('<font name="Helvetica-Bold" size="8.5" color="#F6F6F4">TOTAL RECONDITIONING</font>', body),
+          Paragraph(f'<para align="right"><font name="Helvetica-Bold" size="11" color="#F6F6F4">{_fmt_zar(total)}</font></para>', body)]],
+        colWidths=[(CONTENT_W_MM - amount_w) * mm, amount_w * mm], hAlign="LEFT",
+    )
+    total_row.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), BLACK),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(total_row)
