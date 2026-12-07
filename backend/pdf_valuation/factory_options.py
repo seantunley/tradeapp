@@ -10,6 +10,7 @@ from reportlab.platypus import Paragraph, Table
 
 from .theme import CONTENT_W_MM, PAPER, esc, row_style, section, small, value_cell
 from .context import PdfContext
+from services.cartrust_ownership import report_text  # supplier text is printed only through the cleaner (#492)
 
 
 def add_factory_options(ctx: PdfContext) -> None:
@@ -46,7 +47,7 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{described_n}/{total_n} named")
         story.append(Paragraph(
             f'<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
+            esc(report_text(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
@@ -68,14 +69,14 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(report_text(kind))}</font>',
                         ParagraphStyle("opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(report_text(code))}</font>',
                         ParagraphStyle("opt_code", parent=small, leading=10),
                     ),
-                    value_cell(desc),
+                    value_cell(report_text(desc) or "—"),
                 ])
             t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, (CONTENT_W_MM - 36) * mm], repeatRows=1)
             ts_opts = row_style()
@@ -126,7 +127,7 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{with_desc}/{total_n} named")
         story.append(Paragraph(
             '<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
+            esc(report_text(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
@@ -146,14 +147,14 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(report_text(kind))}</font>',
                         ParagraphStyle("mb_opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(report_text(code))}</font>',
                         ParagraphStyle("mb_opt_code", parent=small, leading=10),
                     ),
-                    value_cell(desc),
+                    value_cell(report_text(desc) or "—"),
                 ])
             t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, (CONTENT_W_MM - 36) * mm], repeatRows=1)
             ts_opts = row_style()
@@ -208,7 +209,7 @@ def add_factory_options(ctx: PdfContext) -> None:
             cap_bits.append(f"{total_n} options ({with_desc} named)")
         story.append(Paragraph(
             '<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
+            esc(report_text(" · ".join(str(b) for b in cap_bits))) +
             "</font>",
             small,
         ))
@@ -227,14 +228,14 @@ def add_factory_options(ctx: PdfContext) -> None:
                 desc = o.get("description") or "—"
                 opt_rows.append([
                     Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
+                        f'<font name="Helvetica-Bold" size="8">{esc(report_text(kind))}</font>',
                         ParagraphStyle("ov_opt_kind", parent=small, leading=10, alignment=1),
                     ),
                     Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
+                        f'<font name="Courier-Bold" size="8">{esc(report_text(code))}</font>',
                         ParagraphStyle("ov_opt_code", parent=small, leading=10),
                     ),
-                    value_cell(desc),
+                    value_cell(report_text(desc) or "—"),
                 ])
             t_opts = Table(opt_rows, colWidths=[14 * mm, 26 * mm, (CONTENT_W_MM - 40) * mm], repeatRows=1)
             ts_opts = row_style()

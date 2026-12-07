@@ -442,6 +442,22 @@ _PERSON_SECTION = re.compile(r"owner|title\s*holder|requested\s+by|requester|per
 _PERSON_COLUMN = re.compile(r"name|surname|initial|owner\s*type|^type$|kind|status|date|^from$|^to$|period|role", re.I)
 
 
+# A label that is only the person's role ("Owner", "Registered owner", "Title holder"): its value is their name.
+_PERSON_NAME_LABEL = re.compile(r"(?:(?:registered|previous|current|first|last)\s+)?(?:owner|title\s*holder)s?", re.I)
+
+
+def label_kind(label: Any) -> str:
+    """What a label (a column header, a row's first cell, a key) says of the value beside it (#492 re-review):
+    "private": hidden whole (an identifier or contact detail, or anything about a person that is not a name, kind
+    or date: fail closed); "person": a name, kind or date of a person, shown with its numbers hidden; "" otherwise."""
+    s = str(label or "")
+    if _PRIVATE_FIELD.search(s):
+        return "private"
+    if not _PERSON_SECTION.search(s):
+        return ""
+    return "person" if _PERSON_COLUMN.search(s) or _PERSON_NAME_LABEL.fullmatch(s.strip()) else "private"
+
+
 def _hide_numbers(s: str, min_digits: int, vehicle_labels: bool) -> str:
     out, pos = [], 0
     for m in re.finditer(r"\S+", s):
@@ -503,14 +519,32 @@ def has_fact(text: str) -> bool:
     return any(w not in _FILLER for w in re.findall(r"[a-z0-9]+", text.lower()))
 
 
+def _flatten(value: Any, notes: set, depth: int = 0) -> str:
+    """A nested list or object as one line, key by key: the value under a private key (label_kind) is hidden whole
+    at any depth, a person's has its numbers hidden, and anything nested deeper than three levels is hidden. Lists
+    and objects are cut at MAX_COLS (the report then says so). The caller still runs the line through report_text."""
+    if not isinstance(value, (list, dict)):
+        return re.sub(r"\s+", " ", "" if value is None else str(value)).strip()
+    if depth >= 3:
+        return HIDDEN
+    if len(value) > MAX_COLS:
+        notes.add(SHORTENED)
+    if isinstance(value, list):
+        return ", ".join(p for p in (_flatten(v, notes, depth + 1) for v in value[:MAX_COLS]) if p)
+    parts = []
+    for k, v in list(value.items())[:MAX_COLS]:
+        if v in (None, "", [], {}):
+            continue
+        kind = label_kind(k)
+        text = HIDDEN if kind == "private" else _flatten(v, notes, depth + 1)
+        parts.append(f"{k}: {_hide_numbers(text, 5, False) if kind == 'person' else text}")
+    return "; ".join(parts)
+
+
 def cell(value: Any, notes: set, vehicle_id: bool = False) -> str:
     """One line or table cell: flattened, cleaned by report_text and cut at MAX_CELL (the report then says so)."""
-    if isinstance(value, (list, dict)):
-        if len(value) > MAX_COLS:  # a nested list or object is cut too, and the report says so
-            notes.add(SHORTENED)
-        value = (", ".join(str(v) for v in value[:MAX_COLS]) if isinstance(value, list)
-                 else "; ".join(f"{k}: {v}" for k, v in list(value.items())[:MAX_COLS]))
-    s = report_text(value, vehicle_id and not isinstance(value, (list, dict)))
+    nested = isinstance(value, (list, dict))
+    s = report_text(_flatten(value, notes) if nested else value, vehicle_id and not nested)
     if len(s) > MAX_CELL:
         notes.add(SHORTENED)
         s = s[:MAX_CELL - 1].rstrip() + "…"
@@ -664,8 +698,14 @@ def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
             row_label = not person and len(vals) > 1 and is_vehicle_label(vals[0])
             vehicle = [not person and (row_label and i > 0 or i < len(raw_cols) and is_vehicle_label(raw_cols[i]))
                        for i in range(len(vals))]
-            vals = [HIDDEN if v not in (None, "") and (private[i] if i < len(private) else person)
-                    else _hide_numbers(cell(v, notes), 5, False) if person else cell(v, notes, vehicle[i])
+            # A label/value row ("Owner passport" | "XZ123456", "Residential address" | "Flat A, Oak Estate"): the
+            # row's first cell says what the others hold, as a column header would (#492 re-review). Not in a
+            # person's section: there the first cell is a name, and the columns already allow only names and dates.
+            row_kind = label_kind(vals[0]) if not person and len(vals) > 1 and isinstance(vals[0], str) else ""
+            vals = [HIDDEN if v not in (None, "") and ((private[i] if i < len(private) else person)
+                                                       or (row_kind == "private" and i > 0))
+                    else _hide_numbers(cell(v, notes), 5, False) if person or (row_kind == "person" and i > 0)
+                    else cell(v, notes, vehicle[i])
                     for i, v in enumerate(vals)]
             if any(vals):
                 data.append(vals)

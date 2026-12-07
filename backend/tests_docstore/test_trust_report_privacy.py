@@ -22,8 +22,10 @@ EMAIL = "private.owner@example.com"
 STREET = "12 Sentinel Street"
 CLAIM_REF = "2025-11-11.ZA.N1442544NETASS01"
 LINK = "https://reports.example.com/r.pdf?sig=SECRETSIG"
+# Shapes no pattern recognises (re-review of #492): only the label beside them says they are private.
+SHORT_PASSPORT, SHORT_ID = "XZ123456", "QP4455"
 PRIVATE = (ID_1, ID_2, ID_3, PASSPORT, PHONE, "5550142", EMAIL, "private.owner", "Sentinel Street", "N1442544",
-           "SECRETSIG", "reports.example.com")
+           "SECRETSIG", "reports.example.com", SHORT_PASSPORT, SHORT_ID, "Oak Estate", "Elm Estate", "DEEPSECRET")
 
 CARTRUST = {
     "pdf_sections": {
@@ -36,6 +38,12 @@ CARTRUST = {
             {"Description": "Engine Number", "Information Supplied": "NOT SUPPLIED",
              "Information Verified": "K15BN1234567"},
             {"Description": "Engine No", "Information Supplied": ID_2, "Information Verified": PHONE_SPACED},
+            # Re-review: the row's label says the value is private; no pattern would catch these shapes.
+            {"Description": "Owner residence", "Information Supplied": "Flat B, Elm Estate",
+             "Information Verified": SHORT_ID},
+            {"Description": "Registered Owner", "Information Supplied": f"ROWOWNER {ID_1}",
+             "Information Verified": {"passport": SHORT_PASSPORT, "owner_address": "Flat A, Oak Estate",
+                                      "a": {"b": {"c": {"d": "DEEPSECRET"}}}}},
             {"Description": "Requested by", "Information Supplied": f"Dave, ID {ID_1}, call {PHONE_SPACED}",
              "Information Verified": f"mail {EMAIL} at {STREET}, Sandton"}]},
         "owners": {"heading": "Registered Owners",
@@ -53,6 +61,11 @@ CARTRUST = {
         "financial_interest": {"heading": "Financial Interest (Kredo CarTrust)", "columns": ["Description", "Value"],
                                "rows": [{"Description": "Open Account #", "Value": "No"},
                                         {"Description": "Account holder ID", "Value": ID_2},
+                                        {"Description": "Owner passport", "Value": SHORT_PASSPORT},
+                                        {"Description": "Residential address", "Value": "Flat A, Oak Estate"},
+                                        ["Passport", SHORT_PASSPORT],
+                                        {"Description": "Detail", "Value": {"passport": SHORT_PASSPORT,
+                                                                           "nested": [{"owner_address": "Oak Estate"}]}},
                                         {"Description": "Report link", "Value": LINK},
                                         {"Description": "Note", "Value": f"Holder {ID_3} passport {PASSPORT}"}]},
         f"ID {ID_1}": {"heading": f"Notes for {EMAIL}", "columns": [f"Phone {PHONE}", "Value"],
@@ -97,14 +110,27 @@ REPORTS = [
                                                     "E-mail": EMAIL, "Address": STREET, "Name": "GENERICNAME",
                                                     f"Field {ID_3}": "v"},
                                   f"Notes {PHONE}": [f"Mail {EMAIL}", f"Lives at {STREET}", "VISIBLENOTE"],
-                                  "Vehicle": {"Engine Number": "QR25DE7788990", "Chassis No.": ID_1},
+                                  "Vehicle": {"Engine Number": "QR25DE7788990", "Chassis No.": ID_1,
+                                              "Extra": {"passport": SHORT_PASSPORT, "owner_address": "Flat A, Oak Estate",
+                                                        "keeper": {"residence": "Elm Estate"}, "colour": "NESTEDBLUE"},
+                                              "Lines": ["LISTFACT", {"passport": SHORT_PASSPORT}]},
+                                  "Seller": {"Name": "SELLERNAME", "Residence": "Flat B, Elm Estate",
+                                             "Reference": SHORT_ID},
+                                  "Buyer notes": ["Lives at Flat A, Oak Estate"],
                                   "Scalar": f"ID {ID_2}"}}},
 ]
 
 
+OPTIONS = {"status": "ok", "make": "Suzuki", "vin": "JSAGJB74V00164500", "model": f"Jimny {EMAIL}",
+           "colour": f"Green, owner {ID_1}", "options_total": 1,
+           "options": [{"kind": "OPT", "code": "P01", "description": f"VISIBLEOPTION, fitted for {PHONE_SPACED} {EMAIL}"}]}
+
+
 def _sub(cartrust, summary=TIMELINE):
     return {"reference": "TA-000777", "year": 2021, "make_name": "Suzuki", "model_name": "Jimny", "mileage": 88000,
-            "vin": "JSAGJB74V00164500", "photos": {},
+            "vin": "JSAGJB74V00164500", "photos": {}, "outvin_spec": OPTIONS,
+            "bimmer_spec": {**OPTIONS, "options": [{"kind": "SA", "code": "S01", "description": f"Mail {EMAIL}"}]},
+            "mb_spec": {**OPTIONS, "options": [{"kind": "SA", "code": "M01", "description": f"ID {ID_2}"}]},
             "reports": {"kredo_cartrust": {"ownership_summary": summary, "callback_payload": cartrust}}}
 
 
@@ -147,10 +173,28 @@ def test_no_private_value_reaches_the_report_by_any_path(shape):
                     "VISIBLEOWNER", "LISTOWNER", "JQ", "LM", "2024-09-18", "CURRENT", "JSAGJB74V00164500", "MATCH",
                     "Jimny 2021", "Rear Left", "VISIBLEREPAIRER", "SALGS2SE5LA000001", "84089 km",
                     "Brake fluid", "VISIBLESUMMARY", "GENERICNAME", "VISIBLENOTE", "[hidden]",
-                    "K15BN1234567", "ZR7654321", "QR25DE7788990"):  # engine numbers show (#498)
+                    "K15BN1234567", "ZR7654321", "QR25DE7788990",  # engine numbers show (#498)
+                    "ROWOWNER", "NESTEDBLUE", "LISTFACT", "SELLERNAME", "VISIBLEOPTION"):
         assert visible in text, visible
     # Supplier names are gone from titles and headings too.
     assert "kredo" not in text.lower() and "cartrust" not in text.lower()
+
+
+def test_the_shared_cleaner_hides_by_row_label_and_nested_key():
+    """The dealer's standalone ownership report reads the same sections (re-review of #492)."""
+    os.environ.setdefault("DATABASE_URL", "postgresql://unused")
+    for key in ("JWT_SECRET", "ADMIN_PASSWORD", "DB_NAME"):
+        os.environ.setdefault(key, "test-only")
+    from services.cartrust_ownership import HIDDEN, _json_sections, label_kind
+    rows = _json_sections(CARTRUST, set())
+    flat = json.dumps(rows)
+    assert _leaks(flat) == []
+    by_label = {r[0]: r[1:] for s in rows for r in s["rows"] if r}
+    assert by_label["Owner passport"] == [HIDDEN] and by_label["Residential address"] == [HIDDEN]
+    assert by_label["Engine Number"] == ["NOT SUPPLIED", "K15BN1234567"]
+    assert by_label["Registered Owner"][0] == f"ROWOWNER {HIDDEN}"
+    assert [label_kind(x) for x in ("Owner passport", "Owner residence", "Owner Name", "Registered owner",
+                                    "Engine Number", "Manufacturer")] == ["private", "private", "person", "person", "", ""]
 
 
 def test_the_report_says_when_personal_details_were_hidden():
@@ -161,7 +205,8 @@ def test_the_report_says_when_personal_details_were_hidden():
 def test_a_report_with_nothing_private_is_printed_in_full():
     clean = {"pdf_sections": {"police": {"heading": "Police Interest", "columns": ["Description", "Value"],
                                          "rows": [{"Description": "Police Interest", "Value": "No thefts, vehicle OK"}]}}}
-    text = _text(_sub({"cartrust_json": clean}, None), [])
+    sub = {k: v for k, v in _sub({"cartrust_json": clean}, None).items() if not k.endswith("_spec")}
+    text = _text(sub, [])
     assert "POLICE INTEREST" in text and "No thefts, vehicle OK" in text
     assert "[hidden]" not in text and "not shown" not in text
 

@@ -14,7 +14,7 @@ from reportlab.platypus import PageBreak, Paragraph, Spacer
 
 from core.pdf_support import _fmt_zar
 from services.cartrust_ownership import (
-    HIDDEN, SHORTENED, _PRIVATE_FIELD, cell, has_fact, is_vehicle_label, person_text,
+    HIDDEN, SHORTENED, _PERSON_COLUMN, cell, has_fact, is_person_section, is_vehicle_label, label_kind, person_text,
 )
 from .theme import (
     CONTENT_W_MM, MUTED, body, bullet, data_table, esc, fmt_date, fmt_datetime, kv_table, page_title, section, small,
@@ -48,10 +48,16 @@ def _bounded(items, limit: int, notes: set) -> list:
     return items[:limit]
 
 
-def _field(label, value, notes: set) -> str:
-    """A labelled value: hidden whole when the label names an identifier or contact detail."""
-    if value not in (None, "") and _PRIVATE_FIELD.search(str(label)):
-        return HIDDEN
+def _field(label, value, notes: set, person: bool = False) -> str:
+    """A labelled value. Hidden whole when its label names an identifier or contact detail, or, in a section about
+    a person, anything but a name, kind or date (label_kind: fail closed). A person's name has its numbers hidden."""
+    kind = label_kind(label)
+    if person and not kind:
+        kind = "person" if _PERSON_COLUMN.search(str(label)) else "private"
+    if kind == "private":
+        return HIDDEN if value not in (None, "", [], {}) else ""
+    if kind == "person":
+        return person_text(cell(value, notes))
     return cell(value, notes, is_vehicle_label(label))  # an "Engine Number" row shows its number (#498)
 
 
@@ -244,14 +250,17 @@ def _generic(data, notes: set) -> list:
     for name, val in _bounded(list(sections.items()), MAX_SECTIONS, notes):
         title = cell(name, notes)
         title = title.upper() if has_fact(title) else "FURTHER DETAILS"
+        person = is_person_section(name)
         if isinstance(val, list):
-            items = [cell(i, notes) for i in _bounded(val, MAX_REPORT_ROWS, notes)]
+            # In a section about a person a loose line has no label to allow it by: hidden (fail closed).
+            items = [HIDDEN if person and i not in (None, "", [], {}) else cell(i, notes)
+                     for i in _bounded(val, MAX_REPORT_ROWS, notes)]
             items = [i for i in items if i]
             if items:
                 out.append(section(esc(title)))
                 out += [Paragraph(f"•  {esc(i)}", bullet) for i in items]
         elif isinstance(val, dict):
-            rows = [[cell(k, notes), _field(k, v, notes)]
+            rows = [[cell(k, notes), _field(k, v, notes, person)]
                     for k, v in _bounded(list(val.items()), MAX_REPORT_ROWS, notes)]
             rows = [r for r in rows if r[0] and r[1]]
             if rows:
