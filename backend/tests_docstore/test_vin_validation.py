@@ -36,7 +36,7 @@ def test_a_wrong_vin_does_not_move_forward(monkeypatch):
         r["original"] = (await db.submissions.find_one({"id": "old-car"})).get("retracted")
 
         orders = [await api.post("/api/vin-reports/order", headers=a, json={
-            "make": "VW", "vin": v, "report_type": "vin_history", "request_id": f"bad-{i}"}) for i, v in enumerate(BAD)]
+            "make": "VW", "vin": v, "report_type": "vin_history", "request_id": f"bad-vin-{i}"}) for i, v in enumerate(BAD)]
         r["orders"] = {(o.status_code, o.json().get("detail")) for o in orders}
         r["order rows"] = await db.vin_report_orders.count_documents({})
 
