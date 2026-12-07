@@ -245,8 +245,6 @@ async def _seed_and_migrate():
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
-    from core import cover_expiry
-    cover_expiry.start(_BACKGROUND)  # #211: covers close after 14 days, and both dealers are told
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes

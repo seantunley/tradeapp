@@ -10,7 +10,8 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { ago, expiry, rand } from "../format";
+import { typedVin, vinProblem } from "@/src/utils/vin";
+import { ago, dayMonth, rand } from "../format";
 import { body, heading, mono } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -176,7 +177,11 @@ function GetCover() {
               <View>{label("Registration")}<Field value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" style={{ borderRadius: 8 }} /></View>
               <View>{label("VIN")}<Field value={vin} onChangeText={(v) => setVin(v.toUpperCase())} placeholder="17 characters" style={[mono, { borderRadius: 8 }]} /></View>
               <Btn size={15} label="Continue to vehicle details" style={{ paddingVertical: 11 }} testID="enter-continue"
-                onPress={() => router.push(`/submit?reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(vin.trim())}` as never)} />
+                onPress={() => {
+                  const bad = vinProblem(vin); // a VIN typed wrong doesn't move forward (#456)
+                  if (bad) { toast.warning("Check the VIN", bad); return; }
+                  router.push(`/submit?reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(typedVin(vin))}` as never);
+                }} />
               {drafts.length ? (
                 <Text style={[body(400), { fontSize: 12, color: t.mode === "dark" ? "rgba(244,244,242,0.55)" : "rgba(12,12,12,0.55)" }]}>
                   {`${drafts.length} draft${drafts.length > 1 ? "s" : ""} saved · `}
@@ -194,7 +199,7 @@ function GetCover() {
         </View>
         {cars.map((c) => {
           const n = c.cover_count ?? 0;
-          const exp = expiry(c.next_cover_expires_at, now);
+          const inFeed = !!c.feed_until && Date.parse(c.feed_until) > now; // 14 days from loading (#454)
           const muted = t.muted;
           return (
             <Pressable key={c.id} onPress={() => router.push(`/covers/${c.id}` as never)} testID={`current-${c.id}`}
@@ -215,9 +220,9 @@ function GetCover() {
                         </View>
                       ))}
                     </View>
-                    {exp.text && !exp.expired ? (
-                      <Text style={[body(600), { fontSize: 11.5, marginTop: 6, color: exp.warn ? t.warning : muted }]}>{exp.text.replace("Expires in", "Next cover expires in")}</Text>
-                    ) : null}
+                    <Text style={[body(600), { fontSize: 11.5, marginTop: 6, color: muted }]}>
+                      {inFeed ? `In the live feed until ${dayMonth(c.feed_until)}` : "No longer in the live feed"}
+                    </Text>
                   </>
                 ) : null}
               </View>

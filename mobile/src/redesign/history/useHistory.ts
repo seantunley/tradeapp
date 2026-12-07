@@ -1,6 +1,6 @@
 /**
- * History: the dealer's submissions from /api/history (and, for a cover agent, the covers given from /api/cover/mine),
- * the filters and Export CSV. Loaded by useScopedLoad (on focus,
+ * History: the dealer's submissions from /api/history, the filters and Export CSV. (Covers given has its own paged
+ * list, CoversGiven.) Loaded by useScopedLoad (on focus,
  * per user and acting dealership; an error is told apart from an empty list); "now" is taken with each load so the
  * timeframes follow the date. The screen is keyed by scope (useScopeKey), so filters reset on a change.
  */
@@ -35,16 +35,12 @@ async function saveCsv(csv: string, name: string) {
 
 export function useHistory() {
   const { user } = useAuth();
-  const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent); // only a cover agent has covers given
+  const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent); // only a cover agent has the Covers given tab
   const load = useScopedLoad(async (signal) => {
-    const [r, g]: any[] = await Promise.all([
-      apiFetch("/api/history", { signal }),
-      agent ? apiFetch("/api/cover/mine", { signal }) : null,
-    ]);
-    return { rows: (r?.submissions ?? []) as Row[], given: agent ? ((g?.submissions ?? []) as Row[]) : null, now: new Date() };
+    const r: any = await apiFetch("/api/history", { signal });
+    return { rows: (r?.submissions ?? []) as Row[], now: new Date() };
   });
   const rows = load.data?.rows;
-  const given = load.data?.given ?? null;
   const [mounted] = useState(() => new Date());
   const now = load.data?.now ?? mounted;
   const [tf, setTf] = useState<Timeframe>("this");
@@ -53,7 +49,7 @@ export function useHistory() {
   const [custom, setCustom] = useState<[number, number]>([monthOf(mounted) - 3, monthOf(mounted)]);
 
   const [tab, setTab] = useState<"mine" | "given">("mine");
-  const v = useMemo(() => view(rows ?? [], tf, chip, q, now, custom, given), [rows, tf, chip, q, now, custom, given]);
+  const v = useMemo(() => view(rows ?? [], tf, chip, q, now, custom), [rows, tf, chip, q, now, custom]);
 
   /** Custom from / to: every month from the oldest car (at least a year back) to this month, newest last. */
   const months = useMemo(() => {

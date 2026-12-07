@@ -16,14 +16,15 @@ import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { titleOf } from "../vehicle/model";
+import { CoversGivenPages, givenOutcome } from "./CoversGiven";
 import { CHIPS, TIMEFRAMES, TONE } from "./model";
 import { useHistory, type History } from "./useHistory";
 
 type Mine = History["shown"][number];
-type Given = NonNullable<History["covers"]>[number];
+type Given = Record<string, any>; // a car from /api/cover/mine with this dealer's `my_cover`
 
 const NO_MATCH = "Nothing matches. Try another timeframe or clear the search.";
-const NO_GIVEN = "No covers given in this timeframe.";
+const NO_GIVEN = "You haven't given a cover yet.";
 
 /** `.th` / `.dthumb`: the car's photo, slate while there is none. */
 function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r: number }) {
@@ -128,13 +129,6 @@ function Desktop({ h }: { h: History }) {
     { key: "top", label: "Top cover", width: 120, align: "right", render: ({ raw }) => (raw.highest_cover_zar ? fig(rand(raw.highest_cover_zar)) : "—") },
     { key: "status", label: "Status", flex: 0.8, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
   ];
-  const GIVEN: Col<Given>[] = [
-    { key: "photo", label: "", width: 72, render: ({ raw }) => <Thumb uri={photo(raw)} w={72} h={48} r={8} /> },
-    { key: "car", label: "Vehicle", flex: 1.6, render: ({ raw }) => carCell(titleOf(raw), raw.reference ?? "") },
-    { key: "placed", label: "Placed", flex: 1, render: (g) => dayMonthYear(g.at) },
-    { key: "amount", label: "Your cover", width: 130, align: "right", render: (g) => fig(rand(g.amount)) },
-    { key: "result", label: "Result", flex: 1, render: (g) => <Tag label={g.result} tone="line" /> },
-  ];
   return (
     <Page fit testID="history-page">
       <PageHead title="History" right={
@@ -147,10 +141,7 @@ function Desktop({ h }: { h: History }) {
           <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table"
             onOpen={(r) => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} />
         </>
-      ) : (
-        <DTable label="Covers given" columns={GIVEN} rows={h.covers ?? []} rowKey={(g) => g.raw.id} testID="history-given"
-          onOpen={(g) => router.push(`/cover/${g.raw.id}` as never)} empty={<Nothing h={h} text={NO_GIVEN} />} />
-      )}
+      ) : <GivenTab />}
     </Page>
   );
 }
@@ -174,6 +165,60 @@ function ListRow({ uri, name, line, tag, tone, amount, onPress, testID }: {
   );
 }
 
+/** Result tag tones on the phone list (prototype): green once accepted, white while open, mist otherwise. */
+const givenTone = (status?: string) => (status === "accepted" ? "green" : !status || status === "active" ? "white" : "dim");
+const givenAt = (s: Given) => dayMonthYear(s.my_cover?.updated_at || s.my_cover?.created_at);
+
+/**
+ * Covers given (cover agents only): every cover this dealer gave, newest first, with what became of it. The list is
+ * History's one "Covers I gave" (CoversGiven, #464): paged from /api/cover/mine?all=1, Load more, Retry on the page
+ * that failed, each cover held once, a fresh list per scope. Drawn here as the prototype's table or phone list.
+ */
+function GivenTab() {
+  const desk = useDesk();
+  const router = useRouter();
+  const open = (s: Given) => router.push(`/cover/${s.id}` as never);
+  return (
+    <CoversGivenPages render={(g) => {
+      const empty = <Empty text={g.busy && !g.rows.length ? "Loading your covers…" : g.failed && !g.rows.length ? "Couldn't load your covers." : NO_GIVEN} />;
+      const foot = g.failed ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Text style={[s.sand, { flex: 1, color: C.white }]}>{g.failed.message}</Text>
+          <Btn small label="Retry" onPress={g.retry} disabled={g.busy} testID="covers-given-retry" />
+        </View>
+      ) : g.more ? (
+        <Btn small label={g.busy ? "Loading…" : "Load more"} onPress={g.loadMore} disabled={g.busy} style={{ alignSelf: "flex-start" }} testID="covers-given-more" />
+      ) : null;
+      if (desk) {
+        const COLS: Col<Given>[] = [
+          { key: "photo", label: "", width: 72, render: (r) => <Thumb uri={photo(r)} w={72} h={48} r={8} /> },
+          { key: "car", label: "Vehicle", flex: 1.6, render: (r) => carCell(titleOf(r) || r.reference, r.reference ?? "") },
+          { key: "placed", label: "Placed", flex: 1, render: (r) => givenAt(r) },
+          { key: "amount", label: "Your cover", width: 130, align: "right", render: (r) => fig(rand(r.my_cover?.price_zar ?? 0)) },
+          { key: "result", label: "Result", flex: 1, render: (r) => <Tag label={givenOutcome(r.my_cover?.status)} tone="line" /> },
+        ];
+        return (
+          <>
+            <DTable label="Covers given" columns={COLS} rows={g.rows} rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={empty} testID="history-given" />
+            {foot}
+          </>
+        );
+      }
+      return (
+        <View testID="history-given">
+          {g.rows.map((r) => (
+            <ListRow key={r.my_cover?.id ?? r.id} uri={photo(r)} name={titleOf(r) || r.reference} line={[r.reference, `placed ${givenAt(r)}`].filter(Boolean).join(" · ")}
+              tag={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} amount={rand(r.my_cover?.price_zar ?? 0)}
+              onPress={() => open(r)} testID={`given-${r.id}`} />
+          ))}
+          {!g.rows.length ? empty : null}
+          {foot ? <View style={{ marginTop: 12 }}>{foot}</View> : null}
+        </View>
+      );
+    }} />
+  );
+}
+
 function Phone({ h }: { h: History }) {
   const router = useRouter();
   return (
@@ -194,16 +239,7 @@ function Phone({ h }: { h: History }) {
             {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
           </View>
         </>
-      ) : (
-        <View>
-          {(h.covers ?? []).map((g) => (
-            <ListRow key={g.raw.id} uri={photo(g.raw)} name={titleOf(g.raw)} line={`${g.raw.reference ?? ""} · placed ${dayMonthYear(g.at)}`}
-              tag={g.result} tone={g.result === "Accepted" ? "green" : g.result === "Open" ? "white" : "dim"} amount={rand(g.amount)}
-              onPress={() => router.push(`/cover/${g.raw.id}` as never)} testID={`history-given-${g.raw.id}`} />
-          ))}
-          {!h.covers?.length ? <Nothing h={h} text={NO_GIVEN} /> : null}
-        </View>
-      )}
+      ) : <GivenTab />}
     </Page>
   );
 }

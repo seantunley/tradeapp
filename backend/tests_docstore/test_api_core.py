@@ -9,11 +9,14 @@ import hmac
 import json
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 
 URL = os.environ.get("DATABASE_URL")
+# A day old: inside the car's 14 days in the live feed (core.deals.open_for_cover, #454) whatever the date.
+RECENT = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
 
@@ -38,7 +41,7 @@ def run(monkeypatch, scenario):
         await db.dealerships.insert_many([{"id": "DA", "name": "A Motors"}, {"id": "DB", "name": "B Motors"}])
         await db.submissions.insert_one({"id": "sub-b", "reference": "TA-9", "dealership_id": "DB", "dealer_id": "ub",
                                          "status": "pending", "vin": "WVWZZZ1KZAW000001", "year": 2020,
-                                         "make_name": "VW", "model_name": "Polo", "created_at": "2026-11-01T00:00:00+00:00"})
+                                         "make_name": "VW", "model_name": "Polo", "created_at": RECENT})
         # Signed in fully (password and a code), just now: admins need a second factor (core.auth).
         tokens = {k: server.sign_token(u["id"], u["email"], u["role"], amr=("pwd", "otp")) for k, u in users.items()}
         api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t")
@@ -220,7 +223,8 @@ def test_deal_rules_permissions_and_ai_access(monkeypatch):
 
 def test_recording_an_outcome(monkeypatch):
     """Redesign (#211): buy-in at any time and kept; deal done names a buyer and accepts that cover (the rest close);
-    no deal takes one of the reasons and reopens the covers."""
+    no deal takes one of the reasons and closes the covers (#454 review: a concluded deal leaves none open); clearing
+    the outcome ("Change outcome") reopens them."""
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
         await db.cover_offers.insert_many([
@@ -238,10 +242,13 @@ def test_recording_an_outcome(monkeypatch):
         covers = {c["id"]: c["status"] for c in await statuses()}
         out["bad reason"] = (await patch({"done": False, "no_deal_reason": "Bored"})).status_code
         no = (await patch({"done": False, "no_deal_reason": "Covers too low"})).json()["deal"]
+        closed = {c["id"]: c["status"] for c in await statuses()}
+        await patch({"done": None})
         reopened = {c["id"]: c["status"] for c in await statuses()}
-        return out, done.json()["deal"], covers, no, reopened
+        return out, done.json()["deal"], covers, no, (closed, reopened)
 
-    out, done, covers, no, reopened = run(monkeypatch, scenario)
+    out, done, covers, no, (closed, reopened) = run(monkeypatch, scenario)
+    assert closed == {"c1": "closed", "c2": "closed"}
     assert out == {"buy-in alone": 200, "other car's cover": 400, "done": 200, "bad reason": 400}
     assert done["buyer"] == {"kind": "cover", "cover_id": "c1"} and done["sale_price_zar"] == 118000
     assert covers == {"c1": "accepted", "c2": "closed"}
@@ -251,7 +258,7 @@ def test_recording_an_outcome(monkeypatch):
 
 
 def test_board_top_cover_is_open_and_stable(monkeypatch):
-    """#236: the cover a quick sale goes to is the highest still open (active, in date), ties to the earliest placed;
+    """#236: the cover a quick sale goes to is the highest still open (active; covers have no timer, #454), ties to the earliest placed;
     the list's own figures (highest, count) still cover every cover; a recorded sale names its buyer."""
     from datetime import datetime, timedelta, timezone
     now = datetime.now(timezone.utc)
@@ -271,8 +278,8 @@ def test_board_top_cover_is_open_and_stable(monkeypatch):
 
     s, empty = run(monkeypatch, scenario)
     assert (s["highest_cover_zar"], s["highest_cover_id"], s["cover_count"]) == (130000, "x", 4)
-    assert (s["top_cover_id"], s["top_cover_zar"], s["open_cover_count"]) == ("b", 120000, 2)
-    assert s["top_cover_version"] == t(3)
+    assert (s["top_cover_id"], s["top_cover_zar"], s["open_cover_count"]) == ("x", 130000, 3)  # 20 days old, open
+    assert s["top_cover_version"] == t(20)
     assert s["deal_buyer_name"] == "Ann A"
     assert (empty["cover_count"], empty["top_cover_id"], empty["highest_cover_zar"]) == (0, None, None)
 
@@ -303,7 +310,7 @@ def test_saved_search_alerts(monkeypatch):
         listed = (await api.get("/api/cover/saved-searches", headers=h)).json()["saved_searches"]
         quiet = (await api.post("/api/cover/saved-searches", headers=h, json={"name": "Quiet", "filters": {"q": "kia"}, "channels": []})).json()
         suv = {"id": "n1", "dealership_id": "DB", "make_name": "Kia", "model_name": "Seltos", "body_type": "SUV",
-               "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000}
+               "transmission": "Automatic CVT", "year_registered": 2020, "mileage": 64000, "created_at": RECENT}
         await db.submissions.insert_many([suv, {**suv, "id": "n2", "body_type": "Sedan", "make_name": "Audi"},
                                           {**suv, "id": "n3", "dealership_id": "DA"}])
         out = {"match": await saved_searches.queue_alerts("n1"), "again": await saved_searches.queue_alerts("n1"),
@@ -364,6 +371,8 @@ def test_weekly_summary(monkeypatch):
             {"id": "ud", "email": "d@example.com", "role": "dealer", "dealership_id": "DA", "active": True, **on},
             {"id": "ue", "email": "e@example.com", "role": "dealer", "dealership_id": "DA", "active": True, "is_manager": True, **on}])
         wk = "2026-11-2{}T10:00:00+00:00".format
+        # sub-b loaded before the week, so the cover on it in the week counts as received (its fixture date is recent).
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": "2026-11-01T00:00:00+00:00"}})
         await db.submissions.insert_many([
             {"id": "a1", "dealership_id": "DA", "dealer_id": "uc", "created_at": wk(5)},     # submitted in the week
             {"id": "a2", "dealership_id": "DA", "dealer_id": "uc", "created_at": wk(5), "retracted": True},  # superseded
@@ -467,7 +476,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
         rows = {d["channel"]: d["status"] for d in await db.notify_outbox.find({"id": {"$regex": f"^saved-search:{new}"}}).to_list(None)}
         r["channels"] = (rows, list(sent))
 
-        await db.submissions.insert_one({"id": "p2", "dealership_id": "DB", "model_name": "Polo"})
+        await db.submissions.insert_one({"id": "p2", "dealership_id": "DB", "model_name": "Polo", "created_at": RECENT})
         await saved_searches.queue_alerts("p2")
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": False}})
         before = len(sent)
@@ -476,7 +485,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
 
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_group_id": "g1"}})
         await db.dealer_groups.insert_one({"id": "g1", "name": "AB group", "dealership_ids": ["DA", "DB"]})
-        await db.submissions.insert_one({"id": "p3", "dealership_id": "DB", "model_name": "Polo"})
+        await db.submissions.insert_one({"id": "p3", "dealership_id": "DB", "model_name": "Polo", "created_at": RECENT})
         r["own group"] = await saved_searches.queue_alerts("p3")
 
         await db.dealer_groups.delete_many({})
@@ -484,7 +493,7 @@ def test_saved_search_alerts_respect_rights(monkeypatch):
 
         # Queued, then the dealer drops Email, deletes the search, or the car is withdrawn: checked again at sending.
         async def queued_then(car_id, change):
-            await db.submissions.insert_one({"id": car_id, "dealership_id": "DB", "model_name": "Polo"})
+            await db.submissions.insert_one({"id": car_id, "dealership_id": "DB", "model_name": "Polo", "created_at": RECENT})
             await saved_searches.queue_alerts(car_id)
             await change()
             emails.clear()
@@ -531,96 +540,143 @@ def saved_searches_max():
     return MAX_PER_USER
 
 
-def test_covers_expire_after_14_days(monkeypatch):
-    """#211: a cover closes 14 days after it was last placed; the submitter and the cover's dealer are told once.
-    A cover on a car whose outcome is recorded closes without a word."""
-    from datetime import datetime, timedelta, timezone
+def test_the_car_is_in_the_feed_14_days_and_its_covers_never_expire(monkeypatch):
+    """#454 (owner, 7 December 2026): a loaded car is in the live feed for 14 days, taking covers and re-prices; then it
+    leaves the feed and takes neither, and only a dealer who covered it can still open it. Covers have no timer: one
+    given on day 1 can still be declined or sold to on day 20. Any recorded outcome closes the open covers and
+    "Change outcome" reopens them; the 30-day automatic no deal closes them too. A car with no date is never in the
+    feed. Covers the old sweep expired stay expired (no start-up change). No sweep is left."""
+    import importlib.util
 
     async def scenario(api, tokens, db):
-        import push_direct
-        from core import cover_expiry, notify_outbox
-        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
-        sent = []
-
-        async def fake_send(_db, users, data, **kw):
-            sent.append((tuple(users), data["title"]))
-        monkeypatch.setattr(push_direct, "send", fake_send)
-        now = datetime.now(timezone.utc)
-        old, fresh = (now - timedelta(days=15)).isoformat(), (now - timedelta(days=1)).isoformat()
-        await db.submissions.insert_one({"id": "sub-done", "dealer_id": "ub", "deal": {"done": False}})
-        await db.cover_offers.insert_many([
-            {"id": "old", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": old},
-            {"id": "new", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": fresh},
-            {"id": "moot", "submission_id": "sub-done", "agent_user_id": "ua", "price_zar": 1000, "status": "active", "updated_at": old}])
-        first = await cover_expiry.expire_covers()
-        again = await cover_expiry.expire_covers()
-        await notify_outbox.drain()
-        statuses = {c["id"]: c["status"] for c in await db.cover_offers.find({}, {"_id": 0}).to_list(None)}
-        return first, again, statuses, sent
-
-    first, again, statuses, sent = run(monkeypatch, scenario)
-    assert (first, again) == (2, 0)
-    assert statuses == {"old": "expired", "new": "active", "moot": "expired"}
-    assert sorted(sent) == [(("ua",), "Your cover expired"), (("ub",), "A cover expired")]
-
-
-def test_cover_expiry_against_renewals(monkeypatch):
-    """#232: a renewal made while the sweep runs wins (the cover ends active either way); renewing reopens an expired
-    cover; a cover the outcome accepted or closed can't be renewed; each recipient's notice is sent and retried on
-    its own, and a notice still due after a failure is sent by a later run (as after a restart)."""
-    from datetime import datetime, timedelta, timezone
-
-    async def scenario(api, tokens, db):
-        import asyncio
-        import push_direct
-        from core import cover_expiry, notify_outbox
-        monkeypatch.setattr(notify_outbox, "kick", lambda: None)  # delivery is driven by drain() below
-        now = datetime.now(timezone.utc)
-        old = (now - timedelta(days=15)).isoformat()
+        from core import notify_outbox
+        from core.deals import auto_expire_pending_deal_outcomes, open_for_cover
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        import server
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
-        await db.cover_offers.insert_one({"id": "k1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 90000,
-                                          "status": "active", "updated_at": old})
-        a = auth(tokens["a"])
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC",
+                                   "active": True, "is_cover_agent": True})  # a cover agent with no cover on sub-b
+        c = auth(server.sign_token("uc", "c@example.com", "dealer", amr=("pwd", "otp")))
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        now = datetime.now(timezone.utc)
+        days_ago = lambda n: (now - timedelta(days=n)).isoformat()  # noqa: E731
+        feed = lambda: api.get("/api/cover/submissions", headers=a)  # noqa: E731
         give = lambda p: api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": p})  # noqa: E731
-        r = {}
-        swept, renewed = await asyncio.gather(cover_expiry.expire_covers(), give(91000))
-        r["race"] = (renewed.status_code, (await db.cover_offers.find_one({"id": "k1"}))["status"])
-        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "expired", "updated_at": old}})
-        r["reopen"] = ((await give(92000)).status_code, (await db.cover_offers.find_one({"id": "k1"}))["status"])
-        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "closed"}})
-        r["closed"] = ((await give(93000)).status_code, (await db.cover_offers.find_one({"id": "k1"}))["price_zar"])
+        car = lambda created: db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": created}})  # noqa: E731
+        statuses = lambda: db.cover_offers.find({"submission_id": "sub-b"}, {"_id": 0}).to_list(None)  # noqa: E731
+        listed = (await feed()).json()["submissions"]
+        r = {"in the feed": [(s["id"], s["can_place_cover"]) for s in listed if s["id"] == "sub-b"],
+             "given": (await give(100000)).status_code}
 
-        await db.cover_offers.update_one({"id": "k1"}, {"$set": {"status": "active", "updated_at": old}})
-        await db.notify_outbox.delete_many({})
-        sent = []
+        await car(days_ago(15))
+        mine_listed = (await api.get("/api/cover/mine", headers=a)).json()["submissions"]
+        detail = (await api.get("/api/cover/submissions/sub-b", headers=a)).json()
+        r["day 15"] = ("sub-b" in [s["id"] for s in (await feed()).json()["submissions"]], (await give(105000)).status_code,
+                       [s["can_place_cover"] for s in mine_listed if s["id"] == "sub-b"],
+                       (detail["can_place_cover"], bool(detail["my_cover"])))
+        r["no cover, off the feed"] = (await api.get("/api/cover/submissions/sub-b", headers=c)).status_code
 
-        async def flaky(_db, users, data, **kw):
-            if "ua" in users:
-                raise RuntimeError("agent's phone unreachable")
-            sent.append(tuple(users))
-        monkeypatch.setattr(push_direct, "send", flaky)
-        await cover_expiry.expire_covers()
-        await notify_outbox.drain()
-        rows = {d["id"].rsplit(":", 1)[1]: d for d in await db.notify_outbox.find({}, {"_id": 0}).to_list(None)}
-        r["isolated"] = (list(sent), rows["owner"]["status"], rows["agent"]["status"], rows["agent"]["attempts"])
+        await car(days_ago(20))
+        day_1 = days_ago(19)
+        await db.cover_offers.update_one({"agent_user_id": "ua"}, {"$set": {"updated_at": day_1}})
+        await db.cover_offers.insert_many([
+            {"id": "other", "submission_id": "sub-b", "agent_user_id": "uz", "price_zar": 90000, "status": "active", "updated_at": day_1},
+            {"id": "third", "submission_id": "sub-b", "agent_user_id": "uy", "price_zar": 80000, "status": "active", "updated_at": day_1},
+            {"id": "lapsed", "submission_id": "sub-b", "agent_user_id": "ux", "price_zar": 70000, "status": "expired", "updated_at": day_1}])
+        mine = await db.cover_offers.find_one({"agent_user_id": "ua"}, {"_id": 0})
+        r["counts"] = (await api.get("/api/submissions/sub-b/covers", headers=b)).json()["counts"]
+        r["declined"] = (await api.post("/api/submissions/sub-b/covers/other/decline", headers=b,
+                                        json={"expected_version": day_1})).status_code
+        deal = lambda body: api.patch("/api/submissions/sub-b/deal", headers=b, json=body)  # noqa: E731
+        r["sold"] = (await deal({"done": True, "sold": True, "sale_price_zar": 100000,
+                                 "buyer": {"kind": "cover", "cover_id": mine["id"], "expected_price_zar": 100000,
+                                           "expected_version": mine["updated_at"]}})).status_code
+        name = lambda c: "mine" if c["id"] == mine["id"] else c["id"]  # noqa: E731
+        r["after sale"] = {name(c): c["status"] for c in await statuses()}
+        r["changed"] = [(await deal({"done": None})).status_code, {name(c): c["status"] for c in await statuses()}]
+        r["no deal"] = [(await deal({"done": False, "no_deal_reason": "Covers too low"})).status_code,
+                        {name(c): c["status"] for c in await statuses()}]
 
-        async def ok(_db, users, data, **kw):
-            sent.append(tuple(users))
-        monkeypatch.setattr(push_direct, "send", ok)
-        await db.notify_outbox.update_many({"status": "pending"}, {"$set": {"next_at": now.isoformat()}})
-        r["later"] = (await notify_outbox.drain(), sent)
+        await db.submissions.insert_one({"id": "sub-old", "reference": "TA-11", "dealership_id": "DB", "dealer_id": "ub",
+                                         "status": "priced", "created_at": days_ago(40)})
+        await db.cover_offers.insert_one({"id": "aged", "submission_id": "sub-old", "agent_user_id": "ua",
+                                          "price_zar": 1000, "status": "active", "updated_at": days_ago(39)})
+        await auto_expire_pending_deal_outcomes()
+        r["30 days"] = (await db.cover_offers.find_one({"id": "aged"}))["status"]
+        r["no date"] = open_for_cover({"id": "x", "status": "pending"})
         return r
 
     r = run(monkeypatch, scenario)
-    assert r["race"] == (200, "active")
-    assert r["reopen"] == (200, "active")
-    assert r["closed"] == (409, 92000)
-    assert r["isolated"] == ([("ub",)], "sent", "pending", 1)
-    assert r["later"] == (1, [("ub",), ("ua",)])
+    assert r["in the feed"] == [("sub-b", True)] and r["given"] == 200
+    assert r["day 15"] == (False, 409, [False], (False, True))  # out of the feed: no new cover, no re-price
+    assert r["no cover, off the feed"] == 404                    # only a dealer who covered it still opens it
+    assert r["counts"] == {"open": 3, "all": 4}                  # given on day 1, still open on day 20
+    assert r["declined"] == 200 and r["sold"] == 200             # the owner still acts on them
+    assert r["after sale"] == {"mine": "accepted", "other": "declined", "third": "closed", "lapsed": "expired"}
+    assert r["changed"] == [200, {"mine": "active", "other": "declined", "third": "active", "lapsed": "expired"}]
+    assert r["no deal"] == [200, {"mine": "closed", "other": "declined", "third": "closed", "lapsed": "expired"}]
+    assert r["30 days"] == "closed" and r["no date"] is False
+    assert importlib.util.find_spec("core.cover_expiry") is None
+
+
+def test_the_30_day_sweep_is_one_change_per_car(monkeypatch):
+    """#455 re-review: the 30-day automatic no deal handles each car under its cover lock in one transaction. A
+    failure between writing the outcome and closing the covers leaves the car as it was, and the next sweep does it
+    whole. A sale recorded at the same moment either wins (the sweep then skips the car) or loses with a 409, and never
+    leaves a mix. A legacy cover with no status closes too. Clearing the outcome of an archived car doesn't reopen its
+    covers: nobody can act on them."""
+    async def scenario(api, tokens, db):
+        import asyncio
+        from core.deals import auto_expire_pending_deal_outcomes as sweep
+        old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "created_at": old}
+        await db.submissions.insert_many([{**car, "id": "s-fail", "reference": "TA-21"},
+                                          {**car, "id": "s-race", "reference": "TA-22"}])
+        await db.cover_offers.insert_many([
+            {"id": "f1", "submission_id": "s-fail", "agent_user_id": "ua", "price_zar": 1000, "status": "active"},
+            {"id": "legacy", "submission_id": "s-fail", "agent_user_id": "uz", "price_zar": 900},  # no status
+            {"id": "r1", "submission_id": "s-race", "agent_user_id": "ua", "price_zar": 1000, "status": "active",
+             "updated_at": old}])
+        statuses = lambda sid: db.cover_offers.find({"submission_id": sid}, {"_id": 0}).to_list(None)  # noqa: E731
+        done = lambda sid: db.submissions.find_one({"id": sid})  # noqa: E731
+        r = {}
+
+        real = type(db.cover_offers).update_many
+
+        async def lost(self, flt, *a, **k):
+            if self.name == "cover_offers" and flt.get("submission_id") == "s-fail":
+                raise RuntimeError("connection lost between the two writes")
+            return await real(self, flt, *a, **k)
+        monkeypatch.setattr(type(db.cover_offers), "update_many", lost)
+        await sweep({"id": "s-fail"})
+        monkeypatch.setattr(type(db.cover_offers), "update_many", real)
+        r["after failure"] = ((await done("s-fail")).get("deal"), {c["id"]: c.get("status") for c in await statuses("s-fail")})
+        r["retried"] = (await sweep({"id": "s-fail"}), (await done("s-fail"))["deal"]["done"],
+                        {c["id"]: c.get("status") for c in await statuses("s-fail")})
+        r["reopened archived"] = ((await api.patch("/api/submissions/s-fail/deal", headers=auth(tokens["b"]),
+                                                   json={"done": None})).status_code,
+                                  {c["id"]: c.get("status") for c in await statuses("s-fail")})
+
+        sale = api.patch("/api/submissions/s-race/deal", headers=auth(tokens["b"]), json={
+            "done": True, "sold": True, "sale_price_zar": 1000,
+            "buyer": {"kind": "cover", "cover_id": "r1", "expected_price_zar": 1000, "expected_version": old}})
+        swept, sold = await asyncio.gather(sweep({"id": "s-race"}), sale)
+        r["race"] = (swept, sold.status_code, (await done("s-race"))["deal"]["done"],
+                     (await db.cover_offers.find_one({"id": "r1"}))["status"])
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["after failure"][0] is None or r["after failure"][0].get("done") is None  # rolled back: no outcome
+    assert r["after failure"][1] == {"f1": "active", "legacy": None}
+    assert r["retried"] == (1, False, {"f1": "closed", "legacy": "closed"})
+    assert r["reopened archived"] == (200, {"f1": "closed", "legacy": "closed"})
+    assert r["race"] in [(0, 200, True, "accepted"), (1, 409, False, "closed")]
 
 
 def test_outcome_and_covers_change_together(monkeypatch):
-    """#231: a cover is chosen only while open, in date and at the price the dealer saw; two outcomes at once leave
+    """#231: a cover is chosen only while open (a declined one is not) and at the price the dealer saw; two outcomes at once leave
     one winner; a failure mid-change rolls the deal and the covers back; the winner's push is queued with the change
     and sent once."""
     from datetime import datetime, timedelta, timezone
@@ -642,7 +698,7 @@ def test_outcome_and_covers_change_together(monkeypatch):
         await db.cover_offers.insert_many([
             {"id": "c1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 120000, "status": "active", "updated_at": now},
             {"id": "c2", "submission_id": "sub-b", "agent_user_id": "uz", "price_zar": 110000, "status": "active", "updated_at": now},
-            {"id": "c3", "submission_id": "sub-b", "agent_user_id": "uy", "price_zar": 130000, "status": "active", "updated_at": old},
+            {"id": "c3", "submission_id": "sub-b", "agent_user_id": "uy", "price_zar": 130000, "status": "declined", "updated_at": old},
             {"id": "c4", "submission_id": "sub-b", "agent_user_id": "uw", "price_zar": 90000, "status": "closed", "updated_at": now}])
         h = auth(tokens["b"])
         versions = {"c1": now, "c2": now, "c3": old, "c4": now}
@@ -652,7 +708,7 @@ def test_outcome_and_covers_change_together(monkeypatch):
                 "done": True, "sold": True, "sale_price_zar": expected,
                 "buyer": {"kind": "cover", "cover_id": cover, "expected_price_zar": expected,
                           "expected_version": version or versions[cover]}})
-        r = {"changed": (await sell("c1", 119000)).status_code, "expired": (await sell("c3", 130000)).status_code,
+        r = {"changed": (await sell("c1", 119000)).status_code, "declined": (await sell("c3", 130000)).status_code,
              "same price, other version": (await sell("c1", 120000, old)).status_code,
              "closed": (await sell("c4", 90000)).status_code, "no price": (await api.patch(
                  "/api/submissions/sub-b/deal", headers=h, json={"done": True, "buyer": {"kind": "cover", "cover_id": "c1"}})).status_code}
@@ -676,12 +732,12 @@ def test_outcome_and_covers_change_together(monkeypatch):
         return r
 
     r = run(monkeypatch, scenario)
-    assert r["changed"] == 409 and r["expired"] == 409 and r["closed"] == 409 and r["no price"] == 409
+    assert r["changed"] == 409 and r["declined"] == 409 and r["closed"] == 409 and r["no price"] == 409
     assert r["same price, other version"] == 409
-    assert r["failed"] == 503 and r["after failure"] == (None, {"c1": "active", "c2": "active", "c3": "active", "c4": "closed"})
+    assert r["failed"] == 503 and r["after failure"] == (None, {"c1": "active", "c2": "active", "c3": "declined", "c4": "closed"})
     assert r["race"] == [200, 409]
     winner = [k for k, v in r["covers"].items() if v == "accepted"]
-    assert len(winner) == 1 and sorted(v for k, v in r["covers"].items() if k != winner[0]) == ["closed", "closed", "closed"]
+    assert len(winner) == 1 and sorted(v for k, v in r["covers"].items() if k != winner[0]) == ["closed", "closed", "declined"]
     assert r["queued"] == 1 and r["drain"] == (1, 0) and len(r["sent"]) == 1 and r["sent"][0][1] == "Your cover was accepted"
 
 

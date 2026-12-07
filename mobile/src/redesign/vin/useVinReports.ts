@@ -14,6 +14,7 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
+import { typedVin } from "@/src/utils/vin";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { useScopedLoad } from "../useScopedLoad";
 import { ambiguous, CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
@@ -147,7 +148,7 @@ export function useVinReports() {
     send({
       id: newRequestId(),
       body: {
-        make, vin: vin.trim().toUpperCase(), report_type: pick,
+        make, vin: typedVin(vin), report_type: pick,
         ...(pick === CARTRUST ? { registration_number: plate.replace(/\s+/g, "").toUpperCase(), mileage: Number(km.replace(/\D/g, "")), vehicle_condition: "Used" } : {}),
       },
     });

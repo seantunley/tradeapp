@@ -1,6 +1,6 @@
 /**
- * History (#481, prototype app.js `vHistory`): the timeframes, the status each car shows, the summary line, the covers
- * given and the CSV, worked out from /api/history and /api/cover/mine. Statuses: Awaiting valuation (a legacy car not
+ * History (#481, prototype app.js `vHistory`): the timeframes, the status each car shows, the summary line and the
+ * CSV, worked out from /api/history. Statuses: Awaiting valuation (a legacy car not
  * yet valued), Ready to sell (valued, no outcome yet), No valuation (declined), and once an outcome is recorded Deal
  * done / No deal.
  */
@@ -62,25 +62,8 @@ const inSpan = (iso: unknown, span: [number, number] | null) => {
   return !Number.isNaN(d.getTime()) && monthOf(d) >= span[0] && monthOf(d) <= span[1];
 };
 
-/** What became of a cover this dealer gave (prototype "Result"). */
-export function resultOf(status: string | undefined): string {
-  return status === "declined" ? "Declined by the dealer" : status === "accepted" ? "Accepted" : status === "closed" ? "Closed" : "Open";
-}
-
-/** Covers this dealer gave in the timeframe (from /api/cover/mine: each car with `my_cover`), newest first. */
-export function givenIn(given: Row[], tf: Timeframe, now: Date, custom: [number, number]) {
-  const { span } = range(tf, now, custom);
-  return given
-    .filter((s) => s.my_cover && inSpan(s.my_cover.created_at, span))
-    .map((s) => ({ raw: s, amount: s.my_cover.price_zar as number, at: s.my_cover.created_at as string, result: resultOf(s.my_cover.status) }))
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-}
-
-/**
- * Everything the screen shows for the chosen timeframe, chip and search, newest first. `given` (cover agents only)
- * adds the covers given in the timeframe to the summary.
- */
-export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, custom: [number, number], given?: Row[] | null) {
+/** Everything the screen shows for the chosen timeframe, chip and search, newest first. */
+export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, custom: [number, number]) {
   const { span, label } = range(tf, now, custom);
   const inTime = rows
     .filter((s) => !s.retracted)
@@ -93,9 +76,7 @@ export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Dat
     .filter((r) => inChip(chip, r.status))
     .filter((r) => !t || [titleOf(r.raw), r.raw.reference, r.raw.vin].join(" ").toLowerCase().includes(t));
   const done = inTime.filter((r) => r.status === "Deal done").length;
-  const covers = given ? givenIn(given, tf, now, custom) : null;
-  return { shown, counts, covers,
-    summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done${covers ? ` · ${plural(covers.length, "cover")} given` : ""}` };
+  return { shown, counts, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
 }
 
 /**

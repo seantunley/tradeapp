@@ -38,18 +38,6 @@ describe("history", () => {
     expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
     expect(view(ROWS, "all", "All", "bmw", NOW, [M, M]).shown.map((r) => r.raw.id)).toEqual(["b"]);
   });
-  it("lists the covers given in the timeframe, newest first, and counts them in the summary", () => {
-    const given = [
-      { id: "g1", reference: "TA-9", my_cover: { price_zar: 280000, status: "declined", created_at: at(2026, 11, 2) } },
-      { id: "g2", reference: "TA-8", my_cover: { price_zar: 490000, created_at: at(2026, 11, 3) } },
-      { id: "g3", reference: "TA-7", my_cover: { price_zar: 100000, status: "accepted", created_at: at(2026, 9, 3) } },
-    ];
-    const v = view(ROWS, "this", "All", "", NOW, [M, M], given);
-    expect(v.covers?.map((g) => [g.raw.id, g.result, g.amount])).toEqual([["g2", "Open", 490000], ["g1", "Declined by the dealer", 280000]]);
-    expect(v.summary).toBe("December 2026 · 2 vehicles submitted · 0 deals done · 2 covers given");
-    expect(view(ROWS, "all", "All", "", NOW, [M, M], given).covers?.[2].result).toBe("Accepted");
-    expect(view(ROWS, "this", "All", "", NOW, [M, M]).covers).toBeNull(); // not a cover agent: no covers line
-  });
   it("exports plain values and quotes commas", () => {
     const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW, [M, M]).shown).split("\n");
     expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,Ready to sell`);
@@ -75,7 +63,8 @@ describe("VIN report order checks", () => {
   const ok = { vin: "AHTKB3CD702614573", make: "Toyota", pick: "vin_history", plate: "", km: "", reports };
   it("needs a VIN, make and report; the ownership report also a plate and mileage", () => {
     expect(missing(ok)).toBeNull();
-    expect(missing({ ...ok, vin: "123" })?.[0]).toBe("VIN required");
+    expect(missing({ ...ok, vin: "" })?.[0]).toBe("VIN required");
+    expect(missing({ ...ok, vin: "123" })?.[0]).toBe("Check the VIN"); // #456
     expect(missing({ ...ok, pick: "kredo_cartrust" })?.[0]).toBe("Registration required");
     expect(missing({ ...ok, pick: "kredo_cartrust", plate: "ML37YVGP", km: "45 000" })).toBeNull();
   });
