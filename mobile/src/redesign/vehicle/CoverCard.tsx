@@ -27,7 +27,7 @@ export function CoverCard({ cover, best, valuation, selected, onPick, pickable, 
         </View>
         <Text style={[s.line13, { color: t.text65 }]}>{[coverPlace(cover), ago(cover.updated_at || cover.created_at, now)].filter(Boolean).join(" · ")}</Text>
         {declined ? (
-          <Text style={[s.line12, { color: t.muted }]}>You declined this cover. The dealer can give you another price.</Text>
+          <Text style={[s.line12, { color: t.muted }]}>You declined this cover. The dealer can give you another price while the car is in the live feed.</Text>
         ) : null}
         {cover.agent_phone ? (
           <View style={s.contact}>

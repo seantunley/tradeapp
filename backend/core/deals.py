@@ -43,12 +43,12 @@ def deal_open(sub: dict) -> bool:
 
 
 def open_for_cover(sub: dict) -> bool:
-    """A car taking new covers and re-prices: its deal is open and it is still in the live feed (#454). Read it under
-    the car's cover lock before writing a cover."""
+    """A car taking new covers and re-prices: its deal is open and it is still in the live feed (#454). A car with no
+    readable submission date is not (fail closed). Read it under the car's cover lock before writing a cover."""
     if not deal_open(sub):
         return False
     until = feed_until(sub)
-    return until is None or datetime.now(timezone.utc) < datetime.fromisoformat(until)
+    return until is not None and datetime.now(timezone.utc) < datetime.fromisoformat(until)
 
 
 def compute_bucket(sub: dict) -> str:
@@ -168,6 +168,15 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         n = getattr(result, "modified_count", 0) or 0
         if n:
             logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
+            # The outcome is recorded, so the cars' covers close, as a recorded no deal closes them (#454 review).
+            # No cover lock needed: these cars are past the feed (no cover is given or re-priced) and archived (none
+            # is declined), and a sale racing the sweep loses on deal.updated_at.
+            swept = [s["id"] for s in await db.submissions.find(
+                {"deal.auto_expired": True, "deal.expired_at": now_iso}, {"_id": 0, "id": 1}).to_list(None)]
+            if swept:
+                await db.cover_offers.update_many(
+                    {"submission_id": {"$in": swept}, "status": {"$in": ["active", "accepted"]}},
+                    {"$set": {"status": "closed"}})
         return n
     except Exception as e:  # pragma: no cover — defensive; sweep is non-fatal
         logging.warning("auto_expire_pending_deal_outcomes failed: %s", e)

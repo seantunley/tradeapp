@@ -247,20 +247,25 @@ async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict
 
 
 async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
-    """Sold to a cover dealer: that cover is accepted and the rest closed; the winner gets a push (owner's
-    decision: the others see their cover closed, with no push). Any other outcome reopens them all (covers have no
-    timer, #454). Runs inside update_submission_deal's transaction and lock (#231)."""
+    """Covers follow the outcome. Covers have no timer (#454), so `active` must mean the owner can still act on it:
+    - sold to a cover dealer: that cover is accepted and every other open one closed; the winner gets a push
+      (owner's decision: the others see their cover closed, with no push);
+    - any other outcome recorded (no deal, sold elsewhere, kept for stock): every open or accepted cover closes;
+    - the outcome cleared ("Change outcome"): the accepted and closed ones are open again.
+    Declined covers stay declined, and covers the old 14-day sweep expired stay expired. Runs inside
+    update_submission_deal's transaction and lock (#231)."""
+    sub_id = sub["id"]
+    if deal.get("done") is None:
+        if prev.get("done") is not None:
+            await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": ["accepted", "closed"]}},
+                                              {"$set": {"status": "active"}})
+        return
     was = (prev.get("buyer") or {}).get("cover_id") if prev.get("done") is True else None
     now = (deal.get("buyer") or {}).get("cover_id") if deal.get("done") is True else None
-    if was == now:
+    await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": ["active", "accepted"]},
+                                       **({"id": {"$ne": now}} if now else {})}, {"$set": {"status": "closed"}})
+    if not now or was == now:
         return
-    sub_id = sub["id"]
-    await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": ["accepted", "closed"]}},
-                                      {"$set": {"status": "active"}})
-    if not now:
-        return
-    await db.cover_offers.update_many({"submission_id": sub_id, "status": "active", "id": {"$ne": now}},
-                                      {"$set": {"status": "closed"}})
     won = await db.cover_offers.update_one({"id": now, "submission_id": sub_id, "status": "active"}, {"$set": {"status": "accepted"}})
     if not won.modified_count:  # checked above under the same lock; anything else rolls the whole change back
         raise HTTPException(409, "That cover has closed. Refresh and choose again.")

@@ -124,7 +124,7 @@ def _open_for_cover_query(not_dealerships: list) -> dict:
         "retracted": {"$ne": True},
         "resubmit_in_progress": {"$in": [None, ""]},
         "deal.done": {"$nin": [True, False]},
-        "$or": [{"created_at": {"$gt": cutoff}}, {"created_at": None}],
+        "created_at": {"$gt": cutoff},  # no date: not in the feed (fail closed, as open_for_cover)
     }
 
 
@@ -134,14 +134,15 @@ WAITING_CAP, GIVEN_CAP, DECLINED_CAP = 500, 1000, 2000
 
 
 async def _list_cards(subs: list) -> dict:
-    """List rows by submission id: the allowlisted card plus its dealership's province and when it leaves the live feed
-    (`open_until`, the car's time left, #454)."""
+    """List rows by submission id: the allowlisted card plus its dealership's province, when it leaves the live feed
+    (`open_until`, the car's time left) and whether a cover can be given or changed now (`can_place_cover`, #454)."""
     from core.deals import feed_until
     ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
-    return {s["id"]: cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
-                                           "open_until": feed_until(s)}) for s in subs}
+    return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
+                                              "open_until": feed_until(s)}),
+                      "can_place_cover": open_for_cover(s)} for s in subs}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least
@@ -351,6 +352,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
+    my_cover = await db.cover_offers.find_one(
+        {"submission_id": sub_id, "agent_user_id": current["id"]},
+        {"_id": 0},
+    )
+    # Out of the live feed (#454): only a dealer who covered it still opens it, to see their cover; no one else does.
+    can_place = open_for_cover(sub)
+    if not can_place and not my_cover:
+        raise HTTPException(404, "This vehicle is no longer in the live feed.")
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
     # Load its report_orders — pricing agents see the reports the owning
@@ -358,14 +367,13 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
     ).to_list(50)
-    my_cover = await db.cover_offers.find_one(
-        {"submission_id": sub_id, "agent_user_id": current["id"]},
-        {"_id": 0},
-    )
+    from core.deals import feed_until
     return {
         "submission": _sanitise_sub_for_pricing_agent(sub, current["id"]),
         "report_orders": _agent_report_orders(reports, current["id"]),
         "my_cover": my_cover,
+        "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
+        "feed_until": feed_until(sub),
     }
 
 
