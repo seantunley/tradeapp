@@ -19,7 +19,7 @@ describe("Submit photo tiles", () => {
     expect(preview.props.source).toEqual({ uri: PHOTO });
     expect(screen.queryByTestId("photo-preview-rear")).toBeNull();
     expect(screen.getByText("Photos · 1 of 6 photos")).toBeTruthy();
-    expect(screen.getAllByText("+").length).toBe(5);
+    expect(screen.getAllByLabelText(/^Add the /).length).toBe(5);
     expect(screen.getByLabelText("Front photo, tap to replace")).toBeTruthy();
   });
 

@@ -1,32 +1,35 @@
 /**
- * Get cover (02, desktop #4a): the 4-step strip, "Scan with your phone" (an SMS link through BulkSMS; the details land
- * here), "Enter it yourself", the draft to resume; on the right, Current covers. No R50: billing is removed (#209).
+ * Get cover, desktop (app.js vScan `.gc-desk`): Read the disc four ways (this computer's camera, My phone by default,
+ * a handheld scanner, a photo), Enter it yourself, and Current covers with the live feed column. No R50: billing is
+ * removed (#209). The scan link, the lists and the hand-over to Submit are the ones the app already had.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import * as ImagePicker from "expo-image-picker";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { ago, expiry, rand } from "../format";
-import { body, heading, mono } from "../fonts";
-import { Hatch } from "../Hatch";
-import { NavIcon } from "../NavIcon";
-import { useTokens } from "../tokens";
+import { decodePhoto, decodeRaw, stashScan, usableDisc } from "@/src/features/scan/discScan";
+import { ago, rand } from "../format";
+import { heading, TYPE } from "../fonts";
+import { NavIcon, type IconName } from "../NavIcon";
+import { Page, PageHead } from "../Page";
+import { DTable, type Col } from "../Table";
+import { C, useDesk } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Card, Field, Label, Tag } from "../ui";
-import { SHORT_STAGE } from "../submissions/board";
+import { Btn, Chip, Chips, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
+import { feedLeft, maskPhone, STATUS, vinCheck } from "./model";
 import { fullUrl } from "./scanLinkUrl";
 
-const STEPS = ["Vehicle · scan or type", "Service history & plans", "Condition & photos", "Recon & submit"];
 export const POLL_MS = 3000;
 
 /** waiting: polled while the screen has focus; used / expired: terminal, polling stopped, send a new one. */
-type Link = { id: string; url: string; sent: boolean; to: string; phase: "waiting" | "used" | "expired"; reconnecting?: boolean };
+type Link = { id: string; url: string; sent: boolean; to: string; expires_at?: string; phase: "waiting" | "used" | "expired"; reconnecting?: boolean };
 
 /**
  * The scan link (review of #223): one send at a time; a send that answers after the screen unmounted does nothing;
@@ -103,8 +106,46 @@ function useLists() {
   return { cars: (data?.cars ?? []) as any[], drafts: data?.drafts ?? [] };
 }
 
-const maskPhone =(p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };
+/**
+ * A disc read on this computer (handheld scanner or a photo) goes to Submit the way the phone's scan screen hands it
+ * over (#240): stashed for this user, taken by Submit when it opens. `busy` keeps it to one read at a time.
+ */
+function useDeskRead() {
+  const router = useRouter();
+  const owner = useAuth().user?.id;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reading = useRef(false);
+  const read = async (get: () => Promise<Awaited<ReturnType<typeof decodeRaw>> | null>) => {
+    if (reading.current) return;
+    reading.current = true;
+    setBusy(true); setError(null);
+    try {
+      const disc = await get();
+      if (!disc) return; // cancelled
+      if (!usableDisc(disc)) throw new Error("No VIN or registration could be read. Try again, or type them in.");
+      if (await stashScan(disc, { owner, target: "submit" })) router.push("/submit" as never);
+    } catch (e: any) {
+      setError(e?.message || "That disc couldn't be read. Try again, or type the details in.");
+    } finally {
+      reading.current = false;
+      setBusy(false);
+    }
+  };
+  const fromScanner = (raw: string) => read(async () => (raw.trim() ? decodeRaw(raw.trim(), null) : null));
+  const fromPhoto = () => read(async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({ base64: true, quality: 0.8, mediaTypes: ["images"] });
+    if (res.canceled || !res.assets?.[0]?.base64) return null;
+    return decodePhoto(`data:image/jpeg;base64,${res.assets[0].base64}`);
+  });
+  return { busy, error, fromScanner, fromPhoto, clear: () => setError(null) };
+}
+
+type Mode = "cam" | "phone" | "wedge" | "upload";
+const MODES: [Mode, string, IconName][] = [["cam", "This computer's camera", "camera"], ["phone", "My phone", "phone"],
+  ["wedge", "Handheld scanner", "barcode"], ["upload", "Upload a photo", "upload"]];
 const draftTitle = (d: any) => d?.title || [d?.data?.year_registered, d?.data?.make, d?.data?.model].filter(Boolean).join(" ") || "your draft";
+const minutesLeft = (iso?: string) => { const m = iso ? Math.round((Date.parse(iso) - Date.now()) / 60000) : NaN; return m > 0 ? m : null; };
 
 /** Keyed by user and acting dealership: another one starts a fresh screen (no link, typing or lists carried over). */
 export function GetCoverDesktop() {
@@ -113,129 +154,172 @@ export function GetCoverDesktop() {
   return <GetCover key={`${user?.id ?? ""}|${acting ?? ""}`} />;
 }
 
+/** `.gs-in b` and its sand line. */
+function StageText({ title, text, labelFor }: { title: string; text?: string; labelFor?: string }) {
+  return (
+    <>
+      <Text nativeID={labelFor} accessibilityRole="header" style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>{title}</Text>
+      {text ? <Text style={[TYPE.textSm, { color: C.sand }]}>{text}</Text> : null}
+    </>
+  );
+}
+
 function GetCover() {
-  const t = useTokens();
   const router = useRouter();
+  const desk = useDesk();
   const now = useNow();
   const { user } = useAuth();
   const { link, send, sending } = useScanLink();
   const { cars, drafts } = useLists();
-  const phone = user?.dealer_info?.phone ?? "";
-  const quiet = [body(400), s.l13, { textAlign: "center" as const, color: t.text65 }];
+  const deskRead = useDeskRead();
+  const [mode, setMode] = useState<Mode>("phone");
   const [reg, setReg] = useState("");
-  const [vin, setVin] = useState("");
-  const label = (text: string) => <Text style={[body(400), { fontSize: 12, marginBottom: 5, color: t.text70 }]}>{text}</Text>;
+  const [vinText, setVin] = useState("");
+  const [wedge, setWedge] = useState("");
+  const check = vinCheck(reg, vinText);
+  const phone = maskPhone(user?.dealer_info?.phone ?? "") || "your phone";
+  const go = () => { if (check.ok) router.push(`/submit?reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(check.vin)}` as never); };
+
+  const stage = (() => {
+    if (mode === "cam") {
+      return (
+        <View style={s.gsIn}>
+          <StageText title="Hold the disc up to your camera" text="Fit it inside the circle. A laptop's built-in camera or a USB webcam both work." />
+          <Btn kind="primary" small icon="camera" label="Start camera" onPress={() => router.push("/scan" as never)} style={s.gsBtn} testID="start-camera" />
+        </View>
+      );
+    }
+    if (mode === "wedge") {
+      return (
+        <View style={s.gsIn}>
+          <StageText title="Scan the barcode on the disc" labelFor="wedge-label"
+            text="Any USB or Bluetooth 2D barcode scanner that types into the page works. Click the box, then scan." />
+          <View style={{ alignSelf: "stretch", minWidth: 360, marginTop: 8 }}>
+            <Field value={wedge} onChangeText={(v) => { setWedge(v); deskRead.clear(); }} autoFocus autoCapitalize="none" autoCorrect={false}
+              placeholder="Waiting for the scanner…" accessibilityLabel="Scan the barcode on the disc"
+              onSubmitEditing={() => deskRead.fromScanner(wedge)} editable={!deskRead.busy} testID="wedge-input" />
+          </View>
+          {deskRead.busy ? <Text style={[TYPE.textSm, { color: C.sand }]}>Reading the disc…</Text> : null}
+          {deskRead.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="desk-read-error">{deskRead.error}</Text> : null}
+        </View>
+      );
+    }
+    if (mode === "upload") {
+      return (
+        <Pressable onPress={deskRead.fromPhoto} disabled={deskRead.busy} accessibilityRole="button" accessibilityLabel="Choose a photo of the disc"
+          testID="upload-disc" style={({ hovered }: any) => [s.drop, { borderColor: hovered ? C.white : C.mist }]}>
+          <NavIcon name="upload" size={28} color={C.sand} />
+          <StageText title={deskRead.busy ? "Reading the disc…" : "Choose a photo of the disc"} text="Click to pick one from this computer" />
+          {deskRead.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="desk-read-error">{deskRead.error}</Text> : null}
+        </Pressable>
+      );
+    }
+    // My phone: the SMS scan link (BulkSMS); the details land here.
+    const mins = minutesLeft(link?.expires_at);
+    return (
+      <View style={s.gsIn}>
+        {link?.phase === "used" ? (
+          <StageText title="Scan with your phone" text="This link was used. Send a new one to scan another car." />
+        ) : link?.phase === "expired" ? (
+          <StageText title="Scan with your phone" text="This link expired. Send a new one." />
+        ) : link ? (
+          link.sent ? (
+            <StageText title="Waiting for the scan…"
+              text={`Sent to ${link.to}. Open it on your phone and scan the disc; the details land here.${mins ? ` The link works for ${mins} minutes.` : ""}`} />
+          ) : (
+            <>
+              <StageText title="Waiting for the scan…" text="No SMS was sent. Open this link on your phone, signed in:" />
+              <Text selectable style={[TYPE.textSm, { color: C.white }]}>{fullUrl(link.url)}</Text>
+            </>
+          )
+        ) : (
+          <StageText title="Scan with your phone" text={`We'll text a scan link to ${phone}. The details land here as soon as the disc is read.`} />
+        )}
+        {link?.reconnecting ? <Text style={[TYPE.textSm, { color: C.sand }]}>Reconnecting…</Text> : null}
+        <View style={s.gsRow}>
+          <Btn kind={link?.phase === "waiting" ? "ghost" : "primary"} small icon={link ? undefined : "link"} onPress={send} disabled={sending}
+            label={link?.phase === "waiting" ? "Send a new link" : link ? "Send a new link" : "Send scan link"} testID="send-scan-link" />
+        </View>
+      </View>
+    );
+  })();
+
+  const columns: Col<any>[] = [
+    { key: "th", label: "", width: 72, render: (c) => (
+      <View style={s.thumb}>{c.thumbnail || c.front_photo ? <Image source={{ uri: c.thumbnail || c.front_photo }} style={StyleSheet.absoluteFill} /> : null}</View>
+    ) },
+    { key: "car", label: "Car", flex: 2.2, render: (c) => (
+      <View style={{ gap: 2 }}>
+        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{[c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ")}</Text>
+        <Text style={[TYPE.textSm, { color: C.sand }]}>{[c.license_number, c.reference].filter(Boolean).join(" · ")}</Text>
+      </View>
+    ) },
+    { key: "n", label: "Covers", flex: 0.7, align: "right", render: (c) => String(c.cover_count ?? 0) },
+    { key: "hi", label: "Highest cover", flex: 1, align: "right", render: (c) => (
+      c.cover_count ? <Text style={[heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{rand(c.highest_cover_zar)}</Text> : "—"
+    ) },
+    { key: "last", label: "Last cover", flex: 1, align: "right", render: (c) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") },
+    { key: "feed", label: "Live feed", flex: 1, align: "right", render: (c) => feedLeft(c.feed_until, now) },
+    { key: "st", label: "Status", flex: 1.1, align: "right", render: (c) => { const [l, tone] = STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await; return <Tag label={l} tone={tone} style={{ alignSelf: "flex-end" }} />; } },
+  ];
+
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.page}>
-      <View style={{ flex: 1, minWidth: 0, gap: 20 }}>
-        <View>
-          <Text style={[heading(600), { fontSize: 52, lineHeight: 52, letterSpacing: -0.78, color: t.text }]}>Get cover</Text>
-          <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, marginTop: 6, color: t.text70 }]}>Scan the disc. The car is valued at its TransUnion trade value and the network places blind covers.</Text>
-        </View>
-        <Card style={{ padding: 28, gap: 16 }}>
-          <View style={[s.strip, { borderColor: t.divider }]}>
-            {STEPS.map((x, i) => (
-              <View key={x} style={[s.step, i < 3 && { borderRightWidth: 1, borderRightColor: t.divider }, i === 0 && { backgroundColor: t.selected }]}>
-                <Label size={10}>{`Step ${i + 1}`}</Label>
-                <Text style={[heading(600), { fontSize: 15, color: t.text }]}>{x}</Text>
-              </View>
-            ))}
+    <Page fit testID="get-cover">
+      <PageHead title="Get cover" sub="Read the licence disc, or type the registration and VIN. The car is valued at its TransUnion trade value and dealers place blind covers."
+        right={drafts.length ? (
+          <Text style={[TYPE.textSm, { color: C.sand }]}>
+            {`${drafts.length} draft${drafts.length > 1 ? "s" : ""} saved · `}
+            <Text onPress={() => router.push(`/submit?draft=${drafts[0].id}` as never)} accessibilityRole="link" testID="resume-draft"
+              style={{ color: C.white, textDecorationLine: "underline" }}>{`Resume ${draftTitle(drafts[0])}`}</Text>
+          </Text>
+        ) : undefined} />
+      <View style={[s.top, !desk && { flexDirection: "column" }]}>
+        <Panel title="Read the disc" style={[s.scan, desk && { flex: 1.6 }]} testID="read-disc">
+          <Text style={[TYPE.textSm, { color: C.sand, marginTop: -8 }]}>{"Pick how you'll read it. Everything on the disc fills in for you."}</Text>
+          <View role="group" accessibilityLabel="How to read the disc">
+            <Chips>
+              {MODES.map(([k, l, i]) => <Chip key={k} label={l} icon={i} on={mode === k} onPress={() => { setMode(k); deskRead.clear(); }} testID={`mode-${k}`} />)}
+            </Chips>
           </View>
-          <View style={{ flexDirection: "row", gap: 16 }}>
-            {/* Padding-free half, so the two halves split evenly as the prototype's 1fr 1fr grid does. */}
-            <View style={{ flex: 1, flexBasis: 0, minWidth: 0 }}>
-            <View style={[s.scan, { borderColor: t.divider }]}>
-              <NavIcon name="getCover" size={40} color={t.text} />
-              <Text style={[heading(600), { fontSize: 20, color: t.text }]}>Scan with your phone</Text>
-              {link?.phase === "used" ? (
-                <Text style={quiet}>This link was used. Send a new one to scan another car.</Text>
-              ) : link?.phase === "expired" ? (
-                <Text style={quiet}>This link expired. Send a new one.</Text>
-              ) : link ? (
-                link.sent ? (
-                  <Text style={quiet}>{`Sent to ${link.to}. Open it on your phone and scan the disc; the details land here.`}</Text>
-                ) : (
-                  <View style={{ gap: 6, alignItems: "center" }}>
-                    <Text style={quiet}>{"No SMS was sent. Open this link on your phone, signed in:"}</Text>
-                    <Text selectable style={[mono, { fontSize: 12, textAlign: "center", color: t.text }]}>{fullUrl(link.url)}</Text>
-                  </View>
-                )
-              ) : (
-                <Text style={quiet}>
-                  {`We'll text a scan link to ${maskPhone(phone) || "your phone"}. The details land here.`}
-                </Text>
-              )}
-              {link?.reconnecting ? <Text style={[body(400), { fontSize: 12, color: t.text65 }]}>Reconnecting…</Text> : null}
-              <Btn kind="primary" size={16} label={link?.phase === "waiting" ? "Send again" : link ? "Send a new link" : "Send scan link"} onPress={send}
-                disabled={sending} style={{ paddingVertical: 11, paddingHorizontal: 20 }} testID="send-scan-link" />
-              <Btn kind="link" size={13} label="or upload a photo of the disc" onPress={() => router.push("/scan" as never)} />
-            </View>
-            </View>
-            <View style={{ flex: 1, flexBasis: 0, minWidth: 0, gap: 12, paddingVertical: 4 }}>
-              <Text style={[heading(600), { fontSize: 20, color: t.text }]}>Enter it yourself</Text>
-              <View>{label("Registration")}<Field value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" style={{ borderRadius: 8 }} /></View>
-              <View>{label("VIN")}<Field value={vin} onChangeText={(v) => setVin(v.toUpperCase())} placeholder="17 characters" style={[mono, { borderRadius: 8 }]} /></View>
-              <Btn size={15} label="Continue to vehicle details" style={{ paddingVertical: 11 }} testID="enter-continue"
-                onPress={() => router.push(`/submit?reg=${encodeURIComponent(reg.trim())}&vin=${encodeURIComponent(vin.trim())}` as never)} />
-              {drafts.length ? (
-                <Text style={[body(400), { fontSize: 12, color: t.mode === "dark" ? "rgba(244,244,242,0.55)" : "rgba(12,12,12,0.55)" }]}>
-                  {`${drafts.length} draft${drafts.length > 1 ? "s" : ""} saved · `}
-                  <Text onPress={() => router.push(`/submit?draft=${drafts[0].id}` as never)} style={{ color: t.accentLink, textDecorationLine: "underline" }}>{`Resume ${draftTitle(drafts[0])}`}</Text>
-                </Text>
-              ) : null}
-            </View>
+          <View style={s.stage} testID={`stage-${mode}`}>
+            {mode === "cam" ? <View style={s.vring} aria-hidden importantForAccessibility="no-hide-descendants"><View style={s.vringIn} /></View> : null}
+            {stage}
           </View>
-        </Card>
+        </Panel>
+        <Panel title="Enter it yourself" style={[desk && { flex: 1 }]} testID="enter-it">
+          <Text style={[TYPE.textSm, { color: C.sand, marginTop: -8 }]}>Type them from the disc or the logbook.</Text>
+          <Labelled label="Registration">
+            <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" autoCapitalize="characters" autoCorrect={false}
+              onSubmitEditing={go} testID="enter-reg" />
+          </Labelled>
+          <Labelled label="VIN" hint={check.error ? undefined : check.hint || undefined} error={check.error ? check.hint || "The VIN must be 17 characters, without I, O or Q." : undefined}>
+            <Field value={check.vin} onChangeText={setVin} placeholder="17 characters" maxLength={20} autoCapitalize="characters" autoCorrect={false}
+              style={{ letterSpacing: 1 }} onSubmitEditing={go} testID="enter-vin" />
+          </Labelled>
+          <Btn label="Continue to vehicle details" onPress={go} disabled={!check.ok} style={{ alignSelf: "flex-start", marginTop: 8 }} testID="enter-continue" />
+        </Panel>
       </View>
-      <View style={{ width: 440, gap: 10 }}>
-        <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-          <Text style={[heading(600), { fontSize: 22, color: t.text }]}>Current covers</Text>
-          <Text onPress={() => router.push("/submissions" as never)} style={[body(400), { fontSize: 13, color: t.accentLink, textDecorationLine: "underline" }]}>All submissions →</Text>
-        </View>
-        {cars.map((c) => {
-          const n = c.cover_count ?? 0;
-          const exp = expiry(c.next_cover_expires_at, now);
-          const muted = t.muted;
-          return (
-            <Pressable key={c.id} onPress={() => router.push(`/covers/${c.id}` as never)} testID={`current-${c.id}`}
-              style={({ hovered }: any) => [s.car, { borderColor: hovered ? t.text : t.divider }]}>
-              <View style={[s.thumb, { borderColor: t.divider }]}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} /> : <Hatch />}</View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[heading(600), { fontSize: 16, lineHeight: 18.4, color: t.text }]}>{[c.year_registered ?? c.year, c.make_name, c.model_name].filter(Boolean).join(" ")}</Text>
-                <Text style={[body(400), { fontSize: 12, lineHeight: 18.6, color: muted }]}>{n ? `${n} cover${n === 1 ? "" : "s"}` : "No covers yet"}</Text>
-                {n ? (
-                  <>
-                    <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
-                      {[["Highest cover", rand(c.highest_cover_zar), c.highest_cover_by || ""],
-                        ["Last cover", ago(c.last_cover_at, now), [c.last_cover_by, c.last_cover_zar ? rand(c.last_cover_zar) : null].filter(Boolean).join(" · ")]].map(([k, v, w]) => (
-                        <View key={k} style={{ flex: 1, minWidth: 0 }}>
-                          <Label size={9.5}>{k}</Label>
-                          <Text numberOfLines={1} style={[heading(600), { fontSize: 15, color: t.text }]}>{v}</Text>
-                          <Text numberOfLines={1} style={[body(400), { fontSize: 11, color: muted }]}>{w}</Text>
-                        </View>
-                      ))}
-                    </View>
-                    {exp.text && !exp.expired ? (
-                      <Text style={[body(600), { fontSize: 11.5, marginTop: 6, color: exp.warn ? t.warning : muted }]}>{exp.text.replace("Expires in", "Next cover expires in")}</Text>
-                    ) : null}
-                  </>
-                ) : null}
-              </View>
-              <Tag label={SHORT_STAGE[stageOf(c)]} />
-            </Pressable>
-          );
-        })}
+      <View style={[s.recent, !desk && { minHeight: 0 }]}>
+        <Sec title="Current covers" style={{ marginTop: 8 }} right={<TextLink label="All submissions" onPress={() => router.push("/submissions" as never)} />} />
+        <DTable label="Current covers" columns={columns} rows={cars} rowKey={(c) => c.id} onOpen={(c) => router.push(`/covers/${c.id}` as never)}
+          empty={<Text style={[TYPE.textSm, { color: C.sand, padding: 22 }]}>No covers yet</Text>} testID="current" />
       </View>
-    </ScrollView>
+    </Page>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flexDirection: "row", gap: 40, paddingTop: 40, paddingHorizontal: 40, paddingBottom: 48 },
-  l13: { fontSize: 13, lineHeight: 20.15 },
-  strip: { flexDirection: "row", borderWidth: 1, borderRadius: 10, overflow: "hidden" },
-  step: { flex: 1, paddingVertical: 10, paddingHorizontal: 12 },
-  scan: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 28, borderWidth: 1, borderStyle: "dashed", borderRadius: 8 },
-  car: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 12, borderWidth: 1, borderRadius: 8 },
-  thumb: { width: 64, height: 46, borderRadius: 4, borderWidth: 1, overflow: "hidden" },
+  top: { flexDirection: "row", gap: 48, alignItems: "stretch" },
+  scan: { minWidth: 0 },
+  stage: { minHeight: 300, borderRadius: 14, overflow: "hidden", justifyContent: "center", backgroundColor: "#17191D", marginBottom: 10,
+    ...(Platform.OS === "web" ? ({ backgroundImage: "radial-gradient(80% 90% at 50% 45%,#22262E 0%,#141518 70%)" } as object) : {}) },
+  gsIn: { gap: 8, alignItems: "flex-start", paddingVertical: 28, paddingHorizontal: 32, maxWidth: 520 },
+  gsBtn: { marginTop: 8 },
+  gsRow: { flexDirection: "row", gap: 10, marginTop: 8, flexWrap: "wrap" },
+  vring: { position: "absolute", right: 56, top: "50%", width: 200, height: 200, marginTop: -100, borderRadius: 100, borderWidth: 2, borderColor: C.white, opacity: 0.5 },
+  vringIn: { position: "absolute", top: 8, left: 8, right: 8, bottom: 8, borderRadius: 100, borderWidth: 1, borderStyle: "dashed", borderColor: "rgba(255,255,255,0.35)" },
+  drop: { flex: 1, minHeight: 300, alignSelf: "stretch", justifyContent: "center", gap: 8, paddingVertical: 28, paddingHorizontal: 32, borderWidth: 1.5,
+    borderStyle: "dashed", borderRadius: 14 },
+  recent: { flex: 1, minHeight: 200, gap: 0 },
+  thumb: { width: 72, height: 48, borderRadius: 8, overflow: "hidden", backgroundColor: C.slate },
 });

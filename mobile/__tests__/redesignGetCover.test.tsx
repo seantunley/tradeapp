@@ -18,6 +18,7 @@ jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }))
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn() } }));
+jest.mock("@/src/redesign/TopBar", () => ({ Logo: () => null, HeaderActions: () => null })); // the shared logo bar: its own tests
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
