@@ -133,35 +133,52 @@ async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Call
     key = (audience, fp)
     stored_fp = f"{fp}:{BUILDER_CODE}"
     where = {"submission_id": sub_id, "kind": kind, "audience": audience}
-    lock = _locks.setdefault((sub_id, kind, audience), asyncio.Lock())
+    lock_key = (sub_id, kind, audience)
+    lock = _locks.setdefault(lock_key, asyncio.Lock())
+    if _key_waiting[lock_key] >= MAX_WAITING:  # downloads of the same PDF queued behind its build: bounded too
+        raise HTTPException(503, BUSY)
+    _key_waiting[lock_key] += 1
     try:  # a second download of the same PDF waits for the first's copy, but not for ever
         await asyncio.wait_for(lock.acquire(), ADMISSION_WAIT)
     except asyncio.TimeoutError:
         raise HTTPException(503, BUSY) from None
+    finally:
+        _key_waiting[lock_key] -= 1
+        if not _key_waiting[lock_key]:
+            del _key_waiting[lock_key]
     try:
         _, pdf = await _matching(where, stored_fp)
         if pdf is None:
             pdf = await _build(build)
-            if len(pdf) > MAX_PDF_BYTES:
-                logger.warning("stored_documents: %s for %s is %d bytes, over the %d limit; served without storing",
-                               kind, sub_id, len(pdf), MAX_PDF_BYTES)
-            elif not await _room_for(len(pdf)):
-                logger.error("stored_documents: the %d-byte total for stored PDFs is reached; %s for %s served "
-                             "without storing", MAX_TOTAL_BYTES, kind, sub_id)
-            else:
+            if len(pdf) <= MAX_PDF_BYTES:
                 return await _commit(where, stored_fp, pdf, key, requested_by, recheck)
-        await _still_current(key, requested_by, recheck)  # a stored copy, or one not stored
+            logger.warning("stored_documents: %s for %s is %d bytes, over the %d limit; served without storing",
+                           kind, sub_id, len(pdf), MAX_PDF_BYTES)
+        await _still_current(key, requested_by, recheck)  # a stored copy, or one too big to store
         return pdf
     finally:
         lock.release()
 
 
-async def _room_for(size: int) -> bool:
-    """Is there room for `size` more bytes under MAX_TOTAL_BYTES, across every car? ponytail: reads every row's size
-    (the projection is applied in Postgres, so only the numbers leave the database); a running total kept in one
-    row when the table grows large."""
+_key_waiting: Counter = Counter()  # per (submission, kind, audience): downloads waiting for its lock
+TOTAL_LOCK = "stored-documents-total"  # every store and restore takes it, so the total can't be raced (#430 review)
+
+
+class _Full(Exception):
+    """The store would take every car's stored PDFs past MAX_TOTAL_BYTES: its transaction is rolled back."""
+
+
+def footprint(size_bytes: int) -> int:
+    """What a PDF takes in the database: base64, 4 bytes for every 3 (core.storage.store_pdf)."""
+    return 4 * ((int(size_bytes or 0) + 2) // 3)
+
+
+async def total_footprint() -> int:
+    """Every stored PDF's footprint, summed. ponytail: reads each row's size (the projection is applied in Postgres,
+    so only the numbers leave the database), under TOTAL_LOCK; a running total kept in one row when the table holds
+    more than a few hundred thousand copies."""
     rows = await db.stored_documents.find({}, {"_id": 0, "size_bytes": 1}).to_list(None)
-    return sum(int(r.get("size_bytes") or 0) for r in rows) + size <= MAX_TOTAL_BYTES
+    return sum(footprint(r.get("size_bytes")) for r in rows)
 
 
 async def _still_current(key: tuple, requested_by: dict, recheck: Recheck) -> None:
@@ -215,6 +232,15 @@ async def _build(build: Callable[[], Awaitable[bytes]]) -> bytes:
 
 async def _commit(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dict, recheck: Recheck) -> bytes:
     await docstore.prepare(db, _TX_COLLECTIONS)
+    try:
+        return await _store(where, fp, pdf, key, requested_by, recheck)
+    except _Full:  # rolled back: nothing stored, and the access recheck inside it had passed
+        logger.error("stored_documents: CAPACITY: stored PDFs would pass %d bytes in all; %s for %s served without "
+                     "storing", MAX_TOTAL_BYTES, where["kind"], where["submission_id"])
+        return pdf
+
+
+async def _store(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dict, recheck: Recheck) -> bytes:
     async with docstore.transaction(db):
         # The submission's row, locked until this commits. Every store for the car, in any process, takes this lock
         # first, so the version read next is the latest. An admin delete locks it too: it waits for this (and then
@@ -226,6 +252,7 @@ async def _commit(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: di
         latest, stored = await _matching(where, fp)
         if stored is not None:
             return stored  # another process stored this exact copy while we built: serve that one
+        await docstore.lock(TOTAL_LOCK)  # after the car's row lock, as restore takes them: one store at a time
         version = (latest or {}).get("version", 0) + 1
         row_id = str(uuid.uuid4())
         await db.stored_documents.insert_one({
@@ -236,6 +263,9 @@ async def _commit(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: di
             "stored": store_pdf(pdf, f"submissions/{where['submission_id']}/{row_id}.pdf"),
         })
         await prune(where["submission_id"])
+        # Checked after the car's own pruning, so a copy that replaces older ones counts only what it adds.
+        if await total_footprint() > MAX_TOTAL_BYTES:
+            raise _Full
     return pdf
 
 

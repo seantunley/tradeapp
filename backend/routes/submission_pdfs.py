@@ -23,8 +23,8 @@ from pdf_documents.profit import _build_profit_pdf
 router = APIRouter()
 # Bump when what a builder renders changes other than through its code (core.stored_documents.BUILDER_CODE covers
 # code changes), so stored copies are rebuilt (#383). The valuation PDF's is core.pdf_support.VALUATION_PDF_VERSION.
-PROFIT_PDF_VERSION = "2026-12-06"
-RECONDITIONING_PDF_VERSION = "2026-12-06"
+PROFIT_PDF_VERSION = "2026-12-07"
+RECONDITIONING_PDF_VERSION = "2026-12-07"
 # Stored PDFs (core/stored_documents) are private to the caller: never kept by a browser or proxy cache.
 PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 

@@ -247,7 +247,9 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
 # d139231a799e83c8: the market context no longer names its data source (#368, owner 5 December 2026); it carries
 # the same vehicle data, so vehicle-only-6 still describes it.
-AI_PROMPT_SOURCE = "d139231a799e83c8"
+# 7d91c5ec9ff7abfa: #379 rewords only the error messages inside these functions (no AI wording for dealers); the
+# prompts and the vehicle data they carry are unchanged, so vehicle-only-6 still describes them.
+AI_PROMPT_SOURCE = "7d91c5ec9ff7abfa"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 

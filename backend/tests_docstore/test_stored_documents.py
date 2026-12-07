@@ -553,3 +553,36 @@ def test_stored_bytes_are_bounded_per_car_and_in_all(monkeypatch, on):
     per_car, served, after = run(monkeypatch, scenario)
     assert per_car == ["profit"]                                            # the older copy went
     assert served == b"%PDF-valuation-2" and after == [("profit", 1)]       # served, not stored
+
+
+def test_the_total_is_checked_one_store_at_a_time_and_counts_what_a_copy_adds(monkeypatch, on):
+    """Review of #430: the total is checked inside each store's transaction, one store at a time across cars, after
+    the car's own pruning, in what the copies take in the database (base64)."""
+    from core import stored_documents as sd
+    same_user(monkeypatch)
+    monkeypatch.setattr(sd, "MAX_VERSIONS", 1)
+    pdf = b"%PDF-" + b"x" * 295                                             # 300 bytes: 400 stored as base64
+
+    async def store(sub_id, kind, fp):
+        async def build():
+            return pdf
+        return await sd.stored_pdf(sub_id, kind, "owner", fp, build, requested_by={"id": "ub", "role": "dealer"},
+                                   recheck=unchanged("owner", fp))
+
+    async def stored(db):
+        return sorted((r["submission_id"], r["kind"], r["version"])
+                      for r in await db.stored_documents.find({}, {"_id": 0, "stored": 0}).to_list(None))
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "sub-c", "reference": "TA-10", "dealership_id": "DB", "dealer_id": "ub"})
+        monkeypatch.setattr(sd, "MAX_TOTAL_BYTES", 600)                     # room for one copy, not two
+        await store("sub-b", "valuation", "1")
+        await store("sub-b", "valuation", "2")                              # replaces version 1: adds nothing
+        replaced = await stored(db)
+        await db.stored_documents.delete_many({})
+        both = await asyncio.gather(store("sub-b", "profit", "1"), store("sub-c", "profit", "1"))  # two cars at once
+        return replaced, both, await stored(db)
+
+    replaced, both, kept = run(monkeypatch, scenario)
+    assert replaced == [("sub-b", "valuation", 2)]
+    assert both == [pdf, pdf] and len(kept) == 1                            # both served, only one stored
