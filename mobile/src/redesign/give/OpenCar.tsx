@@ -19,6 +19,7 @@ import { fuelOf, timeLeft, transOf, yearOf, type GiveCar } from "./filters";
 import { useCarDetail } from "./useCarDetail";
 import type { Tab } from "./useGiveCover";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
+import { takesCovers } from "./view";
 
 export const carTitle = (c: GiveCar | null) => (c ? [yearOf(c), c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ") : "");
 
@@ -52,7 +53,14 @@ export function OpenCar({ car, tab, session, onDetails, onProcessed, onClose }: 
   const mine = d.mine;
   const declinedMine = mine?.status === "declined";
   const label = declinedMine ? "Give another price" : "Give cover";
-  const give = () => { const m = `Cover given · ${title} · ${rand(d.val)}`; d.give().then((ok) => { setConfirm(false); if (ok) onProcessed(car.id, m); }); };
+  // The car still takes covers: the detail's can_place_cover, and the list's when a refresh changes it while this is open.
+  const open = d.canPlace && takesCovers(car);
+  const canGive = open && !!d.val && !d.busy;
+  const give = () => {
+    if (!canGive) return; // a confirmation left open after the car left the live feed sends nothing (the API refuses too)
+    const m = `Cover given · ${title} · ${rand(d.val)}`;
+    d.give().then((ok) => { setConfirm(false); if (ok) onProcessed(car.id, m); });
+  };
   const decline = () => { const m = `Declined · ${title}`; d.decline().then((ok) => { if (ok) onProcessed(car.id, m); }); };
   const left = timeLeft(car);
 
@@ -61,7 +69,7 @@ export function OpenCar({ car, tab, session, onDetails, onProcessed, onClose }: 
     action = <Callout lead="Couldn't open this car" testID="open-error">{d.error}<Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>;
   } else if (!sub) {
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
-  } else if (!d.canPlace) { // out of the live feed or concluded: the server's can_place_cover (#454)
+  } else if (!open) { // out of the live feed or concluded: the server's can_place_cover (#454)
     action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (tab === "declined" && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
@@ -93,10 +101,11 @@ export function OpenCar({ car, tab, session, onDetails, onProcessed, onClose }: 
       {action}
       <Sheet open={confirm} onClose={() => setConfirm(false)} title={`Give cover of ${rand(d.val)}?`}
         actions={<>
-          <Btn kind="primary" label="Confirm cover" onPress={give} disabled={d.busy} style={{ minWidth: 140 }} testID="confirm-cover" />
+          <Btn kind="primary" label="Confirm cover" onPress={give} disabled={!canGive} style={{ minWidth: 140 }} testID="confirm-cover" />
           <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ minWidth: 140 }} />
         </>}>
-        {`${title}. Blind: the dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`}
+        {open ? `${title}. Blind: the dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`
+          : <Callout tone="dim" lead="No longer in the live feed" testID="confirm-off-feed">{OFF_FEED}</Callout>}
       </Sheet>
     </Panel>
   );
