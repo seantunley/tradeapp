@@ -68,10 +68,15 @@ CHANGED = "This vehicle changed while its document was being prepared. Please do
 # The code that renders the PDFs: any change to it rebuilds every stored copy, so wording changed on main (#379, #389,
 # #371...) never leaves an older copy being served, whether or not a version constant was bumped.
 _BACKEND = Path(__file__).resolve().parent.parent
-BUILDER_CODE = hashlib.sha256(b"".join(p.read_bytes() for p in sorted([
+# The artwork the builders draw counts too (#445 review): a new logo rebuilds every stored copy. The valuation PDF's
+# header draws the logo (pdf_valuation/render.py; the image ships beside the backend, backend/Dockerfile).
+LOGO = _BACKEND.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png"
+BUILDER_FILES = sorted([
     *(_BACKEND / "pdf_valuation").glob("*.py"), *(_BACKEND / "pdf_documents").glob("*.py"),
     _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "report_catalog.py", _BACKEND / "pdf_safety.py",
-]))).hexdigest()[:16]
+    *([LOGO] if LOGO.exists() else []),
+])
+BUILDER_CODE = hashlib.sha256(b"".join(p.read_bytes() for p in BUILDER_FILES)).hexdigest()[:16]
 
 # ponytail: in-process lock per (submission, kind, audience), so one build at a time per key and a second download
 # waits for the first's stored copy. The app runs as one process; with several, they'd each build once, and the

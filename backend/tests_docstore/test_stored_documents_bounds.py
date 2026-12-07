@@ -95,3 +95,14 @@ def test_a_session_that_ran_out_meanwhile_is_refused():
         with pytest.raises(HTTPException) as e:
             asyncio.run(reload_user({"id": "u1", "role": "dealer", "_session": claims}))
         assert e.value.status_code == 401
+
+
+def test_the_logo_the_pdfs_draw_is_part_of_the_builder_fingerprint():
+    """Review of #445: a new logo changes BUILDER_CODE, so no stored copy keeps the old one."""
+    import hashlib
+
+    from core import stored_documents as sd
+    assert sd.LOGO.exists() and sd.LOGO in sd.BUILDER_FILES
+    other = hashlib.sha256(b"".join(b"another logo" if p == sd.LOGO else p.read_bytes()
+                                    for p in sd.BUILDER_FILES)).hexdigest()[:16]
+    assert other != sd.BUILDER_CODE
