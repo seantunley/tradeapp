@@ -50,10 +50,13 @@ def test_push_errors_log_only_documented_codes():
 CANARY = "canary-secret-7f3a"
 
 
+_REAL_CLIENT = httpx.AsyncClient  # taken once: a second patch must not wrap the first
+
+
 def _replying(module, monkeypatch, handler):
     import core.config  # noqa: F401  (httpx's own request lines stay off, as on the server)
-    real = httpx.AsyncClient
-    monkeypatch.setattr(module.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(module.httpx, "AsyncClient",
+                        lambda **kw: _REAL_CLIENT(transport=httpx.MockTransport(handler), **kw))
 
 
 def test_bmw_options_failures_log_no_provider_reply(monkeypatch, caplog):
@@ -68,12 +71,14 @@ def test_bmw_options_failures_log_no_provider_reply(monkeypatch, caplog):
             return httpx.Response(200, json={"access_token": "t", "expires_in": 3600})
         return httpx.Response(200, text=f"not json {CANARY}")
 
-    for handler in (bad_token, no_token, not_json, order_fails):
+    for handler, logged in ((bad_token, "auth failed: HTTP 401"), (no_token, "auth reply had no access token"),
+                            (not_json, "auth reply was not JSON"), (order_fails, "Bimmervin reply was not JSON")):
         bc._TOKEN_CACHE.update(access_token=None, expires_at=0.0)
         _replying(bc, monkeypatch, handler)
         with caplog.at_level(logging.INFO):
             out = asyncio.run(bc.fetch_bimmer_spec("WBA12345678901234", client_id="id", client_secret="s"))
         assert out == {"status": "error", "error": bc.BMW_DOWN}
+        assert logged in caplog.text, caplog.text  # each failure reached the path it tests
     assert CANARY not in caplog.text, caplog.text
     bc._TOKEN_CACHE.update(access_token=None, expires_at=0.0)
 
