@@ -51,7 +51,11 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                     />
                     <Text style={webStyles.cardTitle}>Cover Price</Text>
                   </View>
-                  {coverMeta?.my_cover ? (
+                  {coverMeta?.my_cover?.status === "declined" ? ( // the owner declined it; another price may be given (#442)
+                    <View style={[webStyles.statusChip, webStyles.statusChipMuted]}>
+                      <Text style={[webStyles.statusChipText, { color: "#F5B971" }]}>Declined · give another price</Text>
+                    </View>
+                  ) : coverMeta?.my_cover ? (
                     <View style={[webStyles.statusChip, webStyles.statusChipOk]}>
                       <Text
                       style={[webStyles.statusChipText, { color: "#4ADE80" }]}

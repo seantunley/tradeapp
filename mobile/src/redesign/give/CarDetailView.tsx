@@ -74,7 +74,9 @@ export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, 
   const market = useMarket(d.sub, !!d.sub);
   const title = car ? [yearOf(car), car.make_name, car.model_name, car.derivative_name].filter(Boolean).join(" ") : "";
   const closes = car ? timeLeft(car, now) : "";
-  const label = d.mine ? `Update cover · ${rand(d.val)}` : d.val ? `Give cover · ${rand(d.val)}` : "Give cover";
+  const declined = d.mine?.status === "declined"; // the owner declined this dealer's cover (#442)
+  const label = declined ? `Give another price · ${rand(d.val)}`
+    : d.mine ? `Update cover · ${rand(d.val)}` : d.val ? `Give cover · ${rand(d.val)}` : "Give cover";
   const index = car ? cars.findIndex((c) => c.id === car.id) : -1;
   // A give or decline in flight: no stepping, closing or second write until it answers, so its result lands on its car.
   const locked = d.busy;
@@ -100,7 +102,14 @@ export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, 
       <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>{`Couldn't open this car (${d.error}).`}</Text>
       <Btn label="Retry" onPress={d.retry} testID="detail-retry" />
     </View>
-  ) : d.loading ? <Text testID="detail-loading" style={[body(400), { fontSize: 14, color: t.muted }]}>Loading the car…</Text> : null;
+  ) : d.loading ? <Text testID="detail-loading" style={[body(400), { fontSize: 14, color: t.muted }]}>Loading the car…</Text>
+    : declined ? (
+      <View testID="detail-declined" style={[s.status, { borderColor: t.divider }]}>
+        <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
+          {`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the deal is open.`}
+        </Text>
+      </View>
+    ) : null;
   const body1 = sub ? (
     <>
       <Identity sub={sub} columns={wide ? 3 : 2} />

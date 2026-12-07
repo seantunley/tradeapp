@@ -100,7 +100,7 @@ async def _valuation(sub_id: str, user: dict) -> tuple:
     # other dealers (declined offers are filtered out so the PDF only
     # surfaces offers the owner could still act on).
     cover_offers = await db.cover_offers.find(
-        {"submission_id": sub_id, "declined": {"$ne": True}},
+        {"submission_id": sub_id, "declined": {"$ne": True}, "status": {"$ne": "declined"}},  # the owner's decline (#442)
         {"_id": 0},
     ).sort("created_at", -1).to_list(50)
 

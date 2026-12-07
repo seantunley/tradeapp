@@ -12,20 +12,24 @@ const digits = (p: string) => p.replace(/[^\d+]/g, "");
 /** South African numbers for WhatsApp: 082… → 2782…. */
 const waNumber = (p: string) => { const d = digits(p).replace(/^\+/, ""); return d.startsWith("0") ? `27${d.slice(1)}` : d; };
 
-export function CoverCard({ cover, best, valuation, selected, onPick, pickable, now }: {
-  cover: Cover; best: boolean; valuation: number | null; selected: boolean; onPick: () => void; pickable: boolean; now: number;
+export function CoverCard({ cover, best, valuation, selected, onPick, pickable, onDecline, declinable, now }: {
+  cover: Cover; best: boolean; valuation: number | null; selected: boolean; onPick: () => void; pickable: boolean;
+  onDecline: () => void; declinable: boolean; now: number;
 }) {
   const t = useTokens();
+  const declined = cover.status === "declined"; // the owner declined it; its dealer may give another price (#442)
   const exp = expiry(cover.expires_at, now);
   return (
-    <Card selected={selected} style={s.card}>
+    <Card selected={selected} style={[s.card, declined && { opacity: 0.6 }]}>
       <View style={s.who}>
         <View style={s.nameRow}>
           <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{cover.agent_name || "Dealer"}</Text>
-          {best ? <Tag label="Highest" /> : null}
+          {declined ? <Tag label="Declined" tone="neutral" /> : best ? <Tag label="Highest" /> : null}
         </View>
         <Text style={[s.line13, { color: t.text65 }]}>{[coverPlace(cover), ago(cover.updated_at || cover.created_at, now)].filter(Boolean).join(" · ")}</Text>
-        {exp.text ? (
+        {declined ? (
+          <Text style={[s.line12, { color: t.muted }]}>You declined this cover. The dealer can give you another price.</Text>
+        ) : exp.text ? (
           <Text style={[exp.warn ? body(700) : body(400), s.line12, { color: exp.warn ? t.warning : t.muted }]}>{exp.text}</Text>
         ) : null}
         {cover.agent_phone ? (
@@ -41,7 +45,12 @@ export function CoverCard({ cover, best, valuation, selected, onPick, pickable, 
         <Text style={[heading(600), s.price, { color: t.text }]}>{rand(cover.price_zar)}</Text>
         <Text style={[s.line12, { marginTop: 4, color: t.muted }]}>{versus(cover.price_zar, valuation)}</Text>
       </View>
-      {pickable ? <Btn label={selected ? "Selected" : "Sell to"} on={selected} onPress={onPick} style={{ minWidth: 92 }} testID={`sell-to-${cover.id}`} /> : null}
+      {pickable || declinable ? (
+        <View style={{ gap: 6 }}>
+          {pickable ? <Btn label={selected ? "Selected" : "Sell to"} on={selected} onPress={onPick} style={{ minWidth: 92 }} testID={`sell-to-${cover.id}`} /> : null}
+          {declinable ? <Btn kind="ghost" size={13} label="Decline" onPress={onDecline} testID={`decline-cover-${cover.id}`} /> : null}
+        </View>
+      ) : null}
     </Card>
   );
 }
