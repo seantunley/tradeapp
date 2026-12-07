@@ -2,8 +2,12 @@
 upper (ASCII only). Format check only: no check-digit test, and it can't prove a VIN belongs to the car. A wrong one is
 refused on a new submission, a re-submission and a VIN report order; a VIN not yet known (blank or "TBC" in any case
 or spacing) is stored as "TBC". A car whose stored VIN is malformed is never sent to a paid supplier."""
-from test_api_core import RECENT, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from datetime import datetime, timedelta, timezone
+
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 from test_lifecycle import CAR
+
+RECENT = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 
 RULE = "A VIN is 17 characters: letters and numbers only, with no I, O or Q."
 BAD = ["WVWZZZ1KZAW00000", "WVWZZZ1KZAW0000011", "WVWZZZ1KZAW00000I", "WVWZZZ1KZAWO00001", "WVWZZZ1KZAW00000Q",
