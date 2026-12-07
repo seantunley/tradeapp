@@ -14,6 +14,7 @@ from routes.kredo import _ensure_market_values
 
 from core.auth import get_current_user, is_cover_agent
 from core.config import logger
+from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
@@ -314,6 +315,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # must not clutter the active workflow.
     visible = []
     for s in subs:
+        without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         bucket = compute_bucket(s)
         s["bucket"] = bucket
         s["front_photo"] = s.pop("thumbnail", None)  # small JPEG of the first real photo (#160)
@@ -493,6 +495,8 @@ async def submission_history(
 
     results = []
     for s in subs:
+        if current["role"] != "admin":
+            without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         s["bucket"] = compute_bucket(s)
         s["front_photo"] = s.pop("thumbnail", None)
         if q and not _match_search(s, q):
@@ -596,5 +600,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
         await _enrich_submissions_with_covers([sub])
+        if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
+            sub = without_vendor_report(sub)
 
     return {"submission": sub}

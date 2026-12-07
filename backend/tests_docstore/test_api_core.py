@@ -157,19 +157,24 @@ def test_vin_reports_for_a_make_not_covered_say_so_and_order_nothing(monkeypatch
 def test_outvin_try_again_later_is_explained_for_both_causes(monkeypatch):
     import asyncio
     import services.outvin_client as outvin
+    monkeypatch.setattr(outvin, "OUTVIN_USERNAME", "u")  # set up: the vendor's answers are what's under test
+    monkeypatch.setattr(outvin, "OUTVIN_PASSWORD", "p")
 
     async def busy(_vin):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": 503}
     monkeypatch.setattr(outvin, "_fetch_raw", busy)
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
     assert spec["status"] == "not_found"
-    assert "Nothing was charged" in spec["error"] and "make it doesn't cover" in spec["error"] and "503" in spec["error"]
+    assert "Nothing was charged" in spec["error"] and "for this make" in spec["error"]
+    assert "outvin" not in spec["error"].lower() and "503" not in spec["error"]  # no vendor name or vendor detail
 
     async def unreachable(_vin):
         return {"__outvin_status__": "not_found", "__outvin_transient__": True, "__upstream_status__": -1}
     monkeypatch.setattr(outvin, "_fetch_raw", unreachable)
     spec = asyncio.run(outvin.fetch_outvin_spec("JSAGJB74V00164500"))
-    assert spec["error"] == "OutVIN couldn't be reached just now. Nothing was charged. Try again in a few minutes."
+    assert spec["error"] == ("The factory options report couldn't be fetched just now. Nothing was charged. "
+                             "Try again in a few minutes.")
+    assert "outvin" not in spec["error"].lower()  # dealers never see the vendor's name
 
 
 def test_every_admin_route_refuses_dealers(monkeypatch):
@@ -790,6 +795,102 @@ def test_cartrust_callback_rejects_bad_signatures(monkeypatch):
     unsigned, wrong, right = run(monkeypatch, scenario)
     assert unsigned == 401 and wrong == 401
     assert right == 200  # valid signature accepted (no matching order, so nothing changes)
+
+
+def test_cartrust_callback_signed_over_canonical_json(monkeypatch):
+    """#458, Kredo's reply: the signature is over the body without its `hmac` object, as compact JSON with sorted
+    keys (`cartrust_json` kept a string), not over the raw body. Tampering, a wrong key or an old timestamp fail."""
+    monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
+    monkeypatch.delenv("KREDO_CALLBACK_SECRET", raising=False)
+    monkeypatch.delenv("KREDO_CARTRUST_SKIP_HMAC", raising=False)
+    monkeypatch.delenv("KREDO_CARTRUST_LEGACY_SIGNATURES", raising=False)
+    import time
+    from routes.cartrust import _verify_cartrust_signature as ok
+    fields = {"status": "completed", "client_guid": "g-1", "vin": "WVWZZZ1KZAW000001",
+              "cartrust_json": '{"owner": "Zoë", "km": 1}'}
+    signed = json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+    # As sent: keys out of order, with spaces, and the hmac object Kredo leaves out of the signature.
+    raw = json.dumps({"vin": fields["vin"], "hmac": {"algorithm": "sha256"}, "status": "completed",
+                      "cartrust_json": fields["cartrust_json"], "client_guid": "g-1"}, indent=2).encode()
+
+    def sig(ts, text, key=b"test-shared-secret"):
+        return base64.b64encode(hmac.new(key, f"{ts}.{text}".encode(), hashlib.sha256).digest()).decode()
+    now, old = str(int(time.time())), str(int(time.time()) - 3600)
+    assert ok(raw, sig(now, signed), timestamp=now)
+    assert ok(raw, sig(now, signed.replace("Zoë", "Zo\\u00eb")), timestamp=now)  # non-ASCII escaped also verifies
+    assert not ok(raw.replace(b"g-1", b"g-2"), sig(now, signed), timestamp=now)  # tampered
+    assert not ok(raw, sig(now, signed, key=b"another-key"), timestamp=now)       # wrong key
+    assert not ok(raw, sig(old, signed), timestamp=old)                            # an hour old
+    assert not ok(b"not json", sig(now, "not json") + "x", timestamp=now)
+
+
+def test_cartrust_callback_endpoint_with_kredo_signatures(monkeypatch):
+    """#459 review, through the callback route itself: a supplier-shaped callback signed Kredo's way is applied once
+    (quarantined here: no order matches), without its unsigned `hmac` object. The same signed content again, however it
+    is formatted or whatever its `hmac` object holds, is a duplicate. A raw-signed callback still works. A wrong key, a
+    missing, old or future timestamp, a malformed signature header and malformed JSON keep nothing."""
+    monkeypatch.setenv("KREDO_API_KEY", "test-shared-secret")
+    for k in ("KREDO_CALLBACK_SECRET", "KREDO_CARTRUST_SKIP_HMAC", "KREDO_CARTRUST_LEGACY_SIGNATURES", "KREDO_CALLBACK_IPS"):
+        monkeypatch.delenv(k, raising=False)
+    import time
+
+    async def scenario(api, tokens, db):
+        from routes import cartrust as kredo
+        fetched = []
+
+        async def no_download(url):
+            fetched.append(url)
+            raise AssertionError("no report is downloaded for these callbacks")
+        monkeypatch.setattr(kredo, "_download_pdf", no_download)
+        cb, now = "/api/kredo/cartrust/callback", int(time.time())
+        fields = {"client_guid": "nope", "status": "completed", "vin": "WVWZZZ1KZAW000001",
+                  "cartrust_json": '{"owner":"Zoë","km":1}'}
+        signed = json.dumps(fields, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+        pretty = json.dumps({"vin": fields["vin"], "hmac": {"alg": "sha256"}, "status": "completed",
+                             "cartrust_json": fields["cartrust_json"], "client_guid": "nope"}, indent=2).encode()
+
+        def sig(ts, text, key=b"test-shared-secret"):
+            return base64.b64encode(hmac.new(key, f"{ts}.".encode() + text, hashlib.sha256).digest()).decode()
+
+        def post(body, ts, signature):
+            h = {kredo.CARTRUST_HMAC_HEADER: signature}
+            if ts is not None:
+                h[kredo.CARTRUST_TIMESTAMP_HEADER] = str(ts)
+            return api.post(cb, content=body, headers=h)
+        stored = lambda: db.cartrust_unmatched_callbacks.find({}, {"_id": 0}).to_list(None)  # noqa: E731
+        deliveries = lambda: db.cartrust_callback_deliveries.count_documents({})  # noqa: E731
+        good = sig(now, signed.encode())
+        r = {"refused": [
+            (await post(pretty, now, sig(now, signed.encode(), key=b"wrong"))).status_code,  # wrong key
+            (await post(pretty, None, good)).status_code,                                     # no timestamp
+            (await post(pretty, now - 3600, sig(now - 3600, signed.encode()))).status_code,   # an hour old
+            (await post(pretty, now + 3600, sig(now + 3600, signed.encode()))).status_code,   # an hour ahead
+            (await post(pretty, now, ("ü" + good[1:]).encode("latin-1"))).status_code,       # not base64
+        ]}
+        r["kept after refusals"] = (len(await stored()), await deliveries())
+        first = await post(pretty, now, good)
+        r["first"] = (first.status_code, first.json().get("quarantined"))
+        compact = json.dumps({**fields, "hmac": {"alg": "changed", "extra": [1, 2]}}).encode()  # other format and hmac
+        again = await post(compact, now, good)
+        r["again"] = again.json()
+        rows = await stored()
+        r["stored"] = (len(rows), "hmac" in rows[0]["payload"])
+        raw = json.dumps({"client_guid": "raw-1", "status": "completed"}).encode()
+        r["raw-signed"] = (await post(raw, now, sig(now, raw))).status_code
+        for bad in (b'{"vin":"a","vin":"b"}', b'{"km": NaN}', b'{"km": 1e400}', b'{"a": {"b": [1e999]}}', b"[1, 2]",
+                    b"\xff\xfe"):
+            r.setdefault("malformed", []).append((await post(bad, now, sig(now, bad))).status_code)
+        r["kept at the end"] = (len(await stored()), await deliveries(), fetched)
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["refused"] == [401] * 5 and r["kept after refusals"] == (0, 0)
+    assert r["first"] == (200, True)
+    assert r["again"] == {"ok": True, "duplicate": True}      # same signed content: one delivery
+    assert r["stored"] == (1, False)                          # the unsigned hmac object is never kept
+    assert r["raw-signed"] == 200                             # Kredo's documented scheme still verifies
+    assert r["malformed"] == [400] * 6                        # signed, but not one strict JSON object (1e400 too)
+    assert r["kept at the end"] == (2, 2, [])
 
 
 def test_pdf_builders_return_pdfs(monkeypatch):

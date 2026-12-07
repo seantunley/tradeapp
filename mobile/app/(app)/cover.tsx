@@ -689,7 +689,9 @@ function LegacyGiveCover() {
                           </Text>
                         </View>
                         <Text style={[styles.gridFootnote, { color: colors.textDisabled }]}>
-                          {historyCount > 0
+                          {s.my_cover?.status === "declined" // the owner declined it (#442)
+                            ? "Declined by the dealer · tap to give another price"
+                            : historyCount > 0
                             ? `Updated ${new Date(s.my_cover!.updated_at || s.my_cover!.created_at).toLocaleDateString()} · ${historyCount + 1} versions · tap to change`
                             : `Placed ${new Date(s.my_cover!.created_at).toLocaleDateString()} · tap to change`}
                         </Text>

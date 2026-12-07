@@ -49,7 +49,7 @@ describe("recording an outcome", () => {
   it("offers the covers highest first, then outside and stock, and pre-fills the price", () => {
     expect(options.map((o) => o.key)).toEqual(["c1", "c2", "outside", "stock"]);
     const r = resolveDraft({ outcome: "done", buyer: null, final: null, reason: null }, options);
-    expect(r.chosen.key).toBe("c1");
+    expect(r.chosen?.key).toBe("c1");
     expect(r.final).toBe(338000);
     expect(r.canSave).toBe(true);
   });
@@ -83,8 +83,8 @@ describe("covers received", () => {
   ];
 
   it("lists only open covers, and never offers an expired one as a buyer", () => {
-    expect(openCovers(list as any).map((c) => c.id)).toEqual(["a", "b"]);
-    expect(buyerOptions(list as any).map((o) => o.key)).toEqual(["a", "b", "outside", "stock"]);
+    expect(openCovers(list as any, now).map((c) => c.id)).toEqual(["a", "b"]);
+    expect(buyerOptions(list as any, now).map((o) => o.key)).toEqual(["a", "b", "outside", "stock"]);
   });
 
   it("names the soonest-expiring cover and when the highest expires", () => {

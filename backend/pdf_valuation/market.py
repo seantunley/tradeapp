@@ -161,11 +161,12 @@ def add_insights(ctx: PdfContext) -> None:
     insights = insights_wrap.get("insights") if isinstance(insights_wrap, dict) else None
     if isinstance(insights, dict):
         recalls = insights.get("recalls") or []
-        known = insights.get("known_issues") or []
-        recomm = insights.get("recommendations") or []
+        # The stored names (services/ai_schemas.py); the older names are kept for insights stored before them (#406).
+        known = insights.get("common_issues") or insights.get("known_issues") or []
+        recomm = insights.get("buying_checklist") or insights.get("recommendations") or []
         summary_txt = (insights.get("summary") or "").strip()
         if recalls or known or recomm or summary_txt:
-            story.append(Paragraph("AI VEHICLE ANALYSIS", section_title))
+            story.append(Paragraph("RECALLS AND KNOWN ISSUES", section_title))
 
             def _esc(v: str) -> str:
                 s = str(v)
@@ -202,8 +203,10 @@ def add_insights(ctx: PdfContext) -> None:
                 lines = []
                 for item in items[:8]:
                     if isinstance(item, dict):
-                        txt = item.get("title") or item.get("description") or ""
-                        note = item.get("description") or ""
+                        note = item.get("summary") or item.get("description") or ""
+                        txt = item.get("title") or note
+                        if item.get("typical_cost_zar"):
+                            note = f"{note} (typical cost: {item['typical_cost_zar']})".strip()
                         if note and note != txt:
                             txt = f"<b>{_esc(str(txt))}</b> — {_esc(str(note))}"
                         else:
@@ -225,11 +228,11 @@ def add_insights(ctx: PdfContext) -> None:
                     story.append(Paragraph(line, body))
                 story.append(Spacer(1, 3))
             if recomm:
-                story.append(Paragraph("<b>Recommendations</b>", body))
+                story.append(Paragraph("<b>Buying checklist</b>", body))
                 for line in _bullets(recomm):
                     story.append(Paragraph(line, body))
             story.append(Spacer(1, 4))
             story.append(Paragraph(
-                "AI-generated summary — verify against a workshop inspection before committing to purchase.",
+                "General guidance — verify against a workshop inspection before committing to purchase.",
                 small,
             ))

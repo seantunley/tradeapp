@@ -405,9 +405,8 @@ def test_ai_narrative_needs_a_verified_prompt_version_not_a_date():
         old = for_cover_agent({"market_analysis": {**dated_later, **stamp, "analysis": MARKET_ANALYSIS["analysis"]},
                                "tyre_estimate": {**dated_later, **stamp, "estimate": TYRE_ESTIMATE["estimate"]},
                                "vehicle_insights": {**dated_later, **stamp, "insights": VEHICLE_INSIGHTS["insights"]}})
-        assert old["market_analysis"]["analysis"] == {"estimated_market_range_zar": {"low": 180000, "high": 260000,
-                                                                                      "typical": 215000},
-                                                      "retail_price_estimate_zar": 215000, "confidence": "medium"}, stamp
+        # An unstamped or unknown market estimate is out of date: no figures and no text (#122, #371 review).
+        assert old["market_analysis"] == {"outdated": True}, stamp
         assert old["tyre_estimate"]["estimate"] == {"set_of_four_zar": {"low": 4800, "high": 7600, "typical": 6000},
                                                     "total_replacement_estimate_zar": 6800, "confidence": "high"}, stamp
         assert old["vehicle_insights"]["insights"] == {}, stamp

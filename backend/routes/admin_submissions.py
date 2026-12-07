@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core.auth import require_admin
-from core.config import ARCHIVE_AFTER_DAYS, logger
+from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push
@@ -32,7 +32,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     Rewards screen can render it as "Referred point from FB-000XXX" — no
     car details, no dealership leaks between accounts.
     """
-    if not sub or sub.get("retracted"):
+    if not sub or sub.get("retracted") or not rewards_enabled():  # no points while the module is off (#440)
         return
     user_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
     if not user_id:
@@ -280,7 +280,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     if not sub:
         raise HTTPException(404, "Submission not found")
     # The submission and everything that belongs to it move to the trash together, so a restore brings
-    # back its report orders, cover offers, stock record and reward points as they were. A point already
+    # back its report orders, cover offers, stock record, reward points and stored PDFs (#383) as they were. A point already
     # spent on a voucher can't be taken back, so that submission stays (owner's decision, #230).
     async with docstore.transaction(db):
         if await points_already_spent(sub_id):
@@ -292,7 +292,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
             reason="Deleted by an admin",
             related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
                      ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
-                     ("reward_ledger", {"sub_id": sub_id})],
+                     ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id})],
         )
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 

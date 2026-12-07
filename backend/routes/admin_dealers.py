@@ -324,7 +324,11 @@ async def admin_list_dealers(
         rb_id = d.get("referred_by_user_id")
         d["referred_by"] = rb_map.get(rb_id) if rb_id else None
 
-    # Reward balances — single ledger scan so this stays O(ledger) not O(dealers·ledger).
+    # Reward balances — single ledger scan so this stays O(ledger) not O(dealers·ledger). Not while the rewards
+    # module is off (#440): no points are shown then.
+    from core.config import rewards_enabled
+    if not rewards_enabled():
+        return {"dealers": dealers}
     balances: dict[str, int] = {}
     lifetime_earned: dict[str, int] = {}
     async for e in db.reward_ledger.find(

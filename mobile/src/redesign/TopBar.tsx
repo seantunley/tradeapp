@@ -7,7 +7,8 @@ import { Link, usePathname } from "expo-router";
 
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { body, heading } from "./fonts";
-import { MENU, activeKey } from "./nav";
+import { MENU, activeKey, shownWith } from "./nav";
+import { useFeatures } from "@/src/utils/features";
 import { NavIcon } from "./NavIcon";
 import { COLUMN, useTokens } from "./tokens";
 
@@ -58,12 +59,13 @@ export function HeaderActions() {
 export function TopBar() {
   const t = useTokens();
   const active = activeKey(usePathname() || "/");
+  const features = useFeatures();
   return (
     <View style={{ backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.divider }} testID="web-top-nav">
       <View style={s.bar}>
         <Logo height={26} />
         <View style={s.menu}>
-          {MENU.map((i) => {
+          {shownWith(MENU, features).map((i) => {
             const on = i.key === active;
             const color = on ? t.text : t.muted;
             return (

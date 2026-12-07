@@ -208,7 +208,7 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
           <View style={styles.discontinuedBanner} testID="discontinued-banner">
             <Ionicons name="alert-circle" size={16} color={colors.warning} />
             <Text style={styles.discontinuedBannerText}>
-              Registered {sub.year_registered ?? sub.year} · this variant was discontinued after {sub.variant_manufacture_range.max}. Kredo valuation reference uses year model {sub.year_of_production ?? sub.variant_manufacture_range.max}.
+              Registered {sub.year_registered ?? sub.year} · this variant was discontinued after {sub.variant_manufacture_range.max}. Market values use year model {sub.year_of_production ?? sub.variant_manufacture_range.max}.
             </Text>
           </View>
         ) : null}

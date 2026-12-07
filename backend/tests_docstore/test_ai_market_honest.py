@@ -171,7 +171,7 @@ def test_a_fabricated_claim_is_never_stated_as_fact_and_no_evidence_means_low_co
     """No TransUnion values and no adverts: every advert, search, source and TransUnion claim the model made is gone,
     the adverts' summary and disclaimer say so in the server's words, and confidence is low whatever the model said."""
     out, ev = _enforced(NO_TU, [])
-    assert ev == {"transunion": None, "adverts": []}
+    assert ev == {"transunion": None, "adverts": [], "sources": {}}
     assert out["confidence"] == "low"
     assert out["year_positioning"] == "A 2020 car holds its value well."
     assert out["mileage_positioning"] == "60 000 km is about average for its age."
@@ -190,7 +190,9 @@ def test_the_adverts_figures_come_from_the_server_as_asking_prices_with_their_ag
                                 "price": {"min": 150000, "median": 190000, "max": 210000},
                                 "mileage_km": {"min": 50000, "avg": 70000, "max": 90000}}
     assert out["confidence"] == "high"  # there is price evidence: the model's own confidence stands
-    assert out["estimated_market_range_zar"] == {"low": 150000, "high": 210000, "typical": 200000}  # as read
+    # The model's range stays its estimate; the asking prices observed are kept apart, as read (#371 review).
+    assert out["estimated_market_range_zar"] == {"low": 90000, "high": 400000, "typical": 200000}
+    assert out["observed_asking_zar"] == {"low": 150000, "high": 210000}
     assert out["listings_summary"] == (
         "AutoTrader, read 2025-12-05 12:00 UTC: 3 adverts for this trim within 3 years, asking R150 000 to R210 000 "
         "(median R190 000, 3 with a price); WeBuyCars, read 2025-12-05 12:00 UTC: 2 adverts for this trim within 3 "
@@ -210,6 +212,67 @@ def test_transunion_alone_is_price_evidence_but_is_never_claimed_when_absent():
                                     "advertised prices."
     adverts_only, _ = _enforced(NO_TU, [_live()])
     assert adverts_only["confidence"] == "high" and "TransUnion" not in json.dumps(adverts_only)
+
+
+def test_only_valid_figures_count_as_evidence_and_the_estimate_stays_an_estimate():
+    """#371 review: TransUnion values and advert prices count only when they are finite numbers above zero (an
+    asking-price summary only when min <= median <= max); the model's range and retail stay an estimate, kept only
+    when valid and in order, and the asking prices observed are kept apart from it."""
+    _env()
+    from services.market_analysis_context import enforce_evidence, market_evidence
+    bad_tu = {**NO_TU, "tu_values_trade": float("inf"), "tu_values_retail": -5}
+    bad_live = [_live(price=(150000, float("nan"), 210000)), _live("WeBuyCars", 3, (200000, 150000, 210000))]
+    ev = market_evidence(bad_tu, bad_live)
+    assert ev["transunion"] is None and [a["price"] for a in ev["adverts"]] == [None, None]
+    assert [a["priced"] for a in ev["adverts"]] == [0, 0]
+    out = enforce_evidence({**json.loads(json.dumps(FABRICATED)), "retail_price_estimate_zar": "lots",
+                            "estimated_market_range_zar": {"low": 300000, "typical": 200000, "high": 400000}}, ev)
+    assert out["confidence"] == "low"  # no valid figure to rest on
+    assert "estimated_market_range_zar" not in out and "retail_price_estimate_zar" not in out
+    assert "observed_asking_zar" not in out
+
+
+def test_thin_evidence_is_low_confidence():
+    """No TransUnion values and fewer than three priced adverts: low confidence, whatever the model said."""
+    out, _ = _enforced(NO_TU, [_live(count=2)])
+    assert out["confidence"] == "low"
+    out, _ = _enforced(NO_TU, [_live(count=2), _live("WeBuyCars", 1, (160000, 160000, 160000))])
+    assert out["confidence"] == "high"  # three priced adverts across the sites
+
+
+def test_each_sites_status_is_said_when_no_adverts_were_used(sites):
+    """#371 review: a site that couldn't be read, one switched off, and one with no advert stating this exact car
+    are told apart, in the server's words."""
+    import asyncio
+    _, state = sites
+    state["fail"] = True
+    failed: dict = {}
+    assert asyncio.run(ll.estimate_comparables(SUB, user_id="u-status-1", sources=failed)) == []
+    assert failed == {"AutoTrader": "couldn't be read", "WeBuyCars": "couldn't be read"}
+    state["fail"] = False
+    state["adverts"] = lambda site: [_advert("1.0 TSI Comfortline", 2020, 190000 + n, 50000, n, site) for n in range(3)]
+    unconfirmed: dict = {}
+    asyncio.run(ll.estimate_comparables(SUB, user_id="u-status-2", sources=unconfirmed))
+    assert unconfirmed == {"AutoTrader": "no adverts stating this car's exact trim",
+                           "WeBuyCars": "no adverts stating this car's exact trim"}
+    _env()
+    from services.market_analysis_context import enforce_evidence, market_evidence
+    out = enforce_evidence(json.loads(json.dumps(FABRICATED)), market_evidence(NO_TU, [], failed))
+    assert out["listings_summary"] == ("No live adverts for this trim were available, so no asking prices were used. "
+                                       "(AutoTrader: couldn't be read; WeBuyCars: couldn't be read.)")
+
+
+def test_the_cover_view_itself_never_shows_an_older_market_estimate():
+    """#371 review: whatever the caller did first, a market estimate from before vehicle-only-7 (or unstamped) reaches
+    a cover agent only as out of date: no figures, no text."""
+    _env()
+    from core.cover_view import for_cover_agent
+    old = {"generated_at": "2026-12-01T00:00:00+00:00", "model": "gpt-5.2", "prompt_version": "vehicle-only-6",
+           "analysis": {**FABRICATED, "confidence": "high"}}
+    assert for_cover_agent({"market_analysis": old})["market_analysis"] == {"outdated": True}
+    assert for_cover_agent({"market_analysis": {"outdated": True}})["market_analysis"] == {"outdated": True}
+    new = for_cover_agent({"market_analysis": {**old, "prompt_version": "vehicle-only-7"}})["market_analysis"]
+    assert new["analysis"]["retail_price_estimate_zar"] == 200000
 
 
 def test_an_estimate_from_an_older_prompt_is_never_reused():

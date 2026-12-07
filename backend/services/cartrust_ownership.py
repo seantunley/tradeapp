@@ -279,6 +279,296 @@ def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any
     return result
 
 
+_OWNER_ROW = re.compile(
+    r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
+    re.I | re.M,
+)
+
+# ---------------------------------------------------------------------------
+# TradeAPP's own ownership report (#390): what is read from the stored vendor PDF and callback JSON
+# ---------------------------------------------------------------------------
+# Limits on what is read (review of #404): a source beyond them is read in part, and the report says so.
+MAX_PDF_BYTES = 10_000_000     # the stored PDF; a bigger one is not opened
+MAX_JSON_CHARS = 2_000_000     # the callback JSON; a bigger one is not parsed
+MAX_PAGES = 60
+MAX_PAGE_CHARS = 30_000        # characters on one page; a page with more is not read
+MAX_LINES = 3_000              # lines read from the PDF in all
+MAX_CELL = 300                 # characters in one line or table cell (a row must fit one page, even 12 columns wide)
+MAX_SECTIONS = 60              # sections in the JSON
+MAX_ROWS = 500                 # rows in one JSON section
+MAX_COLS = 12                  # columns in one JSON section
+MAX_CELLS = 20_000             # cells in all JSON sections together
+
+# Notes printed at the top of the report when the source could not be read in full. No vendor name.
+SHORTENED = ("This report was shortened: the source report is longer than TradeAPP reads, so its last part is not "
+             "shown. Contact TradeAPP if you need the full record.")
+UNREADABLE_PAGES = ("Part of the source report could not be read ({n} page(s) hold no readable text, such as a "
+                    "scanned image), so it is not shown here. Contact TradeAPP if you need it.")
+UNREADABLE_PDF = ("The source report's document could not be read, so this report shows only the records delivered "
+                  "with it.")
+UNREADABLE_JSON = "Some of the records delivered with the source report could not be read, so they are not shown."
+
+HIDDEN = "[hidden]"
+
+# Branding: the vendors' names (with a "by"/"from" before them and "and <other vendor>" after), and links.
+_BRANDS = r"kredo|car\s*trust|whozhoo|lightstone|outvin|bimmervin|mb\s*tools"
+_BRAND = re.compile(rf"(?:\b(?:powered\s+by|by|from|via)\s+)?(?:the\s+)?\b(?:{_BRANDS})(?:\s+mobility)?"
+                    rf"(?:\s*\(?pty\)?\s*ltd)?(?:\s*(?:,|and|&|/)\s*(?:{_BRANDS}))*\b", re.I)
+_URL = re.compile(r"https?://\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:co\.za|com|net|org|io)\b\S*", re.I)
+# Words left over once a branding line's names are removed: a line of only these is branding, not a fact.
+_FILLER = {"powered", "by", "and", "the", "of", "a", "from", "via", "supplied", "provided", "mobility", "report",
+           "vehicle", "pty", "ltd", "copyright", "all", "rights", "reserved", "c"}
+
+# Owner identifiers and contact details (privacy, review of #404). Owner names and initials stay.
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_SA_ID = re.compile(r"(?<!\d)(?:\d{13}|\d{6}[ -]\d{4}[ -]\d{2}[ -]?\d)(?!\d)")
+_PHONE = re.compile(r"(?<![\w+])(?:\+27|0027|0)[ -]?\(?\d{2}\)?[ -]?\d{3}[ -]?\d{4}(?!\d)|\+\d[\d -]{8,}\d")
+# ponytail: a letter or two then 7-8 digits reads as a passport number; an engine number shaped like one is hidden too.
+_PASSPORT = re.compile(r"\b[A-Z]{1,2}\d{7,8}\b")
+_STREET = re.compile(r"\b(?:p\.?\s?o\.?\s+box\s+\d+|\d{1,5}[a-z]?\s+(?:[A-Z][\w'-]*\s+){1,4}"
+                     r"(?:street|str|st|road|rd|avenue|ave|drive|dr|lane|ln|crescent|cres|close|way|boulevard|blvd"
+                     r"|place|pl)\b\.?)", re.I)
+# "Address: …", "ID number: …", "Cell: …": the value after such a label is hidden, to the end of the line or up to
+# the next known vehicle label ("Make:", "Date:"), so an address of any shape is hidden whole.
+_PRIVATE_LABEL = re.compile(r"\b((?:physical\s+|postal\s+|residential\s+|street\s+)?address|id(?:entity)?\s*(?:no\.?|number)"
+                            r"|passport(?:\s*(?:no\.?|number))?|e-?mail|cell(?:phone)?|mobile|tel(?:ephone)?|phone"
+                            r"|contact\s+(?:no\.?|number|details))(\s*:\s*)(.+?)"
+                            r"(?=\s+(?:name|surname|initials|make|model|vin|registration|date|status|colou?r|engine"
+                            r"|mileage|odometer|year|province)\b[^:]{0,15}:|$)", re.I)
+# A JSON column whose every value is hidden: owner identifiers and contact details.
+_PRIVATE_FIELD = re.compile(r"(?:^|[^a-z])id(?:$|[^a-z])|ownerid|idnumber|identity|passport|address|e-?mail|phone"
+                            r"|cell|mobile|telephone|^tel|contact", re.I)
+
+
+# Fail closed (#404 review): the patterns above can't know every identifier's shape (a bare foreign ID in its own
+# table cell, an account or policy number). Any other token holding 7 or more digits is hidden too, unless it is a
+# VIN, a date, an amount or reading written with separators, or follows a vehicle label (engine, chassis, VIN,
+# registration). In a person's section (owners, the requester) a token with 5 or more digits is hidden unless it is a
+# date: there only names, kinds and dates are kept.
+_VIN_TOKEN = re.compile(r"[A-HJ-NPR-Z0-9]{17}", re.I)
+_DATE_TOKEN = re.compile(r"\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}(?:T[\d:.]+Z?)?")
+_AMOUNT_TOKEN = re.compile(r"R?\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?(?:km)?", re.I)
+_VEHICLE_LABEL = re.compile(r"(?:engine|chassis|vin|registration|reg)\.?\s*(?:no\.?|number)?\s*:?\s*$", re.I)
+_PERSON_SECTION = re.compile(r"owner|title\s*holder|requested\s+by|requester|person|buyer|seller|applicant|driver"
+                             r"|contact|personal", re.I)
+# The only columns a person's section shows; any other column there is hidden whole.
+_PERSON_COLUMN = re.compile(r"name|surname|initial|owner\s*type|^type$|kind|status|date|^from$|^to$|period|role", re.I)
+
+
+def _hide_numbers(s: str, min_digits: int, vehicle_labels: bool) -> str:
+    out, pos = [], 0
+    for m in re.finditer(r"\S+", s):
+        token = m.group(0).strip(".,;:()[]")
+        digits = sum(c.isdigit() for c in token)
+        keep = (digits < min_digits or _DATE_TOKEN.fullmatch(token) is not None
+                or (vehicle_labels and (_VIN_TOKEN.fullmatch(token) is not None
+                                        or _AMOUNT_TOKEN.fullmatch(token) is not None
+                                        or _VEHICLE_LABEL.search(s[:m.start()]) is not None)))
+        out.append(s[pos:m.start()] + (m.group(0) if keep else HIDDEN))
+        pos = m.end()
+    return "".join(out) + s[pos:]
+
+
+def person_text(value: Any) -> str:
+    """Text in a person's section (owners, the requester): report_text, then any token with 5 or more digits that is
+    not a date hidden."""
+    return _hide_numbers(report_text(value), 5, False)
+
+
+def is_person_section(heading: Any) -> bool:
+    return bool(_PERSON_SECTION.search(str(heading or "")))
+
+
+def report_text(value: Any) -> str:
+    """Text from the source report as TradeAPP prints it, on the page and in the PDF metadata: links and the
+    vendors' names removed (the rest of the line kept), and owner identifiers and contact details hidden: South
+    African ID numbers, passport-like numbers, phone numbers, e-mail addresses and street addresses. The one
+    function for the PDF's text, the callback JSON and the metadata."""
+    from pdf_safety import white_label
+    s = re.sub(r"\s+", " ", "" if value is None else str(value)).strip()
+    s = _EMAIL.sub(HIDDEN, s)
+    s = _URL.sub(" ", s)
+    s = _PRIVATE_LABEL.sub(lambda m: m.group(1) + m.group(2) + HIDDEN, s)
+    for pattern in (_SA_ID, _PHONE, _PASSPORT, _STREET):
+        s = pattern.sub(HIDDEN, s)
+    s = _hide_numbers(s, 7, True)
+    s = white_label(_BRAND.sub(" ", s))
+    s = re.sub(r"\(\s*\)", " ", s)  # "(by <vendor>)" leaves "()"
+    s = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", s))
+    s = re.sub(r"\s+([,;.])", r"\1", s)
+    return re.sub(r"\s{2,}", " ", s).strip(" -·,;:|")
+
+
+def has_fact(text: str) -> bool:
+    """Is anything left once the branding is gone? A line of only filler words ("Vehicle Report") is not a fact."""
+    return any(w not in _FILLER for w in re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def cell(value: Any, notes: set) -> str:
+    """One line or table cell: flattened, cleaned by report_text and cut at MAX_CELL (the report then says so)."""
+    if isinstance(value, (list, dict)):
+        if len(value) > MAX_COLS:  # a nested list or object is cut too, and the report says so
+            notes.add(SHORTENED)
+        value = (", ".join(str(v) for v in value[:MAX_COLS]) if isinstance(value, list)
+                 else "; ".join(f"{k}: {v}" for k, v in list(value.items())[:MAX_COLS]))
+    s = report_text(value)
+    if len(s) > MAX_CELL:
+        notes.add(SHORTENED)
+        s = s[:MAX_CELL - 1].rstrip() + "…"
+    return s
+
+
+_PAGE_NUMBER = re.compile(r"^(page\s+)?\d+\s*(of|/)\s*\d+$|^page\s+\d+$", re.I)
+_NOT_DATA = re.compile(r"(contact\s+us|about\s+us)\b", re.I)  # the vendor's own marketing pages
+# The vendor's legal limitations: kept (branding removed) at the end of the report, for the owner and supplier to
+# approve (#390 review).
+_LEGAL = re.compile(r"(important\s+)?(disclaimer|terms|limitation|liability|legal)", re.I)
+_HEAVY_FONT = re.compile(r"bold|black|heavy", re.I)
+
+
+def _pdf_extract_sections(pdf_bytes: bytes) -> tuple[list[dict[str, Any]], set[str]]:
+    """The vendor PDF's text as ``[{"heading", "lines", "legal"}]`` for TradeAPP's own ownership report (#390), each
+    line through ``cell`` (branding removed, owner identifiers hidden), with page numbers and the vendor's contact
+    pages left out, and the notes the report must print: shortened (past MAX_PAGES or MAX_LINES, or a long line),
+    pages that hold no readable text (scanned images), or a PDF that could not be read at all.
+
+    A heading is a short line, without digits or a colon, set in bold or in a larger type than the body text. A
+    heading-like line straight after a heading (a table's column header) stays in that heading's section. Lines
+    before the first heading go under "Report details". A line that is only branding is dropped. Never raises.
+    """
+    notes: set[str] = set()
+    if len(pdf_bytes) > MAX_PDF_BYTES:
+        logger.warning("ownership report: the stored vendor PDF is %s bytes, over the limit; not read", len(pdf_bytes))
+        return [], {UNREADABLE_PDF}
+    lines: list[dict] = []
+    unreadable = 0
+    try:
+        import io as _io
+        import pdfplumber
+        with pdfplumber.open(_io.BytesIO(pdf_bytes)) as pdf:
+            if len(pdf.pages) > MAX_PAGES:
+                notes.add(SHORTENED)
+            for page in pdf.pages[:MAX_PAGES]:
+                try:
+                    if len(page.chars) > MAX_PAGE_CHARS:
+                        unreadable += 1
+                        continue
+                    got = page.extract_text_lines()
+                    if not any((ln.get("text") or "").strip() for ln in got):
+                        unreadable += bool(page.images)  # a scanned page; a blank one is just blank
+                        continue
+                except Exception:
+                    logger.warning("ownership report: a page of the vendor PDF could not be read", exc_info=True)
+                    unreadable += 1
+                    continue
+                lines.extend(got)
+                if len(lines) >= MAX_LINES:
+                    notes.add(SHORTENED)
+                    lines = lines[:MAX_LINES]
+                    break
+    except Exception:
+        logger.warning("ownership report: the stored vendor PDF could not be read; its sections are left out",
+                       exc_info=True)
+        return [], {UNREADABLE_PDF}
+    if unreadable:
+        notes.add(UNREADABLE_PAGES.format(n=unreadable))
+    sizes = [round(c["size"]) for ln in lines for c in ln.get("chars", []) if c["text"].strip()]
+    body_size = max(set(sizes), key=sizes.count) if sizes else 0
+    sections: list[dict[str, Any]] = []
+    for ln in lines:
+        raw = re.sub(r"\s+", " ", ln.get("text") or "").strip()
+        if not raw or _PAGE_NUMBER.match(raw):
+            continue
+        text = cell(raw, notes)
+        if not has_fact(text):  # the line was only branding
+            continue
+        chars = [c for c in ln.get("chars", []) if c["text"].strip()]
+        styled = bool(chars) and all(_HEAVY_FONT.search(c.get("fontname") or "") or c["size"] > body_size + 1
+                                     for c in chars)
+        after_heading = bool(sections) and not sections[-1]["lines"]
+        if styled and len(text) <= 60 and not re.search(r"[\d:]", text) and not after_heading:
+            sections.append({"heading": text, "lines": [], "legal": bool(_LEGAL.match(text))})
+            continue
+        if not sections:
+            sections.append({"heading": "Report details", "lines": [], "legal": False})
+        if is_person_section(sections[-1]["heading"]):
+            text = _hide_numbers(text, 5, False)  # a person's section keeps names, kinds and dates only
+        sections[-1]["lines"].append(text)
+    return [s for s in sections if s["lines"] and not _NOT_DATA.match(s["heading"])], notes
+
+
+def _json_sections(cartrust_json: Any, notes: set) -> list[dict[str, Any]]:
+    """The callback JSON's ``pdf_sections`` as ``[{"heading", "columns", "rows"}]``, every cell through ``cell``, a
+    private column's values (owner ID, contact details: _PRIVATE_FIELD) hidden, and within the limits (MAX_SECTIONS,
+    MAX_ROWS, MAX_COLS; past them the report says it was shortened). Malformed parts are skipped; never raises."""
+    payload = cartrust_json
+    if isinstance(payload, str):
+        if len(payload) > MAX_JSON_CHARS:
+            notes.add(UNREADABLE_JSON)
+            return []
+        try:
+            payload = _json.loads(payload) if payload.strip() else {}
+        except ValueError:
+            notes.add(UNREADABLE_JSON)
+            return []
+    secs = payload.get("pdf_sections") if isinstance(payload, dict) else None
+    if not isinstance(secs, dict):
+        # Present but malformed: said, not dropped. Nothing stored at all is not a note.
+        if secs not in (None, "", [], {}) or (payload not in (None, "", {}, []) and not isinstance(payload, dict)):
+            notes.add(UNREADABLE_JSON)
+        return []
+    items = list(secs.items())
+    if len(items) > MAX_SECTIONS:
+        notes.add(SHORTENED)
+        items = items[:MAX_SECTIONS]
+    out = []
+    cells_left = MAX_CELLS
+    for name, sec in items:
+        if not isinstance(sec, dict):
+            notes.add(UNREADABLE_JSON)
+            continue
+        if cells_left <= 0:
+            notes.add(SHORTENED)
+            break
+        person = is_person_section(sec.get("heading")) or is_person_section(name)
+        heading = cell(sec.get("heading") or name, notes)
+        heading = heading if has_fact(heading) else "Further details"
+        raw_cols = sec.get("columns") if isinstance(sec.get("columns"), list) else []
+        if len(raw_cols) > MAX_COLS:
+            notes.add(SHORTENED)
+            raw_cols = raw_cols[:MAX_COLS]
+        rows = sec.get("rows")
+        rows = rows if isinstance(rows, list) else ([] if rows in (None, "", {}) else [rows])
+        if len(rows) > MAX_ROWS:
+            notes.add(SHORTENED)
+            rows = rows[:MAX_ROWS]
+        # A private column (owner ID, contact details) is hidden; in a person's section every column but a name, kind
+        # or date one is hidden too, and so is any column without a header (fail closed, #404 review).
+        private = [bool(_PRIVATE_FIELD.search(str(c))) or (person and not _PERSON_COLUMN.search(str(c)))
+                   for c in raw_cols]
+        data = []
+        for r in rows:
+            if cells_left <= 0:
+                notes.add(SHORTENED)
+                break
+            if isinstance(r, dict) and raw_cols:
+                vals = [r.get(c) if isinstance(c, str) else None for c in raw_cols]
+            elif isinstance(r, (list, tuple)):
+                if len(r) > MAX_COLS:
+                    notes.add(SHORTENED)
+                vals = list(r)[:MAX_COLS]
+            else:
+                vals = [r]
+            cells_left -= len(vals)
+            vals = [HIDDEN if v not in (None, "") and (private[i] if i < len(private) else person)
+                    else _hide_numbers(cell(v, notes), 5, False) if person else cell(v, notes)
+                    for i, v in enumerate(vals)]
+            if any(vals):
+                data.append(vals)
+        out.append({"heading": heading, "columns": [cell(c, notes) for c in raw_cols], "rows": data})
+    return out
+
+
 def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
     """Fallback: scrape the CarTrust PDF text for owner count, last
     ownership-change date, AND the full per-owner timeline. Kredo
@@ -323,16 +613,12 @@ def _pdf_extract_ownership_summary(pdf_bytes: bytes) -> dict[str, Any]:
     # first "  " gap) as the name — Kredo hides the ID column value
     # with the literal "[HIDDEN]" marker.
     #
-    # Line shape examples:
+    # Line shape examples (_OWNER_ROW):
     #   TRADEAPP WHOLESALE (PTY) LTD [HIDDEN] CURRENT OWNER 14/04/2026
-    #   MAZARURA [HIDDEN] PREVIOUS OWNER 25/11/2020
-    row_re = re.compile(
-        r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
-        re.I | re.M,
-    )
+    #   SMITH [HIDDEN] PREVIOUS OWNER 25/11/2020
     timeline: list[dict[str, Any]] = []
     today = datetime.now().date().isoformat()
-    for m in row_re.finditer(text):
+    for m in _OWNER_ROW.finditer(text):
         name = (m.group("name") or "").strip().rstrip(",").strip()
         # Clean up double whitespace + odd unicode.
         name = re.sub(r"\s+", " ", name)

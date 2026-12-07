@@ -1,6 +1,7 @@
 """What the AI market analysis is told about a vehicle: specs, condition, market values and comparable stock."""
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -66,20 +67,44 @@ def live_listings_lines(live: Optional[list]) -> list[str]:
     return out
 
 
-def market_evidence(sub: dict, live: Optional[list]) -> dict:
+def _pos(n) -> Optional[float]:
+    """A price the estimate may rest on: a finite number above zero (#371 review), else None."""
+    if isinstance(n, bool):
+        return None
+    try:
+        v = float(n)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) and v > 0 else None
+
+
+def _price(p) -> Optional[dict]:
+    """An adverts' asking-price summary with every figure valid (min <= median <= max), else None."""
+    if not isinstance(p, dict):
+        return None
+    vals = {k: _pos(p.get(k)) for k in ("min", "median", "max")}
+    if None in vals.values() or not vals["min"] <= vals["median"] <= vals["max"]:
+        return None
+    return {k: p[k] for k in ("min", "median", "max")}
+
+
+def market_evidence(sub: dict, live: Optional[list], sources: Optional[dict] = None) -> dict:
     """What a market estimate rests on, as the server read it (#122), stored with the estimate: the TransUnion values
-    when the submission has them, and per site the verified adverts' figures (estimate_comparables) and when the site
-    was read."""
+    when the submission has valid ones, per site the verified adverts' figures (estimate_comparables) and when the site
+    was read, and each site's status (estimate_comparables' `sources`: no exact matches, no asking prices, switched
+    off, couldn't be read)."""
     tu = None
-    if sub.get("tu_values_trade") or sub.get("tu_values_retail"):
-        tu = {"trade": sub.get("tu_values_trade"), "retail": sub.get("tu_values_retail"),
+    trade, retail = _pos(sub.get("tu_values_trade")), _pos(sub.get("tu_values_retail"))
+    if trade or retail:
+        tu = {"trade": sub.get("tu_values_trade") if trade else None, "retail": sub.get("tu_values_retail") if retail else None,
               "fetched_at": str(sub["tu_values_fetched_at"]) if sub.get("tu_values_fetched_at") else None}
     adverts = [{"site": r["site"], "fetched_at": r.get("fetched_at"), "count": r["summary"]["count"],
-                "priced": r["summary"].get("priced") or 0,
-                "price": {k: r["summary"]["price"][k] for k in ("min", "median", "max")}
-                if r["summary"].get("price") else None,
+                "priced": r["summary"].get("priced") or 0, "price": _price(r["summary"].get("price")),
                 "mileage_km": r["summary"].get("mileage_km")} for r in live or []]
-    return {"transunion": tu, "adverts": adverts}
+    for a in adverts:
+        if a["price"] is None:
+            a["priced"] = 0
+    return {"transunion": tu, "adverts": adverts, "sources": dict(sources or {})}
 
 
 def _adverts(n: int) -> str:
@@ -90,7 +115,8 @@ def adverts_summary(ev: dict) -> str:
     """The live adverts behind an estimate, in the server's words from what it read (never the model's): counted as
     adverts, not cars (one car can be advertised on both sites), priced as asking prices, with when each was read."""
     if not ev["adverts"]:
-        return "No live adverts for this trim were available, so no asking prices were used."
+        why = "; ".join(f"{site}: {status}" for site, status in (ev.get("sources") or {}).items())
+        return "No live adverts for this trim were available, so no asking prices were used." + (f" ({why}.)" if why else "")
     parts = []
     for a in ev["adverts"]:
         bit = f"{a['site']}, read {_read_at(a['fetched_at'])}: {_adverts(a['count'])} for this trim within 3 years"
@@ -136,11 +162,22 @@ def enforce_evidence(analysis: dict, ev: dict) -> dict:
                 analysis.pop(k)
     if isinstance(analysis.get("key_factors"), list):
         analysis["key_factors"] = [f for f in analysis["key_factors"] if not talk.search(str(f))]
-    prices = [a["price"] for a in ev["adverts"] if a["price"]]
+    # The model's figures stay an estimate, never a measurement (#371 review): kept only when valid and in order;
+    # the asking prices actually observed are kept apart, from the server's figures.
     rng = analysis.get("estimated_market_range_zar")
-    if prices and isinstance(rng, dict):  # the advertised range, as read, never the model's version of it
-        rng["low"], rng["high"] = min(p["min"] for p in prices), max(p["max"] for p in prices)
-    if not prices and not ev["transunion"]:
+    if isinstance(rng, dict):
+        low, typical, high = (_pos(rng.get(k)) for k in ("low", "typical", "high"))
+        if None in (low, typical, high) or not low <= typical <= high:
+            analysis.pop("estimated_market_range_zar")
+    if "retail_price_estimate_zar" in analysis and _pos(analysis["retail_price_estimate_zar"]) is None:
+        analysis.pop("retail_price_estimate_zar")
+    prices = [a["price"] for a in ev["adverts"] if a["price"]]
+    if prices:
+        analysis["observed_asking_zar"] = {"low": min(p["min"] for p in prices), "high": max(p["max"] for p in prices)}
+    else:
+        analysis.pop("observed_asking_zar", None)
+    # Thin evidence is low confidence: no TransUnion values and fewer than three priced adverts.
+    if not ev["transunion"] and sum(a["priced"] for a in ev["adverts"] if a["price"]) < 3:
         analysis["confidence"] = "low"
     analysis["listings_summary"] = adverts_summary(ev)
     analysis["disclaimer"] = market_disclaimer(ev)
@@ -378,7 +415,7 @@ def _market_analysis_context(sub: dict, live: Optional[list] = None) -> str:
     if isinstance(os_, dict) and os_.get("status") == "ok":
         ov_bits: list[str] = []
         mk = os_.get("make") or sub.get("make_name") or "vehicle"
-        ov_bits.append(f"OEM VIN datacard (Outvin): make={mk}")
+        ov_bits.append(f"OEM VIN datacard: make={mk}")  # the analysis is shown to dealers: no data-source names
         if os_.get("model"): ov_bits.append(f"model={os_['model']}")
         if os_.get("production_date"): ov_bits.append(f"built={os_['production_date']}")
         if os_.get("engine_code"): ov_bits.append(f"engine_code={os_['engine_code']}")

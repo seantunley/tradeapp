@@ -503,13 +503,15 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
     return make_name, model_name
 
 
-async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None) -> list[dict]:
+async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None,
+                               sources: Optional[dict] = None) -> list[dict]:
     """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A), per site,
     AutoTrader and WeBuyCars only: comparables()' verified exact set and nothing else (never its wider set, whose
     fuel, gearbox, generation, drive or body is unconfirmed). A recent search is reused from the cache; otherwise
     the site is read now, through search(), so the dealer's own Live Listings rules apply (cache, failed-search
     pause, budgets, per-site limits). A site that can't be read, or has no such advert, is left out: the estimate
-    then goes ahead without it."""
+    then goes ahead without it. `sources`, when given, is filled with each site's status in words: adverts used,
+    no exact matches, no asking prices, switched off or couldn't be read (#371 review)."""
     c = criteria_for(sub)
     year = _year(sub.get("year_of_production") or sub.get("year"))
     if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
@@ -522,8 +524,18 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
                                  user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "")
 
     out = []
-    for r in await asyncio.gather(*(one(s) for s in ESTIMATE_SOURCES), return_exceptions=True):
-        if isinstance(r, dict) and r.get("status") == "ok" and r["summary"]["count"]:
+    status = sources if sources is not None else {}
+    for source, r in zip(ESTIMATE_SOURCES, await asyncio.gather(*(one(s) for s in ESTIMATE_SOURCES),
+                                                                  return_exceptions=True)):
+        site = SITE_NAMES[source]
+        if not isinstance(r, dict) or r.get("status") not in ("ok", "disabled"):
+            status[site] = "couldn't be read"
+        elif r["status"] == "disabled":
+            status[site] = "switched off"
+        elif not r["summary"]["count"]:
+            status[site] = "no adverts stating this car's exact trim"
+        else:
+            status[site] = "adverts used" if r["summary"].get("priced") else "no asking prices"
             out.append({"source": r["source"], "site": r["site"], "fetched_at": r["fetched_at"],
                         "summary": r["summary"]})
     return out

@@ -17,7 +17,8 @@ export function CloseTrade({ o, committed, validLine, canEdit }: {
 }) {
   const t = useTokens();
   const d = o.draft;
-  const saveLabel = d.outcome === "done" ? `Save: sold to ${o.chosen?.name}` : d.outcome === "nodeal" ? "Save: no deal" : "Choose an outcome";
+  const saveLabel = d.outcome === "done" ? (o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it")
+    : d.outcome === "nodeal" ? "Save: no deal" : "Choose an outcome";
   return (
     <Card style={s.card}>
       <Label accent>Close the trade</Label>
@@ -41,6 +42,9 @@ export function CloseTrade({ o, committed, validLine, canEdit }: {
               {d.outcome === "done" ? (
                 <>
                   <Label style={{ marginTop: 4 }}>Who bought it?</Label>
+                  {o.stale ? ( // the cover picked closed, was declined or expired: chosen again, never swapped (#443)
+                    <Text testID="buyer-stale" style={[s.text13, { color: t.warning }]}>The cover you picked is no longer open or has changed. Choose again.</Text>
+                  ) : null}
                   {o.options.map((b) => {
                     const on = b.key === o.chosen?.key;
                     return (

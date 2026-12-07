@@ -192,7 +192,8 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
     for s in subs:
         covers = sorted(by_sub.get(s.get("id"), []), key=order)
         open_ = [c for c in covers if (c.get("status") or "active") == "active" and not is_expired(c, now)]
-        high, top = (covers or [None])[0], (open_ or [None])[0]
+        standing = [c for c in covers if c.get("status") != "declined"]  # a price the owner declined isn't the highest (#442)
+        high, top = (standing or [None])[0], (open_ or [None])[0]
         s["cover_count"] = len(covers)
         s["highest_cover_zar"] = high.get("price_zar") if high else None
         s["highest_cover_id"] = high.get("id") if high else None
