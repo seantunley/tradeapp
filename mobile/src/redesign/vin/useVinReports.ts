@@ -17,7 +17,7 @@ import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { typedVin } from "@/src/utils/vin";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { useScopedLoad } from "../useScopedLoad";
-import { ambiguous, CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
+import { ambiguous, CARTRUST, missing, newRequestId, outcomeOf, refusal, type Order, type Report } from "./model";
 
 export type { Order } from "./model";
 
@@ -131,8 +131,7 @@ export function useVinReports() {
         toast.error("Couldn't confirm the order", `${raw}\n\nChecking whether it was placed.`);
       } else {
         setUnsure(null);
-        if (e?.status === 404) toast.error("No report available", "The provider has no record for this VIN. Check the VIN and try again.");
-        else toast.error("Report couldn't be ordered", raw);
+        toast.error(...refusal(e));
       }
     } finally {
       ordering.current = false;

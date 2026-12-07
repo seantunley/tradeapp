@@ -358,9 +358,11 @@ async def order_vin_report(
         else:
             raise RuntimeError(f"Report dispatcher missing for {entry['id']}")
     except KredoAPIError as e:
-        logger.warning("order_vin_report: handled failure, continuing with: error = f'Kredo error: {e}'", exc_info=True)
-        logger.warning("VIN report vendor call failed", exc_info=True)
-        error = "The report provider couldn't complete this lookup."
+        logger.warning("vin_reports: order %s: supplier call failed", order_id, exc_info=True)
+        # Admins diagnose from the order itself (#510 review): our own message for the failed call (path, never a
+        # header or key) and the supplier's HTTP status. Dealers never see it (core.cover_view.failed_message).
+        us = getattr(e, "upstream_status", 0)
+        error = f"{str(e)[:200]}{f' (HTTP {us})' if us else ''}"
     except HTTPException as e:
         # 4xx from client-side validation (missing plate, bad mileage,
         # decoder rejecting VIN etc) must propagate unchanged — those
@@ -382,8 +384,8 @@ async def order_vin_report(
             raise
         error = str(getattr(e, "detail", e))
     except Exception as e:  # pragma: no cover — vendor edge cases
-        logger.exception("vin_reports: vendor call failed for %s / %s", entry["id"], vin)
-        error = "The report couldn't be completed just now. Try again later."
+        logger.exception("vin_reports: order %s: vendor call failed for %s / %s", order_id, entry["id"], vin)
+        error = f"Unexpected {type(e).__name__}; see the server log for order {order_id}."
 
     if error is not None:
         failed = {"status": "failed", "error": error, "failure": "unavailable", "completed_at": now_utc()}
@@ -422,10 +424,14 @@ async def order_vin_report(
             vendor_err = result.get("error") or result.get("message")
             if vendor_err:
                 err_msg = str(vendor_err)
-        failed = {"status": "failed", "error": err_msg, "failure": "no_records", "completed_at": now_utc()}
+        # An adapter's "error", or a "not found" it marks transient (timeouts, 5xx after retries), means the supplier
+        # couldn't answer: that is "unavailable" (502, try again), not "no records" (404) (#510 review).
+        transient = isinstance(result, dict) and (_vendor_status == "error" or bool(result.get("transient")))
+        reason = "unavailable" if transient else "no_records"
+        failed = {"status": "failed", "error": err_msg, "failure": reason, "completed_at": now_utc()}
         await db.vin_report_orders.update_one({"id": order_id}, {"$set": failed})
-        # 404 so the client can present a clear "no data" message, in our words (#509).
-        raise HTTPException(404, failed_message({**base_row, **failed}))
+        # In our words (#509): 404 for no records, 502 for a supplier that couldn't answer.
+        raise HTTPException(502 if transient else 404, failed_message({**base_row, **failed}))
 
     # Success: record the result.
     done = await db.vin_report_orders.update_one(

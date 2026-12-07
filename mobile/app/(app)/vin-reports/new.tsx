@@ -32,6 +32,7 @@ import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { REDESIGN } from "@/src/redesign/tokens";
+import { ambiguous, newRequestId, refusal } from "@/src/redesign/vin/model";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 import { withoutSource } from "@/src/utils/dataSources";
 import { isVin, typedVin, VIN_RULE } from "@/src/utils/vin";
@@ -215,6 +216,8 @@ function VinReportsNewScreen() {
     if (!ok) return;
     orderingRef.current = true;
     setOrdering(entry.id);
+    // One key per press: a lost answer is looked up by it, and a repeat returns the same order (#244, #510 review).
+    const requestId = newRequestId();
     try {
       const r = await apiFetch("/api/vin-reports/order", {
         method: "POST",
@@ -223,6 +226,7 @@ function VinReportsNewScreen() {
           make: selectedMake,
           vin: typedVin(vin),
           report_type: entry.id,
+          request_id: requestId,
           ...(isCartrust ? {
             registration_number: cleanedPlate,
             mileage: mileageNum,
@@ -249,22 +253,25 @@ function VinReportsNewScreen() {
         router.replace("/(app)/vin-reports" as any);
       }
     } catch (e: any) {
-      // Two distinct error paths we want to communicate clearly:
-      //   • 404 — vendor had NO data for this VIN: invite them to try a different VIN.
-      //   • Anything else — surface the vendor's message.
-      const raw = String(e?.message || e || "");
-      const status: number | undefined = e?.status;
-      const isNoData = status === 404 || /no data|not found/i.test(raw);
-      const title = isNoData ? "No report available" : "Report couldn't be ordered";
-      // A refusal (4xx) means no order was made. A timeout or network error means we don't know whether the
-      // order went through, so say that instead (APP-3).
-      const refused = typeof status === "number" && status >= 400 && status < 500;
-      const detail = isNoData
-        ? "The vendor has no record for this VIN — please double-check the VIN and try again."
-        : refused
-        ? raw
-        : `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`;
-      toast.error(title, detail);
+      if (!ambiguous(e)) {
+        // A refusal (4xx): no order was made, and the server's message says why and that nothing was charged (#509).
+        toast.error(...refusal(e));
+      } else {
+        // A timeout, network error or 5xx: the order may exist. Look it up by its key before saying anything final
+        // (APP-3, #510 review): a failed order shows its own plain message, a placed one opens.
+        const found: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(requestId)}`).catch(() => null);
+        const o = found?.order;
+        if (o?.status === "failed") {
+          toast.error("Report couldn't be ordered", withoutSource(o.error, "The report couldn't be fetched. Nothing was charged."));
+        } else if (o?.id) {
+          toast.success(o.status === "pending" ? "Order placed" : "Report ready");
+          router.replace({ pathname: "/(app)/vin-reports/new", params: { orderId: o.id } } as any);
+        } else {
+          const raw = withoutSource(String(e?.message || ""), "No answer came back.");
+          toast.error("Report couldn't be ordered",
+            `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`);
+        }
+      }
     } finally {
       orderingRef.current = false;
       setOrdering(null);

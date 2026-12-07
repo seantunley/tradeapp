@@ -65,3 +65,36 @@ def test_a_failed_order_answers_in_plain_words_and_stores_its_reason(monkeypatch
     assert detail.startswith("Accident & Claim History couldn't be fetched just now. Nothing was charged.")
     assert "Kredo" not in detail and "10.0.0.1" not in detail
     assert row["status"] == "failed" and row["failure"] == "unavailable"
+    assert "Kredo upstream 502" in row["error"]  # admins can tell what failed from the order itself (#510 review)
+
+
+def test_a_supplier_that_couldnt_answer_is_not_told_as_no_records(monkeypatch):
+    """#510 review: the spec adapter answers "error" on an exception and a transient "not_found" on timeouts or 5xx
+    after retries. Those are "unavailable" (502, try again); only a genuine empty answer is "no records" (404)."""
+    async def scenario(api, tokens, db):
+        from routes import vin_reports
+        answers = {
+            "empty": {"status": "not_found", "error": "No factory options are on file for this VIN yet."},
+            "error": {"status": "error", "error": "The factory options report couldn't be fetched just now."},
+            "timeout": {"status": "not_found", "transient": True, "error": "couldn't be fetched just now"},
+            "busy": {"status": "not_found", "transient": True, "error": "couldn't be decoded just now"},
+        }
+        monkeypatch.setattr(vin_reports, "outvin_configured", lambda: True)
+        out = {}
+        for i, (case, answer) in enumerate(answers.items()):
+            async def spec(_vin, answer=answer):
+                return answer
+            monkeypatch.setattr(vin_reports, "fetch_outvin_spec", spec)
+            r = await api.post("/api/vin-reports/order", headers=auth(tokens["a"]), json={
+                "make": "BMW", "vin": f"WBA8E9C50GK00000{i}", "report_type": "outvin", "request_id": f"spec-510-{i}"})
+            row = await db.vin_report_orders.find_one({"request_id": f"spec-510-{i}"}, {"_id": 0})
+            out[case] = (r.status_code, r.json().get("detail"), row["failure"])
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["empty"][0] == 404 and out["empty"][2] == "no_records"
+    assert out["empty"][1].startswith("No OEM Spec Decode records were found for this VIN. Nothing was charged.")
+    for case in ("error", "timeout", "busy"):
+        status, detail, reason = out[case]
+        assert status == 502 and reason == "unavailable", case
+        assert "couldn't be fetched just now. Nothing was charged. Please order it again" in detail, case
