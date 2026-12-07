@@ -129,6 +129,26 @@ async def verify_catalogue() -> None:
                  "or upload the correct file.", len(loaded), reason)
 
 
+async def _reopen_expired_covers() -> None:
+    """Covers have no timer (owner, #454). Covers the old 14-day sweep closed as `expired` come back: open on a car
+    whose deal is still open, closed on any other. Each car under its cover lock, so a sale can't interleave; a no-op
+    once none are left."""
+    from core.deals import deal_open
+    from routes.submission_edits import cover_state_lock
+    sub_ids = {c["submission_id"] for c in await db.cover_offers.find(
+        {"status": "expired"}, {"_id": 0, "submission_id": 1}).to_list(None)}
+    if not sub_ids:
+        return
+    await docstore.prepare(db, ["cover_offers", "submissions"])
+    for sub_id in sub_ids:
+        async with docstore.transaction(db):
+            await docstore.lock(cover_state_lock(sub_id))
+            sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+            await db.cover_offers.update_many({"submission_id": sub_id, "status": "expired"},
+                                              {"$set": {"status": "active" if deal_open(sub) else "closed"}})
+    logger.info("Covers reopened or closed after the cover timer was removed (#454): %d cars", len(sub_ids))
+
+
 async def _merge_legacy_password_hash() -> None:
     """One password field (ARCH-6). Nothing reads the legacy `password_hashed` copy, so an account that only had
     it could not sign in: move it to `password_hash`, then remove the duplicate hash everywhere."""
@@ -229,8 +249,7 @@ async def _seed_and_migrate():
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
-    from core import cover_expiry
-    cover_expiry.start(_BACKGROUND)  # #211: covers close after 14 days, and both dealers are told
+    await _reopen_expired_covers()  # #454: covers no longer expire
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes

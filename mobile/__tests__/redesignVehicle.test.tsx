@@ -1,9 +1,9 @@
 /** Dealer portal redesign (#211), vehicle detail: formats, stages and the outcome sent to the server. */
 import { describe, expect, it } from "@jest/globals";
-import { expiry, rand, randK, signed } from "@/src/redesign/format";
+import { rand, randK, signed } from "@/src/redesign/format";
 import { hidesTabBar } from "@/src/redesign/nav";
 import {
-  buyerOptions, conditionLabel, expiryBanner, openCovers, outcomeBody, recordedOutcome, resolveDraft, stageOf, versus,
+  buyerOptions, conditionLabel, feedBanner, openCovers, outcomeBody, recordedOutcome, resolveDraft, stageOf, versus,
 } from "@/src/redesign/vehicle/model";
 
 const covers = [
@@ -18,13 +18,6 @@ describe("formats", () => {
     expect(signed(-8000)).toBe("−R 8 000");
     expect(versus(338000, 330000)).toBe("+R 8 000 vs valuation");
     expect(versus(322000, 330000, true)).toBe("−R 8k");
-  });
-
-  it("counts a cover down, amber under 48 hours", () => {
-    const now = Date.parse("2026-12-03T10:00:00Z");
-    expect(expiry("2026-12-17T00:00:00Z", now)).toEqual({ text: "Expires in 13d 14h", warn: false, expired: false });
-    expect(expiry("2026-12-05T02:00:00Z", now)).toEqual({ text: "Expires in 1d 16h", warn: true, expired: false });
-    expect(expiry("2026-12-03T09:00:00Z", now).expired).toBe(true);
   });
 });
 
@@ -77,21 +70,20 @@ describe("recording an outcome", () => {
 describe("covers received", () => {
   const now = Date.parse("2026-12-03T10:00:00Z");
   const list = [
-    { id: "a", price_zar: 338000, agent_name: "Sipho", status: "active", expires_at: "2026-12-17T00:00:00Z" },
-    { id: "b", price_zar: 322000, agent_name: "Kagiso", status: "active", expires_at: "2026-12-05T02:00:00Z" },
-    { id: "c", price_zar: 400000, agent_name: "Old", status: "expired", expires_at: "2026-12-01T00:00:00Z" },
+    { id: "a", price_zar: 338000, agent_name: "Sipho", status: "active", updated_at: "2026-11-01T00:00:00Z" },
+    { id: "b", price_zar: 322000, agent_name: "Kagiso", status: "active" },
+    { id: "c", price_zar: 400000, agent_name: "Old", status: "expired" },
   ];
 
-  it("lists only open covers, and never offers an expired one as a buyer", () => {
-    expect(openCovers(list as any, now).map((c) => c.id)).toEqual(["a", "b"]);
-    expect(buyerOptions(list as any, now).map((o) => o.key)).toEqual(["a", "b", "outside", "stock"]);
+  it("lists open covers however old (no timer, #454), and never offers one the old sweep closed", () => {
+    expect(openCovers(list as any).map((c) => c.id)).toEqual(["a", "b"]);
+    expect(buyerOptions(list as any).map((o) => o.key)).toEqual(["a", "b", "outside", "stock"]);
   });
 
-  it("names the soonest-expiring cover and when the highest expires", () => {
-    expect(expiryBanner(list as any, now)).toEqual({
-      title: "Kagiso's cover expires in 1d 16h",
-      sub: "Highest cover (Sipho, R 338 000) expires in 13d 14h. Covers stay open 14 days.",
-    });
+  it("says until when the car is in the live feed, then that it has left it", () => {
+    expect(feedBanner("2026-12-17T10:00:00Z", now)?.title).toBe("In the live feed until 17 Dec");
+    expect(feedBanner("2026-12-02T10:00:00Z", now)?.title).toBe("No longer in the live feed");
+    expect(feedBanner(null, now)).toBeNull();
   });
 });
 

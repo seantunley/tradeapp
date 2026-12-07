@@ -20,8 +20,8 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const o = x.outcome;
   const open = !x.committed && x.canEdit;
   const n = x.covers.length;
-  const best = bestCoverId(x.covers, now);
-  const openCount = x.covers.filter((c) => isOpen(c, now)).length;
+  const best = bestCoverId(x.covers);
+  const openCount = x.covers.filter(isOpen).length;
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
@@ -44,10 +44,10 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
                 best={c.id === best}
                 valuation={x.valuation}
                 now={now}
-                pickable={open && isOpen(c, now)}
+                pickable={open && isOpen(c)}
                 selected={open && o.draft.outcome === "done" && o.chosen?.key === c.id}
                 onPick={() => o.setDraft({ outcome: "done", buyer: c.id, final: null })}
-                declinable={open && isOpen(c, now) && !o.saving}
+                declinable={open && isOpen(c) && !o.saving}
                 onDecline={() => void o.decline(c)}
               />
             ))}

@@ -81,7 +81,7 @@ def test_lists_say_when_they_are_cut(monkeypatch):
         one = (await api.get("/api/cover/submissions", headers=h)).json()
         await db.submissions.insert_one({"id": "sub-b2", "reference": "TA-10", "dealership_id": "DB", "dealer_id": "ub",
                                          "status": "pending", "make_name": "VW", "model_name": "Golf",
-                                         "created_at": "2026-11-02T00:00:00+00:00"})
+                                         "created_at": datetime.now(timezone.utc).isoformat()})  # newer than sub-b
         two = (await api.get("/api/cover/submissions", headers=h)).json()
         mine = (await api.get("/api/cover/mine", headers=h)).json()
         declined = (await api.get("/api/cover/declined-submissions", headers=h)).json()
