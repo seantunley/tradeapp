@@ -79,3 +79,32 @@ def test_given_follows_the_deal_and_waiting_keeps_owner_declined_cars(monkeypatc
     assert given == ["g-day20"]                    # standing after day 14; concluded, withdrawn and legacy ones aren't
     assert history == ["g-day20", "g-done", "g-legacy", "g-retracted", "w-dismissed", "w-redo"]
     assert waiting == ["w-redo", "w-new"]          # owner-declined first, despite the cap of 1; the dismissed one hidden
+
+
+def test_the_cover_history_comes_a_page_at_a_time(monkeypatch):
+    """#464 review: GET /cover/mine?all=1 is the agent's whole history, a page at a time (page + limit, newest first,
+    ties broken by id), with `has_more`: nothing repeated or skipped across pages, every outcome included."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        a = auth(tokens["a"])
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "make_name": "VW", "model_name": "Polo",
+               "created_at": RECENT}
+        statuses = ["accepted", "closed", "expired", "declined", "active"]
+        await db.submissions.insert_many([{**car, "id": f"h-{k}", "reference": f"TA-4{i}"} for i, k in enumerate(statuses)])
+        await db.cover_offers.insert_many([
+            {"id": f"c-{k}", "submission_id": f"h-{k}", "agent_user_id": "ua", "price_zar": 1000, "status": k,
+             "created_at": "2026-12-01T10:00:00+00:00" if i < 3 else f"2026-12-0{i}T10:00:00+00:00"}  # three tie
+            for i, k in enumerate(statuses)])
+        pages = []
+        for p in range(3):
+            body = (await api.get(f"/api/cover/mine?all=1&page={p}&limit=2", headers=a)).json()
+            pages.append(([(s["id"], s["my_cover"]["status"]) for s in body["submissions"]], body["has_more"]))
+        bad = (await api.get("/api/cover/mine?all=1&limit=500", headers=a)).status_code
+        return pages, bad
+
+    pages, bad = run(monkeypatch, scenario)
+    seen = [row for rows, _ in pages for row in rows]
+    assert [len(rows) for rows, _ in pages] == [2, 2, 1] and [more for _, more in pages] == [True, True, False]
+    assert sorted(seen) == sorted({(f"h-{k}", k) for k in ["accepted", "closed", "expired", "declined", "active"]})
+    assert seen[:2] == [("h-active", "active"), ("h-declined", "declined")]  # newest first
+    assert bad == 422  # a page is at most 200

@@ -14,6 +14,7 @@ import ScreenBackButton from "@/src/components/ScreenBackButton";
 import BrandLogo from "@/src/components/BrandLogo";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { HistoryRedesign } from "@/src/redesign/history/HistoryRedesign";
+import { CoversGiven } from "@/src/redesign/history/CoversGiven";
 
 /** Dealer portal redesign (#211): the dealer's History (#2a) while the flag is on; admins keep today's screen. */
 export default function HistoryEntry() {
@@ -397,6 +398,7 @@ function HistoryScreen() {
           data={items}
           keyExtractor={(i) => i.id}
           renderItem={renderItem}
+          ListFooterComponent={<View style={{ marginTop: spacing.lg }}><CoversGiven /></View>}
           contentContainerStyle={[styles.list, { paddingBottom: tabBarHeight + spacing.md }]}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
