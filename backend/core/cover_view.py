@@ -351,20 +351,30 @@ _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date
 _VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
                   status=_label(20), ordered_at=_date, completed_at=_date, error=_label(300), request_id=_code(128))
 
+# The Service History report (#431): each part's title and its sections of label and value rows. Never the
+# vendor's PDF links (pdf_download_url), its reference numbers (client_guid, reference_number) or its error text.
+_SH_PART = _obj(title=_label(120), sections=_list(_obj(title=_label(120), rows=_list(
+    _obj(label=_label(120), value=_label(300)), 500)), 50))
+_SERVICE_HISTORY = _obj(vin=_VIN, reports=_obj(history=_SH_PART, vehicle=_SH_PART))
+
 
 def ownership_report_view(report: Any) -> Optional[dict]:
     """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it."""
     return _OWNERSHIP_REPORT(report) if isinstance(report, dict) else None
 
 
+_RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": _SERVICE_HISTORY}
+
+
 def vin_order_view(row: Any) -> Any:
-    """A VIN report order as a dealer may see it. An ownership report order is cut to _VIN_ORDER with its result
-    through ownership_report_view; other report types are returned as they are (their result is what the app
-    shows)."""
-    if not isinstance(row, dict) or row.get("report_type") != "kredo_cartrust":
+    """A VIN report order as a dealer may see it. Ownership report and Service History orders are cut to
+    _VIN_ORDER with an allowlisted result; other report types are returned as they are (their result is what the
+    app shows)."""
+    view = _RESULT_VIEWS.get(row.get("report_type")) if isinstance(row, dict) else None
+    if view is None:
         return row
     out = _VIN_ORDER(row) or {}
-    out["result_data"] = ownership_report_view(row.get("result_data"))
+    out["result_data"] = view(row.get("result_data"))
     return out
 
 
