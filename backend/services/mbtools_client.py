@@ -110,26 +110,18 @@ async def _fetch_raw(vin: str) -> dict[str, Any]:
         # The request URL carries the API key as a query parameter, and httpx errors can quote the URL:
         # report the error type only, never the URL (RPT-17..24).
         raise RuntimeError(f"mbtools network error ({type(e).__name__})") from None
+    # Status codes only: the provider's reply can echo the key or the request (DS-03).
     if r.status_code == 401 or r.status_code == 403:
-        raise RuntimeError(
-            f"mbtools auth error {r.status_code} — check MBTOOLS_API_KEY. "
-            f"body={r.text[:200]!r}"
-        )
+        raise RuntimeError(f"mbtools auth error {r.status_code}: check MBTOOLS_API_KEY")
     if r.status_code == 404:
         # mbtools returns 404 when no data exists for this VIN.
         return {"__mbtools_status__": "not_found"}
-    if r.status_code >= 500:
-        raise RuntimeError(
-            f"mbtools upstream error {r.status_code}: {r.text[:200]!r}"
-        )
     if r.status_code != 200:
-        raise RuntimeError(
-            f"mbtools unexpected status {r.status_code}: {r.text[:200]!r}"
-        )
+        raise RuntimeError(f"mbtools HTTP {r.status_code}")
     try:
         return r.json()
-    except Exception as e:
-        raise RuntimeError(f"mbtools returned non-JSON body: {e} — {r.text[:200]!r}")
+    except ValueError:
+        raise RuntimeError("mbtools reply was not JSON") from None
 
 
 def describe_option_code(code: str, sa_codes: list[dict[str, Any]]) -> Optional[str]:
@@ -262,8 +254,9 @@ async def fetch_mb_datacard(vin: str) -> dict[str, Any]:
 
     try:
         raw = await _fetch_raw(vin)
-    except Exception as e:
-        logger.exception("mbtools: raw fetch failed for VIN %s", vin)
+    except Exception as e:  # noqa: BLE001
+        # Our own fixed messages; any other error by its type only, never a traceback quoting the URL and key.
+        logger.warning("mbtools: fetch failed for VIN %s: %s", vin, e if type(e) is RuntimeError else type(e).__name__)
         return {"status": "error", "error": MB_DOWN}
 
     if raw.get("__mbtools_status__") == "not_found":
@@ -284,6 +277,6 @@ async def fetch_mb_datacard(vin: str) -> dict[str, Any]:
 
     try:
         return _normalise_datacard(raw)
-    except Exception as e:
-        logger.exception("mbtools: normalise failed for VIN %s", vin)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("mbtools: normalise failed for VIN %s (%s)", vin, type(e).__name__)
         return {"status": "error", "error": MB_DOWN}
