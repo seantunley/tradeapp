@@ -157,6 +157,23 @@ describe("Home screen", () => {
     mockApiFetch.mockImplementation((path: string) => new Promise((resolve, reject) => { mockPending.push({ path, resolve, reject }); }));
   });
 
+  it("goes on past an empty page that says more follow, and counts each cover once", async () => {
+    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const given = (id: string, cv: string, at: number) => ({ id, my_cover: { id: cv, price_zar: 1, created_at: iso(at) } });
+    const pages: Record<string, unknown> = {
+      "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", "c1", Date.now())], has_more: true },
+      "/api/cover/mine?all=1&page=1&limit=200": { submissions: [], has_more: true }, // covers on deleted cars left out
+      "/api/cover/mine?all=1&page=2&limit=200": { submissions: [given("g1", "c1", Date.now()), given("g3", "c3", Date.now()), given("g4", "c4", start - H)], has_more: true },
+    };
+    const { givenThisMonth } = require("@/src/redesign/home/useHome");
+    mockApiFetch.mockImplementation((path: string) => Promise.resolve(pages[path]));
+    const r = await givenThisMonth(new AbortController().signal, new Date());
+    expect(r.rows.map((x: any) => x.id)).toEqual(["g1", "g3", "g4"]); // c1 repeated on page 2: held once
+    expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(Object.keys(pages)); // stopped once a page reached last month
+    expect(month([], r.rows, new Date()).given).toBe(2);
+    mockApiFetch.mockImplementation((path: string) => new Promise((resolve, reject) => { mockPending.push({ path, resolve, reject }); }));
+  });
+
   it("shows a cover queue cut at the server's limit as at least that many", async () => {
     await render(<HomeRedesign />);
     await answer(0, 500, true);

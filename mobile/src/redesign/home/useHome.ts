@@ -56,17 +56,25 @@ export function useLastVisit(scope: string) {
 export const COVER_READS = 12;
 
 /** The covers this dealer gave, newest first, from the full record (`/api/cover/mine?all=1`, #464): pages of 200 until
- * one reaches back before this month, at most GIVEN_PAGES pages. `cut` when the pages ran out first.
+ * one reaches back before this month, at most GIVEN_PAGES pages. A page can come back empty while more follow (#464
+ * leaves out covers on deleted cars), so only `has_more` false ends the record. Each cover is counted once, by id,
+ * across pages. `cut` when the pages ran out first.
  * ponytail: paged reads for a month's count; an aggregate endpoint if an agent gives thousands of covers a month. */
 const GIVEN_PAGES = 5;
 export async function givenThisMonth(signal: AbortSignal, now: Date) {
   const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   const rows: Row[] = [];
+  const seen = new Set<string>();
   for (let p = 0; p < GIVEN_PAGES; p++) {
     const r: any = await apiFetch(`/api/cover/mine?all=1&page=${p}&limit=200`, { signal });
-    rows.push(...list(r));
-    const last = Date.parse(rows[rows.length - 1]?.my_cover?.created_at ?? "");
-    if (!r?.has_more || !(last >= start)) return { rows, cut: false };
+    const page = list(r);
+    for (const s of page) {
+      const k = String(s.my_cover?.id ?? s.id);
+      if (!seen.has(k)) { seen.add(k); rows.push(s); }
+    }
+    if (!r?.has_more) return { rows, cut: false };
+    const oldest = Date.parse(page[page.length - 1]?.my_cover?.created_at ?? "");
+    if (page.length && oldest < start) return { rows, cut: false }; // this page reached back before the month
   }
   return { rows, cut: true };
 }

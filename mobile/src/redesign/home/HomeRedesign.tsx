@@ -189,7 +189,7 @@ function RailPanels({ h }: { h: Home }) {
             ))}
           </Rows>
         ) : <Text style={sand}>{h.data ? "Nothing yet. Covers and new cars show here." : "Checking…"}</Text>}
-        {h.unreadLine ? <Text style={sand}>Covers on some of your cars aren't shown here.</Text> : null}
+        {h.unreadLine ? <Text style={sand}>{"Covers on some of your cars aren't shown here."}</Text> : null}
       </Panel>
       {/* Market and Industry news: sample data until real sources are chosen (see sample.ts). */}
       <Panel title="Market" right={<Text style={sand}>Sample figures</Text>} testID="home-market">
