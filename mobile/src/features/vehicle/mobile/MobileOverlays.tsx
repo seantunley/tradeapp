@@ -96,8 +96,8 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
           decliningCover={decliningCover}
           onDecline={async () => {
             const proceed = await confirmAsync(
-              "Decline this cover?",
-              "You won't see this submission on your Available list again. You can restore it later from the Declined silo.",
+              "Decline this car?",
+              "You won't see this car in Available again. You can restore it later from the Declined tab.",
               "Decline",
             );
             if (!proceed) return;
@@ -108,7 +108,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               });
               router.replace("/(app)/cover?tab=available" as never);
             } catch (e: any) {
-              toast.error("Couldn't decline the cover", e);
+              toast.error("Couldn't decline the car", e);
             } finally {
               setDecliningCover(false);
             }
@@ -137,7 +137,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               setCoverPriceInput("");
               if (isUpdate) {
                 await loadCoverMeta();
-                toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}. No additional charge for updates.`);
+                toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}.`);
               } else {
                 router.replace({
                   pathname: "/(app)/cover",

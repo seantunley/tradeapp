@@ -386,7 +386,7 @@ export function useHomeScreen() {
           to: "/(app)/submissions",
           tint: TILE_TINT_MONO,
         },
-        { key: "get-cover", label: "Get Cover", hint: "Submit a vehicle · confirmed cover in 90 s", icon: "shield-outline", to: "/(app)/submit?intent=cover", tint: TILE_TINT_MONO },
+        { key: "get-cover", label: "Get Cover", hint: "Submit a vehicle for cover", icon: "shield-outline", to: "/(app)/submit?intent=cover", tint: TILE_TINT_MONO },
         ...(isPricingAgent
           ? [{
               key: "cover",
@@ -395,7 +395,7 @@ export function useHomeScreen() {
                 ? `${coversAvailable} car${coversAvailable === 1 ? "" : "s"} waiting`
                 : coversAvailable === 0
                   ? "No new submissions waiting"
-                  : "Price blind submissions",
+                  : "Cover other dealers' cars",
               icon: "shield-checkmark-outline",
               to: "/(app)/cover",
               tint: TILE_TINT_MONO,

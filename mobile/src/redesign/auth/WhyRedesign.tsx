@@ -18,10 +18,10 @@ import { FontGate, useWide } from "./parts";
 import { SIGN_IN_PHOTO } from "./SignInRedesign";
 
 export const POINTS: [string, string][] = [
-  ["Trade with confidence.", "A TransUnion trade value, then blind covers from verified dealers. You see every number; they never see each other's."],
+  ["Trade with confidence.", "A TransUnion trade value, then covers from verified dealers. You see every number and who gave it; they never see each other's."],
   ["Verified dealers", "Every dealership is checked before it can trade."],
   ["TransUnion valuation", "Every car is valued at its TransUnion trade value when you submit it."],
-  ["Blind cover", "Dealers bid without seeing each other. You see them all."],
+  ["Private covers", "Dealers bid without seeing each other. You see them all."],
   ["Know the vehicle", "VIN-linked accident, ownership and recall checks."],
 ];
 

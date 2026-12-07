@@ -983,3 +983,12 @@ def test_document_links_use_short_lived_grants_and_refuse_deleted_accounts(monke
     assert r["grant for this path"] in (200, 302)
     assert r["bad grant path"] == 400
     assert r["deleted: header"] == 401 and r["deleted: grant"] == 401
+
+
+def test_supplier_errors_reach_dealers_as_plain_text():
+    """#511: a supplier failure on a dealer route says what happened in plain words, never the supplier's name or text."""
+    from services.kredo_client import KredoAPIError
+    from services.kredo_support import _kredo_502
+    e = _kredo_502(KredoAPIError("Kredo said: bad token", upstream_status=503, upstream_body={"error": "bad token"}))
+    assert e.status_code == 502 and isinstance(e.detail, str)
+    assert "kredo" not in e.detail.lower() and "token" not in e.detail

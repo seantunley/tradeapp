@@ -9,17 +9,14 @@ from services.kredo_client import KredoAPIError
 from core.config import logger
 
 
+VENDOR_DOWN = "This vehicle information couldn't be fetched just now. Try again in a moment."
+
+
 def _kredo_502(e: KredoAPIError) -> HTTPException:
-    """Map a KredoAPIError to a 502 with a safe, admin-visible detail."""
-    return HTTPException(
-        status_code=502,
-        detail={
-            "source": "kredo",
-            "message": str(e),
-            "upstream_status": e.upstream_status,
-            "upstream_body": e.upstream_body,
-        },
-    )
+    """Map a KredoAPIError to a 502. Dealers reach these routes, so the reply never names the supplier nor carries
+    its text (owner's rule, 5 December 2026, #511); the supplier's status and message stay in the log."""
+    logger.warning("Kredo request failed (status %s): %s", e.upstream_status, e)
+    return HTTPException(status_code=502, detail=VENDOR_DOWN)
 
 
 def _condition_label_from_score(score: Optional[int]) -> str:

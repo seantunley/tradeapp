@@ -390,7 +390,7 @@ function LegacyGiveCover() {
         <View style={styles.explainerBulletRow}>
           <Ionicons name="repeat-outline" size={13} color={colors.textSecondary} />
           <Text style={[styles.explainerBullet, { color: colors.textSecondary }]}>
-            Change your mind? Open any car in <Text style={{ color: colors.text, fontWeight: "700" }}>Cover given</Text> and update your price — no extra charge.
+            Change your mind? Open any car in <Text style={{ color: colors.text, fontWeight: "700" }}>Cover given</Text> and update your price while the car is in the live feed (14 days from when it was loaded).
           </Text>
         </View>
       </View>

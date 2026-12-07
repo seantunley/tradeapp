@@ -21,6 +21,8 @@ from services import tu_valuation
 
 router = APIRouter()
 
+TU_DOWN = "TransUnion values are unavailable right now. Try again in a moment."
+
 
 @router.post("/submissions/{sub_id}/market-values/refresh")
 async def refresh_market_values(sub_id: str, current: dict = Depends(get_current_user)):
@@ -164,7 +166,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
     supplied) under `tu_values_trade`, `tu_values_retail`,
     `tu_values_raw`, `tu_values_fetched_at`, overwriting on each
     successful call. Error path (timeouts, 4xx/5xx from Kredo, non-zero
-    `code` in envelope) -> HTTP 502 with upstream detail.
+    `code` in envelope) -> HTTP 502 with a plain message; the upstream detail is logged.
     """
     sub = None
     if payload.submission_id:
@@ -265,36 +267,19 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
             guide_year=payload.guide_year,
             guide_month=payload.guide_month,
         )
+    # Dealers call this: the reply never carries the supplier's text (#511); its code and message stay in the log.
     except KredoAPIError as e:
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "detail": "TU values unavailable",
-                "upstream_code": e.upstream_status,
-                "upstream_message": str(e),
-            },
-        )
-    except Exception as e:
+        logger.warning("tu_values_failed sub=%s status=%s: %s", payload.submission_id, e.upstream_status, e)
+        raise HTTPException(status_code=502, detail=TU_DOWN)
+    except Exception:
         logger.exception("tu_values_unexpected sub=%s", payload.submission_id)
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "detail": "TU values unavailable",
-                "upstream_code": 0,
-                "upstream_message": str(e),
-            },
-        )
+        raise HTTPException(status_code=502, detail=TU_DOWN)
 
     upstream_code = envelope.get("code")
     if upstream_code not in (0, "0"):
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "detail": "TU values unavailable",
-                "upstream_code": upstream_code,
-                "upstream_message": envelope.get("message") or "",
-            },
-        )
+        logger.warning("tu_values_refused sub=%s code=%s: %s", payload.submission_id, upstream_code,
+                       envelope.get("message") or "")
+        raise HTTPException(status_code=502, detail=TU_DOWN)
 
     data = envelope.get("data") or {}
     vv = ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
