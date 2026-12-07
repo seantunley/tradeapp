@@ -25,6 +25,7 @@ from services.kredo_support import _condition_label_from_score, _extract_plate_f
 
 from core.auth import get_current_user, get_user_flexible
 from core.config import IS_PRODUCTION, logger
+from core.cover_view import ownership_report_view
 from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
@@ -103,7 +104,10 @@ async def kredo_cartrust_order(
         {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": now_utc(), "ordered_by_id": current["id"]}}},
     )
     if claim.matched_count == 0:
-        return {"status": (existing or {}).get("status"), "report": existing}
+        # Another order holds it, or it completed meanwhile: the report as it is now, as a dealer may see it (#404).
+        now_sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0, "reports.kredo_cartrust": 1})
+        report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
+        return {"status": (report or {}).get("status"), "report": ownership_report_view(report)}
     try:
         return await _place_cartrust_order(payload, current, sub, vin)
     except BaseException:
@@ -159,7 +163,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         raise HTTPException(
             400,
             "Registration number could not be determined for this submission. "
-            "Kredo CarTrust requires the license plate — please re-scan the license disc.",
+            "The ownership report needs the licence plate — please re-scan the licence disc.",
         )
 
     # Use the strongest condition rating we have available — cosmetic tends
@@ -210,7 +214,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         {"id": payload.submission_id},
         {"$set": {"reports.kredo_cartrust": record}},
     )
-    return {"status": "pending", "report": record}
+    return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
 
 
 CARTRUST_MAX_AGE_SECONDS = int(os.environ.get("KREDO_CARTRUST_MAX_AGE_SECONDS", "900"))
@@ -266,7 +270,7 @@ def _refuse_unconfigured() -> None:
     if not _warned_unconfigured:
         _warned_unconfigured = True
         logger.warning("cartrust_callback: neither KREDO_CALLBACK_SECRET nor KREDO_API_KEY is set; callbacks refused (503)")
-    raise HTTPException(503, "CarTrust callbacks are not configured on this server")
+    raise HTTPException(503, "Ownership report callbacks are not configured on this server")
 
 
 # Accepted callbacks, remembered so the same signed delivery is applied once (#185). A timestamp passes while within
@@ -580,7 +584,7 @@ async def kredo_cartrust_callback(request: Request):
         ip = governance.request_ip(request)  # the address our proxy saw, never a caller-supplied header
         if ip not in allowed:  # an unknown address fails closed
             logger.warning("cartrust_callback: refused from %s, not in KREDO_CALLBACK_IPS", ip or "unknown")
-            raise HTTPException(403, "This address may not send CarTrust callbacks.")
+            raise HTTPException(403, "This address may not send ownership report callbacks.")
     if _callback_secret() is None and not _learn_mode():
         _refuse_unconfigured()
     declared = request.headers.get("content-length") or ""  # always sent: server.py refuses a chunked body

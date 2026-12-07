@@ -187,7 +187,7 @@ def test_no_key_means_503_and_nothing_stored(cartrust, monkeypatch):
         return r.status_code, r.json(), await db.cartrust_unmatched_callbacks.count_documents({})
 
     code, body, stored = run_app(monkeypatch, scenario)
-    assert code == 503 and body["detail"] == "CarTrust callbacks are not configured on this server"
+    assert code == 503 and body["detail"] == "Ownership report callbacks are not configured on this server"
     assert stored == 0
 
 

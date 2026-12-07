@@ -315,10 +315,10 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     ReportOrder["type"] | "kredo_cartrust",
     { name: string }
   > = {
-    lightstone_verification: { name: "Lightstone Vehicle Verification Report" },
-    lightstone_repair: { name: "Lightstone Vehicle Repair History Report" },
-    car_vertical: { name: "Car Vertical Report" },
-    kredo_cartrust: { name: "Kredo CarTrust Vehicle Report" },
+    lightstone_verification: { name: "Vehicle Verification Report" },
+    lightstone_repair: { name: "Vehicle Repair History Report" },
+    car_vertical: { name: "International Vehicle History Report" },
+    kredo_cartrust: { name: "Ownership Report" },
     // BMW factory options — live Bimmervin lookup, only offered on
     // BMW and MINI vehicles.
     bmw_options: { name: "BMW Factory Options" },
@@ -342,7 +342,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     ferrari_vin: { name: "Ferrari VIN Decode" },
     // Kredo VIN accident / claim history — live lookup, one report per
     // submission.
-    kredo_vin_history: { name: "Accident / Claim History (Kredo VIN)" },
+    kredo_vin_history: { name: "Accident / Claim History" },
   };
 
   return {

@@ -8,7 +8,7 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
-import SecondStepForm from "@/src/features/auth/SecondStepForm";
+import { SecondStepRedesign } from "./SecondStepRedesign";
 import { signInError } from "@/src/features/auth/signInError";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
@@ -66,7 +66,7 @@ function Form({ phone }: { phone: boolean }) {
   const x = useSignIn();
   const tall = phone ? 48 : 44;
   if (x.second) {
-    return <SecondStepForm step={x.second} colors={colors} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
+    return <SecondStepRedesign step={x.second} phone={phone} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
   }
   return (
     <>
