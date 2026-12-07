@@ -23,7 +23,9 @@ import { SubmissionVendorReports } from "@/src/features/admin-dashboard/sections
 const anything: any = new Proxy({}, { get: () => ({}) });  // styles: every name is an empty style
 const colours: any = new Proxy({}, { get: () => "#000" });
 
-beforeEach(() => mockOpen.mockReset());
+beforeEach(() => {
+  mockOpen.mockReset();
+});
 
 describe("admin VIN-linked reports", () => {
   it("opens a delivered report's PDF, and offers nothing for one not delivered", async () => {
