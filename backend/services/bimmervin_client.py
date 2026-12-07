@@ -119,14 +119,16 @@ async def _get_access_token(client_id: str, client_secret: str) -> str:
                 f"{BIMMERVIN_API_BASE}/auth/token",
                 json={"client_id": client_id, "client_secret": client_secret},
             )
+        # Status codes only: the provider's reply can echo credentials or tokens (DS-03).
         if r.status_code != 200:
-            raise RuntimeError(
-                f"Bimmervin auth failed: {r.status_code} {r.text[:200]!r}"
-            )
-        data = r.json()
-        access = data.get("access_token")
+            raise RuntimeError(f"auth failed: HTTP {r.status_code}")
+        try:
+            data = r.json()
+        except ValueError:
+            raise RuntimeError("auth reply was not JSON") from None
+        access = data.get("access_token") if isinstance(data, dict) else None
         if not access:
-            raise RuntimeError(f"Bimmervin auth returned no access_token: {data!r}")
+            raise RuntimeError("auth reply had no access token")
         expires_in = int(data.get("expires_in") or 3600)
         _TOKEN_CACHE["access_token"] = access
         _TOKEN_CACHE["expires_at"] = asyncio.get_event_loop().time() + expires_in
@@ -250,7 +252,8 @@ async def fetch_bimmer_spec(
     try:
         token = await _get_access_token(cid, cs)
     except Exception as e:  # noqa: BLE001
-        logger.warning("Bimmervin auth error: %s", e)
+        # Our own fixed messages; any other error by its type only (DS-03).
+        logger.warning("Bimmervin auth error: %s", e if type(e) is RuntimeError else type(e).__name__)
         return {"status": "error", "error": BMW_DOWN}
 
     try:
@@ -261,7 +264,7 @@ async def fetch_bimmer_spec(
                 headers={"Authorization": f"Bearer {token}"},
             )
     except Exception as e:  # noqa: BLE001
-        logger.warning("Bimmervin request error: %s", e)
+        logger.warning("Bimmervin request error (%s)", type(e).__name__)
         return {"status": "error", "error": BMW_DOWN}
 
     if r.status_code == 401:
@@ -277,7 +280,7 @@ async def fetch_bimmer_spec(
     try:
         data = r.json()
     except Exception as e:  # noqa: BLE001
-        logger.warning("fetch_bimmer_spec: handled failure, continuing with: return {'status': 'error', 'error': f'Bimmervin returned inv", exc_info=True)
+        logger.warning("Bimmervin reply was not JSON (%s)", type(e).__name__)
         return {"status": "error", "error": BMW_DOWN}
 
     # The API's own status field: "success" | "select_vehicle" | "error"
