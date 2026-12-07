@@ -1,5 +1,5 @@
 # Development and test tools: never installed in production.
 #     uv pip compile requirements-dev.in -o requirements-dev.txt --python-version 3.11
 -r requirements.txt
-pytest==9.1.1
+pytest==9.2.0
 pyflakes==3.4.0
