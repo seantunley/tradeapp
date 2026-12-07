@@ -27,6 +27,15 @@ export const ambiguous = (e: any) => {
   return typeof status !== "number" || status === 408 || status >= 500;
 };
 
+/** A refused order (a 4xx: no records, not covered, details rejected) as the dealer reads it: the server's own
+ * words, which say why and that nothing was charged and never name a supplier (#509); a plain fallback otherwise. */
+export function refusal(e: any): [string, string] {
+  const raw = String(e?.message || "");
+  return e?.status === 404
+    ? ["No report available", withoutSource(raw, "No records were found for this VIN. Nothing was charged.")]
+    : ["Report couldn't be ordered", withoutSource(raw, "The order was refused. Nothing was charged.")];
+}
+
 /** The key for one press of Order (the server's request_id: letters, digits and dashes). A retry of that press
  * sends the same key, so the server returns the order already made instead of ordering again (#244). */
 export const newRequestId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;

@@ -15,16 +15,13 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
-import { withoutSource } from "@/src/utils/dataSources";
 import { typedVin } from "@/src/utils/vin";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { useScopedLoad } from "../useScopedLoad";
-import { ambiguous, CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
+import { CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
+import { findAttempt, sendAttempt, type Attempt, type Outcome } from "./order";
 
 export type { Order } from "./model";
-
-/** One press of Order: its key and what it asked for (resent unchanged by Try again). */
-type Attempt = { id: string; body: Record<string, unknown> };
 
 export function useVinReports() {
   const router = useRouter();
@@ -101,49 +98,25 @@ export function useVinReports() {
     clearForm();
   };
 
-  /** Look the press's order up by its key; nothing found keeps the form unsure (Check again / Try again). */
-  const lookUp = async (a: Attempt) => {
-    if (ordering.current) return;
-    ordering.current = true;
-    setBusy(true);
-    try {
-      const r: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(a.id)}`);
-      if (r?.order) settle(r.order);
-    } catch {
-      // 404 (no order for this key yet) or no answer: still unconfirmed, the form keeps Check again and Try again
-    } finally {
-      ordering.current = false;
-      setBusy(false);
-    }
-  };
-
-  const send = async (a: Attempt) => {
+  /** Send the press, or look it up by its key, and show where it ended: the order's real state, a refusal under the
+   * form (role alert) in the server's own words (#509), or unsure (Check again / Try again keep its key and payload). */
+  const run = async (a: Attempt, step: (a: Attempt) => Promise<Outcome>) => {
     if (ordering.current) return;
     ordering.current = true;
     setBusy(true);
     setFailed(null);
-    let lost = false;
     try {
-      const r: any = await apiFetch("/api/vin-reports/order", { method: "POST", body: JSON.stringify({ ...a.body, request_id: a.id }) });
-      settle(r?.order ?? { id: "", status: r?.async_pending ? "pending" : "completed" });
-    } catch (e: any) {
-      const raw = String(e?.message || e || "");
-      if (ambiguous(e)) {
-        lost = true;
-        setUnsure(a);
-        toast.error("Couldn't confirm the order", `${raw}\n\nChecking whether it was placed.`);
-      } else {
-        // A refusal is said under the form (role alert), in the server's own words unless they name a source.
-        setUnsure(null);
-        setFailed(e?.status === 404 ? "No report is available for this VIN. Check the VIN and try again."
-          : withoutSource(raw, "The report couldn't be ordered. Check the details and try again."));
-      }
+      const out = await step(a);
+      if ("order" in out) settle(out.order);
+      else if ("refused" in out) { setUnsure(null); setFailed(out.refused[1]); }
+      else setUnsure(a);
     } finally {
       ordering.current = false;
       setBusy(false);
     }
-    if (lost) await lookUp(a);
   };
+  const send = (a: Attempt) => run(a, sendAttempt);
+  const lookUp = (a: Attempt) => run(a, findAttempt);
 
   const order = () => {
     if (unsure) return;

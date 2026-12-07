@@ -443,15 +443,42 @@ def service_history_view(result: Any) -> Optional[dict]:
 _RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view}
 
 
+# Why a VIN report failed, as a dealer reads it (#509). The stored reason picks the message; a supplier's own words
+# never reach a dealer (admins see the stored error). Each says what happened, that nothing was charged, and what next.
+FAILED_BECAUSE = {
+    "not_covered": "{label} isn't available for {make}. Nothing was charged.",
+    "no_records": "No {label} records were found for this VIN. Nothing was charged.",
+    "invalid": "{label} couldn't be ordered with these details. Nothing was charged. Check the VIN and details, "
+               "then order it again.",
+    "unavailable": "{label} couldn't be fetched just now. Nothing was charged. Please order it again in a few minutes; "
+                   "if it keeps failing, contact TradeAPP.",
+}
+
+
+def failed_message(row: Any) -> Optional[str]:
+    """The dealer's message for a failed order, from its stored reason ("unavailable" when it has none)."""
+    if not isinstance(row, dict) or row.get("status") != "failed":
+        return None
+    text = FAILED_BECAUSE.get(row.get("failure")) or FAILED_BECAUSE["unavailable"]
+    label = _label(80)(row.get("report_label")) or "This report"
+    make = _label(80)(row.get("make")) or "this make"
+    return text.format(label=label, make=make)
+
+
 def vin_order_view(row: Any) -> Any:
     """A VIN report order as a dealer may see it. Ownership report and Service History orders are cut to
     _VIN_ORDER with an allowlisted result; other report types are returned as they are (their result is what the
-    app shows)."""
-    view = _RESULT_VIEWS.get(row.get("report_type")) if isinstance(row, dict) else None
-    if view is None:
+    app shows). A failed order's error is always the plain message (#509), never the stored text."""
+    if not isinstance(row, dict):
         return row
+    view = _RESULT_VIEWS.get(row.get("report_type"))
+    failed = failed_message(row)
+    if view is None:
+        return {**row, "error": failed} if failed else row
     out = _VIN_ORDER(row) or {}
     out["result_data"] = view(row.get("result_data"))
+    if failed:
+        out["error"] = failed
     return out
 
 
