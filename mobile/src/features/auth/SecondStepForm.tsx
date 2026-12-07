@@ -29,8 +29,7 @@ export function useSecondStep(step: SecondStep, onDone: () => void, onCancel: ()
 
   useEffect(() => {
     const gen = ++attempt.current;
-    inFlight.current = false;
-    setBusy(false); setError(null); setSetup(null); setSession(null); setCode("");
+    inFlight.current = false; // the screens mount a fresh form for a new ticket, so no state needs resetting here
     if (step.method === "enrol") {
       apiFetch("/api/auth/mfa/enrol/start", { method: "POST", body: JSON.stringify({ ticket: step.ticket }) })
         .then((s) => { if (gen === attempt.current) setSetup(s); })
