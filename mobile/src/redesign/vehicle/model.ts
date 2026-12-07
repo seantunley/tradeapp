@@ -99,8 +99,10 @@ export const liveCovers = (covers: Cover[]) => [...covers].sort((a, b) => b.pric
  *  not open. */
 export const isOpen = (c: Cover) => !c.status || c.status === "active";
 
-/** The cover marked "Highest": the highest open one (#442, #443 review); a declined or closed price never is. */
-export const bestCoverId = (covers: Cover[]) => liveCovers(covers).find(isOpen)?.id ?? null;
+/** The cover marked "Highest": the highest open one (#442, #443 review); a declined or closed price never is, and
+ *  none once the outcome is recorded (`deal`), even if a stale cover still reads active (#465 review). */
+export const bestCoverId = (covers: Cover[], deal?: any) =>
+  deal?.done != null ? null : liveCovers(covers).find(isOpen)?.id ?? null;
 
 /** Covers still open: highest first. These can be accepted. */
 export const openCovers = (covers: Cover[]) => liveCovers(covers).filter(isOpen);
@@ -163,6 +165,29 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
       ? { kind, cover_id: chosen.key, expected_price_zar: chosen.price, expected_version: chosen.version ?? null }
       : { kind, cover_id: null } };
 }
+
+/** What became of a cover once the deal is closed (#462, #465 review), from the recorded outcome. Null while the deal
+ *  is open, and for a cover the owner declined (its own tag says so).
+ *  - The buyer's cover: bought. Only a sale to this cover counts, never a stale "accepted".
+ *  - A cover the old 14-day timer expired: "Expired before the outcome", whatever the outcome.
+ *  - Otherwise by outcome: another cover bought it, sold outside TradeAPP, kept for stock, or no deal.
+ *  A legacy cover with no status reads as an open one. */
+export function coverResult(c: Cover, deal: any): { bought: boolean; text: string } | null {
+  if (deal?.done == null || c.status === "declined") return null;
+  const buyer = deal.done === true ? deal.buyer ?? null : null;
+  if (buyer?.kind === "cover" && buyer.cover_id === c.id) {
+    return { bought: true, text: `Bought for ${rand(deal.sale_price_zar ?? c.price_zar)}` };
+  }
+  if (c.status === "expired") return { bought: false, text: "Expired before the outcome" };
+  if (deal.done === false) return { bought: false, text: "Closed, no deal" };
+  if (buyer?.kind === "cover") return { bought: false, text: "Closed: sold to another dealer's cover" };
+  if (buyer?.kind === "outside") return { bought: false, text: "Closed: sold outside TradeAPP" };
+  if (buyer?.kind === "stock") return { bought: false, text: "Closed: kept for stock" };
+  return { bought: false, text: deal.sold ? "Closed with the sale" : "Closed: deal done" };
+}
+
+/** A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added. */
+export const buyInLocked = (deal: any) => deal?.done === true && deal?.purchase_price_zar != null;
 
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */
 export function recordedOutcome(sub: any, covers: Cover[]) {

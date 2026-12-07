@@ -12,7 +12,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { useTokens } from "../tokens";
 import { Btn, Field, Label, Tag } from "../ui";
-import { bestCoverId, coverPlace, isOpen, versus } from "./model";
+import { bestCoverId, buyInLocked, coverPlace, coverResult, isOpen, versus, type Cover } from "./model";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { Overlays } from "./Overlays";
 import { HistoryTab, MarketTab, PhotosTab, ReconTab, ReportsTab, type TabKey } from "./Tabs";
@@ -39,7 +39,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
     { k: "Trust Report", v: "Ready", panel: "reports", onPress: x.v.handleDownloadPdf },
   ];
   const n = x.covers.length;
-  const best = bestCoverId(x.covers);
+  const best = bestCoverId(x.covers, x.sub?.deal);
   const openCount = x.covers.filter(isOpen).length;
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
@@ -64,32 +64,10 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           {typeof trade === "number" ? <Text style={[body(400), { fontSize: 11, color: t.muted }]}>{`Trade ${rand(trade)}`}</Text> : null}
         </View>
         <View style={{ borderWidth: 1, borderColor: t.divider }}>
-          {x.covers.map((c) => {
-            const declined = c.status === "declined"; // the owner declined it; its dealer may give another price (#442)
-            const declinable = !x.committed && x.canEdit && isOpen(c) && !x.outcome.saving;
-            return (
-              <View key={c.id} style={[s.cover, { borderBottomColor: t.divider }, declined && { opacity: 0.6 }]}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <View style={s.nameRow}>
-                    <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{c.agent_name || "Dealer"}</Text>
-                    {declined ? <Tag label="Declined" tone="neutral" style={{ paddingVertical: 1, paddingHorizontal: 6 }} />
-                      : c.id === best ? <Tag label="Highest" style={{ paddingVertical: 1, paddingHorizontal: 6 }} /> : null}
-                  </View>
-                  <Text numberOfLines={1} style={[s.text12, { color: t.muted }]}>{coverPlace(c)}</Text>
-                  {declinable ? (
-                    <Pressable onPress={() => void x.outcome.decline(c)} accessibilityRole="button" testID={`decline-cover-${c.id}`}
-                      hitSlop={8} style={{ alignSelf: "flex-start", marginTop: 4 }}>
-                      <Text style={[body(500), { fontSize: 12, color: t.text, textDecorationLine: "underline" }]}>Decline</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-                <View style={{ alignItems: "flex-end" }}>
-                  <Text style={[heading(600), { fontSize: 21, lineHeight: 21, color: t.text }]}>{rand(c.price_zar)}</Text>
-                  <Text style={[body(400), { fontSize: 11, color: t.muted }]}>{versus(c.price_zar, x.valuation, true)}</Text>
-                </View>
-              </View>
-            );
-          })}
+          {x.covers.map((c) => (
+            <CoverRow key={c.id} c={c} best={c.id === best} result={coverResult(c, x.sub?.deal)} valuation={x.valuation}
+              declinable={!x.committed && x.canEdit && isOpen(c) && !x.outcome.saving} onDecline={() => void x.outcome.decline(c)} />
+          ))}
           {n === 0 ? <Text style={[s.text13, { padding: 16, color: t.text }]}>No covers yet. Dealers are looking.</Text> : null}
         </View>
         <View style={{ borderTopWidth: 1, borderTopColor: t.divider }}>
@@ -154,9 +132,14 @@ function PanelView({ x, panel, onClose }: { x: VehicleScreen; panel: Panel | nul
             </>
           ) : panel === "buyin" ? (
             <>
-              <Text style={[s.text13, { color: t.muted }]}>What you paid for it. Private to your dealership.</Text>
-              <Field value={x.buyIn.text} onChangeText={x.buyIn.onChange} placeholder="R 0" keyboardType="number-pad" editable={x.canEdit} />
-              <Btn kind="primary" label="Save" onPress={x.buyIn.save} disabled={!x.canEdit || !x.buyIn.dirty} style={{ minHeight: 48 }} />
+              <Text style={[s.text13, { color: t.muted }]}>
+                {buyInLocked(x.sub?.deal) ? "Locked: the deal is done." : "What you paid for it. Private to your dealership."}
+              </Text>
+              <Field value={x.buyIn.text} onChangeText={x.buyIn.onChange} placeholder="R 0" keyboardType="number-pad"
+                editable={x.canEdit && !buyInLocked(x.sub?.deal)} />
+              {buyInLocked(x.sub?.deal) ? null : (
+                <Btn kind="primary" label="Save" onPress={x.buyIn.save} disabled={!x.canEdit || !x.buyIn.dirty} style={{ minHeight: 48 }} />
+              )}
             </>
           ) : panel === "market" ? (
             <MarketTab trade={x.sub?.tu_values_trade ?? null} sites={x.market} columns={2} onOpen={(m) => x.openListings(m.site)} />
@@ -172,6 +155,40 @@ function PanelView({ x, panel, onClose }: { x: VehicleScreen; panel: Panel | nul
         </ScrollView>
       </SafeAreaView>
     </Modal>
+  );
+}
+
+/** One cover on the phone's My car list: dealer, tag (Bought, Declined or Highest), what became of it once the deal
+ *  is closed (#462), Decline while it can be. */
+export function CoverRow({ c, best, result, valuation, declinable, onDecline }: {
+  c: Cover; best: boolean; result: { bought: boolean; text: string } | null; valuation: number | null;
+  declinable: boolean; onDecline: () => void;
+}) {
+  const t = useTokens();
+  const declined = c.status === "declined"; // the owner declined it; its dealer may give another price (#442)
+  return (
+    <View style={[s.cover, { borderBottomColor: t.divider }, declined && { opacity: 0.6 }]} testID={`cover-row-${c.id}`}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={s.nameRow}>
+          <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{c.agent_name || "Dealer"}</Text>
+          {result?.bought ? <Tag label="Bought" style={{ paddingVertical: 1, paddingHorizontal: 6 }} />
+            : declined ? <Tag label="Declined" tone="neutral" style={{ paddingVertical: 1, paddingHorizontal: 6 }} />
+            : best ? <Tag label="Highest" style={{ paddingVertical: 1, paddingHorizontal: 6 }} /> : null}
+        </View>
+        <Text numberOfLines={1} style={[s.text12, { color: t.muted }]}>{coverPlace(c)}</Text>
+        {result ? <Text style={[s.text12, { color: t.muted }]} testID={`cover-result-${c.id}`}>{result.text}</Text> : null}
+        {declinable ? (
+          <Pressable onPress={onDecline} accessibilityRole="button" testID={`decline-cover-${c.id}`}
+            hitSlop={8} style={{ alignSelf: "flex-start", marginTop: 4 }}>
+            <Text style={[body(500), { fontSize: 12, color: t.text, textDecorationLine: "underline" }]}>Decline</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <View style={{ alignItems: "flex-end" }}>
+        <Text style={[heading(600), { fontSize: 21, lineHeight: 21, color: t.text }]}>{rand(c.price_zar)}</Text>
+        <Text style={[body(400), { fontSize: 11, color: t.muted }]}>{versus(c.price_zar, valuation, true)}</Text>
+      </View>
+    </View>
   );
 }
 
