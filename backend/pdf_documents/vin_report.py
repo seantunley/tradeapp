@@ -4,7 +4,18 @@ from __future__ import annotations
 from io import BytesIO
 from typing import Any
 
+from xml.sax.saxutils import escape
+
 from pdf_safety import white_label
+
+
+def _esc(v: Any) -> str:
+    """A value from the order or its report, printed as text: never read as markup or a link (#437 review)."""
+    return escape("" if v is None else str(v))
+
+
+# The Service History report's parts, as the dealer reads them (core.cover_view.service_history_view).
+SERVICE_HISTORY_PARTS = {"history": "service records", "vehicle": "vehicle details"}
 
 
 def _build_vin_report_pdf(order: dict) -> bytes:
@@ -49,12 +60,12 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     header_rows = [[
         Paragraph(
             "<font color='white' size='16'><b>TRADEAPP VIN REPORT</b></font><br/>"
-            f"<font color='white' size='10'>{white_label(order.get('report_label') or order.get('report_type'))}</font>",
+            f"<font color='white' size='10'>{_esc(white_label(order.get('report_label') or order.get('report_type')))}</font>",
             body,
         ),
         Paragraph(
             "<font color='white' size='8'>VIN</font><br/>"
-            f"<font color='white' size='11'><b>{order.get('vin') or '—'}</b></font>",
+            f"<font color='white' size='11'><b>{_esc(order.get('vin') or '—')}</b></font>",
             body,
         ),
     ]]
@@ -83,9 +94,9 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     cost = int(order.get("cost_zar") or 0)
     cost_display = f"R{cost}" if cost > 0 else "Free"
     meta = [
-        [Paragraph("<b>MAKE</b>", small), Paragraph((order.get("make") or "—"), body)],
-        [Paragraph("<b>REPORT TYPE</b>", small), Paragraph(white_label(order.get("report_label") or order.get("report_type")) or "—", body)],
-        [Paragraph("<b>ORDERED BY</b>", small), Paragraph(order.get("ordered_by_name") or "—", body)],
+        [Paragraph("<b>MAKE</b>", small), Paragraph(_esc(order.get("make") or "—"), body)],
+        [Paragraph("<b>REPORT TYPE</b>", small), Paragraph(_esc(white_label(order.get("report_label") or order.get("report_type")) or "—"), body)],
+        [Paragraph("<b>ORDERED BY</b>", small), Paragraph(_esc(order.get("ordered_by_name") or "—"), body)],
         [Paragraph("<b>ORDERED AT</b>", small), Paragraph(ordered_at_display, body)],
         [Paragraph("<b>COST</b>", small), Paragraph(cost_display, body)],
     ]
@@ -107,7 +118,8 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     rtype = order.get("report_type") or ""
 
     def _kv_table(pairs: list[tuple[str, Any]]) -> Table:
-        rows = [[Paragraph(f"<b>{k}</b>", small), Paragraph(str(v) if v is not None else "—", body)] for k, v in pairs]
+        rows = [[Paragraph(f"<b>{_esc(k)}</b>", small), Paragraph(_esc(v) if v is not None else "—", body)]
+                for k, v in pairs]
         t = Table(rows, colWidths=[55 * mm, 125 * mm])
         t.setStyle(TableStyle([
             ("LEFTPADDING", (0, 0), (-1, -1), 6),
@@ -141,10 +153,10 @@ def _build_vin_report_pdf(order: dict) -> bytes:
                 mileage_txt = f"{int(mileage):,} km" if mileage not in (None, "") else "—"
                 dmg = ", ".join(c.get("damage_locations") or []) or ("Glass" if c.get("glass_damage") else "—")
                 rows.append([
-                    Paragraph(str(c.get("accident_date") or c.get("creation_date") or "—")[:10], body),
-                    Paragraph(veh, body),
-                    Paragraph(mileage_txt, body),
-                    Paragraph(dmg, body),
+                    Paragraph(_esc(str(c.get("accident_date") or c.get("creation_date") or "—")[:10]), body),
+                    Paragraph(_esc(veh), body),
+                    Paragraph(_esc(mileage_txt), body),
+                    Paragraph(_esc(dmg), body),
                 ])
             t = Table(rows, colWidths=[28 * mm, 68 * mm, 30 * mm, 54 * mm], repeatRows=1)
             t.setStyle(TableStyle([
@@ -211,9 +223,9 @@ def _build_vin_report_pdf(order: dict) -> bytes:
             else:
                 val = pos.get(key) or ""
             pos_rows.append([
-                Paragraph(key, body),
-                Paragraph(str(val), body),
-                Paragraph(meaning, body),
+                Paragraph(_esc(key), body),
+                Paragraph(_esc(val), body),
+                Paragraph(_esc(meaning), body),
             ])
         t = Table(pos_rows, colWidths=[22 * mm, 30 * mm, 128 * mm], repeatRows=1)
         t.setStyle(TableStyle([
@@ -231,11 +243,11 @@ def _build_vin_report_pdf(order: dict) -> bytes:
             story.append(Spacer(1, 4 * mm))
             story.append(Paragraph("Notes", h_section))
             for w in rd["warnings"]:
-                story.append(Paragraph(f"• {w}", body))
+                story.append(Paragraph(f"• {_esc(w)}", body))
 
         story.append(Spacer(1, 4 * mm))
         story.append(Paragraph(
-            f"<font color='#64748B'>{rd.get('disclaimer') or ''}</font>",
+            f"<font color='#64748B'>{_esc(rd.get('disclaimer') or '')}</font>",
             small,
         ))
     elif rtype == "ferrari_vin":
@@ -292,9 +304,9 @@ def _build_vin_report_pdf(order: dict) -> bytes:
             else:
                 val = pos.get(key) or ""
             pos_rows.append([
-                Paragraph(key, body),
-                Paragraph(str(val), body),
-                Paragraph(meaning, body),
+                Paragraph(_esc(key), body),
+                Paragraph(_esc(val), body),
+                Paragraph(_esc(meaning), body),
             ])
         t = Table(pos_rows, colWidths=[22 * mm, 30 * mm, 128 * mm], repeatRows=1)
         t.setStyle(TableStyle([
@@ -312,13 +324,33 @@ def _build_vin_report_pdf(order: dict) -> bytes:
             story.append(Spacer(1, 4 * mm))
             story.append(Paragraph("Notes", h_section))
             for w in rd["warnings"]:
-                story.append(Paragraph(f"• {w}", body))
+                story.append(Paragraph(f"• {_esc(w)}", body))
 
         story.append(Spacer(1, 4 * mm))
         story.append(Paragraph(
-            f"<font color='#64748B'>{rd.get('disclaimer') or ''}</font>",
+            f"<font color='#64748B'>{_esc(rd.get('disclaimer') or '')}</font>",
             small,
         ))
+    elif rtype == "kredo_service_history":
+        # From core.cover_view.service_history_view, which the route passes (#434): each part's sections as label and
+        # value rows, already cleaned.
+        parts = rd.get("reports") if isinstance(rd.get("reports"), dict) else {}
+        unavailable = [p for p in (rd.get("unavailable") or []) if p in SERVICE_HISTORY_PARTS]
+        shown = False
+        for name in ("history", "vehicle"):
+            for sec in (parts.get(name) or {}).get("sections") or []:
+                story.append(Paragraph(_esc(sec.get("title") or "Details"), h_section))
+                story.append(_kv_table([(r.get("label") or "—", r.get("value")) for r in sec.get("rows") or []]))
+                story.append(Spacer(1, 4 * mm))
+                shown = True
+        for name in unavailable:  # a part that failed is said, never shown as empty
+            story.append(Paragraph(f"The {SERVICE_HISTORY_PARTS[name]} couldn't be retrieved for this VIN. Please "
+                                   "contact TradeAPP if you need them.", body))
+        if not shown and not unavailable:
+            story.append(Paragraph("No service records came back for this VIN.", body))
+        if rd.get("shortened"):
+            story.append(Paragraph("Part of this report could not be shown in full. Contact TradeAPP if you need it.",
+                                   small))
     else:
         # OEM datacard style — build meta first, then options table.
         summary = rd.get("summary") or rd.get("header") or rd.get("vehicle") or {}
@@ -357,11 +389,11 @@ def _build_vin_report_pdf(order: dict) -> bytes:
                     code = opt.get("code") or opt.get("option_code") or opt.get("id") or "—"
                     desc = opt.get("description") or opt.get("name") or opt.get("label") or ""
                     rows.append([
-                        Paragraph(str(code), body),
-                        Paragraph(str(desc), body),
+                        Paragraph(_esc(code), body),
+                        Paragraph(_esc(desc), body),
                     ])
                 else:
-                    rows.append([Paragraph("—", body), Paragraph(str(opt), body)])
+                    rows.append([Paragraph("—", body), Paragraph(_esc(opt), body)])
             t = Table(rows, colWidths=[30 * mm, 150 * mm], repeatRows=1)
             t.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor("#F1F5F9")),

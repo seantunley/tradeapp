@@ -3,10 +3,12 @@ import { View, Text, Image, ActivityIndicator } from "react-native";
 import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
 import SecuritySection from "@/src/features/profile/SecuritySection";
 import { Ionicons } from "@expo/vector-icons";
+import { useFeatures } from "@/src/utils/features";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
 
 /** Profile, dealership, settings and sign-out (phone and narrow web). */
 export function ProfilePhone({ view }: { view: ProfileVM }) {
+  const { rewards: rewardsOn } = useFeatures(); // the rewards module (#440)
   const {
     user,
     styles,
@@ -200,7 +202,9 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Share TradeAPP</Text>
             <Text style={styles.hintText}>
-              Invite another dealer to TradeAPP. When they&apos;re onboarded and earn a TradeAPP Rewards point, you earn one too — for the lifetime of their account.
+              {rewardsOn
+                ? "Invite another dealer to TradeAPP. When they're onboarded and earn a TradeAPP Rewards point, you earn one too — for the lifetime of their account."
+                : "Invite another dealer to TradeAPP with your code."}
             </Text>
             {referredBy ? (
               <View style={styles.referredByRow} testID="profile-referred-by">

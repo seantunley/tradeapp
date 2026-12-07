@@ -14,6 +14,7 @@ import { apiFetch } from "@/src/api";
 import { HERO_VIDEO, type Tile, BASE_TILES } from "@/src/features/home/content";
 import { makeStyles } from "@/src/features/home/styles";
 import { type RewardsSummary } from "@/src/features/home/RewardsTile";
+import { useFeatures } from "@/src/utils/features";
 
 export type DealOutcomes = {
     pending: number;
@@ -212,8 +213,9 @@ export function useHomeScreen() {
   }, []);
   useFocusEffect(useCallback(() => { loadDealOutcomes(); }, [loadDealOutcomes]));
   const [rewards, setRewards] = useState<RewardsSummary | null>(null);
+  const { rewards: rewardsOn } = useFeatures(); // the rewards module, off until the server switches it on (#440)
   const loadRewards = useCallback(async () => {
-    if (user?.role === "admin") {
+    if (user?.role === "admin" || !rewardsOn) {
       setRewards(null);
       return;
     }
@@ -232,7 +234,7 @@ export function useHomeScreen() {
     } catch {
       // Non-fatal — the tile falls back to its base copy without stats.
     }
-  }, [user?.role]);
+  }, [user?.role, rewardsOn]);
   useFocusEffect(useCallback(() => { loadRewards(); }, [loadRewards]));
   // How many submissions are currently AVAILABLE for the caller to
   // cover — powers the badge on the "Give Cover" home tile so pricing
@@ -334,7 +336,7 @@ export function useHomeScreen() {
   const isAdmin = user?.role === "admin";
   const isPricingAgent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
  // Give Cover permission
-  const quickActions: QuickAction[] = isAdmin
+  const quickActions: QuickAction[] = ((isAdmin
     ? [
         { key: "dealers", label: "Dealers", hint: "Approve, edit & manage accounts", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
         { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
@@ -407,7 +409,7 @@ export function useHomeScreen() {
         // ordering. Every user can access it regardless of pricing-
         // agent status. Sits as the 6th tile per Nov 2026 spec.
         { key: "vin-reports", label: "VIN Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text-outline", to: "/(app)/vin-reports", tint: TILE_TINT_MONO },
-      ];
+      ]) as QuickAction[]).filter((a) => rewardsOn || a.key !== "rewards");
   const tiles: Tile[] = dynamicTiles;
   // Split out the Ads + hero (trade) tiles so we can render them
   // side-by-side in a dedicated 2-column row on wide screens. On phones
@@ -451,7 +453,7 @@ export function useHomeScreen() {
   // "handshake-outline" glyphs for Evaluations and Suppliers, while
   // keeping Ionicons for the two tiles where its outline variants are
   // already a clean fit (Rewards, VIN Reports).
-  const shortcutTiles: Array<{
+  const allShortcutTiles: Array<{
     key: string;
     label: string;
     iconLib: "ion" | "mci";
@@ -465,6 +467,7 @@ export function useHomeScreen() {
     { key: "suppliers",   label: "Suppliers",      iconLib: "mci", icon: "handshake-outline",      to: "/(app)/suppliers",   testID: "web-tile-suppliers" },
     { key: "vin-reports", label: "VIN Reports",    iconLib: "ion", icon: "document-text-outline",  to: "/(app)/vin-reports", testID: "web-tile-vin-reports" },
   ];
+  const shortcutTiles = allShortcutTiles.filter((t) => rewardsOn || t.key !== "rewards"); // no Rewards while off (#440)
 
 
   return {

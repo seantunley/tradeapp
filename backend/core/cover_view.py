@@ -424,6 +424,12 @@ def service_history_view(result: Any) -> Optional[dict]:
     out: dict = {"vin": _VIN(result.get("vin")), "reports": reports}
     if notes:
         out["shortened"] = True
+    # A part the source reported an error for, and that showed nothing: named only ("history", "vehicle"), never with
+    # the source's own error text, so the dealer is told it couldn't be retrieved rather than that it is empty.
+    errors = result.get("errors") if isinstance(result.get("errors"), dict) else {}
+    unavailable = [p for p in ("history", "vehicle") if p in errors and p not in reports]
+    if unavailable:
+        out["unavailable"] = unavailable
     return out
 
 

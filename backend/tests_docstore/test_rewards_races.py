@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `
 
 
 def run(monkeypatch, scenario):
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module, switched on for these tests (#440)
     os.environ.setdefault("JWT_SECRET", "test-only")
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")

@@ -20,6 +20,7 @@ def test_a_submission_is_valued_at_its_transunion_trade_value(monkeypatch):
     exactly this car (dealership, VIN, mileage, year, current guide and condition, a real trade value) is valued at
     that trade value at once. A named quote that doesn't fit is refused (409), never silently saved without a value.
     With no quote it goes straight to cover without a valuation. Never pending; legacy pending cars stay open."""
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the valued car's rewards point is checked below (#440)
     from datetime import datetime, timedelta, timezone
 
     from core import notify_outbox
