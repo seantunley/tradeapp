@@ -182,7 +182,7 @@ MIGRATION_ID = "cartrust-seal-466"
 LEASE_S = 120
 CLEAN_PASS_AFTER_S = 600
 ID_PAGE = 100
-PASS_PAUSE_S = 30.0  # between passes that found work
+PASS_PAUSE_S = 5.0  # between the background runner's steps
 MAX_INVALID_LISTED = 200
 _SEALED_FIELDS = (("pdf_b64", field_crypto.CARTRUST_PDF), ("certificate_b64", field_crypto.CARTRUST_CERT))
 # A report's version: every writer changes one of these (callbacks: last_callback_at / callback_signed_at /
@@ -314,10 +314,14 @@ async def _write(db, coll: str, doc: dict, changes: dict) -> bool:
     return bool((await db[coll].update_one(cas, update)).modified_count)
 
 
-async def seal_stored_reports(db, max_records: Optional[int] = None, max_passes: Optional[int] = None) -> dict:
-    """Run the migration (one replica at a time) until it is done, or `max_records` records were looked at, or
-    `max_passes` passes ended (tests).
-    Never raises: a failure is recorded on the migration and the next start resumes. Returns the stored state."""
+STEP_RECORDS = 200  # records looked at per step, at most
+
+
+async def migrate_step(db, max_records: int = STEP_RECORDS) -> dict:
+    """One bounded step of the migration: under its lease (one replica at a time), look at no more than `max_records`
+    records from the checkpoint, then stop. When a pass ends: done if it was clean (nothing changed, no race lost) and
+    begun CLEAN_PASS_AFTER_S after the first; else a new pass starts on the next step. Never loops, waits or sleeps;
+    never raises (a failure is recorded on the migration). Returns the stored state ({} after a failure)."""
     me = uuid.uuid4().hex
     try:
         now = datetime.now(timezone.utc)
@@ -327,45 +331,39 @@ async def seal_stored_reports(db, max_records: Optional[int] = None, max_passes:
                                                 "first_started_at": now.isoformat(), "pass": _fresh_pass(now)})
             except Exception:  # noqa: BLE001  (another replica created it first)
                 pass
-        looked = passes = 0
-        while True:
-            now = datetime.now(timezone.utc)
-            state = await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0}) or {}
-            if state.get("done"):
-                return state
-            lease = await db.migrations.update_one(
-                {"id": MIGRATION_ID, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now.isoformat()}},
-                                             {"lease_owner": me}]},
-                {"$set": {"lease_owner": me, "lease_until": (now + timedelta(seconds=LEASE_S)).isoformat()}})
-            if not lease.modified_count:
-                return state  # another replica is running it
-            p = state.get("pass") or _fresh_pass(now)
-            for coll, query, projection in _TARGETS:
-                last = (p.get("checkpoint") or {}).get(coll, "")
-                while last != "done":
-                    ids = [r["id"] for r in await db[coll].find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1})
-                           .sort("id", 1).limit(ID_PAGE).to_list(ID_PAGE)]
-                    for doc_id in ids:
-                        if max_records is not None and looked >= max_records:
-                            await _save(db, me, p)
-                            return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0})
-                        looked += 1
-                        doc = await db[coll].find_one({"id": doc_id}, projection)
-                        if not doc:
-                            continue
+        state = await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0}) or {}
+        if state.get("done"):
+            return state
+        lease = await db.migrations.update_one(
+            {"id": MIGRATION_ID, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now.isoformat()}}]},
+            {"$set": {"lease_owner": me, "lease_until": (now + timedelta(seconds=LEASE_S)).isoformat()}})
+        if not lease.modified_count:
+            return state  # another replica is running a step
+        p = state.get("pass") or _fresh_pass(now)
+        looked = 0
+        for coll, query, projection in _TARGETS:
+            last = (p.get("checkpoint") or {}).get(coll, "")
+            while last != "done" and looked < max_records:  # bounded: every round looks at 1 to ID_PAGE records
+                page = min(ID_PAGE, max_records - looked)
+                ids = [r["id"] for r in await db[coll].find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1})
+                       .sort("id", 1).limit(page).to_list(page)]
+                for doc_id in ids:
+                    looked += 1
+                    doc = await db[coll].find_one({"id": doc_id}, projection)
+                    if doc:
                         changes, invalid = await asyncio.to_thread(_process, coll, doc)
                         if invalid:
                             p["invalid"] += invalid
-                            p["invalid_ids"] = (p.get("invalid_ids") or []) + [f"{coll}:{doc_id}"]
-                            p["invalid_ids"] = p["invalid_ids"][:MAX_INVALID_LISTED]
+                            p["invalid_ids"] = ((p.get("invalid_ids") or []) + [f"{coll}:{doc_id}"])[:MAX_INVALID_LISTED]
                         if changes:
                             p["changed" if await _write(db, coll, doc, changes) else "lost_race"] += 1
-                        p.setdefault("checkpoint", {})[coll] = doc_id
-                    last = ids[-1] if len(ids) == ID_PAGE else "done"
-                    p.setdefault("checkpoint", {})[coll] = last
-                    if not await _save(db, me, p):
-                        return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0})  # lease lost
-            # A full pass. Clean and late enough: done. Otherwise another pass, after the wait if any.
+                last = ids[-1] if len(ids) == page else "done"
+                p.setdefault("checkpoint", {})[coll] = last
+            if last != "done":
+                break
+        pass_done = all((p.get("checkpoint") or {}).get(c) == "done" for c, _q, _p in _TARGETS)
+        update: dict = {"pass": p, "lease_until": None, "last_run_at": datetime.now(timezone.utc).isoformat()}
+        if pass_done:
             first = datetime.fromisoformat(state.get("first_started_at") or now.isoformat())
             clean = p["changed"] == 0 and p["lost_race"] == 0
             late = datetime.fromisoformat(p["started_at"]) >= first + timedelta(seconds=CLEAN_PASS_AFTER_S)
@@ -374,22 +372,15 @@ async def seal_stored_reports(db, max_records: Optional[int] = None, max_passes:
             if p["invalid"]:
                 logger.error("cartrust seal (#466): %d stored values can't be opened (listed on the migration)",
                              p["invalid"])
-            update = {"last_pass": {**summary, "invalid_ids": p.get("invalid_ids") or [],
-                                    "finished_at": datetime.now(timezone.utc).isoformat()},
-                      "pass": _fresh_pass(datetime.now(timezone.utc))}
+            update["last_pass"] = {**summary, "invalid_ids": p.get("invalid_ids") or [],
+                                   "finished_at": datetime.now(timezone.utc).isoformat()}
+            update["pass"] = _fresh_pass(datetime.now(timezone.utc))  # the next pass starts on the next step
             if clean and late:
                 update.update(done=True, done_at=datetime.now(timezone.utc).isoformat())
-            await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": update})
-            if clean and late:
-                return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0})
-            passes += 1
-            if max_records is not None or (max_passes is not None and passes >= max_passes):
-                return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0})
-            wait = (first + timedelta(seconds=CLEAN_PASS_AFTER_S) - datetime.now(timezone.utc)).total_seconds()
-            await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": {"lease_until": None}})
-            await asyncio.sleep(max(PASS_PAUSE_S, wait if clean else PASS_PAUSE_S))
-    except Exception as e:  # noqa: BLE001  (resumes from its checkpoint on the next start)
-        logger.exception("cartrust seal (#466) stopped; it resumes on the next start")
+        await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": update})
+        return await db.migrations.find_one({"id": MIGRATION_ID}, {"_id": 0}) or {}
+    except Exception as e:  # noqa: BLE001  (resumes from its checkpoint on the next step)
+        logger.exception("cartrust seal (#466): a step failed; the next one resumes")
         try:
             await db.migrations.update_one({"id": MIGRATION_ID}, {"$set": {
                 "last_error": type(e).__name__, "last_error_at": datetime.now(timezone.utc).isoformat(),
@@ -399,15 +390,13 @@ async def seal_stored_reports(db, max_records: Optional[int] = None, max_passes:
         return {}
 
 
+async def seal_stored_reports(db) -> None:
+    """The background runner (started by core/startup, never under tests): steps until the migration is done, pausing
+    PASS_PAUSE_S between steps. A restart picks up from the checkpoint."""
+    while not (await migrate_step(db)).get("done"):
+        await asyncio.sleep(PASS_PAUSE_S)
+
+
 def _fresh_pass(now: datetime) -> dict:
     return {"started_at": now.isoformat(), "checkpoint": {}, "changed": 0, "lost_race": 0, "invalid": 0,
             "invalid_ids": []}
-
-
-async def _save(db, me: str, p: dict) -> bool:
-    """Persist progress and renew the lease; False when another replica took it over."""
-    until = (datetime.now(timezone.utc) + timedelta(seconds=LEASE_S)).isoformat()
-    res = await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me},
-                                         {"$set": {"pass": p, "lease_until": until,
-                                                   "last_run_at": datetime.now(timezone.utc).isoformat()}})
-    return bool(res.matched_count)
