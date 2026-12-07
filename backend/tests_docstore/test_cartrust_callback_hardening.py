@@ -264,7 +264,8 @@ def test_a_claim_left_by_a_crash_is_taken_over_once_its_lease_runs_out(cartrust,
     async def scenario(db, api):
         h = signed_headers(cartrust)
         cb = "/api/kredo/cartrust/callback"
-        crashed = await cartrust._claim_delivery(BODY, h[cartrust.CARTRUST_TIMESTAMP_HEADER])  # claimed, then the process died
+        crashed = await cartrust._claim_delivery(cartrust._canonical(cartrust._strict_json(BODY)),
+                                                 h[cartrust.CARTRUST_TIMESTAMP_HEADER])  # claimed, then the process died
         held = await api.post(cb, content=BODY, headers=h)                                   # lease still running
         await db.cartrust_callback_deliveries.update_one({"_id": crashed[0]}, {"$set": {"lease_until": "2000-01-01T00:00:00+00:00"}})
         retried = await api.post(cb, content=BODY, headers=h)                                # lease ran out: applied
