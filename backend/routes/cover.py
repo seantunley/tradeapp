@@ -275,13 +275,17 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     # button to "Cover placed · R<amount>".
     my_covers = await db.cover_offers.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
-        {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1},
+        {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1},
     ).to_list(len(ids) or 1)
     covers_by_sub = {c["submission_id"]: c for c in my_covers}
     filtered: list = []
+    redo: list = []  # cars whose owner declined this agent's cover: listed first, to give another price (#460)
     for s in subs:
         sid = s["id"]
         c = covers_by_sub.get(sid)
+        if c and c.get("status") == "declined":  # every car here takes covers (open_for_cover above)
+            redo.append({**cards[sid], "my_cover": c})
+            continue
         # Phase 3a (2026-09-08): once an agent has placed a cover on a
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
@@ -303,7 +307,7 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cards[sid], "my_cover": None})
-    return {"submissions": filtered, "truncated": truncated, "limit": WAITING_CAP,
+    return {"submissions": redo + filtered, "truncated": truncated, "limit": WAITING_CAP,
             "last_visit_at": await _visit_baseline(current, visit)}
 
 
@@ -549,7 +553,8 @@ async def place_cover_offer(
 
 @router.get("/cover/mine")
 async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
-    """List every cover this pricing agent has placed, newest first.
+    """List this pricing agent's covers that still stand (#461): open (`active`), newest first. A declined one is
+    back in Waiting (#460); accepted, closed and expired ones are history, not pending.
 
     Response shape mirrors GET /cover/submissions exactly —
     `{submissions: [{...sub, my_cover: {...}}]}` — so the frontend can
@@ -557,7 +562,7 @@ async def list_my_placed_covers(current: dict = Depends(require_pricing_agent)):
     cover" and "Cover given" tabs.
     """
     my_covers = await db.cover_offers.find(
-        {"agent_user_id": current["id"]},
+        {"agent_user_id": current["id"], "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0},
     ).sort("created_at", -1).to_list(GIVEN_CAP + 1)
     truncated = len(my_covers) > GIVEN_CAP

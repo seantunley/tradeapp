@@ -31,6 +31,9 @@ export type CoverSub = {
   tu_values_mm_code?: string | null;
 };
 
+/** A car whose owner declined this dealer's cover: back in Available, to give another price (#460). */
+export const redo = (s: CoverSub) => s.my_cover?.status === "declined";
+
 // Resolve the M&M catalogue code for a cover row (stored → TU → null).
 export function resolveSubMmCode(s: {
   mm_code?: string | null;
