@@ -10,7 +10,7 @@ export const CONTACT = {
 export const FAQ: [string, string][] = [
   ["How does blind cover work?", "Dealers place a number on your vehicle without seeing anyone else's. You see every cover and choose one, or decline all."],
   ["Does TradeAPP buy my vehicle?", "No. The vehicle is valued at its TransUnion trade value. Buyers are always other dealers who place cover."],
-  ["How long do covers stay open?", "14 days from when each dealer places it. We warn you before they expire."],
+  ["How long do covers stay open?", "Your car is in the live feed for 14 days from when you load it, and dealers can give covers until then. Covers you have stay open after that, until you record the outcome."],
   ["Who can give cover?", "Managers and pricing agents at verified dealerships."],
 ];
 
