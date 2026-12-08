@@ -11,6 +11,8 @@ import { type Submission, type DealBucket, computeDealBucket, type BucketCounts,
 import { makeStyles } from "@/src/features/submissions/styles";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { useChangeWatch } from "@/src/redesign/useChangeWatch";
+import { reloadGate } from "@/src/redesign/reloadGate";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 
 /** Submissions state and loading, deal filters, counts and the sorted lists. */
 export function useSubmissionsData() {
@@ -116,13 +118,21 @@ export function useSubmissionsData() {
       return k;
     });
   }, []);
-  const load = useCallback(async (opts?: { silent?: boolean }) => {
+  const [gate] = useState(reloadGate);
+  const acting = useActingDealership();
+  /** `auto` (focus and the poll): the list isn't read again while nothing changed since the last good load (#556). */
+  const load = useCallback(async (opts?: { silent?: boolean; auto?: boolean }) => {
     if (!opts?.silent) setLoading(true);
+    const path = isAdmin ? "/api/admin/submissions" : "/api/submissions/my";
+    const key = `${user?.id ?? ""}|${acting ?? ""}|${path}`;
     try {
-      const path = isAdmin ? "/api/admin/submissions" : "/api/submissions/my";
-      const data = await apiFetch(path);
-      const subs: Submission[] = data.submissions || [];
-      setItems(subs);
+      const g = await gate.check(key);
+      const data = opts?.auto && g.fresh ? null : await apiFetch(path);
+      if (data) {
+        gate.loaded(key, g.v);
+        setItems(data.submissions || []);
+      }
+      const subs: Submission[] = data?.submissions || [];
       if (!isAdmin) {
         // Fetch dealer's drafts alongside their submissions.
         try {
@@ -132,7 +142,7 @@ export function useSubmissionsData() {
           setDrafts([]);
         }
       }
-      if (isAdmin) {
+      if (isAdmin && data) {
         if (data.counts) {
           setCounts(data.counts);
         } else {
@@ -146,26 +156,27 @@ export function useSubmissionsData() {
         }
       }
     } catch (e) {
+      gate.loaded(key, null);
       console.log("load error", e);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, user?.id, acting, gate]);
   // Silent poll while the list is focused so status/price changes made
   // by admins (or by the pricing agent placing a cover) surface without
   // the dealer having to pull-to-refresh or reload the browser.
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useFocusEffect(
     useCallback(() => {
-      load({ silent: true });
+      load({ silent: true, auto: true });
       if (process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true") return;
       // No requests while the app is in the background or the browser tab is hidden; catch up at once when it
       // comes back.
       pollRef.current = setInterval(() => {
-        if (isAppVisible()) load({ silent: true });
+        if (isAppVisible()) load({ silent: true, auto: true });
       }, 30_000);
-      const stopListening = onAppVisible(() => load({ silent: true }));
+      const stopListening = onAppVisible(() => load({ silent: true, auto: true }));
       return () => {
         stopListening();
         if (pollRef.current) {
