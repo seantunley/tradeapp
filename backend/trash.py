@@ -37,6 +37,7 @@ TRASH_RETENTION_DAYS = int(os.environ.get("TRASH_RETENTION_DAYS", "0"))
 
 
 _MEDIA_OF = {"submissions": "submission_media", "users": "user_media"}  # core.photo_store.MEDIA / USER_MEDIA
+_ROW_REFS = {"submission_drafts", "advertising_slots"}  # core.photo_store.ROW_REFS: rows naming photo bytes themselves
 
 
 async def _hold_photo_sweep() -> None:
@@ -50,9 +51,10 @@ async def _hold_photo_sweep() -> None:
 def _holders() -> set:
     """The collections whose records name photo store files, so moving one between live and the trash is a reference
     transfer: a car (its manifest goes with it, and it names its CarTrust supplier PDFs, #588), a person, their photo
-    manifests, and every record holding CarTrust PDFs by key (services.cartrust_store.HOLDERS)."""
+    manifests, a draft or an ad slot (the row names its photos itself, #590, #592), and every record holding CarTrust
+    PDFs by key (services.cartrust_store.HOLDERS)."""
     from services.cartrust_store import HOLDERS
-    return {*_MEDIA_OF, *_MEDIA_OF.values(), *HOLDERS}
+    return {*_MEDIA_OF, *_MEDIA_OF.values(), *_ROW_REFS, *HOLDERS}
 
 
 class RestoreConflict(Exception):
