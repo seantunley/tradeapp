@@ -7,7 +7,7 @@ import { PHOTO_ORDER } from "@/src/types/vehicle";
 import DetailRow from "@/src/components/vehicle/DetailRow";
 import MileageIndicator from "@/src/components/vehicle/MileageIndicator";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
-import { resolvePhoto } from "@/src/utils/vehicle-detail";
+import { photoUri, resolvePhoto } from "@/src/utils/vehicle-detail";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 
 /** Banners, title, vehicle details and photos (phone). */
@@ -32,7 +32,7 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
             <View style={styles.dealerBannerCoverClip}>
               {sub.submitter_cover_photo ? (
                 <Image
-                  source={{ uri: sub.submitter_cover_photo }}
+                  source={{ uri: photoUri(sub.submitter_cover_photo) }}
                   style={styles.dealerBannerCover}
                   resizeMode="cover"
                 />
@@ -45,7 +45,7 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
             <View style={styles.dealerBannerAvatarWrap}>
               {sub.submitter_profile_pic ? (
                 <Image
-                  source={{ uri: sub.submitter_profile_pic }}
+                  source={{ uri: photoUri(sub.submitter_profile_pic) }}
                   style={styles.dealerBannerAvatar}
                 />
               ) : (
