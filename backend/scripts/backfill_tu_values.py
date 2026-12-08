@@ -100,6 +100,8 @@ async def main() -> int:
 
     client = AsyncIOMotorClient(DATABASE_URL)
     db = client[DB_NAME]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     query = _build_query(args.reference)
     print(f"[backfill] mode={'DRY-RUN' if args.dry_run else 'WRITE'}  "
@@ -162,4 +164,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    import governance  # this script's writes go on the audit trail under its own name (#297)
+    sys.exit(asyncio.run(governance.run_script("backfill-tu-values", main)))

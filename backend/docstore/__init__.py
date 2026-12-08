@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import contextlib
+import inspect
 import json
 import logging
 import os
@@ -133,7 +134,7 @@ class _Pool:
             else:
                 try:  # a pool from a finished loop can't be awaited from this one; drop its sockets
                     p.terminate()
-                except Exception:
+                except Exception:  # silent-ok: closing a connection that is already gone
                     pass
         self._pools.clear()
 
@@ -161,17 +162,46 @@ _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.C
 _AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
 
 
+_AFTER_TASKS: set = set()  # after-commit steps started outside a transaction, kept until they finish
+
+
+def _finished(task) -> None:
+    _AFTER_TASKS.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        logging.getLogger(__name__).error("An after-commit step failed; the transaction itself is committed",
+                                          exc_info=(type(task.exception()), task.exception(), task.exception().__traceback__))
+
+
 def after_commit(fn) -> None:
-    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback. `fn` is
-    synchronous and quick (a wake-up, not more database work); an exception from it is logged, never raised."""
+    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback.
+
+    Registered inside a savepoint, it runs only if that savepoint is kept and the outer transaction commits. `fn`
+    may be a plain function (a wake-up) or return an awaitable (a write that must follow the change but cannot be
+    part of it): after a commit the awaitable is awaited before transaction() returns; called outside a transaction
+    it is started as a task. An exception from either kind is logged, never raised: the change is already committed."""
     pending = _AFTER_COMMIT.get()
     if pending is not None:
         pending.append(fn)
         return
     try:
-        fn()
+        result = fn()
+        if inspect.isawaitable(result):
+            task = asyncio.ensure_future(result)
+            _AFTER_TASKS.add(task)
+            task.add_done_callback(_finished)
     except Exception:
-        logging.getLogger(__name__).exception("after_commit callback failed")
+        logging.getLogger(__name__).exception("An after-commit step failed; nothing was waiting on it")
+
+
+async def _run_committed(callbacks: list) -> None:
+    """The transaction has committed and its connection is back in the pool: run what was waiting on it, in order."""
+    for fn in callbacks:
+        try:
+            result = fn()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            logging.getLogger(__name__).exception("An after-commit step failed; the transaction itself is committed")
 
 
 @contextlib.asynccontextmanager
@@ -257,8 +287,7 @@ async def transaction(db: "Database"):
             finally:
                 _TX_CONN.reset(token)
                 _AFTER_COMMIT.reset(hooks)
-    for fn in committed:
-        after_commit(fn)
+    await _run_committed(committed)
 
 
 async def prepare(db: "Database", names) -> None:
@@ -298,7 +327,70 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
 # always follows ':', ',' or '[' (json_util writes a space after the first two), and base64 never holds any of them,
 # so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review). Text in
 # another string that happens to look like ": 1e5" only costs a whole-row read, never a wrong value.
-_RAW_ONLY = rf"{NUL_ROWS} OR raw ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
+def _raw_only_sql(raw: str) -> str:
+    """The check on `raw` (the column, or NEW.raw in the trigger)."""
+    return rf"position(chr(92) || 'u0000' in {raw}) > 0 OR {raw} ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
+
+
+_RAW_ONLY = _raw_only_sql("raw")
+# #549: a trigger works the check out on every insert and update, whoever writes (this code, an older release still
+# running during a deploy or after a rollback, the importer, plain SQL), and stores it in `raw_only`, so a read no
+# longer scans every row's whole text. A row written before the trigger existed has NULL there and reads fall back to
+# _RAW_ONLY until backfill_raw_only() sets it. The function lives in its own schema, so dropping or moving a
+# database's schema (tests, the importer) never takes it from another table; a new rule gets a new name, never a
+# replace under running triggers.
+_RAW_ONLY_FN = "docstore_internal.raw_only_v1"
+
+
+async def _add_raw_only(conn, tbl: str) -> None:
+    """Inside a transaction: give `tbl` its `raw_only` column (nullable, no default: Postgres only changes the
+    catalogue, no table rewrite) and its trigger, in one commit. Each is looked up first, because ALTER TABLE and
+    CREATE TRIGGER lock the table even when there is nothing to do."""
+    if not await conn.fetchval("SELECT to_regprocedure($1::text)", _RAW_ONLY_FN + "()"):
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext('docstore_internal'))")
+        await conn.execute("CREATE SCHEMA IF NOT EXISTS docstore_internal")
+        await conn.execute(f"CREATE OR REPLACE FUNCTION {_RAW_ONLY_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$ "
+                           f"BEGIN NEW.raw_only := {_raw_only_sql('NEW.raw')}; RETURN NEW; END $f$")
+    if not await conn.fetchval("SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
+                               "AND NOT attisdropped", tbl):
+        await conn.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS raw_only boolean")
+    if not await conn.fetchval("SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass "
+                               "AND tgname = 'docstore_raw_only'", tbl):
+        await conn.execute(f"CREATE TRIGGER docstore_raw_only BEFORE INSERT OR UPDATE ON {tbl} "
+                           f"FOR EACH ROW EXECUTE FUNCTION {_RAW_ONLY_FN}()")
+
+
+async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
+    """Set `raw_only` on the rows written before the trigger existed (#549), `batch` rows per statement so no lock or
+    statement runs long; returns the rows set. Each table is marked done (a comment on the column) so later start-ups
+    skip it. Speed only: until a row is set, reads work it out from `raw` as before."""
+    pool = await db.client._pool.get()
+    await db._ensure_schema(pool)
+    done = 0
+    async with _pooled(pool) as conn:
+        tables = [r["relname"] for r in await conn.fetch(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'raw' AND NOT a.attisdropped "
+            "LEFT JOIN pg_attribute f ON f.attrelid = c.oid AND f.attname = 'raw_only' AND NOT f.attisdropped "
+            "WHERE n.nspname = $1 AND c.relkind = 'r' "
+            "AND (f.attnum IS NULL OR col_description(c.oid, f.attnum) IS DISTINCT FROM 'backfilled') ORDER BY 1",
+            db._schema)]
+        for name in tables:
+            tbl = f"{_ident(db._schema)}.{_ident(name)}"
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", tbl)  # as _conn_pool
+                await _add_raw_only(conn, tbl)
+            last = 0
+            while True:
+                seqs = [r["seq"] for r in await conn.fetch(
+                    f"UPDATE {tbl} SET raw_only = NULL WHERE seq IN (SELECT seq FROM {tbl} "  # the trigger sets it
+                    f"WHERE seq > $1 AND raw_only IS NULL ORDER BY seq LIMIT $2) RETURNING seq", last, batch)]
+                done += len(seqs)
+                if len(seqs) < batch:
+                    break
+                last = max(seqs)
+            await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS 'backfilled'")
+    return done
 
 
 def _filter_paths(flt) -> set:
@@ -334,24 +426,37 @@ def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
 
 def _read_col(proj, flt, sort, args: list) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
-    so excluded top-level fields (photos, stored PDFs) never leave the database. Fields the filter or sort read are
-    always kept, and _project still runs on the result, so callers get the same values (key order follows jsonb)."""
+    so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
+    the database; an inclusion of a nested path ("reports.x.y") keeps only that path (#550). Paths the filter or sort
+    read are always kept, and _project still runs on the result, so callers get the same values (key order follows
+    jsonb). Rows flagged raw_only (or not yet flagged and matching _RAW_ONLY) are read whole."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
-    # An inclusion keeps only the paths it names, nested ones too ("reports.x.y", #550), plus the paths the filter
-    # and sort read; an exclusion drops only what lies outside the top-level fields the filter or sort read.
     read = _filter_paths(flt) | {p for p, _ in sort or ()} | {"_id"}
-    keep = {p.split(".")[0] for p in read}
     if any(fields.values()):
         trimmed = _trim_sql("doc", _proj_tree(sorted({k for k, v in fields.items() if v} | read)), args)
     else:
-        drop = sorted(k for k in fields if "." not in k and k not in keep)  # dotted exclusions stay with _project
-        if not drop:
+        # an excluded path stays when a path the filter or sort reads is it, inside it or above it
+        drop = sorted(k for k in fields if not any(r == k or r.startswith(k + ".") or k.startswith(r + ".")
+                                                   for r in read))
+        # A nested path is deleted with #- only when every part is a plain name (#- reads a number as an array index,
+        # Mongo a field name) and, row by row, only where every step above it is an object: through an array #-
+        # fails, so that row keeps the field and _project removes it in Python.
+        paths = [k.split(".") for k in drop if "." in k and all(plain_field(p) for p in k.split("."))]
+        drop = [k for k in drop if "." not in k]
+        if not drop and not paths:
             return "raw"
-        args.append(drop)
-        trimmed = f"(doc - ${len(args)}::text[])"
-    return f"CASE WHEN {_RAW_ONLY} THEN raw ELSE {trimmed}::text END AS raw"
+        trimmed = "doc"
+        if drop:
+            args.append(drop)
+            trimmed = f"({trimmed} - ${len(args)}::text[])"
+        for p in paths:
+            args.append(p)
+            n = f"${len(args)}::text[]"
+            objects = " AND ".join(f"jsonb_typeof(doc #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
+            trimmed = f"({trimmed} #- CASE WHEN {objects} THEN {n} ELSE '{{}}'::text[] END)"  # {}: deletes nothing
+    return f"CASE WHEN coalesce(raw_only, {_RAW_ONLY}) THEN raw ELSE {trimmed}::text END AS raw"
 
 
 # ----------------------------------------------------------------------------- cursors
@@ -434,8 +539,35 @@ class AggCursor(Cursor):
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
+# Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
+NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
+PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
+
+# Collections whose rows record the transaction that inserted them (column `txid`, set by the database itself), so a
+# reader can take rows in the order their transactions finished, not the order their times say (core/log_scans.py).
+COMMIT_ORDERED = frozenset((AUDIT_COLLECTION, "system_logs"))
+TXID_TRIGGER = "tradeapp_set_txid"  # stamps every inserted row with its transaction, whatever the writer sends
+
+
+async def _txid_stamped(conn, tbl: str) -> bool:
+    """Is every new row of this table stamped with its transaction: the trigger in place and enabled."""
+    return bool(await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass($1) AND tgname = $2 AND tgenabled IN ('O', 'A'))",
+        tbl, TXID_TRIGGER))
+
+
+COMMIT_ORDER_LOCK_TIMEOUT_MS = 5000  # how long adding the txid column may wait for its lock before trying next start
+INDEX_BUILD_LOCK_TIMEOUT_MS = 60000  # how long the background index build may wait for open transactions
+_INDEX_BUILDS: set = set()  # background index builds in progress, kept until they finish
+
+
+async def index_builds_done() -> None:
+    """Wait for background index builds started by this process (tests, and a clean shutdown)."""
+    while _INDEX_BUILDS:
+        await asyncio.gather(*list(_INDEX_BUILDS), return_exceptions=True)
+
 
 class Collection:
     def __init__(self, database: "Database", name: str):
@@ -472,13 +604,27 @@ class Collection:
                 async with conn.transaction():
                     await conn.execute(UNBOUNDED)
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
+                    existed = await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None
                     await conn.execute(
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
-                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL)"
+                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean)"
                     )
+                    await _add_raw_only(conn, self._tbl)
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
+                    if self.name in COMMIT_ORDERED:
+                        await self._add_commit_order(conn, base)
+                        if not existed:  # a new, empty table: its index costs nothing to build here
+                            await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__commit')} ON {self._tbl} "
+                                               "((coalesce(txid, 0)), seq)")
+            if self.name in COMMIT_ORDERED and existed:
+                # An existing table, possibly large and busy: built without blocking writes, in the background, so
+                # first use never waits on it (a concurrent build waits for open transactions; one of those could be
+                # waiting for this table to be ready).
+                task = asyncio.ensure_future(self._add_commit_index(pool))
+                _INDEX_BUILDS.add(task)
+                task.add_done_callback(_INDEX_BUILDS.discard)
             self._ready = True
         if AUDIT_HOOK is not None and self.name != AUDIT_COLLECTION:
             audit = self.database[AUDIT_COLLECTION]
@@ -602,6 +748,117 @@ class Collection:
 
     def find(self, filter=None, projection=None, *, sort=None, skip=0, limit=0, **_ignored):
         return Cursor(self, filter, projection, sort=sort, skip=skip, limit=limit)
+
+    async def _add_commit_order(self, conn, base: str) -> None:
+        """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
+        transaction). Rows from before have none; they sort as 0.
+
+        Safe on a large, busy table, and never fatal:
+        - checked first, so a process that finds it in place takes no lock at all;
+        - added with no default and the default set after, so the table is not rewritten (both are catalogue changes);
+        - under a lock timeout (COMMIT_ORDER_LOCK_TIMEOUT_MS): ALTER TABLE needs an exclusive lock for a moment, and
+          while it waits behind a long transaction every other query on the table waits behind it. If it can't get
+          the lock in time it gives up and the next start tries again;
+        - in a savepoint: if it fails (the lock timeout, or a role that does not own the table, as under #325) the
+          table is still created and used, the failure is logged as an ERROR, and the log scans report that they
+          can't read the table in commit order (committed_after says why).
+        The index is built separately, without blocking writes (_add_commit_index)."""
+        has = await conn.fetchval(
+            "SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a LEFT JOIN pg_attrdef d "
+            "ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = $1::regclass AND a.attname = 'txid' "
+            "AND NOT a.attisdropped", self._tbl)
+        if has is not None and "txid_current" in has and await _txid_stamped(conn, self._tbl):
+            return
+        schema = _ident(self.database._schema)
+        try:
+            async with conn.transaction():  # a savepoint
+                await conn.execute(f"SET LOCAL lock_timeout = {int(COMMIT_ORDER_LOCK_TIMEOUT_MS)}")
+                await conn.execute(f"ALTER TABLE {self._tbl} ADD COLUMN IF NOT EXISTS txid bigint")
+                await conn.execute(f"ALTER TABLE {self._tbl} ALTER COLUMN txid SET DEFAULT txid_current()")
+                # The default can be dropped or overridden by a writer; this cannot be, short of dropping it, and the
+                # reader refuses to read while it is missing (committed_after).
+                await conn.execute(f"CREATE OR REPLACE FUNCTION {schema}.{TXID_TRIGGER}() RETURNS trigger LANGUAGE plpgsql "
+                                   "AS $f$ BEGIN NEW.txid := txid_current(); RETURN NEW; END $f$")
+                await conn.execute(f"DROP TRIGGER IF EXISTS {TXID_TRIGGER} ON {self._tbl}")
+                await conn.execute(f"CREATE TRIGGER {TXID_TRIGGER} BEFORE INSERT ON {self._tbl} FOR EACH ROW "
+                                   f"EXECUTE FUNCTION {schema}.{TXID_TRIGGER}()")
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "docstore: could not add the txid column to %s (it needs the table's owner, and a moment with no long "
+                "transaction on the table). The log scans can't read this table in commit order until it is added; the "
+                "next start tries again.", self.name)
+
+    async def _add_commit_index(self, pool) -> None:
+        """The index the commit-order reader uses, on a table that already existed, built CONCURRENTLY in the
+        background: writes carry on while it is built, and nothing waits for it. A build that failed
+        part-way leaves an invalid index, which is dropped and built again; any failure is logged and retried at the
+        next start (the reader works without the index, more slowly)."""
+        name = _ident(_table_name(self.name)[:40] + "__commit")
+        try:
+            async with _pooled(pool) as conn:
+                state = await conn.fetchval(
+                    "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n "
+                    "ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
+                    self.database._schema, name.strip('"'))
+                if state is True:
+                    return
+                if state is False:
+                    await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {_ident(self.database._schema)}.{name}")
+                if await conn.fetchval("SELECT count(*) FROM pg_attribute WHERE attrelid = $1::regclass AND attname = 'txid' "
+                                       "AND NOT attisdropped", self._tbl):
+                    # bounded: the build waits for transactions older than it, and gives up rather than wait forever
+                    await conn.execute(f"SET lock_timeout = {int(INDEX_BUILD_LOCK_TIMEOUT_MS)}")
+                    try:
+                        await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {self._tbl} ((coalesce(txid, 0)), seq)")
+                    finally:
+                        await conn.execute("RESET lock_timeout")
+        except Exception:
+            logging.getLogger(__name__).exception("docstore: the commit-order index on %s could not be built; it is "
+                                                  "tried again at the next start", self.name)
+
+    async def committed_after(self, flt: dict, after: tuple, before: int, limit: int, since: Optional[str] = None,
+                              time_field: str = "at", unstamped_after: Optional[int] = None):
+        """Rows matching `flt` in the order their transactions finished. Returns (rows, seq_high): rows are
+        ((txid, seq), document) pairs, at most `limit`; seq_high is the highest row number when the read began.
+
+        Stamped rows (with a txid): after the position `after`, from transactions with an id below `before`. `before`
+        should be the oldest transaction still running when the reader took its snapshot (see log_scans), so every
+        row returned is committed and no row returned later can sort before it.
+
+        Unstamped rows (txid empty, sorted first as 0): rows from before the column existed, and any written while
+        stamping was broken. Those with a row number above `unstamped_after` and up to seq_high are returned, so none
+        is left behind a position that has moved on. `unstamped_after=None` skips the ones already there. `since`
+        limits the first read by time.
+
+        Refuses (RuntimeError) while new rows are not being stamped, so a reader can't move past rows it can't place.
+        Only for collections in COMMIT_ORDERED."""
+        if self.name not in COMMIT_ORDERED:
+            raise ValueError(f"{self.name} does not record its transactions")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            if not await _txid_stamped(c, self._tbl):
+                raise RuntimeError(f"{self.name}: new rows are not being stamped with their transaction (the txid column or "
+                                   f"its trigger, {TXID_TRIGGER}, is missing or disabled), so it can't be read in commit "
+                                   "order; see the ERROR logged when the table was prepared. Nothing is passed over: "
+                                   "rows written meanwhile are read once it is back.")
+            seq_high = int(await c.fetchval(f"SELECT coalesce(max(seq), 0) FROM {self._tbl}"))
+            w = _Where()
+            where = w.filter(flt or {})
+            low = seq_high if unstamped_after is None else int(unstamped_after)
+            conds = [f"({where})" if where else "true",
+                     f"((coalesce(txid, 0) = 0 AND seq > {w.arg(low)}::bigint AND seq <= {w.arg(seq_high)}::bigint) OR "
+                     f"(coalesce(txid, 0) > 0 AND (coalesce(txid, 0), seq) > ({w.arg(int(after[0]))}::bigint, "
+                     f"{w.arg(int(after[1]))}::bigint) AND coalesce(txid, 0) < {w.arg(int(before))}::bigint))"]
+            if since is not None:
+                conds.append(f"(doc ->> {w.arg(time_field)}) COLLATE \"C\" >= {w.arg(since)}")
+            sql = (f"SELECT coalesce(txid, 0) AS t, seq, raw FROM {self._tbl} WHERE {' AND '.join(conds)} "
+                   f"ORDER BY coalesce(txid, 0), seq LIMIT {int(limit)}")
+            rows = await c.fetch(sql, *w.args)
+        out = []
+        for r in rows:  # the SQL is a superset of the filter: every row is checked again here
+            doc = _load(r["raw"])
+            out.append(((int(r["t"]), int(r["seq"])), doc if _match(doc, flt or {}) else None))
+        return out, seq_high
 
     async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, **_ignored):
         if filter is not None and not isinstance(filter, dict):
@@ -880,9 +1137,25 @@ class Collection:
         return [await self.create_index(i.document["key"].items(), **{k: v for k, v in i.document.items() if k != "key"}) for i in indexes]
 
     async def drop(self, **_ignored):
+        """Remove the whole collection. With the audit hook installed the drop is recorded, with how many documents
+        went, in the same transaction (#296); the governance stores themselves can't be dropped."""
+        audited = AUDIT_HOOK is not None
+        if audited and self.name in PROTECTED_FROM_DROP:
+            raise RuntimeError(f"{self.name} is a governance store and can't be dropped")
+        if audited:
+            await self.database[AUDIT_COLLECTION]._conn_pool()  # the audit table exists before the transaction
         pool = await self._pool.get()
         async with _acquire(pool) as conn:
-            await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
+            async with conn.transaction():
+                count = None
+                if audited and await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None:
+                    # The lock DROP needs, taken before counting: writers finish or wait, so the count on the
+                    # trail is the number of documents that actually went (not a count a concurrent insert outran).
+                    await conn.execute(f"LOCK TABLE {self._tbl} IN ACCESS EXCLUSIVE MODE")
+                    count = await conn.fetchval(f"SELECT count(*) FROM {self._tbl}")
+                await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
+                if count is not None:
+                    await self._record(conn, "drop", [({"count": count}, None)])
         self._ready = False
         self.database._collections.pop(self.name, None)
 
@@ -925,7 +1198,8 @@ class Database:
             rows = await conn.fetch(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name", self._schema
             )
-        return [r["table_name"] for r in rows]
+        # plain SQL tables kept beside the collections (the audit trigger's own record) are not collections
+        return [r["table_name"] for r in rows if r["table_name"] not in NOT_COLLECTIONS]
 
     async def drop_collection(self, name: str, **_ignored):
         await self[name].drop()

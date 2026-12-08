@@ -71,7 +71,7 @@ def _resolve_make_icon_path(make_name: str | None) -> str | None:
 def _fmt_zar(v) -> str:
     try:
         return f"R{float(v):,.2f}"
-    except Exception:
+    except Exception:  # silent-ok: display fallback for a value that won't format
         return "—"
 
 

@@ -305,27 +305,12 @@ async def verify_stored_reports(now: Optional[float] = None) -> dict:
 
 
 def start_report_check(background: set) -> Optional[asyncio.Task]:
-    """The weekly check's runs, at the house job pattern (ops_jobs readings for the operations console)."""
+    """The weekly check's runs, through the shared tracked job loop (core/job_loop: recorded, registered with the
+    operations console, a failed run logged; economy mode: at the shared wake-up)."""
     if os.environ.get("APP_ENV") == "test":  # tests run verify_stored_reports themselves
         return None
-    from core import economy, ops_jobs
-
-    async def run():
-        while True:
-            ops_jobs.start(VERIFY_JOB, VERIFY_EVERY_S)
-            error = None
-            try:
-                await verify_stored_reports()
-            except Exception as exc:  # noqa: BLE001
-                error = type(exc).__name__
-                logger.exception("cartrust: the weekly check of stored reports failed; the next run carries on")
-            wait = economy.interval(VERIFY_EVERY_S)
-            ops_jobs.finish(VERIFY_JOB, wait, error=error)
-            await asyncio.sleep(wait)
-    task = asyncio.create_task(run(), name="cartrust-report-check")
-    background.add(task)
-    task.add_done_callback(background.discard)
-    return task
+    from core import job_loop
+    return job_loop.start(VERIFY_JOB, VERIFY_EVERY_S, verify_stored_reports, background, logger)
 
 
 # Renders run in worker threads, at most RENDER_SLOTS at once; a request past that is told to try again (503), never
