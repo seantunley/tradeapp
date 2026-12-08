@@ -33,15 +33,15 @@ type Props = {
 const HEIGHTS: Record<NonNullable<Props["size"]>, number> = {
   // Height-driven sizing for the landscape wordmark. Values chosen so the
   // logo reads comfortably at each callsite without dominating the layout.
-  xs: 22,
-  sm: 30,
-  md: 44,
-  lg: 64,
+  xs: 32,
+  sm: 40,
+  md: 52,
+  lg: 72,
   xl: 96,
 };
 
 // Brand kit wordmark (docs/design/TradeApp-Brand-Kit): the letters and emblem fill 70% of the slot's height.
-const MARK_SHARE = 0.7;
+const MARK_SHARE = 0.9; // owner, 8 Dec 2026: bigger (the green logo)
 
 // Single source of truth for rendering the TradeAPP wordmark. Keep every logo
 // insertion in the app routed through this component so a future rebrand is

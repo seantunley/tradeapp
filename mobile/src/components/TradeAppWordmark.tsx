@@ -23,7 +23,7 @@ export default function TradeAppWordmark({ size = 64, tint = "#FFFFFF", accessib
   const onDark = /^#?f{3}(f{3})?$/i.test(tint.replace("#", "")) || tint.toLowerCase() === "white";
   return (
     <View style={{ alignItems: "center", justifyContent: "center" }} accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
-      <Wordmark height={size * 0.5} tone={onDark ? "onDark" : "onLight"} />
+      <Wordmark height={size * 0.8} tone={onDark ? "onDark" : "onLight"} />
     </View>
   );
 }
