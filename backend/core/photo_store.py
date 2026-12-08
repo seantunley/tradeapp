@@ -351,16 +351,31 @@ async def sweep() -> int:
 
 
 async def _wanted(trash: str) -> set:
+    wanted = await _live_wanted()
+    for entry in await db[trash].find(TRASHED, {"_id": 0, "bundle": 1}).to_list(None):
+        wanted |= _bundle_keys(entry)
+    return wanted
+
+
+TRASHED = {"collection": {"$in": ["submissions", "users"]}}  # the trash entries that can hold a manifest
+
+
+async def _live_wanted() -> set:
+    """The blobs named by live manifests and pending uploads."""
     wanted = set()
     for coll in (MEDIA, USER_MEDIA, UPLOADS):
         for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
             wanted |= _keys(doc)
-    for entry in await db[trash].find({"collection": {"$in": ["submissions", "users"]}},
-                                      {"_id": 0, "bundle": 1}).to_list(None):
-        for part in entry.get("bundle") or []:
-            if part.get("collection") in (MEDIA, USER_MEDIA):
-                for doc in part.get("documents") or []:
-                    wanted |= _keys(doc)
+    return wanted
+
+
+def _bundle_keys(entry: dict) -> set:
+    """The blobs named by the manifests in one trash entry."""
+    wanted = set()
+    for part in entry.get("bundle") or []:
+        if part.get("collection") in (MEDIA, USER_MEDIA):
+            for doc in part.get("documents") or []:
+                wanted |= _keys(doc)
     return wanted
 
 

@@ -471,140 +471,184 @@ def _inline_ok(stored: dict, sha: str) -> bool:
         return False
 
 
-async def back_to_postgres() -> dict:
-    """The way back (scripts/r2_back_to_postgres.py): every file anything names, intact in Postgres again, so R2 can
-    be switched off with nothing lost. Refuses unless MEDIA_STORE=postgres (new files land in Postgres).
+ROLLBACK = "r2-rollback"  # db.migrations: the way back's last run, and whether it certified nothing needs R2
 
-    What is named is what the sweeps keep: every photo blob a live or trashed manifest or a pending upload names
-    (photo_store._wanted, the one sweep's own list), and every stored PDF, live or in the trash. Each one's Postgres
-    copy is checked (its bytes hash to its key or its row's sha256). One that is missing or doesn't match is read from
-    R2 with no lock held (it must open, and hash right), then written under the transfer locks (the photo sweep's,
-    then TOTAL_LOCK for PDFs; a trash entry's own row first, as a restore takes it), replacing a damaged copy, and
-    read back from Postgres. Fails closed: a file in neither store intact is counted in `missing` (and logged), and
-    anything still pointing at R2 or not in Postgres after the run is counted in `unresolved`; the script exits 1
-    while either is above 0. The R2 copies stay (MEDIA_STORE=postgres still reads them); the sweep deletes them once
-    nothing names them."""
+
+async def references() -> tuple:
+    """Every reference to a file, as one coherent snapshot: read in one transaction holding the transfer locks (the
+    photo sweep's, then TOTAL_LOCK), which every trash move and restore, photo write and PDF store takes before it
+    commits, so none can move a reference between these reads. Ids only, no bytes and no network inside the lock:
+    (photo keys named live or by a pending upload, [(stored PDF row id, sha256)], [trash entry id]). A trash entry's
+    contents never change, so reading it later, by id, still gives what it held then."""
+    import docstore
+    import governance
+    from core import photo_store
+    from core.db import db
+    async with docstore.transaction(db):
+        await _hold_transfer_locks(pdfs=True)
+        keys = await photo_store._live_wanted()
+        live = [(r["id"], r["sha256"]) for r in await db.stored_documents.find(
+            {}, {"_id": 0, "id": 1, "sha256": 1}).to_list(None)]
+        entries = [e["id"] for e in await db[governance.TRASH_COLLECTION].find(
+            photo_store.TRASHED, {"_id": 0, "id": 1}).to_list(None)]
+    return keys, live, entries
+
+
+async def _walk(snapshot: tuple, repair: bool, out: dict) -> int:
+    """Each file `snapshot` names, checked in Postgres: a photo blob's bytes hash to its key, a stored PDF's inline
+    bytes (live row or trash entry) to its sha256. With `repair`, a missing or damaged one is read from R2 with no
+    lock held (it must open and hash right), written under the transfer locks (a trash entry's own row first, as a
+    restore takes it) and read back, and counted in `out`; one in neither store intact is counted in `missing` and
+    logged. Returns how many are not intact in Postgres at the end, a reference gone from where the snapshot saw it
+    (moved or purged since) included: the caller fails closed on any."""
     import docstore
     import governance
     from core import photo_store, storage
     from core.db import db
-    if storage.MEDIA_STORE != "postgres" or storage.r2_problem():
-        raise RuntimeError("refused: set MEDIA_STORE=postgres (with the R2 settings still set) and restart first, so "
-                           "new files land in Postgres")
-    photos, docs, pg, trash = storage.r2_store("photos"), storage.documents(), storage.PostgresBlobs(), \
-        governance.TRASH_COLLECTION
-    await docstore.prepare(db, [pg.COLL, "stored_documents", trash])
-    out = {"photos_named": 0, "photos_intact": 0, "photos_copied": 0, "photos_repaired": 0,
-           "pdfs_named": 0, "pdfs_intact": 0, "pdfs_copied": 0, "pdfs_repaired": 0, "bytes": 0,
-           "missing": 0, "unresolved": 0}
+    photos, docs, pg, trash = (storage.r2_store("photos"), storage.documents(), storage.PostgresBlobs(),
+                               governance.TRASH_COLLECTION)
+    keys, live, entries = snapshot
+    keys, bad = set(keys), 0
 
     def lost(what: str, ref: str) -> None:
         out["missing"] += 1
         logger.error("R2 back: %s %s is in neither store intact; not recoverable from storage", what, ref)
 
-    # Photos: every blob named, in batches.
-    named = sorted(await photo_store._wanted(trash))
-    out["photos_named"] = len(named)
+    async def pdf_from_r2(stored: dict, sha: str):
+        """The inline form of this PDF from R2, or None. No lock held."""
+        got = await _fetch(docs, stored.get("r2") or pdf_key(sha), sha)
+        return {"pdf_b64": base64.b64encode(got[0]).decode("ascii")} if got and _sha(got[0]) == sha else None
+
+    # Stored PDFs, live: one row at a time (a PDF is up to 10 MB).
+    for row_id, sha in live:
+        out["pdfs_named"] += 1
+        row = await db.stored_documents.find_one({"id": row_id, "sha256": sha}, {"_id": 0, "stored": 1})
+        if row and _inline_ok(row.get("stored") or {}, sha):
+            out["pdfs_intact"] += 1
+            continue
+        new = repair and row and await pdf_from_r2(row.get("stored") or {}, sha)
+        if new:
+            async with docstore.transaction(db):
+                await _hold_transfer_locks(pdfs=True)
+                await db.stored_documents.update_one({"id": row_id, "sha256": sha}, {"$set": {"stored": new}})
+            now = await db.stored_documents.find_one({"id": row_id, "sha256": sha}, {"_id": 0, "stored": 1})
+            if now and _inline_ok(now.get("stored") or {}, sha):  # read back from Postgres
+                out["pdfs_repaired" if "pdf_b64" in (row.get("stored") or {}) else "pdfs_copied"] += 1
+                continue
+        bad += 1
+        if repair and row:
+            lost("stored PDF", f"row {row_id}")
+        elif not row:
+            logger.warning("R2 back: stored PDF row %s moved or pruned since the snapshot; run this again", row_id)
+
+    # The trash, one entry at a time: its manifests' photo keys, and its stored PDFs.
+    for entry_id in entries:
+        entry = await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1})
+        if entry is None:  # restored or purged since the snapshot: what it named may be live now, unseen
+            bad += 1
+            logger.warning("R2 back: trash entry %s restored or purged since the snapshot; run this again", entry_id)
+            continue
+        keys |= photo_store._bundle_keys(entry)
+        found = [(pi, di, d["sha256"], d.get("stored") or {}) for pi, part in enumerate(entry.get("bundle") or [])
+                 if part.get("collection") == "stored_documents"
+                 for di, d in enumerate(part.get("documents") or []) if d.get("sha256")]
+        fixes = {}
+        for pi, di, sha, stored in found:
+            out["pdfs_named"] += 1
+            if _inline_ok(stored, sha):
+                out["pdfs_intact"] += 1
+            elif repair and (new := await pdf_from_r2(stored, sha)):
+                fixes[(pi, di)] = new
+        if fixes:
+            async with docstore.transaction(db):
+                locked = await db[trash].find_locked({"id": entry_id})  # its row first, as a restore takes it
+                await _hold_transfer_locks(pdfs=True)
+                if locked:
+                    bundle = locked[0]["bundle"]
+                    for (pi, di), new in fixes.items():
+                        bundle[pi]["documents"][di]["stored"] = new
+                    await db[trash].update_one({"id": entry_id}, {"$set": {"bundle": bundle}})
+            entry = await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1})  # read back from Postgres
+        for pi, di, sha, stored in found:
+            if _inline_ok(stored, sha):
+                continue
+            now = entry and entry["bundle"][pi]["documents"][di].get("stored") or {}
+            if (pi, di) in fixes and _inline_ok(now, sha):
+                out["pdfs_repaired" if "pdf_b64" in stored else "pdfs_copied"] += 1
+                continue
+            bad += 1
+            if repair:
+                lost("stored PDF", f"in trash entry {entry_id}")
+
+    # Photos: every key named, in batches.
+    named = sorted(keys)
+    out["photos_named"] += len(named)
     for i in range(0, len(named), BATCH):
         batch = named[i:i + BATCH]
         have = await pg.get_many(batch)
-        bad = [k for k in batch if k not in have or not _sha(have[k][0]).startswith(_hash_of(k))]
-        out["photos_intact"] += len(batch) - len(bad)
-        got = dict(zip(bad, await all_of(_fetch(photos, k, _hash_of(k)) for k in bad)))  # no lock held
-        fix = {k: g for k, g in got.items() if g is not None}
+        broken = [k for k in batch if k not in have or not _sha(have[k][0]).startswith(_hash_of(k))]
+        out["photos_intact"] += len(batch) - len(broken)
+        if not broken:
+            continue
+        fix = {}
+        if repair:
+            got = dict(zip(broken, await all_of(_fetch(photos, k, _hash_of(k)) for k in broken)))  # no lock held
+            fix = {k: g for k, g in got.items() if g is not None}
         if fix:
             async with docstore.transaction(db):
                 await _hold_transfer_locks(pdfs=False)
                 await pg.delete([k for k in fix if k in have])  # a damaged copy is replaced (put keeps an existing one)
                 for k, g in fix.items():
                     await pg.put(k, *g)
-        back = await pg.get_many(fix)
-        for k in bad:
-            if k in fix and k in back and _sha(back[k][0]) == _sha(fix[k][0]):
+        back = await pg.get_many(fix) if fix else {}
+        for k in broken:
+            if k in fix and k in back and _sha(back[k][0]) == _sha(fix[k][0]):  # read back from Postgres
                 out["photos_repaired" if k in have else "photos_copied"] += 1
                 out["bytes"] += len(fix[k][0])
-            else:
+                continue
+            bad += 1
+            if repair:
                 lost("photo", k)
+    return bad
 
-    async def pdf_back(stored: dict, sha: str) -> tuple:
-        """(how, new stored or None): 'intact', 'copied' or 'repaired' (with the inline form), or 'missing'."""
-        if _inline_ok(stored, sha):
-            return "intact", None
-        got = await _fetch(docs, stored.get("r2") or pdf_key(sha), sha)  # no lock held
-        if got is None or _sha(got[0]) != sha:
-            return "missing", None
-        return ("repaired" if "pdf_b64" in stored else "copied"), {"pdf_b64": base64.b64encode(got[0]).decode("ascii")}
 
-    def counted(how: str, sha: str, ref: str, written: Optional[dict]) -> None:
-        if how == "intact":
-            out["pdfs_intact"] += 1
-        elif how != "missing" and written is not None and _inline_ok(written, sha):  # read back from Postgres
-            out[f"pdfs_{how}"] += 1
-            out["bytes"] += len(base64.b64decode(written["pdf_b64"]))
-        else:
-            lost("stored PDF", ref)
+async def back_to_postgres(drained: bool = False, by: str = "") -> dict:
+    """The way back (scripts/r2_back_to_postgres.py): every file anything names, intact in Postgres again, and then
+    certified so, so R2 can be switched off with nothing lost. Refuses unless MEDIA_STORE=postgres (new files land in
+    Postgres) and `drained`: the operator has stated that no server runs with MEDIA_STORE=r2 any more (every instance
+    restarted on postgres), so nothing writes a new reference to R2 meanwhile.
 
-    # Stored PDFs, live: one row at a time (a PDF is up to 10 MB).
-    last = ""
-    while ids := await _ids("stored_documents", last, {}):
-        last = ids[-1]
-        for row_id in ids:
-            row = await db.stored_documents.find_one({"id": row_id}, {"_id": 0, "sha256": 1, "stored": 1})
-            if not row:
-                continue  # pruned or trashed meanwhile: the trash pass, or the check at the end, sees it
-            out["pdfs_named"] += 1
-            how, new = await pdf_back(row.get("stored") or {}, row["sha256"])
-            if new is not None:
-                async with docstore.transaction(db):
-                    await _hold_transfer_locks(pdfs=True)
-                    await db.stored_documents.update_one({"id": row_id, "sha256": row["sha256"]},
-                                                         {"$set": {"stored": new}})
-                now = await db.stored_documents.find_one({"id": row_id}, {"_id": 0, "stored": 1})  # read back
-                if now is None:
-                    continue  # pruned or trashed meanwhile: the trash pass, or the check at the end, sees it
-                new = now.get("stored")
-            counted(how, row["sha256"], f"row {row_id}", new)
+    1. Repair: every reference (`references`, a coherent snapshot under the transfer locks) is checked in Postgres
+       and, when missing or damaged, brought from R2, written and read back (`_walk`).
+    2. Certify: a fresh snapshot, every referenced file checked again in Postgres alone (`_walk` without repair):
+       `unresolved` counts any not intact, or moved since the snapshot.
 
-    async def trash_ids() -> list:
-        return [e["id"] for e in await db[trash].find({"collection": "submissions"}, {"_id": 0, "id": 1}).to_list(None)]
-
-    # Stored PDFs in the trash (a car deleted with its PDFs; restored, they must open without R2). One entry at a time.
-    for entry_id in await trash_ids():
-        entry = await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1})
-        found = [(pi, di, d) for pi, part in enumerate((entry or {}).get("bundle") or [])
-                 if part.get("collection") == "stored_documents"
-                 for di, d in enumerate(part.get("documents") or []) if d.get("sha256")]
-        results = []
-        for pi, di, d in found:
-            out["pdfs_named"] += 1
-            results.append((pi, di, d, *await pdf_back(d.get("stored") or {}, d["sha256"])))
-        after = entry
-        if any(new is not None for *_, new in results):
-            async with docstore.transaction(db):
-                locked = await db[trash].find_locked({"id": entry_id})  # its row first, as a restore takes it
-                await _hold_transfer_locks(pdfs=True)
-                if locked:
-                    bundle = locked[0]["bundle"]
-                    for pi, di, d, how, new in results:
-                        if new is not None and bundle[pi]["documents"][di].get("sha256") == d["sha256"]:
-                            bundle[pi]["documents"][di]["stored"] = new
-                    await db[trash].update_one({"id": entry_id}, {"$set": {"bundle": bundle}})
-            after = await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1})  # read back from Postgres
-        for pi, di, d, how, new in results:
-            if new is not None and not after:
-                continue  # restored (the check at the end sees it) or purged meanwhile
-            now = after["bundle"][pi]["documents"][di].get("stored") if new is not None else None
-            counted(how, d["sha256"], f"in trash entry {entry_id}", now)
-
-    # Coverage, at the end: anything named now and not in Postgres, or a PDF still pointing at R2, live or in the
-    # trash (moved or restored while this ran), is unresolved: run this again.
-    out["unresolved"] = len(await photo_store._wanted(trash) - await pg.keys())
-    out["unresolved"] += await db.stored_documents.count_documents({"stored.r2": {"$exists": True}})
-    for entry_id in await trash_ids():
-        entry = await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1}) or {}
-        out["unresolved"] += sum(1 for part in entry.get("bundle") or [] if part.get("collection") == "stored_documents"
-                                 for d in part.get("documents") or [] if "r2" in (d.get("stored") or {}))
-    if out["missing"] or out["unresolved"]:
-        logger.error("R2 back: %d files missing from both stores, %d not in Postgres yet: keep R2 switched on and "
-                     "its settings set; run this again", out["missing"], out["unresolved"])
+    Fails closed: `certified` only when `unresolved` is 0. The result is recorded in db.migrations ("r2-rollback").
+    The R2 copies stay (MEDIA_STORE=postgres still reads them); the sweep deletes them once nothing names them.
+    Cost: every referenced file is read from Postgres twice (once to repair, once to certify), plus one R2 GET per
+    file missing or damaged in Postgres."""
+    import docstore
+    from core import storage
+    from core.db import db
+    from core.util import now_utc
+    if storage.MEDIA_STORE != "postgres" or storage.r2_problem():
+        raise RuntimeError("refused: set MEDIA_STORE=postgres (with the R2 settings still set) and restart first, so "
+                           "new files land in Postgres")
+    if not drained:
+        raise RuntimeError("refused: first restart every instance with MEDIA_STORE=postgres, so none still writes to "
+                           "R2, and say so (--r2-servers-drained)")
+    import governance
+    await docstore.prepare(db, [storage.PostgresBlobs.COLL, "stored_documents", governance.TRASH_COLLECTION,
+                                "migrations"])
+    out = {"photos_named": 0, "photos_intact": 0, "photos_copied": 0, "photos_repaired": 0,
+           "pdfs_named": 0, "pdfs_intact": 0, "pdfs_copied": 0, "pdfs_repaired": 0, "bytes": 0, "missing": 0}
+    await _walk(await references(), True, out)
+    check = {k: 0 for k in out}
+    out["unresolved"] = await _walk(await references(), False, check)
+    out["certified"] = out["unresolved"] == 0
+    await db.migrations.update_one({"id": ROLLBACK}, {"$set": {
+        "certified": out["certified"], "counts": out, "by": by, "at": now_utc()}}, upsert=True)
+    if not out["certified"]:
+        logger.error("R2 back: %d referenced files not intact in Postgres (%d in neither store): keep R2 switched on "
+                     "and its settings set; run this again", out["unresolved"], out["missing"])
     return out

@@ -483,18 +483,20 @@ def test_the_drop_waits_for_the_sweep_lock_and_resumes_after_a_stop(fake, monkey
 
 @needs_db
 def test_the_way_back_brings_every_named_file_into_postgres_and_fails_closed(fake, monkeypatch):
-    """#593 review: the reverse of the drop (scripts/r2_back_to_postgres.py) refuses until MEDIA_STORE=postgres, then
-    brings back what is named, not what R2 happens to hold: every blob a manifest names, every stored PDF live and in
-    the trash. A PDF made in R2 and then trashed comes back into its trash entry, so restored after R2 is switched off
-    it opens from Postgres alone. A damaged Postgres copy is replaced from R2. A file in neither store intact (never
-    there, or changed in R2) is never written and fails the run closed: counted, logged, and the script exits 1."""
+    """#593 review: the reverse of the drop (scripts/r2_back_to_postgres.py) refuses until MEDIA_STORE=postgres and the
+    operator states no server writes to R2 any more, then brings back what is named, not what R2 happens to hold:
+    every blob a manifest names, every stored PDF live and in the trash. A PDF made in R2 and then trashed comes back
+    into its trash entry, so restored after R2 is switched off it opens from Postgres alone. A damaged Postgres copy
+    is replaced from R2. A file in neither store intact (never there, changed in R2, a damaged Postgres blob with no
+    R2 copy, a live PDF with no inline copy) is never written and fails the run closed: counted, logged, not
+    certified, recorded, and the script exits 1. With those references gone, the next run certifies and exits 0."""
     import sys
     import trash
     from test_api_core import run
     from core import r2, storage
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
     import r2_back_to_postgres
-    pdf, trashed_pdf = _pdf("back"), _pdf("made in R2, then trashed")
+    pdf, trashed_pdf, lost_pdf = _pdf("back"), _pdf("made in R2, then trashed"), _pdf("never stored")
     sha, tsha = hashlib.sha256(pdf).hexdigest(), hashlib.sha256(trashed_pdf).hexdigest()
 
     def row(row_id, sub, digest, size, stored):
@@ -504,8 +506,8 @@ def test_the_way_back_brings_every_named_file_into_postgres_and_fails_closed(fak
     async def scenario(api, tokens, db):
         pg, store = storage.PostgresBlobs(), storage.r2_store("photos")
         # 0, 1: copied and dropped (R2 only); 2: copied, dropped, then changed in R2; 3: named, in neither store;
-        # 4: in R2, and a damaged copy in Postgres.
-        blobs = [_blob(n) for n in range(30, 35)]
+        # 4: in R2, and a damaged copy in Postgres; 5: a damaged copy in Postgres, none in R2.
+        blobs = [_blob(n) for n in range(30, 36)]
         for key, data in blobs[:3]:
             await pg.put(key, data, "image/jpeg")
         await db.submission_media.insert_one({"id": "car-y", "photos": {"slots": {
@@ -520,30 +522,115 @@ def test_the_way_back_brings_every_named_file_into_postgres_and_fails_closed(fak
         entry = await trash.move_to_trash(db, "submissions", {"id": "sub-b"}, label="sub-b", reason="test",
                                           related=[("stored_documents", {"submission_id": "sub-b"})])
         await store.put(blobs[4][0], blobs[4][1], "image/jpeg")
-        await pg._c.update_one({"id": blobs[4][0]}, {"$set": {"type": "image/jpeg", "size": 6,
-                                                              "data": base64.b64encode(b"broken").decode()}}, upsert=True)
-        refused = await _refused(r2.back_to_postgres())
+        for key, _ in blobs[4:]:
+            await pg._c.update_one({"id": key}, {"$set": {"type": "image/jpeg", "size": 6,
+                                                          "data": base64.b64encode(b"broken").decode()}}, upsert=True)
+        await db.stored_documents.insert_one(row("sd-m", "car-y", hashlib.sha256(lost_pdf).hexdigest(),
+                                                 len(lost_pdf), {}))  # a live PDF with no copy anywhere
+        refused = [await _refused(r2.back_to_postgres(drained=True))]  # still MEDIA_STORE=r2
         monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
+        refused.append(await _refused(r2.back_to_postgres()))  # not stated drained
         await store.put(blobs[2][0], b"changed in R2", "image/jpeg")
-        first = await r2.back_to_postgres()
-        code = await r2_back_to_postgres.main()  # the two lost files: still exit 1
+        first = await r2.back_to_postgres(drained=True)
+        record = await db.migrations.find_one({"id": r2.ROLLBACK}, {"_id": 0})
+        codes = [await r2_back_to_postgres.main([]), await r2_back_to_postgres.main(["--r2-servers-drained"])]
         in_pg = await pg.get_many(k for k, _ in blobs)
         live = await db.stored_documents.find_one({"id": "sd-2"}, {"_id": 0, "stored": 1})
+        # The lost references dealt with (the photos dropped from the car, the PDF row deleted): certified, exit 0.
+        await db.submission_media.update_one({"id": "car-y"}, {"$unset": {f"photos.slots.{i}": "" for i in (2, 3, 5)}})
+        await db.stored_documents.delete_one({"id": "sd-m"})
+        codes.append(await r2_back_to_postgres.main(["--r2-servers-drained"]))
+        certified = await db.migrations.find_one({"id": r2.ROLLBACK}, {"_id": 0})
         monkeypatch.delenv("R2_ENDPOINT")  # R2 switched off
         monkeypatch.setattr(storage, "_R2", {})
         await trash.restore(db, entry["id"])
         restored = await db.stored_documents.find_one({"id": "sd-t"}, {"_id": 0, "stored": 1})
-        return dropped, refused, first, code, in_pg, live, restored, await storage.load_pdf(restored["stored"]), blobs
+        return (dropped, refused, first, record, codes, in_pg, live, certified, restored,
+                await storage.load_pdf(restored["stored"]), blobs)
 
-    dropped, refused, first, code, in_pg, live, restored, restored_pdf, blobs = run(monkeypatch, scenario)
+    (dropped, refused, first, record, codes, in_pg, live, certified, restored, restored_pdf,
+     blobs) = run(monkeypatch, scenario)
     assert dropped["photo_blobs_deleted"] == 3 and dropped["pdfs_moved"] == 1
-    assert "MEDIA_STORE=postgres" in refused
+    assert "MEDIA_STORE=postgres" in refused[0] and "--r2-servers-drained" in refused[1]
     assert (first["photos_copied"], first["photos_repaired"], first["pdfs_copied"]) == (2, 1, 2)
-    assert first["missing"] == 2 and first["unresolved"] == 2 and code == 1  # fails closed, never "all done"
-    assert in_pg == {k: (d, "image/jpeg") for k, d in (blobs[0], blobs[1], blobs[4])}
+    assert first["missing"] == 4 and first["unresolved"] == 4 and first["certified"] is False  # fails closed
+    assert record["certified"] is False and record["counts"]["unresolved"] == 4
+    assert codes == [1, 1, 0]  # not stated drained; not certified; certified
+    assert certified["certified"] is True and certified["counts"]["unresolved"] == 0
+    assert in_pg == {k: (d, "image/jpeg") for k, d in (blobs[0], blobs[1], blobs[4])} | {
+        blobs[5][0]: (b"broken", "image/jpeg")}  # a damaged copy with nothing better is left as it is, and counted
     assert live["stored"] == {"pdf_b64": base64.b64encode(pdf).decode()}
     assert set(restored["stored"]) == {"pdf_b64"}  # the trashed PDF, restored with R2 off, opens from Postgres
     assert restored_pdf == trashed_pdf
+
+
+@needs_db
+def test_the_certification_snapshot_is_ordered_with_trash_moves_and_restores(fake, monkeypatch):
+    """#593 review: the references the way back certifies are read in one transaction holding the transfer locks, so
+    a trash move or restore paused mid-way makes the snapshot wait, and each reference is then seen exactly once (live
+    or in the trash), never between the two reads. A restore after the snapshot, before the check, fails the
+    certification closed (the entry it read is gone), and the next run certifies."""
+    import docstore
+    import trash
+    from test_api_core import run
+    from core import r2, storage
+    monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
+    pdf = _pdf("moving")
+    sha = hashlib.sha256(pdf).hexdigest()
+
+    async def scenario(api, tokens, db):
+        await db.stored_documents.insert_one({"id": "sd-9", "submission_id": "sub-b", "kind": "valuation",
+                                              "audience": "owner", "version": 1, "sha256": sha, "size_bytes": len(pdf),
+                                              "stored": {"pdf_b64": base64.b64encode(pdf).decode()}})
+        await db.submission_media.update_one({"id": "sub-b"}, {"$set": {"updated_at": "now"}}, upsert=True)
+        reached, release, pausing = asyncio.Event(), asyncio.Event(), [True]
+        real_insert, real_delete = docstore.Collection.insert_many, docstore.Collection.delete_many
+
+        async def paused(real, self, *a, **kw):
+            if pausing[0] and self.name == "stored_documents":  # mid-transfer: written or removed, not committed
+                reached.set()
+                await release.wait()
+            return await real(self, *a, **kw)
+        monkeypatch.setattr(docstore.Collection, "insert_many", lambda self, *a, **kw: paused(real_insert, self, *a, **kw))
+        monkeypatch.setattr(docstore.Collection, "delete_many", lambda self, *a, **kw: paused(real_delete, self, *a, **kw))
+
+        async def during(transfer):
+            reached.clear()
+            release.clear()
+            moving = asyncio.ensure_future(transfer)
+            await reached.wait()
+            snapping = asyncio.ensure_future(r2.references())
+            await asyncio.sleep(0.5)
+            waited = not snapping.done()
+            release.set()
+            result, (_, live, entries) = await moving, await snapping
+            return waited, "sd-9" in {i for i, _ in live}, result["id"] in entries, result
+
+        moved = await during(trash.move_to_trash(db, "submissions", {"id": "sub-b"}, label="sub-b", reason="test",
+                                                 related=[("stored_documents", {"submission_id": "sub-b"})]))
+        restored = await during(trash.restore(db, moved[3]["id"]))
+        pausing[0] = False
+        again = await trash.move_to_trash(db, "submissions", {"id": "sub-b"}, label="sub-b", reason="test",
+                                          related=[("stored_documents", {"submission_id": "sub-b"})])
+        real_references, calls = r2.references, []
+
+        async def restore_after_snapshot():
+            snapshot = await real_references()
+            calls.append(1)
+            if len(calls) == 2:  # the certification's snapshot taken; the entry restored before it is checked
+                await trash.restore(db, again["id"])
+            return snapshot
+        monkeypatch.setattr(r2, "references", restore_after_snapshot)
+        raced = await r2.back_to_postgres(drained=True)
+        monkeypatch.setattr(r2, "references", real_references)
+        settled = await r2.back_to_postgres(drained=True)
+        return moved[:3], restored[:3], raced, settled
+
+    moved, restored, raced, settled = run(monkeypatch, scenario)
+    assert moved == (True, False, True)  # waited; then the PDF seen in the trash only
+    assert restored == (True, True, False)  # waited; then seen live only
+    assert raced["certified"] is False and raced["unresolved"] >= 1 and raced["missing"] == 0
+    assert settled["certified"] is True and settled["unresolved"] == 0
 
 
 @needs_db
