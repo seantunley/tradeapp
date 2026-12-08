@@ -24,10 +24,17 @@ def test_the_sweep_keeps_what_drafts_ads_and_recon_lines_name(monkeypatch):
         await trash.move_to_trash(db, "advertising_slots", {"slot_number": 2}, label="ad 2", reason="test")
         await db.submission_media.insert_one({"id": "car-r", "reconditioning_items": {"lines": [{"photos": [entry("recon")]}]}})
         swept = await photo_store.sweep()
-        return swept, await BLOBS.keys(), keys
+        # R2's way back certifies every reference through the same helpers (#593): live, and each trash entry's
+        from core import r2
+        live, _pdfs, entries = await r2.references()
+        trashed = set()
+        for entry_id in entries:
+            trashed |= photo_store._bundle_keys(await db.trash.find_one({"id": entry_id}, {"_id": 0, "bundle": 1}))
+        return swept, await BLOBS.keys(), keys, live | trashed
 
-    swept, left, keys = run(monkeypatch, scenario)
-    assert swept == 2 and left == {keys[n] for n in ("draft", "trashed-draft", "ad", "trashed-ad", "recon")}
+    swept, left, keys, certified = run(monkeypatch, scenario)
+    kept = {keys[n] for n in ("draft", "trashed-draft", "ad", "trashed-ad", "recon")}
+    assert swept == 2 and left == kept and certified == kept
 
 
 def test_stage_two_writers_wait_for_a_cutover_recorded_by_a_build_whose_sweep_knows_them(monkeypatch):

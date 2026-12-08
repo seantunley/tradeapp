@@ -5,6 +5,9 @@ record. Cutover and rollback (see PR #552):
 1. Pause the move: unset PHOTOS_OFF_RECORD (this build then keeps photos on records for every new write, and the
    start-up move doesn't run) and let the deploy finish, so only this build runs.
 2. Run, with this build:  cd backend && PYTHONPATH=. python scripts/photos_back_on_records.py
+   Pause writers while it runs (submissions, drafts, ad slots, and moves into and out of the trash): it puts back
+   recon line photos, drafts' photos and ad images too (#590-#592), and drops their references, so no sweep from an
+   older build can leave one dangling.
 3. Only if it exits 0: deploy the older build.
 """
 import asyncio
@@ -20,8 +23,9 @@ async def main() -> int:
     from services import cartrust_files
     await cartrust_files.withdraw_cutover()  # #588: nor writes supplier PDFs off the records
     result = await photo_store.restore_inline()
-    print(f"photos restored on {result['restored']} records, {result['trash']} trash entries and {result['drafts']} "
-          f"drafts; supplier PDFs on {result['cartrust']}")
+    print(f"photos restored on {result['restored']} records ({result['recon']} with recon lines), {result['trash']} trash"
+          f" entries, {result['drafts']} drafts and {result['ads']} ad slots; supplier PDFs on "
+          f"{result['cartrust']}")
     people = await user_photos.restore_inline()  # people's profile and cover pictures (#585)
     print(f"pictures restored on {people['restored']} user records and {people['trash']} trash entries")
     result = {k: result[k] + people[k] for k in ("failed", "uncovered")}
