@@ -79,6 +79,26 @@ describe("redesigned sign-in", () => {
     expect(mockAuth.login).toHaveBeenCalledTimes(2);
   });
 
+  test("the error clears as soon as the dealer retypes (#401), and the fields are named by their labels (#392)", async () => {
+    await render(<SignInRedesign />);
+    expect(screen.getByLabelText("Email")).toBe(screen.getByTestId("login-email-input"));
+    expect(screen.getByLabelText("Password")).toBe(screen.getByTestId("login-password-input"));
+    await act(async () => { enter(); }); // nothing typed yet
+    expect(screen.getByTestId("login-error")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("login-email-input"), "d");
+    expect(screen.queryByTestId("login-error")).toBeNull();
+    await act(async () => { enter(); });
+    expect(screen.getByTestId("login-error")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("login-password-input"), "x");
+    expect(screen.queryByTestId("login-error")).toBeNull();
+  });
+
+  test("password managers get the username and current-password hints (#393)", async () => {
+    await render(<SignInRedesign />);
+    expect(screen.getByTestId("login-email-input").props.autoComplete).toBe("username");
+    expect(screen.getByTestId("login-password-input").props.autoComplete).toBe("current-password");
+  });
+
   test("a password that needs a code still shows the code step", async () => {
     const finish = pendingLogin({ method: "totp", ticket: "t1" });
     await fill();
