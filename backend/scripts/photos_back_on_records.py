@@ -20,8 +20,8 @@ async def main() -> int:
     from services import cartrust_files
     await cartrust_files.withdraw_cutover()  # #588: nor writes supplier PDFs off the records
     result = await photo_store.restore_inline()
-    print(f"photos restored on {result['restored']} records and {result['trash']} trash entries; supplier PDFs on "
-          f"{result['cartrust']}")
+    print(f"photos restored on {result['restored']} records, {result['trash']} trash entries and {result['drafts']} "
+          f"drafts; supplier PDFs on {result['cartrust']}")
     people = await user_photos.restore_inline()  # people's profile and cover pictures (#585)
     print(f"pictures restored on {people['restored']} user records and {people['trash']} trash entries")
     result = {k: result[k] + people[k] for k in ("failed", "uncovered")}

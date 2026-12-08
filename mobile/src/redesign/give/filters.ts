@@ -69,11 +69,43 @@ export const filtersOn = (f: Filters) =>
 /** A car whose owner declined this dealer's cover: back in Waiting to give another price, listed first (#460). */
 const redo = (c: GiveCar) => (c.my_cover?.status === "declined" ? 1 : 0);
 
-export function browse(cars: GiveCar[], f: Filters, sort: "new" | "km", lastVisit: string | null | undefined) {
-  const res = cars.filter((c) => matches(c, f, lastVisit)).sort((a, b) => redo(b) - redo(a) || (sort === "km"
-    ? (a.mileage ?? 0) - (b.mileage ?? 0)
-    : Date.parse(b.created_at || "") - Date.parse(a.created_at || "")));
+export function browse(cars: GiveCar[], f: Filters, lastVisit: string | null | undefined) {
+  const res = cars.filter((c) => matches(c, f, lastVisit))
+    .sort((a, b) => redo(b) - redo(a) || Date.parse(b.created_at || "") - Date.parse(a.created_at || ""));
   return { res, fresh: res.filter((c) => isNew(c, lastVisit)), older: res.filter((c) => !isNew(c, lastVisit)) };
+}
+
+/** The desktop table's sortable columns (prototype GCOLS) and the sort a column head sets: 1 ascending, -1 descending. */
+export type GiveSortKey = "car" | "prov" | "km" | "trade" | "retail" | "covers" | "left";
+export type GiveSort = { key: GiveSortKey; dir: 1 | -1 };
+/** The prototype's first sort: the car leaving the live feed soonest at the top. */
+export const FIRST_SORT: GiveSort = { key: "left", dir: 1 };
+
+/** A column head pressed (prototype `gsort`): the same column again turns the order round; another starts ascending. */
+export const nextSort = (s: GiveSort, key: GiveSortKey): GiveSort => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 });
+
+const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string): string | number | null => {
+  switch (key) {
+    case "car": return title(c).toLowerCase();
+    case "prov": return c.dealership_province || null;
+    case "km": return c.mileage ?? null;
+    case "trade": return c.tu_values_trade ?? null;
+    case "retail": return c.tu_values_retail ?? null;
+    case "covers": return c.open_cover_count ?? null;
+    case "left": { const t = c.open_until ? Date.parse(c.open_until) : NaN; return Number.isNaN(t) ? null : t; }
+  }
+};
+
+/** The rows in a column's order. A car without the value (no trade value, out of the feed) goes last either way;
+ * ties keep the list's own order (declined-and-back first, then newest). */
+export function sortGive(rows: GiveCar[], s: GiveSort, title: (c: GiveCar) => string): GiveCar[] {
+  return rows.map((c, i) => ({ c, i, v: sortValue(c, s.key, title) }))
+    .sort((a, b) => {
+      if (a.v == null || b.v == null) return a.v == null && b.v == null ? a.i - b.i : a.v == null ? 1 : -1;
+      const d = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+      return d * s.dir || a.i - b.i;
+    })
+    .map((x) => x.c);
 }
 
 /** Makes in this tab, with how many cars each would show under the other filters. */

@@ -6,6 +6,7 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
+import { extrasText, panelsText } from "@/src/features/submit/options";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono } from "../fonts";
 import { TransUnionLogo } from "../TransUnionLogo";
@@ -58,7 +59,7 @@ export function MileageIndicator({ sub }: { sub: any }) {
   const fr = Math.min(1, Math.max(0, ((sub?.mileage ?? 0) - ex[bi]) / (ex[bi + 1] - ex[bi] || 1)));
   const group = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
   return (
-    <Section title="Mileage indicator" right={
+    <Section title="Mileage" right={
       <View style={[s.bandTag, { backgroundColor: t.mileage[bi] }]}><Text style={[body(600), { fontSize: 12, color: "#0A0A0A" }]}>{BAND_LABELS[bi]}</Text></View>}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
         <Text style={[heading(600), { fontSize: 40, lineHeight: 39, color: t.text, fontVariant: ["tabular-nums"] }]}>{group(sub?.mileage ?? 0)}</Text>
@@ -110,10 +111,11 @@ export function ConditionService({ sub }: { sub: any }) {
       </View>
       <View style={{ marginTop: 10 }}>
         {[["Service history", serviceLabel(sub) ?? "—"], ["Last service", sub?.last_service_date ? dayMonth(sub.last_service_date) : "—"],
-          ["Warranty · plans", plans.join(" · ")]].map(([k, v]) => (
+          ["Warranty · plans", plans.join(" · ")],
+          ["Extras fitted", extrasText(sub) || "—"], ["Body panels", panelsText(sub) || "—"]].map(([k, v]) => ( // #631
           <View key={k} style={[s.kv, { borderBottomColor: t.divider }]}>
             <Text style={[body(400), s.l13, { color: t.muted }]}>{k}</Text>
-            <Text style={[body(500), s.l13, { color: t.text, textAlign: "right" }]}>{v}</Text>
+            <Text style={[body(500), s.l13, { color: t.text, textAlign: "right", flexShrink: 1 }]}>{v}</Text>
           </View>
         ))}
       </View>
@@ -204,7 +206,7 @@ export function TuValues({ sub }: { sub: any }) {
   );
 }
 
-const LOGOS: Record<string, number> = {
+export const LOGOS: Record<string, number> = {
   autotrader: require("@/assets/images/logos/autotrader.png"),
   webuycars: require("@/assets/images/logos/webuycars.png"),
   carscoza: require("@/assets/images/logos/carscoza.png"),

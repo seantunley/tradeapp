@@ -548,6 +548,8 @@ async def seed_data():
     register_job(market_listings.JOB, market_listings.start(_BACKGROUND_TASKS))
     from routes import cartrust_reports as _cartrust_reports  # the weekly check of stored ownership reports (#572)
     _cartrust_reports.start_report_check(_BACKGROUND_TASKS)  # registered by job_loop.start
+    from routes import report_ai as _report_ai  # an ownership report's tyre estimate and recall check (#633)
+    _report_ai.start(_BACKGROUND_TASKS)  # registered by job_loop.start
 
     _report_configuration()
 

@@ -1,4 +1,4 @@
-/** Step 3 Condition & photos (app.js vSubmit step 3): Overall, the four areas, the six photos, paint work and accident damage. */
+/** Step 3 Condition & photos (app.js vSubmit step 3): Overall, the four areas, the six photos, paint work, accident damage and body panels. */
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -9,6 +9,7 @@ import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { C, radius, useDesk } from "../tokens";
 import { Box, Grid, Pill, PillRow, Pills } from "./controls";
+import { PanelMap } from "./PanelMap";
 import { AREAS, type Area, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "./model";
 
 /** The design's photo names ("Driver's side"), keyed as the form stores them. */
@@ -106,6 +107,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
               </PillRow>
             </Box>
           ) : null}
+          <PanelMap vm={vm} desk={desk} />
         </>
       )}
     </View>

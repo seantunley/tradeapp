@@ -202,6 +202,10 @@ export type Submission = {
   paint_quality?: string | null;
   accident_damage: boolean;
   accident_damage_types?: string[];
+  /** Submit's Extras fitted and Body panels (#631); missing on cars from before. */
+  extras_fitted?: string[];
+  extras_other?: string | null;
+  marked_panels?: { panel: string; state: string | null; microns: number | null }[];
   reconditioning_items?: ReconItem[];
   reconditioning_total_zar?: number;
   colour: string;

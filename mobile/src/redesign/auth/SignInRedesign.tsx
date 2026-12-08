@@ -18,8 +18,8 @@ import { Btn, Field, PasswordField } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
 import { SecondStepRedesign } from "./SecondStepRedesign";
 
-/** The app's own dealership photo: the prototype's stock photos don't ship (its ASSETS.md). */
-export const SIGN_IN_PHOTO = require("@/assets/brands/hero_lifestyle.jpg");
+/** The prototype's sign-in photo (app.js vSignin: hilux), sized for the web (#622). */
+export const SIGN_IN_PHOTO = require("@/assets/images/stock/hilux-white.jpg");
 
 function useSignIn() {
   const { login, passkeyLogin, notice } = useAuth();
@@ -96,12 +96,12 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
         <Btn block icon="key" label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} testID="login-passkey-button" />
       ) : null}
       <View style={s.links}>
-        <TextLink label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
-        <TextLink label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
+        <TextLink label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" style={s.link} />
+        <TextLink label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" style={s.link} />
       </View>
       <View style={s.links}>
-        <TextLink label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" />
-        <TextLink label="Why TradeAPP" onPress={() => x.router.push("/why" as never)} testID="login-why-link" />
+        <TextLink label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" style={s.link} />
+        <TextLink label="Why TradeAPP" onPress={() => x.router.push("/why" as never)} testID="login-why-link" style={s.link} />
       </View>
     </FormTag>
   );
@@ -112,11 +112,10 @@ function Photo({ desk }: { desk: boolean }) {
   const { height } = useWindowDimensions();
   return (
     <View style={[s.photo, desk ? { flex: 1 } : { height: Math.max(280, height * 0.42) }]}>
-      {/* Anchored right, full height: the people are on the photo's right; its left is dark showroom. */}
-      <Image source={SIGN_IN_PHOTO} style={s.img} resizeMode="cover" accessibilityIgnoresInvertColors />
+      <Image source={SIGN_IN_PHOTO} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
       <View style={[s.brand, desk ? { left: 40, bottom: 40, right: 40 } : { left: 22, bottom: 18, right: 22 }]}>
-        <Logo height={26} />
+        <Logo height={40} />
         <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : TYPE.displayMd, { color: C.white, marginTop: 10 }]}>{"Get cover.\nGive cover."}</Text>
       </View>
     </View>
@@ -153,12 +152,14 @@ const s = StyleSheet.create({
   si: { flexGrow: 1, backgroundColor: C.void },
   siDesk: { flexDirection: "row" },
   photo: { overflow: "hidden", backgroundColor: C.slate },
-  img: { position: "absolute", top: 0, bottom: 0, right: 0, height: "100%", aspectRatio: 1376 / 768 },
   scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
+  // `.photo` (center/cover): a bundled photo carries its own size, so the box is pinned to the block's, centred crop.
+  fill: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   brand: { position: "absolute", alignItems: "flex-start" },
   formDesk: { flex: 1, justifyContent: "center", paddingVertical: 40, paddingHorizontal: 56 },
   formPhone: { padding: 22 },
   col: { width: "100%", gap: 14 },
   colDesk: { maxWidth: 400 },
   links: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", columnGap: 16 },
+  link: { marginVertical: 0 }, // `.link` keeps its 10px padding in the layout (44 tall), as the prototype's links do
 });

@@ -17,7 +17,8 @@ of range, which is how an account or ID number under a known key is refused. Rep
 
 Free text is refused unless classified here:
   * Dealer-typed fields are shown only as the app's fixed choices (service history, paint quality, windscreen,
-    accident types, reconditioning categories); anything else typed into them is dropped.
+    accident types, reconditioning categories, extras fitted, marked panels); anything else typed into them is
+    dropped. Two short one-line labels are typed: a reconditioning line's area and other extras (#211, #631).
   * Narrative is allowed only from TradeAPP's own AI write-ups (market analysis, tyre estimate, vehicle insights),
     stamped with a verified prompt version (VERIFIED_PROMPTS; any other, or none, shows only its typed numbers),
     whose prompts
@@ -43,6 +44,8 @@ import io
 import re
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
+
+from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, PANEL_STATES, PANELS
 
 BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
 PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
@@ -265,7 +268,11 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # 82b364f9c21e38ee: vehicle-only-7 (#537); the hash now also covers _prompt_inputs and the _PROMPT_INPUTS lists.
 # 4e1d8c79abd5b449: vehicle-only-8 (#122, #371) on main's vehicle-only-7 (#537): the market estimate's honest prompt,
 # its field list in _PROMPT_INPUTS, and its advert lines (live_listings_lines, now in the hash too).
-AI_PROMPT_SOURCE = "4e1d8c79abd5b449"
+# 10f744c9cb1325ca: #634 puts the tyre estimate and vehicle insights behind one claim per car and result
+# (_one_at_a_time); their prompts are now built in _tyre_estimate / _vehicle_insights, which the hash now covers too.
+# Checked: those add only the ownership report job's guard (who may act, read again) and its save fence; the prompts
+# and the vehicle data they carry are unchanged, so vehicle-only-8 still describes them.
+AI_PROMPT_SOURCE = "10f744c9cb1325ca"
 # Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
 # searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
 # (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).
@@ -351,6 +358,11 @@ _SUBMISSION = _obj(
     # Give cover (#211): body type and the dealership's province are fixed choices; when the car stops taking covers
     body_type=_enum(*BODY_TYPES), dealership_province=_enum(*PROVINCES), open_until=_date,
     overall_condition=_enum("Excellent", "Very good", "Good", "Fair"),
+    # Submit's Extras fitted and Body panels (#631): the app's fixed choices, and other extras as one short line
+    # (typed, like a recon line's area)
+    extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
+    marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX)),
+                        len(PANELS)),
     # who submitted it (SD-7)
     company_name=_label(80), dealer_first_name=_label(60), dealer_name=_label(80), submitted_by_name=_label(80),
     submitted_by_job_title=_label(60), submitter_profile_pic=_image, submitter_cover_photo=_image,
@@ -470,7 +482,20 @@ def service_history_view(result: Any) -> Optional[dict]:
     return out
 
 
-_RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view}
+def _spec_view(result: Any) -> Optional[dict]:
+    """An OEM spec decode for a dealer (#623 review): the car's factory details and the option count only. Never who
+    supplied it (provider, source), the option list (it is in TradeAPP's PDF), the raw record or request counts."""
+    out = _OPTIONS(result)
+    if out is None:
+        return None
+    for k in ("provider", "source", "options", "option_counts", "headunit", "status", "vin"):
+        out.pop(k, None)
+    return out
+
+
+# Every report type a dealer may order has an allowlisted result (#623 review); a type not listed here gets none.
+_RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view,
+                 "vin_history": _CLAIMS, "outvin": _spec_view, "porsche_vin": _VIN_DECODE, "ferrari_vin": _VIN_DECODE}
 
 
 # Why a VIN report failed, as a dealer reads it (#509). The stored reason picks the message; a supplier's own words
@@ -496,17 +521,15 @@ def failed_message(row: Any) -> Optional[str]:
 
 
 def vin_order_view(row: Any) -> Any:
-    """A VIN report order as a dealer may see it. Ownership report and Service History orders are cut to
-    _VIN_ORDER with an allowlisted result; other report types are returned as they are (their result is what the
-    app shows). A failed order's error is always the plain message (#509), never the stored text."""
+    """A VIN report order as a dealer may see it: every order is cut to _VIN_ORDER, and its result goes through its
+    report type's allowlist (none for a type without one, #623 review). A failed order's error is always the plain
+    message (#509), never the stored text."""
     if not isinstance(row, dict):
         return row
     view = _RESULT_VIEWS.get(row.get("report_type"))
     failed = failed_message(row)
-    if view is None:
-        return {**row, "error": failed} if failed else row
     out = _VIN_ORDER(row) or {}
-    out["result_data"] = view(row.get("result_data"))
+    out["result_data"] = view(row.get("result_data")) if view else None
     if failed:
         out["error"] = failed
     return out

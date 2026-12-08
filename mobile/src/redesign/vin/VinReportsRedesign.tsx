@@ -1,23 +1,28 @@
 /**
  * VIN reports (Car Feed #482, prototype `#vin`: app.js vVin, desktop.css `.vin-two`). Desktop: the reports table with
  * its search beside the New VIN report form (400 wide), filling the window. Phone: title, search, the reports as
- * cards, then the form. Reports are the dealer's own orders; a missing field is said under that field only.
+ * cards, then the form. Reports are the dealer's own orders; a missing field is said under that field only. A report
+ * opens in the report sheet (app.js `reportSheet`, #623), from its row or from a link to the order (`?orderId=`).
  */
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { heading, TYPE } from "../fonts";
+import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Columns, Main, Page, PageHead, Rail } from "../Page";
 import { Select } from "../submit/controls";
 import { DTable, type Col } from "../Table";
 import { C, radius, railWidth, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Tag } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
-import { GAP_FIELD, matching, statusOf, type Order } from "./model";
+import { GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
 import { useVinReports, type VinReports } from "./useVinReports";
+import { apiFetch } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
+import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { withoutSource } from "@/src/utils/dataSources";
+import { Sheet } from "../Sheet";
 
 const SUB = "Accident & claim history, ownership and spec reports, linked to the VIN.";
 const sand = [TYPE.textSm, { color: C.sand }];
@@ -25,13 +30,110 @@ const sand = [TYPE.textSm, { color: C.sand }];
 const reportOf = (o: Order) => o.report_label || o.report_type || "Report";
 const failText = (o: Order) => (o.status === "failed" && o.error ? withoutSource(o.error, "The report couldn't be completed.") : null);
 
+/** A ready report's button: as in the prototype (`viewreport`), it opens the report sheet, which has the PDF. */
 function Pdf({ o, v }: { o: Order; v: VinReports }) {
   if (o.status !== "completed") return null;
-  return <Btn small label="Download PDF" onPress={() => v.download(o)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`Download the ${reportOf(o)} PDF for ${o.vin ?? "this VIN"}`} />;
+  return <Btn small label="Download PDF" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`Download PDF: ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
+}
+
+const GONE = "This report isn't available.";
+type OrderView = Order & { result_data?: unknown };
+
+/** One opening of the sheet: the order asked for, a number that is new for every opening (a new order, or the same one
+ * again after a close), and whether it is still open (closing keeps what it showed while it slides away). */
+type Opening = { id: string | null; n: number; open: boolean };
+
+/** The order read for one opening (a stored record: never a supplier call). Nothing from an earlier opening is used. */
+function useOrder(op: Opening) {
+  const [got, setGot] = useState<{ n: number; order?: OrderView; error?: string } | null>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!op.open || !op.id) return;
+    const c = new AbortController();
+    const n = op.n;
+    apiFetch(`/api/vin-reports/${encodeURIComponent(op.id)}`, { signal: c.signal })
+      .then((r: any) => !c.signal.aborted && setGot(r?.order ? { n, order: r.order } : { n, error: GONE }))
+      .catch((e: any) => !c.signal.aborted && setGot({ n, error: e?.status === 403 || e?.status === 404 ? GONE : "Couldn't open this report." }));
+    return () => c.abort();
+  }, [op.open, op.id, op.n, tries]);
+  const now = got?.n === op.n ? got : null;
+  return { order: now?.order ?? null, error: now?.error ?? null, retry: () => { setGot(null); setTries((t) => t + 1); } };
+}
+
+/** The report sheet (prototype `reportSheet`): the report's name, the car and VIN, its lines on hairlines, then the PDF
+ * and Close (desktop: Close, then the PDF, on the right). A processing or failed order says so instead. Each opening
+ * starts empty and reads the order again; a refused or missing order shows nothing of it, not even the list's row. */
+function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
+  const desk = useDesk();
+  const [op, setOp] = useState<Opening>({ id: null, n: 0, open: false });
+  // Adjusted while rendering, so no frame ever shows an earlier opening's report or its Download.
+  if (id && (!op.open || op.id !== id)) setOp({ id, n: op.n + 1, open: true });
+  else if (!id && op.open) setOp({ ...op, open: false });
+  const { order, error, retry } = useOrder(op);
+  const [busyN, setBusyN] = useState(-1);
+  const flight = useRef<AbortController | null>(null);
+  // A close, a new opening or leaving the screen drops a PDF still on its way (nothing is saved or shared late).
+  useEffect(() => () => { flight.current?.abort(); flight.current = null; }, [op.open, op.n]);
+  const known = order ?? (error ? null : v.orders.find((o) => o.id === op.id) ?? null);
+  const ready = op.open && order?.status === "completed";
+  const lines = order?.status === "completed" ? reportLines(order) : null;
+  const busy = busyN === op.n;
+  const pdf = () => {
+    if (!order || !ready || flight.current) return; // one at a time
+    const mine = op.n;
+    const ctrl = new AbortController();
+    flight.current = ctrl;
+    setBusyN(mine);
+    openVinReportPdf(order, "download", { signal: ctrl.signal })
+      .catch((e) => { if (!ctrl.signal.aborted) toast.error("Couldn't open the report PDF", e); })
+      .finally(() => {
+        if (flight.current === ctrl) flight.current = null;
+        setBusyN((b) => (b === mine ? -1 : b));
+      });
+  };
+  const btn = desk ? { minWidth: 140 } : null;
+  const close = <Btn key="close" block={!desk} style={btn} label="Close" onPress={v.close} testID="vin-sheet-close" />;
+  const get = ready ? <Btn key="pdf" kind="primary" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
+  return (
+    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet"
+      actions={op.open ? (desk ? <>{close}{get}</> : <>{get}{close}</>) : undefined}>
+      <View style={{ gap: 12 }}>
+        {known ? <Text style={[TYPE.textMd, { color: C.sand }]} testID="vin-sheet-car">{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}
+        {error ? (
+          <View style={s.inline}>
+            <Text role="alert" style={[TYPE.textSm, { color: C.sand, flexShrink: 1 }]} testID="vin-sheet-error">{error}</Text>
+            {error === GONE ? null : <Btn small label="Retry" onPress={retry} testID="vin-sheet-retry" />}
+          </View>
+        ) : !order ? (
+          <Text style={sand} testID="vin-sheet-loading">Opening the report…</Text>
+        ) : lines ? (
+          <>
+            {lines.blocks.map((b, i) => (
+              <View key={i} style={{ gap: 4 }}>
+                {b.title ? <Text style={[heading(600), { fontSize: 18, lineHeight: 22, color: C.white }]}>{b.title}</Text> : null}
+                <Rows>{b.rows.map(([k, val], j) => <Row key={j} label={k} value={<Text style={s.val}>{val}</Text>} />)}</Rows>
+              </View>
+            ))}
+            {lines.notes.map((n) => <Text key={n} style={sand}>{n}</Text>)}
+          </>
+        ) : (
+          <Rows>
+            <Row label="Status" value={<Tag {...statusOf(order)} />} />
+            {order.ordered_at ? <Row label="Ordered" value={dayMonthYear(order.ordered_at)} /> : null}
+            {failText(order) ? <Text role="alert" style={[TYPE.textSm, { color: C.red, paddingVertical: 12 }]}>{failText(order)}</Text>
+              : order.status === "failed" || order.status === "expired" ? null
+              : <Text style={[sand, { paddingVertical: 12 }]}>{"It usually arrives within 1–2 minutes. We'll notify you when it's ready."}</Text>}
+          </Rows>
+        )}
+      </View>
+    </Sheet>
+  );
 }
 
 /** `.dtab` columns: Car and VIN, Report (ordered on), Status, Download PDF. */
 const columns = (v: VinReports): Col<Order>[] => [
+  // `.th.dthumb`: an order keeps the make and VIN, not the car's photo, so the slate the prototype shows for a VIN without one.
+  { key: "photo", label: "", width: 72, render: () => <View style={[s.th, { height: 48, borderRadius: 8 }]} /> },
   { key: "car", label: "Car and VIN", flex: 1.3, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{o.make || "Vehicle"}</Text>
@@ -53,6 +155,7 @@ const columns = (v: VinReports): Col<Order>[] => [
 function Card({ o, v, last }: { o: Order; v: VinReports; last: boolean }) {
   return (
     <View style={[s.card, !last && s.line]} testID={`vin-order-${o.id}`}>
+      <View style={[s.th, { height: 56, borderRadius: 12 }]} />
       <View style={s.cardInfo}>
         <Text style={[TYPE.displaySm, { color: C.white }]}>{o.make || "Vehicle"}</Text>
         <Text style={sand}>{[o.vin, reportOf(o), o.ordered_at && dayMonthYear(o.ordered_at)].filter(Boolean).join(" · ")}</Text>
@@ -205,6 +308,7 @@ function Screen() {
           </Main>
           <Rail width={width >= 1200 ? 400 : railWidth(width)}><Form v={v} desk /></Rail>
         </Columns>
+        <ReportSheet id={v.openId} v={v} />
       </Page>
     );
   }
@@ -214,6 +318,7 @@ function Screen() {
       {search}
       <Reports v={v} q={q} desk={false} />
       <Form v={v} desk={false} />
+      <ReportSheet id={v.openId} v={v} />
     </Page>
   );
 }
@@ -221,6 +326,7 @@ function Screen() {
 const s = StyleSheet.create({
   card: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 16 },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
+  th: { width: 72, backgroundColor: C.slate },
   cardInfo: { flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 },
   cardEnd: { flexDirection: "row", alignItems: "center", gap: 8 },
   inline: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -228,4 +334,6 @@ const s = StyleSheet.create({
   chevron: { position: "absolute", right: 14, pointerEvents: "none" },
   /** The table is as tall as its rows, and scrolls them once it reaches the foot of the window (`.vscroll`). */
   hug: { flexGrow: 0, flexBasis: "auto", marginTop: 14 },
+  /** A report line's value: bold white on the right, wrapping under a long label (`.rows b`). */
+  val: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" },
 });

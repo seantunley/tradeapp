@@ -1,4 +1,4 @@
-/** Covers received and accept (redesign #211, screen 04). Only with the redesign on; otherwise the vehicle screen. */
+/** Covers received and accept (redesign #211, screen 04). Dealers always get it (#621); admins the vehicle screen. */
 import React from "react";
 import { ActivityIndicator, Platform, Text, useWindowDimensions, View } from "react-native";
 import { Redirect, useLocalSearchParams } from "expo-router";
@@ -6,11 +6,13 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { CoversDesktop } from "@/src/redesign/covers/CoversDesktop";
 import { CoversMobile } from "@/src/redesign/covers/CoversMobile";
 import { useCoversScreen } from "@/src/redesign/covers/useCoversScreen";
-import { COLUMN, REDESIGN, useTokens } from "@/src/redesign/tokens";
+import { useAuth } from "@/src/context/AuthContext";
+import { COLUMN, useTokens } from "@/src/redesign/tokens";
 
 export default function CoversReceived() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  if (!REDESIGN) return <Redirect href={`/vehicle/${id}` as never} />;
+  const { user } = useAuth();
+  if (user?.role === "admin") return <Redirect href={`/vehicle/${id}` as never} />;
   return <Screen id={id} />;
 }
 

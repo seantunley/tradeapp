@@ -13,7 +13,7 @@ The woff2 files are Google Fonts' latin and latin-ext subsets, unmodified. The O
 
 ## Stock photos (Unsplash License)
 
-All photos are from Unsplash under the [Unsplash License](https://unsplash.com/license): free to use, commercially too, with no permission or attribution required. They are not to be sold unaltered, or compiled into a competing photo service. They are credited anyway, here and on the prototype's Why TradeAPP page. Some photos show a different model from the car named. They stand in for dealer photos and **do not ship in the app**.
+All photos are from Unsplash under the [Unsplash License](https://unsplash.com/license): free to use, commercially too, with no permission or attribution required. They are not to be sold unaltered, or compiled into a competing photo service. They are credited anyway, here and on the prototype's Why TradeAPP page. Some photos show a different model from the car named. They stand in for dealer photos and **do not ship in the app**, except where the app matches a screen that shows them as stock: sign in (`hilux-white`) and Why TradeAPP (`ranger`, `x3`, `polo`, `merc`, `swift`, labelled "Stock photo"), copied to `mobile/assets/images/stock/` at 1400 px wide (#622).
 
 | File | Photographer | Unsplash |
 |---|---|---|

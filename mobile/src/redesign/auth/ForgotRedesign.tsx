@@ -71,7 +71,7 @@ function Forgot() {
                   autoCorrect={false} keyboardType="email-address" autoComplete="email" testID="forgot-email" />
               </Labelled>
               {failure}
-              <Btn kind="primary" label={busy ? "Sending…" : "Send reset link"} onPress={send} disabled={busy} block={!wide} style={wide ? { alignSelf: "flex-start" } : null} testID="forgot-submit" />
+              <Btn kind="primary" label={busy ? "Sending…" : "Send reset link"} onPress={send} disabled={busy} block testID="forgot-submit" />
             </View>
           </View>
         )}
@@ -85,7 +85,7 @@ export function ForgotRedesign() {
 }
 
 const s = StyleSheet.create({
-  page: { paddingTop: 56, paddingBottom: 48, maxWidth: 600 + 2 * LAYOUT.gutterDesk },
+  page: { paddingTop: 56, paddingBottom: 48, maxWidth: 600 }, // `.wrap` max-width 600 with its gutters inside (border-box)
   form: { gap: 14, marginTop: 20 },
   row: { marginTop: 24, flexDirection: "row", gap: 10, flexWrap: "wrap" },
 });
