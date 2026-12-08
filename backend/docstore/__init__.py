@@ -451,6 +451,30 @@ PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_ch
 
 # ----------------------------------------------------------------------------- collection
 
+# Collections whose rows record the transaction that inserted them (column `txid`, set by the database itself), so a
+# reader can take rows in the order their transactions finished, not the order their times say (core/log_scans.py).
+COMMIT_ORDERED = frozenset((AUDIT_COLLECTION, "system_logs"))
+TXID_TRIGGER = "tradeapp_set_txid"  # stamps every inserted row with its transaction, whatever the writer sends
+
+
+async def _txid_stamped(conn, tbl: str) -> bool:
+    """Is every new row of this table stamped with its transaction: the trigger in place and enabled."""
+    return bool(await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass($1) AND tgname = $2 AND tgenabled IN ('O', 'A'))",
+        tbl, TXID_TRIGGER))
+
+
+COMMIT_ORDER_LOCK_TIMEOUT_MS = 5000  # how long adding the txid column may wait for its lock before trying next start
+INDEX_BUILD_LOCK_TIMEOUT_MS = 60000  # how long the background index build may wait for open transactions
+_INDEX_BUILDS: set = set()  # background index builds in progress, kept until they finish
+
+
+async def index_builds_done() -> None:
+    """Wait for background index builds started by this process (tests, and a clean shutdown)."""
+    while _INDEX_BUILDS:
+        await asyncio.gather(*list(_INDEX_BUILDS), return_exceptions=True)
+
+
 class Collection:
     def __init__(self, database: "Database", name: str):
         self.database, self.name = database, name
@@ -486,6 +510,7 @@ class Collection:
                 async with conn.transaction():
                     await conn.execute(UNBOUNDED)
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
+                    existed = await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None
                     await conn.execute(
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
                         "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL)"
@@ -493,6 +518,18 @@ class Collection:
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
+                    if self.name in COMMIT_ORDERED:
+                        await self._add_commit_order(conn, base)
+                        if not existed:  # a new, empty table: its index costs nothing to build here
+                            await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__commit')} ON {self._tbl} "
+                                               "((coalesce(txid, 0)), seq)")
+            if self.name in COMMIT_ORDERED and existed:
+                # An existing table, possibly large and busy: built without blocking writes, in the background, so
+                # first use never waits on it (a concurrent build waits for open transactions; one of those could be
+                # waiting for this table to be ready).
+                task = asyncio.ensure_future(self._add_commit_index(pool))
+                _INDEX_BUILDS.add(task)
+                task.add_done_callback(_INDEX_BUILDS.discard)
             self._ready = True
         if AUDIT_HOOK is not None and self.name != AUDIT_COLLECTION:
             audit = self.database[AUDIT_COLLECTION]
@@ -616,6 +653,117 @@ class Collection:
 
     def find(self, filter=None, projection=None, *, sort=None, skip=0, limit=0, **_ignored):
         return Cursor(self, filter, projection, sort=sort, skip=skip, limit=limit)
+
+    async def _add_commit_order(self, conn, base: str) -> None:
+        """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
+        transaction). Rows from before have none; they sort as 0.
+
+        Safe on a large, busy table, and never fatal:
+        - checked first, so a process that finds it in place takes no lock at all;
+        - added with no default and the default set after, so the table is not rewritten (both are catalogue changes);
+        - under a lock timeout (COMMIT_ORDER_LOCK_TIMEOUT_MS): ALTER TABLE needs an exclusive lock for a moment, and
+          while it waits behind a long transaction every other query on the table waits behind it. If it can't get
+          the lock in time it gives up and the next start tries again;
+        - in a savepoint: if it fails (the lock timeout, or a role that does not own the table, as under #325) the
+          table is still created and used, the failure is logged as an ERROR, and the log scans report that they
+          can't read the table in commit order (committed_after says why).
+        The index is built separately, without blocking writes (_add_commit_index)."""
+        has = await conn.fetchval(
+            "SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a LEFT JOIN pg_attrdef d "
+            "ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = $1::regclass AND a.attname = 'txid' "
+            "AND NOT a.attisdropped", self._tbl)
+        if has is not None and "txid_current" in has and await _txid_stamped(conn, self._tbl):
+            return
+        schema = _ident(self.database._schema)
+        try:
+            async with conn.transaction():  # a savepoint
+                await conn.execute(f"SET LOCAL lock_timeout = {int(COMMIT_ORDER_LOCK_TIMEOUT_MS)}")
+                await conn.execute(f"ALTER TABLE {self._tbl} ADD COLUMN IF NOT EXISTS txid bigint")
+                await conn.execute(f"ALTER TABLE {self._tbl} ALTER COLUMN txid SET DEFAULT txid_current()")
+                # The default can be dropped or overridden by a writer; this cannot be, short of dropping it, and the
+                # reader refuses to read while it is missing (committed_after).
+                await conn.execute(f"CREATE OR REPLACE FUNCTION {schema}.{TXID_TRIGGER}() RETURNS trigger LANGUAGE plpgsql "
+                                   "AS $f$ BEGIN NEW.txid := txid_current(); RETURN NEW; END $f$")
+                await conn.execute(f"DROP TRIGGER IF EXISTS {TXID_TRIGGER} ON {self._tbl}")
+                await conn.execute(f"CREATE TRIGGER {TXID_TRIGGER} BEFORE INSERT ON {self._tbl} FOR EACH ROW "
+                                   f"EXECUTE FUNCTION {schema}.{TXID_TRIGGER}()")
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "docstore: could not add the txid column to %s (it needs the table's owner, and a moment with no long "
+                "transaction on the table). The log scans can't read this table in commit order until it is added; the "
+                "next start tries again.", self.name)
+
+    async def _add_commit_index(self, pool) -> None:
+        """The index the commit-order reader uses, on a table that already existed, built CONCURRENTLY in the
+        background: writes carry on while it is built, and nothing waits for it. A build that failed
+        part-way leaves an invalid index, which is dropped and built again; any failure is logged and retried at the
+        next start (the reader works without the index, more slowly)."""
+        name = _ident(_table_name(self.name)[:40] + "__commit")
+        try:
+            async with _pooled(pool) as conn:
+                state = await conn.fetchval(
+                    "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n "
+                    "ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
+                    self.database._schema, name.strip('"'))
+                if state is True:
+                    return
+                if state is False:
+                    await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {_ident(self.database._schema)}.{name}")
+                if await conn.fetchval("SELECT count(*) FROM pg_attribute WHERE attrelid = $1::regclass AND attname = 'txid' "
+                                       "AND NOT attisdropped", self._tbl):
+                    # bounded: the build waits for transactions older than it, and gives up rather than wait forever
+                    await conn.execute(f"SET lock_timeout = {int(INDEX_BUILD_LOCK_TIMEOUT_MS)}")
+                    try:
+                        await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {self._tbl} ((coalesce(txid, 0)), seq)")
+                    finally:
+                        await conn.execute("RESET lock_timeout")
+        except Exception:
+            logging.getLogger(__name__).exception("docstore: the commit-order index on %s could not be built; it is "
+                                                  "tried again at the next start", self.name)
+
+    async def committed_after(self, flt: dict, after: tuple, before: int, limit: int, since: Optional[str] = None,
+                              time_field: str = "at", unstamped_after: Optional[int] = None):
+        """Rows matching `flt` in the order their transactions finished. Returns (rows, seq_high): rows are
+        ((txid, seq), document) pairs, at most `limit`; seq_high is the highest row number when the read began.
+
+        Stamped rows (with a txid): after the position `after`, from transactions with an id below `before`. `before`
+        should be the oldest transaction still running when the reader took its snapshot (see log_scans), so every
+        row returned is committed and no row returned later can sort before it.
+
+        Unstamped rows (txid empty, sorted first as 0): rows from before the column existed, and any written while
+        stamping was broken. Those with a row number above `unstamped_after` and up to seq_high are returned, so none
+        is left behind a position that has moved on. `unstamped_after=None` skips the ones already there. `since`
+        limits the first read by time.
+
+        Refuses (RuntimeError) while new rows are not being stamped, so a reader can't move past rows it can't place.
+        Only for collections in COMMIT_ORDERED."""
+        if self.name not in COMMIT_ORDERED:
+            raise ValueError(f"{self.name} does not record its transactions")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            if not await _txid_stamped(c, self._tbl):
+                raise RuntimeError(f"{self.name}: new rows are not being stamped with their transaction (the txid column or "
+                                   f"its trigger, {TXID_TRIGGER}, is missing or disabled), so it can't be read in commit "
+                                   "order; see the ERROR logged when the table was prepared. Nothing is passed over: "
+                                   "rows written meanwhile are read once it is back.")
+            seq_high = int(await c.fetchval(f"SELECT coalesce(max(seq), 0) FROM {self._tbl}"))
+            w = _Where()
+            where = w.filter(flt or {})
+            low = seq_high if unstamped_after is None else int(unstamped_after)
+            conds = [f"({where})" if where else "true",
+                     f"((coalesce(txid, 0) = 0 AND seq > {w.arg(low)}::bigint AND seq <= {w.arg(seq_high)}::bigint) OR "
+                     f"(coalesce(txid, 0) > 0 AND (coalesce(txid, 0), seq) > ({w.arg(int(after[0]))}::bigint, "
+                     f"{w.arg(int(after[1]))}::bigint) AND coalesce(txid, 0) < {w.arg(int(before))}::bigint))"]
+            if since is not None:
+                conds.append(f"(doc ->> {w.arg(time_field)}) COLLATE \"C\" >= {w.arg(since)}")
+            sql = (f"SELECT coalesce(txid, 0) AS t, seq, raw FROM {self._tbl} WHERE {' AND '.join(conds)} "
+                   f"ORDER BY coalesce(txid, 0), seq LIMIT {int(limit)}")
+            rows = await c.fetch(sql, *w.args)
+        out = []
+        for r in rows:  # the SQL is a superset of the filter: every row is checked again here
+            doc = _load(r["raw"])
+            out.append(((int(r["t"]), int(r["seq"])), doc if _match(doc, flt or {}) else None))
+        return out, seq_high
 
     async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, **_ignored):
         if filter is not None and not isinstance(filter, dict):

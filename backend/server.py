@@ -447,6 +447,8 @@ async def seed_data():
         register_job(_task.get_name().replace("-", "_"), _task)
     from core import audit_integrity
     audit_integrity.start(db, _BACKGROUND_TASKS)  # seals every minute, verifies daily (#284)
+    from core import log_scans
+    log_scans.start(db, _BACKGROUND_TASKS)  # scans the trail and the system log every five minutes (#293)
     trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
     _BACKGROUND_TASKS.add(trash_task)
     register_job("trash_retention", trash_task)

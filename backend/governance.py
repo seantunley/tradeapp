@@ -71,7 +71,8 @@ def request_ip(request) -> str:
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.
 NOT_AUDITED = {
-    AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "audit_seals", "audit_seal_checkpoint", "counters",
+    AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "audit_seals", "audit_seal_checkpoint", "audit_findings",
+    "log_scan_known_errors", "log_scan_state", "log_scan_pending", "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
     "auth_challenges", "cartrust_callback_deliveries",
     # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
@@ -290,6 +291,7 @@ def _entry(collection: str, op: str, **fields) -> dict:
         "actor_name": actor.get("name"),
         "actor_email": actor.get("email"),
         "actor_role": actor.get("role"),
+        "actor_dealership_id": actor.get("dealership_id"),  # whose record a dealer changed can be compared with whose they are (#293)
         **_context_fields(),
         **fields,
     }
