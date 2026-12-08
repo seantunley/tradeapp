@@ -45,7 +45,9 @@ attrs==26.1.0
     # via
     #   -r requirements.txt
     #   aiohttp
-bcrypt==4.1.3
+bcrypt==5.1.0
+    # via -r requirements.txt
+botocore==1.44.20
     # via -r requirements.txt
 cbor2==6.3.0
     # via
@@ -72,8 +74,6 @@ click==8.4.2
     # via
     #   -r requirements.txt
     #   uvicorn
-colorama==0.4.6
-    # via -r requirements.txt
 cryptography==50.0.2
     # via
     #   -r requirements.txt
@@ -88,7 +88,6 @@ distro==1.9.0
     # via
     #   -r requirements.txt
     #   google-genai
-    #   openai
 dnspython==2.9.2
     # via
     #   -r requirements.txt
@@ -115,7 +114,7 @@ google-auth[requests]==2.56.0
     # via
     #   -r requirements.txt
     #   google-genai
-google-genai==2.11.0
+google-genai==3.7.0
     # via -r requirements.txt
 greenlet==3.5.4
     # via
@@ -144,14 +143,13 @@ httpcore2==2.17.0
     #   -r requirements.txt
     #   httpx2
 httpx==0.28.1
-    # via
-    #   -r requirements.txt
-    #   google-genai
-    #   openai
+    # via -r requirements.txt
 httpx2==2.17.0
     # via
     #   -r requirements.txt
     #   anthropic
+    #   google-genai
+    #   openai
 hyperframe==6.1.0
     # via
     #   -r requirements.txt
@@ -172,6 +170,10 @@ jiter==0.16.0
     #   -r requirements.txt
     #   anthropic
     #   openai
+jmespath==1.1.0
+    # via
+    #   -r requirements.txt
+    #   botocore
 lxml==6.2.1
     # via
     #   -r requirements.txt
@@ -181,7 +183,7 @@ multidict==7.2.1
     #   -r requirements.txt
     #   aiohttp
     #   yarl
-openai==1.99.9
+openai==3.65.0
     # via -r requirements.txt
 openpyxl==3.1.5
     # via -r requirements.txt
@@ -269,6 +271,10 @@ pypdfium2==5.12.1
     #   pdfplumber
 pytest==9.1.1
     # via -r requirements-dev.in
+python-dateutil==2.9.0.post0
+    # via
+    #   -r requirements.txt
+    #   botocore
 python-dotenv==1.2.2
     # via -r requirements.txt
 python-multipart==0.0.32
@@ -282,6 +288,10 @@ requests==2.34.2
     #   google-genai
 segno==1.6.6
     # via -r requirements.txt
+six==1.17.0
+    # via
+    #   -r requirements.txt
+    #   python-dateutil
 sniffio==1.3.1
     # via
     #   -r requirements.txt
@@ -296,10 +306,6 @@ tenacity==9.1.4
     # via
     #   -r requirements.txt
     #   google-genai
-tqdm==4.68.4
-    # via
-    #   -r requirements.txt
-    #   openai
 truststore==0.10.5
     # via
     #   -r requirements.txt
@@ -322,8 +328,6 @@ typing-inspection==0.4.2
     #   -r requirements.txt
     #   fastapi
     #   pydantic
-tzdata==2026.6
-    # via -r requirements.txt
 tzlocal==5.4.5
     # via
     #   -r requirements.txt
@@ -335,6 +339,7 @@ uritools==7.0.2
 urllib3==2.8.0
     # via
     #   -r requirements.txt
+    #   botocore
     #   requests
 uvicorn==0.55.0
     # via -r requirements.txt

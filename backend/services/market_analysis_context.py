@@ -1,6 +1,8 @@
 """What the AI market analysis is told about a vehicle: specs, condition, market values and comparable stock."""
 from __future__ import annotations
 
+import math
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -36,71 +38,181 @@ def _zar(n: Optional[float]) -> str:
         return "—"
 
 
-def _autotrader_search_url_for_sub(sub: dict) -> str | None:
-    """Build the same AutoTrader.co.za deep-link the frontend "Compare Live
-    Listings" card generates. We inject this URL into the AI market
-    analysis prompt so GPT reasons against exactly the same set of
-    listings the dealer can open in a browser — same make, derivative
-    keywords, year range, fuel, transmission and dealerrating=3 filter.
-    Returns `None` if there's not enough identifying data to build a
-    meaningful URL.
-    """
-    import re as _re
-    import urllib.parse as _up
+def _read_at(epoch) -> str:
+    try:
+        return datetime.fromtimestamp(float(epoch), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "an unknown time"
 
-    make = (sub.get("make_name") or "").strip()
-    if not make:
+
+def live_listings_lines(live: Optional[list]) -> list[str]:
+    """The adverts read for this car (services.live_listings.estimate_comparables: same trim, fuel and gearbox, nothing
+    stated that differs, within 3 years; how many leave the generation, drive or body unstated), as observed figures
+    with their site and the time they were read; or a plain statement that there are none (#122: the AI can't browse,
+    so it is never told it has seen adverts it hasn't)."""
+    if not live:
+        return ["- Live listings: none read for this vehicle, so there are no observed adverts. "
+                "Estimate from the facts above only."]
+    out = []
+    for r in live:
+        s = r["summary"]
+        p, km = s.get("price") or {}, s.get("mileage_km") or {}
+        bits = [f"{s['count']} adverts (stating this car's trim, fuel and gearbox, and no generation, drive or body "
+                "that differs; within 3 years of its year)"]
+        if s.get("unconfirmed"):  # #518/#519: an exact advert may leave these unstated
+            bits.append(f"{s['unconfirmed']} of them don't state the generation, drive or body, so those are "
+                        "unconfirmed")
+        if p:
+            bits.append(f"asking price min {_zar(p.get('min'))}, median {_zar(p.get('median'))}, "
+                        f"max {_zar(p.get('max'))} ({s.get('priced')} priced)")
+        if km:
+            bits.append(f"mileage min {km.get('min'):,} km, average {km.get('avg'):,} km, max {km.get('max'):,} km")
+        out.append(f"- Live listings read from {r['site']} at {_read_at(r.get('fetched_at'))}: {'; '.join(bits)}")
+    return out
+
+
+def _pos(n) -> Optional[float]:
+    """A price the estimate may rest on: a finite number above zero (#371 review), else None."""
+    if isinstance(n, bool):
         return None
-    make_slug = _re.sub(r"[^a-z0-9]+", "-", make.lower()).strip("-")
-
-    # Derivative keywords — split on non-alphanumerics, keep tokens ≥ 2
-    # chars, upper-case for AutoTrader's search UI.
-    derivative = (sub.get("derivative_name") or sub.get("model_name") or "").strip()
-    tokens = [
-        t.upper() for t in _re.split(r"[^A-Za-z0-9]+", derivative)
-        if len(t) >= 2
-    ]
-
-    range_ = sub.get("variant_manufacture_range") or {}
-    y_from = range_.get("min") or sub.get("year") or sub.get("year_registered")
-    y_to = range_.get("max") or sub.get("year") or sub.get("year_registered")
-
-    fuel = (sub.get("fuel_type") or "").strip().capitalize()
-    trans = (sub.get("transmission") or "").strip().capitalize()
-
-    qs: list[tuple[str, str]] = []
-    for t in tokens:
-        qs.append(("keyword", t))
-    if y_from and y_to:
-        qs.append(("year", f"{y_from}-to-{y_to}"))
-    if fuel:
-        qs.append(("fueltype", fuel))
-    if trans:
-        qs.append(("transmission", trans))
-    qs.append(("dealerrating", "3"))
-
-    return f"https://www.autotrader.co.za/cars-for-sale/{make_slug}?{_up.urlencode(qs)}"
+    try:
+        v = float(n)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) and v > 0 else None
 
 
-def _market_analysis_context(sub: dict) -> str:
+def _price(p) -> Optional[dict]:
+    """An adverts' asking-price summary with every figure valid (min <= median <= max), else None."""
+    if not isinstance(p, dict):
+        return None
+    vals = {k: _pos(p.get(k)) for k in ("min", "median", "max")}
+    if None in vals.values() or not vals["min"] <= vals["median"] <= vals["max"]:
+        return None
+    return {k: p[k] for k in ("min", "median", "max")}
+
+
+def market_evidence(sub: dict, live: Optional[list], sources: Optional[dict] = None,
+                    drive: Optional[str] = None) -> dict:
+    """What a market estimate rests on, as the server read it (#122), stored with the estimate: the TransUnion values
+    when the submission has valid ones, per site the verified adverts' figures (estimate_comparables) and when the site
+    was read, each site's status (estimate_comparables' `sources`: no exact matches, no asking prices, switched
+    off, couldn't be read), and the catalogue drive the adverts were matched with (None: unknown).
+
+    Refresh semantics (#371 review): an estimate is as of these reads. It is never re-run on its own (a paid call,
+    owner's rule): it goes out of date when one of its own fields or the delivered reports change, and otherwise
+    stays, with each site's read time and the TransUnion look-up date said with it; the dealer's Refresh reads again.
+    Over 30 days old it is still shown, marked as possibly out of date (routes/submission_ai.mark_aged, owner 8 Dec
+    2026), so the dealer knows to refresh it."""
+    tu = None
+    trade, retail = _pos(sub.get("tu_values_trade")), _pos(sub.get("tu_values_retail"))
+    if trade or retail:
+        tu = {"trade": sub.get("tu_values_trade") if trade else None, "retail": sub.get("tu_values_retail") if retail else None,
+              "fetched_at": str(sub["tu_values_fetched_at"]) if sub.get("tu_values_fetched_at") else None}
+    adverts = [{"site": r["site"], "fetched_at": r.get("fetched_at"), "count": r["summary"]["count"],
+                "unconfirmed": r["summary"].get("unconfirmed") or 0,
+                "priced": r["summary"].get("priced") or 0, "price": _price(r["summary"].get("price")),
+                "mileage_km": r["summary"].get("mileage_km")} for r in live or []]
+    for a in adverts:
+        if a["price"] is None:
+            a["priced"] = 0
+    return {"transunion": tu, "adverts": adverts, "sources": dict(sources or {}), "drive": drive}
+
+
+def _adverts(n: int) -> str:
+    return f"{n} advert{'' if n == 1 else 's'}"
+
+
+def adverts_summary(ev: dict) -> str:
+    """The live adverts behind an estimate, in the server's words from what it read (never the model's): counted as
+    adverts, not cars (one car can be advertised on both sites), priced as asking prices, with when each was read."""
+    if not ev["adverts"]:
+        why = "; ".join(f"{site}: {status}" for site, status in (ev.get("sources") or {}).items())
+        return "No live adverts for this trim were available, so no asking prices were used." + (f" ({why}.)" if why else "")
+    parts = []
+    for a in ev["adverts"]:
+        bit = f"{a['site']}, read {_read_at(a['fetched_at'])}: {_adverts(a['count'])} for this trim within 3 years"
+        if a.get("unconfirmed"):  # stated apart, never read as confirmed (#519 review)
+            bit += f" ({a['unconfirmed']} not stating the generation, drive or body)"
+        if a["price"]:
+            p = a["price"]
+            bit += (f", asking {_zar(p['min'])} to {_zar(p['max'])} (median {_zar(p['median'])}, "
+                    f"{a['priced']} with a price)")
+        parts.append(bit)
+    return "; ".join(parts) + ". Asking prices are not sale prices" + (
+        ", and a car can be advertised on more than one site." if len(parts) > 1 else ".")
+
+
+def market_disclaimer(ev: dict) -> str:
+    """The estimate's disclaimer, said by the server (never the model's own): what it rests on, naming TransUnion
+    only when its values were there. Dealers see it on screen and in the PDF, so it never mentions AI (owner's rule,
+    5 December 2026)."""
+    base = "Estimate from the vehicle's details" + (" and TransUnion values" if ev["transunion"] else "")
+    priced = [a["site"] for a in ev["adverts"] if a["price"]]
+    if not priced:
+        return f"{base}, not based on advertised prices."
+    return f"{base}, weighed against advertised asking prices on {' and '.join(priced)}."
+
+
+# Text the model may not state as fact: adverts it never saw (the server says what was read) and data-source names
+# dealers never see. ponytail: a word list, sentence by sentence; a structured-output narrative replaces it if the
+# model keeps finding other wording.
+_ADVERT_TALK = re.compile(r"listing|listed|advert|\bads?\b|autotrader|auto trader|webuycars|we buy cars|cars\.co\.za"
+                          r"|for sale|on sale|search|result set|kredo|truetrade|lightstone|cartrust", re.I)
+_SENTENCES = re.compile(r"(?<=[.!?])\s+")
+
+
+def enforce_evidence(analysis: dict, ev: dict) -> dict:
+    """The model's answer held to the evidence (#122), whatever it wrote: no narrative sentence or key factor about
+    adverts or sources (nor TransUnion when there were no TransUnion values); the adverts' summary, the asking-price
+    range and the disclaimer from the server's figures; low confidence without any price evidence, and at most medium
+    when every advert used leaves the generation, drive or body unconfirmed."""
+    talk = _ADVERT_TALK if ev["transunion"] else re.compile(f"{_ADVERT_TALK.pattern}|transunion", re.I)
+    for k in ("year_positioning", "mileage_positioning"):
+        if isinstance(analysis.get(k), str):
+            kept = " ".join(s for s in _SENTENCES.split(analysis[k]) if not talk.search(s))
+            if kept:
+                analysis[k] = kept
+            else:
+                analysis.pop(k)
+    if isinstance(analysis.get("key_factors"), list):
+        analysis["key_factors"] = [f for f in analysis["key_factors"] if not talk.search(str(f))]
+    # The model's figures stay an estimate, never a measurement (#371 review): kept only when valid and in order;
+    # the asking prices actually observed are kept apart, from the server's figures.
+    rng = analysis.get("estimated_market_range_zar")
+    if isinstance(rng, dict):
+        low, typical, high = (_pos(rng.get(k)) for k in ("low", "typical", "high"))
+        if None in (low, typical, high) or not low <= typical <= high:
+            analysis.pop("estimated_market_range_zar")
+    if "retail_price_estimate_zar" in analysis and _pos(analysis["retail_price_estimate_zar"]) is None:
+        analysis.pop("retail_price_estimate_zar")
+    prices = [a["price"] for a in ev["adverts"] if a["price"]]
+    if prices:
+        analysis["observed_asking_zar"] = {"low": min(p["min"] for p in prices), "high": max(p["max"] for p in prices)}
+    else:
+        analysis.pop("observed_asking_zar", None)
+    # Thin evidence is low confidence: no TransUnion values and fewer than three priced adverts.
+    if not ev["transunion"] and sum(a["priced"] for a in ev["adverts"] if a["price"]) < 3:
+        analysis["confidence"] = "low"
+    # Every advert used leaves the generation, drive or body unconfirmed: at most medium (owner, 8 Dec 2026).
+    used = [a for a in ev["adverts"] if a["price"]]
+    if used and all(a.get("unconfirmed", 0) >= a["count"] for a in used) and analysis.get("confidence") == "high":
+        analysis["confidence"] = "medium"
+    analysis["listings_summary"] = adverts_summary(ev)
+    analysis["disclaimer"] = market_disclaimer(ev)
+    return analysis
+
+
+def _market_analysis_context(sub: dict, live: Optional[list] = None) -> str:
     """Build the enriched Vehicle-context block sent to GPT-5.2 for the
     market analysis. Combines everything the app already knows about the
-    car — Kredo trade/retail values, VIN accident history, BMW/JLR
-    factory data, service history, paint & recon — into a compact,
-    prompt-friendly report so the model can ground its answer instead of
-    guessing from make/model/year alone. Missing pieces are omitted
-    silently so the prompt stays tight for cars with limited data.
+    car — TransUnion and Kredo values, VIN accident history, BMW/JLR
+    factory data, service history, paint & recon, and any live listings
+    already read (`live`) — into a compact report so the model can ground
+    its estimate. Missing pieces are omitted silently so the prompt stays
+    tight for cars with limited data.
     """
     lines: list[str] = ["Vehicle:"]
-
-    # -- AutoTrader reference URL (drives the analysis) -------------------
-    # This is the *only* market data source we ask GPT to consider —
-    # exactly the same deep-link the dealer sees in the Compare Live
-    # Listings card. Filters: same make, same derivative keywords, model-
-    # year run, fuel type, transmission, dealerrating >= 3.
-    at_url = _autotrader_search_url_for_sub(sub)
-    if at_url:
-        lines.append(f"- AutoTrader reference search: {at_url}")
 
     # -- Core identity & condition ---------------------------------------
     lines.append(f"- Make: {sub.get('make_name')}")
@@ -195,6 +307,12 @@ def _market_analysis_context(sub: dict) -> str:
         lines.append(
             f"- Reconditioning required: total {_zar(recon_total)} ({cat_str})"
         )
+
+    # -- TransUnion values (the lookup the car is valued at) ---------------
+    if sub.get("tu_values_trade") or sub.get("tu_values_retail"):
+        when = f" (looked up {str(sub['tu_values_fetched_at'])[:10]})" if sub.get("tu_values_fetched_at") else ""
+        lines.append(f"- TransUnion values{when}: trade {_zar(sub.get('tu_values_trade'))}, "
+                     f"retail {_zar(sub.get('tu_values_retail'))}")
 
     # -- Kredo TrueTrade values (SA industry benchmark) -------------------
     mv = sub.get("market_values") or {}
@@ -373,4 +491,5 @@ def _market_analysis_context(sub: dict) -> str:
             parts.append(f"{len(alerts)} active alert(s)")
         lines.append(f"- JLR Online Service History: {'; '.join(parts)}")
 
+    lines += live_listings_lines(live)
     return "\n".join(lines) + "\n\nProvide the JSON market analysis for the South African market."

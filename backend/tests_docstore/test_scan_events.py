@@ -115,6 +115,66 @@ def test_metrics_for_admins_by_window_and_platform(monkeypatch):
     assert got["median_sample_limit"] == scan_events.MEDIAN_SAMPLE
 
 
+def test_grouped_counts_equal_the_per_name_counts_in_a_few_queries(monkeypatch):
+    """#612: every figure the admin screen shows equals the old count_documents per name (zeros included: a pass, a
+    result or a platform with no events), from one grouped count for both windows plus the two median samples per
+    window, however many passes the decoder has."""
+    import asyncpg
+    from fastapi import Response
+
+    import routes.scan_events as scan_events
+    from routes.licence_disc import PASSES
+    now = datetime.now(timezone.utc)
+    rows = []
+    for i, (platform, result, days) in enumerate([("web", "live", 1), ("web", "live", 6), ("web", "manual", 8),
+                                                   ("ios", "photo", 2), ("ios", "cancelled", 29), ("android", "ocr", 8),
+                                                   ("android", "live", 31), ("web", "upload", 40)]):
+        rows.append({"id": f"a{i}", "user_id": "ua", "result": result, "ms_to_result": 100 * i, "platform": platform,
+                     "at": (now - timedelta(days=days)).isoformat()})
+    for i, (result, pass_, days) in enumerate([("barcode", PASSES[0], 1), ("barcode", PASSES[0], 8),
+                                               ("barcode", PASSES[5], 3), ("barcode", PASSES[-1], 20),
+                                               ("barcode", "retired-pass", 2), ("ocr", None, 1), ("no_read", None, 9),
+                                               ("busy", None, 33), ("barcode", PASSES[5], 45)]):
+        rows.append({"id": f"s{i}", "origin": "server", "result": result, "pass": pass_, "decode_ms": 10 * i,
+                     "megapixels": 1.4, "at": (now - timedelta(days=days)).isoformat()})
+
+    async def per_name(db, days):  # the figures as they were counted before #612, one query per name
+        since = {"at": {"$gte": (now - timedelta(days=days)).isoformat()}}
+        mine = {**since, "origin": "server"}
+        count = db.scan_events.count_documents
+        return ({p: {r: await count({**since, "platform": p, "result": r}) for r in scan_events.RESULTS}
+                 for p in scan_events.PLATFORMS},
+                {r: await count({**mine, "result": r}) for r in scan_events.SERVER_RESULTS},
+                {p: await count({**mine, "result": "barcode", "pass": p}) for p in PASSES})
+
+    async def scenario(api, tokens, db):
+        await db.scan_events.insert_many(rows)
+        expected = [await per_name(db, days) for days in scan_events.WINDOWS]
+        sql = []
+        for name in ("execute", "executemany", "fetch", "fetchval", "fetchrow"):
+            def spy(self, query, *args, _real=getattr(asyncpg.connection.Connection, name), **kw):
+                sql.append(query)
+                return _real(self, query, *args, **kw)
+            monkeypatch.setattr(asyncpg.connection.Connection, name, spy)
+        got = await scan_events.scan_metrics(Response(), {})
+        return expected, got, list(sql)  # not the clean-up's
+
+    expected, got, sql = run(monkeypatch, scenario)
+    for (app, results, passes), window in zip(expected, got["windows"]):
+        assert window["by_result"] == {r: sum(app[p][r] for p in app) for r in scan_events.RESULTS}
+        assert {p: window["by_platform"][p]["total"] for p in app} == {p: sum(app[p].values()) for p in app}
+        assert window["server"]["by_result"] == results and window["server"]["by_pass"] == passes
+        assert list(window["server"]["by_pass"]) == list(PASSES)  # "retired-pass" is no pass the decoder has
+    week, month = got["windows"]
+    assert week["server"]["by_pass"][PASSES[0]] == 1 and month["server"]["by_pass"][PASSES[0]] == 2
+    assert month["server"]["by_pass"][PASSES[-1]] == 1 and week["server"]["by_pass"][PASSES[1]] == 0  # zeros too
+    assert (week["total"], month["total"], week["by_platform"]["android"]["total"]) == (3, 6, 0)
+    # One grouped count for both windows, whatever len(PASSES) (before: one per name, 300+); then the median samples,
+    # 2 per window, each a short read-only transaction (BEGIN, a type check, the read, COMMIT) as before.
+    assert len([q for q in sql if "count(" in q]) == 1
+    assert len([q for q in sql if not q.startswith("SELECT pg_advisory_unlock_all")]) <= 1 + 4 * 4, sql
+
+
 def test_pass_names_are_the_decoders_views(monkeypatch):
     """The metrics count passes by PASSES: the names the decoder reports, view by view, must be exactly those."""
     from PIL import Image

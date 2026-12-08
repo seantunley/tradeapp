@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Platform, Alert, LayoutAnimation, useWindowDimensions } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -8,6 +8,8 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch, setRecordDealership } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { type TuValuesState } from "@/src/features/vehicle/vehicleTypes";
+import { latestNoPrice } from "@/src/features/vehicle/tuAnswer";
+import { sameCar } from "@/src/features/vehicle/hooks/useVehicleData";
 
 /** Screen state, section toggles and TransUnion market values. */
 export function useVehicleCore() {
@@ -53,7 +55,13 @@ export function useVehicleCore() {
     (key: string) => openSections.has(key),
     [openSections],
   );
-  const [sub, setSub] = useState<Submission | null>(null);
+  const [sub, setSubState] = useState<Submission | null>(null);
+  // No record the server sends carries the photos (they come from /media, #546), so a record for the same car
+  // keeps the media already shown, unless it names them itself (useVehicleData's /media answer does, to clear one).
+  const setSub = useCallback<Dispatch<SetStateAction<Submission | null>>>(
+    (next) => setSubState((prev) => sameCar(prev, typeof next === "function" ? next(prev) : next)),
+    [],
+  );
   // True when the currently signed-in user belongs to the same
   // dealership that submitted the vehicle. Any colleague on the same
   // dealership can SEE deal-tracking / dealer-offer data — only the
@@ -139,9 +147,10 @@ export function useVehicleCore() {
   // Kredo market values snapshot mirrored off the submission. `null` means
   // the endpoint hasn't returned yet (initial fetch pending).
   const marketValues: any = (sub as any)?.market_values ?? null;
-  // While the backend is still fetching Kredo values, quietly re-poll the
-  // submission every 3s so the card transitions from "Fetching…" → the
-  // real values without the user having to tap Refresh.
+  // While the backend is still fetching Kredo values, quietly re-poll
+  // every 3s so the card transitions from "Fetching…" → the real values
+  // without the user having to tap Refresh. It reads only the market
+  // values (a few hundred bytes), never the whole car record (#551).
   useEffect(() => {
     if (!id) return;
     if (!marketValues || marketValues.status !== "loading") return;
@@ -153,8 +162,8 @@ export function useVehicleCore() {
         await new Promise((r) => setTimeout(r, 3000));
         if (cancelled) return;
         try {
-          const r = await apiFetch(`/api/submissions/${id}`);
-          const mv = r?.submission?.market_values;
+          const r = await apiFetch(`/api/submissions/${id}/market-values`);
+          const mv = r?.market_values;
           if (mv && mv.status !== "loading") {
             setSub((prev) => (prev ? { ...prev, market_values: mv } : prev));
             return;
@@ -188,42 +197,7 @@ export function useVehicleCore() {
     if (!s) return null;
     const vin = String(s.vin ?? "").trim();
     if (!vin || vin.toUpperCase() === "TBC") return { kind: "vin_required" };
-    const fetchedAt: string | null = s.tu_values_fetched_at ?? null;
-    if (!fetchedAt) return null;
-    const trade = typeof s.tu_values_trade === "number" ? s.tu_values_trade : null;
-    const retail = typeof s.tu_values_retail === "number" ? s.tu_values_retail : null;
-    const mmCode = s.tu_values_mm_code ?? null;
-    if (trade === null && retail === null) {
-      // Discriminate three "no price" sub-cases:
-      //   1. MSG039 → vehicle not in TU catalogue at all.
-      //   2. Legacy / coerced empty mm_code → treat as not_in_catalogue.
-      //   3. Real non-empty mm_code → TU recognises the vehicle but
-      //      hasn't published trade/retail yet (common for new or
-      //      low-volume models). Surface the MM code + list price as
-      //      a reference anchor so the dealer isn't left guessing.
-      const resultCode: string | null =
-        typeof s.tu_values_result_code === "string" && s.tu_values_result_code
-          ? s.tu_values_result_code
-          : null;
-      const mmLooksEmpty = !mmCode || mmCode === "[]" || mmCode === "0";
-      if (resultCode === "MSG039" || (resultCode === null && mmLooksEmpty)) {
-        return { kind: "not_in_catalogue", resultCode, fetchedAt };
-      }
-      if (!mmLooksEmpty) {
-        const listPrice =
-          typeof s.tu_values_list_price === "number"
-            ? s.tu_values_list_price
-            : null;
-        return {
-          kind: "catalogued_no_values",
-          mmCode: String(mmCode),
-          listPrice,
-          fetchedAt,
-        };
-      }
-      return { kind: "error", message: "Market values unavailable" };
-    }
-    return { kind: "ok", trade, retail, mmCode, fetchedAt };
+    return tuState(s);
   }, []);
   const refetchSub = useCallback(async (): Promise<any | null> => {
     if (!id) return null;
@@ -236,102 +210,57 @@ export function useVehicleCore() {
       return null;
     }
   }, [id]);
-  const fetchTuValues = useCallback(async (opts?: { autoRetry?: boolean }) => {
+  // The record as last rendered, for the lookup's answer to be read against (its last good valuation, #571).
+  const subRef = useRef<Submission | null>(null);
+  useEffect(() => {
+    subRef.current = sub;
+  }, [sub]);
+  /** One TransUnion lookup (paid). `auto` marks the car page's own lookup on opening: the server then never repeats
+   *  an answer it already holds, and after a failure waits before trying again (#553). No hidden second attempt:
+   *  it could pay twice. */
+  const fetchTuValues = useCallback(async (opts?: { auto?: boolean }) => {
     if (!id) return;
-    const autoRetry = opts?.autoRetry === true;
     setTuValues({ kind: "loading" });
-    // Transparent single auto-retry wrapper. The Cloudflare edge in
-    // front of our FastAPI pod occasionally 502s the ~6 s Kredo
-    // roundtrip even though the backend eventually gets a successful
-    // response, and Kredo itself has intermittent timeouts under
-    // load. Historically the initial Vehicle Detail mount would
-    // surface the failure immediately and the dealer had to click
-    // Refresh — which almost always worked. One automatic retry at a
-    // 2 s delay eliminates the user-visible double-tap for 5xx /
-    // network / unknown failures on the initial mount only. The
-    // manual Refresh button opts out (`autoRetry` defaults false) —
-    // dealers who click Refresh want a single quick re-try, not
-    // another hidden spin, so a second hidden attempt would feel
-    // unresponsive.
-    const attempt = async () => {
-      return (await apiFetch(`/api/kredo/tu-values`, {
-        method: "POST",
-        body: JSON.stringify({ submission_id: id }),
-      })) as any;
-    };
     let r: any = null;
-    const finalizeFailure = (err: any) => {
+    try {
+      r = await apiFetch(`/api/kredo/tu-values`, {
+        method: "POST",
+        body: JSON.stringify({ submission_id: id, auto: opts?.auto === true }),
+      });
+    } catch (err: any) {
       const status = err?.status || err?.response?.status;
       if (status === 502) {
-        // Backend may have persisted after Cloudflare pre-empted the
-        // response. Give it a moment, then re-read the submission.
+        // The edge may have cut the reply off while the server finished the lookup: re-read the car.
         setTimeout(async () => {
           const next = await refetchSub();
-          const resolved = next ? _tuFromSub(next) : null;
-          if (resolved && resolved.kind === "ok") {
-            setTuValues(resolved);
-          } else {
-            setTuValues({ kind: "error", message: "Market values unavailable" });
-          }
+          setTuValues((next && _tuFromSub(next)) || { kind: "error", message: "Market values unavailable" });
         }, 8000);
-      } else if (status === 400) {
-        // Backend returned a specific, actionable reason — surface it
-        // verbatim so the dealer knows exactly what to do.
-        const detailStr =
-          (typeof err?.data?.detail === "string" && err.data.detail) ||
-          err?.message ||
-          "Market values unavailable";
-        setTuValues({ kind: "error", message: detailStr });
       } else {
-        setTuValues({ kind: "error", message: err?.message || "Market values unavailable" });
+        // A specific reason (missing VIN or plate, try again later): shown as the server words it.
+        const detail = (typeof err?.data?.detail === "string" && err.data.detail) || err?.message;
+        setTuValues({ kind: "error", message: detail || "Market values unavailable" });
       }
-    };
-    try {
-      r = await attempt();
-    } catch (e: any) {
-      const status = e?.status || e?.response?.status;
-      // Retry on 5xx, network failure, or unknown (no status). Skip
-      // retry for 4xx — those are deterministic dealer-input problems
-      // (missing VIN / plate) and retrying only wastes a Kredo call.
-      // Also skip when `autoRetry` is false (manual Refresh button).
-      const retriable =
-        autoRetry &&
-        (typeof status !== "number" || (status >= 500 && status < 600));
-      if (!retriable) {
-        finalizeFailure(e);
-        return;
-      }
-      await new Promise((res) => setTimeout(res, 2000));
-      try {
-        r = await attempt();
-      } catch (e2: any) {
-        finalizeFailure(e2);
-        return;
-      }
+      return;
     }
-    // Success path — unified for first-attempt-ok and retry-ok.
     const trade = typeof r?.trade === "number" ? r.trade : null;
     const retail = typeof r?.retail === "number" ? r.retail : null;
-    const mmCode = r?.mm_code ?? null;
-    const fetchedAt = r?.fetched_at ?? null;
-    // The route also returns `list_price` (populated when the Kredo
-    // envelope has NewListPrice). Patching it into local state here
-    // is what makes the unified card's NEW LIST PRICE row render
-    // immediately after Refresh instead of only on hard reload.
+    // `list_price` (Kredo's NewListPrice) is patched in so the NEW LIST PRICE row shows at once after Refresh.
     const listPrice = typeof r?.list_price === "number" ? r.list_price : null;
-    if (trade === null && retail === null) {
-      setTuValues({ kind: "error", message: "Market values unavailable" });
-    } else {
-      setTuValues({ kind: "ok", trade, retail, mmCode, fetchedAt });
-    }
-    setSub((prev) => (prev ? {
-      ...prev,
-      tu_values_trade: trade,
-      tu_values_retail: retail,
-      tu_values_mm_code: mmCode,
-      tu_values_list_price: listPrice,
-      tu_values_fetched_at: fetchedAt,
-    } : prev));
+    const priced = trade !== null || retail !== null || listPrice !== null;
+    const at = r?.last_attempt_at ?? r?.fetched_at ?? null;
+    // The record as the server now holds it: this answer as the latest, and the last good valuation replaced only by a
+    // priced answer (an answer without a price keeps the older one, shown as "Previous details", #571).
+    const patch = {
+      tu_values_attempt: { key: r?.key ?? null, at, trade, retail, list_price: listPrice, mm_code: r?.mm_code ?? null,
+                           result_code: r?.result_code ?? null },
+      tu_values_last_attempt_at: at,
+      tu_values_result_code: r?.result_code ?? null,
+      ...(priced ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_mm_code: r?.mm_code ?? null,
+                     tu_values_list_price: listPrice, tu_values_fetched_at: r?.fetched_at ?? at,
+                     tu_values_valued_key: r?.key ?? null } : {}),
+    };
+    setTuValues(tuState({ ...subRef.current, ...patch }) ?? { kind: "error", message: "Market values unavailable" });
+    setSub((prev) => (prev ? { ...prev, ...patch } : prev));
   }, [id, _tuFromSub, refetchSub]);
 
   return {
@@ -395,4 +324,53 @@ export function useVehicleCore() {
     refetchSub,
     fetchTuValues,
   };
+}
+
+/** The TransUnion card's state from a car's stored answer, or null when TransUnion hasn't answered yet. An answer
+ *  without a price (e.g. not in the catalogue) is an answer too: it is shown, not looked up again (#553). */
+export function tuState(s: any): TuValuesState | null {
+  // The latest answer had no price: it is the card's state, with any older price as a labelled line (#571).
+  const latest = latestNoPrice(s);
+  if (latest) {
+    const extra = { fetchedAt: latest.at, previous: latest.previous, note: latest.note };
+    return latest.kind === "catalogued_no_values"
+      ? { kind: "catalogued_no_values", mmCode: latest.mmCode ?? "", listPrice: null, ...extra }
+      : { kind: "not_in_catalogue", resultCode: latest.resultCode, ...extra };
+  }
+  const fetchedAt: string | null = s.tu_values_fetched_at ?? s.tu_values_last_attempt_at ?? null;
+  if (!fetchedAt) return null;
+  const trade = typeof s.tu_values_trade === "number" ? s.tu_values_trade : null;
+  const retail = typeof s.tu_values_retail === "number" ? s.tu_values_retail : null;
+  const mmCode = s.tu_values_mm_code ?? null;
+  if (trade === null && retail === null) {
+    // Discriminate three "no price" sub-cases:
+    //   1. MSG039 → vehicle not in TU catalogue at all.
+    //   2. Legacy / coerced empty mm_code → treat as not_in_catalogue.
+    //   3. Real non-empty mm_code → TU recognises the vehicle but
+    //      hasn't published trade/retail yet (common for new or
+    //      low-volume models). Surface the MM code + list price as
+    //      a reference anchor so the dealer isn't left guessing.
+    const resultCode: string | null =
+      typeof s.tu_values_result_code === "string" && s.tu_values_result_code
+        ? s.tu_values_result_code
+        : null;
+    const mmLooksEmpty = !mmCode || mmCode === "[]" || mmCode === "0";
+    if (resultCode === "MSG039" || (resultCode === null && mmLooksEmpty)) {
+      return { kind: "not_in_catalogue", resultCode, fetchedAt };
+    }
+    if (!mmLooksEmpty) {
+      const listPrice =
+        typeof s.tu_values_list_price === "number"
+          ? s.tu_values_list_price
+          : null;
+      return {
+        kind: "catalogued_no_values",
+        mmCode: String(mmCode),
+        listPrice,
+        fetchedAt,
+      };
+    }
+    return { kind: "error", message: "Market values unavailable" };
+  }
+  return { kind: "ok", trade, retail, mmCode, fetchedAt };
 }

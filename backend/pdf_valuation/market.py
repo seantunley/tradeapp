@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 
-import pdf_safety
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, Spacer
 
@@ -61,6 +60,8 @@ def add_insights(ctx: PdfContext) -> None:
             stamp_bits.append(f"Updated {fmt_datetime(ma_wrap['generated_at'])}")
         if ma.get("confidence"):
             stamp_bits.append(f"Confidence: {str(ma['confidence']).upper()}")  # AI may return a non-string
+        if ma_wrap.get("aged"):  # over 30 days old (routes/submission_ai.mark_aged, owner 8 Dec 2026)
+            stamp_bits.append("This estimate is over 30 days old: refresh it in the app for a current one.")
         if ma_wrap.get("inputs_unverified"):
             stamp_bits.append("Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.")
         if stamp_bits:
@@ -89,10 +90,8 @@ def add_insights(ctx: PdfContext) -> None:
             story.append(t_ma)
             story.append(Spacer(1, 4))
 
-        # Year positioning + Mileage positioning paragraphs — new
-        # first-class narrative fields so the dealer can see exactly how
-        # the year of production and the mileage moved the price against
-        # comparable AutoTrader listings.
+        # Year positioning + Mileage positioning paragraphs: how the year of production and the mileage moved the
+        # estimate (any sentence about adverts was removed when it was made: enforce_evidence, #122).
         if ma.get("year_positioning"):
             story.append(Paragraph("Year positioning", subhead))
             story.append(Paragraph(str(ma.get("year_positioning")), body))
@@ -102,9 +101,9 @@ def add_insights(ctx: PdfContext) -> None:
             story.append(Paragraph(str(ma.get("mileage_positioning")), body))
             story.append(Spacer(1, 3))
 
-        # Listings summary paragraph.
+        # The live adverts, in the server's words from what it read (asking prices, when read).
         if ma.get("listings_summary"):
-            story.append(Paragraph("Listings summary", subhead))
+            story.append(Paragraph("Live adverts", subhead))
             story.append(Paragraph(str(ma.get("listings_summary")), body))
             story.append(Spacer(1, 3))
 
@@ -117,14 +116,8 @@ def add_insights(ctx: PdfContext) -> None:
                 story.append(Paragraph(f"•  {esc(f)}", bullet))
             story.append(Spacer(1, 3))
 
-        # Market-guide alignment explanation (vendor names removed: white-label rule, RPT-15).
-        if ma.get("kredo_alignment"):
-            story.append(Paragraph("Market-guide alignment", subhead))
-            story.append(Paragraph(pdf_safety.white_label(ma.get("kredo_alignment")), body))
-            story.append(Spacer(1, 3))
-
-        # Disclaimer — tiny grey text so admins know how the estimate was
-        # derived.
+        # Disclaimer — tiny grey text saying what the estimate rests on, as the server wrote it (only current
+        # estimates reach here: older ones are out of date, routes/submission_ai.current_ai_results, #122).
         if ma.get("disclaimer"):
             disc_style = ParagraphStyle(
                 "disc", parent=small, textColor=MUTED, fontSize=6.5, leading=8,

@@ -204,7 +204,7 @@ def test_a_failed_store_fails_the_download_with_a_plain_message(monkeypatch, on)
     from core import stored_documents as sd
     val_builder(monkeypatch)
 
-    def broken(pdf, key):
+    async def broken(pdf):
         raise RuntimeError("bucket secret-internals unavailable")
     monkeypatch.setattr(sd, "store_pdf", broken)
 

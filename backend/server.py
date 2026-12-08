@@ -14,6 +14,7 @@ import os
 import asyncio
 import json
 import logging
+import re
 from pathlib import Path
 from pydantic import BaseModel
 from typing import Optional, Literal
@@ -203,7 +204,7 @@ from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.submission_edits import router as submission_edits_router
 from routes.drafts import router as drafts_router
-from routes.submissions import router as submissions_router
+from routes.submissions import PHOTO_CACHE_CONTROL, router as submissions_router
 from routes.account import router as account_router
 from routes.app_info import router as app_info_router
 from routes.ads import router as ads_router
@@ -274,6 +275,8 @@ api_router.include_router(vin_reports_router)
 api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
 api_router.include_router(admin_ai_router)
+from routes.admin_rating import router as admin_rating_router  # noqa: E402  (#584: admin-only shadow trial)
+api_router.include_router(admin_rating_router)
 
 
 from routes.operations import router as operations_router, collector_loop, register_job
@@ -337,11 +340,18 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5,
 # the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
 # PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
 # cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
+_PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
+
+
 @app.middleware("http")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/api/"):
+    # The one reviewed exception (#546, #561 review): a car photo at its content-hashed path may be kept by the viewer's
+    # own browser (`private`, never a shared cache) and is revalidated on every view (`no-cache`: the server checks
+    # access each time and answers 304 without the bytes). The licence disc photo is not excepted (the route sets none).
+    if path.startswith("/api/") and not (response.status_code in (200, 304) and _PHOTO_PATH.fullmatch(path)
+                                         and response.headers.get("Cache-Control") == PHOTO_CACHE_CONTROL):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.
