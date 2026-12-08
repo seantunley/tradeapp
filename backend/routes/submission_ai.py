@@ -153,8 +153,10 @@ async def current_ai_results(view: dict) -> dict:
     result whose inputs have changed since it was made, so a stale valuation, estimate or advert is never shown or
     printed (regenerating brings it back). This is also what makes a report committed after a result was saved
     harmless: the next read sees the changed inputs and drops the result. One made before input fingerprints can't
-    be checked: it is kept, marked inputs_unverified, and the app and PDF say so. Fails closed: no stored record, or
-    unreadable reports, and no AI result is shown."""
+    be checked: it is kept, marked inputs_unverified, and the app and PDF say so. Fails closed: no stored record,
+    and no AI result is shown; unreadable reports, and no result built from them is shown (market analysis, advert
+    copy, a tyre estimate or recall check with an old whole-record fingerprint). A tyre estimate or recall check
+    with its own fingerprint is not built from the reports (#537), so it stays, checked against its own fields."""
     keys = [k for k in ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb") if isinstance(view.get(k), dict)]
     if not keys:
         return view  # nothing to check: no reads
