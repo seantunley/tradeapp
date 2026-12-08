@@ -62,7 +62,8 @@ MAX_SEALED = 2 * 1024 * 1024  # a sealed callback content at the callback's own 
 # (services/cartrust_files, #588). Here, not there, so core.photo_store (the sweep, the trash entries it reads) and
 # trash.py (the transfers it locks) know every holder without an import cycle. A holder is added in the build whose
 # sweep knows it.
-HOLDERS = {"submissions": "reports.kredo_cartrust"}
+HOLDERS = {"submissions": "reports.kredo_cartrust",
+           "vin_report_orders": "result_data"}  # a standalone VIN order's ownership report (#589)
 MAX_PDF_BYTES = 10 * 1024 * 1024                                  # downloaded, stored and read back at most
 MAX_PDF_B64 = 4 * ((MAX_PDF_BYTES + 2) // 3)                      # its base64, as stored
 # Sealed by field_crypto: "fe1:" + 8-character key id + ":" + base64 of (12-byte nonce + text + 16-byte tag).

@@ -1,4 +1,5 @@
-"""The supplier's ownership report PDF and its certificate (#588), kept beside the record, not in it.
+"""The supplier's ownership report PDF and its certificate, on a car (#588) or a standalone VIN order (#589), kept
+beside the record, not in it.
 
 They used to live on the record itself, sealed in place (`pdf_b64` / `certificate_b64` = "fe1:…", services/
 cartrust_store), so every full read of a car moved up to two 13 MB values. Now, once the cutover is recorded (below):
