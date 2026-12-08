@@ -19,14 +19,20 @@ export type CoverSub = {
     price_zar: number;
     created_at: string;
     updated_at?: string;
+    status?: string; // "declined" when the car's owner declined it (#442)
     history?: { price_zar: number; at: string }[];
   } | null;
   // Only present on rows returned from the declined-silo endpoint.
   declined_at?: string;
+  // #454: false once the car left the live feed or its deal concluded (no cover given or changed).
+  can_place_cover?: boolean;
   // M&M catalogue code — stored at submit time; TU fallback.
   mm_code?: string | null;
   tu_values_mm_code?: string | null;
 };
+
+/** A car whose owner declined this dealer's cover: back in Available, to give another price (#460). */
+export const redo = (s: CoverSub) => s.my_cover?.status === "declined";
 
 // Resolve the M&M catalogue code for a cover row (stored → TU → null).
 export function resolveSubMmCode(s: {

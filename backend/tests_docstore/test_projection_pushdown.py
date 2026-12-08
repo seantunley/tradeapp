@@ -1,6 +1,7 @@
 """#160: a projection is applied in Postgres, so excluded fields (photos) never leave the database, and the result is
 exactly what applying the projection in Python to the whole document gives. Also: the list thumbnail."""
 import asyncio
+import docstore
 import base64
 import io
 import itertools
@@ -32,7 +33,6 @@ SORTS = [None, [("at", -1)], [("n", 1)]]
 
 @db_only
 def test_projection_in_sql_matches_python(monkeypatch):
-    import docstore
     from docstore import AsyncIOMotorClient, _match, _project, _sorted
     loaded: list[str] = []
     real_load = docstore._load
@@ -73,6 +73,7 @@ def test_projection_in_sql_matches_python(monkeypatch):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     assert asyncio.run(go()) == []
 
@@ -82,7 +83,6 @@ def test_a_real_photo_never_leaves_the_database(monkeypatch):
     """#177 review: the exponent check once matched ordinary base64 ("<digit>e<digit>" hundreds of times in one
     photo), so photo rows were read whole. A real, noisy 1200x800 JPEG must stay in Postgres under {"photos": 0},
     and a row with a genuine exponent number is still read whole, keeping its float."""
-    import docstore
     from docstore import AsyncIOMotorClient
     from PIL import Image
     out = io.BytesIO()
@@ -109,6 +109,7 @@ def test_a_real_photo_never_leaves_the_database(monkeypatch):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     plain, plain_raws, odd = asyncio.run(go())
     assert plain == {"id": "p", "price": 1.5}

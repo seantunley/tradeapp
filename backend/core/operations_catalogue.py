@@ -27,7 +27,9 @@ CATALOGUE: tuple[dict, ...] = (
     {"id": "webhooks", "name": "Vendor webhooks (CarTrust)", "group": "providers", "depends_on": ["api"]},
     {"id": "vehicle_reports", "name": "Vehicle data (Kredo, TransUnion, OEM)", "group": "providers", "depends_on": [],
      "measured_by": ["Kredo", "TransUnion", "CarTrust", "AutoTrader", "Cars.co.za", "OutVIN", "Land Rover OSH", "MB Tools",
-                     "VIN Request"]},
+                     "VIN Request"],
+     # A provider without its settings makes no calls: the card says "not configured" instead of leaving it out (#368).
+     "setup": {"OutVIN": ("OUTVIN_USERNAME", "OUTVIN_PASSWORD")}},
     {"id": "email", "name": "E-mail", "group": "providers", "depends_on": [], "measured_by": ["E-mail"]},
     {"id": "push", "name": "Push notifications (FCM, APNs)", "group": "providers", "depends_on": [],
      "measured_by": ["Google (FCM)", "Apple Push"]},

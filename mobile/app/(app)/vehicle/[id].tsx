@@ -90,7 +90,7 @@ export default function VehicleDetail() {
                       const a = globalThis.document?.createElement?.("a");
                       if (a) {
                         a.href = dl;
-                        a.download = `valuation_${id}_expired.pdf`;
+                        a.download = `TradeAPP_Trust_Report_${id}_expired.pdf`;
                         a.click();
                         setTimeout(() => URL.revokeObjectURL(dl), 60_000);
                       }
@@ -106,7 +106,7 @@ export default function VehicleDetail() {
                         reader.onerror = () => reject(reader.error);
                         reader.readAsDataURL(blob);
                       });
-                      const path = `${FileSystem.cacheDirectory}valuation_${id}_expired.pdf`;
+                      const path = `${FileSystem.cacheDirectory}TradeAPP_Trust_Report_${id}_expired.pdf`;
                       await FileSystem.writeAsStringAsync(path, b64, { encoding: FileSystem.EncodingType.Base64 });
                       // iOS `WebBrowser.openBrowserAsync` refuses
                       // file:// URLs ("The provided URL is not valid").
@@ -116,7 +116,7 @@ export default function VehicleDetail() {
                       if (canShare) {
                         await Sharing.shareAsync(path, {
                           mimeType: "application/pdf",
-                          dialogTitle: "Archived Valuation PDF",
+                          dialogTitle: "Archived Trust Report",
                           UTI: "com.adobe.pdf",
                         });
                       } else {

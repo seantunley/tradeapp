@@ -28,6 +28,8 @@ jest.mock("@/src/components/WebAdminDashboard", () => {
     return <Text>admin dashboard</Text>;
   };
 });
+let mockFeatures = { rewards: true, loaded: true }; // the rewards module (#440): on here unless a test turns it off
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => mockFeatures }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
   default: () => ({ width: 1280, height: 800, scale: 1, fontScale: 1 }),
@@ -100,6 +102,20 @@ describe("wide web admin layout", () => {
     await fireEvent.press(screen.getByTestId("admin-sidebar-toggle"));
     expect(screen.queryByText("Rewards")).toBeNull();
     expect(screen.getByLabelText("Rewards")).toBeTruthy();
+  });
+
+  test("with the rewards module off, the sidebar has no Rewards and names its group Advertising (#440)", async () => {
+    mockPath = "/";
+    mockFeatures = { rewards: false, loaded: true };
+    try {
+      const Layout = require("@/app/(app)/_layout").default;
+      await render(<Layout />);
+      expect(screen.queryByTestId("cockpit-view-rewards")).toBeNull();
+      expect(screen.queryByText("Rewards and ads")).toBeNull();
+      expect(screen.getByTestId("cockpit-view-ads")).toBeTruthy();
+    } finally {
+      mockFeatures = { rewards: true, loaded: true };
+    }
   });
 
   test("a link to a section opens it; an unknown section falls back to the overview", async () => {

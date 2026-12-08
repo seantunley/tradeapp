@@ -341,7 +341,7 @@ export function ReportResultBody({ data }: { data: Record<string, any> }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.kredoCleanTitle}>No claims found</Text>
               <Text style={styles.kredoCleanSub}>
-                Kredo has no insurance-claim records against this VIN.
+                No insurance-claim records are on file for this VIN.
               </Text>
             </View>
           </View>
@@ -515,7 +515,7 @@ export function ReportResultBody({ data }: { data: Record<string, any> }) {
           </>
         ) : services.length === 0 ? (
           <Text style={[styles.viewReportBody, { marginTop: spacing.sm }]}>
-            No service records found for this VIN in JLR&apos;s South African database.
+            No South African service records were found for this VIN.
           </Text>
         ) : null}
 

@@ -44,16 +44,6 @@ export function ago(iso: string | null | undefined, now = Date.now()) {
   return d === 1 ? "Yesterday" : `${d}d ago`;
 }
 
-/** Time left on a cover: "13d 10h" / "40h"-style, amber and bold under 48 hours (README §5). */
-export function expiry(expiresAt: string | null | undefined, now = Date.now()) {
-  const t = expiresAt ? Date.parse(expiresAt) : NaN;
-  if (Number.isNaN(t)) return { text: "", warn: false, expired: false };
-  const h = Math.floor((t - now) / HOUR);
-  if (h <= 0) return { text: "Expired", warn: true, expired: true };
-  const left = h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h`;
-  return { text: `Expires in ${left}`, warn: h <= 48, expired: false };
-}
-
 /** Whole days left until a date (never negative). */
 export const daysLeft = (iso: string | null | undefined, now = Date.now()) => {
   const t = iso ? Date.parse(iso) : NaN;

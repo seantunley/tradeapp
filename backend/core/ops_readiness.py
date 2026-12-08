@@ -11,17 +11,25 @@ bare database ping (review of #38, P1-3):
 Ready only when started, not draining, the database writable and the schema present, all within TIMEOUT. /live
 stays the separate "the process answers" check; the console's database card is connectivity, not readiness.
 
+The endpoint is public (no origin secret, no admission), so a burst of calls must not become a burst of database
+work: concurrent calls share one database check, and its answer is reused for CACHE_S seconds (monotonic clock),
+failures included. A caller that goes away doesn't cancel the shared check. started/draining are never cached.
+
 Not yet proven here (logged, #39/#112): that this is the current writer after a failover (a fencing epoch), and
 the deployment's schema manifest. So this is readiness for one server, not a claim that HA-03 is complete.
 """
 from __future__ import annotations
 
 import asyncio
+import time
 
 from core.db import client, db
 from core.economy import connection_budget, diagnostic_budget
 
 TIMEOUT = 2.0
+CACHE_S = 2.0  # how long one database check answers for (item 1 of the 5 December 2026 assessment)
+_last: tuple[float, tuple[str, str]] | None = None  # (monotonic time it finished, (database, schema))
+_inflight: asyncio.Task | None = None
 STATE = {"started": False, "draining": False}
 REQUIRED = ("users", "dealerships", "submissions")  # without these the app can't serve a single request
 
@@ -52,14 +60,33 @@ class _RolledBack(Exception):
     pass
 
 
+async def _database_checks() -> tuple[str, str]:
+    global _last
+    try:
+        got = await asyncio.wait_for(_database_state(), diagnostic_budget(TIMEOUT))
+    except asyncio.TimeoutError:
+        got = ("timeout", "unknown")
+    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
+        got = ("unreachable", "unknown")
+    _last = (time.monotonic(), got)
+    return got
+
+
+async def _shared_database_checks() -> tuple[str, str]:
+    """The recent answer, else the check already running, else a new one: one database check per process at a time."""
+    global _inflight
+    if _last is not None and time.monotonic() - _last[0] < CACHE_S:
+        return _last[1]
+    loop = asyncio.get_running_loop()
+    if _inflight is None or _inflight.done() or _inflight.get_loop() is not loop:
+        _inflight = loop.create_task(_database_checks())
+    return await asyncio.shield(_inflight)  # a cancelled caller leaves the check running for the others
+
+
 async def check() -> dict:
     checks = {"started": STATE["started"], "draining": STATE["draining"], "database": "unknown", "schema": "unknown"}
-    try:
-        checks["database"], checks["schema"] = await asyncio.wait_for(_database_state(), diagnostic_budget(TIMEOUT))
-    except asyncio.TimeoutError:
-        checks["database"] = "timeout"
-    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
-        checks["database"] = "unreachable"
+    if not checks["draining"]:  # draining is not ready whatever the database says: no need to ask it
+        checks["database"], checks["schema"] = await _shared_database_checks()
     checks["draining"] = checks["draining"] or STATE["draining"]  # a drain that began while we checked
     ready = (checks["started"] and not checks["draining"] and checks["database"] == "writable"
              and checks["schema"] == "present")

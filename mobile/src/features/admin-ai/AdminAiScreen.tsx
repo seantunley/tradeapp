@@ -87,12 +87,12 @@ function SignInCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
       ? "The server has no AI_TOKEN_ENCRYPTION_KEY, so it refuses to store a ChatGPT sign-in."
       : null;
   return (
-    <Card title="ChatGPT subscription (testing)" description="Runs only the connecting admin's own AI requests on their ChatGPT plan, as OpenAI's terms require. Everyone else, and production, uses the OpenAI API key."
+    <Card title="ChatGPT subscription (testing)" description="For testing: runs every user's AI requests on the connecting admin's ChatGPT plan, on development servers only. Production always uses the OpenAI API key."
       actions={<Badge testID="ai-chatgpt-state" label={login ? "Waiting for approval" : badge.label} tone={login ? "info" : badge.tone} />}
       style={{ flex: 1, minWidth: 320 }}>
       {chat.state === "connected" || chat.state === "renewal_due" ? (
         <View testID="ai-chatgpt-account">
-          <Line label="Serves" value={chat.serves ? `${chat.serves}'s own AI requests only` : null} />
+          <Line label="Serves" value={chat.serves ? `Every user's AI requests, on ${chat.serves}'s plan` : null} />
           <Line label="Account" value={[chat.email, chat.account].filter(Boolean).join("  ")} />
           <Line label="Plan" value={chat.plan} />
           <Line label="Connected since" value={when(chat.connected_at)} />

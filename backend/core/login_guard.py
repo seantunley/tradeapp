@@ -136,7 +136,7 @@ async def failed(key: str, ip: str, user: dict | None, attempt: str | None = Non
     await governance.record("auth.locked", "Sign-in locked after repeated failures", entity_type="users",
                             entity_id=user.get("id"), details={"email": email, "ip": ip})
     if len(_notices) >= MAX_NOTICES:
-        logger.warning("login_guard: lock notice for %s not sent (queue full)", email)
+        logger.warning("login_guard: lock notice for user %s not sent (queue full)", user.get("id"))
         return
     task = asyncio.ensure_future(_tell_owner(email))  # never makes the sign-in response wait on e-mail
     _notices.add(task)

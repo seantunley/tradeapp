@@ -13,6 +13,7 @@ let mockActing: string | null = null;
 let mockFocus: () => void = () => {};
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockApiFetch(path, init) }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/give/useSaved", () => ({ useSaved: () => ({}) })); // saved searches load on their own (redesignSaved tests)

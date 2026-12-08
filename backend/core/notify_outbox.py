@@ -49,6 +49,14 @@ class Failed(Exception):
     """The provider refused the notice for good: record it, don't retry it."""
 
 
+class Defer(Exception):
+    """Not now, and not a failure (its module is switched off, #440): kept pending, looked at again after `seconds`,
+    and no attempt is counted, so a pause never runs a notice out of attempts."""
+    def __init__(self, reason: str, seconds: int = 3600):
+        super().__init__(reason)
+        self.seconds = seconds
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -100,6 +108,12 @@ async def _deliver(row: dict, token: str) -> bool:
         if sender is None:
             raise RuntimeError(f"no sender for channel {row['channel']!r}")
         ok = bool(await asyncio.wait_for(sender(row["to"], row["payload"]), SEND_TIMEOUT_S))
+    except Defer as d:  # the claim counted an attempt: given back, and the row waits
+        await db[COLL].update_one({"id": row["id"], "lease_token": token}, {
+            "$set": {"next_at": (_now() + timedelta(seconds=d.seconds)).isoformat(), "lease_until": None,
+                     "last_error": f"deferred: {d}"},
+            "$inc": {"attempts": -1}})
+        return False
     except Retry as r:
         error, payload = str(r), r.payload
     except Failed as f:

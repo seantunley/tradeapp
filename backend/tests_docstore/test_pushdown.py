@@ -1,6 +1,7 @@
 """Query push-down never changes results: every filter returns exactly what full-scan Mongo matching returns,
 with ranges, limits and counts now done in SQL. Data deliberately mixes types, arrays and missing fields."""
 import asyncio
+import docstore
 import itertools
 import os
 import uuid
@@ -62,7 +63,6 @@ SORT_FILTERS = FILTERS + [
 
 @pytest.mark.parametrize("with_indexes", [False, True])
 def test_pushdown_matches_full_scan(monkeypatch, with_indexes):
-    import docstore
     from docstore import AsyncIOMotorClient, _match, _sorted
     used = {"sql": 0, "python": 0}
     real = docstore.Collection._sorted_matches
@@ -115,6 +115,7 @@ def test_pushdown_matches_full_scan(monkeypatch, with_indexes):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     problems, used = asyncio.run(go())
     assert problems == []
