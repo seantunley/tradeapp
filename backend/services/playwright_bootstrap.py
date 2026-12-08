@@ -82,7 +82,7 @@ async def _try_launch_chromium() -> Optional[Exception]:
     """
     try:
         from playwright.async_api import async_playwright
-    except Exception as exc:
+    except Exception as exc:  # silent-ok: the exception is returned to the caller, which logs it
         return exc
     try:
         # Pass the resolved headless_shell path explicitly so Playwright
@@ -103,7 +103,7 @@ async def _try_launch_chromium() -> Optional[Exception]:
             browser = await pw.chromium.launch(**launch_kwargs)
             await browser.close()
         return None
-    except Exception as exc:
+    except Exception as exc:  # silent-ok: the exception is returned to the caller, which logs it
         return exc
 
 

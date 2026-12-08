@@ -400,7 +400,7 @@ async def _fetch_landrover_osh(vin: str, *, country_label: str = "South Africa",
                         await page.locator(
                             f'#country-modal .modal-country:has-text("{country_label}")'
                         ).first.click(timeout=8000)
-                except Exception:
+                except Exception:  # silent-ok: the country modal is optional: absent on most visits
                     # No modal — fine.
                     pass
 

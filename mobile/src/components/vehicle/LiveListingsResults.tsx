@@ -252,7 +252,7 @@ export function LiveListingsResults({
       {widened ? (
         <Text style={styles.wider} testID="live-listings-wider-note">
           {f.match === "wider"
-            ? "Wider view: adverts of this trim that don't state all of the fuel, gearbox, generation, drive and body are included, so these figures are not this car's exact value."
+            ? "Wider view: adverts of this trim that don't state their fuel or gearbox are included, so these figures are not this car's exact value."
             : "Wider view: all adverts read, other trims and vehicles included, so these figures are not this car's value."}
         </Text>
       ) : null}
@@ -300,7 +300,7 @@ export function LiveListingsResults({
         Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
         public adverts, not sold prices or a valuation. The figures cover only the adverts shown.
-        {" The trim, generation, drive and body are read from each advert's wording; an exact match needs them, and the fuel and gearbox, all stated. Check the adverts themselves."}
+        {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs; a detail an advert leaves out is labelled on it. Check the adverts themselves."}
       </Text>
     </View>
   );

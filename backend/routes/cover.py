@@ -42,8 +42,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
-from core import cover_view, live_changes
+from core import business_events, cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
@@ -71,12 +72,15 @@ async def admin_toggle_pricing_agent(
 ):
     """Legacy single toggle: grants or removes BOTH manager and cover-agent permissions."""
     enabled = bool(payload.get("enabled"))
-    result = await db.users.update_one(
-        {"id": user_id, "role": "dealer"},
-        {"$set": {"is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}},
-    )
-    if result.matched_count == 0:
-        raise HTTPException(404, "Dealer user not found")
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        result = await db.users.update_one(
+            {"id": user_id, "role": "dealer"},
+            {"$set": {"is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}},
+        )
+        if result.matched_count == 0:
+            raise HTTPException(404, "Dealer user not found")
+        await business_events.emit("user.permissions_changed", f"Pricing agent {'on' if enabled else 'off'}", "users", user_id,
+                                   is_manager=enabled, is_cover_agent=enabled)
     return {"ok": True, "user_id": user_id, "is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}
 
 
@@ -91,7 +95,11 @@ async def admin_set_permissions(user_id: str, payload: dict, current: dict = Dep
         raise HTTPException(404, "Dealer user not found")
     merged = {"is_manager": is_manager(user), "is_cover_agent": is_cover_agent(user), **updates}
     merged["is_pricing_agent"] = merged["is_manager"] or merged["is_cover_agent"]  # kept for older app builds
-    await db.users.update_one({"id": user_id}, {"$set": merged})
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one({"id": user_id}, {"$set": merged})
+        await business_events.emit("user.permissions_changed", "Permissions changed", "users", user_id,
+                                   dealership_id=user.get("dealership_id"), is_manager=merged["is_manager"],
+                                   is_cover_agent=merged["is_cover_agent"])
     return {"ok": True, "user_id": user_id, **merged}
 
 
@@ -348,6 +356,8 @@ async def decline_cover_submission(
         }},
         upsert=True,
     )
+    await business_events.emit("cover.declined", f"Declined to cover submission {sub_id}", "submissions", sub_id,
+                               dealership_id=current.get("dealership_id"), owner_dealership_id=sub.get("dealership_id"))
     return {"status": "declined"}
 
 
@@ -380,6 +390,15 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "This vehicle is no longer in the live feed.")
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
+    # Its photos as links to their display copies, made for the allowlisted photos only (core/photo_store, #546); a
+    # record not moved yet keeps its own, which the allowlist below checks. Never the disc.
+    from core import photo_store
+    from core.auth import sign_photo_grant
+    sub = {k: v for k, v in sub.items() if k != "license_disk_photo"}
+    links = None
+    if "photos" not in sub:
+        links = await photo_store.links(sub_id, lambda p: sign_photo_grant(p, current.get("_session") or {}, current),
+                                        ("photos",), agent=True)
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(
@@ -387,7 +406,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     ).to_list(50)
     from core.deals import feed_until
     return {
-        "submission": _sanitise_sub_for_pricing_agent(sub, current["id"]),
+        "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
@@ -399,6 +418,9 @@ COVER_MIN_ZAR = 1_000          # below this is a typing slip, not an offer on a 
 COVER_MAX_ZAR = 100_000_000    # above this is one too
 COVER_NOTE_MAX = 1_000
 COVER_HISTORY_CAP = 50         # earlier versions kept on a cover (#443 review)
+
+# What placing and declining a cover read of the car: access, its deal state and its name for the push (#555).
+_CAR_CHECK = car_fields(*DEAL, *TITLE)
 
 
 class CoverOfferIn(BaseModel):
@@ -431,7 +453,7 @@ async def place_cover_offer(
             403,
             "Your account has been suspended. Please contact TradeAPP to reactivate before placing covers.",
         )
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):  # own dealership or any in the group
@@ -454,7 +476,7 @@ async def place_cover_offer(
             await docstore.lock(cover_state_lock(sub_id))
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
-            car = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+            car = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
             if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
                 raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
@@ -485,6 +507,16 @@ async def place_cover_offer(
                 )
                 if not res.modified_count:
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
+                was_price = existing.get("price_zar")
+                # a stored price may be a whole number or not (CoverOffer.price_zar is a float); True is not a price
+                had_price = isinstance(was_price, (int, float)) and not isinstance(was_price, bool)
+                moved = ("raised" if had_price and price > was_price
+                         else "reduced" if had_price and price < was_price else "renewed")
+                await business_events.emit(
+                    f"cover.{moved}", f"Cover on {sub.get('reference') or sub_id} {moved}: "
+                    f"{business_events.rand(was_price)} to {business_events.rand(price)}", "cover_offers", existing["id"],
+                    dealership_id=current.get("dealership_id"), submission_id=sub_id, owner_dealership_id=sub.get("dealership_id"),
+                    price_was=was_price, price_now=price, was_status=existing.get("status"))
                 if was_declined and car.get("dealer_id"):
                     # A new price after the owner's decline (#442): queued with the change, so it is never lost and
                     # is sent once per new price; the owner's "cover offers" preference applies (#443 review).
@@ -517,6 +549,10 @@ async def place_cover_offer(
                     ),
                 }
                 await db.cover_offers.insert_one(offer)
+                await business_events.emit(
+                    "cover.placed", f"Cover of {business_events.rand(price)} placed on {sub.get('reference') or sub_id}",
+                    "cover_offers", cover_id, dealership_id=current.get("dealership_id"), submission_id=sub_id,
+                    owner_dealership_id=sub.get("dealership_id"), price_now=price)
     except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
         raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
     if existing:
@@ -649,7 +685,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
     if not is_manager(current):
         raise HTTPException(403, "Only managers on this dealership can decline covers. Please ask your admin to "
                                  "enable manager access.")
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
@@ -657,7 +693,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
     async with write_guard(sub.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
         now = datetime.now(timezone.utc)
-        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+        sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
         if not sub or not await owns(current, sub):  # the car as it is now: moved or deleted while waiting
             raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
         me = await db.users.find_one({"id": current["id"]}, {"_id": 0, "is_manager": 1, "is_pricing_agent": 1})

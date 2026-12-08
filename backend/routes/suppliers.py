@@ -36,6 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from core.auth import is_manager, is_cover_agent, get_current_user
+from core.car_fields import car_fields
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import owns, visible_dealerships
@@ -220,7 +221,7 @@ async def assign_recon_supplier(
     """
     _require_managerial(current)
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("reconditioning_items"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):

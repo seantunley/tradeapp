@@ -3,6 +3,7 @@
     GET  /api/admin/audit                              newest first; filter by collection, entity, actor, event, date
     GET  /api/admin/audit/{collection}/{entity_id}     the full history of one record
     GET  /api/admin/system-logs                        newest first; filter by level, scope, text
+    GET  /api/admin/governance/health                  failures of the trail and logs themselves, since start
     GET  /api/admin/trash                              deleted records, newest first
     GET  /api/admin/trash/{id}                         one entry, with a preview of what it holds
     POST /api/admin/trash/{id}/restore                 put it back
@@ -16,6 +17,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import docstore
@@ -28,7 +30,9 @@ router = APIRouter(prefix="/api", tags=["governance"])
 
 
 async def _page(collection: str, equals: dict, *, since: Optional[str], until: Optional[str], text: Optional[str],
-                text_fields: tuple, before: Optional[int], limit: int, time_field: str, drop: tuple = ()) -> dict:
+                text_fields: tuple, before: Optional[int], limit: int, time_field: str, drop: tuple = (),
+                extra: tuple = ()) -> dict:
+    """`extra`: fixed SQL conditions (no parameters, never user text)."""
     coll = db[collection]
     pool = await coll._conn_pool()
     where, args = [], []
@@ -45,6 +49,7 @@ async def _page(collection: str, equals: dict, *, since: Optional[str], until: O
     if text:
         args.append(f"%{text}%")
         where.append("(" + " OR ".join(f"doc->>'{f}' ILIKE ${len(args)}" for f in text_fields) + ")")
+    where.extend(extra)
     if before:
         args.append(before)
         where.append(f"seq < ${len(args)}")
@@ -70,13 +75,186 @@ async def admin_audit(
     event: Optional[str] = None, dealership_id: Optional[str] = None, request_id: Optional[str] = None,
     since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None,
     before: Optional[int] = None, limit: int = Query(100, ge=1, le=500),
+    errors_only: bool = False,
     current: dict = Depends(require_admin),
 ):
+    """`errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286)."""
     return await _page(governance.AUDIT_COLLECTION,
                        {"collection": collection, "entity_id": entity_id, "actor_id": actor_id, "event": event,
                         "dealership_id": dealership_id, "request_id": request_id},
                        since=since, until=until, text=q, text_fields=("summary", "actor_name", "actor_email", "path", "entity_id"),
-                       before=before, limit=limit, time_field="at")
+                       before=before, limit=limit, time_field="at", extra=("doc ? 'error'",) if errors_only else ())
+
+
+EXPORT_MAX = 10000
+AUDIT_COLUMNS = ["at", "event", "summary", "actor_name", "actor_email", "actor_role", "collection", "entity_id", "dealership_id",
+                 "method", "path", "ip", "request_id", "changed_fields", "changes", "details", "error"]
+LOG_COLUMNS = ["at", "level", "scope", "message", "where", "request_id", "path", "actor_id"]
+
+
+async def _export(collection: str, columns: list, equals: dict, *, since, until, text, text_fields, extra, name: str) -> Response:
+    """The filtered list as a CSV file: up to EXPORT_MAX rows, newest first. The export is itself on the audit trail
+    (the request, and a named event with the filters used)."""
+    from core import audit_reports, business_events
+    items, before = [], None
+    while len(items) < EXPORT_MAX:
+        page = await _page(collection, equals, since=since, until=until, text=text, text_fields=text_fields, before=before,
+                           limit=500, time_field="at", extra=extra)
+        items.extend(page["items"])
+        before = page["next_before"]
+        if not before:
+            break
+    await business_events.emit("audit.exported", f"Exported {len(items[:EXPORT_MAX])} {name} rows", collection, None,
+                               rows=len(items[:EXPORT_MAX]), filters={k: v for k, v in {**equals, "since": since, "until": until, "q": text}.items() if v})
+    return Response(audit_reports.rows_to_csv(columns, items[:EXPORT_MAX]), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="tradeapp-{name}.csv"', "Cache-Control": "no-store"})
+
+
+@router.get("/admin/audit/export.csv")
+async def admin_audit_export(
+    collection: Optional[str] = None, entity_id: Optional[str] = None, actor_id: Optional[str] = None,
+    event: Optional[str] = None, dealership_id: Optional[str] = None, request_id: Optional[str] = None,
+    since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None, errors_only: bool = False,
+    current: dict = Depends(require_admin),
+):
+    return await _export(governance.AUDIT_COLLECTION, AUDIT_COLUMNS,
+                         {"collection": collection, "entity_id": entity_id, "actor_id": actor_id, "event": event,
+                          "dealership_id": dealership_id, "request_id": request_id},
+                         since=since, until=until, text=q, text_fields=("summary", "actor_name", "actor_email", "path", "entity_id"),
+                         extra=("doc ? 'error'",) if errors_only else (), name="audit")
+
+
+@router.get("/admin/system-logs/export.csv")
+async def admin_system_logs_export(
+    level: Optional[str] = None, scope: Optional[str] = None, request_id: Optional[str] = None,
+    since: Optional[str] = None, until: Optional[str] = None, q: Optional[str] = None,
+    current: dict = Depends(require_admin),
+):
+    return await _export(governance.SYSTEM_LOG_COLLECTION, LOG_COLUMNS,
+                         {"level": level and level.upper(), "scope": scope, "request_id": request_id},
+                         since=since, until=until, text=q, text_fields=("message", "scope", "where"), extra=(), name="system-log")
+
+
+@router.get("/admin/reports")
+async def admin_reports(current: dict = Depends(require_admin)):
+    from core import audit_reports
+    return {"reports": [{"name": k, "title": t, "description": d} for k, (t, d) in audit_reports.REPORTS.items()]}
+
+
+async def _report(name: str, since: Optional[str], until: Optional[str]) -> dict:
+    from core import audit_reports, business_events
+    try:
+        report = await audit_reports.run(db, name, since, until)
+    except KeyError:
+        raise HTTPException(404, "No such report")
+    except ValueError as e:
+        raise HTTPException(400, str(e) or "That date can't be read. Use YYYY-MM-DD.")
+    await business_events.emit("audit.report_run", f"Ran the {report['title']} report", "audit_events", None,
+                               report=name, since=report["since"], until=report["until"])
+    return report
+
+
+@router.get("/admin/reports/{name}/export.csv")
+async def admin_report_export(name: str, since: Optional[str] = None, until: Optional[str] = None,
+                              current: dict = Depends(require_admin)):
+    from core import audit_reports
+    report = await _report(name, since, until)
+    return Response(audit_reports.to_csv(report), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="tradeapp-{name}.csv"', "Cache-Control": "no-store"})
+
+
+@router.get("/admin/reports/{name}")
+async def admin_report(name: str, since: Optional[str] = None, until: Optional[str] = None,
+                       current: dict = Depends(require_admin)):
+    """One report for a period (the last 7 days unless `since` and `until` are given, as YYYY-MM-DD or ISO)."""
+    return await _report(name, since, until)
+
+
+class AcknowledgeBody(BaseModel):
+    note: str = Field(..., min_length=3, max_length=1000)
+
+
+@router.get("/admin/findings")
+async def admin_findings(status: Optional[str] = "open", severity: Optional[str] = None, category: Optional[str] = None,
+                         rule: Optional[str] = None, q: Optional[str] = None, before: Optional[int] = None,
+                         limit: int = Query(100, ge=1, le=500), current: dict = Depends(require_admin)):
+    """What the log scans found (#293), newest first. `status`: open (the default), acknowledged, or all."""
+    from core import log_scans
+    return await _page(log_scans.FINDINGS, {"status": None if status == "all" else status, "severity": severity,
+                                            "category": category, "rule": rule},
+                       since=None, until=None, text=q, text_fields=("title", "detail", "rule"),
+                       before=before, limit=limit, time_field="first_seen")
+
+
+@router.get("/admin/findings/summary")
+async def admin_findings_summary(current: dict = Depends(require_admin)):
+    """Open findings counted by severity and by kind, and when the scan last ran: the cockpit's badge."""
+    from core import log_scans
+    by_severity, by_category = {s: 0 for s in log_scans.SEVERITIES}, {c: 0 for c in log_scans.CATEGORIES}
+    async for f in db[log_scans.FINDINGS].find({"status": "open"}, {"_id": 0, "severity": 1, "category": 1}):
+        by_severity[f.get("severity")] = by_severity.get(f.get("severity"), 0) + 1
+        by_category[f.get("category")] = by_category.get(f.get("category"), 0) + 1
+    return {"open": sum(by_severity.values()), "by_severity": by_severity, "by_category": by_category,
+            "categories": log_scans.CATEGORIES, "scan": dict(log_scans.COUNTS), "scan_every_seconds": log_scans.SCAN_EVERY_S,
+            # the last pass by any server: which rules failed, are behind or were capped, and e-mails still owed
+            "coverage": (await db[log_scans.STATE].find_one({"id": "state"}, {"_id": 0, "coverage": 1}) or {}).get("coverage")}
+
+
+@router.post("/admin/findings/{finding_id}/acknowledge")
+async def admin_acknowledge_finding(finding_id: str, body: AcknowledgeBody, current: dict = Depends(require_admin)):
+    """A finding stays open until an admin acknowledges it with a note saying what was checked or done."""
+    from core import log_scans
+    try:
+        fresh = await log_scans.acknowledge(db, finding_id, body.note, current)
+    except ValueError as e:  # spaces are not a note
+        raise HTTPException(422, str(e))
+    if not fresh:
+        raise HTTPException(404, "No open finding with that id (already acknowledged?)")
+    return {"finding": fresh}
+
+
+@router.post("/admin/findings/scan")
+async def admin_scan_now(current: dict = Depends(require_admin)):
+    """Run the log scans now instead of waiting for the next pass."""
+    from core import log_scans
+    return await log_scans.scan(db)
+
+
+@router.get("/admin/audit/events")
+async def admin_audit_events(current: dict = Depends(require_admin)):
+    """The named business events (#282), grouped, for the audit screen's filter."""
+    from core.business_events import EVENTS
+    groups: dict[str, list] = {}
+    for name, (group, meaning) in EVENTS.items():
+        groups.setdefault(group, []).append({"event": name, "meaning": meaning})
+    return {"groups": [{"group": g, "events": items} for g, items in groups.items()]}
+
+
+@router.get("/admin/audit/integrity")
+async def admin_audit_integrity(current: dict = Depends(require_admin)):
+    """Is the trail append-only at the database (read from the triggers actually there), is sealing running, are
+    seals signed with a key, and what did the last verification find (#284)."""
+    from core import audit_integrity
+    return audit_integrity.state()
+
+
+@router.post("/admin/audit/verify")
+async def admin_audit_verify(limit: Optional[int] = Query(None, ge=1, le=5000000),
+                             anchor: Optional[str] = Query(None, max_length=120, pattern=r"^\d+:[0-9a-f]{64}$"),
+                             current: dict = Depends(require_admin)):
+    """Verify the trail against its seals now. Every seal is checked unless `limit` asks for only the newest (the
+    result is then "incomplete"). `anchor` is a value saved earlier from a verification (`head.anchor`, also in the
+    daily log line): the check fails if the chain no longer contains it."""
+    from core import audit_integrity
+    return await audit_integrity.verify(db, limit, anchor=anchor)
+
+
+@router.get("/admin/governance/health")
+async def admin_governance_health(current: dict = Depends(require_admin)):
+    """What has gone wrong with the trail and the logs themselves on this server since it started: audit events
+    whose write failed (waiting, written late, lost), degraded entries, log records dropped before start-up, and
+    requests refused before the audit layer (#280, #286). Zeros are the healthy answer."""
+    return {"scope": "this server process, since start", **governance.health()}
 
 
 @router.get("/admin/audit/{collection}/{entity_id}")

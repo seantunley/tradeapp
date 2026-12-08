@@ -44,11 +44,11 @@ _VIN = re.compile(r"\b([A-HJ-NPR-Z0-9]{11})[A-HJ-NPR-Z0-9]{6}\b", re.IGNORECASE)
 
 async def _close(client) -> None:
     """Close an SDK client (its connection pool) whatever the call's outcome; a failure to close is not the call's."""
-    close = getattr(client, "close", None)
+    close = getattr(client, "aclose", None) or getattr(client, "close", None)  # genai's async client: aclose
     if close:
         try:
             await close()
-        except Exception:
+        except Exception:  # silent-ok: closing a connection that is already gone
             pass
 
 
@@ -260,6 +260,14 @@ class LlmChat:
             system_instruction=self.system_message or None,
             max_output_tokens=self.max_tokens,
         )
-        resp = await genai.Client(api_key=key).aio.models.generate_content(model=self.model, contents=contents, config=config)
+        # No SDK retries (a resent request is paid twice); the caller bounds the whole read (routes/licence_disc).
+        # v1beta: the endpoint the app has always used (google-genai 3 moved its default to v1).
+        client = genai.Client(api_key=key, http_options=types.HttpOptions(
+            api_version="v1beta", timeout=int(API_TIMEOUT_SEC * 1000),
+            retry_options=types.HttpRetryOptions(attempts=1)))
+        try:
+            resp = await client.aio.models.generate_content(model=self.model, contents=contents, config=config)
+        finally:
+            await _close(client.aio)  # its connection pool, every path, cancellation included
         self.provider_used, self.model_used = "gemini", self.model
         return resp.text or ""

@@ -20,6 +20,7 @@ its own writes (the app keeps a baseline per epoch). Not production-ready for se
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import time
 from collections import OrderedDict
@@ -39,8 +40,12 @@ def _open(doc: dict) -> bool:
     from core.deals import open_for_cover
     try:
         return bool(doc) and open_for_cover(doc)
-    except Exception:
-        return True  # can't tell: tell the cover agents (a spare reload, never a missed car)
+    except Exception as e:  # can't tell: tell the cover agents (a spare reload, never a missed car), and say so hourly
+        from core.util import warn_once
+        warn_once(logging.getLogger(__name__), f"live_changes.open:{(doc or {}).get('id')}",
+                  "Could not tell whether submission %s is open for cover (%s); told the cover agents anyway",
+                  (doc or {}).get("id"), type(e).__name__)
+        return True
 
 
 def scopes_of_write(collection: str, before: dict | None, after: dict | None) -> set[str]:

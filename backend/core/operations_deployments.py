@@ -38,7 +38,7 @@ async def deployments():
                               "target": str(row.get("target") or "preview")[:40]}
                              for row in rows[:20]]
             result = {"status": "available", "items": items}
-        except Exception:
+        except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
             result = {"status": "unavailable", "items": []}
         _cache = (time.monotonic(), result)
         return result

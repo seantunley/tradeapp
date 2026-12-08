@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 import asyncpg
 import docstore
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
@@ -13,6 +14,7 @@ import os
 import asyncio
 import json
 import logging
+import re
 from pathlib import Path
 from pydantic import BaseModel
 from typing import Optional, Literal
@@ -202,7 +204,7 @@ from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.submission_edits import router as submission_edits_router
 from routes.drafts import router as drafts_router
-from routes.submissions import router as submissions_router
+from routes.submissions import PHOTO_CACHE_CONTROL, router as submissions_router
 from routes.account import router as account_router
 from routes.app_info import router as app_info_router
 from routes.ads import router as ads_router
@@ -259,6 +261,8 @@ from routes.access_requests import router as access_requests_router  # noqa: E40
 api_router.include_router(access_requests_router)
 from routes.support import router as support_router  # noqa: E402  (#211 step 8)
 api_router.include_router(support_router)
+from routes.client_errors import router as client_errors_router  # noqa: E402  (#290)
+api_router.include_router(client_errors_router)
 from routes.scan_events import router as scan_events_router  # noqa: E402  (#261)
 api_router.include_router(scan_events_router)
 api_router.include_router(auth_router)
@@ -317,6 +321,16 @@ app.add_middleware(
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport"],
 )
+# Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
+# - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
+# - inside the @app.middleware layers below (no-store and security headers, admission, metrics): they re-send every
+#   body as a stream, which would skip GZip's minimum size and drop Content-Length; their headers are kept as set;
+# - inside the origin gate, so a refused request costs no compression.
+# Level 5 keeps the single worker's CPU low; bodies of 128 KiB and over are compressed off the event loop. Starlette
+# already skips images, zips, gzip, audio, video, event streams and anything carrying a Content-Encoding; PDFs
+# (mostly compressed streams already) are skipped too.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5,
+                   exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + ("application/pdf",))
 
 
 # No cache may keep an API response: every `/api/*` response is stamped `private, no-store, max-age=0`, whoever
@@ -324,11 +338,18 @@ app.add_middleware(
 # the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
 # PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
 # cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
+_PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
+
+
 @app.middleware("http")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/api/"):
+    # The one reviewed exception (#546, #561 review): a car photo at its content-hashed path may be kept by the viewer's
+    # own browser (`private`, never a shared cache) and is revalidated on every view (`no-cache`: the server checks
+    # access each time and answers 304 without the bytes). The licence disc photo is not excepted (the route sets none).
+    if path.startswith("/api/") and not (response.status_code in (200, 304) and _PHOTO_PATH.fullmatch(path)
+                                         and response.headers.get("Cache-Control") == PHOTO_CACHE_CONTROL):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.
@@ -349,7 +370,8 @@ MAX_REQUEST_BYTES = int(os.environ.get("MAX_REQUEST_BYTES", str(48 * 1024 * 1024
 class _BodyLimit:
     """Refuse a request body over MAX_REQUEST_BYTES before any of it is read (#162). The declared length decides:
     the HTTP server holds a sender to it, and a body sent without one (chunked) is refused, since nothing would
-    bound it. Outermost, so nothing inside ever buffers an oversized body. A 413 the app shows as it is."""
+    bound it. Outside everything but the origin gate (which reads no body), so nothing inside ever buffers an
+    oversized body. A 413 the app shows as it is."""
 
     def __init__(self, app):
         self.app = app
@@ -366,6 +388,8 @@ class _BodyLimit:
 
     @staticmethod
     async def _refuse(send, status: int, detail: bytes):
+        from core import edge_refusals
+        edge_refusals.note("size_limit", status)  # outside the audit layer: counted, so it isn't silent (#280)
         body = b'{"detail":"' + detail + b'"}'
         await send({"type": "http.response.start", "status": status,
                     "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
@@ -438,6 +462,14 @@ async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
+    for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
+        register_job(_task.get_name().replace("-", "_"), _task)
+    from core import audit_integrity
+    audit_integrity.start(db, _BACKGROUND_TASKS)  # seals every minute, verifies daily (#284)
+    from core import log_scans
+    log_scans.start(db, _BACKGROUND_TASKS)  # scans the trail and the system log every five minutes (#293)
+    from core import audit_reports
+    audit_reports.start(db, _BACKGROUND_TASKS)  # Monday's summary of the week to the admins (#292)
     trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
     _BACKGROUND_TASKS.add(trash_task)
     register_job("trash_retention", trash_task)
@@ -476,6 +508,16 @@ async def seed_data():
         except Exception:
             logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
+
+    async def _raw_only_backfill():  # #549: once per table, rows written before raw_only existed; speed only
+        try:
+            from docstore import backfill_raw_only
+            n = await backfill_raw_only(db)
+            if n:
+                logger.info("raw_only set on %d existing rows", n)
+        except Exception:
+            logger.exception("raw_only backfill stopped (reads unchanged, only slower); resumed next start")
+    _BACKGROUND_TASKS.add(asyncio.create_task(_raw_only_backfill(), name="raw-only-backfill"))
     # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
     from core import notify_outbox
     outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")

@@ -10,7 +10,9 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
+from core import business_events
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 # Viewing reports follows the cover-read rule (owner, admin, or a cover agent pricing the car); ordering is
@@ -116,7 +118,7 @@ async def order_submission_report(
             403,
             "Admins cannot order reports on behalf of a dealer. The dealer must place the order themselves.",
         )
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin", "make_name", "make", "reference"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
@@ -393,6 +395,9 @@ async def order_submission_report(
     if not done.matched_count:
         # Cancelled while the vendor was answering: a stale completion is dropped.
         raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+    await business_events.emit("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
+                               dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
+                               submission_id=sub_id, status=order.get("status"))
     return {"order": order}
 
 
