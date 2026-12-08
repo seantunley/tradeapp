@@ -1,4 +1,5 @@
 /** #671: every date the app shows is SAST, whatever the device's own zone. 22:30 UTC on the 8th is 00:30 on the 9th. */
+import { describe, expect, it } from "@jest/globals";
 import { installSastDefault, sastDate, sastParts, sastStartOfDay } from "@/src/utils/sast";
 import { dayMonth, dayMonthTime, dayMonthYear } from "@/src/redesign/format";
 import { formatDateTime } from "@/src/features/operations/model";
