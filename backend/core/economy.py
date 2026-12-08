@@ -7,6 +7,7 @@ import time
 # so between them nothing touches the database and Neon can suspend (after five idle minutes). Work that can't wait
 # (a notice just queued, a retry or a cover falling due) wakes it on its own schedule.
 SHARED_WAKE_S = 6 * 3600
+EARLY_WAKE_S = 60  # a sleep (or a clock adjustment) ending this close before a wake-up counts as that wake-up
 
 
 def enabled() -> bool:
@@ -31,9 +32,12 @@ def diagnostic_budget(normal: float, cold: float = 15.0) -> float:
 
 
 def until_shared_wake(now: float | None = None) -> float:
-    """Seconds to the next shared wake-up: in (0, SHARED_WAKE_S]."""
+    """Seconds to the next shared wake-up: in (EARLY_WAKE_S, SHARED_WAKE_S + EARLY_WAKE_S]. A wake-up due within
+    EARLY_WAKE_S is the one just served (the sleep woke a moment early), so the one after it is meant: a job runs
+    once per wake-up, never twice across the boundary."""
     now = time.time() if now is None else now
-    return SHARED_WAKE_S - (now % SHARED_WAKE_S)
+    wait = SHARED_WAKE_S - (now % SHARED_WAKE_S)
+    return wait + SHARED_WAKE_S if wait <= EARLY_WAKE_S else wait
 
 
 def interval(normal_s: float, now: float | None = None) -> float:

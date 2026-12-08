@@ -148,32 +148,48 @@ def test_startup_warning_is_development_only(monkeypatch, caplog):
 DAY = 24 * 3600
 
 
-def _runs_over(days, normal_s, start):
-    """Pass times of a job loop that runs, then sleeps economy.interval(normal_s), on a fake clock."""
+def _runs_over(days, normal_s, start, early=0.0):
+    """Pass times of a job loop that runs, then sleeps economy.interval(normal_s), on a fake clock. `early`: each
+    sleep ends that many seconds before it should (timer or clock drift)."""
     now, runs = start, []
-    while now < start + days * DAY:
+    while now < start + days * DAY and len(runs) <= 10 * days:  # bounded: a repeat-run bug fails, not hangs
         runs.append(now)
-        now += economy.interval(normal_s, now=now)
+        now += economy.interval(normal_s, now=now) - early
     return runs
 
 
-def test_economy_jobs_keep_their_own_rate_on_the_shared_wake_up(monkeypatch):
+@pytest.mark.parametrize("early", [0.0, 0.05, 30.0])
+def test_economy_jobs_keep_their_own_rate_on_the_shared_wake_up(monkeypatch, early):
     """#559: a daily job runs once a day in economy mode, not at every six-hourly wake-up; shorter jobs still wake
-    with the shared wake-up (four times a day), and every pass after the first lands on a shared wake-up."""
+    with the shared wake-up (four times a day), and every pass after the first lands on a shared wake-up. A sleep
+    that ends a moment early still runs the job once for that wake-up, never again just after the boundary."""
     start = 1796169600 + 1234  # 00:20:34 UTC, a restart part-way through a slot
     monkeypatch.setenv("APP_ECONOMY_MODE", "true")
     for normal_s, per_day in ((300, 4), (3600, 4), (6 * 3600, 4), (12 * 3600, 2), (DAY, 1)):
-        runs = _runs_over(7, normal_s, start)
+        runs = _runs_over(7, normal_s, start, early)
         assert len(runs) == 1 + 7 * per_day, normal_s  # the start-up pass, then per_day a day
-        assert all(t % economy.SHARED_WAKE_S == 0 for t in runs[1:])  # Neon still wakes only at the shared times
-        assert all(b - a == max(normal_s, economy.SHARED_WAKE_S) for a, b in zip(runs[1:], runs[2:]))
+        # Neon still wakes only at the shared times (or `early` before them)
+        assert all((t + early) % economy.SHARED_WAKE_S == pytest.approx(0, abs=1e-3) for t in runs[1:])
+        assert all(b - a == pytest.approx(max(normal_s, economy.SHARED_WAKE_S)) for a, b in zip(runs[1:], runs[2:]))
     monkeypatch.setenv("APP_ECONOMY_MODE", "false")
     assert len(_runs_over(7, DAY, start)) == 7  # normal mode: the plain interval, unchanged
     assert economy.interval(DAY) == DAY and economy.interval(300) == 300
 
 
-def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch):
-    """The real re-check loop on a fake clock: 18 searches a pass, so 18 a day (was 72)."""
+def test_a_wake_up_50_ms_early_is_that_wake_up(monkeypatch):
+    six = economy.SHARED_WAKE_S
+    noon = 1796169600 + 2 * six
+    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+    assert economy.interval(300, now=noon - 0.05) == pytest.approx(six + 0.05)  # the next one, not 50 ms from now
+    assert economy.interval(DAY, now=noon - 0.05) == pytest.approx(DAY + 0.05)
+    assert economy.interval(300, now=noon - 61) == 61  # a minute and more before: still this wake-up
+    assert economy.interval(300, now=noon) == six  # on the boundary: the next one, never zero
+
+
+@pytest.mark.parametrize("early", [0.0, 0.05])
+def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch, early):
+    """The real re-check loop on a fake clock: 18 searches a pass, so 18 a day (was 72); a sleep ending 50 ms
+    before the wake-up still runs it once."""
     import asyncio
     from services import live_listings as ll, market_listings as ml
 
@@ -188,8 +204,8 @@ def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch):
         return {}
 
     async def fake_sleep(seconds):
-        clock["now"] += seconds
-        if clock["now"] >= passes[0] + 3 * DAY:
+        clock["now"] += seconds - early
+        if clock["now"] >= passes[0] + 3 * DAY or len(passes) > 20:  # bounded: a repeat-run bug fails, not hangs
             raise Stop
 
     monkeypatch.setenv("APP_ECONOMY_MODE", "true")
@@ -204,5 +220,5 @@ def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch):
 
     asyncio.run(run())
     assert len(passes) == 1 + 3  # the start-up pass, then one a day
-    assert [b - a for a, b in zip(passes[1:], passes[2:])] == [DAY, DAY]
-    assert ml.ops_jobs.reading(ml.JOB)["interval_seconds"] <= DAY  # the cockpit's next run is the real one
+    assert [b - a for a, b in zip(passes[1:], passes[2:])] == pytest.approx([DAY, DAY])
+    assert ml.ops_jobs.reading(ml.JOB)["interval_seconds"] <= DAY + early  # the cockpit's next run is the real one
