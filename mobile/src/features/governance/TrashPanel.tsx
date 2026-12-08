@@ -1,7 +1,8 @@
 /** The trash: deleted records wait here and can be put back, or deleted permanently with a reason. */
 import React, { useState } from "react";
 import { Alert, Text, TextInput, View } from "react-native";
-import { RefreshCw, Trash2 } from "lucide-react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Trash2 from "lucide-react-native/icons/trash-2";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
