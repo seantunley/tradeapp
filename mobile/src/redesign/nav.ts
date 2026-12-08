@@ -64,7 +64,8 @@ export function activeKey(pathname: string): NavKey | "" {
 /** Full-screen phone pages with their own back button and no tab bar (vehicle detail #1d, car detail, scan). */
 export function hidesTabBar(pathname: string): boolean {
   const path = pathname.replace(/^\/\(app\)/, "") || "/";
-  return /^\/(vehicle|cover|covers)\/[^/]+/.test(path) || under(path, "/scan");
+  // A covering dealer's car page (/cover/{id}) keeps the tab bar, as the prototype's cover/<id> does (#621).
+  return /^\/(vehicle|covers)\/[^/]+/.test(path) || under(path, "/scan");
 }
 
 /** The phone tab for a path: sections without a tab of their own sit under More. */
